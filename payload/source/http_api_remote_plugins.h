@@ -26,6 +26,11 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
 /* The Hub's record of plugin id on the remote with record key key (its unit id, or "slot<N>"),
  * NULL when not installed. The caller frees it. */
 cJSON *remote_plugins_record_entry(const char *key, const char *id);
+/* The record key of the remote in slot (asks hub_rf); false when the slot is not paired */
+bool remote_plugins_slot_key(int slot, char *out, size_t sz);
+/* A gateway answer or event to app id on the remote in slot (hub_rf, radio). 0 when the remote
+ * took it. Blocks up to a few seconds: not from hub_rf's own request. */
+int remote_plugins_send_to_app(int slot, const char *id, const char *msg);
 
 #ifdef __cplusplus
 }

@@ -7,6 +7,7 @@
 #include "remote_plugin_app.h"
 #include "remote_app_proto.h"
 #include "remote_plugin.h"
+#include "remote_plugin_view.h"
 #include "remote_state.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
@@ -231,6 +232,7 @@ static void canvas_free_locked(void) {
     if (s_app.canvas) munmap(s_app.canvas, HNG_CANVAS_BYTES);
     s_app.canvas = NULL;
     s_app.ready = -1;
+    rview_clear();
 }
 
 /* After the process is gone */
@@ -325,6 +327,7 @@ static int launch_locked(const char *id, int entry, const char *args) {
     s_app.stop_asked = false;
     s_app.hello = false;
     s_app.ready = -1;
+    rview_clear();
     s_app.started_ms = s_app.last_msg_ms = get_monotonic_ms();
     memset(s_keys_taken, 0, sizeof(s_keys_taken));
     uint8_t start[8] = { HNG_UI_START, HNG_APP_PROTO, HNG_SCREEN_W & 0xFF, HNG_SCREEN_W >> 8,
@@ -420,7 +423,17 @@ bool remote_plugin_app_key(int code, int value) {
     bool fg = s_app.phase != APP_NONE && s_app.phase != APP_STOPPING && s_app.foreground && !s_app.paused;
     bool taken = s_keys_taken[code / 8] & (1u << (code % 8));
     bool used = false;
-    if (value != HNG_KEY_PRESS) {
+    static char view_ev[256];
+    static uint8_t s_view_taken[KEY_CNT / 8 + 1]; /* pressed keys the view used */
+    bool view_taken = s_view_taken[code / 8] & (1u << (code % 8));
+    if (value != HNG_KEY_PRESS && view_taken) {
+        /* a held arrow keeps moving the focus; the release ends it, sent to no one */
+        if (value == HNG_KEY_REPEAT && fg && (code == 103 || code == 108) &&
+            rview_key(code, view_ev + 1, sizeof(view_ev) - 1))
+            g_screen_dirty = true;
+        if (value == HNG_KEY_RELEASE) s_view_taken[code / 8] &= (uint8_t)~(1u << (code % 8));
+        used = true;
+    } else if (value != HNG_KEY_PRESS) {
         /* a repeat or the release of a press the app or the way out used; a key held when the
          * app started goes on as it began (its release to the Hub) */
         if (taken) {
@@ -428,6 +441,15 @@ bool remote_plugin_app_key(int code, int value) {
             if (value == HNG_KEY_RELEASE) s_keys_taken[code / 8] &= (uint8_t)~(1u << (code % 8));
             used = true;
         }
+    } else if (fg && s_app.m.draw == RPKG_DRAW_VIEW && rview_key(code, view_ev + 1, sizeof(view_ev) - 1)) {
+        /* the view moves its focus and types its PIN itself; the app hears what was picked */
+        s_view_taken[code / 8] |= (uint8_t)(1u << (code % 8));
+        if (view_ev[1]) {
+            view_ev[0] = (char)HNG_UI_VIEW_EVENT;
+            send_ui((const uint8_t *)view_ev, strlen(view_ev + 1) + 1);
+        }
+        g_screen_dirty = true;
+        used = true;
     } else if (fg) {
         unsigned cls = key_class(code);
         if (cls & s_app.m.keys) {
@@ -450,7 +472,23 @@ bool remote_plugin_app_key(int code, int value) {
 bool remote_plugin_app_touch(int action, int x, int y) {
     pthread_mutex_lock(&s_lock);
     bool fg = s_app.phase != APP_NONE && s_app.phase != APP_STOPPING && s_app.foreground;
-    if (fg && !s_app.paused && (s_app.m.keys & RPKG_KEY_TOUCH)) {
+    if (fg && !s_app.paused && s_app.m.draw == RPKG_DRAW_VIEW && action == HNG_TOUCH_UP) {
+        static char ev[256];
+        int r = rview_tap(x, y, ev + 1, sizeof(ev) - 1);
+        if (r < 0) {
+            /* the back arrow: as the Back key */
+            if (s_app.m.keys & RPKG_KEY_BACK) {
+                static const char back[] = "\x89{\"event\":\"back\"}";
+                send_ui((const uint8_t *)back, sizeof(back) - 1);
+            } else {
+                stop_locked();
+            }
+        } else if (r > 0 && ev[1]) {
+            ev[0] = (char)HNG_UI_VIEW_EVENT;
+            send_ui((const uint8_t *)ev, strlen(ev + 1) + 1);
+        }
+        g_screen_dirty = true;
+    } else if (fg && !s_app.paused && (s_app.m.keys & RPKG_KEY_TOUCH)) {
         uint8_t t[6] = { HNG_UI_TOUCH, (uint8_t)action, (uint8_t)(x & 0xFF), (uint8_t)(x >> 8),
                          (uint8_t)(y & 0xFF), (uint8_t)(y >> 8) };
         send_ui(t, sizeof(t));
@@ -461,13 +499,15 @@ bool remote_plugin_app_touch(int action, int x, int y) {
 
 void remote_plugin_app_draw(void) {
     pthread_mutex_lock(&s_lock);
-    if (s_app.canvas && s_app.ready >= 0) {
+    if (s_app.m.draw == RPKG_DRAW_VIEW && rview_active()) {
+        rview_draw();
+    } else if (s_app.canvas && s_app.ready >= 0) {
         const uint16_t *src = s_app.canvas + (size_t)s_app.ready * HNG_SCREEN_W * HNG_SCREEN_H;
         memcpy(g_backbuffer, src, sizeof(uint16_t) * HNG_SCREEN_W * HNG_SCREEN_H);
         uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
         send_ui(done, sizeof(done));
     } else {
-        /* no frame yet (starting), or a view app before phase 4: the app's name on a plain screen */
+        /* no frame or view yet (starting): the app's name on a plain screen */
         fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
         ui_label(12, FB_HEIGHT / 2 - 20, FB_WIDTH - 24, 40, s_app.m.name, &g_font_title, RGB_WHITE, true);
     }
@@ -623,7 +663,16 @@ static void read_app_locked(void) {
             case HNG_APP_EXIT:
                 stop_locked();
                 break;
-            default: /* HNG_APP_PING; HNG_APP_VIEW comes with the gateway (phase 4) */
+            case HNG_APP_VIEW:
+                if (n > 1 && s_app.m.draw == RPKG_DRAW_VIEW) {
+                    char dir[96];
+                    snprintf(dir, sizeof(dir), "%s/%s", RPLUGIN_APP_DIR, s_app.id);
+                    if (rview_set(dir, remote_lang_code(g_language), (const char *)msg + 1, (size_t)n - 1) &&
+                        s_app.foreground && !s_app.paused)
+                        g_screen_dirty = true;
+                }
+                break;
+            default: /* HNG_APP_PING */
                 break;
         }
     }

@@ -211,6 +211,28 @@ cJSON *remote_plugins_record_entry(const char *key, const char *id) {
     return e;
 }
 
+bool remote_plugins_slot_key(int slot, char *out, size_t sz) {
+    slot_info_t si;
+    if (!slot_info(slot, &si)) return false;
+    record_key(slot, &si, out, sz);
+    return true;
+}
+
+int remote_plugins_send_to_app(int slot, const char *id, const char *msg) {
+    cJSON *b = cJSON_CreateObject();
+    if (!b) return -1;
+    cJSON_AddStringToObject(b, "plugin", id);
+    cJSON_AddStringToObject(b, "message", msg);
+    char *txt = cJSON_PrintUnformatted(b);
+    cJSON_Delete(b);
+    if (!txt) return -1;
+    char path[48];
+    snprintf(path, sizeof(path), "/api/rf/plugin-send?slot=%d", slot);
+    int code = rf_http("POST", path, txt, 4, NULL);
+    free(txt);
+    return code == 200 ? 0 : -1;
+}
+
 /* ---------------------------------------------------------------- package checks */
 
 static bool tmp_room(uint64_t need) {
@@ -641,7 +663,13 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
         cJSON *b = body ? cJSON_Parse(body) : NULL;
         int slot = body_slot(b);
         const char *plugin = body_str(b, "plugin"), *msg = body_str(b, "message");
-        int rc = (slot && plugin && rf_plugin_id_valid(plugin) && msg) ? remote_plugin_gateway_message(slot, plugin, msg) : -1;
+        int rc = -1;
+        if (slot && plugin && rf_plugin_id_valid(plugin) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "ended"))) {
+            remote_plugin_gateway_app_ended(slot, plugin);
+            rc = 0;
+        } else if (slot && plugin && rf_plugin_id_valid(plugin) && msg) {
+            rc = remote_plugin_gateway_message(slot, plugin, msg);
+        }
         cJSON_Delete(b);
         cJSON *o = cJSON_CreateObject();
         cJSON_AddBoolToObject(o, "ok", rc == 0);

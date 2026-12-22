@@ -65,7 +65,7 @@ header (at most 240x320), `.faa` fonts by their tables, JSON files must parse (6
 | `entries` | App only: where it shows: `apps` (the Apps screen), `settings` (Settings > Plugins), `device` (an action on a device's page), `activity` (a page of a running activity) |
 | `keys` | App only: the keys it takes: `dpad`, `ok`, `back`, `digits`, `media`, `colours`, `channel`, `touch`. Every other key still goes to the Hub; Activities and Off always belong to `remote_ui` |
 | `memory_kb` | App only: its address space limit (256 to 16384, default 4096) |
-| `permissions` | App only: the gateway services it may call (section 4) |
+| `permissions` | App only: the gateway services it may call (section 8) |
 
 ## 2. Themes
 
@@ -184,7 +184,7 @@ the status bar menu > Apps, or by the Hub (`POST /api/remote-plugins/launch`).
   `GET /api/remote-plugins?live=1` (`app`).
 - **Gateway messages.** `HUB` messages go to the Hub in `RF_MSG_PLUGIN_DATA` fragments, sent by a
   thread that holds back while a key is down; `remote_ui` puts the app's id in front, so an app
-  cannot pose as another one. Phase 4 adds the services behind them.
+  cannot pose as another one. The services behind them are in section 8.
 - **Trigger files.** `remote_ui` obeys `/tmp/trigger_*` only when root made them (apps can write
   `/tmp`); its own work files are in `/tmp/.rplugin`, root's folder, mode 0700.
 
@@ -221,3 +221,122 @@ It writes root's trigger files (`/tmp/trigger_plugin_install|run|stop|remove`, o
 package in `/tmp/.rplugin` or the id); `remote_ui` answers in `/tmp/.rplugin/result`. The Hub
 does not know a package installed this way, and its app gets no gateway access until an admin
 installs it through the Hub and accepts its permissions.
+
+## 8. Gateway
+
+An app reaches the Hub only through the gateway (`payload/source/remote_plugin_gateway.c`):
+
+```
+app --socket--> remote_ui --RF_MSG_PLUGIN_DATA--> hub_rf --loopback--> hub_daemon gateway --> service
+```
+
+A request `{"id":7,"call":"activity.start","args":{"activity":"12"}}` gets
+`{"id":7,"ok":true,"result":{...}}` or `{"id":7,"ok":false,"code":403,"error":"..."}`. An event
+is `{"event":"activity_state","data":{...}}`. Each message is JSON of at most 4 KB; a larger
+answer is replaced by code 413. In the SDK: `hng_hub_call(&app, "activity.start",
+"{\"activity\":\"12\"}")` returns the id, and the answer comes as an `HNG_EV_HUB` event.
+
+**Checks.** `remote_ui` puts the running app's id in front of each message. The Hub checks every
+call against its own record of that app on that remote (`/data/harmony/remote_plugins.json`):
+installed through the Hub, permissions accepted by an admin, and the call's permission among
+them. What the remote says about itself does not count. An app the Hub does not know (installed
+over USB) gets `hub.info` and `hub.services` only. Each app gets 10 calls at once, then one call
+every 250 ms (code 429). Every service is a row of one table; nothing passes REST calls through,
+so an app cannot reach users, tokens, network settings or updates.
+
+| Service | Permission | Args | Result |
+|---|---|---|---|
+| `hub.info` | none | | `version`, `gateway`, `slot`, `known`, `accepted` |
+| `hub.services` | none | | `services`: `name`, `version`, `allowed` for this app |
+| `activity.list` | `activity.read` | | `activities`: `id`, `name` |
+| `activity.state` | `activity.read` | | as the WebSocket `get_state` |
+| `activity.start` | `activity` | `activity` | `state` |
+| `activity.stop` | `activity` | | |
+| `devices.list` | `devices.read` | `device` (optional) | `devices`: `id`, `name`; with `device`, that one with `commands` |
+| `devices.state` | `devices.read` | `deviceId` | as `device_state` |
+| `devices.command` | `devices` | `deviceId`, `command`, `cmdAction`, `repeat`, `hold`, `value` | as `send_command`, on the device's own transport |
+| `ir.raw` | `ir.raw` | `timings`, `frequency`, `port`, `repeats` | `count`, `duration_ms` |
+| `bt.status` | `bt` | | `pairing`, `profile`, `pin`, `hosts`, `connected`, `powered` |
+| `bt.key`, `bt.text`, `bt.mouse` | `bt` | as the WebSocket actions | |
+| `bt.pair.status` | `bt.pair` | | as `bt.status` |
+| `bt.pair.start` | `bt.pair` | `deviceId`, `name`, `profile`, `pages` | as `POST /api/bt-pairing` |
+| `bt.pair.stop` | `bt.pair` | | |
+| `bt.pair.pin` | `bt.pair` | `pin` or `cancel` | as `POST /api/bt-pairing-pin` |
+| `rf.wake`, `rf.sleep` | `rf.sleep` | | the app's own remote only |
+| `mqtt.publish` | `mqtt` | `topic`, `payload` | see below |
+| `events.subscribe` | `events` | `events`: names | `expires_in` |
+| `storage.get` | `storage` | `key` (optional) | `value`, or all `values` |
+| `storage.set`, `storage.delete` | `storage` | `key`, `value` | |
+
+- Only the listed args reach the Hub's command code; anything else is left out.
+- Sensitive permissions, marked at install: `bt.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
+- **MQTT.** An app may always publish under `<base>/remote_plugins/<id>/`. With `mqtt.any` it may
+  also publish on any topic outside the Hub's own `<base>/` tree. The Hub's own topics, its
+  command topics among them, are refused for every app. No wildcards.
+- **Events.** `activity_state`, `activity_progress`, `bt_status`, `rf_status`, `sleep_timer`,
+  `ha_bridge`, `device_state`. A new list replaces the old one; an empty list ends it. A
+  subscription lasts 10 minutes unless renewed, and ends when the app ends or its remote stops
+  taking messages. Only the latest event of each type waits to be sent, and answers go first.
+- **Storage.** One JSON object for each app on each remote, at most 16 KB, in
+  `/data/harmony/remote_plugin_storage`.
+- Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins) and `plugin.pair.*`. Each
+  is one more row (section 10).
+
+## 9. Views
+
+An app with `"draw": "view"` sends no pixels. It describes a screen (`hng_view()`), and
+`remote_ui` draws it in the active theme, font size and text direction. `remote_ui` also moves
+the focus with the arrows and types PIN digits itself:
+
+```json
+{"title": "@title",
+ "items": [
+   {"type": "text", "text": "@hint"},
+   {"type": "item", "id": "tv", "label": "Living room TV", "detail": "connected"},
+   {"type": "button", "id": "start", "label": "@start"},
+   {"type": "progress", "value": 40},
+   {"type": "pin", "id": "pin", "digits": 6}],
+ "focus": "start"}
+```
+
+- At most 16 items. `progress` -1 means busy. A list longer than the screen scrolls with the
+  focus.
+- A text that starts with `@` comes from the package's `locale/<lang>.json`, with
+  `locale/en.json` as fallback, so a view needs no translation code.
+- The app gets `HNG_EV_VIEW` events: `{"event":"select","id":...}` for OK or a tap,
+  `{"event":"pin","id":...,"value":"123456"}` when the digits are in, and `{"event":"back"}`
+  for the back arrow, when the app takes Back (`"keys": ["back"]`). An app that does not take
+  Back is left by it.
+- A new view keeps the focus on the item with the same id, unless `focus` names another.
+
+`tools/remote_plugin_sdk/examples/bt-pair` pairs the Hub as a Bluetooth keyboard from the remote
+this way: device list, start, PIN, paired, cancel, a 2-minute timeout, and the messages for a
+missing service (404) or permissions that were not accepted (403). In `hng_emu` the Hub's answers
+are typed as `hub {...}` lines.
+
+## 10. Adding a gateway service
+
+1. Write `svc_<name>()` in `remote_plugin_gateway.c` on code the Hub already has. Use
+   `run_action()` for a `hub_cmd_execute` action, and list the args it may pass on. Use a
+   function the REST route also calls, as `bt_pairing_request()`. Never call the REST API.
+2. Add one row to `SERVICES`: name, version, permission. A name never changes meaning; a later
+   version only adds to it, and apps look at `hub.services`.
+3. A permission that can pair, send raw signals or reach other systems goes into
+   `sensitive_permission()` in `http_api_remote_plugins.c`.
+4. Add a case to `tests/test_remote_plugin_gateway.c` with and without the permission, and a row
+   to the table in section 8.
+
+## 11. Adding a remote plugin (Wave 2)
+
+A feature for the remotes that needs no change to `remote_ui` is a remote plugin in
+`Harmony-NG/harmony-ng-remote-plugins`, not a pull request here. Examples are pairing wizards,
+device layouts and games.
+
+- Start from `tools/remote_plugin_sdk/examples` (it seeds that repository's `sdk/` and
+  `template/`). Use a view when the screen is lists, buttons and PINs; use a canvas for
+  graphics.
+- Ask only for the permissions you call. Check `hub.services` at start, and hide what this Hub
+  lacks.
+- A service the Hub lacks is a pull request here (section 10) with its test, before the plugin.
+- Test on a PC with `hng_emu`, then on a remote with `tools/remote_plugin.py`.
+

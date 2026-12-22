@@ -1,0 +1,16 @@
+{
+  "target": "remote",
+  "type": "app",
+  "api": 1,
+  "id": "bt-pair",
+  "name": "Bluetooth pairing",
+  "version": "0.1.0",
+  "platform": "v4-time64",
+  "libc": "static",
+  "entrypoint": "bin/bt-pair",
+  "draw": "view",
+  "entries": ["apps", "device"],
+  "keys": ["back"],
+  "memory_kb": 1024,
+  "permissions": ["bt.pair", "devices.read"]
+}

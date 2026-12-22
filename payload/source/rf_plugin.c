@@ -441,8 +441,11 @@ static void copy_id(char *dst, const uint8_t *src) {
     dst[n] = '\0';
 }
 
+static void post_app_ended(int slot, const char *id);
+
 void rf_plugin_note_ctrl(uint8_t slot, const rf_frame_t *f) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    char ended[RF_PLUGIN_ID_MAX + 1] = "";
     pthread_mutex_lock(&s_list_lock);
     switch (f->payload[0]) {
         case RF_PLUGIN_OP_ENTRY:
@@ -467,15 +470,18 @@ void rf_plugin_note_ctrl(uint8_t slot, const rf_frame_t *f) {
         case RF_PLUGIN_OP_APP_STATE:
             s_app[slot - 1].state = f->payload[1];
             copy_id(s_app[slot - 1].id, &f->payload[2]);
-            if (f->payload[1] == RF_APP_STATE_STOPPED || f->payload[1] == RF_APP_STATE_CRASHED)
+            if (f->payload[1] == RF_APP_STATE_STOPPED || f->payload[1] == RF_APP_STATE_CRASHED) {
                 printf("[*] Remote plugin app %s on slot %d %s\n", s_app[slot - 1].id, slot,
                        f->payload[1] == RF_APP_STATE_CRASHED ? "crashed" : "stopped");
+                snprintf(ended, sizeof(ended), "%s", s_app[slot - 1].id);
+            }
             break;
         case RF_PLUGIN_OP_CHANGED:
         default:
             break;
     }
     pthread_mutex_unlock(&s_list_lock);
+    if (ended[0]) post_app_ended(slot, ended);
     if (f->flags & RF_FLAG_ACK_REQ) {
         rf_frame_t ack;
         rf_build_ack(&ack, slot, f->seq, 0x00);
@@ -525,6 +531,19 @@ static void post_to_daemon(int slot, const uint8_t *msg, size_t len) {
     char resp[256];
     if (http_request_local(DAEMON_PORT, "POST", "/api/rf/plugin-message", body, resp, sizeof(resp), 1500) < 0)
         printf("[-] Remote plugin message from slot %d (%s) not delivered to hub_daemon\n", slot, id);
+    free(body);
+}
+
+/* The app ended: hub_daemon's gateway ends its event subscriptions */
+static void post_app_ended(int slot, const char *id) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "slot", slot);
+    cJSON_AddStringToObject(o, "plugin", id);
+    cJSON_AddBoolToObject(o, "ended", 1);
+    char *body = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    char resp[128];
+    if (body) http_request_local(DAEMON_PORT, "POST", "/api/rf/plugin-message", body, resp, sizeof(resp), 1500);
     free(body);
 }
 

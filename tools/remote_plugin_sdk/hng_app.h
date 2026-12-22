@@ -221,6 +221,45 @@ static inline int hng_poll(hng_app_t *a, hng_event_t *ev, int timeout_ms) {
     }
 }
 
+/* A screen for an app with "draw": "view" (payload/source/remote/remote_plugin_view.c has the
+ * format): remote_ui draws it in the remote's theme and moves the focus itself; the app gets
+ * HNG_EV_VIEW events ({"event":"select","id":...}, {"event":"pin",...}, {"event":"back"}). */
+static inline int hng_view(hng_app_t *a, const char *view_json) {
+    size_t n = strlen(view_json);
+    if (n + 1 > HNG_MSG_MAX) return -1;
+    a->buf[0] = HNG_APP_VIEW;
+    memcpy(a->buf + 1, view_json, n);
+    return hng_send(a, a->buf, n + 1);
+}
+
+/* A string field of a small JSON text (an event or an answer), without a JSON library: the
+ * first "key":"value" at any depth. Enough for "event", "id", "value", "error". */
+static inline bool hng_json_str(const char *json, const char *key, char *out, size_t sz) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char *p = strstr(json, pat);
+    if (!p || sz == 0) return false;
+    p += strlen(pat);
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < sz) {
+        if (*p == '\\' && p[1]) p++;
+        out[i++] = *p++;
+    }
+    out[i] = '\0';
+    return true;
+}
+
+/* A number field (as hng_json_str); def when missing */
+static inline long hng_json_num(const char *json, const char *key, long def) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":", key);
+    const char *p = strstr(json, pat);
+    return p ? strtol(p + strlen(pat), NULL, 10) : def;
+}
+
+/* True when an answer says "ok":true */
+static inline bool hng_json_ok(const char *json) { return strstr(json, "\"ok\":true") != NULL; }
+
 /* ---- drawing helpers ---- */
 
 static inline void hng_fill(uint16_t *px, int x, int y, int w, int h, uint16_t c) {

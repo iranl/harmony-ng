@@ -120,6 +120,8 @@ build_test -Wall -O2 -Wl,--wrap=uname -I"$REPO_ROOT/payload/source" -I"$REPO_ROO
 # Remote plugin packages: manifest, ids, reserved theme names, file checks (docs/REMOTE_PLUGINS.md)
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_pkg" "$SCRIPT_DIR/test_remote_plugin_pkg.c" \
     "$REPO_ROOT/payload/source/remote_plugin_pkg.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_remote_plugin_pkg"
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_gateway" "$SCRIPT_DIR/test_remote_plugin_gateway.c" \
+    "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_cjson_nesting" "$SCRIPT_DIR/test_cjson_nesting.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_cjson_nesting"
 
 # The remote's main loop (the real remote_main.c) on the mock: a hard key pressed with the screen

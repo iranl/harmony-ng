@@ -1,0 +1,17 @@
+{
+  "title": "Bluetooth pairing",
+  "pick": "Pair the Hub as a keyboard with:",
+  "none": "No Bluetooth device on this Hub",
+  "keyboard": "Keyboard",
+  "ps3": "PlayStation 3 remote",
+  "waiting": "Search for the Hub on the device now",
+  "pin": "Type the code the device shows",
+  "paired": "Paired",
+  "failed": "Pairing failed",
+  "timeout": "No device paired in 2 minutes",
+  "missing": "This Hub has no Bluetooth pairing service",
+  "denied": "Accept this app's permissions on the Hub first",
+  "cancel": "Cancel",
+  "again": "Try again",
+  "done": "Done"
+}

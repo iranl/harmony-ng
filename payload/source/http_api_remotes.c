@@ -154,6 +154,143 @@ _Static_assert(REMOTE_MAP_FILE_MAX == REMOTE_MAP_FILE_MAX_HEADER, "REMOTE_MAP_FI
 
 static uint64_t key_monotonic_ms(void);
 
+/* An error answer of the Bluetooth pairing functions: {"error": msg}, as send_json_error() */
+static int bt_err(cJSON **out, int code, const char *msg) {
+    *out = cJSON_CreateObject();
+    if (*out) {
+        cJSON_AddBoolToObject(*out, "ok", 0);
+        cJSON_AddStringToObject(*out, "error", msg);
+    }
+    return code;
+}
+
+/* POST /api/bt-pairing (the route's comment), also for the remote plugin gateway (bt.pair.*).
+ * Returns the HTTP code, *out the answer. */
+int bt_pairing_request(const cJSON *in, cJSON **out) {
+    *out = NULL;
+    cJSON *params = in ? cJSON_Duplicate(in, 1) : NULL;
+    int enable = 0;
+    char name[64] = "Harmony Keyboard";
+    char target_dev[64] = {0};
+    const char *profile = "keyboard";
+    int bad_profile = 0;
+    char pages[24] = "";
+    int pages_bits = 7;
+    int pages_rc = 0;
+    if (params) {
+        pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_bits);
+        cJSON *jp = cJSON_GetObjectItem(params, "profile");
+        if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
+            if (strcasecmp(jp->valuestring, "ps3") == 0) profile = "ps3";
+            else if (strcasecmp(jp->valuestring, "keyboard") != 0) bad_profile = 1;
+        }
+        cJSON *je = cJSON_GetObjectItem(params, "enable");
+        if (je) {
+            if (cJSON_IsBool(je)) enable = cJSON_IsTrue(je);
+            else if (cJSON_IsNumber(je)) enable = je->valueint;
+            else if (cJSON_IsString(je)) enable = (atoi(je->valuestring) != 0 || strcmp(je->valuestring, "true") == 0 || strcmp(je->valuestring, "1") == 0);
+        }
+        cJSON *jn = cJSON_GetObjectItem(params, "name");
+        if (jn && cJSON_IsString(jn) && jn->valuestring[0]) {
+            strncpy(name, jn->valuestring, sizeof(name) - 1);
+        }
+        cJSON *jt = cJSON_GetObjectItem(params, "targetDev");
+        if (!jt) jt = cJSON_GetObjectItem(params, "deviceId");
+        if (jt) {
+            if (cJSON_IsString(jt) && jt->valuestring[0]) strncpy(target_dev, jt->valuestring, sizeof(target_dev) - 1);
+            else if (cJSON_IsNumber(jt)) snprintf(target_dev, sizeof(target_dev), "%ld", (long)jt->valuedouble);
+        }
+        cJSON_Delete(params);
+    }
+    if (bad_profile) {
+        return bt_err(out, 400, "profile must be \"keyboard\" or \"ps3\"");
+    }
+    if (pages_rc < 0) {
+        return bt_err(out, 400, "pages must be a non-empty array of \"keyboard\", \"media\", \"mouse\"");
+    }
+    /* one line on hub_btstack's pipe: a line break in the name made a second command */
+    for (char *c = name; *c; c++) {
+        if ((unsigned char)*c < 0x20) *c = ' ';
+    }
+    if (enable && !target_dev[0]) {
+        return bt_err(out, 400, "Target device is required for Bluetooth pairing");
+    }
+    if (enable && target_dev[0]) {
+        FILE *pf = fopen("/tmp/bt_pending_pair_device", "w");
+        if (pf) {
+            fprintf(pf, "%s\n", target_dev);
+            fclose(pf);
+        }
+    } else if (!enable) {
+        unlink("/tmp/bt_pending_pair_device");
+    }
+    char pipe_cmd[160];
+    /* hub_btstack reads each option once before the name: a name that starts like one
+     * ("pages=x TV") gets both options named first, so it stays whole. Otherwise the keyboard
+     * with every page keeps the old line (an older hub_btstack takes "profile=" for the name). */
+    int opt_name = strncasecmp(name, "pages=", 6) == 0 || strncasecmp(name, "profile=", 8) == 0;
+    if (enable && opt_name) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=%s pages=%s %s\n", profile,
+                                     pages_rc > 0 ? pages : "kbd+media+mouse", name);
+    else if (enable && strcmp(profile, "ps3") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=ps3 %s\n", name);
+    else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
+    else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
+    else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
+    hub_send_btstack_cmd(pipe_cmd);
+    cJSON *st = cJSON_CreateObject();
+    cJSON_AddBoolToObject(st, "ok", 1);
+    cJSON_AddBoolToObject(st, "pairing", enable);
+    if (enable) cJSON_AddStringToObject(st, "profile", profile);
+    if (enable && strcmp(profile, "ps3") != 0) {
+        /* the shape of /api/bt-status hosts[].pages and of the request */
+        cJSON *pa = cJSON_AddArrayToObject(st, "pages");
+        if (pages_bits & 1) cJSON_AddItemToArray(pa, cJSON_CreateString("keyboard"));
+        if (pages_bits & 2) cJSON_AddItemToArray(pa, cJSON_CreateString("media"));
+        if (pages_bits & 4) cJSON_AddItemToArray(pa, cJSON_CreateString("mouse"));
+    }
+    *out = st;
+    return 200;
+}
+
+/* POST /api/bt-pairing-pin, also for the remote plugin gateway */
+int bt_pairing_pin_request(const cJSON *in, cJSON **out) {
+    *out = NULL;
+    cJSON *params = in ? cJSON_Duplicate(in, 1) : NULL;
+    char pin[24] = {0};
+    int cancel = 0;
+    if (params) {
+        cJSON *jc = cJSON_GetObjectItem(params, "cancel");
+        cancel = cJSON_IsTrue(jc);
+        cJSON *jp = cJSON_GetObjectItem(params, "pin");
+        if (jp && cJSON_IsString(jp)) snprintf(pin, sizeof(pin), "%s", jp->valuestring);
+        else if (jp && cJSON_IsNumber(jp)) cancel = -1; /* a number loses leading zeros */
+        cJSON_Delete(params);
+    }
+    size_t plen = strlen(pin);
+    int digits = plen >= 1 && plen <= 16;
+    for (size_t i = 0; i < plen && digits; i++) digits = pin[i] >= '0' && pin[i] <= '9';
+    if (cancel < 0 || (!cancel && !digits)) {
+        return bt_err(out, 400, "pin must be a string of 1 to 16 digits (or send {\"cancel\": true})");
+    }
+    if (!is_proc_running("hub_btstack")) {
+        return bt_err(out, 503, "Bluetooth is off");
+    }
+    if (!cancel && bt_pin_state_is("waiting") == 0) {
+        /* hub_btstack would ignore it: no host waits for a code (any more) */
+        return bt_err(out, 409, "No PIN request is waiting");
+    }
+    char pipe_cmd[48];
+    if (cancel) snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_cancel\n");
+    else snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_reply %s\n", pin);
+    if (hub_send_btstack_cmd_live(pipe_cmd) != 0) {
+        return bt_err(out, 500, "Could not reach hub_btstack");
+    }
+    cJSON *st = cJSON_CreateObject();
+    cJSON_AddBoolToObject(st, "ok", 1);
+    cJSON_AddBoolToObject(st, "cancelled", cancel ? 1 : 0);
+    *out = st;
+    return 200;
+}
+
 int http_api_remotes_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -1184,93 +1321,11 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
      * "keyboard" (default) or "ps3" (the Hub pairs as Sony's BD Remote Control, for a PlayStation
      * 3); pages: what a keyboard host gets, of "keyboard", "media", "mouse" (default all) */
     if (strcmp(clean_path, "/api/bt-pairing") == 0 && strcmp(method, "POST") == 0) {
-        cJSON *params = parse_request_params(body);
-        int enable = 0;
-        char name[64] = "Harmony Keyboard";
-        char target_dev[64] = {0};
-        const char *profile = "keyboard";
-        int bad_profile = 0;
-        char pages[24] = "";
-        int pages_bits = 7;
-        int pages_rc = 0;
-        if (params) {
-            pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_bits);
-            cJSON *jp = cJSON_GetObjectItem(params, "profile");
-            if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
-                if (strcasecmp(jp->valuestring, "ps3") == 0) profile = "ps3";
-                else if (strcasecmp(jp->valuestring, "keyboard") != 0) bad_profile = 1;
-            }
-            cJSON *je = cJSON_GetObjectItem(params, "enable");
-            if (je) {
-                if (cJSON_IsBool(je)) enable = cJSON_IsTrue(je);
-                else if (cJSON_IsNumber(je)) enable = je->valueint;
-                else if (cJSON_IsString(je)) enable = (atoi(je->valuestring) != 0 || strcmp(je->valuestring, "true") == 0 || strcmp(je->valuestring, "1") == 0);
-            }
-            cJSON *jn = cJSON_GetObjectItem(params, "name");
-            if (jn && cJSON_IsString(jn) && jn->valuestring[0]) {
-                strncpy(name, jn->valuestring, sizeof(name) - 1);
-            }
-            cJSON *jt = cJSON_GetObjectItem(params, "targetDev");
-            if (!jt) jt = cJSON_GetObjectItem(params, "deviceId");
-            if (jt) {
-                if (cJSON_IsString(jt) && jt->valuestring[0]) strncpy(target_dev, jt->valuestring, sizeof(target_dev) - 1);
-                else if (cJSON_IsNumber(jt)) snprintf(target_dev, sizeof(target_dev), "%ld", (long)jt->valuedouble);
-            }
-            cJSON_Delete(params);
-        }
-        if (bad_profile) {
-            send_json_error(client_fd, 400, "profile must be \"keyboard\" or \"ps3\"");
-            close(client_fd);
-            return 1;
-        }
-        if (pages_rc < 0) {
-            send_json_error(client_fd, 400, "pages must be a non-empty array of \"keyboard\", \"media\", \"mouse\"");
-            close(client_fd);
-            return 1;
-        }
-        /* one line on hub_btstack's pipe: a line break in the name made a second command */
-        for (char *c = name; *c; c++) {
-            if ((unsigned char)*c < 0x20) *c = ' ';
-        }
-        if (enable && !target_dev[0]) {
-            send_json_error(client_fd, 400, "Target device is required for Bluetooth pairing");
-            close(client_fd);
-            return 1;
-        }
-        if (enable && target_dev[0]) {
-            FILE *pf = fopen("/tmp/bt_pending_pair_device", "w");
-            if (pf) {
-                fprintf(pf, "%s\n", target_dev);
-                fclose(pf);
-            }
-        } else if (!enable) {
-            unlink("/tmp/bt_pending_pair_device");
-        }
-        char pipe_cmd[160];
-        /* hub_btstack reads each option once before the name: a name that starts like one
-         * ("pages=x TV") gets both options named first, so it stays whole. Otherwise the keyboard
-         * with every page keeps the old line (an older hub_btstack takes "profile=" for the name). */
-        int opt_name = strncasecmp(name, "pages=", 6) == 0 || strncasecmp(name, "profile=", 8) == 0;
-        if (enable && opt_name) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=%s pages=%s %s\n", profile,
-                                         pages_rc > 0 ? pages : "kbd+media+mouse", name);
-        else if (enable && strcmp(profile, "ps3") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=ps3 %s\n", name);
-        else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
-        else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
-        else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
-        hub_send_btstack_cmd(pipe_cmd);
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddBoolToObject(st, "ok", 1);
-        cJSON_AddBoolToObject(st, "pairing", enable);
-        if (enable) cJSON_AddStringToObject(st, "profile", profile);
-        if (enable && strcmp(profile, "ps3") != 0) {
-            /* the shape of /api/bt-status hosts[].pages and of the request */
-            cJSON *pa = cJSON_AddArrayToObject(st, "pages");
-            if (pages_bits & 1) cJSON_AddItemToArray(pa, cJSON_CreateString("keyboard"));
-            if (pages_bits & 2) cJSON_AddItemToArray(pa, cJSON_CreateString("media"));
-            if (pages_bits & 4) cJSON_AddItemToArray(pa, cJSON_CreateString("mouse"));
-        }
-        send_cjson_resp(client_fd, 200, st);
-        cJSON_Delete(st);
+        cJSON *params = parse_request_params(body), *out = NULL;
+        int code = bt_pairing_request(params, &out);
+        cJSON_Delete(params);
+        send_cjson_resp(client_fd, code, out);
+        cJSON_Delete(out);
         close(client_fd);
         return 1;
     }
@@ -1281,49 +1336,11 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
      * again on its next try, and GET /api/bt-status then shows pin.state "waiting" until this
      * route answers, cancels, or 25 s pass. Admin only, like /api/bt-pairing. */
     if (strcmp(clean_path, "/api/bt-pairing-pin") == 0 && strcmp(method, "POST") == 0) {
-        cJSON *params = parse_request_params(body);
-        char pin[24] = {0};
-        int cancel = 0;
-        if (params) {
-            cJSON *jc = cJSON_GetObjectItem(params, "cancel");
-            cancel = cJSON_IsTrue(jc);
-            cJSON *jp = cJSON_GetObjectItem(params, "pin");
-            if (jp && cJSON_IsString(jp)) snprintf(pin, sizeof(pin), "%s", jp->valuestring);
-            else if (jp && cJSON_IsNumber(jp)) cancel = -1; /* a number loses leading zeros */
-            cJSON_Delete(params);
-        }
-        size_t plen = strlen(pin);
-        int digits = plen >= 1 && plen <= 16;
-        for (size_t i = 0; i < plen && digits; i++) digits = pin[i] >= '0' && pin[i] <= '9';
-        if (cancel < 0 || (!cancel && !digits)) {
-            send_json_error(client_fd, 400, "pin must be a string of 1 to 16 digits (or send {\"cancel\": true})");
-            close(client_fd);
-            return 1;
-        }
-        if (!is_proc_running("hub_btstack")) {
-            send_json_error(client_fd, 503, "Bluetooth is off");
-            close(client_fd);
-            return 1;
-        }
-        if (!cancel && bt_pin_state_is("waiting") == 0) {
-            /* hub_btstack would ignore it: no host waits for a code (any more) */
-            send_json_error(client_fd, 409, "No PIN request is waiting");
-            close(client_fd);
-            return 1;
-        }
-        char pipe_cmd[48];
-        if (cancel) snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_cancel\n");
-        else snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_reply %s\n", pin);
-        if (hub_send_btstack_cmd_live(pipe_cmd) != 0) {
-            send_json_error(client_fd, 500, "Could not reach hub_btstack");
-            close(client_fd);
-            return 1;
-        }
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddBoolToObject(st, "ok", 1);
-        cJSON_AddBoolToObject(st, "cancelled", cancel ? 1 : 0);
-        send_cjson_resp(client_fd, 200, st);
-        cJSON_Delete(st);
+        cJSON *params = parse_request_params(body), *out = NULL;
+        int code = bt_pairing_pin_request(params, &out);
+        cJSON_Delete(params);
+        send_cjson_resp(client_fd, code, out);
+        cJSON_Delete(out);
         close(client_fd);
         return 1;
     }

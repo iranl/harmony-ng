@@ -13,6 +13,7 @@
 #include "state_watch.h"
 #include "device_state.h"
 #include "hub_events.h"
+#include "remote_plugin_gateway.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
@@ -348,6 +349,7 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
     }
+    remote_plugin_gateway_init(); /* events.subscribe of the remote apps */
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {

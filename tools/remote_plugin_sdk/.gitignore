@@ -1,0 +1,4 @@
+examples/*/bin/
+examples/*/build/
+examples/*/*.tar.gz
+hng_emu
