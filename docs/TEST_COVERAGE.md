@@ -82,11 +82,11 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
-| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py` | asserted | |
+| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c` | asserted | |
 | 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
 | 4.4b Power one device | `test_device_power.py` | asserted | |
-| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py` | partly | a cancel in the middle of a switch: what is still sent |
+| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c` | asserted | |
 | 4.6 Save an activity | `test_activity_save_match.py`, `test_save_json_types.py`, `test_sanitize_activity_steps.c` | asserted | |
 | 4.6a Activity inputs | `test_input_switching.py`, `test_device_inputs_hub.py` | asserted | |
 | 4.7 Delete an activity | `test_orchestrator_tail.py`, `test_activity_queue.py`, `test_device_delete_in_use.py` | asserted | |
@@ -236,14 +236,13 @@ For the hardware checklist of a release (roadmap 0.8). The tests above pass with
    Ethernet ones are not, and no test describes what happens (8.3).
 2. **A whole pairing** between the real `hub_rf` and the real `remote_ui`: each side is tested
    against a script, never against the other (7.2, section 2).
-3. **A cancel in the middle of an activity switch**: which commands still go out (4.5).
-4. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
-5. **The remote's own factory reset**: the confirmation in its menu (section 2).
-6. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
+3. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
+4. **The remote's own factory reset**: the confirmation in its menu (section 2).
+5. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
    turns authentication on without an admin (9.2).
-7. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
+6. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
    service off (1.6, 7.3, 7.4, 7.5).
-8. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
+7. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
    (section 4).
-9. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
-10. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
+8. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
+9. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
