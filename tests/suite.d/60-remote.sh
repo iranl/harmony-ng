@@ -58,6 +58,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_textured_grid" \
     "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_textured_grid"
+
+# A wide logo cropped to its ink scales from its own rows (transparent side margins, fast and slow scaler)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_logo_crop" \
     "$SCRIPT_DIR/test_remote_logo_crop.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_logo_crop"
