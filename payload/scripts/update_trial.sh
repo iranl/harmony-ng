@@ -4,7 +4,7 @@
 #   keep VERSION PENDING  update.sh, right before the switch: the installed files that change stay on
 #                         flash under a second name (a hard link: no room needed). PENDING: its list
 #                         of new files. Not 0: this update cannot go back.
-#   active                0 while an update is on trial
+#   refuses VERSION       0, and why, when a trial does not let update.sh install VERSION now
 #   start                 update.sh, right before it restarts the services
 #   boot                  rcS.local, before anything of the update runs
 #   watch                 in the background, started by the two above: ends the trial
@@ -112,9 +112,18 @@ stop_services() {
   killall -9 hub_rf hub_btstack hub_daemon hub_usbwifi 2>/dev/null
 }
 
+# watching: 0 while the watch command runs. _pid: its pid
+watching() {
+  _pid=$(cat "$WATCH_PID" 2>/dev/null)
+  [ -n "$_pid" ] && grep -q update_trial "/proc/$_pid/cmdline" 2>/dev/null
+}
+
 # --- before the switch ---
 
+# keep: 0 also when no program changes, with nothing kept then
 keep() {
+  # what is installed did not work, and going back from it failed: not a version to go back to
+  [ -f "$PREV/back" ] && return 1
   # the same version again (its kernel was not written): the programs from before it are kept already
   [ -f "$PREV/list" ] && [ "$(cat "$PREV/version")" = "$1" ] && return 0
   drop
@@ -122,10 +131,12 @@ keep() {
   while read -r _md5 _file; do
     # not a link: the Linux 6.18 root file system sets its links again at each start
     [ -f "$_file.new" ] && [ -f "$_file" ] && [ ! -L "$_file" ] || continue
+    _was=$(file_md5 "$_file")
+    [ "$_was" = "$_md5" ] && continue
     mkdir -p "$PREV/files${_file%/*}" && ln "$_file" "$PREV/files$_file" &&
-      echo "$(file_md5 "$_file") $_md5 $_file" >> "$PREV/list.new" || return 1
+      echo "$_was $_md5 $_file" >> "$PREV/list.new" || return 1
   done < "$2"
-  [ -s "$PREV/list.new" ] || return 1
+  [ -s "$PREV/list.new" ] || { drop; return 0; }
   _services=hub_daemon
   for _s in hub_rf hub_btstack; do
     up "$_s" > /dev/null && _services="$_services $_s"
@@ -155,28 +166,74 @@ installed() {
   if [ $_new = 1 ]; then echo new; elif [ $_old = 1 ]; then echo old; else echo other; fi
 }
 
-# active: 0 while an update is on trial or being undone. What is kept for anything else goes: the
-# switch never began, or another install came since
+# active: 0 while an update is on trial or being undone (its programs are back already when only
+# the end of that is missing). What is kept for anything else goes: the switch never began, or
+# another install came since
 active() {
-  whole "$PREV/list" && { [ -f "$PREV/back" ] || [ "$(installed)" = new ]; } && return 0
+  if whole "$PREV/list"; then
+    case "$(installed)" in
+      new) return 0 ;;
+      old) [ -f "$PREV/back" ] && return 0 ;;
+    esac
+  fi
   drop
   return 1
 }
 
-# Not kept: the package's files (its scripts are executable), what an update or a start writes itself
-save_settings() {
-  [ -f "$PREV/settings" ] && return 0
-  rm -f "$PREV/settings.new"
+# refuses VERSION: the version before the trial is the one known to work, and must not be replaced
+# by the one on trial. That one again may go on (its kernel was not written, or its update was
+# killed), and any version when going back failed: it may be the way out.
+refuses() {
+  active || return 1
+  _on=$(cat "$PREV/version")
+  if [ -f "$PREV/back" ]; then
+    watching || return 1
+    echo "The Hub is going back from v$_on, which does not work. Nothing was changed: run the update again in a few minutes."
+  elif [ "$_on" = "$1" ]; then
+    return 1
+  elif watching; then
+    echo "The Hub still checks that v$_on works, which takes up to 10 minutes after its start. Nothing was changed: run the update again then."
+  elif [ -e /tmp/harmony_kernel_incomplete ]; then
+    return 1   # it must not restart (safe_reboot.sh): only an update gets it out
+  else
+    echo "The update to v$_on is not finished. Nothing was changed: restart the Hub to finish it, then run the update again."
+  fi
+}
+
+# The files of settings. Not the package's files (its scripts are executable), what an update or a
+# start writes itself, nor what is state: the running activity, and the number by which the remotes
+# know their configuration.
+settings_files() {
   for _file in /data/harmony/* /data/harmony/config/*; do
     [ -f "$_file" ] && [ ! -L "$_file" ] && [ ! -x "$_file" ] || continue
     case "${_file##*/}" in
       cacert.pem|platform|VERSION|latest_version|remote_ui.version|installed_build|kernel_retry) continue ;;
-      reboot_counter|install_switch|update_*|*.new|*.tmp|*.corrupt-*) continue ;;
+      reboot_counter|install_switch|ota_plugins_moved|update_*|*.gz) continue ;;
+      current_activity|config_version|*.new|*.tmp|*.tmp.*|*.corrupt-*) continue ;;
     esac
-    _md5=$(file_md5 "$_file")
-    mkdir -p "$PREV/files${_file%/*}" && cp -p "$_file" "$PREV/files$_file" 2>/dev/null &&
-      [ "$(file_md5 "$PREV/files$_file")" = "$_md5" ] && echo "$_md5 $_file" >> "$PREV/settings.new" || return 1
+    echo "$_file"
   done
+}
+
+# keep_setting FILE: the services still run and may write it meanwhile (three tries) or remove it
+keep_setting() {
+  mkdir -p "$PREV/files${1%/*}" || return 1
+  for _try in 1 2 3; do
+    if cp -p "$1" "$PREV/files$1" 2>/dev/null; then
+      _md5=$(file_md5 "$PREV/files$1")
+      [ -n "$_md5" ] && [ "$(file_md5 "$1")" = "$_md5" ] && { echo "$_md5 $1" >> "$PREV/settings.new"; return; }
+    fi
+    [ -e "$1" ] || { rm -f "$PREV/files$1"; return 0; }
+  done
+  return 1
+}
+
+save_settings() {
+  [ -f "$PREV/settings" ] && return 0
+  rm -f "$PREV/settings.new"
+  settings_files | while read -r _file; do
+    keep_setting "$_file" || exit 1
+  done || return 1
   echo end >> "$PREV/settings.new" && whole "$PREV/settings.new" || return 1
   flush
   mv -f "$PREV/settings.new" "$PREV/settings"
@@ -185,8 +242,11 @@ save_settings() {
 # begin [boot]
 begin() {
   # a switch that was cut comes first; one that cannot be finished now waits for the next start
-  [ -f "$SWITCH_LIST" ] && sh /data/harmony/finish_install.sh >> "$LOG" 2>&1
-  [ -f "$SWITCH_LIST" ] && return
+  if [ -f "$SWITCH_LIST" ]; then
+    [ -f "$PREV/back" ] && [ "$(previous_files | md5sum)" = "$(md5sum < "$SWITCH_LIST")" ] && remove_added
+    sh /data/harmony/finish_install.sh >> "$LOG" 2>&1
+    [ -f "$SWITCH_LIST" ] && return
+  fi
   active || return 0
   if [ -f "$PREV/back" ]; then
     go_back
@@ -206,8 +266,7 @@ begin() {
     echo $((${_boots:-0} + 1)) > "$PREV/boots"
     flush
   fi
-  _pid=$(cat "$WATCH_PID" 2>/dev/null)
-  [ -n "$_pid" ] && grep -q update_trial "/proc/$_pid/cmdline" 2>/dev/null && kill -9 "$_pid"
+  watching && kill -9 "$_pid"
   sh /data/harmony/update_trial.sh watch > /dev/null 2>&1 < /dev/null &
   echo $! > "$WATCH_PID"
 }
@@ -254,6 +313,15 @@ previous_files() {
   echo end
 }
 
+# remove_added: the settings that came during the trial go (a mark that they were migrated would
+# stay beside the ones from before). Once the switch is certain, and before it: later, the version
+# that is back may have written new ones.
+remove_added() {
+  settings_files | while read -r _file; do
+    sed 's/^[^ ]* //' "$PREV/settings" | grep -qxF -- "$_file" || rm -f "$_file"
+  done
+}
+
 # put_back: every previous file beside its place under a second name (no room needed), then the switch
 # of an update. 1: a previous file is damaged, 2: not finished, again at the next start.
 put_back() {
@@ -268,6 +336,7 @@ put_back() {
   done < "$SWITCH_LIST.new"
   flush
   mv -f "$SWITCH_LIST.new" "$SWITCH_LIST" || return 2
+  remove_added
   sh /data/harmony/finish_install.sh
 }
 
@@ -277,7 +346,8 @@ go_back() {
   _to=$(cat "$PREV/prev_version")
   [ -s "$PREV/back" ] || echo "$1" > "$PREV/back"
   say "v$_bad does not work ($(cat "$PREV/back")): going back to v$_to"
-  put_back >> "$LOG" 2>&1
+  # (old: a switch that a start finished. The settings may have changed since, and stay)
+  [ "$(installed)" = old ] || put_back >> "$LOG" 2>&1
   case $? in
     0) ;;
     1) say "the previous programs are damaged: v$_bad stays"
@@ -285,7 +355,7 @@ go_back() {
        sh /data/harmony/finish_install.sh   # without a list: the new names go
        drop
        return ;;
-    *) say "not every previous file could be put in place: again at the next start"
+    *) say "not every previous file could be put in place (not enough room?): again at the next start, if no other update is installed before"
        return ;;
   esac
   for _file in /data/harmony/VERSION /data/harmony/remote_ui.version /etc/harmony_version; do
@@ -297,6 +367,16 @@ go_back() {
   else
     rm -f /data/harmony/installed_build
   fi
+  # the remotes take any other number than theirs for a new configuration: one that none has yet
+  _n=$(cat /data/harmony/config_version 2>/dev/null)
+  case "$_n" in
+    ''|*[!0-9]*) ;;
+    *) echo $((_n % 255 + 1)) > /data/harmony/config_version.new &&
+         mv -f /data/harmony/config_version.new /data/harmony/config_version ;;
+  esac
+  # a remote image of the version that did not work, which hub_rf kept for a resume (update.sh too)
+  rm -f /tmp/remote_ui.ota.gz /tmp/remote_manifest.json /tmp/remote_manifest.json.sig \
+        /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.gz /tmp/remote_ui-shared.ota.channel
   printf 'version=%s\nto=%s\nreason=%s\n' "$_bad" "$_to" "$(cat "$PREV/back")" > "$ROLLED_BACK.new" &&
     mv -f "$ROLLED_BACK.new" "$ROLLED_BACK"
   drop
@@ -306,9 +386,9 @@ go_back() {
 
 case "$1" in
   keep) keep "$2" "$3" || { drop; exit 1; } ;;
-  active) active ;;
+  refuses) refuses "$2" ;;
   start) begin ;;
   boot) begin boot ;;
   watch) watch ;;
-  *) echo "usage: $0 keep VERSION PENDING | active | start | boot | watch" >&2; exit 2 ;;
+  *) echo "usage: $0 keep VERSION PENDING | refuses VERSION | start | boot | watch" >&2; exit 2 ;;
 esac

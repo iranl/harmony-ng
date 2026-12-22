@@ -945,14 +945,18 @@ Returns running version, commit hash, build date, architecture, and whether an u
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
   update and are not turned off. If that has not happened 10 minutes after the services started, or
   at the start after three starts without it, the Hub puts the previous programs, scripts and
-  settings back and starts them. Changes made to the settings during the trial are lost then. The
-  web UI, Wi-Fi, plugins, and the Linux 6.18 kernel and root file system stay the new ones. During
-  the trial the previous files are in `/data/harmony/update_prev` (hard links, so the programs need
-  no room beyond the update's own), another update is refused (`failed`), and `update_state` is
-  `idle`. The version that came back is not on trial, and the Hub installs nothing by itself, so it
-  never goes back and forth. An update cannot go back when it crosses to another platform, or when
-  the previous files or the settings could not be kept (no room): it is installed all the same, and
-  its output or `/tmp/harmony-init.log` says so.
+  settings back and starts them. Changes made to the settings during the trial are lost then: a
+  setting that was added goes, an access token or account that was removed and a password that was
+  changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
+  again. The running activity stays, and the remotes get their configuration again. The web UI,
+  Wi-Fi, plugins, and the Linux 6.18 kernel and root file system stay the new ones. During the
+  trial the previous files are in `/data/harmony/update_prev` (hard links, so the programs need no
+  room beyond the update's own), another version is refused (`failed`), and `update_state` is
+  `idle`. When going back fails (no room), the Hub tries again at each start, and takes any update.
+  The version that came back is not on trial, and the Hub installs nothing by itself, so it never
+  goes back and forth. An update cannot go back when it crosses to another platform, or when the
+  previous files or the settings could not be kept (no room): it is installed all the same, and its
+  output or `/tmp/harmony-init.log` says so.
 
   `update_rolled_back` is there after the Hub went back, until an update succeeds:
   `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not

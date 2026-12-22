@@ -439,7 +439,7 @@ keep_previous() {
   [ -z "$STAGE" ] && [ -f "$TRIAL" ] || return 0
   [ ! -f "$PLUGIN_MARK" ] && sh "$TRIAL" keep "$NEW_VER" "$PENDING" 2>/dev/null && return 0
   rm -rf "$TRIAL_PREV" 2>/dev/null
-  echo "[!] The previous version could not be kept (not enough room?): the Hub cannot go back to it by itself if v${NEW_VER} does not work."
+  echo "[!] The previous version is not kept (not enough room, or it did not work): the Hub cannot go back to it by itself if v${NEW_VER} does not work."
 }
 
 # restart_services: the installed programs start; update_trial.sh watches them when they are new
@@ -2069,6 +2069,12 @@ do_apply() {
     return 1
   fi
 
+  # An update on trial, or being undone (update_trial.sh)
+  if [ -f "$TRIAL" ] && _why=$(sh "$TRIAL" refuses "$NEW_VER"); then
+    echo "[-] $_why"
+    return 1
+  fi
+
   # Major version guard
   LOCAL_MAJOR=$(echo "$LOCAL_VER" | cut -d. -f1)
   NEW_MAJOR=$(echo "$NEW_VER" | cut -d. -f1)
@@ -2683,13 +2689,6 @@ apply_lock_owner_runs() {
     grep -q 'update.sh' "/proc/$_owner/cmdline" 2>/dev/null
   fi
 }
-# apply_refused MESSAGE: ends an apply that took the lock before it began
-apply_refused() {
-  echo "[-] $1"
-  set_update_state failed
-  rm -f /tmp/hub_updating.flag 2>/dev/null
-  rm -rf "$APPLY_LOCK" 2>/dev/null
-}
 apply_locked() {
   # The rescue boot of a Hub with its data on a USB stick (the stick is not there): /data is the
   # flash's old copy. Programs of this root file system that a crossing staged wait for the boot
@@ -2726,14 +2725,10 @@ apply_locked() {
     sh /data/harmony/finish_install.sh
   fi
   if [ -e "$SWITCH_LIST" ]; then
-    apply_refused "The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
-    return 1
-  fi
-  # On trial: the version before it is the one known to work, and must not be replaced by this one.
-  # The same version again over an unwritten kernel has to go on
-  if [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /data/harmony/kernel_retry ] &&
-     [ -f "$TRIAL" ] && sh "$TRIAL" active; then
-    apply_refused "The Hub still checks that v$(cat "$TRIAL_PREV/version" 2>/dev/null) works, which takes up to 10 minutes after its start. Nothing was changed: run the update again then, or restart the Hub if it takes longer."
+    echo "[-] The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
+    set_update_state failed
+    rm -f /tmp/hub_updating.flag 2>/dev/null
+    rm -rf "$APPLY_LOCK" 2>/dev/null
     return 1
   fi
   pending_drop
