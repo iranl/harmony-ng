@@ -106,7 +106,6 @@ export const remoteConfig = {
   language: 'en',
   theme: 'classic',
   layout: 'grid',
-  physicalNavEnabled: false,
   fontSize: 'normal',
   numpadEnabled: true,
   noScreen: false,
