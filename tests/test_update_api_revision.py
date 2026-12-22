@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """POST /api/update-check and GET /api/update-status on a host build with its own release
 revision (tests/fixtures/platform/override_ota.h: PLATFORM_OTA_REVISION "2", so it runs x.y.z-2;
-private mock root, port 9149).
+private mock root, port 9156).
 
 - a client's remote_version compares the revision: x.y.z-3 is offered, x.y.z-1, x.y.z-2 and the
   plain x.y.z are not, and latest_version keeps x.y.z-2 (not x.y.z) when nothing is newer;
@@ -16,7 +16,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import BUILD_DIR, HubHarness, build_hub_daemon_test, build_mock_lib  # noqa: E402
 
-PORT = 9149
+PORT = 9156
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REV_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_ota_revision")
 RELEASES = "https://example.invalid/test-ota/releases"
