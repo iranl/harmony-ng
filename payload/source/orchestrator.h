@@ -259,11 +259,21 @@ void orch_set_mqtt_login(int (*fn)(void));
 int orch_enqueue_steps(const orch_step_t *steps, size_t count);
 
 /*
- * Non-blocking event tick called from main event loop.
- * Executes queued steps when timers expire.
- * Returns 1 if busy/running, 0 if idle.
+ * One pass of the machine: what is due goes out (the calling thread sends it), nothing is waited
+ * for. Returns 1 while something is still to be sent, else 0. hub_daemon runs the passes on the
+ * machine's own thread (orch_thread_start); a test calls it itself. One caller at a time.
  */
 int orch_tick(void);
+
+/*
+ * Starts and stops the thread that runs the passes: at the time of each step, and at once after a
+ * request. bus_waiting (hub_events_waiting, or NULL) tells how many events wait on the bus: the
+ * machine lets the main loop take them before it adds more than the bus' ring holds. The stop waits
+ * for the send in progress and leaves no key held (orch_cancel() first: the steps end there).
+ * Start returns 0, or -1 when there is no thread.
+ */
+int orch_thread_start(unsigned (*bus_waiting)(void));
+void orch_thread_stop(void);
 
 /*
  * Cancel running sequence immediately.

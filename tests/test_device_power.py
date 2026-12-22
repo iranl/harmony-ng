@@ -1700,10 +1700,14 @@ def ha_checks():
             check(st == 200 and ns == [("PowerOn", "Home Assistant not connected")],
                   "no bridge: the dry run marks the Combined device's ha step notSent", r)
             # the fan's toggle Flip (a power command by class) cannot be sent: the fan is not
-            # counted as on, so a second power on during the warm-up is not answered "running"
+            # counted as on, so a second power on during the warm-up is not answered "running" (until
+            # the machine's thread has tried the toggle, "running" is right: wait for its log line)
+            mark = log_len(log_path)
             st, r = power(hub, fan, "on", headers=auth)
+            w0, w1 = wait_log(log_path, mark, "step 'Power on DP fan' not sent")
             st2, r2 = power(hub, fan, "on", headers=auth)
-            check(st == 200 and r.get("state") == "started" and not (st2 == 200 and r2.get("state") == "running"),
+            check(st == 200 and r.get("state") == "started" and w1 is not None
+                  and not (st2 == 200 and r2.get("state") == "running"),
                   "no bridge: a toggle by class that could not be sent does not count the fan as on", "%s %s" % (r, r2))
             wait_quiet(hub, headers=auth)
             ws.close()

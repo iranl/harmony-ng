@@ -1663,9 +1663,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * the end of the last send or release, which dropped a real quick second press. */
     /* A Home Assistant slider or select value is a new request, not a second press: a slider
      * dragged sends its values in a burst, and the last one counts (12.4). A sequence's step
-     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step) */
+     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step, seq_step) */
     int ha_valued = is_ha && ha_cmd.has_value;
-    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !g_macro_step) {
+    int is_step = g_macro_step || (g_ha_ctx && g_ha_ctx->seq_step);
+    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !is_step) {
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
@@ -1718,7 +1719,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * for the duplicate filter either: a retry within 90 ms was answered 200 as if it had been
          * sent. Only a tap or press without a value, and not a sequence step, set that record
          * (above): clearing it for another would let another sender's duplicate through. */
-        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !g_macro_step &&
+        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !is_step &&
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
@@ -1977,7 +1978,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * logs nothing (one line per key press, not one per beat of a held key) */
         if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
             printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
-            if (!g_macro_step) s_last_press_ms = 0;
+            if (!is_step) s_last_press_ms = 0;
         }
         ret = HW_ERR_NO_CODE;
     }

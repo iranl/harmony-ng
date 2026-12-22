@@ -5322,7 +5322,7 @@ as that code, as a step naming no stored command does) carries `"error": <code>`
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 The commands after the Switched marker give no frame; when many are due together, at most 16 go out
-in one pass of the main loop and the rest in the next ones (14.6).
+at once and the rest when the bus has room (14.6).
 ```json
 {
   "type": "activity_progress",
@@ -6474,8 +6474,8 @@ on the main loop blocks at all:
   reference) fires on that device's commands, once their checks passed, as for any device.
 - Powering a `HomeAssistant` device by class, the engine takes a command Home Assistant still
   exports: a `power_on` with `exported: false` is passed over for an exported `power_toggle`.
-- Results are read by the main loop, which can be busy for seconds (an activity step's device
-  gap, a test sequence, an MQTT job). A command's 2 s end only once the main loop has read the
+- Results are read by the main loop, which can be busy for seconds (a command list's gaps, a
+  test sequence, an MQTT job). A command's 2 s end only once the main loop has read the
   bridge's socket empty after them, and at the latest 2 s later: an answer that came in time and
   waited unread counts. So a sender can wait up to 4 s when the main loop was busy.
 - The table of 32 entries holds every sent command, waited for or not; a full table drops the
@@ -7193,12 +7193,11 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
 - **Size.** Names, texts and request ids are cut as in 14.1, so an event stays under 1 KB.
 - **The bus.** Events wait in a ring of 64 that every event type shares and that the main loop
   empties once per pass (every 40 ms when it is idle); when it is full, the oldest event is
-  dropped and counted in the log. The main loop also sends the activity's steps, and does not
-  empty the ring while it sends: an infrared step and its gap can take a second, while keys,
-  REST and MQTT threads go on emitting. The background steps that are due together (the steps
-  after the Switched marker, up to 128) go out at most 16 in a pass, the rest in the next ones after
-  the ring is emptied: each send gives an event (two with the `button` of an MQTT-type device). A
-  client that sees a gap in `seq`
+  dropped and counted in the log. An activity's steps are sent by a thread of their own, so the
+  ring is emptied while a step goes out. The background steps that are due together (the steps
+  after the Switched marker, up to 128) go out at most 16 at once, and with more than 16 events
+  waiting in the ring the next step waits until the main loop has taken them: each send gives an
+  event (two with the `button` of an MQTT-type device). A client that sees a gap in `seq`
   lost events: it reloads the state it keeps (the snapshot, 10.14).
 
 ### 14.7 Relation to the other events

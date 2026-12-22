@@ -398,6 +398,10 @@ int main(int argc, char **argv) {
     }
     plugin_mgr_init();
 
+    /* The activity machine sends its steps on its own thread; without one the main loop runs it */
+    int orch_on_thread = orch_thread_start(hub_events_waiting) == 0;
+    if (!orch_on_thread) HUB_LOG_WARN("Orch: no thread for the activity steps, the main loop sends them");
+
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
     /* A key held when the previous hub_daemon died (a deploy, the OOM killer) stays pressed on
@@ -476,8 +480,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Tick Activity Orchestrator state machine & delays */
-        orch_tick();
+        if (!orch_on_thread) orch_tick();
         /* Tick device command macros (hw_macro.c) */
         hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
@@ -529,6 +532,7 @@ int main(int argc, char **argv) {
     hw_macro_cancel_all();
     bt_script_cancel(NULL);
     orch_cancel();
+    orch_thread_stop();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();
     hbus_shutdown();

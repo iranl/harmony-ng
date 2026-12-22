@@ -106,6 +106,8 @@ typedef struct ha_send_ctx {
     const cJSON *value;      /* the caller's "value" as it was given (a slider number, a select option) */
     int value_not_int;       /* the caller's "value" is not an integer: only a Home Assistant command takes it */
     int mqtt_login;          /* route HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
+    int seq_step;            /* a step of an activity's sequence or of a device-power job: no pulse of a
+                              * remote, so the 90 ms duplicate filter leaves it alone (hw_action.c) */
     int wait;                /* HA_WAIT_*: applies to a tap only (12.4) */
     ha_done_fn done;         /* HA_WAIT_CALLBACK */
     void *done_arg;
@@ -128,6 +130,7 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->value = NULL;
     c->value_not_int = 0;
     c->mqtt_login = 0;
+    c->seq_step = 0;
     c->wait = HA_WAIT_NONE;
     c->done = NULL;
     c->done_arg = NULL;

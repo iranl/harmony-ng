@@ -29,8 +29,10 @@
  *
  * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
  * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
- * that), the sends are recorded with their time. The machine is driven as the daemon drives it:
- * by passes of orch_tick_locked() a millisecond apart, on a simulated clock (orch_sandbox.h).
+ * that), the sends are recorded with their time. The scenarios run twice: on the machine's own thread
+ * (orch_thread_start()), as hub_daemon runs it, and driven by passes of orch_tick_locked() a
+ * millisecond apart. The passes run on a simulated clock (orch_sandbox.h), so their times are exact
+ * and a machine that stalls changes nothing; on the thread, in real time, no step may be early.
  */
 #include "orch_sandbox.h"
 
@@ -317,36 +319,47 @@ static long at(const char *text) {
     return r;
 }
 
-/* text went out planned ms after the start: never before, and later only by the passes that the
- * Switched markers on the way take (one each, a millisecond; no plan here has more than two) */
-#define LATE_MS 2
+/* how late a step may be: on the simulated clock only by the passes that the Switched markers on the
+ * way take (one each, a millisecond; no plan here has more than two), in real time much more (a CI
+ * machine can stand still for a few hundred ms) */
+static long late_ms(void) { return s_real_clock ? 1000 : 2; }
+
+/* text went out planned ms after the start: never before, and at most late_ms() late */
 static void check_at(const char *text, long planned) {
     long t = at(text);
     char what[256];
     snprintf(what, sizeof(what), "'%s' at %ld ms (planned %ld)", text, t, planned);
-    check(t >= planned && t <= planned + LATE_MS, what);
+    check(t >= planned && t <= planned + late_ms(), what);
 }
 
-/* text went out ms after other (both measured): the gap the plan gives them */
+/* then went out gap ms after first, as planned. In real time the first of a tail can be late and the
+ * next one still on time: there only the order and the upper limit count */
 static void check_gap(const char *first, const char *then, long gap) {
     long a = at(first), b = at(then);
     char what[300];
     snprintf(what, sizeof(what), "'%s' %ld ms after '%s' (planned %ld)", then, b - a, first, gap);
-    check(a >= 0 && b >= 0 && b - a >= gap && b - a <= gap + LATE_MS, what);
+    check(a >= 0 && b >= 0 && b - a >= (s_real_clock ? 0 : gap) && b - a <= gap + late_ms(), what);
 }
 
 /* ---- driving the machine ---------------------------------------------------------------------- */
-/* one pass of the machine, as the daemon's loop gives it, then a millisecond */
+/* one pass of the machine (none when its thread makes them), then a millisecond */
 static void pump_once(void) {
+    if (s_real_clock) {
+        usleep(1000);
+        return;
+    }
     queue_lock();
     orch_tick_locked();
     queue_unlock();
     s_now_ms++;
 }
 
+/* under the queue lock: a pass on the thread has made its event and frame, too */
 static int idle_now(void) {
     orch_status_t st;
+    queue_lock();
     orch_get_status(&st);
+    queue_unlock();
     return !st.busy && !st.sending && !st.queued[0];
 }
 
@@ -549,7 +562,7 @@ static void scenario_tail_takeover(void) {
     long menu = at("send tv/Menu");
     char what[128];
     snprintf(what, sizeof(what), "tv/Menu at its planned time, 300 ms after Switched (%ld)", menu - sw);
-    check(sw >= 0 && menu - sw == 300, what);
+    check(sw >= 0 && menu - sw >= 300 && menu - sw <= 300 + (s_real_clock ? late_ms() : 0), what);
     check_gap("send tv/Menu", "send av/Stop", 50);
     check(count_prefix("progress B starting 1/7 'Tail of the last switch: Delay ") == 1,
           "a frame for the leading wait of the tail (until tv/Menu is due)");
@@ -693,6 +706,7 @@ static void scenario_same_pass(void) {
 }
 
 static void run_all(void) {
+    printf("[-] The machine %s\n", s_real_clock ? "on its own thread" : "driven by passes");
     scenario_start();
     scenario_stop_tail();
     scenario_queue();
@@ -701,7 +715,7 @@ static void run_all(void) {
     scenario_help();
     scenario_cancel();
     scenario_device_job();
-    scenario_same_pass();
+    if (!s_real_clock) scenario_same_pass(); /* makes its passes itself */
 }
 
 int main(void) {
@@ -753,6 +767,13 @@ int main(void) {
     main_step(p, STEP_ACT_DEVICE_CMD, "box", "PowerOff", 300);
     main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
 
+    s_real_clock = 1;
+    check(orch_thread_start(NULL) == 0, "the machine's thread starts");
+    run_all();
+    reset_to("-1");
+    orch_thread_stop();
+    s_now_ms = get_now_ms(); /* the simulated clock goes on from the real one */
+    s_real_clock = 0;
     run_all();
     reset_to("-1");
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");

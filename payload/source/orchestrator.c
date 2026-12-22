@@ -11,6 +11,7 @@
 #include "resource_cache.h"
 #include "bt_common.h"
 #include "hub_log.h"
+#include "mono_cond.h"
 
 #define ORCH_LOG(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_DEFAULT || g_dry_run) { \
@@ -41,14 +42,30 @@ static char g_current_act[32] = ORCH_POWEROFF_ID;
 static char g_target_act[32] = ORCH_POWEROFF_ID;
 static pthread_mutex_t g_act_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* The step queues (g_queue, g_bg_queue and their counters) are run by the main loop (orch_tick)
- * and replaced by requests from HTTP workers and shim clients. Without one lock over both, two
- * requests at the same moment could both pass the busy check and build their transitions into
- * the same queue, and a request could rewrite the queue orch_tick was running. Recursive: the
- * main loop starts a queued request from inside orch_tick. Always taken before g_act_lock. */
+/* Values one thread writes under a lock and others read without it (orch_is_busy(),
+ * orch_is_sending(): a request thread's quick look) */
+#define AT_GET(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
+#define AT_SET(x, v) __atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
+
+/* The step queues (g_queue, g_bg_queue and their counters) are run by the machine (orch_tick, on
+ * its own thread in hub_daemon) and replaced by requests from the main loop, HTTP workers and shim
+ * clients. Without one lock over both, two requests at the same moment could both pass the busy
+ * check and build their transitions into the same queue, and a request could rewrite the queue the
+ * machine was running. Recursive: the machine starts a queued request from inside its pass. Always
+ * taken before g_act_lock.
+ *
+ * It is never held while a command is sent (send_begin(), send_end()): a send can take as long as
+ * its signal and take other locks (the MQTT client's, which the main loop holds while a message
+ * asks for a switch and so takes this lock). */
 static pthread_mutex_t g_queue_lock;
 static pthread_once_t g_queue_lock_once = PTHREAD_ONCE_INIT;
+/* What the machine's thread sleeps on: a request, or the end of a cancel's sends, counts one up
+ * and signals. A lock of its own, taken last and held for nothing else. */
+static pthread_mutex_t g_wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wake_cond; /* CLOCK_MONOTONIC (mono_cond.h) */
+static unsigned g_wake_seq;
 static void queue_lock_init(void) {
+    mono_cond_init(&g_wake_cond);
     pthread_mutexattr_t a;
     pthread_mutexattr_init(&a);
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
@@ -61,6 +78,40 @@ static void queue_lock(void) {
 }
 static void queue_unlock(void) {
     pthread_mutex_unlock(&g_queue_lock);
+}
+static void orch_wake(void) {
+    pthread_mutex_lock(&g_wake_lock);
+    g_wake_seq++;
+    pthread_cond_signal(&g_wake_cond);
+    pthread_mutex_unlock(&g_wake_lock);
+}
+/* The end of a request: the machine looks at once at what it changed */
+static void queue_unlock_wake(void) {
+    queue_unlock();
+    orch_wake();
+}
+
+/* Who sends now, with the queue lock released (written under it). One thread at a time: the
+ * machine for its steps and held keys, or a cancel for the release of the held keys. Meanwhile a
+ * request changes what comes next (the queues, g_queued_act), never the keys held (g_held), which
+ * belong to the thread that sends. */
+enum { SENDER_NONE = 0, SENDER_MACHINE, SENDER_CANCEL };
+static int g_sender;
+/* Counts the times the queues were replaced or emptied: a send that ends under another number has
+ * nothing to do with them any more. Queue lock. */
+static unsigned g_gen;
+/* The held keys are released before anything else goes out: a new sequence, or a cancel during a
+ * send, asks for it. Queue lock. */
+static int g_release_held;
+
+/* The queue lock is held once on entry and on return of send_end(), and not between them */
+static void send_begin(int who) {
+    AT_SET(g_sender, who);
+    queue_unlock();
+}
+static void send_end(void) {
+    queue_lock();
+    AT_SET(g_sender, SENDER_NONE);
 }
 
 /* A start or power off asked while a transition runs: it starts when that one has completed.
@@ -122,8 +173,8 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
 /*
  * The activity transition as a state machine (docs/ACTIVITY_FSM_DESIGN.md 3). The activity's
  * state is g_state: Idle and Running between transitions, Starting or Stopping (by the target)
- * while one runs. A transition runs on two tracks, each one step at a time, both driven by
- * orch_tick_locked() at every pass of the main loop:
+ * while one runs. A transition runs on two tracks, each one step at a time, both driven by the
+ * passes of orch_tick_locked() on the machine's thread (orch_thread()):
  *
  *   main track (g_queue, step i = g_current_step):
  *     None ──orch_enqueue_steps()──> Due(0)
@@ -176,13 +227,14 @@ static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
  * (after a Switched marker), the wait after a step that went out. orch_tick_locked() itself makes
  * the other changes: it moves g_current_step on after a send, and Timed to Due when the wait is over. */
 static void main_track_start(size_t count) {
-    g_queue_len = count;
+    g_gen++;
+    AT_SET(g_queue_len, count);
     g_current_step = 0;
     g_step_state = count ? ORCH_STEP_DUE : ORCH_STEP_NONE;
 }
 
 static void main_track_clear(void) {
-    g_queue_len = 0;
+    AT_SET(g_queue_len, 0);
     g_current_step = 0;
     g_step_state = ORCH_STEP_NONE;
 }
@@ -325,7 +377,7 @@ static const char *orch_state_name(orch_state_t st) {
 /* emit 0: the state changes without an event, for a transition whose steps are not queued yet
  * (its event follows once they are, so it carries the right sending flag) */
 static void set_state_ex(orch_state_t st, int emit) {
-    g_state = st;
+    AT_SET(g_state, st);
     char line[16];
     snprintf(line, sizeof(line), "%s\n", orch_state_name(st));
     (void)atomic_file_write_str("/tmp/activity_state", line);
@@ -359,7 +411,7 @@ static void set_state(orch_state_t st) {
 /* The activity file changed (a restore, an import, a reload): the activity the Hub reports as
  * running may be gone. Staying "running" in it until the next restart left a power off with
  * nothing to send. Event bus sink, main loop. */
-static int g_recheck_current = 0; /* the file changed during a transition: check at its end */
+static int g_recheck_current = 0; /* the file changed during a transition: check at its end (queue lock) */
 
 static void orch_check_current_known(void) {
     char cur[32];
@@ -387,11 +439,10 @@ static void orch_config_sink(const hub_event_t *ev, void *user) {
         if (cJSON_IsString(f) && strcmp(f->valuestring, "activities") == 0) activities = 1;
     }
     if (!activities) return;
-    if (orch_is_busy() || orch_is_sending()) {
-        g_recheck_current = 1;
-        return;
-    }
-    orch_check_current_known();
+    queue_lock();
+    if (orch_is_busy() || orch_is_sending()) g_recheck_current = 1;
+    else orch_check_current_known();
+    queue_unlock();
 }
 
 int orch_init(void) {
@@ -424,7 +475,8 @@ void orch_set_progress_callback(orch_progress_cb cb, void *user_data) {
 }
 
 int orch_is_busy(void) {
-    return (g_state == ORCH_STATE_STARTING || g_state == ORCH_STATE_STOPPING);
+    orch_state_t st = AT_GET(g_state);
+    return (st == ORCH_STATE_STARTING || st == ORCH_STATE_STOPPING);
 }
 
 int orch_get_queued_activity(char *buf, size_t len) {
@@ -480,7 +532,7 @@ static int activity_known(const char *id) {
 }
 
 /* g_current_act copied under g_act_lock, for code that reads it without holding the lock: the
- * main loop and request threads both write it (switch, cancel, check of the saved activity) */
+ * machine and request threads both write it (switch, cancel, check of the saved activity) */
 static void current_act_copy(char *buf, size_t len) {
     pthread_mutex_lock(&g_act_lock);
     snprintf(buf, len, "%s", g_current_act);
@@ -501,7 +553,7 @@ static void orch_start_queued(void) {
      * queue in the same hold of g_act_lock that makes the state starting (or stopping). Emptied
      * here, a reader between the two saw nothing running, nothing queued and nothing being sent,
      * and an update was let through just before the queued switch began (CI, 2026-11-28). The
-     * queue cannot change meanwhile: requests take the queue lock, which the main loop holds. */
+     * queue cannot change meanwhile: requests take the queue lock, which this pass holds. */
     char cur[sizeof(g_current_act)];
     snprintf(cur, sizeof(cur), "%s", g_current_act);
     pthread_mutex_unlock(&g_act_lock);
@@ -530,11 +582,11 @@ static void orch_start_queued(void) {
 }
 
 int orch_is_sending(void) {
-    return g_queue_len > 0 || g_bg_len > 0 || hold_active();
+    return AT_GET(g_queue_len) > 0 || AT_GET(g_bg_len) > 0 || AT_GET(g_sender) != SENDER_NONE || hold_active();
 }
 
 /* Returns a copy taken under the lock, one buffer per thread (as config_store.c does): a caller
- * on an HTTP worker reads it while the main loop may be switching the activity. The copy stays
+ * on an HTTP worker reads it while the machine may be switching the activity. The copy stays
  * valid until the same thread calls again. */
 const char *orch_get_current_activity(void) {
     static __thread char s_copy[sizeof(g_current_act)];
@@ -554,8 +606,6 @@ orch_state_t orch_get_state(void) {
     return st;
 }
 
-static void cancel_locked(void);
-
 int orch_input_position(const char *id, const char *set, char current[64]) {
     queue_lock();
     int status = set && (g_queue_len || orch_is_sending()) ? 409 :
@@ -564,26 +614,35 @@ int orch_input_position(const char *id, const char *set, char current[64]) {
     return status;
 }
 
+/* The steps end at once, whatever is being sent: the command that is going out is the last one.
+ * The held keys are released here, or by the thread that sends when its send ends. */
 void orch_cancel(void) {
     queue_lock();
-    cancel_locked();
-    queue_unlock();
-}
-
-static void cancel_locked(void) {
-    hold_release();
-    hw_ir_cancel(IR_PORT_ALL);
-    clear_activity_target();
+    g_gen++;
     /* empty the queues first, so the state event below says nothing is being sent */
     main_track_clear();
     g_device_job[0] = '\0';
     g_warm_n = 0;
     pthread_mutex_lock(&g_bg_lock);
-    g_bg_len = 0;
+    AT_SET(g_bg_len, 0);
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
     pthread_mutex_unlock(&g_bg_lock);
     pthread_mutex_lock(&g_act_lock);
     g_queued_act[0] = '\0'; /* a cancel is the user's last word too */
+    pthread_mutex_unlock(&g_act_lock);
+    if (g_sender == SENDER_NONE) {
+        /* a switch asked from here on is queued behind this cancel (switch_activity_locked) */
+        send_begin(SENDER_CANCEL);
+        hold_release();
+        hw_ir_cancel(IR_PORT_ALL);
+        send_end();
+        g_release_held = 0;
+    } else {
+        g_release_held = 1;
+        hw_ir_cancel(IR_PORT_ALL); /* ends the burst going out; takes the player's own lock only */
+    }
+    clear_activity_target();
+    pthread_mutex_lock(&g_act_lock);
     /* Only a power off in progress ends as PowerOff. g_target_act is "-1" by default and stays so
      * when the activity was restored from flash and never switched in this run: a clean stop of
      * the daemon (SIGTERM at a reboot) used to take that for a power off and saved "-1", so every
@@ -602,15 +661,16 @@ static void cancel_locked(void) {
     orch_state_t st = g_state;
     pthread_mutex_unlock(&g_act_lock);
     if (g_progress_cb) g_progress_cb(cur, st, 0, 0, "Sequence cancelled", 0, -1, g_cb_user_data);
+    queue_unlock_wake();
 }
 
 int orch_enqueue_steps(const orch_step_t *steps, size_t count) {
     if (count > ORCH_MAX_STEPS) return -1;
     queue_lock();
-    hold_release(); /* a key a step of the transition before still holds */
+    g_release_held = 1; /* a key a step of the transition before still holds: before the first step */
     memcpy(g_queue, steps, count * sizeof(orch_step_t));
     main_track_start(count);
-    queue_unlock();
+    queue_unlock_wake();
     return 0;
 }
 
@@ -619,9 +679,9 @@ static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) 
     pthread_mutex_lock(&g_bg_lock);
     if (bg_steps && count > 0) {
         memcpy(g_bg_queue, bg_steps, count * sizeof(orch_bg_step_t));
-        g_bg_len = count;
+        AT_SET(g_bg_len, count);
     } else {
-        g_bg_len = 0;
+        AT_SET(g_bg_len, 0);
     }
     pthread_mutex_unlock(&g_bg_lock);
 }
@@ -631,7 +691,7 @@ static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) 
  * Switched markers: the input a start selects, the devices a stop tail switches off), as main
  * steps for the front of the next transition, in the order they were due and with the same gaps
  * (a leading delay when the first one is not due yet). A new request used to drop them. The
- * steps taken are marked sent, so the main loop does not send them as well. Returns the count.
+ * steps taken are marked sent, so the machine does not send them as well. Returns the count.
  */
 static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     size_t n = 0;
@@ -697,9 +757,11 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
  * device releases the key that device still holds, while a background step after Switched may
  * hold a key of another device at the same time. A cancel or a new transition releases them all.
  * Infrared has one transmitter: a held infrared key also ends when another infrared command
- * goes out (hw_action.h). Main loop only (orch_tick, under the queue lock). */
+ * goes out (hw_action.h). Read and written by the thread that sends (g_sender), or under the queue
+ * lock while none does. */
 #define ORCH_MAX_HOLDS 8
 static hw_hold_t g_held[ORCH_MAX_HOLDS];
+static int g_held_n; /* how many are active, for orch_is_sending() on any thread */
 /* the hold came from Help: its ticks go out with origin repair, as its press (12.4); from a
  * device-power job: with its caller */
 static uint8_t g_held_repair[ORCH_MAX_HOLDS];
@@ -708,7 +770,15 @@ static orch_caller_t g_held_caller[ORCH_MAX_HOLDS];
 static char g_held_act[ORCH_MAX_HOLDS][32];
 static int g_held_step[ORCH_MAX_HOLDS];
 /* the "id" of the request of the running device-power job, "" for none. Queue lock. */
-static char g_job_request_id[65];
+#define ORCH_REQUEST_ID_SIZE 65
+static char g_job_request_id[ORCH_REQUEST_ID_SIZE];
+static char g_held_request_id[ORCH_MAX_HOLDS][ORCH_REQUEST_ID_SIZE];
+
+static void held_count(void) {
+    int n = 0;
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) n += g_held[i].active ? 1 : 0;
+    AT_SET(g_held_n, n);
+}
 
 static int (*s_mqtt_login)(void);
 
@@ -720,23 +790,25 @@ void orch_set_mqtt_login(int (*fn)(void)) {
  * device-power job's step with its caller's origin and route (over MQTT the broker login counts
  * now, as for a queued MQTT job), a Help step with origin repair, any other with origin activity.
  * act and nr, for the device_command event: the activity and the number of the step's
- * activity_progress frame (0: it has none) */
-static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller, const char *act, int nr) {
+ * activity_progress frame (0: it has none); request_id: that of the job */
+static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller, const char *act, int nr,
+                          const char *request_id) {
     if (caller && caller->set) {
         ha_ctx_init(c, caller->origin);
         c->route = caller->route;
         c->mqtt_login = caller->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : caller->mqtt_login);
-        c->request_id = g_job_request_id;
+        c->request_id = request_id;
     } else {
         ha_ctx_init(c, repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
         c->activity = act;
         c->step = nr;
     }
+    c->seq_step = 1; /* two equal steps in a row both go out, however short the delay between them */
 }
 
 /* The context a held key's press went out with, for its ticks and its release; pop it after */
 static ha_send_ctx_t *held_ctx_push(int i, ha_send_ctx_t *c) {
-    step_ctx_init(c, g_held_repair[i], &g_held_caller[i], g_held_act[i], g_held_step[i]);
+    step_ctx_init(c, g_held_repair[i], &g_held_caller[i], g_held_act[i], g_held_step[i], g_held_request_id[i]);
     return ha_ctx_push(c);
 }
 
@@ -745,8 +817,10 @@ static void held_release(int i) {
     ha_send_ctx_t *hprev = held_ctx_push(i, &hctx);
     hw_hold_release(&g_held[i]);
     ha_ctx_pop(hprev);
+    held_count();
 }
 
+/* By the thread that sends */
 static void hold_release(void) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
         if (!g_held[i].active) continue;
@@ -794,36 +868,69 @@ static int hold_press(const orch_step_t *step) {
     const ha_send_ctx_t *x = g_ha_ctx;
     snprintf(g_held_act[i], sizeof(g_held_act[i]), "%s", x && x->activity ? x->activity : "");
     g_held_step[i] = x ? x->step : 0;
+    snprintf(g_held_request_id[i], sizeof(g_held_request_id[i]), "%s", x && x->request_id ? x->request_id : "");
     ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
-    return hw_hold_press_ref(slot, step->device_id, 0,
-                             step->command_id[0] ? step->command_id : NULL,
-                             step->command_name,
-                             step->transport[0] ? step->transport : NULL,
-                             step->plugin[0] ? step->plugin : NULL,
-                             hold, get_now_ms()); /* id or name, as a tap */
+    int rc = hw_hold_press_ref(slot, step->device_id, 0,
+                               step->command_id[0] ? step->command_id : NULL,
+                               step->command_name,
+                               step->transport[0] ? step->transport : NULL,
+                               step->plugin[0] ? step->plugin : NULL,
+                               hold, get_now_ms()); /* id or name, as a tap */
+    held_count();
+    return rc;
 }
 
 static int hold_active(void) {
-    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
-        if (g_held[i].active) return 1;
-    }
-    return 0;
+    return AT_GET(g_held_n) > 0;
 }
 
-/* Keeps the held keys down, and releases each when its time is up; 1 while a key is held. The
- * release of the last key, with nothing left to send, publishes sending false (a held key counts
- * as sending, orch_is_sending()) and runs the check an activities change left for then. */
+/* Nothing is left to send (queue lock held): publishes sending false, and runs the check an
+ * activities change left for then */
+static void publish_at_rest(void) {
+    if (orch_is_sending()) return;
+    pthread_mutex_lock(&g_act_lock);
+    set_state(g_state);
+    pthread_mutex_unlock(&g_act_lock);
+    if (g_recheck_current && !orch_is_busy()) {
+        g_recheck_current = 0;
+        orch_check_current_known();
+    }
+}
+
+/* Keeps the held keys down, and releases each when its time is up, or all of them when a new
+ * sequence or a cancel asked for it (g_release_held); 1 while a key is held. The release of the
+ * last key, with nothing left to send, publishes sending false (a held key counts as sending,
+ * orch_is_sending()) and runs the check an activities change left for then. Queue lock held once,
+ * released for each send. */
 static int hold_service(uint64_t now) {
     int holding = 0, released = 0;
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (g_release_held) { /* also when asked during one of the sends below: from the first key */
+            g_release_held = 0;
+            holding = 0;
+            i = -1;
+            if (!hold_active()) break;
+            released = 1;
+            send_begin(SENDER_MACHINE);
+            hold_release();
+            send_end();
+            continue;
+        }
         if (!g_held[i].active) continue;
+        if (now < hw_hold_next_ms(&g_held[i])) {
+            holding = 1;
+            continue;
+        }
         char cmd[sizeof(g_held[i].command)], dev[sizeof(g_held[i].target)];
         snprintf(cmd, sizeof(cmd), "%s", g_held[i].command);
         snprintf(dev, sizeof(dev), "%s", g_held[i].target);
+        send_begin(SENDER_MACHINE);
         ha_send_ctx_t hctx;
         ha_send_ctx_t *hprev = held_ctx_push(i, &hctx);
         int still = hw_hold_tick(&g_held[i], now);
         ha_ctx_pop(hprev);
+        held_count();
+        send_end();
         if (still) {
             holding = 1;
         } else {
@@ -831,28 +938,26 @@ static int hold_service(uint64_t now) {
             ORCH_LOG("Orch: release held '%s' (device '%s')", cmd, dev);
         }
     }
-    if (released && !holding && g_queue_len == 0 && g_bg_len == 0) {
-        pthread_mutex_lock(&g_act_lock);
-        set_state(g_state);
-        pthread_mutex_unlock(&g_act_lock);
-        if (g_recheck_current && !orch_is_busy()) {
-            g_recheck_current = 0;
-            orch_check_current_known();
-        }
-    }
+    if (released && !holding) publish_at_rest();
     return holding;
 }
 
-/* Sends one step, nr as for step_ctx_init(); returns 0, or the negative result of the send (the
- * command did not go out). A Home Assistant step without a bridge is 503 (12.4: the frame's "error": 503). */
-static int execute_step(const orch_step_t *step, int nr) {
+/* What a step goes out with besides its own fields, copied while the queue lock is held: the
+ * activity its device_command event names (a transition's steps where it goes, Help's the activity
+ * that runs, 14.2), the number of its frame (0: none), its job's request id */
+typedef struct {
+    char act[sizeof(g_current_act)];
+    int nr;
+    char request_id[ORCH_REQUEST_ID_SIZE];
+} step_from_t;
+
+/* Sends one step, on the thread that sends, without the queue lock; returns 0, or the negative
+ * result of the send (the command did not go out). A Home Assistant step without a bridge is 503
+ * (12.4: the frame's "error": 503). */
+static int execute_step(const orch_step_t *step, const step_from_t *from) {
     int rc = 0;
     ha_send_ctx_t hctx;
-    /* a transition's steps name where it goes, Help's the activity that runs (14.2) */
-    char act[sizeof(g_current_act)];
-    if (step->repair) current_act_copy(act, sizeof(act));
-    else snprintf(act, sizeof(act), "%s", g_target_act);
-    step_ctx_init(&hctx, step->repair, &step->caller, act, nr);
+    step_ctx_init(&hctx, step->repair, &step->caller, from->act, from->nr, from->request_id);
     /* the step's fixed value of a Home Assistant slider or select (12.4) */
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
@@ -939,9 +1044,8 @@ static int execute_step(const orch_step_t *step, int nr) {
     }
     g_macro_step = 0;
     if (rc == HW_ERR_QUEUE_FULL) {
-        /* called from orch_tick under the queue lock, which every write of g_target_act holds */
         HUB_LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
-                 g_target_act, step->description, step->device_id, step->command_name);
+                 from->act, step->description, step->device_id, step->command_name);
     } else if (rc != 0) {
         HUB_LOG_WARN("Orch: step '%s' not sent (device '%s', command '%s', result %d)", step->description,
                  step->device_id, step->command_name, rc);
@@ -955,6 +1059,40 @@ static int execute_step(const orch_step_t *step, int nr) {
     ha_ctx_pop(hprev);
     cJSON_Delete(step_val);
     return rc;
+}
+
+/* A main step as it goes out: execute_step(), with the checks of a generated input step. A partial
+ * menu operation (including cancel) has no known destination, and a rejected arrow must never be
+ * followed by a blind OK press. */
+static int send_main_step(const orch_step_t *step, const step_from_t *from) {
+    if (step->type == STEP_ACT_INPUT_UNAVAILABLE) return -1;
+    if (!step->input_revision || g_dry_run) return execute_step(step, from);
+    if (!config_input_position(step->device_id, step->input_revision, -1) ||
+        hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL) ||
+        execute_step(step, from) != 0)
+        return -1;
+    if (step->input_end && !config_input_position(step->device_id, step->input_revision, step->input_end - 1)) return -1;
+    return 0;
+}
+
+/* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
+ * nr: the number of its frame, 0 for a tail step. Queue lock held once. Returns 1 when the queues
+ * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
+ * result is nobody's, and the keys held are released. *rc: the result of the send. */
+static int send_step(const orch_step_t *step, int nr, int *rc) {
+    step_from_t from;
+    if (step->repair) current_act_copy(from.act, sizeof(from.act));
+    else snprintf(from.act, sizeof(from.act), "%s", g_target_act);
+    from.nr = nr;
+    snprintf(from.request_id, sizeof(from.request_id), "%s", g_job_request_id);
+    unsigned gen = g_gen;
+    send_begin(SENDER_MACHINE);
+    *rc = nr ? send_main_step(step, &from) : execute_step(step, &from);
+    send_end();
+    if (gen == g_gen) return 1;
+    hold_service(get_now_ms()); /* the key this step may have pressed goes too (g_release_held) */
+    publish_at_rest();
+    return 0;
 }
 
 static int orch_tick_locked(void);
@@ -972,7 +1110,7 @@ int orch_tick(void) {
 }
 
 /* Every step gives a device_command event: more than this in one pass could fill the bus' ring
- * before the main loop empties it (docs/API.md 14.6) */
+ * before the main loop empties it (docs/API.md 14.6; also ORCH_BUS_WAITING_MAX) */
 #define ORCH_BG_STEPS_PER_PASS 16
 
 /* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
@@ -1005,10 +1143,11 @@ static void bg_end_macro(uint16_t group) {
  * ends (sending false, if the main track has ended too). */
 static void tail_track_run(uint64_t now) {
     if (g_bg_len > 0) {
+        /* static: one pass at a time, and the steps stay off the thread's stack */
+        static orch_step_t due;
         int any_pending = 0;
         /* the rest goes out in the next pass, after the events of these left the bus */
         for (int sent = 0;; sent++) {
-            orch_step_t due;
             uint64_t due_target = 0;
             size_t pos = 0, len = 0;
             int found = 0;
@@ -1032,7 +1171,8 @@ static void tail_track_run(uint64_t now) {
             if (!found) break;
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
-            int due_rc = execute_step(&due, 0);
+            int due_rc = 0;
+            if (!send_step(&due, 0, &due_rc)) return; /* cancelled, or a new transition took over */
             if (due_rc != 0 && due.macro_stop && due.macro_group) bg_end_macro(due.macro_group);
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
@@ -1046,7 +1186,7 @@ static void tail_track_run(uint64_t now) {
         }
         if (!any_pending) {
             pthread_mutex_lock(&g_bg_lock);
-            g_bg_len = 0;
+            AT_SET(g_bg_len, 0);
             pthread_mutex_unlock(&g_bg_lock);
             if (g_step_state == ORCH_STEP_NONE) {
                 /* the last background step went out: publish sending false */
@@ -1143,18 +1283,22 @@ static int sequence_end(void) {
     return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
 }
 
-/* One pass of the machine (queue lock held): the held keys, then the tail track, then at most
- * one move of the main track: at Due(i) a Switched marker, or a command or a delay that goes out
- * (then Timed for its hold and delay); at Due past the last step, the end. Returns 1 while
- * something is still to be sent. */
+/* One pass of the machine (queue lock held once; released for each send): the held keys, then the
+ * tail track, then at most one move of the main track: at Due(i) a Switched marker, or a command or
+ * a delay that goes out (then Timed for its hold and delay); at Due past the last step, the end.
+ * One caller at a time (the machine's thread, or a test). Returns 1 while something is still to be
+ * sent. */
 static int orch_tick_locked(void) {
+    if (g_sender != SENDER_NONE) return 1; /* a cancel releases the held keys: it wakes the machine */
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
 
     tail_track_run(now);
 
     if (g_step_state == ORCH_STEP_NONE) {
-        return (g_bg_len > 0 || holding) ? 1 : 0;
+        /* a switch asked during a send while no transition ran */
+        if (g_queued_act[0] && !orch_is_busy() && !g_device_job[0]) orch_start_queued();
+        return (g_bg_len > 0 || g_queue_len > 0 || holding) ? 1 : 0;
     }
 
     if (g_step_state == ORCH_STEP_TIMED) {
@@ -1170,21 +1314,10 @@ static int orch_tick_locked(void) {
         }
         ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
-        /* A partial menu operation (including cancel) has no known destination.
-         * A rejected arrow must never be followed by a blind OK press. */
-        int step_rc;
-        if (step->type == STEP_ACT_INPUT_UNAVAILABLE) {
-            step_rc = -1;
-        } else if (step->input_revision && !g_dry_run) {
-            step_rc = config_input_position(step->device_id, step->input_revision, -1) &&
-                      !hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL)
-                      ? execute_step(step, (int)g_current_step + 1) : -1;
-            if (!step_rc && step->input_end &&
-                !config_input_position(step->device_id, step->input_revision, step->input_end - 1))
-                step_rc = -1;
-        } else {
-            step_rc = execute_step(step, (int)g_current_step + 1);
-        }
+        static orch_step_t out; /* one pass at a time (see tail_track_run()) */
+        out = *step;
+        int step_rc = 0;
+        if (!send_step(&out, (int)g_current_step + 1, &step_rc)) return 1; /* cancelled */
         if (step_rc != 0) g_failed_steps++;
         /* a power command of a device-power job could not be sent: its device is not counted as
          * powered (a retry is not answered "running", a switch sends its power on). Only a power
@@ -1375,7 +1508,7 @@ int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len) {
     queue_lock();
     int rc = switch_activity_locked(target_activity_id, dry_run, preview_json, preview_len);
-    queue_unlock();
+    queue_unlock_wake();
     return rc;
 }
 
@@ -1386,9 +1519,20 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * empty preview) */
     int known = dry_run ? 1 : activity_lookup(target_activity_id);
     if (known != 1) return known == 0 ? ORCH_ERR_UNKNOWN_ACTIVITY : -1;
-    /* the queue is read and cleared by the main loop (orch_start_queued) and written from the
+    /* the queue is read and cleared by the machine (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
+    /* A command goes out while no transition runs (a tail step, a held key), or a cancel releases
+     * the held keys: the switch starts when that send has ended, a few ms later. A request for the
+     * activity that runs changes nothing and is answered below. */
+    if (!dry_run && (g_sender == SENDER_CANCEL ||
+                     (g_sender == SENDER_MACHINE && !orch_is_busy() && !g_device_job[0] &&
+                      strcmp(target_activity_id, g_current_act) != 0))) {
+        snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        return 1;
+    }
     if (orch_is_busy()) {
         if (dry_run) {
             pthread_mutex_unlock(&g_act_lock);
@@ -1572,7 +1716,7 @@ int orch_power_off_if_in(const char *act_id) {
     int here = strcmp(where, act_id) == 0 && (!g_queued_act[0] || strcmp(g_queued_act, act_id) == 0);
     pthread_mutex_unlock(&g_act_lock);
     int rc = here ? switch_activity_locked(ORCH_POWEROFF_ID, 0, NULL, 0) : -3;
-    queue_unlock();
+    queue_unlock_wake();
     return rc;
 }
 
@@ -1767,7 +1911,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
              * commands and then waits for the longest warm-up. The job's own device asked the
              * other way (off during its warm-up) takes it over too: its warm-up is no longer
              * waited for. Not while an activity switch waits behind the job: that switch goes
-             * next (the main loop starts it as soon as the warm-up begins). */
+             * next (the machine starts it as soon as the warm-up begins). */
             snprintf(prev_job, sizeof(prev_job), "%s", g_device_job);
             prev_on = g_device_job_on;
             uint64_t ready = warm_last_ready(now, device_id);
@@ -1816,7 +1960,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             if (g_job_id == 0) g_job_id = ++g_job_seq;
             info->job_id = g_job_id;
             /* its own warm-up ends with its own steps (before any wait added for another's); the
-             * main loop sets the exact time when the warm-up step begins */
+             * machine sets the exact time when the warm-up step begins */
             g_job_warm_idx = SIZE_MAX;
             g_job_warm_ms = 0;
             g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
@@ -1843,7 +1987,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             pthread_mutex_unlock(&g_act_lock);
         }
     }
-    queue_unlock();
+    queue_unlock_wake();
     if (rc == 0 && steps_out) {
         cJSON *arr = cJSON_CreateArray();
         for (size_t i = 0; arr && !info->running && i < n; i++) cJSON_AddItemToArray(arr, step_json(&steps[i], 1));
@@ -1904,7 +2048,7 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
     queue_lock();
     int rc = repair_activity_locked(act_id, dry_run, toggles, max_toggles, toggle_count, devices, max_devices,
                                     device_count, preview_json, preview_len);
-    queue_unlock();
+    queue_unlock_wake();
     return rc;
 }
 
@@ -1918,7 +2062,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     if (!device_count) device_count = &dummy_devices;
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
-        if (orch_is_busy() || g_device_job[0]) return -2;
+        if (orch_is_busy() || g_device_job[0] || g_sender == SENDER_CANCEL) return -2;
         pthread_mutex_lock(&g_act_lock);
         int running = (strcmp(g_current_act, act_id) == 0);
         pthread_mutex_unlock(&g_act_lock);
@@ -1986,4 +2130,101 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     free(main_steps);
     free(bg_steps);
     return 0;
+}
+
+/* ---- the machine's thread ---------------------------------------------------------------------- */
+
+/* The deepest paths take about 60 KB: the build of a queued switch (its step lists are on the heap)
+ * and the encoder of an infrared command */
+#define ORCH_THREAD_STACK (128 * 1024)
+/* The events of a pass (at most ORCH_BG_STEPS_PER_PASS tail steps and one main step) must fit in
+ * the bus' ring with what waits there: with more than this waiting, the machine lets the main loop
+ * empty it first (docs/API.md 14.6) */
+#define ORCH_BUS_WAITING_MAX 16
+#define ORCH_BUS_WAIT_MS 10
+
+static pthread_t g_thread;
+static int g_thread_on;   /* started (the thread that starts and stops it) */
+static int g_thread_stop; /* g_wake_lock */
+static unsigned (*g_bus_waiting)(void);
+
+/* The time of the machine's next move, 0 when it has none (queue lock held) */
+static uint64_t next_move_ms(uint64_t now) {
+    uint64_t next = 0;
+#define ORCH_SOONER(t) do { uint64_t t_ = (t); if (!next || t_ < next) next = t_; } while (0)
+    if (g_sender != SENDER_NONE) return 0; /* the end of a cancel's sends wakes it */
+    if (g_release_held && hold_active()) return now;
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (g_held[i].active) ORCH_SOONER(hw_hold_next_ms(&g_held[i]));
+    }
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (!g_bg_queue[b].executed && g_bg_queue[b].target_time_ms) ORCH_SOONER(g_bg_queue[b].target_time_ms);
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+    if (g_step_state == ORCH_STEP_DUE) ORCH_SOONER(now);
+    if (g_step_state == ORCH_STEP_TIMED) ORCH_SOONER(g_next_deadline_ms);
+#undef ORCH_SOONER
+    return next;
+}
+
+static void *orch_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&g_wake_lock);
+        unsigned seen = g_wake_seq;
+        int stop = g_thread_stop;
+        pthread_mutex_unlock(&g_wake_lock);
+        if (stop) break;
+        uint64_t next;
+        if (g_bus_waiting && g_bus_waiting() > ORCH_BUS_WAITING_MAX) {
+            next = get_now_ms() + ORCH_BUS_WAIT_MS;
+        } else {
+            orch_tick();
+            queue_lock();
+            next = next_move_ms(get_now_ms());
+            queue_unlock();
+        }
+        /* to the next move, or to the next request: one that came since "seen" counts */
+        struct timespec until;
+        until.tv_sec = (time_t)(next / 1000);
+        until.tv_nsec = (long)(next % 1000) * 1000000L;
+        pthread_mutex_lock(&g_wake_lock);
+        while (g_wake_seq == seen && !g_thread_stop) {
+            if (!next) pthread_cond_wait(&g_wake_cond, &g_wake_lock);
+            else if (pthread_cond_timedwait(&g_wake_cond, &g_wake_lock, &until) != 0) break;
+        }
+        pthread_mutex_unlock(&g_wake_lock);
+    }
+    return NULL;
+}
+
+int orch_thread_start(unsigned (*bus_waiting)(void)) {
+    if (g_thread_on) return 0;
+    queue_lock(); /* the condition variable exists from here on */
+    queue_unlock();
+    g_bus_waiting = bus_waiting;
+    g_thread_stop = 0;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, ORCH_THREAD_STACK);
+    int rc = pthread_create(&g_thread, &attr, orch_thread, NULL);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) return -1;
+    g_thread_on = 1;
+    return 0;
+}
+
+void orch_thread_stop(void) {
+    if (!g_thread_on) return;
+    pthread_mutex_lock(&g_wake_lock);
+    g_thread_stop = 1;
+    pthread_cond_signal(&g_wake_cond);
+    pthread_mutex_unlock(&g_wake_lock);
+    pthread_join(g_thread, NULL);
+    g_thread_on = 0;
+    /* the keys a cancel left to the thread's last send */
+    queue_lock();
+    hold_service(get_now_ms());
+    queue_unlock();
 }
