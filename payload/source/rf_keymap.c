@@ -1716,6 +1716,16 @@ emit_screen:
     }
 }
 
+static rf_long_press_cb_t s_long_press_cb;
+void rf_keymap_on_long_press(rf_long_press_cb_t cb) { s_long_press_cb = cb; }
+
+/* The start of a long press, not its holds and release. KD_OUT_TAP: the key was let go past the
+ * threshold before the tick saw it, and the long action runs all the same. */
+static void note_long_press(const kd_emit_t *em, const char *button) {
+    if (s_long_press_cb && em->stage == KD_STAGE_LONG &&
+        (em->action == KD_OUT_PRESS || em->action == KD_OUT_TAP)) s_long_press_cb(em->slot, button);
+}
+
 static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
                                     unsigned long snap_switches);
 
@@ -1741,6 +1751,7 @@ static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const cha
             memcpy(act_or_dev, p, len);
             btn_idx = atoi(bar + 1);
         }
+        note_long_press(em, NULL);
         dispatch_screen_stage(em->slot, act_or_dev, btn_idx, is_fav, em->stage, act_str, em->ts_ms, NULL);
         return;
     }
@@ -1755,6 +1766,7 @@ static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const cha
     } else {
         snprintf(btn_name, sizeof(btn_name), "%s", em->key);
     }
+    note_long_press(em, btn_name);
     int btn_event = (em->action == KD_OUT_TAP) ? 1 : 0;
     const char *press_type = (em->action == KD_OUT_TAP || em->stage != KD_STAGE_SHORT) ? kd_stage_str(em->stage) : NULL;
     dispatch_hard_stage(em->slot, btn_name, act_str, em->stage, dev_id, em->ts_ms,

@@ -148,6 +148,12 @@ typedef enum {
 } rf_api_reason_t;
 
 /* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
+/* Called when the long press of a key or an on-screen button of slot fires, once per long press and
+ * before its action runs (from the dispatch thread). button: the key's name, NULL for an on-screen
+ * button. Set it before dispatch_worker starts; NULL (the default) for none. */
+typedef void (*rf_long_press_cb_t)(uint8_t slot, const char *button);
+void rf_keymap_on_long_press(rf_long_press_cb_t cb);
+
 const char *rf_api_reason_str(rf_api_reason_t r);
 /* "command", "activity_start", "activity_stop", "help", "sleep_timer", "layer", "none" */
 const char *rf_key_kind_str(rf_key_kind_t k);

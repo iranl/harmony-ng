@@ -265,6 +265,14 @@ static inline int rf_plugin_id_valid(const char *id) {
     return id[n - 1] != '-';
 }
 
+/* Hub -> Remote: a key did something the remote cannot know by itself (issue #748), so it can give a
+ * pulse of its vibration motor. Long presses are recognised on the Hub (key_disambig.h): the remote
+ * only sends press, hold and release. payload[0] = RF_KEY_FEEDBACK_*, payload[1..2] = the key's code
+ * (RF_MSG_BUTTON_PRESS), little endian, 0 for an on-screen button. Sent once and never acknowledged
+ * (a late pulse is worse than none), only to remotes that report RF_CAP_KEY_FEEDBACK. */
+#define RF_MSG_KEY_FEEDBACK        0x47
+#define RF_KEY_FEEDBACK_LONG       0x01  /* the key's long press fired */
+
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
 #define RF_CTYPE_SCREEN_BTN        0x01
@@ -409,6 +417,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
  * (#682/#351, #959) and 0x04 to Home Assistant devices (#875, docs/HARMONY_RF_PROTOCOL.md). */
 #define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
                                                 SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
+#define RF_CAP_KEY_FEEDBACK        0x200000  /* gives a pulse on RF_MSG_KEY_FEEDBACK */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub
@@ -499,7 +508,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -511,7 +520,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

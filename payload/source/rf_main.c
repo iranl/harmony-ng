@@ -624,6 +624,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    rf_keymap_on_long_press(rf_send_long_press_feedback);
     pthread_t disp_th;
     if (rf_create_thread(&disp_th, 64 * 1024, dispatch_worker, NULL) != 0) {
         perror("pthread_create dispatch_worker");
