@@ -26,10 +26,13 @@
     useDevice?: string;
     /** A paired remote sends IR itself: the "RF remote" switch shows (it also shows when set). */
     remote?: boolean;
+    /** A command: the device's outputs, which `0` sends on. The "RF remote" switch starts from
+     *  them, so a command on the device's port can add the remote's emitter. */
+    devicePort?: number;
     onchange: (value: number) => void;
   }
 
-  let { label, hint, outputs, value, options, useDevice, remote = false, onchange }: Props = $props();
+  let { label, hint, outputs, value, options, useDevice, remote = false, devicePort = 0, onchange }: Props = $props();
 
   const uid = $props.id();
   const labels = $derived(irPortLabels(outputs));
@@ -37,8 +40,10 @@
 
   /** The Hub's outputs of the value, without the remote's bit. */
   const hubValue = $derived(value & ~IR_PORT_REMOTE);
-  const remoteOn = $derived((value & IR_PORT_REMOTE) !== 0);
-  const showRemote = $derived((remote || remoteOn) && (!useDevice || value !== 0));
+  /** What the value sends on: a command's `0` is the device's outputs. */
+  const effective = $derived(useDevice && value === 0 ? devicePort : value);
+  const remoteOn = $derived((effective & IR_PORT_REMOTE) !== 0);
+  const showRemote = $derived(remote || remoteOn);
 
   /** The Hub's outputs changed: the remote's bit stays as it is. */
   function emit(hub: number): void {
@@ -56,8 +61,12 @@
     emit(on ? current | (1 << bit) : current & ~(1 << bit));
   }
 
+  /** The remote's bit on or off. A command on the device's port gets the device's outputs with
+   *  the bit changed, or `0` again when that is the device's own setting. */
   function setRemote(on: boolean): void {
-    onchange(on ? hubValue | IR_PORT_REMOTE : hubValue);
+    const base = effective & ~IR_PORT_REMOTE;
+    const next = on ? base | IR_PORT_REMOTE : base;
+    onchange(useDevice && (next === devicePort || next === 0) ? 0 : next);
   }
 </script>
 

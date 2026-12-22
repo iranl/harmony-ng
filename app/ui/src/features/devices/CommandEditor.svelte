@@ -402,6 +402,7 @@
       options={portOptions}
       useDevice={t('commands.port_0')}
       remote={remoteIr}
+      devicePort={device.controlPort ?? 7}
       value={form.port}
       onchange={(value) => (form.port = value)}
     />
