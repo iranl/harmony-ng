@@ -3412,6 +3412,8 @@ const nl: Catalog = {
     catalog_failed: 'De marktplaats kon niet worden geladen: {error}',
     catalog_empty: 'Hiervan staat nog niets in de marktplaats',
     unverified: 'Niet-geverifieerde bron',
+    space: '{free} MB vrij op de afstandsbediening voor plugins',
+    no_room: 'Niet genoeg ruimte op de afstandsbediening',
     install: 'Installeren',
     sending: 'Verzenden naar de afstandsbediening… {percent}%',
     checking: 'De afstandsbediening controleert het pakket…',

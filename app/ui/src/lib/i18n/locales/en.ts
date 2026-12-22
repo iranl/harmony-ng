@@ -3335,6 +3335,8 @@ const en = {
     catalog_failed: 'The marketplace could not be loaded: {error}',
     catalog_empty: 'Nothing of this kind in the marketplace yet',
     unverified: 'Unverified repository',
+    space: '{free} MB free on the remote for plugins',
+    no_room: 'Not enough room on the remote',
     install: 'Install',
     sending: 'Sending to the remote… {percent}%',
     checking: 'The remote is checking the package…',

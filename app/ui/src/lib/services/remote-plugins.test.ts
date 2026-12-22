@@ -7,6 +7,8 @@ import {
   installRemoteArchive,
   installRemoteCatalogEntry,
   progressPercent,
+  remotePluginRoomKb,
+  remotePluginTooLarge,
   removeRemotePlugin,
   setRemoteTheme,
 } from './remote-plugins';
@@ -95,5 +97,28 @@ describe('remote plugin requests', () => {
     expect(progressPercent({ ok: true, state: 'sending', total_bytes: 200, sent_bytes: 400 })).toBe(
       100,
     );
+  });
+});
+
+describe('room on the remote', () => {
+  const space = { data_free_kb: 10_240, data_keep_kb: 4096, tmp_free_kb: 20_480, tmp_need_kb: 5120 };
+
+  it('is the free space less what an install keeps free', () => {
+    expect(remotePluginRoomKb(space)).toBe(6144);
+    expect(remotePluginRoomKb({ ...space, data_free_kb: 1000 })).toBe(0);
+  });
+
+  it('is unknown without a report (older remote firmware)', () => {
+    expect(remotePluginRoomKb(undefined)).toBeNull();
+    expect(remotePluginRoomKb({ ...space, data_free_kb: 0 })).toBeNull();
+    expect(remotePluginTooLarge(undefined, 900 * 1024)).toBe(false);
+  });
+
+  it('refuses only a package that surely does not fit', () => {
+    expect(remotePluginTooLarge(space, 6144 * 1024)).toBe(false);
+    expect(remotePluginTooLarge(space, 6145 * 1024)).toBe(true);
+    expect(remotePluginTooLarge(space, undefined)).toBe(false);
+    // /tmp holds the package and what unpacking it needs
+    expect(remotePluginTooLarge({ ...space, tmp_free_kb: 5600 }, 600 * 1024)).toBe(true);
   });
 });

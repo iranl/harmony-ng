@@ -241,6 +241,40 @@ static bool tmp_room(uint64_t need) {
     return (uint64_t)v.f_bavail * v.f_frsize >= need + TMP_KEEP_FREE;
 }
 
+/* The remote's room as it reported with its list ("space" of GET /api/rf/plugin-list); the same
+ * sums as its own check, so a package it would refuse is not sent. A remote that did not report
+ * it (no answer, or an older remote_ui) is let through: it checks again itself. */
+static bool remote_room_ok(int slot, uint64_t packed, uint64_t unpacked, char *err, size_t err_sz) {
+    char p[64];
+    snprintf(p, sizeof(p), "/api/rf/plugin-list?slot=%d", slot);
+    cJSON *rr = NULL;
+    bool ok = true;
+    if (rf_http("GET", p, NULL, 6, &rr) == 200 && rr) {
+        const cJSON *s = cJSON_GetObjectItemCaseSensitive(rr, "space");
+        const cJSON *df = cJSON_GetObjectItemCaseSensitive(s, "data_free_kb");
+        const cJSON *dk = cJSON_GetObjectItemCaseSensitive(s, "data_keep_kb");
+        const cJSON *tf = cJSON_GetObjectItemCaseSensitive(s, "tmp_free_kb");
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(s, "tmp_need_kb");
+        if (cJSON_IsNumber(df) && cJSON_IsNumber(dk) && df->valuedouble > 0) {
+            uint64_t need = (unpacked + 1023u) / 1024u + (uint64_t)dk->valuedouble;
+            if ((uint64_t)df->valuedouble < need) {
+                snprintf(err, err_sz, "not enough room on the remote: %llu KB free, the plugin needs %llu KB and %llu KB kept free",
+                         (unsigned long long)df->valuedouble, (unsigned long long)((unpacked + 1023u) / 1024u),
+                         (unsigned long long)dk->valuedouble);
+                ok = false;
+            }
+        }
+        if (ok && cJSON_IsNumber(tf) && cJSON_IsNumber(tn) && tf->valuedouble > 0 &&
+            (uint64_t)tf->valuedouble < (packed + 1023u) / 1024u + (uint64_t)tn->valuedouble) {
+            snprintf(err, err_sz, "not enough free memory on the remote to receive the package (%llu KB free in /tmp): restart the remote and try again",
+                     (unsigned long long)tf->valuedouble);
+            ok = false;
+        }
+    }
+    cJSON_Delete(rr);
+    return ok;
+}
+
 static int remove_tree(const char *path) {
     struct stat st;
     if (lstat(path, &st) != 0) return 0;
@@ -507,6 +541,10 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
             goto out;
         }
     }
+    if (!remote_room_ok(slot, (uint64_t)st.st_size, total, err, err_sz)) {
+        status = 507;
+        goto out;
+    }
     /* stage for hub_rf; stale packages of failed transfers go first */
     mkdir(RF_PLUGIN_STAGE_DIR, 0700);
     DIR *d = opendir(RF_PLUGIN_STAGE_DIR);
@@ -728,7 +766,9 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
             if (rf_http("GET", p, NULL, 6, &rr) == 200 && rr) {
                 cJSON *live = cJSON_DetachItemFromObjectCaseSensitive(rr, "plugins");
                 cJSON *app = cJSON_DetachItemFromObjectCaseSensitive(rr, "app");
+                cJSON *space = cJSON_DetachItemFromObjectCaseSensitive(rr, "space");
                 if (live) cJSON_AddItemToObject(o, "on_remote", live);
+                if (space) cJSON_AddItemToObject(o, "space", space);
                 if (app) cJSON_AddItemToObject(o, "app", app);
             } else {
                 cJSON_AddNullToObject(o, "on_remote");

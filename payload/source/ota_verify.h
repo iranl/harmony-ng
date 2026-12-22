@@ -24,6 +24,11 @@ enum { OTA_CLASS_NONE = 0, OTA_CLASS_RELEASE, OTA_CLASS_DEV };
 /* Verify sig (64 bytes) over msg with the built-in release keys. Returns 1 when valid. */
 int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned char *sig);
 
+/* Verify sig over the remote plugin catalog: a catalog key or a release key (ota_keys.h).
+ * Returns 1 when valid. Never for a firmware manifest. */
+int ota_verify_catalog_signature(const unsigned char *msg, size_t len, const unsigned char *sig);
+int ota_catalog_key_count(void);
+
 /* Parse 128 hex characters (blanks and a trailing newline allowed) into 64 bytes. */
 int ota_parse_sig_hex(const char *text, unsigned char sig[OTA_SIG_BYTES]);
 

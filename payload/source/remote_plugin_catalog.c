@@ -212,7 +212,7 @@ static int read_repository(const char *repo, cJSON *catalog, char *err, size_t e
         unsigned char raw[OTA_SIG_BYTES];
         if (sig) {
             sig[strcspn(sig, "\r\n")] = '\0';
-            verified = ota_parse_sig_hex(sig, raw) && ota_verify_signature((const unsigned char *)txt, len, raw) == 1;
+            verified = ota_parse_sig_hex(sig, raw) && ota_verify_catalog_signature((const unsigned char *)txt, len, raw) == 1;
         }
         free(sig);
         if (!verified) {

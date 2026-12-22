@@ -3371,6 +3371,8 @@ const nb: Catalog = {
     catalog_failed: 'Kunne ikke laste markedsplassen: {error}',
     catalog_empty: 'Ingenting av denne typen på markedsplassen ennå',
     unverified: 'Ubekreftet kilde',
+    space: '{free} MB ledig på fjernkontrollen for tillegg',
+    no_room: 'Ikke nok plass på fjernkontrollen',
     install: 'Installer',
     sending: 'Sender til fjernkontrollen … {percent} %',
     checking: 'Fjernkontrollen sjekker pakken …',

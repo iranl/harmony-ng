@@ -15,7 +15,7 @@
     showFailure,
     type SnackbarService,
   } from '../../../lib/components/snackbar.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { formatNumber, t } from '../../../lib/i18n/index.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appSession } from '../../../lib/services/app-hub';
   import type { HubHttpClient } from '../../../lib/services/http';
@@ -28,6 +28,8 @@
     installRemoteCatalogEntry,
     launchRemoteApp,
     progressPercent,
+    remotePluginRoomKb,
+    remotePluginTooLarge,
     removeRemotePlugin,
     setRemoteTheme,
     stopRemoteApp,
@@ -86,6 +88,8 @@
   const installed = $derived((info?.installed ?? []).filter((p) => p.type === tab));
   const live = $derived(new Map((info?.on_remote ?? []).map((p) => [p.id, p])));
   const offered = $derived((catalog ?? []).filter((e) => e.type === tab));
+  const roomKb = $derived(remotePluginRoomKb(info?.space));
+  const megabytes = (kb: number) => formatNumber(kb / 1024, { maximumFractionDigits: 1 });
   const transferring = $derived(
     progress !== null && ['preparing', 'sending', 'installing'].includes(progress.state),
   );
@@ -169,6 +173,10 @@
     if (!file) return;
     if (file.size > REMOTE_PLUGIN_MAX_BYTES) {
       showFailure(snackbar, t('remote_plugins.install_failed', { error: '> 1 MB' }));
+      return;
+    }
+    if (remotePluginTooLarge(info?.space, file.size)) {
+      showFailure(snackbar, t('remote_plugins.install_failed', { error: t('remote_plugins.no_room') }));
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -271,6 +279,9 @@
     {/if}
 
     <SectionLabel label={t('remote_plugins.installed')} id="rp-installed" />
+    {#if roomKb !== null}
+      <p class="note">{t('remote_plugins.space', { free: megabytes(roomKb) })}</p>
+    {/if}
     {#if installed.length === 0}
       <p class="note">{t('remote_plugins.none_installed')}</p>
     {:else}
@@ -382,6 +393,7 @@
               entry.description,
               t('remote_plugins.version', { version: entry.version }),
               entry.verified ? '' : t('remote_plugins.unverified'),
+              remotePluginTooLarge(info?.space, entry.size) ? t('remote_plugins.no_room') : '',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -391,7 +403,10 @@
                 size="small"
                 variant="tonal"
                 loading={busy === 'install'}
-                disabled={busy !== null || transferring || (tab === 'app' && appsLocked)}
+                disabled={busy !== null ||
+                  transferring ||
+                  (tab === 'app' && appsLocked) ||
+                  remotePluginTooLarge(info?.space, entry.size)}
                 onclick={() =>
                   startInstall((ok) => installRemoteCatalogEntry(http, slot, entry.id, ok))}
               >

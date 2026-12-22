@@ -3378,6 +3378,8 @@ const nn: Catalog = {
     catalog_failed: 'Kunne ikkje laste marknadsplassen: {error}',
     catalog_empty: 'Ingenting av denne typen på marknadsplassen enno',
     unverified: 'Ustadfesta kjelde',
+    space: '{free} MB ledig på fjernkontrollen for tillegg',
+    no_room: 'Ikkje nok plass på fjernkontrollen',
     install: 'Installer',
     sending: 'Sender til fjernkontrollen … {percent} %',
     checking: 'Fjernkontrollen sjekkar pakken …',

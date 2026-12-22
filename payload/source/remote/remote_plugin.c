@@ -666,6 +666,15 @@ static int list_dir(const char *base, uint8_t type, plugin_entry_t *out, int n, 
     return n;
 }
 
+static void put_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static uint32_t kb_clamp(uint64_t bytes) {
+    uint64_t kb = bytes / 1024u;
+    return kb > 0xFFFFFFFEu ? 0xFFFFFFFEu : (uint32_t)kb;
+}
+
 static void send_list(void) {
     enum { MAX = 64 };
     static plugin_entry_t entries[MAX];
@@ -685,6 +694,11 @@ static void send_list(void) {
         usleep(8000);
     }
     uint8_t end[25] = { RF_PLUGIN_OP_LIST_END, 0, (uint8_t)n };
+    /* the room for plugins, so the Hub can show it and warn before it sends a package */
+    put_le32(&end[3], kb_clamp(free_bytes("/data")));
+    put_le32(&end[7], RPLUGIN_DATA_RESERVE / 1024u);
+    put_le32(&end[11], kb_clamp(free_bytes("/tmp")));
+    put_le32(&end[15], (RPKG_MAX_UNPACKED + RPLUGIN_TMP_RESERVE) / 1024u);
     rf_frame_t f;
     rf_build_frame(&f, g_remote_slot, RF_MSG_PLUGIN_CTRL, ++g_tx_seq, 0, end, sizeof(end));
     rf_send_frame(&f);

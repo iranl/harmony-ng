@@ -3392,6 +3392,8 @@ const es: Catalog = {
     catalog_failed: 'No se pudo cargar la tienda: {error}',
     catalog_empty: 'Todavía no hay nada de este tipo en la tienda',
     unverified: 'Repositorio no verificado',
+    space: '{free} MB libres en el mando para plugins',
+    no_room: 'No hay espacio suficiente en el mando',
     install: 'Instalar',
     sending: 'Enviando al mando… {percent} %',
     checking: 'El mando está comprobando el paquete…',

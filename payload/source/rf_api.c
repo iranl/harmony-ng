@@ -376,6 +376,15 @@ static int rf_api_plugin_route(int cli, const char *buf, int qslot) {
                 }
                 cJSON_AddItemToArray(arr, p);
             }
+            rf_plugin_space_t sp;
+            rf_plugin_space(slot, &sp);
+            if (sp.data_free_kb || sp.tmp_free_kb) {
+                cJSON *s2 = cJSON_AddObjectToObject(o, "space");
+                cJSON_AddNumberToObject(s2, "data_free_kb", sp.data_free_kb);
+                cJSON_AddNumberToObject(s2, "data_keep_kb", sp.data_keep_kb);
+                cJSON_AddNumberToObject(s2, "tmp_free_kb", sp.tmp_free_kb);
+                cJSON_AddNumberToObject(s2, "tmp_need_kb", sp.tmp_need_kb);
+            }
             char app[RF_PLUGIN_ID_MAX + 1];
             int st = rf_plugin_app_state(slot, app, sizeof(app));
             if (app[0]) {

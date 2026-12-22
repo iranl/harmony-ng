@@ -3438,6 +3438,8 @@ const de: Catalog = {
     catalog_failed: 'Der Marktplatz konnte nicht geladen werden: {error}',
     catalog_empty: 'Im Marktplatz gibt es davon noch nichts',
     unverified: 'Nicht geprüfte Quelle',
+    space: '{free} MB frei auf der Fernbedienung für Plugins',
+    no_room: 'Nicht genug Platz auf der Fernbedienung',
     install: 'Installieren',
     sending: 'Wird an die Fernbedienung gesendet… {percent} %',
     checking: 'Die Fernbedienung prüft das Paket…',

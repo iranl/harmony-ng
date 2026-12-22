@@ -58,6 +58,16 @@ export interface RemotePluginsState {
   /** With `live`: the remote's own list, null when it did not answer. */
   on_remote?: OnRemotePlugin[] | null;
   app?: { id: string; state: 'stopped' | 'running' | 'paused' | 'crashed' } | null;
+  /** With `live`: the remote's room for plugins in KB; absent from older remote firmware. */
+  space?: RemotePluginSpace;
+}
+
+/** docs/API.md, GET /api/remote-plugins: free space on the remote, in KB. */
+export interface RemotePluginSpace {
+  data_free_kb: number;
+  data_keep_kb: number;
+  tmp_free_kb: number;
+  tmp_need_kb: number;
 }
 
 export interface RemotePluginProgress {
@@ -229,6 +239,26 @@ export function stopRemoteApp(http: RemotePluginsHttp, slot: number): Promise<un
 }
 
 /** Percent of the radio transfer, 0..100. */
+/** KB a plugin may take unpacked on the remote: free space less what an install keeps free. */
+export function remotePluginRoomKb(space: RemotePluginSpace | undefined | null): number | null {
+  if (!space || !space.data_free_kb) return null;
+  return Math.max(0, space.data_free_kb - space.data_keep_kb);
+}
+
+/**
+ * Whether a package of `bytes` (packed) surely does not fit: unpacked it is at least as large.
+ * Unknown room or size says it may fit; the Hub and the remote check again.
+ */
+export function remotePluginTooLarge(
+  space: RemotePluginSpace | undefined | null,
+  bytes: number | undefined,
+): boolean {
+  const room = remotePluginRoomKb(space);
+  if (room === null || !bytes) return false;
+  if (Math.ceil(bytes / 1024) > room) return true;
+  return !!space?.tmp_free_kb && Math.ceil(bytes / 1024) + space.tmp_need_kb > space.tmp_free_kb;
+}
+
 export function progressPercent(p: RemotePluginProgress | null): number {
   if (!p || !p.total_bytes) return 0;
   return Math.min(100, Math.round(((p.sent_bytes ?? 0) * 100) / p.total_bytes));

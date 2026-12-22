@@ -3389,6 +3389,8 @@ const it: Catalog = {
     catalog_failed: 'Impossibile caricare il catalogo: {error}',
     catalog_empty: 'Ancora nulla di questo tipo nel catalogo',
     unverified: 'Repository non verificato',
+    space: '{free} MB liberi sul telecomando per i plugin',
+    no_room: 'Spazio insufficiente sul telecomando',
     install: 'Installa',
     sending: 'Invio al telecomando… {percent}%',
     checking: 'Il telecomando sta controllando il pacchetto…',

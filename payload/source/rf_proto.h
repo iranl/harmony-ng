@@ -180,7 +180,10 @@
  * 0 or an RF_PLUGIN_ERR_*. Remote -> Hub: RF_PLUGIN_OP_ENTRY answers RF_PLUGIN_OP_LIST, one frame
  * per installed plugin: [1] = index, [2] = count, [3] = RF_PLUGIN_TYPE_* | RF_PLUGIN_FLAG_*,
  * [4..6] = version (major, minor, patch), [7..7+RF_PLUGIN_ID_MAX] = id; RF_PLUGIN_OP_LIST_END
- * follows with [2] = the count (also when there is none). RF_PLUGIN_OP_CHANGED: the remote's list
+ * follows with [2] = the count (also when there is none), and from the remote's room for plugins
+ * (little endian, KB, 0 = not reported): [3..6] free on /data, [7..10] what an install keeps free
+ * there, [11..14] free in /tmp (where a package is received and unpacked), [15..18] what a
+ * package needs in /tmp besides its own size. RF_PLUGIN_OP_CHANGED: the remote's list
  * changed by itself (removed on the remote): the Hub may ask again. */
 #define RF_MSG_PLUGIN_CTRL         0x44
 /* RF_MSG_PLUGIN_DATA (both ways): fragments of one gateway message (docs/REMOTE_PLUGINS.md).

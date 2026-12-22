@@ -329,6 +329,19 @@ static struct {
     int count;
     rf_plugin_entry_t entries[RF_PLUGIN_LIST_MAX];
 } s_list;
+static rf_plugin_space_t s_space[MAX_PAIRED_REMOTES];
+
+static uint32_t get_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+void rf_plugin_space(int slot, rf_plugin_space_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    pthread_mutex_lock(&s_list_lock);
+    *out = s_space[slot - 1];
+    pthread_mutex_unlock(&s_list_lock);
+}
 
 static struct {
     char id[RF_PLUGIN_ID_MAX + 1];
@@ -463,6 +476,11 @@ void rf_plugin_note_ctrl(uint8_t slot, const rf_frame_t *f) {
             break;
         case RF_PLUGIN_OP_LIST_END:
             if (s_list.slot == slot) {
+                /* a remote_ui from before the room was reported sends zeros there */
+                s_space[slot - 1].data_free_kb = get_le32(&f->payload[3]);
+                s_space[slot - 1].data_keep_kb = get_le32(&f->payload[7]);
+                s_space[slot - 1].tmp_free_kb = get_le32(&f->payload[11]);
+                s_space[slot - 1].tmp_need_kb = get_le32(&f->payload[15]);
                 s_list.done = true;
                 pthread_cond_broadcast(&s_list_cond);
             }

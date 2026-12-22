@@ -4165,10 +4165,14 @@ by the remote's unit id (`remote_id`), so a slot change does not mix up two remo
  "installed": [{"id": "neon", "type": "theme", "name": "Neon", "version": "1.0.0", "sha256": "...",
                 "installed_at": 1766400000}],
  "on_remote": [{"id": "neon", "type": "theme", "version": "1.0.0", "active": true, "day": false, "night": false}],
- "app": {"id": "snake", "state": "running"}}
+ "app": {"id": "snake", "state": "running"},
+ "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 5120}}
 ```
 `installed` is the Hub's record. `live=1` also asks the remote over the radio for its own list
-(`on_remote`, `null` when it does not answer within a few seconds) and the app it runs (`app`).
+(`on_remote`, `null` when it does not answer within a few seconds), the app it runs (`app`) and its
+room for plugins (`space`, in KB, left out when the remote's firmware does not report it): free on
+`/data`, what an install keeps free there, free in `/tmp` and what a package needs in `/tmp` besides
+its own size. A plugin fits when its unpacked size plus `data_keep_kb` is at most `data_free_kb`.
 `remote.reason` explains why a remote takes no plugins.
 
 #### POST `/api/remote-plugins/install`
@@ -4185,7 +4189,8 @@ library against the remote's), stages it in `/tmp`, and hub_rf sends it over the
   permissions; show them and send again with `accept_permissions`.
 - `400` a package the checks refuse (`error` says which), `403` an app with authentication off,
   `409` the remote cannot take it (stock kernel, older firmware, another transfer), `413` larger
-  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub.
+  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
+  (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
 
 #### GET `/api/remote-plugins/progress`
 ```json

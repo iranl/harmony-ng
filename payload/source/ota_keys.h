@@ -33,4 +33,15 @@
     { 0x1a, 0xbb, 0xb0, 0x6b, 0xdb, 0x3e, 0xe0, 0xeb, 0xfc, 0x90, 0x7f, 0x21, 0xd1, 0x43, 0x5b, 0x38, \
       0xb4, 0x37, 0x09, 0x71, 0x8e, 0x78, 0xea, 0x97, 0xbc, 0x95, 0x25, 0xff, 0xd5, 0x78, 0x6f, 0xe9 },
 
+/* Ed25519 public keys that sign only the remote plugin catalog: repository.json of
+ * Harmony-NG/harmony-ng-remote-plugins, its secret OTA_SIGNING_KEY (docs/REMOTE_PLUGINS.md). A
+ * catalog key never verifies a firmware manifest or the Hub plugin catalog, so that repository's
+ * secret cannot sign a Hub update. The release keys above also sign a remote catalog.
+ *
+ * Empty: only a release key signs the remote catalog. Same key generator as above (the printed
+ * public key line goes here). A test build can add one more key with
+ * -DOTA_EXTRA_CATALOG_PUBKEY=0x..,0x.. (32 bytes). */
+
+#define OTA_CATALOG_PUBKEYS
+
 #endif /* OTA_KEYS_H */

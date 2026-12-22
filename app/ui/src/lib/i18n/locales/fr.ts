@@ -3413,6 +3413,8 @@ const fr: Catalog = {
     catalog_failed: 'Impossible de charger le catalogue : {error}',
     catalog_empty: 'Rien de ce type dans le catalogue pour l’instant',
     unverified: 'Dépôt non vérifié',
+    space: '{free} Mo libres sur la télécommande pour les plugins',
+    no_room: 'Pas assez de place sur la télécommande',
     install: 'Installer',
     sending: 'Envoi à la télécommande… {percent} %',
     checking: 'La télécommande vérifie le paquet…',

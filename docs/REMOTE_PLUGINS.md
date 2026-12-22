@@ -127,7 +127,9 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
   need), and swaps only when every file was written. An app's binary must pass `--check` before the
   swap.
 - The Hub keeps what it installed per remote by unit id (`/data/harmony/remote_plugins.json`);
-  `GET /api/remote-plugins?live=1` compares it with the remote's own list.
+  `GET /api/remote-plugins?live=1` compares it with the remote's own list and gives the remote's
+  free space (`space`). The Hub asks for that room before it sends a package and refuses one that
+  will not fit; the remote checks again itself.
 - Factory reset of the remote removes every plugin, the apps' data and the themes.
 
 ## 4. Marketplace
@@ -150,8 +152,11 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
 ```
 
 - The official `repository.json` is signed like the Hub plugin catalog: `repository.json.sig`
-  beside it, the Ed25519 signature (128 hex characters) with the release key that also signs the
-  firmware. A catalog whose signature does not match is refused; the last verified entries stay.
+  beside it, the Ed25519 signature (128 hex characters). It verifies with a remote catalog key
+  (`OTA_CATALOG_PUBKEYS` in `payload/source/ota_keys.h`, the secret `OTA_SIGNING_KEY` of
+  harmony-ng-remote-plugins) or a firmware release key. A catalog key signs nothing else, so that
+  repository's secret cannot sign a Hub update. A catalog whose signature does not match is
+  refused; the last verified entries stay.
 - `"catalog": "remote-plugins"` is required in every repository: the same key signs the Hub
   plugin catalog, and this field keeps one from passing for the other. The Hub plugin manager
   also refuses any package whose manifest has a `target` other than `hub`.

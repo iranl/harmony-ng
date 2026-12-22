@@ -21,6 +21,14 @@ typedef struct {
     uint8_t ver[3];
 } rf_plugin_entry_t;
 
+/* The remote's room for plugins from its RF_PLUGIN_OP_LIST_END, in KB; 0 = not reported */
+typedef struct {
+    uint32_t data_free_kb;  /* free on /data */
+    uint32_t data_keep_kb;  /* what an install leaves free on /data */
+    uint32_t tmp_free_kb;   /* free in /tmp, where a package is received and unpacked */
+    uint32_t tmp_need_kb;   /* what a package needs in /tmp besides its own size */
+} rf_plugin_space_t;
+
 /* A staged package path hub_rf accepts: RF_PLUGIN_STAGE_DIR/<name>.tar.gz, no "..", no link */
 bool rf_plugin_stage_path_ok(const char *path);
 
@@ -38,6 +46,8 @@ int rf_plugin_ctrl(int slot, uint8_t op, uint8_t arg, const char *id, uint8_t *s
 /* Asks the remote for its plugins and waits up to timeout_ms for the whole list. Returns the
  * count (0..max) or -1 when no complete list came. */
 int rf_plugin_list(int slot, rf_plugin_entry_t *out, int max, int timeout_ms);
+/* The room the remote reported with its last complete list on slot (zeros before one) */
+void rf_plugin_space(int slot, rf_plugin_space_t *out);
 /* The app a remote reported as running ("" for none) and its RF_APP_STATE_* */
 int rf_plugin_app_state(int slot, char *id, size_t id_sz);
 

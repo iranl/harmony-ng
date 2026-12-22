@@ -2733,7 +2733,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "es": [
     "b25.typing",
@@ -5470,7 +5472,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "fr": [
     "b25.typing",
@@ -8208,7 +8212,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "it": [
     "b25.typing",
@@ -10945,7 +10951,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "nl": [
     "b25.typing",
@@ -13683,7 +13691,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "nb": [
     "b25.typing",
@@ -16517,7 +16527,9 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ],
   "nn": [
     "b25.typing",
@@ -19351,6 +19363,8 @@
     "remote_plugins.accept",
     "remote_plugins.apps_need_auth",
     "remote_plugins.version",
-    "remote_plugins.no_answer"
+    "remote_plugins.no_answer",
+    "remote_plugins.space",
+    "remote_plugins.no_room"
   ]
 }
