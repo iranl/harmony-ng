@@ -337,8 +337,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 - `payload[7]`: Capabilities, third byte (bits 16 to 23 of `RF_CAP_*`), since `payload[5]` is
-  full and `payload[6]` is the library above. Not sent yet: today's remotes send 7 bytes, and the
-  frame is zero-filled, so they read as `0x00`; an older Hub does not read it.
+  full and `payload[6]` is the library above. Remotes before remote plugins send 7 bytes, and the
+  frame is zero-filled, so they read as `0x00`; this firmware sends 12 (`payload[10..11]` below).
+  An older Hub does not read it.
   - `0x01`, `0x02`: reserved for proposals not on main yet (patykolak's: the remote's IR emitter,
     the state on the remote's screen); not to be used for anything else.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push

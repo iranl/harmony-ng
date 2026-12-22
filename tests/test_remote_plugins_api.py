@@ -149,6 +149,25 @@ def unsafe_theme(kind, mark):
     return buf.getvalue()
 
 
+def busybox_tar():
+    """A "tar" first in the daemon's PATH. While the returned flag file exists, its verbose listing
+    is the one of BusyBox tar (the Hub's and the remote's): a hard link is a plain file,
+    "-rw-r--r-- ... same -> theme.json". Otherwise, and for everything else, the real tar.
+    Returns (env, flag)."""
+    import shutil
+    real = shutil.which("tar")
+    work = tempfile.mkdtemp(prefix="rplugin_busybox_")
+    flag = os.path.join(work, "on")
+    script = os.path.join(work, "tar")
+    with open(script, "w") as f:
+        f.write("#!/bin/sh\n"
+                "if [ -e '%s' ]; then case \" $* \" in *\" -tvzf \"*)\n"
+                "  '%s' \"$@\" | sed -e 's/^h/-/' -e 's/ link to / -> /'; exit 0 ;; esac; fi\n"
+                "exec '%s' \"$@\"\n" % (flag, real, real))
+    os.chmod(script, 0o755)
+    return {"PATH": work + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")}, flag
+
+
 def theme(tid="neon", version="1.0.0", extra=b""):
     manifest = {"target": "remote", "type": "theme", "api": 1, "id": tid, "name": "Neon", "version": version,
                 "theme_api": 1}
@@ -253,7 +272,8 @@ def main():
     rf = http.server.ThreadingHTTPServer(("127.0.0.1", RF_PORT), FakeRf)
     rf.daemon_threads = True
     threading.Thread(target=rf.serve_forever, daemon=True).start()
-    with HubHarness(port=PORT, env={"HARMONY_TEST_RF_PORT": str(RF_PORT)}) as hub:
+    bb_env, bb_flag = busybox_tar()
+    with HubHarness(port=PORT, env=dict(bb_env, HARMONY_TEST_RF_PORT=str(RF_PORT))) as hub:
         # 1 the remote's abilities and its own list
         st, r = hub.http_get("/api/remote-plugins?slot=1")
         rem = (r or {}).get("remote", {})
@@ -299,6 +319,14 @@ def main():
             st, r = hub.http_post("/api/remote-plugins/install", install_body(bad))
             check(st == 400 and "not a package archive" in str(r) and not Rf.installs and not os.path.lexists(mark),
                   "3 an archive with a %s entry is refused before it is unpacked" % kind, str(r))
+        # BusyBox tar lists a hard link as a plain file: the " -> " check refuses it
+        open(bb_flag, "w").close()
+        try:
+            st, r = hub.http_post("/api/remote-plugins/install", install_body(unsafe_theme("hardlink", "/nonexistent")))
+        finally:
+            os.unlink(bb_flag)
+        check(st == 400 and "not a package archive" in str(r) and not Rf.installs,
+              "3 a hard link in BusyBox tar's listing is refused before it is unpacked", str(r))
         Rf.space = {"data_free_kb": 4200, "data_keep_kb": 4096, "tmp_free_kb": 29356, "tmp_need_kb": 5120}
         big = theme(extra=os.urandom(200 * 1024))
         st, r = hub.http_post("/api/remote-plugins/install", install_body(big))

@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
 #include <unistd.h>
@@ -184,6 +185,32 @@ static void archive(const char *kind) {
     if (system(cmd) != 0) { printf("  FAIL python3 tarfile for %s\n", kind); failed++; }
 }
 
+/* A "tar" first in PATH that lists as BusyBox tar does (the remote's and the Hub's): a hard link
+ * as a plain file, "-rw-r--r-- ... same -> theme.json". Everything else goes to the real tar. */
+static void busybox_tar_on(const char *dir, char *old_path, size_t old_sz) {
+    char real[256] = "", cmd[1024];
+    FILE *p = popen("command -v tar", "r");
+    if (p) {
+        if (!fgets(real, sizeof(real), p)) real[0] = '\0';
+        pclose(p);
+    }
+    real[strcspn(real, "\n")] = '\0';
+    mkdir(dir, 0755);
+    snprintf(cmd, sizeof(cmd), "%s/tar", dir);
+    FILE *f = fopen(cmd, "w");
+    if (f) {
+        fprintf(f, "#!/bin/sh\ncase \" $* \" in *\" -tvzf \"*) '%s' \"$@\" | sed -e 's/^h/-/' -e 's/ link to / -> /'; exit 0 ;; esac\n"
+                   "exec '%s' \"$@\"\n", real, real);
+        fclose(f);
+    }
+    chmod(cmd, 0755);
+    const char *op = getenv("PATH");
+    snprintf(old_path, old_sz, "%s", op ? op : "/usr/bin:/bin");
+    char np[4096];
+    snprintf(np, sizeof(np), "%s:%s", dir, old_path);
+    setenv("PATH", np, 1);
+}
+
 /* A request over USB, as tools/remote_plugin.py makes it; the result file's text */
 static const char *usb_install(void) {
     static char res[256];
@@ -205,6 +232,8 @@ static uint32_t le32(const uint8_t *p) {
 
 /* ---------------------------------------------------------------- the checks */
 
+uid_t remote_plugin_proc_uid(pid_t pid); /* remote_plugin_app.c, the real /proc reader */
+
 int main(void) {
     char err[192], p[300];
     const char *pkg = TEST_ROOT "/pkg";
@@ -215,6 +244,17 @@ int main(void) {
 
     CHECK(remote_plugin_api_version() == RF_REMOTE_PLUGIN_API && remote_theme_api_version() == RF_REMOTE_THEME_API,
           "a Linux 6.18 remote reports the plugin and theme API");
+
+    /* the /proc reader the uid-wide kill uses, as it ships: a process's uid, none for a zombie */
+    {
+        CHECK(remote_plugin_proc_uid(getpid()) == getuid(), "the /proc reader finds the uid of a process");
+        pid_t z = fork();
+        if (z == 0) _exit(0);
+        usleep(100000); /* not reaped yet: a zombie */
+        CHECK(remote_plugin_proc_uid(z) == (uid_t)-1, "a zombie has no uid (what is left of it can do nothing)");
+        waitpid(z, NULL, 0);
+        CHECK(remote_plugin_proc_uid(z) == (uid_t)-1, "nor a process that is gone");
+    }
 
     /* a plugin theme */
     theme_pkg(pkg, "neon", "1.0.0", NULL);
@@ -368,6 +408,17 @@ int main(void) {
         snprintf(what, sizeof(what), "an archive with a %s entry is refused before it is unpacked", unsafe[i]);
         CHECK(strncmp(r, refused, strlen(refused)) == 0 && strstr(r, ": archive refused") && !remote_plugin_theme_installed("evil"),
               what);
+    }
+    {
+        /* BusyBox tar lists a hard link as a plain file "... same -> theme.json": the " -> " check
+         * refuses it before root unpacks it */
+        char old_path[4096];
+        busybox_tar_on(TEST_ROOT "/busybox", old_path, sizeof(old_path));
+        archive("hardlink");
+        const char *r = usb_install();
+        CHECK(strncmp(r, refused, strlen(refused)) == 0 && strstr(r, ": archive refused") && !remote_plugin_theme_installed("evil"),
+              "a hard link in BusyBox tar's listing is refused before it is unpacked");
+        setenv("PATH", old_path, 1);
     }
     CHECK(!exists(TEST_ROOT "/dotdot.txt") && !exists(RPLUGIN_WORK_DIR "/dotdot.txt") && !exists(TEST_ROOT "/absolute.txt") &&
               !exists(TEST_ROOT "/outside") && !exists(RPLUGIN_WORK_DIR "/unpack"),

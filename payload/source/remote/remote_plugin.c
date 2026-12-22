@@ -182,6 +182,8 @@ static int archive_safe(const char *archive, uint64_t *unpacked) {
     int ok = f != NULL;
     while (ok && fgets(line, sizeof(line), f)) {
         if (line[0] != '-' && line[0] != 'd') ok = 0;
+        /* BusyBox tar (the remote's) lists a hard link as a plain file, "-rw-r--r-- ... a -> b":
+         * on the devices this is the only listing check that refuses one */
         if (strstr(line, " -> ")) ok = 0;
         unsigned long long sz = 0;
         if (ok && sscanf(line, "%*s %*s %llu", &sz) == 1) *unpacked += sz;
@@ -365,11 +367,19 @@ int remote_plugin_remove(const char *id) {
     }
     if (app_installed(id)) {
         remote_plugin_app_stop_id(id);
+        /* every process of the app's uid ends first: one still writing would keep its data
+         * folder alive, and the next app with that uid would read it */
+        if (!remote_plugin_app_kill(id)) return RF_PLUGIN_ERR_BUSY;
         snprintf(path, sizeof(path), RPLUGIN_APP_DIR "/%s", id);
         if (rplugin_remove_tree(path) != 0) return RF_PLUGIN_ERR_IO;
+        snprintf(path, sizeof(path), "/tmp/rplugin-%s.log", id);
+        unlink(path);
         snprintf(path, sizeof(path), RPLUGIN_DATA_DIR "/%s", id);
         rplugin_remove_tree(path);
-        remote_plugin_app_forget(id); /* after its data: the next app with that uid finds none */
+        struct stat dst;
+        /* the uid is free again only once its data is gone; until then no other app gets it */
+        if (lstat(path, &dst) == 0) printf("[-] Remote plugin: %s still there, uid of %s kept\n", path, id);
+        else remote_plugin_app_forget(id);
         sync();
         printf("[*] Remote plugin: app %s removed\n", id);
         g_screen_dirty = true;
@@ -524,7 +534,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
             memset(s_bitmap, 0, sizeof(s_bitmap));
             s_blob.received = 0;
             s_blob.chunk_bytes = 0;
-            /* cppcheck-suppress incompatibleFileOpen */
+            // cppcheck-suppress incompatibleFileOpen ; the r+b open above failed, so the file is open once
             s_blob.file = fopen(RPLUGIN_BLOB_PATH, "w+b");
         }
     }

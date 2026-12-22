@@ -250,7 +250,8 @@ static bool entry_official(const cJSON *e) {
     return rp && strcmp(rp, REMOTE_PLUGIN_OFFICIAL_REPO) == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified"));
 }
 
-/* REMOTE_PLUGIN_OFFICIAL_IDS: the official entries' ids, sorted, written only when they change */
+/* The official entries' ids of a catalog, in its order (save_official_ids() adds the ones kept
+ * from before and writes REMOTE_PLUGIN_OFFICIAL_IDS only when they change) */
 static cJSON *official_ids_of(const cJSON *catalog) {
     cJSON *ids = cJSON_CreateArray();
     const cJSON *e;

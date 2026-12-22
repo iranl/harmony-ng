@@ -15,6 +15,8 @@ int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, c
 /* The app's own uid, given at its first install or start (APP_UID_TABLE); (uid_t)-1 none */
 uid_t remote_plugin_app_uid(const char *id);
 /* The app is removed: its processes end and its uid is free again */
+/* Kills every process of an installed app's uid and keeps the uid; true when none is left */
+bool remote_plugin_app_kill(const char *id);
 void remote_plugin_app_forget(const char *id);
 /* Makes the app's data folder its own (its uid) */
 void remote_plugin_app_prepare_data(const char *data_dir);

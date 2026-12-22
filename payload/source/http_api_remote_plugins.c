@@ -320,6 +320,8 @@ static int unpack_checked(const char *archive, const char *dir, char *err, size_
     unsigned long long total = 0;
     while (ok && f && fgets(line, sizeof(line), f)) {
         if (line[0] != '-' && line[0] != 'd') ok = 0;
+        /* BusyBox tar (the Hub's) lists a hard link as a plain file, "-rw-r--r-- ... a -> b":
+         * there this is the only listing check that refuses one */
         if (strstr(line, " -> ")) ok = 0;
         unsigned long long sz = 0;
         if (ok && sscanf(line, "%*s %*s %llu", &sz) == 1) total += sz;

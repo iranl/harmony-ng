@@ -170,6 +170,19 @@ static int app_main(void) {
     for (int fd = 0; fd < 64; fd++) open_fds += fcntl(fd, F_GETFD) != -1;
     snprintf(line, sizeof(line), "fds seq=%d canvas=%d open=%d", seq, canvas, open_fds);
     app_log(line);
+    /* the limits it got: its address space, and the kernel's first pick when memory runs out */
+    struct rlimit as;
+    char oom[16] = "?";
+    int ofd = open("/proc/self/oom_score_adj", O_RDONLY);
+    if (ofd >= 0) {
+        ssize_t on = read(ofd, oom, sizeof(oom) - 1);
+        oom[on > 0 ? on : 0] = '\0';
+        oom[strcspn(oom, "\n")] = '\0';
+        close(ofd);
+    }
+    if (getrlimit(RLIMIT_AS, &as) != 0) as.rlim_cur = 0;
+    snprintf(line, sizeof(line), "limits as=%s oom=%s", as.rlim_cur == RLIM_INFINITY ? "none" : "set", oom);
+    app_log(line);
 
     uint8_t hello[2] = { HNG_APP_HELLO, HNG_APP_PROTO };
     send(HNG_APP_FD, hello, 2, MSG_NOSIGNAL);
@@ -327,6 +340,10 @@ int main(void) {
     CHECK(s_data_uid >= 20000 && s_data_uid < 30000 && s_data_uid == s_child_uid_seen(),
           "its data folder is given to the app's own uid, the uid it runs as");
     CHECK(has("fds seq=1 canvas=1 open=5"), "fd 3 a SOCK_SEQPACKET socket, the canvas on fd 4, nothing else open");
+    CHECK(has("oom=1000"), "the app is the kernel's first pick when memory runs out (oom_score_adj 1000)");
+#if !defined(__SANITIZE_ADDRESS__)
+    CHECK(has("limits as=set"), "its address space is limited (RLIMIT_AS)");
+#endif
     CHECK(has("msg 81 01 f0 00 40 01 01"), "the start message: protocol, 240 x 320, RGB565");
 
     /* keys */
@@ -434,6 +451,65 @@ int main(void) {
     s_space_low = false;
     CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_CRASHED,
           "with the storage nearly full it is stopped, and that is no normal end");
+
+    /* a refused install gives back the uid its check took; an installed app keeps its own */
+    {
+        static const unsigned char elf[52] = { 0x7f, 'E', 'L', 'F', 1, 1, 1, 0, [16] = 2, [18] = 40, [19] = 0 };
+        mkdir(TEST_ROOT "/refused", 0755);
+        FILE *ef = fopen(TEST_ROOT "/refused/app", "wb");
+        if (ef) { fwrite(elf, 1, sizeof(elf), ef); fclose(ef); }
+        chmod(TEST_ROOT "/refused/app", 0755);
+        rpkg_manifest_t rm;
+        memset(&rm, 0, sizeof(rm));
+        snprintf(rm.id, sizeof(rm.id), "refused1");
+        snprintf(rm.platform, sizeof(rm.platform), "v4-time64");
+        snprintf(rm.entrypoint, sizeof(rm.entrypoint), "app");
+        rm.memory_kb = 8192;
+        char err[128] = "";
+        CHECK(remote_plugin_app_install_check(TEST_ROOT "/refused", &rm, err, sizeof(err)) == RF_PLUGIN_ERR_CHECK,
+              "a program that does not start is refused by its --check");
+        const char *table = NULL;
+        static char tbuf[2048];
+        FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");
+        size_t tn = tf ? fread(tbuf, 1, sizeof(tbuf) - 1, tf) : 0;
+        if (tf) fclose(tf);
+        tbuf[tn] = '\0';
+        table = tbuf;
+        CHECK(!strstr(table, "refused1 ") && strstr(table, "game "), "the refused id has no row left; the others stay");
+        snprintf(rm.id, sizeof(rm.id), "game");
+        CHECK(remote_plugin_app_install_check(TEST_ROOT "/refused", &rm, err, sizeof(err)) != 0 &&
+              remote_plugin_app_uid("game") == game, "a refused update of an installed app keeps its uid");
+    }
+
+    /* a damaged uid table gives out no uid (a skipped row's uid may still own data) */
+    {
+        static char keep[2048];
+        FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");
+        size_t kn = tf ? fread(keep, 1, sizeof(keep) - 1, tf) : 0;
+        if (tf) fclose(tf);
+        keep[kn] = '\0';
+        FILE *wf = fopen(RPLUGIN_DATA_DIR "/.uids", "a");
+        if (wf) { fputs("broken 12\n", wf); fclose(wf); }
+        CHECK(remote_plugin_app_uid("newone") == (uid_t)-1, "a damaged uid table gives no new uid");
+        wf = fopen(RPLUGIN_DATA_DIR "/.uids", "w");
+        if (wf) { fputs(keep, wf); fclose(wf); }
+        CHECK(remote_plugin_app_uid("game") == game, "the table again: game keeps its uid");
+    }
+
+    /* removing an app: its data and log go, then its uid row */
+    {
+        put("/tmp/rplugin-game.log", "x\n");
+        put(RPLUGIN_DATA_DIR "/game/save.dat", "x");
+        CHECK(remote_plugin_remove("game") == 0, "the app is removed");
+        struct stat rs;
+        static char tbuf2[2048];
+        FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");
+        size_t tn = tf ? fread(tbuf2, 1, sizeof(tbuf2) - 1, tf) : 0;
+        if (tf) fclose(tf);
+        tbuf2[tn] = '\0';
+        CHECK(stat(RPLUGIN_DATA_DIR "/game", &rs) != 0 && stat("/tmp/rplugin-game.log", &rs) != 0 && !strstr(tbuf2, "game "),
+              "its data folder, its log and its uid row are gone");
+    }
 
     if (system("rm -rf '" TEST_ROOT "'") != 0) { /* nothing to remove */ }
     if (failed) {

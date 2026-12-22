@@ -15,8 +15,9 @@
 #ifndef REMOTE_PLUGIN_CATALOG_CACHE
 #define REMOTE_PLUGIN_CATALOG_CACHE "/tmp/remote_plugin_catalog.json"
 #endif
-/* The ids of the last verified official catalog, kept over a reboot: an added repository can never
- * install under one of them, also while the official catalog cannot be read */
+/* Every id a verified official catalog has listed, kept over a reboot (one dropped from the catalog
+ * stays): an added repository can never install under one of them, also while the official catalog
+ * cannot be read */
 #ifndef REMOTE_PLUGIN_OFFICIAL_IDS
 #define REMOTE_PLUGIN_OFFICIAL_IDS "/data/harmony/remote_plugin_official_ids.json"
 #endif

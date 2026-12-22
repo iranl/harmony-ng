@@ -81,21 +81,48 @@ static uint8_t s_keys_taken[KEY_CNT / 8 + 1];  /* presses the app (or leaving it
  * assign: give the id one when it has none. (uid_t)-1 when the table cannot be read or written. */
 typedef struct { char id[RF_PLUGIN_ID_MAX + 1]; uid_t uid; } uid_row_t;
 
+/* -1 when the table cannot be read, or has a line that is not "<id> <uid in the range>": a row
+ * skipped would give its uid to the next app while the old one's data folder still has it */
 static int uid_table_read(uid_row_t *rows, int max) {
     FILE *f = fopen(APP_UID_TABLE, "re");
     if (!f) return errno == ENOENT ? 0 : -1;
     int n = 0;
-    char id[64];
+    char line[128], id[64];
     unsigned u;
-    while (n < max && fscanf(f, "%63s %u", id, &u) == 2) {
-        size_t len = strlen(id);
-        if (len > RF_PLUGIN_ID_MAX || !rf_plugin_id_valid(id) || u < APP_UID_BASE || u >= APP_UID_BASE + APP_UID_SPAN)
-            continue;
-        memcpy(rows[n].id, id, len + 1);
+    char extra;
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == '\n' || line[0] == '\0') continue;
+        if (n >= max || !strchr(line, '\n') || sscanf(line, "%63s %u %c", id, &u, &extra) != 2 ||
+            strlen(id) > RF_PLUGIN_ID_MAX || !rf_plugin_id_valid(id) || u < APP_UID_BASE ||
+            u >= APP_UID_BASE + APP_UID_SPAN) {
+            fclose(f);
+            printf("[-] Remote apps: %s is damaged (line %d)\n", APP_UID_TABLE, n + 1);
+            return -1;
+        }
+        memcpy(rows[n].id, id, strlen(id) + 1);
         rows[n++].uid = (uid_t)u;
     }
+    bool err = ferror(f) != 0;
     fclose(f);
-    return n;
+    return err ? -1 : n;
+}
+
+/* Whether a folder in the apps' data folder belongs to uid: a uid that still owns data is not
+ * free, whatever the table says */
+static bool uid_owns_data(uid_t uid) {
+    DIR *d = opendir(RPLUGIN_DATA_DIR);
+    if (!d) return false;
+    bool owns = false;
+    struct dirent *e;
+    while (!owns && (e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char p[sizeof(RPLUGIN_DATA_DIR) + 300];
+        snprintf(p, sizeof(p), "%s/%s", RPLUGIN_DATA_DIR, e->d_name);
+        struct stat st;
+        owns = lstat(p, &st) == 0 && st.st_uid == uid;
+    }
+    closedir(d);
+    return owns;
 }
 
 static int uid_table_write(const uid_row_t *rows, int n) {
@@ -106,7 +133,7 @@ static int uid_table_write(const uid_row_t *rows, int n) {
     int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
     FILE *f = fdopen(fd, "w");
-    /* cppcheck-suppress doubleFree */
+    // cppcheck-suppress doubleFree ; fdopen() failed, so fd is still ours to close, once
     if (!f) { close(fd); unlink(tmp); return -1; }
     for (int i = 0; i < n; i++) fprintf(f, "%s %u\n", rows[i].id, (unsigned)rows[i].uid);
     bool ok = fflush(f) == 0 && fsync(fd) == 0;
@@ -124,9 +151,10 @@ static uid_t app_uid_lookup(const char *id, bool assign) {
     if (!assign || n >= APP_UID_TABLE_MAX) return (uid_t)-1;
     uid_t uid = APP_UID_BASE;
     for (bool taken = true; taken && uid < APP_UID_BASE + APP_UID_SPAN;) {
-        taken = false;
-        for (int i = 0; i < n; i++)
-            if (rows[i].uid == uid) { taken = true; uid++; break; }
+        taken = uid_owns_data(uid);
+        for (int i = 0; !taken && i < n; i++)
+            if (rows[i].uid == uid) taken = true;
+        if (taken) uid++;
     }
     if (uid >= APP_UID_BASE + APP_UID_SPAN) return (uid_t)-1;
     snprintf(rows[n].id, sizeof(rows[n].id), "%s", id);
@@ -190,6 +218,12 @@ static uint64_t app_free_bytes(const char *path) {
     struct statvfs vfs;
     if (statvfs(path, &vfs) != 0) return UINT64_MAX; /* unknown: no reason to stop */
     return (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
+}
+
+/* An app being removed: every process of its uid ends, the uid stays its own */
+bool remote_plugin_app_kill(const char *id) {
+    uid_t uid = app_uid_lookup(id, false);
+    return uid == (uid_t)-1 || uid_kill_all(uid);
 }
 
 /* An app removed: its processes end and its uid is free again */
@@ -300,7 +334,18 @@ static void child_exec(const char *exe, const char *cwd, uid_t uid, unsigned mem
 
 /* ---------------------------------------------------------------- install */
 
+static int install_check(const char *dir, const rpkg_manifest_t *m, char *err, size_t err_sz);
+
+/* The check of an app before its install. A refused app that was not installed before gives
+ * back the uid the check took: 64 refused ids no longer fill the table */
 int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, char *err, size_t err_sz) {
+    bool had_uid = app_uid_lookup(m->id, false) != (uid_t)-1;
+    int rc = install_check(dir, m, err, err_sz);
+    if (rc && !had_uid) remote_plugin_app_forget(m->id);
+    return rc;
+}
+
+static int install_check(const char *dir, const rpkg_manifest_t *m, char *err, size_t err_sz) {
     if (!remote_plugin_api_version()) {
         snprintf(err, err_sz, "apps need the Linux 6.18 system");
         return RF_PLUGIN_ERR_TYPE;
@@ -373,7 +418,9 @@ void remote_plugin_app_prepare_data(const char *data_dir) {
     if (st.st_uid != uid && st.st_uid >= APP_UID_BASE && st.st_uid < APP_UID_BASE + APP_UID_SPAN) {
         s_chown_from = st.st_uid;
         s_chown_to = uid;
-        nftw(data_dir, chown_entry, 8, FTW_PHYS | FTW_MOUNT);
+        /* the files before their folder: cut off in the middle, the folder still has the old uid
+         * and the next start hands over the rest */
+        nftw(data_dir, chown_entry, 8, FTW_PHYS | FTW_MOUNT | FTW_DEPTH);
     }
     if (chown(data_dir, uid, uid) != 0 || chmod(data_dir, 0700) != 0)
         printf("[-] Remote app %s: data folder not given to uid %u\n", id, (unsigned)uid);
