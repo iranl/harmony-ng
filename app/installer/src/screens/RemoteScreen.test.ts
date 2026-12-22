@@ -55,12 +55,26 @@ describe('RemoteScreen', () => {
     expect(screen.getByText(/Another remote: unplug this one/)).toBeInTheDocument();
   });
 
+  it('skips the backup only when asked, and never for the next remote', async () => {
+    const { backend, install } = await show();
+    await userEvent.click(screen.getByRole('switch', { name: /Skip the backup/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
+    expect(backend.start).toHaveBeenCalledWith(
+      READY.script,
+      { device: 'remote', skipBackup: true },
+      expect.any(Function),
+    );
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'ok' } });
+    await install.showRemote();
+    expect(install.skipBackup).toBe(false);
+  });
+
   it('starts install_remote.py through the window’s install_hub.py', async () => {
     const { backend, install } = await show();
     await userEvent.click(start());
     expect(backend.start).toHaveBeenCalledWith(
       READY.script,
-      { device: 'remote' },
+      { device: 'remote', skipBackup: false },
       expect.any(Function),
     );
     expect(install.screen).toBe('run');

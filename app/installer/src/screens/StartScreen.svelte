@@ -22,6 +22,7 @@
   const python = $derived(install.setup?.python);
   const usbId = $props.id();
   const remoteId = `${usbId}-remote`;
+  const helpId = `${usbId}-help`;
 </script>
 
 <ScreenTitle title={ti('start.title')} />
@@ -56,6 +57,11 @@
   description={ti('start.fresh_hint')}
   bind:checked={install.startFresh}
 />
+<SwitchRow
+  label={ti('backup.skip')}
+  description={ti('backup.skip_hint_hub')}
+  bind:checked={install.skipBackup}
+/>
 <div class="actions">
   <Button
     size="large"
@@ -74,6 +80,22 @@
     {#snippet trailing()}
       <Button variant="outlined" size="small" onclick={() => void install.showRemote()}>
         {ti('remote.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
+
+<SectionLabel id={helpId} label={ti('diagnose.help')} />
+<ListGroup labelledby={helpId}>
+  <ListRow title={ti('diagnose.hint')}>
+    {#snippet trailing()}
+      <Button
+        variant="outlined"
+        size="small"
+        disabled={!install.canStart}
+        onclick={() => void install.showDiagnostics()}
+      >
+        {ti('diagnose.open')}
       </Button>
     {/snippet}
   </ListRow>

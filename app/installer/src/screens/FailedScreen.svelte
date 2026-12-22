@@ -7,6 +7,7 @@
   import type { Install } from '../lib/install.svelte';
   import { failureText, stepLabel } from '../lib/messages';
   import KnownHub from './KnownHub.svelte';
+  import SlowLink from './SlowLink.svelte';
 
   interface Props {
     install: Install;
@@ -34,12 +35,20 @@
 {#if detail}
   <p class="detail">{detail}</p>
 {/if}
+<SlowLink speed={install.speed} />
 <p class="retry-hint">{ti('failed.retry_hint')}</p>
 {#if install.device === 'hub'}
   <KnownHub {install} />
 {/if}
 
 <div class="actions">
+  <Button
+    variant="outlined"
+    disabled={!install.canStart}
+    onclick={() => void install.showDiagnostics()}
+  >
+    {ti('diagnose.open')}
+  </Button>
   <Button
     disabled={!install.canStart}
     loading={install.starting}

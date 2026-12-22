@@ -97,6 +97,8 @@ const es: InstallerCatalog = {
       'Se está escribiendo el sistema Linux 6.18: mantén el mando en su cable USB. Esta parte nunca se interrumpe.',
     stopping_uncut:
       'Se detendrá en cuanto el sistema Linux 6.18 esté escrito: mantén el dispositivo enchufado hasta entonces.',
+    slow_link:
+      'La conexión USB es lenta ({rate} KB/s): una copia puede tardar una hora. Conecta el cable a un puerto del propio ordenador, no a un concentrador, una base o un monitor, o prueba otro cable de datos.',
   },
   prompt: {
     submit: 'Continuar',
@@ -142,6 +144,10 @@ const es: InstallerCatalog = {
     unpaired_hint:
       'En el mando, abra Settings > System > RF Pairing & Link > Start Pairing to Hub y luego pulse Emparejar en la aplicación web del Hub (Ajustes > Mandos) en 30 segundos.',
     finish: 'Terminar',
+    no_rollback:
+      'Se omitió la copia de seguridad: sin ella no se puede volver al firmware de Logitech en este Hub.',
+    no_rollback_remote:
+      'Se omitió una copia de seguridad: sin ella no se puede volver al firmware original de este mando.',
   },
   remote: {
     open: 'Instalar un mando',
@@ -165,6 +171,8 @@ const es: InstallerCatalog = {
     guide: 'Guía de los mandos',
     start: 'Instalar en este mando',
     stopped: 'La instalación del mando se detuvo.',
+    plug_direct:
+      'En un puerto del propio ordenador: un concentrador, una base o un monitor pueden hacer muy lenta la copia',
   },
   failed: {
     title: 'La instalación se detuvo',
@@ -174,6 +182,34 @@ const es: InstallerCatalog = {
     unsupported_version:
       'Este instalador es más reciente que esta app. Use la app de la misma versión de Harmony-NG.',
     no_result: 'El instalador se detuvo sin decir cómo terminó la instalación.',
+  },
+  backup: {
+    skip: 'Omitir la copia de seguridad',
+    skip_hint_hub:
+      'Solo para un Hub cuyo firmware original ya hayas guardado. El instalador pregunta antes de seguir sin copia de seguridad.',
+    skip_hint_remote:
+      'Si en este ordenador ya hay una copia completa del sistema de este mando, el instalador la conserva. Si no la hay, pregunta antes de seguir.',
+  },
+  diagnose: {
+    help: '¿Algo no funciona?',
+    hint: 'Comprobar la conexión con el Hub y el mando, sin instalar nada',
+    open: 'Diagnóstico',
+    title: 'Diagnóstico',
+    intro:
+      'Comprueba este ordenador, y el Hub y el mando a los que llega. En ellos no se instala ni se cambia nada.',
+    computer: 'Este ordenador',
+    hub: 'Hub',
+    remote: 'Mando',
+    status_ok: 'Correcto',
+    status_warn: 'Revisar',
+    status_fail: 'Problema',
+    running: 'Comprobando… Con una conexión lenta puede tardar un minuto.',
+    again: 'Comprobar de nuevo',
+    export: 'Exportar informe',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Informe guardado en {path}',
+    report_hint:
+      'El informe contiene estos resultados y el registro de depuración, también el de la última instalación. No lleva ninguna contraseña, pero nombra tus Hubs y sus direcciones de red: léelo antes de adjuntarlo a una incidencia pública.',
   },
   hub: {
     address: 'Dirección del Hub para la próxima ejecución: {address}',
@@ -211,6 +247,42 @@ const es: InstallerCatalog = {
     unknown: 'Algo salió mal: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'No se encontró el cliente OpenSSH ({missing})',
+      ssh_key: 'Clave SSH {name}',
+      no_ssh_key:
+        'No hay clave SSH de Harmony-NG en este ordenador: la primera instalación crea una',
+      hub_no_usb: 'Ningún Hub por USB',
+      hub_usb: 'Hub por USB',
+      hub_usb_ng: 'Hub por USB, con Harmony-NG',
+      hubs: 'En la red: {names}',
+      no_hubs: 'Ningún Hub ha respondido en la red',
+      remote_no_usb: 'Ningún mando por USB',
+      remote_hid: 'Mando por USB, firmware original {version}',
+      remote_driver: 'Mando por USB, pero este ordenador no tiene el controlador de su red USB',
+      remote_usb: 'Mando por USB, en su red USB',
+      remote_address: 'El adaptador de red USB solo tiene la dirección {ip}, que no llega al mando',
+      address: 'Adaptador de red USB en {ip}',
+      ssh_silent: '{ip} no responde por SSH (firmware original aún sin abrir, o reiniciándose)',
+      ssh_key_changed:
+        'La clave de host SSH de {ip} ha cambiado desde la última vez que este ordenador la vio',
+      ssh_refused: 'root no inicia sesión por SSH en {ip} con la clave de este ordenador',
+      ssh: 'root inicia sesión por SSH en {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB libres en {folder}',
+      no_api: 'Los servicios de Harmony-NG no responden en el Hub',
+      channel_update: 'Canal de actualización {channel}: {version} está disponible',
+      channel: 'Canal de actualización {channel}: al día',
+      plugins_stale: 'Complementos hechos para otra plataforma, que no arrancan: {names}',
+      plugins: 'Complementos adecuados para este sistema: {count}',
+      no_speed: 'La prueba de velocidad no obtuvo respuesta',
+      speed_slow:
+        'Conexión USB lenta: {up} KB/s de subida, {down} KB/s de bajada. Conecta el cable a un puerto del propio ordenador (no a un concentrador, una base o un monitor) o prueba otro cable de datos',
+      speed: 'Conexión: {up} KB/s de subida, {down} KB/s de bajada',
+    },
     detect: {
       looking: 'Buscando el Hub',
       ssh_system: 'El Hub en {ip} responde por SSH (sistema Linux 6.18)',

@@ -9,6 +9,7 @@
   import { ti } from './lib/i18n/index.svelte';
   import { Install } from './lib/install.svelte';
   import DebugLog from './screens/DebugLog.svelte';
+  import DiagnoseScreen from './screens/DiagnoseScreen.svelte';
   import DoneScreen from './screens/DoneScreen.svelte';
   import FailedScreen from './screens/FailedScreen.svelte';
   import RemoteScreen from './screens/RemoteScreen.svelte';
@@ -68,6 +69,8 @@
       <RunScreen {install} />
     {:else if install.screen === 'done'}
       <DoneScreen {install} />
+    {:else if install.screen === 'diagnose'}
+      <DiagnoseScreen {install} />
     {:else}
       <FailedScreen {install} />
     {/if}

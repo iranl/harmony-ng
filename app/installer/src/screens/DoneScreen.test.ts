@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import type { ResultEvent } from '../lib/backend';
@@ -37,6 +37,17 @@ describe('DoneScreen', () => {
     expect(screen.queryByText('Hub address')).not.toBeInTheDocument();
     expect(screen.queryByText('Backup of the original firmware')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
+  });
+
+  it('says that there is no way back after a skipped backup, and only then', async () => {
+    await done({ rollback: 'none' });
+    expect(await screen.findByText(/no way back to Logitech’s firmware/)).toBeInTheDocument();
+    cleanup();
+    await done({ rollback: 'none' }, true);
+    expect(await screen.findByText(/no way back to this remote’s original/)).toBeInTheDocument();
+    cleanup();
+    await done({ backup: '/b.tar' });
+    expect(screen.queryByText(/no way back/)).not.toBeInTheDocument();
   });
 
   it('offers to install a remote next', async () => {

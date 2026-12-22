@@ -3,6 +3,7 @@ import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { ti } from '../lib/i18n/index.svelte';
+import type { Output } from '../lib/backend';
 import { Install } from '../lib/install.svelte';
 import { fakeBackend, READY, step, uncutStep } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
@@ -61,6 +62,60 @@ describe('RunScreen', () => {
     ).toBeInTheDocument();
     install.stopping = 'quit';
     expect(await screen.findByText(/then the app closes\. On Windows/)).toBeInTheDocument();
+  });
+
+  it('offers to skip a backup only while it runs, and again after a no', async () => {
+    const { backend } = await running(READY, true);
+    const progress = (skippable?: true): Output => ({
+      kind: 'event',
+      event: { type: 'step', id: 'root', status: 'progress', message: 'Opening', skippable },
+    });
+    backend.emit(progress());
+    expect(screen.queryByRole('button', { name: /Skip the backup/ })).not.toBeInTheDocument();
+    backend.emit(progress(true));
+    await userEvent.click(await screen.findByRole('button', { name: /Skip the backup/ }));
+    expect(backend.skipBackup).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: /Skip the backup/ })).toBeDisabled();
+    // The tool asks, as no other backup is there; it has its own words and the reason.
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'prompt',
+        id: 'tool_confirm',
+        kind: 'confirm',
+        label: 'No way back. Go on without a backup? [y/N]',
+        default: false,
+      },
+    });
+    expect(await screen.findByText(/Go on without a backup/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'No' }));
+    expect(backend.answer).toHaveBeenCalledWith({ id: 'tool_confirm', value: false });
+    expect(await screen.findByRole('button', { name: /Skip the backup/ })).toBeEnabled();
+    backend.emit(progress());
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Skip the backup/ })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('says what to try as soon as the USB link is found slow', async () => {
+    const { backend } = await running(READY, true);
+    const speed = (slow: boolean): Output => ({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'root',
+        status: 'progress',
+        message: 'Opening',
+        speed: { up_kbps: 24, down_kbps: 21, slow },
+      },
+    });
+    backend.emit(speed(false));
+    await tick();
+    expect(screen.queryByText(/USB link is slow/)).not.toBeInTheDocument();
+    backend.emit(speed(true));
+    expect(
+      await screen.findByText(/slow \(21 KB\/s\).*not a hub, dock or monitor/),
+    ).toBeInTheDocument();
   });
 
   it('lists every step with its live status', async () => {
