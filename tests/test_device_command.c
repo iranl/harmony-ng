@@ -1,0 +1,135 @@
+/* The device_command event (payload/source/device_command.c, docs/API.md 14.1) without a daemon:
+ * the cuts on a character, the size, heldMs with many keys down, a press seen twice, the noted
+ * result, an event a transport keeps, and the calls without an event. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "cJSON.h"
+#include "device_command.h"
+#include "ha_command.h"
+#include "hub_events.h"
+#include "hw_action.h"
+
+__thread ha_send_ctx_t *g_ha_ctx;
+
+static int g_fail;
+#define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); g_fail = 1; } } while (0)
+
+static cJSON *g_ev;
+static int g_count;
+void hub_events_emit(hub_event_type_t type, cJSON *payload) {
+    CHECK(type == HUB_EV_DEVICE_COMMAND);
+    cJSON_Delete(g_ev);
+    g_ev = payload;
+    g_count++;
+}
+
+static const char *text(const char *key) {
+    const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g_ev, key));
+    return t ? t : "";
+}
+static int held(void) {
+    const cJSON *h = cJSON_GetObjectItemCaseSensitive(g_ev, "heldMs");
+    return h ? h->valueint : -1;
+}
+
+static void send_one(const char *command, int action) {
+    dcmd_begin("3", "TV", command, "c_1", action);
+    dcmd_set_transport("ir", NULL);
+    dcmd_end(DCMD_SENT, NULL);
+}
+
+static void test_cuts(void) {
+    char longest[400] = "";
+    for (int i = 0; i < 130; i++) strcat(longest, "\xe2\x82\xac"); /* 3 bytes each */
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_ACTIVITY);
+    ctx.slot = 6;
+    ctx.step = 128;
+    ctx.button = ctx.activity = ctx.request_id = longest;
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    dcmd_begin("3", longest, longest, longest, HW_BTN_ACTION_TAP);
+    ha_ctx_pop(prev);
+    dcmd_set_transport("plugin", longest);
+    dcmd_set_text("HDMI 1");
+    dcmd_end(DCMD_FAILED, longest);
+    CHECK(strlen(text("deviceName")) == 63 && strlen(text("command")) == 63);
+    CHECK(strlen(text("requestId")) == 63); /* 64 bytes at most, 21 whole characters */
+    CHECK(strlen(text("reason")) == 126);   /* 127 at most */
+    CHECK(strcmp(text("value"), "HDMI 1") == 0);
+    char *s = cJSON_PrintUnformatted(g_ev);
+    CHECK(s && strlen(s) < 1024);
+    free(s);
+}
+
+static void test_held(void) {
+    char name[16];
+    for (int i = 0; i < 16; i++) {
+        snprintf(name, sizeof(name), "Key%d", i);
+        send_one(name, HW_BTN_ACTION_PRESS);
+        CHECK(held() == -1);
+    }
+    usleep(120000);
+    for (int i = 0; i < 16; i++) {
+        snprintf(name, sizeof(name), "Key%d", i);
+        send_one(name, HW_BTN_ACTION_RELEASE);
+        CHECK(held() >= 120 && held() < 5000);
+    }
+    send_one("Key0", HW_BTN_ACTION_RELEASE);
+    CHECK(held() == -1); /* its press is used up */
+
+    /* a second press within 90 ms is the first one seen twice */
+    send_one("Ok", HW_BTN_ACTION_PRESS);
+    usleep(60000);
+    dcmd_begin("3", "TV", "Ok", "c_1", HW_BTN_ACTION_PRESS);
+    dcmd_drop();
+    usleep(60000);
+    send_one("Ok", HW_BTN_ACTION_RELEASE);
+    CHECK(held() >= 120);
+    /* a tap leaves nothing to release */
+    send_one("Ok", HW_BTN_ACTION_TAP);
+    send_one("Ok", HW_BTN_ACTION_RELEASE);
+    CHECK(held() == -1);
+}
+
+static void test_results(void) {
+    int n = g_count;
+    dcmd_begin("3", "TV", "Ok", NULL, HW_BTN_ACTION_REPEAT);
+    CHECK(dcmd_transport() == NULL);
+    dcmd_note(DCMD_FAILED, "x");
+    dcmd_set_number(1);
+    dcmd_end(DCMD_SENT, NULL);
+    dcmd_done(NULL, DCMD_SENT, NULL);
+    CHECK(g_count == n); /* a hold gives no event, and nothing crashes without one */
+
+    dcmd_begin("3", "TV", "Ok", NULL, HW_BTN_ACTION_TAP);
+    dcmd_note(DCMD_SKIPPED, "late");
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(g_count == n + 1 && strcmp(text("result"), "skipped") == 0 && strcmp(text("reason"), "late") == 0);
+    CHECK(strcmp(text("origin"), "api") == 0);
+    CHECK(!cJSON_HasObjectItem(g_ev, "commandId") && !cJSON_HasObjectItem(g_ev, "slot"));
+
+    /* taken by its transport: the end of the send is not the command's */
+    dcmd_begin("3", "TV", "Ok", NULL, HW_BTN_ACTION_TAP);
+    dcmd_t *ev = dcmd_take();
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(g_count == n + 1);
+    dcmd_done(ev, DCMD_ACKED, NULL);
+    CHECK(g_count == n + 2 && strcmp(text("result"), "acked") == 0 && !cJSON_HasObjectItem(g_ev, "reason"));
+
+    dcmd_begin("3", "TV", "Ok", NULL, HW_BTN_ACTION_TAP);
+    dcmd_give(dcmd_take());
+    dcmd_end(DCMD_FAILED, "send queue full");
+    CHECK(g_count == n + 3 && strcmp(text("result"), "failed") == 0);
+}
+
+int main(void) {
+    test_cuts();
+    test_held();
+    test_results();
+    cJSON_Delete(g_ev);
+    printf("[%s] device_command event\n", g_fail ? "FAIL" : "PASS");
+    return g_fail;
+}

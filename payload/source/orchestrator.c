@@ -1,5 +1,6 @@
 #include "orchestrator.h"
 #include "hub_events.h"
+#include "utf8_cut.h"
 #include "orchestrator_queue.h"
 #include "hw_action.h"
 #include "ha_command.h"
@@ -631,6 +632,11 @@ static hw_hold_t g_held[ORCH_MAX_HOLDS];
  * device-power job: with its caller */
 static uint8_t g_held_repair[ORCH_MAX_HOLDS];
 static orch_caller_t g_held_caller[ORCH_MAX_HOLDS];
+/* the activity and step number its press went out with (docs/API.md 14.2) */
+static char g_held_act[ORCH_MAX_HOLDS][32];
+static int g_held_step[ORCH_MAX_HOLDS];
+/* the "id" of the request of the running device-power job, "" for none. Queue lock. */
+static char g_job_request_id[65];
 
 static int (*s_mqtt_login)(void);
 
@@ -640,22 +646,40 @@ void orch_set_mqtt_login(int (*fn)(void)) {
 
 /* The context a step's Home Assistant command goes out with (12.4 origin, 12.1 refusals): a
  * device-power job's step with its caller's origin and route (over MQTT the broker login counts
- * now, as for a queued MQTT job), a Help step with origin repair, any other with origin activity */
-static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller) {
+ * now, as for a queued MQTT job), a Help step with origin repair, any other with origin activity.
+ * act and nr, for the device_command event: the activity and the number of the step's
+ * activity_progress frame (0: it has none) */
+static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller, const char *act, int nr) {
     if (caller && caller->set) {
         ha_ctx_init(c, caller->origin);
         c->route = caller->route;
         c->mqtt_login = caller->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : caller->mqtt_login);
+        c->request_id = g_job_request_id;
     } else {
         ha_ctx_init(c, repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+        c->activity = act;
+        c->step = nr;
     }
+}
+
+/* The context a held key's press went out with, for its ticks and its release; pop it after */
+static ha_send_ctx_t *held_ctx_push(int i, ha_send_ctx_t *c) {
+    step_ctx_init(c, g_held_repair[i], &g_held_caller[i], g_held_act[i], g_held_step[i]);
+    return ha_ctx_push(c);
+}
+
+static void held_release(int i) {
+    ha_send_ctx_t hctx;
+    ha_send_ctx_t *hprev = held_ctx_push(i, &hctx);
+    hw_hold_release(&g_held[i]);
+    ha_ctx_pop(hprev);
 }
 
 static void hold_release(void) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
         if (!g_held[i].active) continue;
         ORCH_LOG("Orch: release held '%s' (device '%s')", g_held[i].command, g_held[i].target);
-        hw_hold_release(&g_held[i]);
+        held_release(i);
     }
 }
 
@@ -671,7 +695,7 @@ static void hold_release_other_bt(const orch_step_t *step) {
             !hw_device_command_is_bt(g_held[i].target, g_held[i].match_mode, g_held[i].command)) continue;
         ORCH_LOG("Orch: release held '%s' (device '%s'): Bluetooth holds one key", g_held[i].command,
                g_held[i].target);
-        hw_hold_release(&g_held[i]);
+        held_release(i);
     }
 }
 
@@ -691,8 +715,13 @@ static int hold_press(const orch_step_t *step) {
         }
     }
     uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
-    g_held_repair[slot - g_held] = step->repair;
-    g_held_caller[slot - g_held] = step->caller;
+    int i = (int)(slot - g_held);
+    if (slot->active) held_release(i); /* as the step that pressed it */
+    g_held_repair[i] = step->repair;
+    g_held_caller[i] = step->caller;
+    const ha_send_ctx_t *x = g_ha_ctx;
+    snprintf(g_held_act[i], sizeof(g_held_act[i]), "%s", x && x->activity ? x->activity : "");
+    g_held_step[i] = x ? x->step : 0;
     ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
     return hw_hold_press_ref(slot, step->device_id, 0,
                              step->command_id[0] ? step->command_id : NULL,
@@ -720,8 +749,7 @@ static int hold_service(uint64_t now) {
         snprintf(cmd, sizeof(cmd), "%s", g_held[i].command);
         snprintf(dev, sizeof(dev), "%s", g_held[i].target);
         ha_send_ctx_t hctx;
-        step_ctx_init(&hctx, g_held_repair[i], &g_held_caller[i]);
-        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        ha_send_ctx_t *hprev = held_ctx_push(i, &hctx);
         int still = hw_hold_tick(&g_held[i], now);
         ha_ctx_pop(hprev);
         if (still) {
@@ -743,12 +771,16 @@ static int hold_service(uint64_t now) {
     return holding;
 }
 
-/* Sends one step; returns 0, or the negative result of the send (the command did not go out).
- * A Home Assistant step without a bridge is 503 (12.4: the frame's "error": 503). */
-static int execute_step(const orch_step_t *step) {
+/* Sends one step, nr as for step_ctx_init(); returns 0, or the negative result of the send (the
+ * command did not go out). A Home Assistant step without a bridge is 503 (12.4: the frame's "error": 503). */
+static int execute_step(const orch_step_t *step, int nr) {
     int rc = 0;
     ha_send_ctx_t hctx;
-    step_ctx_init(&hctx, step->repair, &step->caller);
+    /* a transition's steps name where it goes, Help's the activity that runs (14.2) */
+    char act[sizeof(g_current_act)];
+    if (step->repair) current_act_copy(act, sizeof(act));
+    else snprintf(act, sizeof(act), "%s", g_target_act);
+    step_ctx_init(&hctx, step->repair, &step->caller, act, nr);
     /* the step's fixed value of a Home Assistant slider or select (12.4) */
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
@@ -867,6 +899,10 @@ int orch_tick(void) {
     return r;
 }
 
+/* Every step gives a device_command event: more than this in one pass could fill the bus' ring
+ * before the main loop empties it (docs/API.md 14.6) */
+#define ORCH_BG_STEPS_PER_PASS 16
+
 /* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
 static void bg_shift_after(size_t pos, uint32_t ms) {
     pthread_mutex_lock(&g_bg_lock);
@@ -899,7 +935,8 @@ static int orch_tick_locked(void) {
     /* Process background queue: each due step is claimed under the lock, then sent */
     if (g_bg_len > 0) {
         int any_pending = 0;
-        for (;;) {
+        /* the rest goes out in the next pass, after the events of these left the bus */
+        for (int sent = 0;; sent++) {
             orch_step_t due;
             uint64_t due_target = 0;
             size_t pos = 0, len = 0;
@@ -909,7 +946,8 @@ static int orch_tick_locked(void) {
             len = g_bg_len;
             for (size_t b = 0; b < g_bg_len; b++) {
                 if (g_bg_queue[b].executed) continue;
-                if (!found && g_bg_queue[b].target_time_ms > 0 && now >= g_bg_queue[b].target_time_ms) {
+                if (!found && sent < ORCH_BG_STEPS_PER_PASS && g_bg_queue[b].target_time_ms > 0 &&
+                    now >= g_bg_queue[b].target_time_ms) {
                     due = g_bg_queue[b].step;
                     due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
@@ -923,7 +961,7 @@ static int orch_tick_locked(void) {
             if (!found) break;
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
-            int due_rc = execute_step(&due);
+            int due_rc = execute_step(&due, 0);
             if (due_rc != 0 && due.macro_stop && due.macro_group) bg_end_macro(due.macro_group);
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
@@ -1009,12 +1047,12 @@ static int orch_tick_locked(void) {
         } else if (step->input_revision && !g_dry_run) {
             step_rc = config_input_position(step->device_id, step->input_revision, -1) &&
                       !hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL)
-                      ? execute_step(step) : -1;
+                      ? execute_step(step, (int)g_current_step + 1) : -1;
             if (!step_rc && step->input_end &&
                 !config_input_position(step->device_id, step->input_revision, step->input_end - 1))
                 step_rc = -1;
         } else {
-            step_rc = execute_step(step);
+            step_rc = execute_step(step, (int)g_current_step + 1);
         }
         if (step_rc != 0) g_failed_steps++;
         /* a power command of a device-power job could not be sent: its device is not counted as
@@ -1692,6 +1730,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
         if (rc == 0 && !info->running) {
             g_failed_steps = 0;
             orch_enqueue_steps(steps, n);
+            utf8_copy(g_job_request_id, sizeof(g_job_request_id), g_ha_ctx ? g_ha_ctx->request_id : NULL);
             snprintf(g_device_job, sizeof(g_device_job), "%s", device_id);
             g_device_job_on = on;
             g_job_id = ++g_job_seq;

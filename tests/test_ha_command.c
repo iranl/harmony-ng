@@ -13,9 +13,11 @@
 
 #include "cJSON.h"
 #include "ha_command.h"
+#include "hub_events.h"
 #include "hw_action.h"
 
 __thread ha_send_ctx_t *g_ha_ctx;
+void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 
 static int g_fail;
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); g_fail = 1; } } while (0)
@@ -71,15 +73,6 @@ static long f_wall(void) { return 1764770000; }
 static void f_random(uint8_t *b, size_t n) { memset(b, 0x5a, n); }
 static int f_simulate(void) { return g_simulate; }
 
-static int g_results;
-static int g_result_code;
-static void f_result(const ha_cmd_t *cmd, int origin, int code, const char *error) {
-    (void)cmd;
-    (void)origin;
-    (void)error;
-    g_results++;
-    g_result_code = code;
-}
 
 /* the reply of a WebSocket or MQTT sender */
 typedef struct { int calls; int code; char err[160]; } reply_t;
@@ -101,7 +94,6 @@ static void setup(void) {
     h.wall = f_wall;
     h.random = f_random;
     h.simulate = f_simulate;
-    h.result = f_result;
     ha_command_set_hooks(&h);
     g_connected = 1;
     g_send_fails = 0;
@@ -109,7 +101,6 @@ static void setup(void) {
     g_simulate = 0;
     g_closed = 0;
     g_frames = 0;
-    g_results = 0;
     g_last[0] = '\0';
     g_bridge_gen = 7;
 }
@@ -308,7 +299,6 @@ static void test_results(void) {
     advance(2000);
     answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
     CHECK(r.calls == 1 && r.code == 504);
-    CHECK(g_results > 0);
 
     /* a press is answered at once (it does not wait), a release sends nothing */
     memset(&r, 0, sizeof(r));
@@ -687,7 +677,6 @@ static void setup_main_loop(void) {
     h.wall = f_wall;
     h.random = f_random;
     h.simulate = f_simulate;
-    h.result = f_result;
     h.pending = f_pending;
     ha_command_set_hooks(&h);
     g_pending = 0;

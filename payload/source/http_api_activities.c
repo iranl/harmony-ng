@@ -293,6 +293,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
          * answer by another way. */
         ha_send_ctx_t hctx;
         ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
+        hctx.activity = current;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send(dev_id, cmd);
         ha_ctx_pop(hprev);
@@ -676,6 +677,7 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
          * with it */
         ha_send_ctx_t hctx;
         ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
+        hctx.activity = act_id;
         cJSON *val = step_value_load(st.value);
         hctx.value = val;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);

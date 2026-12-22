@@ -189,8 +189,10 @@ int main(void) {
     printf("    cJSON allocations per call: send %ld, release %ld, device_exists %ld, command_exists %ld, bt_host %ld\n",
            per_send, per_release, per_exists, per_cmd_exists, per_bt_host);
     CHECK(s_blasts >= N, "the key presses reached the (stubbed) blaster");
-    CHECK(per_send < 10, "a key press does not copy the device list");
-    CHECK(per_release < 10, "a key release does not copy the device list");
+    /* a send allocates its device_command event (docs/API.md 14), about 25 small blocks whatever
+     * the size of the list */
+    CHECK(per_send < 40 && per_send < copy_allocs / 50, "a key press does not copy the device list");
+    CHECK(per_release < 40 && per_release < copy_allocs / 50, "a key release does not copy the device list");
     CHECK(per_exists < 10 && per_cmd_exists < 10 && per_bt_host < 10, "the queue's device lookups do not copy the list");
 
     /* A save while a reader holds the list: the reader keeps the old one, the next gets the new */
