@@ -563,6 +563,7 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **HTTP & WebSocket API Specification**: [`docs/API.md`](docs/API.md)
 - **Home Assistant Integration Guide**: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)
 - **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
+- **Release tests on hardware (checklist and report form for testers)**: [`docs/RELEASE_TESTS.md`](docs/RELEASE_TESTS.md)
 - **Releases of the web app and of `hng-core`, for apps built on them**: [`docs/APP_RELEASES.md`](docs/APP_RELEASES.md)
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
