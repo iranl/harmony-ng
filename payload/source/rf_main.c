@@ -10,6 +10,7 @@
 #include "rf_help.h"
 #include "rf_sleep.h"
 #include "rf_push_queue.h"
+#include "rf_ir_push.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 
@@ -123,7 +124,19 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
     }
 }
 
+static void handle_rf_frame_body(const rf_frame_t *f);
+
+/* The key frames carry RF_FLAG_IR_SENT / RF_FLAG_IR_TOGGLE when the remote sent the IR code
+ * itself: g_rf_key_ir_flags hands them to the key queue for this frame only */
 void handle_rf_frame(const rf_frame_t *f) {
+    uint8_t t = f->msg_type;
+    g_rf_key_ir_flags = (t == RF_MSG_BUTTON_PRESS || t == RF_MSG_DEVICE_CMD_REQUEST || t == RF_MSG_DEVICE_CMD_INDEX)
+                        ? (uint8_t)(f->flags & (RF_FLAG_IR_SENT | RF_FLAG_IR_TOGGLE)) : 0;
+    handle_rf_frame_body(f);
+    g_rf_key_ir_flags = 0;
+}
+
+static void handle_rf_frame_body(const rf_frame_t *f) {
     /* hub_rf keeps state for slots 1 to MAX_PAIRED_REMOTES; a frame from any other slot number
        is refused here, so it is never applied to the remote of another slot (its version,
        battery, keys, or an unpair notice that would unpair it) */
@@ -195,6 +208,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             char act_id[13] = {0};
             memcpy(act_id, f->payload, 12);
             printf("[*] ACTIVITY_REQUEST: %s\n", act_id);
+            rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
             enqueue_remote_activity(act_id);
             break;
         }
@@ -371,7 +385,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            uint16_t caps = (uint16_t)(f->payload[4] | (f->payload[5] << 8)); /* [5]: 0 from older remotes */
+            /* [5]: 0 from older remotes; [9] the third byte ([7] and [8] belong to a fork) */
+            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[9] << 16);
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
@@ -401,8 +416,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X, libc %u\n", slot,
-                   g_remote_versions[idx].sw_version, cfg_ver, caps, g_remote_versions[idx].libc);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06lX, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, (unsigned long)caps, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
@@ -420,6 +435,13 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             break;
         }
+
+        case RF_MSG_BLOB_START:
+        case RF_MSG_BLOB_CHUNK:
+        case RF_MSG_BLOB_END:
+            /* a code learned on the remote (rf_ir_push.h) */
+            rf_ir_handle_blob_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            break;
 
         case RF_MSG_UNIT_ID: {
             /* The remote's factory unit id and skin id (rf_proto.h), applied by rf_state.c */

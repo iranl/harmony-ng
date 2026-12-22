@@ -1406,7 +1406,8 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");
             /* 0x7f: every output (on a Pro jacks 3 to 6 too, issue #827); 1 to 7 keep their outputs */
             int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 0x7f;
-            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0x7f) ? cp_val : 0x7f);
+            /* bit 7 (0x80): "RF remote", the screen remote's own emitter (IR_PORT_REMOTE) */
+            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0xff) ? cp_val : 0x7f);
         }
 
         /* Timings */
@@ -1761,7 +1762,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     /* a command's own port mask 1..0x7f (Emitter Port); none: the device's controlPort */
                     cJSON *cp_item = cJSON_GetObjectItemCaseSensitive(c, "port");
                     int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x80, 0) : 0;
-                    if (port_val >= 1 && port_val <= 0x7f) cJSON_AddNumberToObject(ccmd, "port", port_val);
+                    if (port_val >= 1 && port_val <= 0xff) cJSON_AddNumberToObject(ccmd, "port", port_val); /* 0x80: RF remote */
 
                     cJSON *crep = cJSON_GetObjectItemCaseSensitive(c, "repeats");
                     int rep_val = (crep && cJSON_IsNumber(crep)) ? json_number_int(crep, -1, 256, 3) : 3;

@@ -273,6 +273,10 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
 | `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
+| `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd): kind, format, size, CRC-32, config version. See "Blob transfer and infrared from the remote" below |
+| `0x41` | `RF_MSG_BLOB_CHUNK` | Both | Up to 20 bytes of a blob at an offset; ACK every 4th chunk and the last |
+| `0x42` | `RF_MSG_BLOB_END` | Both | End of a blob: CRC-32 again (ACK'd); the receiver checks and keeps it |
+| `0x43` | `RF_MSG_IR_PLAY` | Hub -> Remote | Send one code of the IR config from the remote's own emitter (ACK'd); only to remotes that report `RF_CAP_IR_TX` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -1002,6 +1006,46 @@ Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two 
 group, up to four for the area, and the frames of the long labels and options. Ten devices of
 six commands with short labels add about 30 frames, under half a second of a streamed push. A
 change of a device's state is one `RF_MSG_HA_STATE` per remote.
+#### Blob transfer and infrared from the remote (`0x40`..`0x43`, issue #682)
+A Harmony Elite or Ultimate has its own IR emitter. A device or command whose IR port mask has
+bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the Hub.
+
+- **Capabilities.** `RF_MSG_VERSION_REPORT` is 10 bytes long; `payload[9]` is the third capability
+  byte (`payload[7]` and `payload[8]` stay free for a fork that uses them): `0x01`
+  (`RF_CAP_IR_TX`, `0x010000`) the remote sends IR, `0x02` (`RF_CAP_IR_RX`, `0x020000`) it learns
+  IR, `0x04` reserved for device-page icons (#741).
+- **Blobs.** Kinds: `1` the IR protocol table (`ir_tables.h`, format `HIRT` 1), `2` the remote's IR
+  config (`ir_remote_config.h`, format 1), `3` a learned code (raw text, remote to Hub).
+  - `RF_MSG_BLOB_START` (ACK'd): `[0]` kind, `[1]` format, `[2..5]` size (LE, at most 256 KB),
+    `[6..9]` CRC-32 of the blob, `[10]` config version (kind 2). ACK status: `0x00` send it,
+    `0x04` the receiver already holds this blob (same kind, size and CRC: nothing more is sent),
+    `0x05` refused (kind, format or size), `0x06` busy (an update, a learn).
+  - `RF_MSG_BLOB_CHUNK`: `[0]` kind, `[1..3]` offset (LE), `[4]` length 1..20, `[5..24]` data.
+    The sender asks for an ACK on every 4th chunk and on the last, 3 ms between chunks. Every ACK
+    carries in `payload[2..5]` the bytes the receiver holds in order; the sender goes on from there
+    (a lost chunk is sent again).
+  - `RF_MSG_BLOB_END` (ACK'd): `[0]` kind, `[1..4]` CRC-32. ACK status `0x00` kept, `0x03` size or
+    CRC wrong.
+  - The Hub pushes the protocol table (only when the IR config has codes; about 65 KB once, then
+    `0x04`) and the IR config after every config push to a remote with `RF_CAP_IR_TX`, in power
+    mode `0x30`. The remote keeps both in `/data` outside the update.
+- **IR config.** Every IR command bound to the remote, as the code the Hub would send (a Harmony
+  keycode, Pronto or a learned raw code) with the device's `pressMinRepeats`, the header's
+  repeat count and whether a hold repeats. Bindings say which code a key sends by itself: hard keys
+  per activity (as the Hub resolves them with no layer on; a key that any layer binds is left to
+  the Hub), on-screen buttons and favourites per activity, device pages per device. Bindings with a
+  long or double press, a value, a plugin or another transport are left out.
+- **Key frames.** A remote that sent the code itself sets `0x40` (`RF_FLAG_IR_SENT`) in the frame
+  flags of `RF_MSG_BUTTON_PRESS`, `RF_MSG_DEVICE_CMD_REQUEST` and `RF_MSG_DEVICE_CMD_INDEX`, and
+  `0x80` (`RF_FLAG_IR_TOGGLE`) for the toggle bit it used. The Hub then does not ask a remote for
+  that command; its own outputs (when the command has them too) send the same toggle bit.
+- **`RF_MSG_IR_PLAY` (`0x43`, ACK'd).** For a command the Hub starts (an activity step, the app,
+  a key of a remote without the IR config): `[0]` IR config version, `[1..2]` code index (LE),
+  `[3]` action (`0` tap, `1` press, `2` release), `[4]` toggle bit `0`/`1`, `0xFF` the remote's
+  own. ACK status: `0x00` sending, `0x01` another IR config version or no such code (the Hub pushes
+  the config again), `0x02` failed, `0x03` busy. A remote that does not answer is woken once with
+  `RF_MSG_WAKE`. The Hub asks the remote that started the running activity, else the remote heard
+  last. A press repeats on the remote until its release, 60 s at most.
 
 ## 6. Reverse Engineering Reference Mapping
 

@@ -101,7 +101,7 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
+    uint32_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], [5] the second byte, [9] the third) */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
     uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next

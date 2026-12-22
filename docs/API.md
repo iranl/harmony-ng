@@ -3098,6 +3098,36 @@ Behaviour:
   `ir_capture` event (10.13c) to WebSocket clients, and the retained MQTT `<base>/hub` is
   published again with it, whoever made the change (REST, WebSocket, MQTT).
 
+### 5.2b Infrared from a Screen Remote ("RF remote")
+A Harmony Elite or Ultimate running Harmony-NG on Linux 6.18 can send IR from its own emitter
+and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` per remote).
+
+- **Output.** Bit `0x80` (128) of a device's `controlPort` or a command's `port` is the
+  "RF remote" output: such a command goes out from a screen remote. It can be on with the Hub's
+  outputs (bits 0 to 6) or alone. Codes sent as they are (`POST /api/pronto-blast`, raw codes)
+  take only the Hub's outputs. When a key of a remote that holds the command is pressed, that
+  remote sends it at once; otherwise (an activity step, the app, the API) the Hub asks the remote
+  that started the running activity, else the one heard last. A command bound only to
+  "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
+- `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
+  `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
+  `unreachable`, `502` `failed`, `409` `busy`.
+
+#### `GET /api/ir-learned` (admin)
+Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
+(`/data/harmony/learned_ir.json`):
+```json
+{"ok": true, "codes": [{"id": "l19b4c2f1a20", "slot": 2, "learnedAt": 1766400000, "code": "F9470P0156S00ABP0015S..."}]}
+```
+Save one to a device with `POST /api/command-save` (as its `raw`). The event `ir_learned`
+(`{"id","slot"}`, WebSocket and MQTT `ir/learned`) says a new one came in.
+
+#### `DELETE /api/ir-learned/<id>` (admin)
+Takes one code out. `404` when there is none with this id.
+
+`POST /api/ir-learned` is `hub_rf`'s (loopback only): `{"slot":2,"code":"F..."}`.
+
 ## 6. Bluetooth Stack & HID
 
 ### 6.1 Bluetooth Status

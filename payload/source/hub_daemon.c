@@ -324,6 +324,7 @@ int main(int argc, char **argv) {
     orch_init();
     hw_set_macro_handler(hw_macro_start);
     hw_set_bt_script_handler(bt_script_start);
+    hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();

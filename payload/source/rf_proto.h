@@ -145,6 +145,56 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
+/* Blob transfer (plan-remote-ir.md; shared with the remote plugins of plan-remote-plugins.md,
+ * 0x37..0x3B are taken by a fork): one file of up to RF_BLOB_MAX_BYTES in either direction,
+ * stop-and-wait on every RF_BLOB_ACK_EVERY-th chunk and on START and END (RF_FLAG_ACK_REQ).
+ *   START  [0] kind (RF_BLOB_*), [1] its format, [2..5] size, [6..9] CRC-32 (rf_crc32()) of the
+ *          whole blob, [10] the config version it belongs to (RF_BLOB_IR_CONFIG, else 0); all
+ *          little endian. ACK status RF_BLOB_ST_*: RF_BLOB_ST_HAVE when the receiver holds a blob
+ *          of that kind with that CRC already (nothing follows).
+ *   CHUNK  [0] kind, [1..3] offset, [4] bytes (1..RF_BLOB_CHUNK_BYTES), [5..] the bytes. A chunk
+ *          that does not continue what the receiver has is dropped; an ACKed one answers
+ *          RF_BLOB_ST_OK with payload[2..5] the bytes it has in order, from which the sender
+ *          goes on (a lost unacknowledged chunk costs a rewind, not the transfer).
+ *   END    [0] kind, [1..4] CRC-32. ACK RF_BLOB_ST_OK once stored, RF_BLOB_ST_BAD on a short or
+ *          wrong blob (the receiver drops it). */
+#define RF_MSG_BLOB_START          0x40  /* either way: a blob follows (ACK'd) */
+#define RF_MSG_BLOB_CHUNK          0x41  /* either way: a piece of it (every 4th ACK'd) */
+#define RF_MSG_BLOB_END            0x42  /* either way: the blob is complete (ACK'd) */
+/* Hub -> Remote: send a code of the IR config from the remote's own emitter (ACK'd).
+ *   [0] the IR config's version, [1..2] the code's index (little endian), [3] RF_IR_ACT_*,
+ *   [4] the toggle bit to send (0/1, 0xFF: the remote's own)
+ * ACK status RF_IR_ST_*. */
+#define RF_MSG_IR_PLAY             0x43
+#define RF_BLOB_CHUNK_BYTES        20
+#define RF_BLOB_ACK_EVERY          4
+#define RF_BLOB_MAX_BYTES          (256u * 1024u)
+/* blob kinds */
+#define RF_BLOB_IR_PROTOCOLS       0x01  /* Hub -> Remote: the IR protocol table (ir_tables.h) */
+#define RF_BLOB_IR_CONFIG          0x02  /* Hub -> Remote: codes and bindings the remote sends (rf_ir_push.h) */
+#define RF_BLOB_IR_LEARNED         0x03  /* Remote -> Hub: a code learned on the remote (rf_ir_push.h) */
+/* blob ACK status */
+#define RF_BLOB_ST_OK              0x00
+#define RF_BLOB_ST_BAD             0x03  /* END: short, or the CRC does not match */
+#define RF_BLOB_ST_HAVE            0x04  /* START: the same blob is there already */
+#define RF_BLOB_ST_REFUSED         0x05  /* START: an unknown kind or format, too big, or no room */
+#define RF_BLOB_ST_BUSY            0x06  /* START: an OTA, or another blob of the kind is coming in */
+/* RF_MSG_IR_PLAY actions */
+#define RF_IR_ACT_TAP              0x00  /* one press: start, the press's repeat parts, finish */
+#define RF_IR_ACT_PRESS            0x01  /* a held press: repeats until RF_IR_ACT_RELEASE (60 s at most) */
+#define RF_IR_ACT_RELEASE          0x02  /* end of the held press */
+/* RF_MSG_IR_PLAY ACK status */
+#define RF_IR_ST_PLAYING           0x00
+#define RF_IR_ST_UNKNOWN           0x01  /* another config version, or no code at that index */
+#define RF_IR_ST_FAILED            0x02  /* the emitter failed, or the code does not encode */
+#define RF_IR_ST_BUSY              0x03  /* an OTA or a learn is on */
+/* Key frames (RF_MSG_BUTTON_PRESS, RF_MSG_DEVICE_CMD_REQUEST, RF_MSG_DEVICE_CMD_INDEX), flags
+ * byte: the remote sent the command's IR code itself (it is bound to "RF remote", plan-remote-
+ * ir.md), so the Hub sends it on its own ports only; with RF_FLAG_IR_TOGGLE the toggle bit it
+ * sent was 1, so the Hub sends the same one */
+#define RF_FLAG_IR_SENT            0x40  /* 0x08..0x20 are RF_DEV_CMD_FLAG_* on DEVICE_CMD_INDEX */
+#define RF_FLAG_IR_TOGGLE          0x80
+
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
 #define RF_CTYPE_SCREEN_BTN        0x01
@@ -239,6 +289,12 @@
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
+/* VERSION_REPORT payload[9]: the third byte of the capabilities (payload[7] and [8] are used by
+ * a fork; older remotes send 0). Set at run time: the Linux 6.18 kernel and its device opens. */
+#define RF_CAP_IR_TX               0x010000  /* sends IR from its own emitter (/dev/ir): RF_MSG_IR_PLAY, RF_BLOB_IR_* */
+#define RF_CAP_IR_RX               0x020000  /* learns IR (the ALSA capture): sends RF_BLOB_IR_LEARNED */
+#define RF_CAP_DEVICE_ICONS        0x040000  /* reserved: plan-remote-device-icons.md (#741), message 0x46 */
+#define RF_VERSION_REPORT_LEN      10
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub
@@ -316,8 +372,8 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_SUBID_HUB_ALT  0x13
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
-/* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
+/* Helper: validate received frame. A new message type must be added here (the last ones are
+   RF_MSG_CONFIRM_KEY and RF_MSG_IR_PLAY), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -325,6 +381,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_IR_PLAY) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -335,6 +392,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_IR_PLAY) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

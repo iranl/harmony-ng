@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "rf_config_push.h"
+#include "rf_ir_push.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -1387,6 +1388,11 @@ static void *config_push_once(void *arg) {
                 custom_icon_registry_sync_remote(target_slot, btn_custom[t][i].id, btn_custom[t][i].name);
             }
         }
+        /* 8c. The IR protocol table and IR config of a remote that sends IR itself (rf_ir_push.h):
+           a failure leaves the remote without its own IR sends until the next push, nothing else */
+        if (rf_ir_push_after_config(target_slot, config_ver) != 0)
+            printf("[-] IR config to slot %d not delivered: the remote sends no IR by itself until the next push\n",
+                   target_slot);
         if (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) {
             /* The remote applies the config when it receives this frame, but it only sends
                VERSION_REPORT on first link and every 24h, so record its new version here
