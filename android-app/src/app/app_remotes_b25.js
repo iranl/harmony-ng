@@ -53,6 +53,7 @@ import {
 } from './app_icons_ui.js';
 import { HarmonyAppHarmonySearch } from './app_harmony_search.js';
 import { keptValue } from './binding_value.js';
+import { b25TemplateById, b25TemplateIdForName, DEFAULT_B25_TEMPLATE } from './b25_templates.js';
 
 export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   async loadRemotesView() {
@@ -89,6 +90,7 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       const saveBtn = document.getElementById('b25SaveAllBtn');
       if (saveBtn) saveBtn.disabled = Boolean(this.b25MapLoadError);
       const st = stRes.status === 'fulfilled' ? stRes.value : null;
+      this.showB25Template(this.b25MapData?.remote?.template);
       this.updateB25StatusUI(st);
 
     } catch { }
@@ -123,7 +125,16 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const discList = document.getElementById('b25DiscoveredList');
 
     const bdaddr = st?.bdaddr || this.b25MapData?.remote?.bdaddr || this.b25MapData?.bdaddr || '';
-    const name = st?.name || this.b25MapData?.remote?.name || 'Homatics B25';
+    // A remote that was scanned as a B21 or B25 picks its template, unless the map names one or the
+    // person chose; the page then names the remote by it
+    if (!this.b25MapData?.remote?.template && !this.b25TemplateChosen) {
+      const scanned = (st?.devices || []).find(d => (d.bdaddr || d.addr) === bdaddr)?.name || st?.name;
+      const wanted = b25TemplateIdForName(scanned);
+      if (wanted && wanted !== DEFAULT_B25_TEMPLATE) this.applyB25Template(wanted);
+      else this.showB25Template(DEFAULT_B25_TEMPLATE);
+    }
+    const tpl = b25TemplateById(this.b25MapData?.remote?.template);
+    const name = st?.name || (tpl && tpl.id !== DEFAULT_B25_TEMPLATE ? tpl.name : this.b25MapData?.remote?.name) || 'Homatics B25';
     const isConn = Boolean(st?.connected || (bdaddr && st?.running && (st?.state === 'ready' || st?.state === 'connected')));
     const isScanning = Boolean(st?.scanning);
 
@@ -183,6 +194,30 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
         if (curVal) discList.value = curVal;
       }
     }
+  }
+
+  // Shows the keys of a template: a hotspot of a key it does not have is hidden, and the mappings
+  // of those keys stay in the map. Draws only; the map is not changed.
+  showB25Template(id) {
+    const tpl = b25TemplateById(id) || b25TemplateById(DEFAULT_B25_TEMPLATE);
+    const keys = new Set(tpl.keys);
+    document.querySelectorAll('.b25-hotspot').forEach(b => {
+      b.style.display = keys.has(b.getAttribute('data-btn')) ? '' : 'none';
+    });
+    const sel = document.getElementById('b25TemplateSelect');
+    if (sel) sel.value = tpl.id;
+  }
+
+  // Chooses a template: it is the map's remote.template, and the default (B25) leaves the field out
+  // so a map saved for it does not change. An id that names no template changes nothing.
+  applyB25Template(id) {
+    if (!b25TemplateById(id)) return;
+    const map = this.b25MapData || (this.b25MapData = { activities: {} });
+    const remote = { ...(map.remote || {}) };
+    if (id === DEFAULT_B25_TEMPLATE) delete remote.template;
+    else remote.template = id;
+    map.remote = remote;
+    this.showB25Template(id);
   }
 
   selectB25Button(btnId, openModal = false) {
@@ -452,7 +487,10 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       // file, so this copy's address may be an older one
       const { bdaddr: _old, ...map } = this.b25MapData || {};
       const current = await this.client.getRemoteMappings();
-      this.b25MapData = { ...map, remote: current?.remote ?? map.remote };
+      // the template is this page's choice, not the Hub's: take the rest of `remote` from the Hub
+      const { template: _hubTemplate, ...hubRemote } = current?.remote ?? map.remote ?? {};
+      const template = map.remote?.template;
+      this.b25MapData = { ...map, remote: template ? { ...hubRemote, template } : hubRemote };
       await this.client.saveRemoteMappings(this.b25MapData);
       alert(t("b25_saved_hub"));
     } catch (err) {

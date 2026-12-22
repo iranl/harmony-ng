@@ -315,6 +315,10 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       this.updateB25ButtonStates();
       this.selectB25Button(this.b25SelectedBtn || 'power', false);
     });
+    document.getElementById('b25TemplateSelect')?.addEventListener('change', e => {
+      this.b25TemplateChosen = true;
+      this.applyB25Template(e.target.value);
+    });
     document.getElementById('b25ActionType')?.addEventListener('change', () => this.toggleB25ActionFields());
     document.querySelectorAll('.b25-stage-tab').forEach(btn => {
       btn.addEventListener('click', () => this.switchB25Stage(btn.getAttribute('data-stage')));

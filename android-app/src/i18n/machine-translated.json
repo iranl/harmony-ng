@@ -1107,7 +1107,11 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint"
+    "start_page_hint",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "fr": [
     "setup_empty_map",
@@ -2213,7 +2217,11 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint"
+    "start_page_hint",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "nl": [
     "setup_empty_map",
@@ -3322,7 +3330,11 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint"
+    "start_page_hint",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "es": [
     "setup_empty_map",
@@ -4431,7 +4443,11 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint"
+    "start_page_hint",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "it": [
     "setup_empty_map",
@@ -5540,7 +5556,11 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint"
+    "start_page_hint",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "nb": [
     "setup_empty_map",
@@ -7892,7 +7912,11 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "dev_inputs_cmd_macro",
-    "dev_inputs_hint_macro"
+    "dev_inputs_hint_macro",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ],
   "nn": [
     "setup_empty_map",
@@ -10244,6 +10268,10 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "dev_inputs_cmd_macro",
-    "dev_inputs_hint_macro"
+    "dev_inputs_hint_macro",
+    "b25_template_lbl",
+    "b25_template_hint",
+    "b25_template_b25",
+    "b25_template_b21"
   ]
 }

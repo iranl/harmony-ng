@@ -2717,6 +2717,16 @@
       </div>
 
       <div id="b25ControlsWrapper">
+        <!-- Which keys the remote has -->
+        <div class="card" id="b25TemplateCard" style="margin-bottom: 14px;">
+          <label for="b25TemplateSelect" style="font-weight: 600; font-size: 13px;" data-i18n="b25_template_lbl">Remote model:</label>
+          <div class="help" data-i18n="b25_template_hint">Hides the keys this remote does not have. The mappings of hidden keys are kept.</div>
+          <select id="b25TemplateSelect" class="form-control" style="margin-top: 6px; max-width: 320px;">
+            <option value="b25" data-i18n="b25_template_b25">B25 (full keypad)</option>
+            <option value="b21" data-i18n="b25_template_b21">B21 (short remote)</option>
+          </select>
+        </div>
+
         <!-- Activity Context & Save Toolbar -->
         <div class="card" id="b25ActivityCard" style="margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
