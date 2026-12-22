@@ -43,6 +43,7 @@ export interface CommandForm {
   repeats: number;
   port: number;
   commandClass: CommandClass;
+  icon: string;
   httpMethod: (typeof HTTP_METHODS)[number];
   httpPath: string;
   httpBody: string;
@@ -73,6 +74,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
     port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
     commandClass: holdClassOf(command),
+    icon: command.icon ?? '',
     httpMethod: normalizeHttpMethod(command.httpMethod),
     httpPath: command.httpPath ?? '',
     httpBody: command.httpBody ?? '',
@@ -170,6 +172,7 @@ export function formChanged(form: CommandForm, opened: CommandForm): boolean {
     form.repeats !== opened.repeats ||
     form.port !== opened.port ||
     form.commandClass !== opened.commandClass ||
+    form.icon !== opened.icon ||
     form.httpMethod !== opened.httpMethod ||
     form.httpPath !== opened.httpPath ||
     form.httpBody !== opened.httpBody ||
@@ -248,6 +251,7 @@ export function commandFields(
     }),
     // The Hub keeps only the name of a command that points at Home Assistant (12.3).
     ...(transport !== 'ha' && { commandClass: form.commandClass }),
+    ...(form.icon !== opened.icon && { icon: form.icon || null }),
   };
 }
 

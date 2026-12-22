@@ -41,8 +41,7 @@
     RfSlot,
   } from '../../lib/services/types';
   import { moveItem } from '../../lib/util/list';
-  import { wideWindow } from '../remote/wide-window.svelte';
-  import { EXPANDED_QUERY } from '../shell/window-size.svelte';
+  import { expandedWindow } from '../remote/wide-window.svelte';
   import ActivityIconPicker from './ActivityIconPicker.svelte';
   import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
@@ -82,7 +81,7 @@
     snackbar = appSnackbar(),
     inventory = appInventory(),
     control = getActivityControl(),
-    expanded = wideWindow(EXPANDED_QUERY),
+    expanded = expandedWindow(),
   }: Props = $props();
 
   const router = getRouter();

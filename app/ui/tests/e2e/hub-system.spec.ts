@@ -96,6 +96,7 @@ async function fakeHub(page: Page) {
     '/api/status': () => ({ ok: true, uptime_sec: 101520, free_kb: 51200, cache_free_kb: 0 }),
     '/api/network-status': () => ({ ok: true, mode: 'ethernet', ip: '192.0.2.10' }),
     '/api/plugins': () => ({ ok: true, plugins: [] }),
+    '/api/plugins/marketplace': () => ({ marketplace: [] }),
     '/api/inventory': () => ({ devices: [] }),
     '/api/activities': () => ({ activities: [] }),
   };
@@ -136,6 +137,9 @@ test('sums up the Hub’s state under the Settings pages', async ({ page }) => {
   const list = page.getByRole('list', { name: 'Settings' });
   await expect(list.getByRole('link', { name: /^Network/ })).toContainText('Ethernet · 192.0.2.10');
   await expect(list.getByRole('link', { name: /^Plugins/ })).toContainText('None installed');
+  await expect(list.getByRole('link', { name: /^Updates/ })).toContainText(
+    'Hub and remotes up to date',
+  );
   await expect(list.getByRole('link', { name: /^System/ })).toContainText(
     'Up 1 d 4 h · 50.0 MB free',
   );
@@ -247,7 +251,7 @@ test.describe('Software update', () => {
     await expect(page.getByText('Version 4.2.0 is available.')).toBeVisible();
   });
 
-  test('installs, blocks the app through the restart and the lost connection, then says the new version', async ({
+  test('installs from the Updates screen, blocks the app through the restart and the lost connection, then says the new version', async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -255,7 +259,12 @@ test.describe('Software update', () => {
     hub.update = { ...hub.update, update_available: true, remote_version: '4.1.0' };
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Install' }).click();
+    // The banner leads to the Updates screen, which holds every update in order.
+    await page.getByRole('button', { name: 'See updates' }).click();
+    await expect(page).toHaveURL(/#\/settings\/updates$/);
+    const row = page.getByRole('list', { name: '1 · Hub' }).getByRole('listitem');
+    await expect(row).toContainText('4.0.0 → 4.1.0 · Update available');
+    await row.getByRole('button', { name: 'Update', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: 'Install the update?' });
     await confirm.getByRole('button', { name: 'Install' }).click();
     expect(hub.posts).toEqual([{ path: '/api/update-apply', body: {} }]);

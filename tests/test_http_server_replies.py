@@ -299,6 +299,16 @@ def test_default_app():
         check(b"legacy bundle" in body, "the legacy page's files are still served", repr(body[:40]))
 
 
+def test_target_length():
+    print("[-] 10 long request targets: >255 bytes accepted, >=2048 bytes answered 414")
+    with HubHarness(port=PORT, host=HOST):
+        status, _, body = request("GET", "/health?" + ("a=1&" * 100))
+        check(status.startswith("HTTP/1.1 200"), "400-byte query string accepted", repr((status, body[:80])))
+        status, _, body = request("GET", "/health?" + ("x" * 2100))
+        check(status.startswith("HTTP/1.1 414"), "target over 2048 bytes returns 414 URI Too Long",
+              repr((status, body[:80])))
+
+
 def main():
     test_slow_reader()
     test_cut_body()
@@ -309,6 +319,7 @@ def main():
     test_index_change_drops_the_cache("app/index.html")
     test_app_route()
     test_default_app()
+    test_target_length()
     if failed:
         print("[-] %d check(s) failed" % failed)
         sys.exit(1)

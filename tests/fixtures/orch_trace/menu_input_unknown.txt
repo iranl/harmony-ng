@@ -1,0 +1,46 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch menu
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: menu
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress menu state=1 0/2 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=menu state=1 busy=1 sending=1 queued=
+      0 progress menu state=1 1/2 error=-1 failed=-1 "Input HDMI 2 on Menu TV: sync the current input"
+     80 file /tmp/current_activity: menu
+     80 file /data/harmony/current_activity: menu
+     80 file /tmp/activity_target: (none)
+     80 file /tmp/activity_state: running
+     80 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+     80 progress menu state=2 2/2 error=0 failed=-1 "Activity switched"
+    120 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+    120 progress menu state=2 0/0 error=0 failed=1 "Transition completed"
+    120 end in menu
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch menu
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: menu
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress menu state=1 0/2 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=menu state=1 busy=1 sending=1 queued=
+      0 progress menu state=1 1/2 error=-1 failed=-1 "Input HDMI 2 on Menu TV: sync the current input"
+     50 file /tmp/current_activity: menu
+     50 file /data/harmony/current_activity: menu
+     50 file /tmp/activity_target: (none)
+     50 file /tmp/activity_state: running
+     50 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+     50 progress menu state=2 2/2 error=0 failed=-1 "Activity switched"
+     51 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+     51 progress menu state=2 0/0 error=0 failed=1 "Transition completed"
+     51 end in menu

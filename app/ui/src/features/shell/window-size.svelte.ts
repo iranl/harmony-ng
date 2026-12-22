@@ -21,7 +21,7 @@ export interface WindowSize {
 // layout, so the wider classes also need a height a phone in landscape does not have.
 const MIN_HEIGHT = '(min-height: 480px)';
 const MEDIUM_QUERY = `(min-width: 600px) and ${MIN_HEIGHT}`;
-export const EXPANDED_QUERY = `(min-width: 840px) and ${MIN_HEIGHT}`;
+const EXPANDED_QUERY = `(min-width: 840px) and ${MIN_HEIGHT}`;
 
 export function createWindowSize(source: MediaQuerySource = window): WindowSize {
   const medium = source.matchMedia(MEDIUM_QUERY);

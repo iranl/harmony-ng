@@ -61,6 +61,10 @@ function installError(error: unknown): string {
   return t('update.install_failed', { error: errorMessage(error) });
 }
 
+/** How the last followed update ended; `at` is when the app saw the new version. */
+export type HubUpdateResult =
+  { kind: 'done'; version: string; at: number } | { kind: 'failed'; message: string };
+
 function isBusy(error: unknown): boolean {
   return (
     error instanceof HubError &&
@@ -88,6 +92,8 @@ export class HubUpdate {
   step = $state('');
   /** The install waiting for the user's confirmation, with its token. */
   pendingInstall = $state<{ token: string } | null>(null);
+  /** How the last update the app followed ended, until the next one starts. */
+  result = $state.raw<HubUpdateResult | null>(null);
 
   readonly offer = $derived(updateOffer(this.status));
   /** The offer the banner shows: none for a version the user hid. */
@@ -98,6 +104,9 @@ export class HubUpdate {
   );
 
   private follow: Follow | null = null;
+  /** The end of the follow under way, which {@link install} waits for. */
+  private ending: Promise<HubUpdateResult> | null = null;
+  private settle: ((result: HubUpdateResult) => void) | null = null;
   private reads = 0;
   private staleChecked = false;
   /** A `GET /api/update-status` answered: a pushed state alone has no `last_check` to judge. */
@@ -172,20 +181,34 @@ export class HubUpdate {
   async confirmInstall(): Promise<void> {
     const pending = this.pendingInstall;
     this.pendingInstall = null;
-    if (!pending) return;
+    if (pending) await this.start(pending.token);
+  }
+
+  /**
+   * Starts the install and follows it; resolves once the follow ends, or at once when the Hub
+   * refuses it. The Updates screen's "Update all" asks its own question before.
+   */
+  async install(token = ''): Promise<HubUpdateResult> {
+    return (await this.start(token)) ?? this.ending!;
+  }
+
+  /** Starts the install and its follow; the refusal, else null once the follow runs. */
+  private async start(token: string): Promise<HubUpdateResult | null> {
     const from = plainVersion(this.status?.current_version);
     const repair = this.offer?.kind === 'repair';
     let run: string | null = null;
     try {
-      run = (await applyUpdate(this.http, pending.token)).update_run ?? null;
+      run = (await applyUpdate(this.http, token)).update_run ?? null;
     } catch (error) {
       // Started elsewhere meanwhile (another tab): follow that one.
       if (!isBusy(error)) {
-        this.snackbar.show(installError(error), { duration: SNACKBAR_ACTION_DURATION });
-        return;
+        const message = installError(error);
+        this.snackbar.show(message, { duration: SNACKBAR_ACTION_DURATION });
+        return { kind: 'failed', message };
       }
     }
     this.startFollow(from, run, repair);
+    return null;
   }
 
   /** Hides the offer the banner shows until a newer version comes. */
@@ -264,6 +287,8 @@ export class HubUpdate {
     this.following = true;
     this.restarted = false;
     this.step = '';
+    this.result = null;
+    this.ending = new Promise((resolve) => (this.settle = resolve));
     return this.follow;
   }
 
@@ -320,17 +345,25 @@ export class HubUpdate {
   }
 
   private finishDone(version: string): void {
-    this.finish(t('update.done', { version }), {
-      label: t('update.reload'),
-      onclick: () => window.location.reload(),
-    });
+    this.finish(
+      t('update.done', { version }),
+      { kind: 'done', version, at: this.now() },
+      { label: t('update.reload'), onclick: () => window.location.reload() },
+    );
   }
 
-  private finish(message: string, action?: { label: string; onclick: () => void }): void {
+  private finish(
+    message: string,
+    result: HubUpdateResult = { kind: 'failed', message },
+    action?: { label: string; onclick: () => void },
+  ): void {
     this.follow = null;
     this.following = false;
     this.restarted = false;
     this.step = '';
+    this.result = result;
+    this.settle?.(result);
+    this.settle = null;
     this.snackbar.show(message, { action, duration: SNACKBAR_ACTION_DURATION });
   }
 }
