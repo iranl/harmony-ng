@@ -58,7 +58,7 @@
         {/each}
       </div>
     {/if}
-    <div class="digits">
+    <div class="digits" dir="ltr">
       {#each DIGITS as digit (digit)}
         <RemoteKeyButton key={digitKey(target, digit)} {sender} {onpreview} />
       {/each}

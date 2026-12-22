@@ -11,6 +11,7 @@ import de from './locales/de';
 import en, { type InstallerCatalog, type InstallerKey } from './locales/en';
 import es from './locales/es';
 import fr from './locales/fr';
+import he from './locales/he';
 import it from './locales/it';
 import nb from './locales/nb';
 import nl from './locales/nl';
@@ -18,8 +19,8 @@ import nn from './locales/nn';
 
 export type { InstallerKey } from './locales/en';
 
-// A desktop app: all eight are small enough to bundle.
-const catalogs: Record<Locale, InstallerCatalog> = { en, de, es, fr, it, nl, nb, nn };
+// A desktop app: all nine are small enough to bundle.
+const catalogs: Record<Locale, InstallerCatalog> = { en, de, es, fr, it, nl, nb, nn, he };
 
 /** The text at a dotted path of the current language's catalogue, or undefined. */
 export function lookup(path: string): string | undefined {

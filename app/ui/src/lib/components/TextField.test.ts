@@ -183,3 +183,25 @@ describe('TextField', () => {
     expect(oninput).toHaveBeenCalled();
   });
 });
+
+describe('technical text direction', () => {
+  it('keeps codes LTR while preserving their value and label', () => {
+    render(TextField, {
+      props: { label: 'קוד', code: true, rows: 3, value: '{"ip":"192.168.0.106"}' },
+    });
+    const field = screen.getByLabelText('קוד');
+    expect(field).toHaveAttribute('dir', 'ltr');
+    expect(field).toHaveValue('{"ip":"192.168.0.106"}');
+  });
+  it('lets ordinary labels inherit RTL and accepts an explicit direction', () => {
+    render(TextField, { props: { label: 'שם', value: 'תאורת כניסה', dir: 'rtl' } });
+    expect(screen.getByLabelText('שם')).toHaveAttribute('dir', 'rtl');
+  });
+  it('keeps a URL LTR without changing it', () => {
+    render(TextField, {
+      props: { label: 'כתובת', type: 'url', value: 'http://192.168.0.106:8089/' },
+    });
+    expect(screen.getByLabelText('כתובת')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByLabelText('כתובת')).toHaveValue('http://192.168.0.106:8089/');
+  });
+});

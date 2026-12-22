@@ -1,7 +1,7 @@
 /**
  * Translation helper for the new web UI.
  *
- * English is bundled so there is always a fallback. The seven other catalogues are separate
+ * English is bundled so there is always a fallback. The eight other catalogues are separate
  * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
  *
  * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so
@@ -14,10 +14,10 @@ import en, { type Catalog, type Message, type MessageKey, type PluralMessage } f
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn' | 'he';
 
 export interface LocaleInfo {
-  /** Language code used in the catalogue filename and in `<html lang>`. */
+  /** Language code used in the catalogue filename and in `<html lang dir>`. */
   readonly code: Locale;
   /** The language's own name, never translated. */
   readonly name: string;
@@ -35,6 +35,7 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'nl', name: 'Nederlands' },
   { code: 'nb', name: 'Norsk bokmål' },
   { code: 'nn', name: 'Norsk nynorsk' },
+  { code: 'he', name: 'עברית' },
 ];
 
 /** Key within the app storage prefix. */
@@ -57,6 +58,7 @@ const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
   nl: () => import('./locales/nl'),
   nb: () => import('./locales/nb'),
   nn: () => import('./locales/nn'),
+  he: () => import('./locales/he'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
@@ -196,6 +198,7 @@ function show(next: Locale, nextCatalog: Catalog, origin: Origin): void {
   locale = next;
   if (typeof document !== 'undefined') {
     document.documentElement.lang = next;
+    document.documentElement.dir = next === 'he' ? 'rtl' : 'ltr';
   }
   if (origin === 'pick') appStorage().set(LOCALE_STORAGE_KEY, next);
   if (origin === 'browser') appStorage().remove(LOCALE_STORAGE_KEY);
@@ -221,7 +224,7 @@ function settleAfterStartup(request: number): void {
 }
 
 /**
- * Load and apply a catalogue. The state, `<html lang>` and the saved preference all change
+ * Load and apply a catalogue. The state, `<html lang dir>` and the saved preference all change
  * together, and only for the latest request: a slower import finishing after a newer request
  * changes nothing. A failed import throws before anything is touched. The start-up request is
  * the one exception, see {@link startupRequest}.
@@ -273,7 +276,7 @@ export function detectBrowserLocale(): Locale {
 }
 
 /**
- * Load a language, remember it and set `<html lang>`.
+ * Load a language, remember it and set `<html lang dir>`.
  *
  * When calls overlap, the last one wins: an earlier catalogue that finishes later is ignored,
  * even when the last one fails. A catalogue that fails to load leaves the current language and

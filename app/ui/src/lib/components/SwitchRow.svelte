@@ -65,7 +65,7 @@
     border-radius: var(--radius-key);
     background: transparent;
     color: var(--text);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
 

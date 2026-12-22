@@ -1,19 +1,19 @@
 # i18n/
 
-The eight-language catalogue, the translation helper, the missing-key checker and the
+The nine-language catalogue, the translation helper, the missing-key checker and the
 pseudo-localisation used by tests. English is the reference language.
 
 ## Files
 
-| File                           | Role                                                                                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                                                         |
-| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
-| `catalog-pack.ts`              | Ships the translations without their keys: the build packs each one's messages along English's keys, its chunk rebuilds the catalogue.        |
-| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                               |
-| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                |
-| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                   |
-| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                                                       |
+| File                           | Role                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                                                                        |
+| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk), `he` (Hebrew); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `catalog-pack.ts`              | Ships the translations without their keys: the build packs each one's messages along English's keys, its chunk rebuilds the catalogue.                       |
+| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                                              |
+| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                               |
+| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                                  |
+| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                                                                      |
 
 ## Using it
 
@@ -28,7 +28,7 @@ The public API:
 
 - `getLocale(): Locale`: the current language; reactive when read in a component.
 - `setLocale(code: Locale): Promise<void>`: loads the catalogue, shows it, persists the choice
-  in the app storage (`harmony-ng.locale`) and sets `<html lang>`. Overlapping calls are safe:
+  in the app storage (`harmony-ng.locale`) and sets `<html lang dir>`. Overlapping calls are safe:
   only the last request is applied, even when it fails. A catalogue that fails to load keeps the
   current language and the stored choice unchanged, and rejects.
 - `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`, `no` → `nb`), else
@@ -93,7 +93,7 @@ and the wording stays the same across the app.
 
 ## Lazy loading
 
-English is imported statically because it is the fallback. The seven other catalogues are
+English is imported statically because it is the fallback. The eight other catalogues are
 `import()`ed by `index.svelte.ts`; Vite emits one chunk per language and only the selected one is
 fetched: `de-*.js`, `es-*.js`, `fr-*.js`, `it-*.js`, `nl-*.js`, `nb-*.js` and `nn-*.js`.
 
@@ -142,7 +142,7 @@ exist. It prints how many machine translations each language still has.
 
 1. Add the text to `locales/en.ts` first. Other catalogues then fail to type-check until they
    have it too. Until then, `npm run build` and `npm run dev` warn about it and show it in English.
-2. Translate it in the seven other catalogues; keep the placeholders and plural categories.
+2. Translate it in the eight other catalogues; keep the placeholders and plural categories.
 3. If you translated it without a fluent speaker checking it, add the key to the language's list
    in `machine-translated.json`, then run the checker.
 4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `index.svelte.ts`, create
@@ -152,3 +152,8 @@ exist. It prints how many machine translations each language still has.
 Reuse the legacy wording (`android-app/src/i18n/*.js`) when the same term exists, so the wording
 stays consistent between the two interfaces. The shared term list is Activity, Device, Command,
 Input, Remote, Hub, Turn off and Fix it.
+
+Hebrew uses RTL document direction; switching to another language restores LTR.
+Physical remote layouts, code blocks and technical fields keep LTR. Text fields and their
+placeholders follow the selected UI direction. Hebrew machine translations are listed in
+`machine-translated.json` and need human review.

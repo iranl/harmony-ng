@@ -95,7 +95,7 @@
     position: absolute;
     right: 0;
     bottom: var(--space-2);
-    left: 0;
+    inset-inline-start: 0;
     height: 4px;
     border-radius: var(--radius-full);
     background: var(--key-raised);
