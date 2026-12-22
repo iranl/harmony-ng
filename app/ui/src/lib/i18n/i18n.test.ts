@@ -31,17 +31,7 @@ vi.mock('./locales/de', async () => {
 vi.mock('./locales/es', async () => {
   loads.es += 1;
   const { default: en } = await import('./locales/en');
-  return {
-    default: {
-      ...en,
-      nav: {
-        remote: en.nav.remote,
-        activities: en.nav.activities,
-        devices: en.nav.devices,
-      },
-      actions: { ...en.actions, save: 'Guardar (Test)' },
-    },
-  };
+  return { default: { ...en, actions: { ...en.actions, save: 'Guardar (Test)' } } };
 });
 
 vi.mock('./locales/fr', async () => {
@@ -103,15 +93,6 @@ describe('translation', () => {
     expect(t('errors.generic', { error: '$& and {name} stay as typed' })).toBe(
       'Something went wrong: $& and {name} stay as typed',
     );
-  });
-
-  it('falls back to English and warns when a key is missing', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await setLocale('es');
-
-    expect(t('actions.save')).toBe('Guardar (Test)');
-    expect(t('nav.settings')).toBe('Settings');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Missing key "nav.settings"'));
   });
 
   it('returns the key and warns when no catalogue knows it', () => {

@@ -18,3 +18,6 @@ sh "$SCRIPT_DIR/test_suite_groups.sh"
 # .github/workflows/app-release.yml, scripts/app_release.py: the releases of the web app and of
 # hng-core start no firmware release and are never the "latest" one the Hub's updater reads
 python3 "$SCRIPT_DIR/test_app_release.py"
+
+# scripts/app_size.py: the new app's size recorded at each release, after those before it
+python3 "$SCRIPT_DIR/test_app_size.py"

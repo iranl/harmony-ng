@@ -11,11 +11,7 @@ initTheme();
 configureAppHub();
 void appSession().start();
 
-try {
-  await initLocale();
-} catch {
-  // The English catalogue is bundled, so the first paint stays in English.
-}
+await initLocale();
 
 const app = mount(App, {
   target: document.getElementById('app')!,
