@@ -25,7 +25,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -34,6 +33,7 @@ sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_core  # noqa: E402
 import install_remote as ir  # noqa: E402
 from test_progress import COUNTS, check_counts  # noqa: E402
+from test_uncut import slow_to_end  # noqa: E402
 
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
@@ -750,7 +750,7 @@ class Detect(Base):
 # A tool that writes the kernel in a part a stop must not cut, and would restart the remote after it
 UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
               "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
-              "time.sleep(1)\nprint('restarting', flush=True)\n")
+              "time.sleep(30)\nprint('restarting', flush=True)\n")
 
 
 class Stops(Base):
@@ -759,7 +759,7 @@ class Stops(Base):
     def started(self, code: str) -> subprocess.Popen:
         proc = subprocess.Popen([sys.executable, "-c", "print('ready', flush=True)\n" + code],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+                                start_new_session=True, bufsize=0)   # stop_tool reads the pipe itself
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close()))
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
@@ -796,12 +796,14 @@ class Stops(Base):
         proc = self.started(UNCUT_TOOL)
         inst, chunks = self.installer(), []
         inst.current = "kernel6"
+        pending = b""
         if read:
             inst.track(proc.stdout.readline().rstrip(b"\n"))
         else:
-            time.sleep(0.3)
-        with mock.patch.object(ir.Installer, "stop_wait", 0.2), mock.patch.object(ir.Installer, "windows", windows):
-            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
+            pending = proc.stdout.read(1)   # the line has come: only its first byte is read
+        with mock.patch.object(ir.Installer, "stop_wait", 0.5), mock.patch.object(ir.Installer, "windows", windows), \
+                slow_to_end(proc, inst):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False, pending=pending)
         return inst, b"".join(chunks)
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
