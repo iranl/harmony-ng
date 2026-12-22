@@ -2,7 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { galleryEnabled, notFoundRoute, redirects, resolvePath, routes } from './routes';
+import {
+  galleryEnabled,
+  notFoundRoute,
+  redirects,
+  resolvePath,
+  routes,
+  type AppRoute,
+} from './routes';
 
 function routeNamed(name: string) {
   const route = routes.find((candidate) => candidate.name === name);
@@ -39,6 +46,7 @@ describe('route table', () => {
       'device-settings',
       'remote-buttons',
       'remote-buttons-activity',
+      'remote-plugins',
       'remote-settings',
       'settings-backup',
       'settings-bluetooth',
@@ -54,10 +62,20 @@ describe('route table', () => {
     ]);
   });
 
-  it('widens the activity Remote and the device control panel', () => {
-    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual([
-      'remote',
-      'device-controls',
+  it('widens the keys in every window, the lists and grids in an expanded one', () => {
+    const names = (wide: AppRoute['wide']) =>
+      routes.filter((route) => route.wide === wide).map((route) => route.name);
+    expect(names(true)).toEqual(['remote', 'device-controls']);
+    expect(names('expanded')).toEqual([
+      'activities',
+      'devices',
+      'settings',
+      'device',
+      'device-commands',
+      'settings-plugins',
+      'settings-updates',
+      'remote-buttons',
+      'remote-buttons-activity',
     ]);
   });
 
@@ -99,6 +117,7 @@ describe('route table', () => {
       ['/settings/bluetooth', 'settings-bluetooth', {}],
       ['/settings/remotes/b25', 'bt-remote', {}],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
+      ['/settings/remotes/2/plugins', 'remote-plugins', { slot: '2' }],
       ['/settings/remotes/2/buttons/7', 'remote-buttons-activity', { slot: '2', activity: '7' }],
     ] as const;
 

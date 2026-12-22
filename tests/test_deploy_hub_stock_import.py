@@ -153,6 +153,7 @@ class StockImportInDeploy(unittest.TestCase):
         d.local_platform = lambda: "v4"
         real_deploy_file = d.deploy_file_if_changed
         # only the stock import goes through the real upload; everything else is taken as deployed
+        d.install_programs = lambda files: True
         d.deploy_file_if_changed = lambda src, dst, *a, **k: (
             real_deploy_file(src, dst, *a, **k) if dst.startswith("/data/harmony/") and dst.endswith(".json") else True)
         bins = tempfile.TemporaryDirectory()

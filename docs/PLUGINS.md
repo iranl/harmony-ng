@@ -670,6 +670,12 @@ in `harmony-ng-plugins` keeps the last release without the new minimum at the to
 writes the newer ones into `next`. Both UIs offer an update only for a newer release, never for
 an older one than the installed plugin.
 
+The marketplace lists an entry whose platform, after that, this box cannot run only when it is
+built for the same kind of box: a Hub lists a `v4-time64` entry as not installable, but leaves out
+a `linux-*` one, and a Linux box leaves out a `v4` one. A plugin with no Hub build (hdmi-cec) has
+its first platform's release at the top level, with a `min_harmony_version` of at least 4.0.0 so
+that older Hubs refuse it, and its other platforms in `next`.
+
 ---
 
 ### Security

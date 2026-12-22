@@ -12,6 +12,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <assert.h>
+#include <time.h>
+#include <sys/syscall.h>
 
 #include "rf_state.h"
 #include "rf_api.h"
@@ -28,6 +30,30 @@ static cJSON *parse(const char *s) {
     return j;
 }
 
+/* CLOCK_MONOTONIC as the test sets it, in ms; 0 = the real clock */
+static uint64_t s_clock_ms;
+int clock_gettime(clockid_t id, struct timespec *ts) {
+    if (id != CLOCK_MONOTONIC || !s_clock_ms) return (int)syscall(SYS_clock_gettime, id, ts);
+    ts->tv_sec = (time_t)(s_clock_ms / 1000);
+    ts->tv_nsec = (long)(s_clock_ms % 1000) * 1000000L;
+    return 0;
+}
+
+/* link.last_seen_s of slot 1 for a frame that came at seen_ms, in a status whose time is now_ms */
+static double last_seen_s(uint64_t seen_ms, uint64_t now_ms) {
+    static char body[8192];
+    s_clock_ms = seen_ms;
+    mark_remote_slot_active(1);
+    s_clock_ms = now_ms;
+    rf_build_status_json(body, sizeof(body), 0);
+    s_clock_ms = 0;
+    cJSON *j = parse(body);
+    cJSON *link = cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(j, "slots"), 0), "link");
+    double seen = cJSON_GetNumberValue(cJSON_GetObjectItem(link, "last_seen_s"));
+    cJSON_Delete(j);
+    return seen;
+}
+
 int main(void) {
     printf("rf_build_status_json test\n");
     /* A paired Harmony Ultimate in slot 1 (Juniper family, skin 0x64) */
@@ -37,7 +63,6 @@ int main(void) {
     g_paired_remotes[0].model = REMOTE_MODEL_JUNIPER;
     g_paired_remotes[0].equad_id = RF_EQUAD_JUNIPER;
     g_remote_versions[0].skin = RF_SKIN_ULTIMATE;
-    g_paired_remotes[0].last_seen_ms = 1;
     snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "2.2.0");
     g_remote_versions[0].config_version = 7;
     g_config_version = 7;
@@ -213,6 +238,14 @@ int main(void) {
     /* Radio query only when asked and the Hub address is unknown */
     rf_build_status_json(full, sizeof(full), RF_STATUS_QUERY_RADIO);
     CHECK(g_radio_writes == 1, "radio queried with RF_STATUS_QUERY_RADIO and no address");
+
+    /* The age of the last frame; 0 when the receive thread stamped it after the status took its time */
+    CHECK(last_seen_s(100000, 106000) == 6, "last_seen_s is the age in seconds");
+    CHECK(last_seen_s(106000, 105999) == 0, "last_seen_s is 0 for a frame newer than the status");
+    CHECK(last_seen_s(4294967296ULL + 5000, 4294967296ULL + 14000) == 9, "last_seen_s after 50 days of uptime");
+    g_paired_remotes[0].last_seen_mono_s = 0;
+    rf_build_status_json(full, sizeof(full), 0);
+    CHECK(strstr(full, "\"last_seen_s\":-1}") != NULL, "last_seen_s is -1 before the first frame");
 
     /* Too small a buffer fails cleanly */
     char tiny[64];

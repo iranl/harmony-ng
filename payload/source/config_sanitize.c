@@ -10,6 +10,7 @@
 #include "plugin_mgr.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_icon.h"
 #include "net_device.h"
 #include "ble_adv_payload.h"
 #include "ir_encoder.h"
@@ -1692,6 +1693,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
                         cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
                     }
+                    cmd_icon_copy(ccmd, c);
                     const cJSON *ms = cJSON_GetObjectItemCaseSensitive(c, "macroSteps");
                     if (cJSON_IsArray(ms)) cJSON_AddItemToObject(ccmd, "macroSteps", cJSON_Duplicate(ms, 1));
                     cJSON_AddItemToArray(clean_cmds, ccmd);
@@ -1708,6 +1710,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                         if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
                             cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
                         }
+                        cmd_icon_copy(ccmd, c);
                         cJSON_AddItemToArray(clean_cmds, ccmd);
                         continue;
                     }
@@ -1779,6 +1782,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     }
                 }
                 cmd_range_copy(ccmd, c);
+                cmd_icon_copy(ccmd, c);
                 if (cmd_net && !(cmacro && cJSON_IsTrue(cmacro))) sanitize_net_command(c, ccmd, cmd_net, cmd_name);
 
                 cJSON_AddItemToArray(clean_cmds, ccmd);

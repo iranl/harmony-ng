@@ -14,6 +14,7 @@
 #include "http_api_backup.h"
 #include "http_api_system.h"
 #include "http_api_plugins.h"
+#include "http_api_remote_plugins.h"
 #include "hub_ws.h"
 #include "ws_server.h"
 #include "cJSON.h"
@@ -290,6 +291,8 @@ static long http_body_limit(const char *req) {
         { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
         { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
+        /* a remote plugin package (1 MB at most) as base64 JSON */
+        { "POST /api/remote-plugins/install", HTTP_BODY_MAX_LARGE },
         { "POST /api/rf-mapping-save", HTTP_BODY_MAX_MAP },
         { "POST /api/remote-mapping-save", HTTP_BODY_MAX_MAP },
         { "POST /api/ui-remote-layout", HTTP_BODY_MAX_MAP },
@@ -767,6 +770,8 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_api_commands_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_custom_icons_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_network_handle(client_fd, method, clean_path, query, body, req)) return;
+    /* before the remotes: hub_rf's /api/rf/plugin-* routes are not passed on to it */
+    if (http_api_remote_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_remotes_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ota_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_backup_handle(client_fd, method, clean_path, query, body, req)) return;

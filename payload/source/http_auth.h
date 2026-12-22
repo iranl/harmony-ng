@@ -5,11 +5,15 @@
 #include <stdint.h>
 #include "cJSON.h"
 
+#ifndef MAX_HTTP_USERS
 #define MAX_HTTP_USERS 16
+#endif
 #define MAX_USERNAME_LEN 64
 #define MAX_PASSWORD_LEN 64
 #define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
+#ifndef MAX_AUTH_SESSIONS
 #define MAX_AUTH_SESSIONS 32
+#endif
 #define AUTH_SESSION_TTL 86400  /* 24 hours */
 #define HARMONY_AUTH_REALM "Harmony Hub"
 

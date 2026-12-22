@@ -22,6 +22,8 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+# build/deploy_hub.py: a cut upload or switch leaves all old or all new programs (fake Hub, issue #917)
+python3 "$SCRIPT_DIR/test_deploy_hub_switch.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
@@ -38,6 +40,9 @@ python3 "$SCRIPT_DIR/test_host_tools_ssh.py"
 python3 "$SCRIPT_DIR/test_deploy_remote_failures.py"
 # remote/deploy_remote.py: theme archives are built locally with USTAR and streamed to BusyBox
 python3 "$SCRIPT_DIR/test_deploy_remote_archives.py"
+# Remote plugins: tools/remote_plugin.py pack and put, deploy_remote.py's theme command (bundled
+# themes refreshed, removed or replaced ones kept), the bundled themes' manifests
+python3 "$SCRIPT_DIR/test_remote_plugin_tools.py"
 # USB root boot scripts of tools/root_hub_usb.py and remote/setup_remote.py (refuse the other device class)
 python3 "$SCRIPT_DIR/test_root_boot_scripts.py"
 

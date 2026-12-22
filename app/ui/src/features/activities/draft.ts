@@ -404,3 +404,20 @@ export function checkDraft(
   );
   return problems.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
 }
+
+/**
+ * Whether the draft has a warning the stored activity did not have. A step that only moved keeps
+ * its warnings: they are compared without its position.
+ */
+export function hasNewWarning(
+  draft: ActivityDraft,
+  saved: ActivityDraft,
+  devices: readonly Device[] | null,
+): boolean {
+  const warnings = (of: ActivityDraft) =>
+    checkDraft(of, devices)
+      .filter(({ level }) => level === 'warning')
+      .map((warning) => JSON.stringify({ ...warning, step: undefined }));
+  const known = warnings(saved);
+  return warnings(draft).some((warning) => !known.includes(warning));
+}

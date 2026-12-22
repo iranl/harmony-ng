@@ -6,6 +6,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "harmony_version.h"
+#include "remote_plugin_app.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,7 +109,10 @@ bool settings_go_back(void) {
 
 void execute_settings_action(int idx) {
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-        if (idx >= 0 && idx < 6) {
+        if (idx == SETTINGS_CATEGORY_APPS && idx < settings_category_count()) {
+            g_selected_category = idx;
+            ui_apps_open(); /* the picker over Settings; closing it comes back here */
+        } else if (idx >= 0 && idx < SETTINGS_CATEGORY_APPS) {
             g_selected_category = idx;
             g_settings_subview = (settings_subview_t)(SETTINGS_VIEW_ACTIVITIES + idx);
             g_selected_sub_item = 0;
@@ -183,8 +187,8 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 break;
             case SETTINGS_DISPLAY_LAYOUT:
-                if (g_physical_nav_enabled) {
-                    show_notice("Layout locked to List by Physical Nav", 2500);
+                if (nav_keys_lock_list()) {
+                    show_notice("Layout locked to List by the navigation keys", 2500);
                     break;
                 }
                 g_home_layout = (g_home_layout + 1) % HOME_LAYOUT_COUNT;
@@ -273,22 +277,12 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 break;
             case 3:
-                g_physical_nav_enabled = !g_physical_nav_enabled;
-                if (g_physical_nav_enabled) {
-                    g_home_layout = HOME_LAYOUT_LIST;
-                    g_selected_activity = 0;
-                    home_select_running();
-                    show_notice(tr(STR_NOTICE_PHYSICAL_NAV_KEYS), 3000);
-                }
-                save_settings_conf();
-                break;
-            case 4:
                 /* OFF, 20, 40, 80 ms: each step gives one pulse of its length */
                 g_haptic_ms = g_haptic_ms == 0 ? 20 : g_haptic_ms == 20 ? 40 : g_haptic_ms == 40 ? 80 : 0;
                 save_settings_conf();
                 remote_haptic_tap();
                 break;
-            case 5:
+            case 4:
                 if (g_theme.footer_navigation) g_original_home_activities = !g_original_home_activities;
                 else g_home_key_activities = !g_home_key_activities;
                 save_settings_conf();
