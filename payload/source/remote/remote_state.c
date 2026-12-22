@@ -391,13 +391,11 @@ uint16_t nav_role_key(int role) {
 
 int nav_role_of_key(uint16_t rf_code) {
     if (!rf_code) return -1;
-    bool back_taken = false;
     for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
-        uint16_t code = nav_role_key(r);
-        if (code == rf_code) return r;
-        if (code == 0x0225) back_taken = true;
+        if (nav_role_key(r) == rf_code) return r;
     }
-    if (rf_code == 0x0225 && !back_taken && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
+    /* no role has the Back key (one that had it returned above) */
+    if (rf_code == 0x0225 && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
     return -1;
 }
 

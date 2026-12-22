@@ -241,8 +241,8 @@
     };
   });
 
-  // The remote shows a list while the button map has navigation keys, and the Hub sends one
-  // (rf_api.c); the chosen layout stays, for when they go.
+  // The remote shows a list while the button map has navigation keys, and the Hub sends and stores
+  // `list` then (rf_api.c): the layout chosen before is not kept, pick it again when they go.
   const navLocked = $derived(config !== null && navKeysActive(config));
   const shown = (name: ChoiceName) => (name === 'layout' && navLocked ? 'list' : edited?.[name]);
   function choiceLabel(name: ChoiceName): string {

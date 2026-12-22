@@ -7,8 +7,8 @@
  *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
  *     and tapping a gap must never activate a neighbouring item.
  *  3. Back and Cancel return focus to the row that opened the child page.
- *  4. Turning Physical Button Nav on shows a notice with the keys that drive the screen, which fits
- *     on the notice's one line in every language; turning it off shows none.
+ *  4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
+ *     and the prompt that names the Select key fits on the notice's one line in every language.
  *
  * Linked with --wrap for text, row and key drawing and settings actions.
  */

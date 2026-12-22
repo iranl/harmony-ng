@@ -209,6 +209,9 @@ void rf_migrate_legacy_names(void); /* /data/harmony and /cache */
  * of each RF_NAV_ROLE_* of the map entry aobj, 0 where none or the name is not a key. Returns
  * how many roles have a key. */
 int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]);
+/* whether the map entry aobj holds nothing but its navKeys: it binds nothing of its own, so the
+ * number pad still comes from the fallback entry (rf_keymap.c) */
+int rf_map_entry_nav_only(const cJSON *aobj);
 /* whether a context of the map ("activities" -> id, "-1" included) has a navigation key */
 int rf_map_has_nav_keys(const cJSON *map);
 /* SETTINGS_PUSH payload[23] for a slot: RF_NAV_KEYS_PER_ACTIVITY when its map in harmony_dir has
@@ -221,11 +224,14 @@ int rf_slot_nav_mode(int slot); /* /data/harmony */
 int rf_remote_nav_mode(int slot);
 /* The old Physical Button Nav switch turned on (by an older client, or on an older remote): when
  * the slot's map has no navigation key yet, every context (no activity, and each activity of
- * config/activities.json) gets the switch's keys (rf_nav_legacy_key_name()). 1 when the map changed. */
+ * config/activities.json) gets the switch's keys (rf_nav_legacy_key_name()). An older map with its
+ * activities at the top level gets an "activities" object first. 1 when the map changed, 0 when it
+ * has navigation keys already, -1 when it cannot be read (it is left as it is) or saved. */
 int rf_nav_keys_apply_legacy_in(const char *harmony_dir, int slot);
 int rf_nav_keys_apply_legacy(int slot); /* /data/harmony */
 /* Once, at start: each slot whose settings have the switch on gets its keys in the map
- * (rf_nav_keys_apply_legacy_in()), and the switch leaves the settings. Returns the slots changed. */
+ * (rf_nav_keys_apply_legacy_in()), and the switch leaves the settings; when the map cannot be read
+ * or saved the switch stays, for the next start. Returns the slots changed. */
 int rf_migrate_physical_nav_in(const char *harmony_dir);
 int rf_migrate_physical_nav(void); /* /data/harmony */
 

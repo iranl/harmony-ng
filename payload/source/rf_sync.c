@@ -127,7 +127,7 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     /* p[22]: the remote's navigation keys. RF_NAV_KEYS_LEGACY is the old Physical Button Nav switch
      * on (an older remote's own setting, or a remote that has not had its keys from this Hub yet):
      * with no navigation keys in the map, every activity gets the switch's keys */
-    if (p[22] == RF_NAV_KEYS_LEGACY && rf_nav_keys_apply_legacy(slot)) rf_config_version_bump();
+    if (p[22] == RF_NAV_KEYS_LEGACY && rf_nav_keys_apply_legacy(slot) > 0) rf_config_version_bump();
 
     int has_ui_opts = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
                        (g_remote_versions[slot - 1].caps & RF_CAP_ACT_UI_OPTS));

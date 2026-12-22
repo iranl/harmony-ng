@@ -203,7 +203,9 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
 
 /* The screen steps the navigation keys take (handle_navigation_key() codes) */
 void __real_handle_navigation_key(int code, int value);
+static int s_last_nav_step = -1; /* the code of the last navigation press */
 void __wrap_handle_navigation_key(int code, int value) {
+    if (value == 1) s_last_nav_step = code;
     if (value == 0) note("nav-release");
     else if (code == 78) note(value == 2 ? "nav-up-rep" : "nav-up");
     else if (code == 148) note("nav-select");
@@ -722,6 +724,53 @@ int main(void) {
     }
     usleep(200000);
     CHECK(count("nav-select", m) == 1 && count("other-key", m) == 0, "OK as Select selects once and is not sent");
+
+    /* 8. Each role takes its own step (nav_role_step()): the old Physical Button Nav codes */
+    {
+        static const struct { int linux_code; int role; int step; const char *name; } roles[] = {
+            { 103, RF_NAV_ROLE_UP, 78, "Up" },       { 108, RF_NAV_ROLE_DOWN, 74, "Down" },
+            { 105, RF_NAV_ROLE_LEFT, 149, "Left" },  { 106, RF_NAV_ROLE_RIGHT, 203, "Right" },
+            { 28, RF_NAV_ROLE_SELECT, 148, "Select" }, { 158, RF_NAV_ROLE_BACK, 158, "Back" },
+        };
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            g_rf_activities[0].nav_keys[roles[i].role] = linux_to_harmony_rf_key(roles[i].linux_code);
+        }
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_last_nav_step = -1;
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            CHECK(s_last_nav_step == roles[i].step, "the %s key takes the %s step (code %d, got %d)", roles[i].name,
+                  roles[i].name, roles[i].step, s_last_nav_step);
+        }
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
+
+    /* 9. With the menu open, a key with a role is that role's step for the menu: Play as Select
+     *    is OK there, and does not run the Select step on the page behind */
+    {
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = linux_to_harmony_rf_key(207);
+        ui_menu_open();
+        m = mark();
+        s_last_nav_step = -1;
+        struct input_event ev[4];
+        fill_event(&ev[0], EV_KEY, 207, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        fill_event(&ev[2], EV_KEY, 207, 0);
+        fill_event(&ev[3], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+        usleep(200000);
+        CHECK(count("nav-select", m) == 0 && count("other-key", m) == 0,
+              "with the menu open, Play as Select goes to the menu, not to the page behind or the Hub");
+        if (g_menu_open) ui_menu_close();
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
     g_nav_keys_per_activity = false;
 
     g_running = false;

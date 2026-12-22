@@ -3852,7 +3852,7 @@ every setting each time.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
     `colourful`, `aurora`, `dusk`, `tide`), and `layout` (`theme`, `list`, `grid`, `carousel`;
-    stored as `list` while the slot's map has `navKeys`). All false, `en` and not set when left out.
+    stored as `list` while the slot's map has `navKeys` and its remote reports `RF_CAP_NAV_KEYS`). All false, `en` and not set when left out.
     The GET adds `navKeysActive` (true while the slot's map gives a navigation key and its remote
     reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
     ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
@@ -4002,14 +4002,19 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `"navKeys": {"up": "RockerUp", "down": "RockerDown", "left": "Ha2", "right": "Ha4", "select": "Ha1", "back": "Ha3"}`
   (`left` is the previous page, `right` the next one). Any role may be left out; a key does one
   role. A key with a role drives the remote's screen while that activity runs and is not sent to
-  the Hub there; `PowerOffActivity` cannot have one. `navKeys` is not inherited: an activity
+  the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
+  one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
+  binds no key of its own: its number keys still go to the `"-1"` entry's `numpadDevice`. `navKeys` is not inherited: an activity
   without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
   docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
   remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
   the remote uses the keys above for a role left without a key, unless another role has that key.
   These replace the remote setting `physicalNavEnabled`: at its start the Hub gives the keys above
   to every activity and to Off of a slot that had it on, and removes the setting; a POST of the
-  remote settings with `physicalNavEnabled: true` does the same for a map without `navKeys`.
+  remote settings with `physicalNavEnabled: true` does the same for a map without `navKeys`. A map
+  that cannot be read is left as it is (the setting then stays until it can be), and an older map
+  with its activities at the top level gets an `"activities"` object first.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:

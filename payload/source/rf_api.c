@@ -871,7 +871,7 @@ void *api_server_worker(void *arg) {
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "physical_nav");
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
                             if (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0)) &&
-                                rf_nav_keys_apply_legacy(slot))
+                                rf_nav_keys_apply_legacy(slot) > 0)
                                 rf_config_version_bump();
                             int physical_nav = rf_remote_nav_mode(slot);
                             if (physical_nav) layout = rf_layout_id("list");

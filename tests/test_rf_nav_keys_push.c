@@ -341,6 +341,44 @@ int main(void) {
           strcmp(map_nav(3, "-1", "up"), "") == 0,
           "POST physicalNavEnabled true: a map with keys stays as it is");
 
+    /* VERSION_REPORT payload[7] (rf_main.c): bits 16..23 of caps, RF_CAP_NAV_KEYS among them; the
+     * version file keeps all 32 bits for the next start of hub_rf */
+    {
+        int sv[2];
+        if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) { perror("socketpair"); return 1; }
+        g_rf_fd = sv[0];
+        s_radio_fd = sv[1];
+        s_stop = 0;
+        pthread_t th;
+        pthread_create(&th, NULL, radio_worker, NULL);
+        g_remote_versions[0].caps = 0;
+        snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "4.0.1");
+        g_remote_versions[0].config_version = (uint8_t)g_config_version;
+        uint32_t want = RF_CAP_LONG_NAMES | RF_CAP_ACT_UI_OPTS;
+        uint8_t vp[25] = {4, 0, 1, (uint8_t)g_config_version, (uint8_t)(want & 0xFF), (uint8_t)((want >> 8) & 0xFF)};
+        vp[7] = (uint8_t)(RF_CAP_NAV_KEYS >> 16);
+        rf_frame_t vf;
+        rf_build_frame(&vf, 1, RF_MSG_VERSION_REPORT, 0x21, 0, vp, 10);
+        handle_rf_frame(&vf);
+        CHECK((g_remote_versions[0].caps & RF_CAP_NAV_KEYS) && (g_remote_versions[0].caps & RF_CAP_ACT_UI_OPTS),
+              "VERSION_REPORT payload[7]: RF_CAP_NAV_KEYS reaches caps");
+        CHECK(rf_remote_nav_mode(1) == RF_NAV_KEYS_PER_ACTIVITY, "that remote now gets mode 2 for a map with keys");
+        rf_state_save_version_file(1);
+        g_remote_versions[0].caps = 0;
+        rf_state_load_version_file(1);
+        CHECK(g_remote_versions[0].caps & RF_CAP_NAV_KEYS, "the version file keeps RF_CAP_NAV_KEYS (caps past 16 bits)");
+        vp[7] = 0;
+        rf_build_frame(&vf, 1, RF_MSG_VERSION_REPORT, 0x22, 0, vp, 10);
+        handle_rf_frame(&vf);
+        CHECK(!(g_remote_versions[0].caps & RF_CAP_NAV_KEYS) && rf_remote_nav_mode(1) == RF_NAV_KEYS_NONE,
+              "a report without payload[7] (an older remote_ui) takes the keys away again");
+        s_stop = 1;
+        shutdown(sv[0], SHUT_RDWR);
+        pthread_join(th, NULL);
+        close(sv[0]);
+        close(sv[1]);
+    }
+
     if (s_fail) { printf("[-] Hub navigation key push tests failed\n"); return 1; }
     printf("[+] Hub navigation key push tests passed\n");
     return 0;

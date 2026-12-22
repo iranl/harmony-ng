@@ -145,6 +145,39 @@ int main(void) {
           "a tap arms the switch, the prompt asks for another tap");
     ui_clear_activity_confirm();
 
+    /* A real RF_MSG_SETTINGS_PUSH: payload[23] sets the mode, and the backup reports it back */
+    {
+        static uint8_t seq = 0x40;
+        uint8_t sp[25] = {0};
+        sp[0] = 2;   /* brightness */
+        sp[1] = 1;   /* touch on */
+        sp[3] = 0; sp[4] = 30;
+        sp[20] = (uint8_t)g_language;
+        sp[22] = 2;  /* the grid layout */
+        sp[23] = RF_NAV_KEYS_PER_ACTIVITY;
+        g_nav_keys_per_activity = false;
+        g_physical_nav_enabled = true;
+        rf_frame_t f;
+        rf_build_frame(&f, 1, RF_MSG_SETTINGS_PUSH, seq++, RF_FLAG_ACK_REQ, sp, 25);
+        handle_hub_frame_remote(&f);
+        CHECK(g_nav_keys_per_activity && !g_physical_nav_enabled, "SETTINGS_PUSH payload[23] 2: per-activity keys");
+        uint8_t r[64];
+        while (read(p[0], r, sizeof(r)) > 0) {}
+        send_remote_config_backup_rf();
+        int got = -1;
+        ssize_t n;
+        while ((n = read(p[0], r, sizeof(r))) > 0) {
+            rf_frame_t *b = (rf_frame_t *)r;
+            if (n >= (ssize_t)sizeof(rf_frame_t) && b->msg_type == RF_MSG_REMOTE_CONFIG_BACKUP) got = b->payload[22];
+        }
+        CHECK(got == RF_NAV_KEYS_PER_ACTIVITY, "the settings backup reports mode 2");
+        sp[23] = RF_NAV_KEYS_NONE;
+        rf_build_frame(&f, 1, RF_MSG_SETTINGS_PUSH, seq++, RF_FLAG_ACK_REQ, sp, 25);
+        handle_hub_frame_remote(&f);
+        CHECK(!g_nav_keys_per_activity && !g_physical_nav_enabled, "SETTINGS_PUSH payload[23] 0: no navigation keys");
+        while (read(p[0], r, sizeof(r)) > 0) {}
+    }
+
     if (s_failures) {
         printf("[-] test_remote_nav_keys: %d failed\n", s_failures);
         return 1;

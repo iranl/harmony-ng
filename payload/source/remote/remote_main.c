@@ -1093,14 +1093,18 @@ int main(int argc, char **argv) {
                         continue;
                     }
                     if (ev.value == 1) ui_link_panel_dismiss(); /* the key still acts */
-                    /* The open menu takes the D-pad, OK and Back; releases pass through */
-                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
-                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
-                    /* The Sleep Timer screen too */
-                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
+                    /* A key with a navigation role (below) is that role's step for the overlays too:
+                     * with Select on Play, Play is OK in the open menu, not a key for the page behind */
+                    int nav_role = nav_role_of_key(rf_code);
+                    int ov_code = nav_role >= 0 ? nav_role_step(nav_role) : ev.code;
+                    /* The open menu takes the D-pad, OK and Back; releases pass through */
+                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ov_code)) continue;
+                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
+                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
+                    /* The Sleep Timer screen too */
+                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
 
                     /* The capacitive Activities (364) and Devices (102) keys have no RF code: when
                        they arrive here and not on the touch device, they drive the screen on every
@@ -1114,7 +1118,6 @@ int main(int argc, char **argv) {
                      * running activity's navigation keys (none running: the no-activity keys), and
                      * without touch, and in Settings and Pairing, the old keys for the roles left
                      * without one (nav_role_of_key()) */
-                    int nav_role = nav_role_of_key(rf_code);
                     if (nav_role >= 0) {
                         nav_key_event(ev.code, nav_role, ev.value);
                         continue;

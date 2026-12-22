@@ -100,6 +100,68 @@ int main(void) {
     cJSON_Delete(m3);
     CHECK(rf_migrate_physical_nav_in(h) == 0, "a second run changes nothing");
 
+    /* Off, gestures and a repeated key have no role (docs/API.md 7.6) */
+    e = cJSON_Parse("{\"navKeys\":{\"back\":\"PowerOffActivity\",\"up\":\"SwipeUp\",\"left\":\"Tap\","
+                    "\"select\":\"Play\",\"down\":\"Play\",\"right\":\"PwrOff\"}}");
+    n = rf_map_entry_nav_keys(e, k);
+    CHECK(n == 1 && k[RF_NAV_ROLE_DOWN] == 0x00B0 && k[RF_NAV_ROLE_SELECT] == 0 && k[RF_NAV_ROLE_UP] == 0 &&
+          k[RF_NAV_ROLE_BACK] == 0 && k[RF_NAV_ROLE_LEFT] == 0 && k[RF_NAV_ROLE_RIGHT] == 0,
+          "Off, a gesture and a key of another role are no navigation keys");
+    cJSON_Delete(e);
+    e = cJSON_Parse("{\"navKeys\":{\"select\":\"Mute\",\"back\":\"Mute\"}}");
+    n = rf_map_entry_nav_keys(e, k);
+    CHECK(n == 1 && k[RF_NAV_ROLE_SELECT] == 0x00E2 && k[RF_NAV_ROLE_BACK] == 0,
+          "a key used twice keeps the first role in up, down, left, right, select, back order");
+    cJSON_Delete(e);
+
+    /* an entry with only its navigation keys binds nothing of its own (the number pad rule) */
+    e = cJSON_Parse("{\"navKeys\":{\"up\":\"RockerUp\"}}");
+    CHECK(rf_map_entry_nav_only(e), "an entry with only navKeys is nav-only");
+    cJSON_Delete(e);
+    e = cJSON_Parse("{\"navKeys\":{\"up\":\"RockerUp\"},\"VolumeUp\":{\"command\":\"VolumeUp\"}}");
+    CHECK(!rf_map_entry_nav_only(e), "an entry with a binding is not nav-only");
+    cJSON_Delete(e);
+    e = cJSON_Parse("{}");
+    CHECK(!rf_map_entry_nav_only(e), "an empty entry is not nav-only (it ends the number pad, as before)");
+    cJSON_Delete(e);
+
+    /* a second Hub folder: a map that cannot be read, an older flat map, a map that cannot be saved */
+    char h2[] = "/tmp/rf_navkeys2_XXXXXX";
+    if (!mkdtemp(h2)) { perror("mkdtemp"); return 1; }
+    char cfg2[300]; snprintf(cfg2, sizeof(cfg2), "%s/config", h2);
+    if (mkdir(cfg2, 0755) != 0) { perror("mkdir"); return 1; }
+    put(cfg2, "activities.json", "{\"activities\":[{\"id\":40001,\"name\":\"TV\"}]}");
+    put(h2, "remote_slot1_config.json", "{\"slot\":1,\"physicalNavEnabled\":true}");
+    put(h2, "remote_slot1_map.json", "{\"activities\":{\"40001\":{\"VolumeUp\":");
+    put(h2, "remote_slot2_config.json", "{\"slot\":2,\"physical_nav\":1}");
+    put(h2, "remote_slot2_map.json", "{\"40001\":{\"VolumeUp\":{\"deviceId\":\"1\",\"command\":\"VolumeUp\"}},"
+                                     "\"devices\":{\"1\":{\"screen_buttons\":[]}},\"layers\":{}}");
+    CHECK(rf_nav_keys_apply_legacy_in(h2, 1) < 0, "a map that cannot be read is a failure, not \"has keys\"");
+    CHECK(rf_migrate_physical_nav_in(h2) == 1, "only the flat map's slot changed");
+    cJSON *bad = get(h2, "remote_slot1_map.json");
+    CHECK(bad == NULL, "slot 1: the map that cannot be read is left as it was, not replaced");
+    cJSON_Delete(bad);
+    cJSON *cb = get(h2, "remote_slot1_config.json");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(cb, "physicalNavEnabled")), "slot 1: the switch stays for the next start");
+    cJSON_Delete(cb);
+    cJSON *flat = get(h2, "remote_slot2_map.json");
+    cJSON *facts = cJSON_GetObjectItemCaseSensitive(flat, "activities");
+    CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(facts, "40001"), "VolumeUp")) &&
+          !cJSON_GetObjectItemCaseSensitive(flat, "40001") && cJSON_GetObjectItemCaseSensitive(flat, "devices") &&
+          cJSON_GetObjectItemCaseSensitive(flat, "layers") && !cJSON_GetObjectItemCaseSensitive(facts, "devices") &&
+          strcmp(nav_of(flat, "40001", "select"), "Ha1") == 0 && strcmp(nav_of(flat, "-1", "up"), "RockerUp") == 0,
+          "slot 2: a flat map's activities move into \"activities\" with their bindings, devices and layers stay");
+    cJSON_Delete(flat);
+    if (geteuid() != 0) {
+        /* a map that cannot be saved (folder read-only): the switch stays */
+        char ro[300]; snprintf(ro, sizeof(ro), "%s/ro", h2);
+        mkdir(ro, 0755);
+        put(ro, "remote_slot3_map.json", "{\"activities\":{}}");
+        chmod(ro, 0555);
+        CHECK(rf_nav_keys_apply_legacy_in(ro, 3) < 0, "a map that cannot be saved is a failure");
+        chmod(ro, 0755);
+    }
+
     if (g_failures) { printf("[-] Hub navigation key tests: %d failed\n", g_failures); return 1; }
     printf("[+] Hub navigation key tests passed\n");
     return 0;
