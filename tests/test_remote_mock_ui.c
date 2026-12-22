@@ -1853,7 +1853,7 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         tap(180, FB_HEIGHT + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER);
-        execute_settings_action(5);
+        execute_settings_action(4);
         assert(home_opens_activities());
         g_activity_count = 0;
         g_current_view = VIEW_ACTIVITIES;

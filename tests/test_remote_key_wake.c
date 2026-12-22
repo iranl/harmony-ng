@@ -175,11 +175,21 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
 }
 
 int __real_ioctl(int fd, unsigned long request, void *arg);
+/* The key the test holds down for the kernel's key state (EVIOCGKEY on the buttons), 0 none:
+ * then the ioctl fails on the pipe as before */
+static volatile int s_held_key = 0;
+
 int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_list ap;
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
+    if (fd >= 0 && fd == g_btn_fd && _IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && s_held_key > 0) {
+        size_t len = _IOC_SIZE(request);
+        memset(arg, 0, len);
+        if ((size_t)s_held_key / 8 < len) ((unsigned char *)arg)[s_held_key / 8] |= (unsigned char)(1 << (s_held_key % 8));
+        return 0;
+    }
     if (request == FBIOBLANK) {
         bool on = (long)arg == FB_BLANK_UNBLANK;
         note(on ? "panel-on" : "panel-off");
@@ -189,6 +199,17 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
         }
     }
     return __real_ioctl(fd, request, arg);
+}
+
+/* The screen steps the navigation keys take (handle_navigation_key() codes) */
+void __real_handle_navigation_key(int code, int value);
+void __wrap_handle_navigation_key(int code, int value) {
+    if (value == 0) note("nav-release");
+    else if (code == 78) note(value == 2 ? "nav-up-rep" : "nav-up");
+    else if (code == 148) note("nav-select");
+    else if (code == 158) note("nav-back");
+    else note("nav-other");
+    __real_handle_navigation_key(code, value);
 }
 
 void __real_render_screen(void);
@@ -645,6 +666,63 @@ int main(void) {
     touch_event(EV_SYN, 0, 0);
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
+    /* 7. Navigation keys, per activity: the D-pad Up as the Up key of every context (the running
+     *    activity's, or the no-activity keys) steps the screen at once, again after
+     *    KEY_HOLD_INTERVAL_MS while the kernel says it is down, then every NAV_HOLD_REPEAT_MS, and
+     *    stops at its release; nothing goes to the Hub. OK as Select steps once, with no repeat. */
+    printf("[-] a held navigation key\n");
+    usleep(300000);
+    uint16_t up_rf = linux_to_harmony_rf_key(103), ok_rf = linux_to_harmony_rf_key(28);
+    g_nav_keys_per_activity = true;
+    g_off_nav_keys[RF_NAV_ROLE_UP] = up_rf;
+    g_off_nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    /* the running activity (the gesture screen's) as the Hub config has it, with its keys */
+    memset(&g_rf_activities[0], 0, sizeof(g_rf_activities[0]));
+    memcpy(g_rf_activities[0].id, g_active_activity_id, sizeof(g_rf_activities[0].id) - 1);
+    g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
+    g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    g_rf_activity_count = 1;
+    CHECK(nav_role_of_key(up_rf) == RF_NAV_ROLE_UP, "the D-pad Up is the running activity's Up key");
+    m = mark();
+    s_held_key = 103;
+    {
+        struct input_event ev[2];
+        fill_event(&ev[0], EV_KEY, 103, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(150000);
+    CHECK(count("nav-up", m) == 1 && count("nav-up-rep", m) == 0, "the press steps up once (%d, %d repeats)",
+          count("nav-up", m), count("nav-up-rep", m));
+    usleep(150000 + 3 * NAV_HOLD_REPEAT_MS * 1000 + 60000); /* past 300 ms, then three repeats */
+    int reps = count("nav-up-rep", m);
+    CHECK(reps >= 2 && reps <= 6, "held, it repeats every %d ms after %d ms (%d repeats)", NAV_HOLD_REPEAT_MS,
+          KEY_HOLD_INTERVAL_MS, reps);
+    s_held_key = 0;
+    {
+        struct input_event ev[2];
+        fill_event(&ev[0], EV_KEY, 103, 0);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(100000);
+    reps = count("nav-up-rep", m);
+    usleep(4 * NAV_HOLD_REPEAT_MS * 1000);
+    CHECK(count("nav-up-rep", m) == reps, "the release stops the repeats");
+    CHECK(count("other-key", m) == 0 && count("press", m) == 0, "the navigation key never goes to the Hub");
+    m = mark();
+    {
+        struct input_event ev[4];
+        fill_event(&ev[0], EV_KEY, 28, 1);
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        fill_event(&ev[2], EV_KEY, 28, 0);
+        fill_event(&ev[3], EV_SYN, 0, 0);
+        if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    }
+    usleep(200000);
+    CHECK(count("nav-select", m) == 1 && count("other-key", m) == 0, "OK as Select selects once and is not sent");
+    g_nav_keys_per_activity = false;
 
     g_running = false;
     {
