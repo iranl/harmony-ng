@@ -3,6 +3,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import HubImage from '../../lib/components/HubImage.svelte';
   import Progress from '../../lib/components/Progress.svelte';
   import SegmentedTabs, { type SegmentItem } from '../../lib/components/SegmentedTabs.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -333,7 +334,7 @@
               class="hub-item"
               onclick={() => onselect(icon.filename, icon.url)}
             >
-              <img src={icon.url} alt={icon.filename} width="40" height="40" loading="lazy" />
+              <HubImage src={icon.url} alt={icon.filename} size={40} />
               <span class="hub-name">{icon.filename}</span>
             </button>
           {/each}
