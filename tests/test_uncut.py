@@ -7,12 +7,32 @@ import io
 import os
 import pathlib
 import signal
+import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import uncut  # noqa: E402
+
+
+def slow_to_end(proc: subprocess.Popen, installer):
+    """For a stop with a limit shorter than the tool's uncut part: the waits on proc are the real ones in
+    that part, the first one after it always runs out (a tool that takes some time to end), and the next
+    one lasts until proc has ended. So the limit must start again at the end of the part, and a loaded
+    machine does not make the tool miss it. A tool that is killed (Windows) keeps the real waits."""
+    real_wait, waits_after = proc.wait, 0
+
+    def wait(timeout=None):
+        nonlocal waits_after
+        if installer.tool_uncut or installer.windows or timeout is None:   # None: it was killed
+            return real_wait(timeout)
+        waits_after += 1
+        if waits_after == 1:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        return real_wait(30)
+    return mock.patch.object(proc, "wait", wait)
 
 
 def section(body) -> tuple[list[str], BaseException | None]:

@@ -33,6 +33,7 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
 from test_progress import COUNTS, check_counts  # noqa: E402
+from test_uncut import slow_to_end  # noqa: E402
 
 IP = "10.0.0.5"
 USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
@@ -1570,7 +1571,7 @@ def counting_tool(*lines: str) -> str:
 # A tool that writes the kernel in a part a stop must not cut, and would restart the Hub after it
 UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
               "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
-              "time.sleep(1)\nprint('restarting', flush=True)\n")
+              "time.sleep(30)\nprint('restarting', flush=True)\n")
 
 
 class ToolQuestions(Base):
@@ -1751,7 +1752,7 @@ class ToolQuestions(Base):
         """a child tool that has printed its first line (its Ctrl+C handling is in place)"""
         proc = subprocess.Popen([sys.executable, "-c", "print('ready', flush=True)\n" + code],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+                                start_new_session=True, bufsize=0)   # stop_tool reads the pipe itself
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close()))
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
@@ -1764,7 +1765,8 @@ class ToolQuestions(Base):
         if uncut:
             inst.track(proc.stdout.readline().rstrip(b"\n"))
         chunks: list[bytes] = []
-        inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
+        with slow_to_end(proc, inst) if uncut else contextlib.nullcontext():
+            inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
         return inst, b"".join(chunks).decode()
 
     def test_windows_kills_at_once_and_starts_the_services_again(self):
@@ -1850,7 +1852,7 @@ class ToolQuestions(Base):
     def test_kernel_tool_ends_its_write(self):
         """Its SIGINT is held until the write has ended, past the time limit; then it stops there"""
         proc = self.started(UNCUT_TOOL)
-        with mock.patch.object(ih, "STOP_WAIT", 0.2):
+        with mock.patch.object(ih, "STOP_WAIT", 0.5):
             inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
         self.assertIn("kernel written", out)
         self.assertNotIn("restarting", out)
