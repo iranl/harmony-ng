@@ -581,13 +581,13 @@ static int pick_slot(int slot) {
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) return slot_ready(slot) ? slot : 0;
     if (s_activity_slot && slot_ready(s_activity_slot)) return s_activity_slot;
     int best = 0;
-    uint64_t best_ms = 0;
+    uint32_t best_seen = 0;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
         if (!slot_ready(s)) continue;
-        uint64_t seen = g_paired_remotes[s - 1].last_seen_ms;
-        if (!best || seen > best_ms) {
+        uint32_t seen = g_paired_remotes[s - 1].last_seen_mono_s;
+        if (!best || seen > best_seen) {
             best = s;
-            best_ms = seen;
+            best_seen = seen;
         }
     }
     return best;
