@@ -282,21 +282,6 @@ def run_complete(env, full):
         check(base64.b64decode(bundle["btstack_keys"]) == newer, "hub_btstack's current keys are exported")
 
 
-def run_lock_out(env):
-    print("[-] accounts that would lock everybody out are refused")
-    with full_hub(env) as hub:
-        user = {"username": "kid", "ha1": HA1, "role": "user"}
-        for name, users in (("no account", {"users": []}), ("no administrator", {"users": [user]}),
-                            ("no password", {"auth_enabled": True, "users": [{"username": "admin", "role": "admin"}]})):
-            for target, payload in (("users", users), ("bundle", {"users": users, "settings": {"hub_name": "changed"}})):
-                st, r = hub.http_post("/import", {"target": target, "payload": payload})
-                check(st == 400 and "without an administrator" in r.get("error", ""), "%s, %s" % (name, target), "%s %s" % (st, r))
-        check(stored(hub, "config/users.json")["users"][0]["ha1"] == HA1, "the accounts are unchanged")
-        check(stored(hub, "config/settings.json").get("hub_name") != "changed", "nothing else was changed either")
-        os.remove(path(hub, "config/users.json"))
-        imported(hub, hub.http_get("/export/users")[1], "users")  # of a Hub without accounts
-
-
 def main():
     print("[-] Backup secrets: export, import (AddressSanitizer)")
     build_mock_lib()
@@ -313,7 +298,6 @@ def main():
     run_changed(env)
     run_new_hub(env)
     run_complete(env, full)
-    run_lock_out(env)
     detail = ""
     for name in os.listdir(log_dir):
         with open(os.path.join(log_dir, name)) as f:

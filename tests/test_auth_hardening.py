@@ -260,6 +260,9 @@ def test_operator_and_accounts():
 
         st, r = call("POST", "/api/users", {"username": "admin", "role": "user"}, A)
         check(st == 400, "4  the last admin cannot be demoted", "%s %s" % (st, r))
+        for path, method in (("/api/users", "DELETE"), ("/api/users/delete", "POST")):
+            st, r = call(method, path, {"username": "admin"}, A)
+            check(st == 400, "4  the last admin cannot be deleted (%s %s)" % (method, path), "%s %s" % (st, r))
         names = [(u["username"], u.get("role")) for u in users_file(hub)["users"]]
         check(names.count(("admin", "admin")) == 1 and len(names) == 2, "4  no extra admin account added", str(names))
         st, _ = call("POST", "/api/auth/token", {"username": "admin", "password": "admin"})

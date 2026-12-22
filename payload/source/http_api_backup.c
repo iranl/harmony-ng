@@ -82,25 +82,6 @@ static void import_take_left_out(struct import_secrets *secrets, cJSON *root) {
     else cJSON_Delete(list);
 }
 
-/* An accounts file that turns sign-in on without an administrator who can sign in: nobody could
- * administer the Hub any more. The rules of load_user_accounts(): on unless auth_enabled says
- * off, an account without a role is an administrator. */
-static int import_users_lock_out(const cJSON *root) {
-    const cJSON *on = cJSON_GetObjectItemCaseSensitive(root, "auth_enabled");
-    if (on && !cJSON_IsTrue(on) && !(cJSON_IsNumber(on) && on->valueint != 0)) return 0;
-    const cJSON *u = NULL;
-    cJSON_ArrayForEach(u, cJSON_GetObjectItemCaseSensitive(root, "users")) {
-        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(u, "username"));
-        const char *ha1 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(u, "ha1"));
-        const char *password = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(u, "password"));
-        const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(u, "role"));
-        int has_password = (ha1 && (strlen(ha1) == 64 || strlen(ha1) == 32)) || (password && password[0]);
-        if (name && name[0] && strlen(name) < MAX_USERNAME_LEN && has_password &&
-                !(role && strcasecmp(role, "user") == 0)) return 0;
-    }
-    return 1;
-}
-
 /* The text for one section's file. A JSON section must be an object, sent as an object or as a
  * string that parses completely to one; devices needs a "devices" array and activities an
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
@@ -171,9 +152,9 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
             out->len = strlen(out->text);
             rc = 1;
         }
-    } else if (obj && cJSON_IsObject(obj) && strcmp(key, "users") == 0 && import_users_lock_out(obj)) {
+    } else if (strcmp(key, "users") == 0 && cJSON_IsObject(obj) && http_auth_accounts_lock_out(obj)) {
         snprintf(g_import_refusal, sizeof(g_import_refusal),
-                 "'users' turns sign-in on without an administrator who has a password");
+                 "'users' turns authentication on without an admin account that can sign in");
     } else if (obj && cJSON_IsObject(obj) && strcmp(key, "mqtt") == 0) {
         cJSON *tree = parsed ? parsed : cJSON_Duplicate(obj, 1);
         cJSON *stored = config_store_get_mqtt_json();
@@ -824,6 +805,8 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     if (!refused && j_keys && cJSON_IsString(j_keys) && j_keys->valuestring[0]) {
                         size_t klen = 0;
                         unsigned char *raw_keys = b64_decode(j_keys->valuestring, &klen);
+                        /* a bundle exported before b64_encode() padded with '=' (http_util.h) */
+                        if (raw_keys) klen = btstack_tlv_unpad(raw_keys, klen);
                         if (!raw_keys || klen == 0 || klen >= BT_KEYS_MAX) {
                             free(raw_keys);
                             refused = "btstack_keys";

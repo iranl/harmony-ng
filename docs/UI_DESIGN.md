@@ -168,6 +168,11 @@ layout with the remote scaled to the height.
   room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
+- An app that knows several Hubs has a menu to switch: the Hubs, the active one checked, and
+  "Manage Hubs". On expanded windows it is in the rail, under the mark, with the Hub's name; on
+  smaller ones it takes the place of the link on the line under the title. It asks before unsaved
+  changes are lost, and a sub-page gives way to its tab's first page. With a single Hub, and in the
+  page a Hub serves, there is no menu.
 
 **Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
 opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.

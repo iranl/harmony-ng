@@ -97,7 +97,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 # Long-lived fds of remote_ui, hub_daemon and hub_rf are close-on-exec
 python3 "$SCRIPT_DIR/test_fd_cloexec.py"
 
-# UTF-8/Hebrew rendering, RF round trips and mirrored button geometry.
+# UTF-8/Hebrew rendering, RF round trips and mirrored button geometry (test_remote_hebrew.c,
+# test_remote_hebrew_sync.c, test_remote_hebrew_labels.c).
 for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     hebrew_flags=()
     if [ "$hebrew_test" = hebrew_labels ]; then
@@ -111,7 +112,8 @@ for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     rm -rf "$HEBREW_DIR"
 done
 
-# USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion.
+# USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion
+# (builds test_remote_text_external.c).
 python3 "$SCRIPT_DIR/test_remote_text_usb.py"
 
 # USB network on cable plug-in: the 6.18 gadget script (udhcpd kept, replaced or stopped) and
@@ -181,3 +183,6 @@ mkdir -p "$CLOCK_FORMAT_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$CLOCK_FORMAT_DIR/data/themes/"
 HARMONY_MOCK_DIR="$CLOCK_FORMAT_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_clock_format"
 rm -rf "$CLOCK_FORMAT_DIR"
+
+# Linux 6.18 remote without remote_ui: BusyBox feeds the hardware watchdog
+python3 "$SCRIPT_DIR/test_remote_rcs_watchdog.py"

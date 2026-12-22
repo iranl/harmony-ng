@@ -36,6 +36,22 @@ const hubIn = (connection: HubConnectionState, resyncCount = 0) => ({
 afterEach(() => vi.useRealTimers());
 
 describe('UpdateLayer', () => {
+  it('has the Hub check when the app opens and its last check is old or unknown, once', async () => {
+    const checks = (http: ReturnType<typeof setup>['http']) =>
+      (http.post.mock.calls as unknown[][]).filter(([path]) => path === '/api/update-check').length;
+    const fresh = setup([{ ...available, last_check: Date.now() / 1000 - 3600 }]);
+    render(UpdateLayer, { hub: hubIn('connected'), update: fresh.update });
+    await waitFor(() => expect(fresh.update.status).not.toBeNull());
+    expect(checks(fresh.http)).toBe(0);
+
+    const unknown = setup([{ ...available, last_check: null }]);
+    const { rerender } = render(UpdateLayer, { hub: hubIn('connected'), update: unknown.update });
+    await waitFor(() => expect(checks(unknown.http)).toBe(1));
+    await rerender({ hub: hubIn('connected', 1) });
+    await waitFor(() => expect(unknown.http.get.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(checks(unknown.http)).toBe(1);
+  });
+
   it('reads what the Hub offers once connected, and asks before installing', async () => {
     const { http, update } = setup([available]);
     const { rerender } = render(UpdateLayer, { hub: hubIn('connecting'), update });

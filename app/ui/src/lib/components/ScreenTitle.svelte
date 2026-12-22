@@ -30,11 +30,15 @@
       <h1 class="title" tabindex="-1">{title}</h1>
 
       {#if shared}
-        <p class="subtitle">
-          <a class="status-link" href={shared.href}>
-            <StatusDot label={shared.label} tone={shared.tone} />
-          </a>
-        </p>
+        {#if shared.menu}
+          {@render shared.menu()}
+        {:else}
+          <p class="subtitle">
+            <a class="status-link" href={shared.href}>
+              <StatusDot label={shared.label} tone={shared.tone} />
+            </a>
+          </p>
+        {/if}
       {:else if subtitle || statusLabel}
         <p class="subtitle">
           {#if statusLabel}

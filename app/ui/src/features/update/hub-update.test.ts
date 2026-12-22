@@ -361,3 +361,89 @@ describe('HubUpdate', () => {
     expect(update.bannerOffer?.kind).toBe('repair');
   });
 });
+
+describe('HubUpdate.checkIfStale', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const checks = (http: ReturnType<typeof setup>['http']) =>
+    (http.post.mock.calls as unknown[][]).filter(([path]) => path === '/api/update-check').length;
+
+  it('asks the Hub for a check when its last one is more than a day old', async () => {
+    const { http, update, advance, answer } = setup([idle('4.0.0', { last_check: 1_000 })]);
+    advance(1_000_000 + DAY_MS + 1);
+    await update.read();
+    answer(idle('4.0.0', { update_available: true, remote_version: '4.0.1', last_check: 90_000 }));
+    await update.checkIfStale();
+    expect(checks(http)).toBe(1);
+    expect(update.bannerOffer).toEqual({ kind: 'update', version: '4.0.1', releaseUrl: null });
+  });
+
+  it('leaves a check less than a day old alone', async () => {
+    const { http, update, advance } = setup([idle('4.0.0', { last_check: 1_000 })]);
+    advance(1_000_000 + DAY_MS - 60_000);
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(0);
+  });
+
+  it('asks when the Hub knows no check since it started (null) or is too old to say (absent)', async () => {
+    for (const extra of [{ last_check: null }, {}]) {
+      const { http, update, answer } = setup([idle('4.0.0', extra)]);
+      await update.read();
+      answer(idle('4.0.0'));
+      await update.checkIfStale();
+      expect(checks(http)).toBe(1);
+    }
+  });
+
+  it('asks once per app start, not on every read', async () => {
+    const { http, update, answer } = setup([idle('4.0.0')]);
+    await update.read();
+    answer(idle('4.0.0'));
+    await update.checkIfStale();
+    answer(idle('4.0.0'));
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(1);
+  });
+
+  it('waits for a first answer, and never asks during an install', async () => {
+    const { http, update, answer } = setup([new Error('out of reach')]);
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(0);
+    answer(running());
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(0);
+  });
+
+  it('does not judge from a pushed state alone (a Hub whose update-status did not answer)', async () => {
+    const { http, update } = setup([new Error('not found')]);
+    update.pushed({
+      type: 'update_state',
+      updating: false,
+      update_state: 'failed',
+      update_error: '[-] No room',
+    });
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(0);
+  });
+
+  it('keeps the banner as it was when the check is refused', async () => {
+    const { http, update, snackbar } = setup([
+      idle('4.0.0', { update_available: true, remote_version: '4.0.1' }),
+    ]);
+    vi.mocked(http.post).mockRejectedValueOnce(
+      new HubError('http', 'Enable authentication', {
+        status: 403,
+        data: { status: 'auth_required' },
+      }),
+    );
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(1);
+    expect(update.bannerOffer).toEqual({ kind: 'update', version: '4.0.1', releaseUrl: null });
+    expect(snackbar.show).not.toHaveBeenCalled();
+  });
+});
