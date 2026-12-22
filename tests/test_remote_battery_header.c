@@ -82,6 +82,16 @@ int main(void) {
     const char *themes[]={"classic","light","dark","colourful","aurora","dusk","tide"};
     const int levels[]={0,1,9,10,20,87,99,100,255};
     g_current_view = VIEW_SETTINGS;
+    /* The footer puts the bars on the left. A glass title needs the space between
+       the bars and battery, like the other centred titles checked by the wrapper. */
+    theme_load("classic");
+    g_theme.footer_navigation = true;
+    g_theme.glass_rows = true;
+    g_current_view = VIEW_ACTIVITIES;
+    quality.state = LINK_OK;
+    render_header();
+    assert(titles == 1);
+    g_current_view = VIEW_SETTINGS;
     int cases=0;
     for(size_t theme=0;theme<sizeof(themes)/sizeof(themes[0]);theme++) {
         theme_load(themes[theme]);
