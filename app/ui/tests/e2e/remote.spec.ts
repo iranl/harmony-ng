@@ -133,11 +133,8 @@ test('keeps the Remote state across tabs and Back, without reading it again', as
     .getByRole('link', { name: 'Devices' })
     .click();
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
-  await expect(banner(page).getByRole('button', { name: 'Watch TV' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  // Away from the Remote tab, the banner carries the transition.
+  await expect(banner(page)).toHaveCount(0);
+  // Away from the Remote tab, the banner carries the transition, also where it has no activities.
   hub.send(activityState('1001', 1), step('1002', 1, 2, 'Amplifier PowerOn'));
   await expect(banner(page).getByText('Starting Listen to Music…')).toBeVisible();
   await expect(banner(page).getByText('Step 1 of 2 · Amplifier PowerOn')).toBeVisible();

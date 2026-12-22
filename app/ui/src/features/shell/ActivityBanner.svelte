@@ -24,6 +24,7 @@
     details?: boolean;
     /** Every activity in view, on as many lines as it takes: the expanded window has the room. */
     wrap?: boolean;
+    /** Leaves out the activities, the sleep timer and Power Off: only a transition shows. */
     hideSwitcher?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
   }

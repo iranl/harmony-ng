@@ -246,6 +246,41 @@ test('edits and saves both Power Off sequences', async ({ page }) => {
   ).toBeVisible();
 });
 
+for (const [width, height] of [
+  [390, 844],
+  [1440, 900],
+] as const) {
+  test(`has no activity bar over the pages that configure, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await fakeHub(page);
+    const bar = page.getByRole('region', { name: 'Activities', exact: true });
+    await page.goto('/#/remote');
+    await expect(bar).toBeVisible();
+
+    for (const path of [
+      '/activities',
+      '/activities/2/edit',
+      '/devices',
+      '/devices/1',
+      '/settings',
+      '/settings/app',
+    ]) {
+      await page.goto(`/#${path}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(bar).toHaveCount(0);
+    }
+    // What the bar did there is on the Activities page itself.
+    await page.goto('/#/activities');
+    await page.getByRole('button', { name: 'Start Music' }).press('Enter');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const running = page.getByRole('region', { name: 'Music' });
+    await expect(running).toContainText('Running now');
+    await running.getByRole('button', { name: 'Turn off' }).press('Enter');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
+  });
+}
+
 test('starts an activity and turns everything off from the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
