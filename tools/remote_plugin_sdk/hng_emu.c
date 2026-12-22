@@ -201,7 +201,8 @@ int main(int argc, char **argv) {
         }
     }
     kill(pid, SIGTERM);
-    usleep(HNG_STOP_GRACE_MS * 1000);
+    struct timespec grace = { HNG_STOP_GRACE_MS / 1000, (HNG_STOP_GRACE_MS % 1000) * 1000000L };
+    nanosleep(&grace, NULL);
     kill(pid, SIGKILL);
     waitpid(pid, NULL, 0);
     return 0;

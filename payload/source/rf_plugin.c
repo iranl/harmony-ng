@@ -137,7 +137,7 @@ static bool file_digests(FILE *f, uint32_t *crc_out, uint8_t digest[32]) {
     while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
         for (size_t i = 0; i < n; i++) {
             crc ^= buf[i];
-            for (int j = 0; j < 8; j++) crc = (crc >> 1) ^ (0xEDB88320u & (-(int32_t)(crc & 1)));
+            for (int j = 0; j < 8; j++) crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0u);
         }
         sha256_update(&ctx, buf, n);
     }

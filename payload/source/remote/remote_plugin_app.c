@@ -106,6 +106,7 @@ static int uid_table_write(const uid_row_t *rows, int n) {
     int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
     FILE *f = fdopen(fd, "w");
+    /* cppcheck-suppress doubleFree */
     if (!f) { close(fd); unlink(tmp); return -1; }
     for (int i = 0; i < n; i++) fprintf(f, "%s %u\n", rows[i].id, (unsigned)rows[i].uid);
     bool ok = fflush(f) == 0 && fsync(fd) == 0;

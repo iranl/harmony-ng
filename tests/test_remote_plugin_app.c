@@ -86,9 +86,16 @@ static uid_t s_data_uid = (uid_t)-1;
 int __wrap_chown(const char *path, uid_t u, gid_t g) { (void)path; (void)g; s_data_uid = u; return 0; }
 
 /* RLIMIT_NPROC counts the processes of the real uid, here the test's user with its others: the
- * app's limit of 16 is left out (the other limits are set) */
+ * app's limit of 16 is left out (the other limits are set). Under ASan the shadow mapping needs
+ * terabytes of virtual address space, so RLIMIT_AS is also skipped there. */
 int __real_setrlimit(int res, const struct rlimit *r);
-int __wrap_setrlimit(int res, const struct rlimit *r) { return res == RLIMIT_NPROC ? 0 : __real_setrlimit(res, r); }
+int __wrap_setrlimit(int res, const struct rlimit *r) {
+    if (res == RLIMIT_NPROC) return 0;
+#if defined(__SANITIZE_ADDRESS__)
+    if (res == RLIMIT_AS) return 0;
+#endif
+    return __real_setrlimit(res, r);
+}
 
 /* the free space the runtime sees: real, or almost none */
 static bool s_space_low;
