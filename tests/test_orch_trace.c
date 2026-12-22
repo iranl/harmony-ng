@@ -157,8 +157,8 @@ int __wrap_run_bt_saved_script(const char *type, const char *bdaddr, const char 
 /* what the orchestrator writes to hub_btstack's command socket */
 ssize_t __wrap_sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen) {
     (void)fd; (void)flags; (void)to; (void)tolen;
-    TRACE("btstack %.*s", (int)strcspn((const char *)buf, "\n") < (int)len ? (int)strcspn((const char *)buf, "\n") : (int)len,
-          (const char *)buf);
+    const char *text = buf, *end = memchr(text, '\n', len);
+    TRACE("btstack %.*s", (int)(end ? (size_t)(end - text) : len), text);
     return (ssize_t)len;
 }
 
