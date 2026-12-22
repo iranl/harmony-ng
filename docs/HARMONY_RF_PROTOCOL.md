@@ -264,7 +264,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
 | `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
-| `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
+| `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussions #351 and #682: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
 | `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
@@ -278,6 +278,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x42` | `RF_MSG_BLOB_END` | Hub -> Remote | Remote plugins: end of the blob, SHA-256; the remote installs before it ACKs |
 | `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
+| `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -323,7 +324,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x80` (`RF_CAP_BUTTON_LABELS`, `0x8000`): accepts kind 2 of `RF_MSG_NAME_TAIL_CHUNK`,
     extending on-screen/favourite labels to 64 UTF-8 bytes plus NUL.
 
-  The Hub stores both bytes as one 16-bit `caps` (32-bit once it reads `payload[7]`, 5.3).
+  The Hub stores these bytes and `payload[7]` as one 32-bit `caps` (bits 0 to 23).
 - `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
   with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
   read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
@@ -337,8 +338,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 - `payload[7]`: Capabilities, third byte (bits 16 to 23 of `RF_CAP_*`), since `payload[5]` is
-  full and `payload[6]` is the library above. Remotes before remote plugins send 7 bytes, and the
-  frame is zero-filled, so they read as `0x00`; this firmware sends 12 (`payload[10..11]` below).
+  full and `payload[6]` is the library above. Remotes before navigation keys send 7 bytes, and the
+  frame is zero-filled, so they read as `0x00`; this firmware sends 12 (`payload[9..11]` below).
   An older Hub does not read it.
   - `0x01`, `0x02`: reserved for proposals not on main yet (patykolak's: the remote's IR emitter,
     the state on the remote's screen); not to be used for anything else.
@@ -346,8 +347,16 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
-- `payload[8]`, `payload[9]`: belong to other capabilities (see the table in 5.1); a remote
-  that sends `payload[10..11]` sends the frame at 12 bytes with whatever those define, or `0`.
+  - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
+    (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
+    `payload[23]`. Only such a remote gets `2`.
+- `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
+- `payload[9]`: Capabilities, a second bit mask (`RF_CAP9_*`), kept apart as `caps9` (bits
+  `0x01` to `0x08` of `payload[7]` are promised to #682/#351, #875 and #959). The frame is
+  zero-filled, so an older remote sends `0x00`.
+  - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
+    `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
+    `GET /api/rf/status`.
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -357,7 +366,16 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   to a remote whose number is at least the manifest's `api` (`theme_api` for a theme). Such a
   remote sends 12 bytes.
 
-The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps` or `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+
+#### `RF_MSG_DEVICE_CMD_ICONS` (`0x46`, Hub -> Remote, ACK'd)
+Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when the next entry breaks it or after its seventh entry, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
+- `payload[0]`: device index (same as `0x12`, following the remote's `deviceOrder`)
+- `payload[1]`: first command index
+- `payload[2]`: count `n` (`1..7`); the remote ACKs and ignores a frame with `0` or more than 7
+- `payload[3 + 3k .. 5 + 3k]`: entry `k`: `icon_id` little endian (stock id, or custom id with `0x8000` as in `0x32`), `flags` (`RF_BTN_FLAG_ICON_ONLY` `0x04`, `RF_BTN_FLAG_CONFIRM` `0x08`).
+
+An entry's icon is its own `icon`, else the `icon` of the command it sends (the device and command it names, else the page's device; `commandId` before `command`). Not counted as a config chunk (`CONFIG_END` total unchanged). A `0x12` for an entry clears its stored `icon_id` and `flags`. The remote keeps them in its config file as `devices[].command_icons`, a list of `[cmd_idx, icon_id, flags]`.
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id
@@ -388,7 +406,7 @@ One frame per activity, after the device list in a config push:
   slot map names, then the rest in `deviceIds` order (docs/API.md 7.6)
 
 #### `RF_MSG_ACT_FLAGS` (`0x35`)
-Hub -> remote, one frame per activity (and `-1`) that has an option set, in the config push after
+Hub -> remote, one frame per activity (and `-1`) that has an option set or navigation keys, in the config push after
 the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
 - `payload[0..11]`: Activity id, NUL-padded
 - `payload[12]`: `0x01` number pad off (`numpadDisabled` of the activity in the remote map),
@@ -399,7 +417,12 @@ the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
   and opens the commands. A remote opens the commands when the page asked for is off (the pad
   turned off, favourites off or empty). A remote reads only the bits it knows: an older one
   ignores bits 3..4 and opens the activity's commands, so the Hub sends them to every remote with
-  `RF_CAP_ACT_UI_OPTS`, with no capability bit of their own
+  `RF_CAP_ACT_UI_OPTS`, with no capability bit of their own. `0x20` (`RF_ACT_FLAG_NAV_KEYS`): the
+  frame carries the activity's navigation keys (`navKeys`; for `-1`, Off) in `payload[13..24]`
+- `payload[13..24]`, with `0x20` only: six big-endian 16-bit RF key codes (the codes of
+  `RF_MSG_BUTTON_PRESS`), in the order Up, Down, Left (previous page), Right (next page), Select,
+  Back (`RF_NAV_ROLE_UP`..`RF_NAV_ROLE_BACK`); `0` for a role without a key. The frame is then 25
+  bytes long. A remote whose software predates it ignores the bit and the bytes
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
@@ -542,7 +565,12 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
 - `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
-- `payload[23]`: Physical Button Nav (`1` on, `0` off)
+- `payload[23]`: Navigation keys (`RF_NAV_KEYS_*`): `0` none, `1` the default keys in every
+  activity (the former Physical Button Nav switch), `2` per activity, from `RF_MSG_ACT_FLAGS`. The
+  Hub sends `2` when the slot's map has `navKeys` and the remote reports `RF_CAP_NAV_KEYS`, else
+  `0`. A remote whose software predates `2` reads any value other than `0` as the switch on, which
+  would give the default keys to the screen in every activity: it gets `0`, and sends its keys to
+  the Hub as before until it is updated
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
   (bit 2, `0x04` `RF_SET_NUMPAD_DISABLED`), Key Delivery ACK (bit 3, `0x08`
   `RF_SET_KEY_ACK_ENABLED`: `1` asks `RF_CAP_KEY_ACK` remotes to set `RF_FLAG_ACK_REQ` and retry
@@ -575,7 +603,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - `payload[19]`: Language (as in the push)
 - `payload[20]`: Theme id (as in the push; `0` for a theme with no id)
 - `payload[21]`: Home layout (as in the push)
-- `payload[22]`: Physical Button Nav (`1`/`0`)
+- `payload[22]`: Navigation keys, as `payload[23]` of the push. A remote still at `1` (the former
+  switch, kept from its own settings) makes the Hub give the default keys to every activity of a
+  map that has none
 - `payload[23]`: Font Size and Number Pad off, as bits 0..2 of `payload[24]` of the push (no
   `0x80`); the frame is 24 bytes from remotes that report `RF_CAP_ACT_UI_OPTS`, and the Hub
   reads the byte only from those

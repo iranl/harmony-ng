@@ -567,6 +567,8 @@ void save_rf_config(void) {
     if (!root) return;
     cJSON_AddNumberToObject(root, "version", g_config_version);
     cJSON_AddNumberToObject(root, "slot", g_remote_slot);
+    cJSON *jon = cJSON_AddArrayToObject(root, "off_nav_keys"); /* context "-1": no activity running */
+    for (int k = 0; jon && k < RF_NAV_ROLE_COUNT; k++) cJSON_AddItemToArray(jon, cJSON_CreateNumber(g_off_nav_keys[k]));
 
     cJSON *acts = cJSON_AddArrayToObject(root, "activities");
     for (int i = 0; i < g_rf_activity_count; i++) {
@@ -588,6 +590,13 @@ void save_rf_config(void) {
         if (g_rf_activities[i].ui_flags) {
             cJSON_AddNumberToObject(a, "ui_flags", g_rf_activities[i].ui_flags);
         }
+        for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+            if (!g_rf_activities[i].nav_keys[r]) continue;
+            cJSON *jn = cJSON_AddArrayToObject(a, "nav_keys");
+            for (int k = 0; jn && k < RF_NAV_ROLE_COUNT; k++)
+                cJSON_AddItemToArray(jn, cJSON_CreateNumber(g_rf_activities[i].nav_keys[k]));
+            break;
+        }
         cJSON_AddItemToArray(acts, a);
     }
 
@@ -604,16 +613,34 @@ void save_rf_config(void) {
         }
         /* One pass over the table per device: it holds up to MAX_RF_DEV_CMDS names */
         const char *names[256] = {0};
+        uint16_t icon_ids[256] = {0};
+        uint8_t cmd_flags[256] = {0};
         int max_idx = -1;
+        int has_icons = 0;
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
-            names[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].name;
-            if (g_rf_dev_cmds[c].cmd_idx > max_idx) max_idx = g_rf_dev_cmds[c].cmd_idx;
+            uint8_t ci = g_rf_dev_cmds[c].cmd_idx;
+            names[ci] = g_rf_dev_cmds[c].name;
+            icon_ids[ci] = g_rf_dev_cmds[c].icon_id;
+            cmd_flags[ci] = g_rf_dev_cmds[c].flags;
+            if (icon_ids[ci] || cmd_flags[ci]) has_icons = 1;
+            if (ci > max_idx) max_idx = ci;
         }
         if (max_idx >= 0) {
             cJSON *cmds = cJSON_AddArrayToObject(d, "commands");
             for (int k = 0; k <= max_idx; k++) {
                 cJSON_AddItemToArray(cmds, cJSON_CreateString(names[k] ? names[k] : ""));
+            }
+            if (has_icons) {
+                cJSON *cicons = cJSON_AddArrayToObject(d, "command_icons");
+                for (int k = 0; k <= max_idx; k++) {
+                    if (!icon_ids[k] && !cmd_flags[k]) continue;
+                    cJSON *entry = cJSON_CreateArray();
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(k));
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(icon_ids[k]));
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(cmd_flags[k]));
+                    cJSON_AddItemToArray(cicons, entry);
+                }
             }
         }
         cJSON_AddItemToArray(devs, d);
@@ -719,6 +746,11 @@ void load_rf_config(void) {
     if (j_slot && cJSON_IsNumber(j_slot) && j_slot->valueint >= 1 && j_slot->valueint <= 15) {
         g_remote_slot = (uint8_t)j_slot->valueint;
     }
+    cJSON *jon = cJSON_GetObjectItem(root, "off_nav_keys");
+    for (int k = 0; k < RF_NAV_ROLE_COUNT; k++) {
+        cJSON *jk = cJSON_IsArray(jon) ? cJSON_GetArrayItem(jon, k) : NULL;
+        g_off_nav_keys[k] = cJSON_IsNumber(jk) ? (uint16_t)jk->valueint : 0;
+    }
 
     cJSON *acts = cJSON_GetObjectItem(root, "activities");
     g_rf_activity_count = 0;
@@ -755,6 +787,12 @@ void load_rf_config(void) {
                 }
                 cJSON *juif = cJSON_GetObjectItem(a, "ui_flags");
                 ra->ui_flags = (juif && cJSON_IsNumber(juif)) ? (uint8_t)juif->valueint : 0;
+                memset(ra->nav_keys, 0, sizeof(ra->nav_keys));
+                cJSON *jnk = cJSON_GetObjectItem(a, "nav_keys");
+                for (int k = 0; k < RF_NAV_ROLE_COUNT && cJSON_IsArray(jnk); k++) {
+                    cJSON *jk = cJSON_GetArrayItem(jnk, k);
+                    if (cJSON_IsNumber(jk)) ra->nav_keys[k] = (uint16_t)jk->valueint;
+                }
                 g_rf_activity_count++;
             }
         }
@@ -794,6 +832,23 @@ void load_rf_config(void) {
                     if (k > 255) break;
                     if (cJSON_IsString(jc) && jc->valuestring[0]) store_rf_dev_cmd(g_rf_device_count, k, jc->valuestring);
                     k++;
+                }
+                cJSON *jci = NULL;
+                cJSON_ArrayForEach(jci, cJSON_GetObjectItem(d, "command_icons")) {
+                    if (!cJSON_IsArray(jci) || cJSON_GetArraySize(jci) < 3) continue;
+                    const cJSON *ji0 = cJSON_GetArrayItem(jci, 0);
+                    const cJSON *ji1 = cJSON_GetArrayItem(jci, 1);
+                    const cJSON *ji2 = cJSON_GetArrayItem(jci, 2);
+                    if (!cJSON_IsNumber(ji0) || !cJSON_IsNumber(ji1) || !cJSON_IsNumber(ji2)) continue;
+                    int ci = ji0->valueint;
+                    if (ci < 0 || ci > 255) continue;
+                    for (int m = 0; m < g_rf_dev_cmd_count; m++) {
+                        if (g_rf_dev_cmds[m].dev_idx == g_rf_device_count && g_rf_dev_cmds[m].cmd_idx == (uint8_t)ci) {
+                            g_rf_dev_cmds[m].icon_id = (uint16_t)(ji1->valueint & 0xFFFF);
+                            g_rf_dev_cmds[m].flags = (uint8_t)(ji2->valueint & (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM));
+                            break;
+                        }
+                    }
                 }
                 g_rf_device_count++;
             }
@@ -1132,7 +1187,11 @@ void load_settings_conf(void) {
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
             else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
-            else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
+            else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) {
+                /* RF_NAV_KEYS_*: an older file has 1 for the old switch on */
+                g_physical_nav_enabled = (val == RF_NAV_KEYS_LEGACY);
+                g_nav_keys_per_activity = (val == RF_NAV_KEYS_PER_ACTIVITY);
+            }
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
             else if (strcmp(key, "haptic") == 0) g_haptic_ms = (val == 20 || val == 40 || val == 80) ? val : 0;
             else if (strcmp(key, "touch_sens") == 0) g_touch_sensitivity = (val >= 1 && val <= 3) ? val : 2;
@@ -1266,7 +1325,7 @@ void save_settings_conf(void) {
         "key_ack_enabled=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
-        g_physical_nav_enabled ? 1 : 0,
+        g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE,
         g_cap_buttons_enabled ? 1 : 0,
         g_original_home_activities ? 1 : 0,
         g_home_key_activities ? 1 : 0,

@@ -20,6 +20,8 @@ python3 "$SCRIPT_DIR/test_update_sh.py"
 python3 "$SCRIPT_DIR/test_update_channel_notice.py"
 # update-apply refused while one runs (409), update-check writes only on change (port 9145)
 python3 "$SCRIPT_DIR/test_update_api_once.py"
+# a host build's release revision (x.y.z-N): update-check and update-status compare it (port 9156)
+python3 "$SCRIPT_DIR/test_update_api_revision.py"
 # factory_reset.sh: supervisors stopped, sync and read-only remount before the reset
 python3 "$SCRIPT_DIR/test_factory_reset_sh.py"
 # init.sh: profile files, dropbear wrapper and links rewritten only when they change

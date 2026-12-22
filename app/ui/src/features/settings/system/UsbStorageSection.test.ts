@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { HubError } from '../../../lib/services/http';
 import type { UsbStorageStatus } from '../../../lib/services/types';
 import { mockHubHttp } from '../../../test/mock-hub-http';
@@ -21,9 +21,8 @@ function renderSection(...statuses: (UsbStorageStatus | Error | Promise<UsbStora
     },
     async (): Promise<unknown> => ({ ok: true, status: 'running' }),
   );
-  const update = { askInstall: vi.fn(), following: false };
-  render(UsbStorageSection, { http, update, pollMs: 10 });
-  return { http, update };
+  render(UsbStorageSection, { http, pollMs: 10 });
+  return { http };
 }
 
 const dataRow = () => screen.findByText('Data, icons and plugins');
@@ -132,12 +131,13 @@ describe('UsbStorageSection', () => {
     expect(screen.getByRole('button', { name: 'Scan' })).toBeEnabled();
   });
 
-  it('offers the update that brings the drivers', async () => {
-    const { update } = renderSection({ ...flash, update_required: true });
+  it('points to the Updates screen for the update that brings the drivers', async () => {
+    renderSection({ ...flash, update_required: true });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Update the Hub' }));
-
-    expect(update.askInstall).toHaveBeenCalled();
+    expect(await screen.findByRole('link', { name: 'Update the Hub' })).toHaveAttribute(
+      'href',
+      '#/settings/updates',
+    );
   });
 
   it('says why the Hub refused an action', async () => {

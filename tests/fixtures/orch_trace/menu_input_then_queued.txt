@@ -1,0 +1,128 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > position menu=TV
+      0   -> 200 input=TV
+      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
+      0 > switch menu
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: menu
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress menu state=1 0/5 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=menu state=1 busy=1 sending=1 queued=
+      0 send menu Source tap origin=activity activity=menu step=1 rc=0
+     60 progress menu state=1 1/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Source"
+    380 send menu Down tap origin=activity activity=menu step=2 rc=0
+    440 progress menu state=1 2/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Down"
+    480 > switch game
+    480 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":"game"}
+    480   -> 1
+    480   status -1 target=menu state=1 busy=1 sending=1 queued=game
+    600 send menu Down tap origin=activity activity=menu step=3 rc=0
+    660 progress menu state=1 3/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Down"
+    820 send menu Select tap origin=activity activity=menu step=4 rc=0
+    880 progress menu state=1 4/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Select"
+   1040 file /tmp/current_activity: menu
+   1040 file /data/harmony/current_activity: menu
+   1040 file /tmp/activity_target: (none)
+   1040 file /tmp/activity_state: running
+   1040 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":true,"queued":"game"}
+   1040 progress menu state=2 5/5 error=0 failed=-1 "Activity switched"
+   1080 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":false,"queued":"game"}
+   1080 progress menu state=2 0/0 error=0 failed=0 "Transition completed"
+   1080 file /tmp/activity_state: starting
+   1080 file /tmp/activity_target: game
+   1080 file /tmp/activity_switches: 2
+   1080 event activity_state {"activity":"menu","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1080 progress game state=1 0/9 error=0 failed=-1 "Starting switch..."
+   1120 send tv PowerOn tap origin=activity activity=game step=1 rc=0
+   1180 progress game state=1 1/9 error=0 failed=-1 "Power on TV"
+   1700 send beam PowerToggle tap origin=activity activity=game step=2 rc=0
+   1760 progress game state=1 2/9 error=0 failed=-1 "Power on Projector: PowerToggle"
+   2080 progress game state=1 3/9 error=0 failed=-1 "Power on Projector: Delay 1000ms"
+   3080 send beam Lamp tap origin=activity activity=game step=4 rc=0
+   3140 progress game state=1 4/9 error=0 failed=-1 "Power on Projector: Lamp"
+   3460 progress game state=1 5/9 error=0 failed=-1 "Warmup delay 5000ms"
+   8460 send tv InputHdmi2 tap origin=activity activity=game step=6 rc=0
+   8520 progress game state=1 6/9 error=0 failed=-1 "Starting: InputHdmi2"
+   8800 send tv VolumeUp tap origin=activity activity=game step=7 rc=0
+   8860 progress game state=1 7/9 error=0 failed=-1 "Starting: VolumeUp"
+   9020 send tv VolumeUp tap origin=activity activity=game step=8 rc=0
+   9080 progress game state=1 8/9 error=0 failed=-1 "Starting: VolumeUp"
+   9240 file /tmp/current_activity: game
+   9240 file /data/harmony/current_activity: game
+   9240 file /tmp/activity_target: (none)
+   9240 file /tmp/activity_state: running
+   9240 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   9240 progress game state=2 9/9 error=0 failed=-1 "Activity switched"
+   9280 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   9280 progress game state=2 0/0 error=0 failed=0 "Transition completed"
+   9280 end in game
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > position menu=TV
+      0   -> 200 input=TV
+      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
+      0 > switch menu
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: menu
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress menu state=1 0/5 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=menu state=1 busy=1 sending=1 queued=
+      0 send menu Source tap origin=activity activity=menu step=1 rc=0
+     60 progress menu state=1 1/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Source"
+    360 send menu Down tap origin=activity activity=menu step=2 rc=0
+    420 progress menu state=1 2/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Down"
+    421 > switch game
+    421 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":"game"}
+    421   -> 1
+    421   status -1 target=menu state=1 busy=1 sending=1 queued=game
+    570 send menu Down tap origin=activity activity=menu step=3 rc=0
+    630 progress menu state=1 3/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Down"
+    780 send menu Select tap origin=activity activity=menu step=4 rc=0
+    840 progress menu state=1 4/5 error=0 failed=-1 "Input HDMI 2 on Menu TV: Select"
+    990 file /tmp/current_activity: menu
+    990 file /data/harmony/current_activity: menu
+    990 file /tmp/activity_target: (none)
+    990 file /tmp/activity_state: running
+    990 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":true,"queued":"game"}
+    990 progress menu state=2 5/5 error=0 failed=-1 "Activity switched"
+    991 event activity_state {"activity":"menu","state":2,"stateName":"running","busy":false,"sending":false,"queued":"game"}
+    991 progress menu state=2 0/0 error=0 failed=0 "Transition completed"
+    991 file /tmp/activity_state: starting
+    991 file /tmp/activity_target: game
+    991 file /tmp/activity_switches: 2
+    991 event activity_state {"activity":"menu","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+    991 progress game state=1 0/9 error=0 failed=-1 "Starting switch..."
+    992 send tv PowerOn tap origin=activity activity=game step=1 rc=0
+   1052 progress game state=1 1/9 error=0 failed=-1 "Power on TV"
+   1552 send beam PowerToggle tap origin=activity activity=game step=2 rc=0
+   1612 progress game state=1 2/9 error=0 failed=-1 "Power on Projector: PowerToggle"
+   1912 progress game state=1 3/9 error=0 failed=-1 "Power on Projector: Delay 1000ms"
+   2912 send beam Lamp tap origin=activity activity=game step=4 rc=0
+   2972 progress game state=1 4/9 error=0 failed=-1 "Power on Projector: Lamp"
+   3272 progress game state=1 5/9 error=0 failed=-1 "Warmup delay 5000ms"
+   8272 send tv InputHdmi2 tap origin=activity activity=game step=6 rc=0
+   8332 progress game state=1 6/9 error=0 failed=-1 "Starting: InputHdmi2"
+   8582 send tv VolumeUp tap origin=activity activity=game step=7 rc=0
+   8642 progress game state=1 7/9 error=0 failed=-1 "Starting: VolumeUp"
+   8792 send tv VolumeUp tap origin=activity activity=game step=8 rc=0
+   8852 progress game state=1 8/9 error=0 failed=-1 "Starting: VolumeUp"
+   9002 file /tmp/current_activity: game
+   9002 file /data/harmony/current_activity: game
+   9002 file /tmp/activity_target: (none)
+   9002 file /tmp/activity_state: running
+   9002 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   9002 progress game state=2 9/9 error=0 failed=-1 "Activity switched"
+   9003 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   9003 progress game state=2 0/0 error=0 failed=0 "Transition completed"
+   9003 end in game

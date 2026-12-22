@@ -144,6 +144,16 @@
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
+/* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#682, #351),
+ * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
+ * remote plugins (package transfer, plugin control and data). */
+/* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
+ * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
+ * with an icon or flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
+ * payload[0] = device index (same as 0x12), payload[1] = first command index, payload[2] = n (1..7),
+ * payload[3+3k..5+3k] = icon_id LE (stock id, or custom id with 0x8000 as in 0x32), flags. */
+#define RF_MSG_DEVICE_CMD_ICONS    0x46
+#define RF_DEVICE_CMD_ICONS_MAX    7
 
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
@@ -281,6 +291,52 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_ACT_START_COMMANDS          0x00
 #define RF_ACT_START_NUMPAD            0x08
 #define RF_ACT_START_FAVORITES         0x10
+/* Bit 5: payload[13..24] are the context's physical navigation keys: RF_NAV_ROLE_COUNT key codes,
+ * big-endian, in RF_NAV_ROLE_* order, 0 for a role no key does (navKeys of the context in the remote
+ * map). Context "-1" is the one used with no activity running. A remote that predates the bit
+ * ignores it and the bytes. */
+#define RF_ACT_FLAG_NAV_KEYS           0x20
+
+/* The screen actions a physical key can do (navKeys in the remote map, RF_ACT_FLAG_NAV_KEYS) */
+#define RF_NAV_ROLE_UP                 0
+#define RF_NAV_ROLE_DOWN               1
+#define RF_NAV_ROLE_LEFT               2
+#define RF_NAV_ROLE_RIGHT              3
+#define RF_NAV_ROLE_SELECT             4
+#define RF_NAV_ROLE_BACK               5
+#define RF_NAV_ROLE_COUNT              6
+
+/* SETTINGS_PUSH payload[23]: how the remote finds its navigation keys. A remote that predates the
+ * value 2 reads any value but 0 as the old Physical Button Nav switch (the keys below everywhere). */
+#define RF_NAV_KEYS_NONE               0  /* no context has navigation keys */
+#define RF_NAV_KEYS_LEGACY             1  /* every context uses the RF_NAV_ROLE keys of rf_nav_legacy_key() */
+#define RF_NAV_KEYS_PER_ACTIVITY       2  /* each context's own keys, from RF_MSG_ACT_FLAGS */
+
+/* The JSON names of the roles (navKeys in the remote map) */
+static inline const char *rf_nav_role_name(int role) {
+    static const char *const names[RF_NAV_ROLE_COUNT] = { "up", "down", "left", "right", "select", "back" };
+    return (role >= 0 && role < RF_NAV_ROLE_COUNT) ? names[role] : NULL;
+}
+
+/* The keys of the old Physical Button Nav switch: the rocker and the four home control keys under
+ * the D-pad. The default with the touch screen off, and what the migration of the switch writes. */
+static inline uint16_t rf_nav_legacy_key(int role) {
+    static const uint16_t keys[RF_NAV_ROLE_COUNT] = {
+        0x0FF0, /* up: RockerUp (Dimmer +) */
+        0x0FF1, /* down: RockerDown (Dimmer -) */
+        0x0FF3, /* left: Ha2 (Light Off) */
+        0x0FF5, /* right: Ha4 (Plug Off) */
+        0x0FF2, /* select: Ha1 (Light On) */
+        0x0FF4, /* back: Ha3 (Plug On) */
+    };
+    return (role >= 0 && role < RF_NAV_ROLE_COUNT) ? keys[role] : 0;
+}
+
+/* The same keys by the names the remote map gives them (rf_button_name_to_code() reads them back) */
+static inline const char *rf_nav_legacy_key_name(int role) {
+    static const char *const names[RF_NAV_ROLE_COUNT] = { "RockerUp", "RockerDown", "Ha2", "Ha4", "Ha1", "Ha3" };
+    return (role >= 0 && role < RF_NAV_ROLE_COUNT) ? names[role] : NULL;
+}
 
 /* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
 #define RF_FONT_NORMAL             0
@@ -349,6 +405,10 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
+/* VERSION_REPORT payload[7]: bits 16 to 23. 0x01, 0x02 and 0x08 are promised to proposals not on main
+ * (#682/#351, #959) and 0x04 to Home Assistant devices (#875, docs/HARMONY_RF_PROTOCOL.md). */
+#define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
+                                                SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub
@@ -359,6 +419,9 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_LIBC_NONE               0
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
+/* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
+ * #682/#351, #875 and #959). 0 from older remotes. */
+#define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -436,6 +499,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -447,6 +511,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

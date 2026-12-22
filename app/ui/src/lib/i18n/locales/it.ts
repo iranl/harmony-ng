@@ -386,6 +386,7 @@ const it: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aggiornamenti',
     remotes: 'Telecomandi',
     bluetooth: 'Bluetooth',
     integrations: 'Integrazioni',
@@ -1018,6 +1019,25 @@ const it: Catalog = {
     source_fixed: 'Fisso',
     source_none: 'Non assegnato',
     source_reserved: 'Riservato alla navigazione',
+    nav_keys: 'Tasti di navigazione',
+    nav_keys_hint:
+      "I tasti che si muovono nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_keys_hint_off:
+      "I tasti che si muovono nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_role_up: 'Su',
+    nav_role_down: 'Giù',
+    nav_role_left: 'Sinistra (pagina precedente)',
+    nav_role_right: 'Destra (pagina successiva)',
+    nav_role_select: 'Seleziona',
+    nav_role_back: 'Indietro',
+    nav_key_none: 'Nessuno',
+    nav_key_needed: 'Necessario con il touchscreen spento',
+    nav_keys_defaults: 'Usa i tasti predefiniti',
+    nav_keys_defaults_all: 'Usa i tasti predefiniti',
+    nav_keys_off: 'Spento',
+    nav_keys_required:
+      'Il touchscreen è spento: Spento e ogni attività hanno bisogno di tutti e sei i tasti di navigazione. Mancano in: {contexts}',
+    nav_keys_problem: 'Scegli prima tutti e sei i tasti di navigazione',
     hint_default:
       'Dalle assegnazioni di Spento / Inattivo, che ogni attività eredita. Assegna il tasto per sostituirla qui.',
     hint_name:
@@ -1025,7 +1045,7 @@ const it: Catalog = {
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
     hint_reserved:
-      'La navigazione fisica del telecomando usa questo tasto (attivata nelle sue impostazioni): non può essere assegnato.',
+      "Un tasto di navigazione di questa attività: comanda lo schermo e non viene inviato all'Hub.",
     turns_off: "Termina l'attività",
     hint_fixed_presses:
       "Una pressione termina sempre l'attività; una pressione lunga o doppia fa ciò che le assegna questa mappa.",
@@ -1089,6 +1109,9 @@ const it: Catalog = {
     icon_choose: 'Scegli un’icona',
     icon_hide: 'Nascondi le icone',
     icon_remove: 'Nessuna icona',
+    uses_command_icon: 'Usa l’icona del comando: {icon}',
+    device_icons_update_remote:
+      'Icone, Solo icona e Conferma nelle pagine dispositivo richiedono un aggiornamento del telecomando: fino ad allora invia il comando al primo tocco.',
     icon_only: 'Solo icona',
     icon_name: 'Icona: {icon}',
     more: 'Altro per {name}',
@@ -1333,7 +1356,7 @@ const it: Catalog = {
     supports: 'Supporta {type}',
     unverified: 'Da un repository della community senza firma',
     install: 'Installa',
-    update_to: 'Aggiorna a v{version}',
+    update_in_updates: 'Aggiorna a v{version} in Aggiornamenti',
     installed_badge: 'Installato',
     needs_version: 'Richiede Harmony-NG {version}',
     fit_needs_space: 'Serve più spazio',
@@ -1522,10 +1545,9 @@ const it: Catalog = {
     unpaired: 'Lo slot {slot} è libero.',
     failed: 'L’azione non è riuscita: {error}',
     locked: 'Bloccato mentre il telecomando nello slot {slot} si aggiorna.',
-    update: 'Aggiorna',
-    update_available: 'È disponibile un aggiornamento.',
     update_kernel6:
       'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e passa a 6.18 con install_remote_kernel6.py. Se esegue già Linux 6.18, installa una volta con deploy_remote.py. Dopo, gli aggiornamenti arrivano via RF.',
+    update_available_version: 'Aggiornamento disponibile: {version}',
     update_usb:
       'Precedente alla 2.4.0: installa un aggiornamento via USB, poi i successivi arrivano via RF.',
     update_same_build:
@@ -1537,7 +1559,8 @@ const it: Catalog = {
     update_progress: 'Aggiornamento dello slot {slot}',
     ota_preparing: 'Download e verifica dell’aggiornamento…',
     ota_sending: 'Invio dell’aggiornamento: {percent}% ({sent} di {total} KB)',
-    ota_installing: 'Inviato: il telecomando installa l’aggiornamento e si riavvia.',
+    ota_installing:
+      'Inviato: il telecomando installa l’aggiornamento e si riavvia. Attendi circa un minuto.',
     ota_failed: 'L’aggiornamento non è riuscito: {error}',
     ota_stopped:
       'L’aggiornamento si è fermato prima della fine. Aggiorna di nuovo per riprenderlo.',
@@ -1605,7 +1628,7 @@ const it: Catalog = {
     layout_list: 'Elenco',
     layout_grid: 'Griglia',
     layout_carousel: 'Carosello',
-    layout_locked: 'Un elenco finché i tasti fisici navigano',
+    layout_locked: 'Un elenco finché le assegnazioni hanno tasti di navigazione',
     font_size: 'Dimensione del testo',
     font_normal: 'Normale',
     font_large: 'Grande',
@@ -1619,9 +1642,6 @@ const it: Catalog = {
     sensitivity_low: 'Bassa',
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Alta',
-    physical_nav: 'Navigazione con i tasti fisici',
-    physical_nav_detail:
-      'Il dimmer +/− sposta, il tasto lampadina in alto seleziona, il tasto presa in basso apre la scheda successiva, gli altri due tornano indietro; il pad direzionale comanda ancora l’attività; la home è un elenco',
     power: 'Alimentazione',
     gyro: 'Riattivazione al movimento',
     gyro_detail: 'Disattivata risparmia batteria',
@@ -2408,7 +2428,6 @@ const it: Catalog = {
   },
   update: {
     title: 'Aggiornamento software',
-    installed: 'Versione installata',
     dev_installed: 'Build di sviluppo: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'branch {branch}',
@@ -2478,6 +2497,72 @@ const it: Catalog = {
     failed: 'L’aggiornamento non è riuscito: {error}',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',
+  },
+  updates: {
+    done_at: 'Aggiornato a {version} · {time}',
+    from_updates: 'Si installa da Aggiornamenti, dopo l’Hub.',
+    current: 'Aggiornato',
+    installed: '{version} installata',
+    save_source: 'Salva la sorgente',
+    status_count: {
+      one: '{count} aggiornamento disponibile',
+      other: '{count} aggiornamenti disponibili',
+    },
+    status_current: 'Tutto aggiornato',
+    status_current_hub: 'Hub e telecomandi aggiornati',
+    remote_name: '{name} · slot {slot}',
+    installing: 'Installazione…',
+    waiting: 'In attesa',
+    after_hub: 'dopo l’Hub',
+    skipped_battery: 'Batteria sotto il 40%: caricalo prima',
+    skipped_usb: 'Serve prima un aggiornamento via USB',
+    skipped_kernel6: 'Serve prima Linux 6.18 via USB',
+    skipped_bundle: 'Si installa solo con il pacchetto della release',
+    skipped_sign_in: 'Attiva l’accesso per installare i plugin',
+    rebuild: 'Ricompila per questo Hub',
+    available: 'Aggiornamento disponibile',
+    update: 'Aggiorna',
+    rebuild_action: 'Ricompila',
+    remote_asleep:
+      'Il telecomando non ha risposto: è in standby o fuori portata. Premi un tasto, tienilo vicino all’Hub e riprova.',
+    remote_battery:
+      'Il telecomando ha rifiutato l’aggiornamento: la batteria è sotto il 40%. Caricalo e riprova.',
+    remote_stopped: 'Il trasferimento si è interrotto prima della fine. Riprova per riprenderlo.',
+    remote_lost: 'Il telecomando non è tornato con la nuova versione: controllalo e riprova.',
+    part_hub: 'l’Hub',
+    part_remotes: {
+      one: '{count} telecomando',
+      other: '{count} telecomandi',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugin',
+    },
+    summary: 'Da installare: {list}, in quest’ordine.',
+    running: 'Aggiornamento in ordine',
+    step: 'Passaggio {index} di {count}.',
+    can_leave: 'Puoi lasciare questa schermata: prosegue da sola.',
+    stop_after: 'Fermati dopo questo passaggio',
+    stopped: 'Fermato a {name}',
+    in_order: 'Aggiorna tutto in ordine',
+    nothing: 'È tutto aggiornato.',
+    carry_on: 'Continua',
+    update_all: 'Aggiorna tutto',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Telecomandi',
+    group_plugins: '3 · Plugin',
+    remotes_wait:
+      'I telecomandi si aggiornano quando l’Hub è aggiornato: ricevono il firmware della versione dell’Hub.',
+    plugins_wait:
+      'I plugin si aggiornano quando l’Hub è aggiornato: sono compilati per la versione dell’Hub.',
+    remotes_current: 'Tutti i telecomandi sono aggiornati.',
+    plugins_current: 'Tutti i plugin sono aggiornati.',
+    more: 'Altro',
+    confirm_all_title: 'Aggiornare tutto?',
+    confirm_all_hub:
+      'Prima l’Hub riavvia i suoi servizi: telecomandi e attività si fermano per qualche minuto, poi l’app si ricarica e prosegue.',
+    confirm_all_remotes: 'Tieni i telecomandi vicino all’Hub con più del 40% di batteria.',
+    see: 'Vedi aggiornamenti',
   },
   versions: {
     title: 'Versioni',

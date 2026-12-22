@@ -515,24 +515,6 @@ export function remoteModel(slot: RfSlot | undefined): RemoteModel {
 export const isHeadless = (config: RemoteSlotConfig) =>
   Boolean(config.no_screen || config.noScreen);
 
-/**
- * The keys the remote's physical navigation takes over (Select, Back, Up, Down, Tab on the screen)
- * when its settings turn it on: they cannot be bound then (rf_keymap.c).
- */
-export const PHYSICAL_NAV_KEYS: ReadonlySet<string> = new Set([
-  'Ha1',
-  'Ha2',
-  'Ha3',
-  'Ha4',
-  'RockerUp',
-  'RockerDown',
-]);
-
-export const physicalNavOn = (config: RemoteSlotConfig): boolean =>
-  Boolean(
-    config['physicalNavEnabled'] || config['physical_nav'] === 1 || config['physical_nav'] === true,
-  );
-
 const NAMES: Record<string, MessageKey> = {
   PowerOffActivity: 'remote_keys.off',
   MusicActivity: 'remote_keys.music',

@@ -109,26 +109,6 @@ describe('HubScreen', () => {
     expect(appSnackbar().current?.message).toBe('Hub settings saved');
   });
 
-  it('saves a mirror as the Hub reads it, and refuses an address it would not take', async () => {
-    const { http } = fakeHub();
-    renderScreen(http);
-    const source = await screen.findByRole('textbox', { name: 'Address' });
-    await userEvent.type(source, 'ftp://mirror.example.net');
-    expect(
-      screen.getAllByText('Enter an http:// or https:// address without spaces or quotes.').length,
-    ).toBeGreaterThan(0);
-    expect(save()).toBeDisabled();
-
-    await userEvent.clear(source);
-    await userEvent.type(source, ' https://mirror.example.net/ota/bin/mips/ ');
-    await userEvent.click(save());
-    expect(http.post).toHaveBeenCalledWith('/api/settings', {
-      update_repo: 'https://mirror.example.net/ota',
-    });
-    await waitFor(() => expect(source).toHaveValue('https://mirror.example.net/ota'));
-    expect(save()).toBeDisabled();
-  });
-
   it('locks the form while the Hub saves it', async () => {
     const { http } = fakeHub();
     let answer!: (value: unknown) => void;
@@ -144,7 +124,6 @@ describe('HubScreen', () => {
       screen.getByRole('button', { name: 'Use this device’s time zone' }),
       screen.getByRole('textbox', { name: 'Time server' }),
       screen.getByRole('radio', { name: 'Amber' }),
-      screen.getByRole('textbox', { name: 'Address' }),
     ]) {
       expect(field).toBeDisabled();
     }
@@ -152,34 +131,31 @@ describe('HubScreen', () => {
     await waitFor(() => expect(name).toBeEnabled());
   });
 
-  it('turns the Hub’s own daily update check off, on a Hub that has it', async () => {
-    const { http, stored } = fakeHub({ ...hubSettingsFixture, auto_update_check: true });
-    renderScreen(http);
-    const daily = await screen.findByRole('switch', { name: /Check for updates every day/ });
-    expect(daily).toBeChecked();
-    expect(screen.getByText(/sends nothing about itself/)).toBeInTheDocument();
-    await userEvent.click(daily);
-    await userEvent.click(save());
-    expect(http.post).toHaveBeenCalledWith('/api/settings', { auto_update_check: false });
-    expect(stored.auto_update_check).toBe(false);
-  });
-
-  it('shows no daily check switch on a Hub too old to have it', async () => {
+  it('shows the installed version and what the Hub offers, with a link to Updates', async () => {
     const { http } = fakeHub();
-    renderScreen(http);
-    await screen.findByRole('textbox', { name: 'Hub name' });
-    expect(screen.queryByRole('switch', { name: /Check for updates every day/ })).toBeNull();
-  });
-
-  it('opens unchanged on a Hub that stores the default source by its address', async () => {
-    const { http } = fakeHub({
-      ...hubSettingsFixture,
-      update_repo: hubSettingsFixture.update_repo_default,
+    const update = new HubUpdate(
+      mockHubHttp(
+        async () => ({
+          current_version: '4.0.0',
+          remote_version: '4.1.0',
+          update_available: true,
+          update_state: 'idle',
+        }),
+        async () => ({}),
+      ),
+      new LocalStorageStore(null),
+      { show: vi.fn() },
+    );
+    await update.read();
+    render(HubScreen, {
+      props: { http, hub: configHub(), update },
+      context: routerContext(createRouter()),
     });
-    renderScreen(http);
-    expect(await screen.findByRole('textbox', { name: 'Address' })).toHaveValue('');
-    expect(save()).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
+    const row = await screen.findByRole('link', { name: /4\.0\.0 installed/ });
+    expect(row).toHaveAttribute('href', '#/settings/updates');
+    expect(row).toHaveTextContent('Version 4.1.0 is available.');
+    expect(screen.queryByRole('button', { name: /Install|Check/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Address' })).toBeNull();
   });
 
   it('keeps the input when the Hub refuses, with its message', async () => {

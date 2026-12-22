@@ -308,6 +308,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/hub/HubScreen.svelte'),
   },
   {
+    name: 'settings-updates',
+    pattern: '/settings/updates',
+    tab: 'settings',
+    titleKey: 'settings.updates',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/updates/UpdatesScreen.svelte'),
+  },
+  {
     name: 'settings-network',
     pattern: '/settings/network',
     tab: 'settings',

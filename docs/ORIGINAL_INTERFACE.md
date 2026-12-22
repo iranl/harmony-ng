@@ -10,8 +10,9 @@ With footer navigation, tap the running activity’s **name** to open its contro
 Its icon now works as a power button. **If Power confirmation is off, one tap
 on the icon ends the activity immediately.** Previously that tap opened the controls.
 
-With confirmation on, the row highlights for four seconds. Tap the icon again
-or press OK to confirm. Press Back to cancel.
+With confirmation on, the row highlights for four seconds and says "Tap again to
+confirm". Tap the icon again, or press the activity's Select navigation key, to
+confirm. Press Back to cancel.
 
 ## Theme options
 

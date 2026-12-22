@@ -1,0 +1,84 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch radio
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: radio
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress radio state=1 0/8 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=radio state=1 busy=1 sending=1 queued=
+      0 send amp PowerToggle tap origin=activity activity=radio step=1 rc=0
+     60 progress radio state=1 1/8 error=0 failed=-1 "Starting: PowerToggle"
+    460 send amp InputTuner1 tap origin=activity activity=radio step=2 macro rc=0
+    520 progress radio state=1 2/8 error=0 failed=-1 "Starting: InputTuner: InputTuner1"
+    640 progress radio state=1 3/8 error=0 failed=-1 "Starting: InputTuner: Delay 700ms"
+   1360 send amp InputFM press origin=activity activity=radio step=4 macro hold rc=0
+   1445 progress radio state=1 4/8 error=0 failed=-1 "Starting: InputTuner: InputFM"
+   1685 send amp InputFM repeat origin=activity activity=radio step=4 hold rc=0
+   1805 send amp InputFM release origin=activity activity=radio step=4 hold rc=0
+   2205 send amp InputCD tap origin=activity activity=radio step=5 macro rc=0
+   2265 progress radio state=1 5/8 error=0 failed=-1 "Starting: BrokenMacro: InputCD"
+   2385 send amp Refused tap origin=activity activity=radio step=6 macro rc=-1009
+   2385 progress radio state=1 7/8 error=-1009 failed=-1 "Starting: BrokenMacro: Refused"
+   2585 file /tmp/current_activity: radio
+   2585 file /data/harmony/current_activity: radio
+   2585 file /tmp/activity_target: (none)
+   2585 file /tmp/activity_state: running
+   2585 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   2585 progress radio state=2 8/8 error=0 failed=-1 "Activity switched"
+   2625 send amp InputTuner1 tap origin=activity activity=radio step=0 macro rc=0
+   2685 progress radio state=2 0/0 error=0 failed=1 "Transition completed"
+   3405 send amp InputFM press origin=activity activity=radio step=0 macro hold rc=0
+   3730 send amp InputFM repeat origin=activity activity=radio step=0 hold rc=0
+   3850 send amp InputFM release origin=activity activity=radio step=0 hold rc=0
+   4130 send amp InputCD tap origin=activity activity=radio step=0 macro rc=0
+   4270 send amp Refused tap origin=activity activity=radio step=0 macro rc=-1009
+   4590 send amp VolumeUp tap origin=activity activity=radio step=0 rc=0
+   4650 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4650 end in radio
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch radio
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: radio
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress radio state=1 0/8 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=radio state=1 busy=1 sending=1 queued=
+      0 send amp PowerToggle tap origin=activity activity=radio step=1 rc=0
+     60 progress radio state=1 1/8 error=0 failed=-1 "Starting: PowerToggle"
+    460 send amp InputTuner1 tap origin=activity activity=radio step=2 macro rc=0
+    520 progress radio state=1 2/8 error=0 failed=-1 "Starting: InputTuner: InputTuner1"
+    640 progress radio state=1 3/8 error=0 failed=-1 "Starting: InputTuner: Delay 700ms"
+   1340 send amp InputFM press origin=activity activity=radio step=4 macro hold rc=0
+   1425 progress radio state=1 4/8 error=0 failed=-1 "Starting: InputTuner: InputFM"
+   1665 send amp InputFM repeat origin=activity activity=radio step=4 hold rc=0
+   1765 send amp InputFM release origin=activity activity=radio step=4 hold rc=0
+   2175 send amp InputCD tap origin=activity activity=radio step=5 macro rc=0
+   2235 progress radio state=1 5/8 error=0 failed=-1 "Starting: BrokenMacro: InputCD"
+   2355 send amp Refused tap origin=activity activity=radio step=6 macro rc=-1009
+   2355 progress radio state=1 7/8 error=-1009 failed=-1 "Starting: BrokenMacro: Refused"
+   2555 file /tmp/current_activity: radio
+   2555 file /data/harmony/current_activity: radio
+   2555 file /tmp/activity_target: (none)
+   2555 file /tmp/activity_state: running
+   2555 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   2555 progress radio state=2 8/8 error=0 failed=-1 "Activity switched"
+   2556 send amp InputTuner1 tap origin=activity activity=radio step=0 macro rc=0
+   2616 progress radio state=2 0/0 error=0 failed=1 "Transition completed"
+   3375 send amp InputFM press origin=activity activity=radio step=0 macro hold rc=0
+   3700 send amp InputFM repeat origin=activity activity=radio step=0 hold rc=0
+   3800 send amp InputFM release origin=activity activity=radio step=0 hold rc=0
+   4100 send amp InputCD tap origin=activity activity=radio step=0 macro rc=0
+   4220 send amp Refused tap origin=activity activity=radio step=0 macro rc=-1009
+   4540 send amp VolumeUp tap origin=activity activity=radio step=0 rc=0
+   4600 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4600 end in radio

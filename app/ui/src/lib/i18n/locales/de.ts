@@ -391,6 +391,7 @@ const de: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aktualisierungen',
     remotes: 'Fernbedienungen',
     bluetooth: 'Bluetooth',
     integrations: 'Integrationen',
@@ -1035,13 +1036,32 @@ const de: Catalog = {
     source_fixed: 'Fest',
     source_none: 'Nicht belegt',
     source_reserved: 'Für die Navigation reserviert',
+    nav_keys: 'Navigationstasten',
+    nav_keys_hint:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange diese Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_keys_hint_off:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange keine Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_role_up: 'Nach oben',
+    nav_role_down: 'Nach unten',
+    nav_role_left: 'Links (vorherige Seite)',
+    nav_role_right: 'Rechts (nächste Seite)',
+    nav_role_select: 'Auswählen',
+    nav_role_back: 'Zurück',
+    nav_key_none: 'Keine',
+    nav_key_needed: 'Bei ausgeschaltetem Touchscreen nötig',
+    nav_keys_defaults: 'Standardtasten verwenden',
+    nav_keys_defaults_all: 'Standardtasten verwenden',
+    nav_keys_off: 'Aus',
+    nav_keys_required:
+      'Der Touchscreen ist aus: Aus und jede Aktivität brauchen alle sechs Navigationstasten. Fehlt bei: {contexts}',
+    nav_keys_problem: 'Legen Sie zuerst alle sechs Navigationstasten fest',
     hint_default:
       'Aus der Belegung für Aus / Leerlauf, die jede Aktivität erbt. Legen Sie eine Belegung fest, um sie hier zu ersetzen.',
     hint_name: 'Nichts ist belegt: Der Hub sendet den gleichnamigen Befehl des Geräts.',
     hint_fixed: 'Der Hub beendet mit dieser Taste immer die Aktivität.',
     hint_layer: 'Nicht in dieser Ebene: Die Belegung der Aktivität gilt.',
     hint_reserved:
-      'Die physische Navigation der Fernbedienung nutzt diese Taste (in ihren Einstellungen aktiviert): Sie kann nicht belegt werden.',
+      'Eine Navigationstaste dieser Aktivität: Sie steuert den Bildschirm und wird nicht an den Hub gesendet.',
     turns_off: 'Beendet die Aktivität',
     hint_fixed_presses:
       'Ein Drücken beendet immer die Aktivität; langes oder doppeltes Drücken tut, was diese Belegung vorgibt.',
@@ -1107,6 +1127,9 @@ const de: Catalog = {
     icon_choose: 'Symbol wählen',
     icon_hide: 'Symbole ausblenden',
     icon_remove: 'Kein Symbol',
+    uses_command_icon: 'Verwendet das Befehls-Symbol: {icon}',
+    device_icons_update_remote:
+      'Symbole, Nur Symbol und Bestätigen auf Geräteseiten brauchen ein Update der Fernbedienung: bis dahin sendet sie den Befehl beim ersten Tippen.',
     icon_only: 'Nur Symbol',
     icon_name: 'Symbol: {icon}',
     more: 'Mehr für {name}',
@@ -1354,7 +1377,7 @@ const de: Catalog = {
     supports: 'Unterstützt {type}',
     unverified: 'Aus einem Community-Repository ohne Signatur',
     install: 'Installieren',
-    update_to: 'Auf v{version} aktualisieren',
+    update_in_updates: 'Auf v{version} aktualisieren unter Aktualisierungen',
     installed_badge: 'Installiert',
     needs_version: 'Benötigt Harmony-NG {version}',
     fit_needs_space: 'Mehr Speicher nötig',
@@ -1551,10 +1574,9 @@ const de: Catalog = {
     unpaired: 'Slot {slot} ist frei.',
     failed: 'Die Aktion ist fehlgeschlagen: {error}',
     locked: 'Gesperrt, solange die Fernbedienung in Slot {slot} aktualisiert wird.',
-    update: 'Aktualisieren',
-    update_available: 'Eine Aktualisierung ist verfügbar.',
     update_kernel6:
       'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit install_remote_kernel6.py umstellen. Läuft sie bereits mit Linux 6.18, einmal mit deploy_remote.py installieren. Danach kommen Aktualisierungen per RF.',
+    update_available_version: 'Aktualisierung verfügbar: {version}',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:
@@ -1566,7 +1588,8 @@ const de: Catalog = {
     update_progress: 'Aktualisierung von Slot {slot}',
     ota_preparing: 'Aktualisierung wird geladen und geprüft…',
     ota_sending: 'Aktualisierung wird gesendet: {percent} % ({sent} von {total} KB)',
-    ota_installing: 'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu.',
+    ota_installing:
+      'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu. Etwa eine Minute warten.',
     ota_failed: 'Die Aktualisierung ist fehlgeschlagen: {error}',
     ota_stopped:
       'Die Aktualisierung hat vor dem Ende aufgehört. Erneut aktualisieren, um sie fortzusetzen.',
@@ -1637,7 +1660,7 @@ const de: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Raster',
     layout_carousel: 'Karussell',
-    layout_locked: 'Eine Liste, solange die physischen Tasten navigieren',
+    layout_locked: 'Eine Liste, solange die Tastenbelegung Navigationstasten hat',
     font_size: 'Textgröße',
     font_normal: 'Normal',
     font_large: 'Groß',
@@ -1651,9 +1674,6 @@ const de: Catalog = {
     sensitivity_low: 'Niedrig',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Hoch',
-    physical_nav: 'Navigation mit physischen Tasten',
-    physical_nav_detail:
-      'Dimmer +/− bewegt, die obere Lampentaste wählt aus, die untere Steckdosentaste öffnet den nächsten Tab, die anderen zwei gehen zurück; das Steuerkreuz steuert weiter die Aktivität; der Startbildschirm ist eine Liste',
     power: 'Energie',
     gyro: 'Aufwecken bei Bewegung',
     gyro_detail: 'Aus spart Akku',
@@ -2446,7 +2466,6 @@ const de: Catalog = {
   },
   update: {
     title: 'Software-Update',
-    installed: 'Installierte Version',
     dev_installed: 'Entwicklungs-Build: {build}, Commit {commit}',
     build_pr: 'Pull-Request #{pr}',
     build_branch: 'Branch {branch}',
@@ -2521,6 +2540,74 @@ const de: Catalog = {
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
+  },
+  updates: {
+    done_at: 'Aktuell mit {version} · {time}',
+    from_updates: 'Wird unter Aktualisierungen installiert, nach dem Hub.',
+    current: 'Aktuell',
+    installed: '{version} installiert',
+    save_source: 'Quelle speichern',
+    status_count: {
+      one: '{count} Aktualisierung verfügbar',
+      other: '{count} Aktualisierungen verfügbar',
+    },
+    status_current: 'Alles aktuell',
+    status_current_hub: 'Hub und Fernbedienungen aktuell',
+    remote_name: '{name} · Platz {slot}',
+    installing: 'Wird installiert…',
+    waiting: 'Wartet',
+    after_hub: 'nach dem Hub',
+    skipped_battery: 'Akku unter 40 %: zuerst laden',
+    skipped_usb: 'Braucht zuerst eine Aktualisierung über USB',
+    skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
+    skipped_bundle: 'Nur mit dem Release-Paket installierbar',
+    skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    rebuild: 'Für diesen Hub neu bauen',
+    available: 'Aktualisierung verfügbar',
+    update: 'Aktualisieren',
+    rebuild_action: 'Neu bauen',
+    remote_asleep:
+      'Die Fernbedienung hat nicht geantwortet: Sie schläft oder ist außer Reichweite. Eine Taste drücken, sie in die Nähe des Hubs bringen und es erneut versuchen.',
+    remote_battery:
+      'Die Fernbedienung hat die Aktualisierung abgelehnt: Ihr Akku liegt unter 40 %. Laden und erneut versuchen.',
+    remote_stopped:
+      'Die Übertragung wurde vor dem Ende unterbrochen. Erneut versuchen, um sie fortzusetzen.',
+    remote_lost:
+      'Die Fernbedienung hat sich nicht mit ihrer neuen Version zurückgemeldet: prüfen und erneut versuchen.',
+    part_hub: 'der Hub',
+    part_remotes: {
+      one: '{count} Fernbedienung',
+      other: '{count} Fernbedienungen',
+    },
+    part_plugins: {
+      one: '{count} Plugin',
+      other: '{count} Plugins',
+    },
+    summary: 'Zu installieren: {list}, in dieser Reihenfolge.',
+    running: 'Aktualisierung der Reihe nach',
+    step: 'Schritt {index} von {count}.',
+    can_leave: 'Dieser Bildschirm kann verlassen werden: es geht weiter.',
+    stop_after: 'Nach diesem Schritt anhalten',
+    stopped: 'Angehalten bei {name}',
+    in_order: 'Alles der Reihe nach aktualisieren',
+    nothing: 'Alles ist aktuell.',
+    carry_on: 'Fortsetzen',
+    update_all: 'Alles aktualisieren',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Fernbedienungen',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Fernbedienungen werden aktualisiert, sobald der Hub aktuell ist: Sie erhalten die Firmware der Version des Hubs.',
+    plugins_wait:
+      'Plugins werden aktualisiert, sobald der Hub aktuell ist: Sie sind für die Version des Hubs gebaut.',
+    remotes_current: 'Alle Fernbedienungen sind aktuell.',
+    plugins_current: 'Alle Plugins sind aktuell.',
+    more: 'Mehr',
+    confirm_all_title: 'Alles aktualisieren?',
+    confirm_all_hub:
+      'Der Hub startet zuerst seine Dienste neu: Fernbedienungen und Aktivitäten stehen einige Minuten still, dann lädt die App neu und macht weiter.',
+    confirm_all_remotes: 'Die Fernbedienungen mit mehr als 40 % Akku in der Nähe des Hubs halten.',
+    see: 'Aktualisierungen ansehen',
   },
   versions: {
     title: 'Versionen',

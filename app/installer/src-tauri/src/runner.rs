@@ -157,7 +157,10 @@ impl Launch {
         command
             .args(&self.args)
             .env("PYTHONUNBUFFERED", "1")
-            .env("PYTHONIOENCODING", "utf-8");
+            .env("PYTHONIOENCODING", "utf-8")
+            // AppImage sets these to its own mount, which breaks the bundled Python (#890).
+            .env_remove("PYTHONHOME")
+            .env_remove("PYTHONPATH");
         if let Some(dir) = &self.dir {
             command.current_dir(dir);
         }
@@ -735,6 +738,30 @@ mod tests {
         assert_eq!(options, StartOptions::Remote);
         assert!(
             serde_json::from_str::<StartOptions>(r#"{"hubIp":null,"startFresh":true}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn strips_pythonhome_and_pythonpath_for_bundled_python() {
+        let launch = Launch::python(
+            &python(),
+            Path::new("install_hub.py"),
+            None,
+            &StartOptions::default(),
+        );
+        let cmd = launch.command();
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert_eq!(
+            envs.iter()
+                .find(|(k, _)| *k == "PYTHONHOME")
+                .map(|(_, v)| *v),
+            Some(None)
+        );
+        assert_eq!(
+            envs.iter()
+                .find(|(k, _)| *k == "PYTHONPATH")
+                .map(|(_, v)| *v),
+            Some(None)
         );
     }
 }

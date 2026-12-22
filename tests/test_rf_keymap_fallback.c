@@ -213,6 +213,18 @@ int main(void) {
                               "\"10\":{\"numpadDevice\":\"77\"}}}";
     check("numpadDevice of a deleted device: the fallback's Number5", np_gone_map, "10\n", "Number5", "9", "Five9");
 
+    /* An activity entry that holds only navigation keys (as the migration of the old Physical Button
+     * Nav switch writes for every activity) keeps the fallback's number pad; one that names its own
+     * numpadDisabled does not */
+    const char *np_nav_map = "{\"activities\":{\"-1\":{\"numpadDevice\":\"42\"},"
+                             "\"10\":{\"navKeys\":{\"up\":\"RockerUp\"}},"
+                             "\"20\":{\"navKeys\":{\"up\":\"RockerUp\"},\"numpadDisabled\":true},"
+                             "\"30\":{\"VolumeUp\":" BTN("9", "VolumeUp") "}}}";
+    check("an entry with only navKeys: the fallback's numpadDevice", np_nav_map, "10\n", "Number5", "42", "5");
+    check("an entry with its own numpadDisabled: no number pad", np_nav_map, "20\n", "Number5", NULL, NULL);
+    check("an entry with a binding of its own (VolumeUp only): no number pad, as before navKeys", np_nav_map,
+          "30\n", "Number5", NULL, NULL);
+
     unlink(s_devs_path);
     unlink(s_map_path);
     unlink(s_act_path);
