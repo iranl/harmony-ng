@@ -344,12 +344,13 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 | Row | Status line | Page |
 |---|---|---|
-| Hub | name, version, RAM class, "connected" | name, time zone, update, dry-run switch, restart |
-| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state; actions Wake, Sleep, Sync now, Update, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
+| Hub | name, version, RAM class, "connected" | name, time zone, front light, the installed version with what the Hub offers (a link to Updates), dry-run switch, restart |
+| Updates | "3 updates available" | every update in order, one line each (current version, available version, state): the Hub, then each remote's RF update, then the plugins; Update all; the Hub's channel and development builds, the GitHub token, the update source and the daily check, the versions; a link to the revert to the stock firmware (System). See 10.2, Updates in order |
+| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state, an update offered (a link to Updates) and how the last one ended; actions Wake, Sleep, Sync now, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
 | Network | "Wi-Fi · 192.168.1.20" | Wi-Fi, Ethernet, discovery (mDNS) |
-| Plugins | "3 installed" | Installed, Marketplace, Repositories |
+| Plugins | "3 installed" | Installed, Marketplace (an update is a link to Updates), Repositories |
 | Users and access | "Sign-in required" | users, roles, tokens, sign-in on or off |
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
@@ -407,7 +408,9 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Remote control (hardware):** battery percent and charging, in sync or "update pending",
   last seen; asleep is normal, not an error.
 - **Bluetooth host:** connected, connecting, not connected, pairing.
-- **MQTT, plugins, update:** one status word each in their Settings row.
+- **MQTT, plugins:** one status word each in their Settings row.
+- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen has
+  read their catalog, which the Hub downloads from the internet (16).
 - Everything above updates from the event stream while the screen is open.
 
 ## 10. Behaviour
@@ -461,6 +464,28 @@ Ordinary sends never confirm.
 
 **Long operations** (update, RF update of a remote, backup restore) show a stepped meter, can
 be left and returned to, and say plainly when the room will be interrupted.
+
+**Updates in order** (Settings, Updates): a remote's RF update is the firmware of the Hub's own
+version, and plugins are built for it, so the Hub comes first.
+- While the Hub has an update or a repair to install, the remotes and the plugins are listed but
+  wait, with one sentence that says why; another major version, which installs with the release
+  bundle, holds nothing back.
+- Every other place shows a status line and links to the screen, with no update button of its
+  own: the Hub page, each remote's card, the plugin cards of the Marketplace, the update banner
+  and the "Update the Hub" of the driver packages.
+- Each line has its own Update while nothing else runs; Update all asks once, then runs the
+  ready lines in order with the progress of each and "Stop after this step", and stops at the
+  first failure, which says what to do ("Carry on" resumes).
+- The Hub's update blocks the app as before; after its restart the app reloads (the Hub serves
+  the new app) and carries on with the rest.
+- A remote that is asleep or out of range, below 40% battery, or that needs USB first, says so;
+  one known not to be ready before the start is skipped with its reason, not counted as a failure.
+  A plugin built for another platform is offered again as "Rebuild", from the same release.
+- Every line ends on an explicit state: "Up to date in 4.0.1 · 10:42" with the time, or the
+  failure and what to do. A remote's update is done once it reports its new version (it is no
+  longer offered the update), and stopped when the transfer ended with the update still offered;
+  the chunk counters are never read, as the Hub's count can stay under the total of an update
+  that succeeded. After the transfer the line says to wait for the remote's restart.
 
 ### 10.3 Errors
 

@@ -386,6 +386,7 @@ const it: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aggiornamenti',
     remotes: 'Telecomandi',
     bluetooth: 'Bluetooth',
     integrations: 'Integrazioni',
@@ -1333,7 +1334,7 @@ const it: Catalog = {
     supports: 'Supporta {type}',
     unverified: 'Da un repository della community senza firma',
     install: 'Installa',
-    update_to: 'Aggiorna a v{version}',
+    update_in_updates: 'Aggiorna a v{version} in Aggiornamenti',
     installed_badge: 'Installato',
     needs_version: 'Richiede Harmony-NG {version}',
     fit_needs_space: 'Serve più spazio',
@@ -1369,6 +1370,23 @@ const it: Catalog = {
     download_note: 'Scarica un punto di ripristino prima di grandi modifiche.',
     bundle_hint: 'Tutto, ID dell’Hub compreso. Contiene password e chiavi: non condividerlo.',
     secret_hint: 'Contiene password: non condividerlo.',
+    bundle_hint_no_secrets: 'Tutto tranne le password e le chiavi, ID dell’Hub compreso.',
+    secrets: 'Includi password e chiavi',
+    secrets_hint:
+      'Disattivato: un ripristino su questo Hub mantiene le sue; su un altro Hub le inserisci di nuovo.',
+    secrets_warning:
+      'I file contengono allora la password Wi-Fi, gli hash delle password degli account, la password MQTT, le password e i token di dispositivi e plugin e le chiavi Bluetooth. Chi ne ha uno può usarle: non condividerlo mai.',
+    secrets_old_firmware:
+      'Il firmware di questo Hub non può escludere le password e le chiavi: i download le contengono. Non condividerli mai.',
+    secrets_typed:
+      'Una chiave digitata nell’indirizzo, nel testo o nei dati di un comando HTTP o TCP resta nel file: controlla prima di condividerlo.',
+    left_out: 'Non nel file: password o chiavi di {parts}. L’Hub mantiene le sue se le ha.',
+    left_out_old_firmware:
+      'Questo file non ha password o chiavi per {parts}, e il firmware di questo Hub cancellerebbe quelle di MQTT e dei dispositivi. Aggiorna prima l’Hub.',
+    secrets_kept: 'L’Hub ha mantenuto le proprie password e chiavi: {parts}',
+    secrets_missing: 'Inserisci di nuovo queste password o ripeti l’abbinamento: {parts}',
+    secrets_removed:
+      'Queste password o chiavi sono state rimosse, il file non le contiene: {parts}',
     download_failed: 'Download non riuscito: {error}',
     restore: 'Ripristina',
     type: 'Tipo di backup',
@@ -1505,10 +1523,9 @@ const it: Catalog = {
     unpaired: 'Lo slot {slot} è libero.',
     failed: 'L’azione non è riuscita: {error}',
     locked: 'Bloccato mentre il telecomando nello slot {slot} si aggiorna.',
-    update: 'Aggiorna',
-    update_available: 'È disponibile un aggiornamento.',
     update_kernel6:
       'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e passa a 6.18 con install_remote_kernel6.py. Se esegue già Linux 6.18, installa una volta con deploy_remote.py. Dopo, gli aggiornamenti arrivano via RF.',
+    update_available_version: 'Aggiornamento disponibile: {version}',
     update_usb:
       'Precedente alla 2.4.0: installa un aggiornamento via USB, poi i successivi arrivano via RF.',
     update_same_build:
@@ -1520,7 +1537,8 @@ const it: Catalog = {
     update_progress: 'Aggiornamento dello slot {slot}',
     ota_preparing: 'Download e verifica dell’aggiornamento…',
     ota_sending: 'Invio dell’aggiornamento: {percent}% ({sent} di {total} KB)',
-    ota_installing: 'Inviato: il telecomando installa l’aggiornamento e si riavvia.',
+    ota_installing:
+      'Inviato: il telecomando installa l’aggiornamento e si riavvia. Attendi circa un minuto.',
     ota_failed: 'L’aggiornamento non è riuscito: {error}',
     ota_stopped:
       'L’aggiornamento si è fermato prima della fine. Aggiorna di nuovo per riprenderlo.',
@@ -2391,7 +2409,6 @@ const it: Catalog = {
   },
   update: {
     title: 'Aggiornamento software',
-    installed: 'Versione installata',
     dev_installed: 'Build di sviluppo: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'branch {branch}',
@@ -2461,6 +2478,72 @@ const it: Catalog = {
     failed: 'L’aggiornamento non è riuscito: {error}',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',
+  },
+  updates: {
+    done_at: 'Aggiornato a {version} · {time}',
+    from_updates: 'Si installa da Aggiornamenti, dopo l’Hub.',
+    current: 'Aggiornato',
+    installed: '{version} installata',
+    save_source: 'Salva la sorgente',
+    status_count: {
+      one: '{count} aggiornamento disponibile',
+      other: '{count} aggiornamenti disponibili',
+    },
+    status_current: 'Tutto aggiornato',
+    status_current_hub: 'Hub e telecomandi aggiornati',
+    remote_name: '{name} · slot {slot}',
+    installing: 'Installazione…',
+    waiting: 'In attesa',
+    after_hub: 'dopo l’Hub',
+    skipped_battery: 'Batteria sotto il 40%: caricalo prima',
+    skipped_usb: 'Serve prima un aggiornamento via USB',
+    skipped_kernel6: 'Serve prima Linux 6.18 via USB',
+    skipped_bundle: 'Si installa solo con il pacchetto della release',
+    skipped_sign_in: 'Attiva l’accesso per installare i plugin',
+    rebuild: 'Ricompila per questo Hub',
+    available: 'Aggiornamento disponibile',
+    update: 'Aggiorna',
+    rebuild_action: 'Ricompila',
+    remote_asleep:
+      'Il telecomando non ha risposto: è in standby o fuori portata. Premi un tasto, tienilo vicino all’Hub e riprova.',
+    remote_battery:
+      'Il telecomando ha rifiutato l’aggiornamento: la batteria è sotto il 40%. Caricalo e riprova.',
+    remote_stopped: 'Il trasferimento si è interrotto prima della fine. Riprova per riprenderlo.',
+    remote_lost: 'Il telecomando non è tornato con la nuova versione: controllalo e riprova.',
+    part_hub: 'l’Hub',
+    part_remotes: {
+      one: '{count} telecomando',
+      other: '{count} telecomandi',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugin',
+    },
+    summary: 'Da installare: {list}, in quest’ordine.',
+    running: 'Aggiornamento in ordine',
+    step: 'Passaggio {index} di {count}.',
+    can_leave: 'Puoi lasciare questa schermata: prosegue da sola.',
+    stop_after: 'Fermati dopo questo passaggio',
+    stopped: 'Fermato a {name}',
+    in_order: 'Aggiorna tutto in ordine',
+    nothing: 'È tutto aggiornato.',
+    carry_on: 'Continua',
+    update_all: 'Aggiorna tutto',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Telecomandi',
+    group_plugins: '3 · Plugin',
+    remotes_wait:
+      'I telecomandi si aggiornano quando l’Hub è aggiornato: ricevono il firmware della versione dell’Hub.',
+    plugins_wait:
+      'I plugin si aggiornano quando l’Hub è aggiornato: sono compilati per la versione dell’Hub.',
+    remotes_current: 'Tutti i telecomandi sono aggiornati.',
+    plugins_current: 'Tutti i plugin sono aggiornati.',
+    more: 'Altro',
+    confirm_all_title: 'Aggiornare tutto?',
+    confirm_all_hub:
+      'Prima l’Hub riavvia i suoi servizi: telecomandi e attività si fermano per qualche minuto, poi l’app si ricarica e prosegue.',
+    confirm_all_remotes: 'Tieni i telecomandi vicino all’Hub con più del 40% di batteria.',
+    see: 'Vedi aggiornamenti',
   },
   versions: {
     title: 'Versioni',
@@ -2570,7 +2653,7 @@ const it: Catalog = {
     start: 'Torna indietro',
     warn_title: 'Tornare al firmware originale?',
     warn_message:
-      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup.',
+      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup, con le password se ti serviranno.',
     continue: 'Continua',
     confirm_title: 'Digita {word} per tornare indietro',
     confirm_message: 'L’app non potrà annullarlo. Digita {word} per confermare.',

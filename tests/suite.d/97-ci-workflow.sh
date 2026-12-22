@@ -24,3 +24,6 @@ python3 "$SCRIPT_DIR/test_app_size.py"
 
 # docs/TEST_COVERAGE.md names tests that exist, every API.md section has a row, every test file runs
 python3 "$SCRIPT_DIR/test_coverage_map.py"
+
+# scripts/draft_release_notes.py: the draft of the release notes from saved pull requests
+python3 "$SCRIPT_DIR/test_draft_release_notes.py"

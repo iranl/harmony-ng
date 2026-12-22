@@ -14,12 +14,13 @@
   import { getSystemInfo } from '../../lib/services/system';
   import type { SystemInfo } from '../../lib/services/types';
   import { appHubUpdate } from '../update/hub-update.svelte';
+  import { appUpdates } from '../update/updates.svelte';
   import { settingsSections } from './sections';
   import { SettingsStatus } from './status-lines.svelte';
 
   let {
     session = appSession(),
-    status = new SettingsStatus(getHub(), appHubUpdate()),
+    status = new SettingsStatus(getHub(), appHubUpdate(), appUpdates()),
     http = appHubHttp,
   }: {
     session?: Pick<SessionStore, 'status' | 'username' | 'role'>;

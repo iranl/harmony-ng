@@ -89,7 +89,8 @@ class BackupHubCheck(unittest.TestCase):
         os.environ["FAKE_TAR_BYTES"] = str(self.full if nbytes is None else nbytes)
         os.environ["FAKE_TAR_RC"] = str(rc)
         self.log.write_text("")
-        with contextlib.redirect_stdout(io.StringIO()):
+        self.output = io.StringIO()
+        with contextlib.redirect_stdout(self.output):
             return backup_hub.backup_hub("hub.invalid", ssh_key=None, backup_dir=self.backups,
                                          repo_root=pathlib.Path(self.tmp.name))
 
@@ -102,6 +103,7 @@ class BackupHubCheck(unittest.TestCase):
         self.assertIn(f"golden_hub_backup_{TAG}.tar", names)
         self.assertEqual(len([n for n in names if n.startswith(f"hub_backup_{TAG}_")]), 1, names)
         self.assertFalse([n for n in names if n.endswith(".part")])
+        self.assertIn("full copy, passwords and keys included", self.output.getvalue())
 
     def test_stream_cut_inside_member(self):
         self.assertFalse(self.run_backup(3000, 255))

@@ -1,4 +1,5 @@
 import {
+  backupTarget,
   compareRestored,
   exportBackup,
   importBackup,
@@ -6,6 +7,7 @@ import {
   type RestoreComparison,
 } from '../../../lib/services/backup';
 import { HubError, type HubHttpClient } from '../../../lib/services/http';
+import type { RestoredSecrets } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
 type RestoreHttp = Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
@@ -28,6 +30,7 @@ export type RestorePhase =
       readonly checkError: string;
       readonly signInOn: boolean;
       readonly warning: string;
+      readonly secrets: RestoredSecrets | null;
     }
   /** The restore failed in a way that may have written part of it: the comparison says what. */
   | {
@@ -44,7 +47,12 @@ interface RestoreRequest {
 }
 
 type Outcome =
-  | { readonly ok: true; readonly signInOn: boolean; readonly warning: string }
+  | {
+      readonly ok: true;
+      readonly signInOn: boolean;
+      readonly warning: string;
+      readonly secrets: RestoredSecrets | null;
+    }
   | { readonly ok: false; readonly message: string };
 
 /**
@@ -75,6 +83,7 @@ export class RestoreJob {
         ok: true,
         signInOn: reply.auth_enabled === true,
         warning: reply.warning ?? '',
+        secrets: reply.secrets ?? null,
       };
     } catch (error) {
       const message = errorMessage(error);
@@ -102,7 +111,12 @@ export class RestoreJob {
     let comparison: RestoreComparison | null = null;
     let checkError = '';
     try {
-      const stored = await exportBackup(http, request.target);
+      // With the passwords: a file that holds them is compared with what the Hub stored of them.
+      const stored = await exportBackup(
+        http,
+        request.target,
+        backupTarget(request.target).secrets === 'optional',
+      );
       comparison = compareRestored(request.target, request.payload, stored, request.restoreNetwork);
     } catch (error) {
       if (error instanceof HubError && error.kind === 'unauthorized') {
@@ -118,6 +132,7 @@ export class RestoreJob {
           checkError,
           signInOn: outcome.signInOn,
           warning: outcome.warning,
+          secrets: outcome.secrets,
         }
       : { phase: 'failed', message: outcome.message, comparison };
   }
