@@ -4525,7 +4525,10 @@ file, give the device another id in the file (and in the sections that name it),
   cut the Hub off a network it is reached on. A bundle may be sent as the `payload` object, as
   `payload` text, or as the top-level object itself (the bundle's members next to `target`).
 - A bundle's `btstack_keys` (base64, as exported) is restored as the Bluetooth link key file; it is
-  refused, with the whole import, when it is not valid base64 or 200000 bytes or more.
+  refused, with the whole import, when it is not valid base64 or 200000 bytes or more. Hubs up to
+  4.0.1 exported it with `A` where base64 has `=`, which decodes to 1 or 2 zero bytes after the
+  last entry. They are taken off, so the restored file is the exported one (BTstack would
+  otherwise drop them only when it next rewrites the file).
 - After a bundle import the Hub reloads its configuration, marks the remotes' configuration as
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.

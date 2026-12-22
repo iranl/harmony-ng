@@ -635,6 +635,8 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     if (!refused && j_keys && cJSON_IsString(j_keys) && j_keys->valuestring[0]) {
                         size_t klen = 0;
                         unsigned char *raw_keys = b64_decode(j_keys->valuestring, &klen);
+                        /* a bundle exported before b64_encode() padded with '=' (http_util.h) */
+                        if (raw_keys) klen = btstack_tlv_unpad(raw_keys, klen);
                         if (!raw_keys || klen == 0 || klen >= 200000) {
                             free(raw_keys);
                             refused = "btstack_keys";
