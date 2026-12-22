@@ -206,8 +206,8 @@ jobs:
           LINK=static bash build/build_busybox.sh mips
           BUSYBOX="$PWD/payload/bin/busybox" WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
           test -s build/output/kernel6/harmony-hub-usb.uImage
-      - name: U-Boot-NG (Hub; v2026.10 with build/uboot_ng/patches, size checked against its 320 KB slot)
-        run: WORK="$RUNNER_TEMP/uboot-ng" bash build/build_uboot_ng.sh
+      - name: U-Boot-NG (Hub and remote; v2026.10 with build/uboot_ng/patches, the Hub's size checked against its 320 KB slot)
+        run: BOARDS="hub remote" WORK="$RUNNER_TEMP/uboot-ng" bash build/build_uboot_ng.sh
       - name: Modules of the last releases load in these kernels (the fallback root file systems)
         env:
           GH_TOKEN: ${{ github.token }}

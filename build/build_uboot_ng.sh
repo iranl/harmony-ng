@@ -9,12 +9,21 @@
 # stock keeps it (hub_util restore): a stock kernel at 0x70000 boots as the stock U-Boot starts
 # it (its bootargs, the flash size in a3), uncounted (patch 0009).
 #
+# The screen remotes (Elite, Ultimate, Touch: TI DA850), BOARDS=remote: U-Boot-NG as an
+# uncompressed uImage at 0xc2000000 that the stock U-Boot 2010.12 boots from the UBI "kernel"
+# volume (its bootcmd "ubi read 0xc0700000 kernel; bootm"), in the place of the 6.18 kernel, which
+# U-Boot-NG then starts from the volume kernelvol; the stock boot area of the NAND is never written.
+# Fastboot over USB with Off + OK held or "reboot fastboot" (build/kernel6_remote/drivers/
+# harmony_msp430.c), "fastboot flash <UBI volume>". Not installed by any tool yet.
+#
+#   BOARDS     what to build: hub, remote or "hub remote" (default hub)
 #   UBOOT_SRC  a U-Boot git clone that has the v2026.10 commit (default: a shallow clone into WORK)
 #   WORK       build folder (default ~/kbuild6/uboot-ng)
-#   OUT_DIR    output folder (default build/output/uboot_ng): u-boot-ng-hub.uImage
+#   OUT_DIR    output folder (default build/output/uboot_ng): u-boot-ng-hub.uImage,
+#              u-boot-ng-remote.uImage
 #
-# Host needs: git, mips-linux-gnu-gcc (gcc-mips-linux-gnu), make, flex, bison, python3, xz, mkimage
-# (u-boot-tools).
+# Host needs: git, make, flex, bison, python3, xz, mkimage (u-boot-tools), and mips-linux-gnu-gcc
+# (gcc-mips-linux-gnu) for the Hub, arm-linux-gnueabi-gcc (gcc-arm-linux-gnueabi) for the remote.
 set -euo pipefail
 
 UBOOT_TAG=v2026.10
@@ -24,6 +33,8 @@ UBOOT_URL=https://source.denx.de/u-boot/u-boot.git
 UBOOT_MIRROR=https://github.com/u-boot/u-boot.git
 SLOT_SIZE=$((0x50000))  # 0x10000-0x60000; the env block follows
 LOADADDR=0x80100000     # CONFIG_TEXT_BASE of harmony_hub_defconfig
+REMOTE_LOADADDR=0xc2000000  # CONFIG_TEXT_BASE of harmony_remote_defconfig
+BOARDS="${BOARDS:-hub}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -31,7 +42,15 @@ PATCHES="$REPO_ROOT/build/uboot_ng/patches"
 WORK="${WORK:-$HOME/kbuild6/uboot-ng}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/uboot_ng}"
 
-for t in git mips-linux-gnu-gcc make flex bison python3 xz mkimage; do
+tools=(git make flex bison python3 xz mkimage)
+for b in $BOARDS; do
+    case "$b" in
+        hub) tools+=(mips-linux-gnu-gcc) ;;
+        remote) tools+=(arm-linux-gnueabi-gcc) ;;
+        *) echo "Error: unknown board $b (BOARDS: hub, remote)" >&2; exit 1 ;;
+    esac
+done
+for t in "${tools[@]}"; do
     command -v "$t" >/dev/null || { echo "Error: $t not found" >&2; exit 1; }
 done
 
@@ -66,28 +85,51 @@ for p in "$PATCHES"/*.patch; do
     patch -s -p1 -d "$TREE" < "$p" || { echo "Error: $(basename "$p") does not apply" >&2; exit 1; }
 done
 
-echo "=== Building ==="
-MAKE=(make -C "$TREE" -j"$(nproc)" CROSS_COMPILE=mips-linux-gnu-)
-"${MAKE[@]}" harmony_hub_defconfig > /dev/null
-"${MAKE[@]}" > "$WORK/build.log" 2>&1 || { grep -n -m 20 -i "error" "$WORK/build.log" >&2; exit 1; }
+build_hub() {
+    echo "=== Building (Hub) ==="
+    local obj="$WORK/hub" bin size
+    local make=(make -C "$TREE" O="$obj" -j"$(nproc)" CROSS_COMPILE=mips-linux-gnu-)
+    "${make[@]}" harmony_hub_defconfig > /dev/null
+    "${make[@]}" > "$WORK/build-hub.log" 2>&1 || { grep -n -m 20 -i "error" "$WORK/build-hub.log" >&2; exit 1; }
 
-# LZMA with the size in the header and lc=1,lp=2,pb=2, as the kernel image (build_kernel6.sh):
-# the stock U-Boot's decoder reads the size from the header. Type "Linux kernel": the stock
-# bootm boots nothing else.
-echo "=== Packing ==="
-bin="$TREE/u-boot.bin"
-xz --format=lzma --lzma1=preset=9e,dict=8MiB,lc=1,lp=2,pb=2 -c "$bin" > "$WORK/u-boot.lzma"
-python3 - "$bin" "$WORK/u-boot.lzma" <<'EOF'
+    # LZMA with the size in the header and lc=1,lp=2,pb=2, as the kernel image (build_kernel6.sh):
+    # the stock U-Boot's decoder reads the size from the header. Type "Linux kernel": the stock
+    # bootm boots nothing else.
+    echo "=== Packing (Hub) ==="
+    bin="$obj/u-boot.bin"
+    xz --format=lzma --lzma1=preset=9e,dict=8MiB,lc=1,lp=2,pb=2 -c "$bin" > "$WORK/u-boot.lzma"
+    python3 - "$bin" "$WORK/u-boot.lzma" <<'PY'
 import os, struct, sys
 with open(sys.argv[2], 'r+b') as f:
     f.seek(5)
     f.write(struct.pack('<Q', os.path.getsize(sys.argv[1])))
-EOF
-mkimage -A mips -O linux -T kernel -C lzma -a "$LOADADDR" -e "$LOADADDR" \
-    -n "U-Boot-NG $UBOOT_TAG hub" -d "$WORK/u-boot.lzma" "$OUT_DIR/u-boot-ng-hub.uImage" > /dev/null
-size=$(stat -c %s "$OUT_DIR/u-boot-ng-hub.uImage")
-if [ "$size" -gt "$SLOT_SIZE" ]; then
-    echo "Error: u-boot-ng-hub.uImage is $size bytes, the slot holds $SLOT_SIZE" >&2
-    exit 1
-fi
-echo "u-boot-ng-hub.uImage: $size bytes (u-boot.bin $(stat -c %s "$bin"))"
+PY
+    mkimage -A mips -O linux -T kernel -C lzma -a "$LOADADDR" -e "$LOADADDR" \
+        -n "U-Boot-NG $UBOOT_TAG hub" -d "$WORK/u-boot.lzma" "$OUT_DIR/u-boot-ng-hub.uImage" > /dev/null
+    size=$(stat -c %s "$OUT_DIR/u-boot-ng-hub.uImage")
+    if [ "$size" -gt "$SLOT_SIZE" ]; then
+        echo "Error: u-boot-ng-hub.uImage is $size bytes, the slot holds $SLOT_SIZE" >&2
+        exit 1
+    fi
+    echo "u-boot-ng-hub.uImage: $size bytes (u-boot.bin $(stat -c %s "$bin"))"
+}
+
+build_remote() {
+    echo "=== Building (remote) ==="
+    local obj="$WORK/remote" bin
+    local make=(make -C "$TREE" O="$obj" -j"$(nproc)" CROSS_COMPILE=arm-linux-gnueabi-)
+    "${make[@]}" harmony_remote_defconfig > /dev/null
+    "${make[@]}" > "$WORK/build-remote.log" 2>&1 || { grep -n -m 20 -i "error" "$WORK/build-remote.log" >&2; exit 1; }
+
+    # Uncompressed (a fraction of the volume; the stock bootm copies it to the load address).
+    # Type "Linux kernel": the stock bootm boots nothing else.
+    echo "=== Packing (remote) ==="
+    bin="$obj/u-boot.bin"
+    mkimage -A arm -O linux -T kernel -C none -a "$REMOTE_LOADADDR" -e "$REMOTE_LOADADDR" \
+        -n "U-Boot-NG $UBOOT_TAG remote" -d "$bin" "$OUT_DIR/u-boot-ng-remote.uImage" > /dev/null
+    echo "u-boot-ng-remote.uImage: $(stat -c %s "$OUT_DIR/u-boot-ng-remote.uImage") bytes"
+}
+
+for b in $BOARDS; do
+    "build_$b"
+done

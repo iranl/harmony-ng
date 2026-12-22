@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Tue, 22 Dec 2026 20:53:56 +0000
+Subject: [PATCH 11/13] fastboot: flash into UBI volumes
+
+FASTBOOT_FLASH_UBI: "fastboot flash <volume>" replaces a UBI volume's
+content with the download (as "ubi write"), after attaching the UBI
+device of FASTBOOT_FLASH_UBI_PART (variables fbubipart and fbubivid
+override); getvar partition-size gives the volume's reserved size; erase
+is refused. The Harmony remote keeps its system in UBI volumes.
+---
+ configs/harmony_remote_defconfig |  3 ++
+ drivers/fastboot/Kconfig         | 17 ++++++++
+ drivers/fastboot/Makefile        |  1 +
+ drivers/fastboot/fb_command.c    |  8 ++++
+ drivers/fastboot/fb_getvar.c     |  7 +++
+ drivers/fastboot/fb_ubi.c        | 73 ++++++++++++++++++++++++++++++++
+ include/fb_ubi.h                 | 37 ++++++++++++++++
+ 7 files changed, 146 insertions(+)
+ create mode 100644 drivers/fastboot/fb_ubi.c
+ create mode 100644 include/fb_ubi.h
+
+diff --git a/configs/harmony_remote_defconfig b/configs/harmony_remote_defconfig
+index 09476c2b..dae78d72 100644
+--- a/configs/harmony_remote_defconfig
++++ b/configs/harmony_remote_defconfig
+@@ -57,3 +57,6 @@ CONFIG_USB_GADGET_MANUFACTURER="Harmony-NG"
+ CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
+ CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
+ CONFIG_USB_GADGET_OS_DESCRIPTORS=y
++CONFIG_FASTBOOT_FLASH=y
++CONFIG_FASTBOOT_FLASH_UBI=y
++CONFIG_FASTBOOT_FLASH_UBI_VID_OFFSET="2048"
+diff --git a/drivers/fastboot/Kconfig b/drivers/fastboot/Kconfig
+index 1887f78b..e9314e68 100644
+--- a/drivers/fastboot/Kconfig
++++ b/drivers/fastboot/Kconfig
+@@ -128,8 +128,25 @@ config FASTBOOT_FLASH_BLOCK
+ 	bool "FASTBOOT on block device"
+ 	depends on BLK
+ 
++config FASTBOOT_FLASH_UBI
++	bool "FASTBOOT on UBI volumes"
++	depends on CMD_UBI
++	help
++	  "fastboot flash <volume>" writes the download into the UBI volume of that name, which
++	  keeps its size and ID; "fastboot erase" is refused.
++
+ endchoice
+ 
++config FASTBOOT_FLASH_UBI_PART
++	string "MTD partition that holds the UBI device"
++	depends on FASTBOOT_FLASH_UBI
++	default "ubi"
++
++config FASTBOOT_FLASH_UBI_VID_OFFSET
++	string "UBI VID header offset, empty for the default"
++	depends on FASTBOOT_FLASH_UBI
++	default ""
++
+ config FASTBOOT_FLASH_MMC_DEV
+ 	int "Define FASTBOOT MMC FLASH default device"
+ 	depends on FASTBOOT_FLASH_MMC
+diff --git a/drivers/fastboot/Makefile b/drivers/fastboot/Makefile
+index a341af07..ae932702 100644
+--- a/drivers/fastboot/Makefile
++++ b/drivers/fastboot/Makefile
+@@ -8,3 +8,4 @@ obj-$(CONFIG_FASTBOOT_FLASH_BLOCK) += fb_block.o
+ obj-$(CONFIG_FASTBOOT_FLASH_MMC) += fb_block.o fb_mmc.o
+ obj-$(CONFIG_FASTBOOT_FLASH_NAND) += fb_nand.o
+ obj-$(CONFIG_FASTBOOT_FLASH_SPI) += fb_spi_flash.o
++obj-$(CONFIG_FASTBOOT_FLASH_UBI) += fb_ubi.o
+diff --git a/drivers/fastboot/fb_command.c b/drivers/fastboot/fb_command.c
+index 18d86988..32250d77 100644
+--- a/drivers/fastboot/fb_command.c
++++ b/drivers/fastboot/fb_command.c
+@@ -12,6 +12,7 @@
+ #include <fb_mmc.h>
+ #include <fb_nand.h>
+ #include <fb_spi_flash.h>
++#include <fb_ubi.h>
+ #include <part.h>
+ #include <stdlib.h>
+ #include <vsprintf.h>
+@@ -354,6 +355,10 @@ static void __maybe_unused flash(char *cmd_parameter, char *response)
+ 	if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_SPI))
+ 		fastboot_spi_flash_write(cmd_parameter, fastboot_buf_addr,
+ 					 image_size, response);
++
++	if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_UBI))
++		fastboot_ubi_flash_write(cmd_parameter, fastboot_buf_addr,
++					 image_size, response);
+ }
+ 
+ /**
+@@ -378,6 +383,9 @@ static void __maybe_unused erase(char *cmd_parameter, char *response)
+ 
+ 	if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_SPI))
+ 		fastboot_spi_flash_erase(cmd_parameter, response);
++
++	if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_UBI))
++		fastboot_ubi_erase(cmd_parameter, response);
+ }
+ 
+ /**
+diff --git a/drivers/fastboot/fb_getvar.c b/drivers/fastboot/fb_getvar.c
+index 89af7e0a..a058c236 100644
+--- a/drivers/fastboot/fb_getvar.c
++++ b/drivers/fastboot/fb_getvar.c
+@@ -9,6 +9,7 @@
+ #include <fb_mmc.h>
+ #include <fb_block.h>
+ #include <fb_nand.h>
++#include <fb_ubi.h>
+ #include <fb_spi_flash.h>
+ #include <fs.h>
+ #include <part.h>
+@@ -136,6 +137,12 @@ static int getvar_get_part_info(const char *part_name, char *response,
+ 		/* raw SPI partitions are in bytes (fastboot_raw_partition_*) */
+ 		if (r >= 0 && size)
+ 			*size = disk_part.size;
++	} else if (IS_ENABLED(CONFIG_FASTBOOT_FLASH_UBI)) {
++		size_t ubi_size;
++
++		r = fastboot_ubi_get_part_info(part_name, &ubi_size, response);
++		if (r >= 0 && size)
++			*size = ubi_size;
+ 	} else {
+ 		fastboot_fail("this storage is not supported in bootloader", response);
+ 		r = -ENODEV;
+diff --git a/drivers/fastboot/fb_ubi.c b/drivers/fastboot/fb_ubi.c
+new file mode 100644
+index 00000000..56b8a2c3
+--- /dev/null
++++ b/drivers/fastboot/fb_ubi.c
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Fastboot flash into UBI volumes: "fastboot flash <volume>" replaces the volume's content with the
++ * download, as "ubi write" does. The UBI device is attached from the MTD partition
++ * CONFIG_FASTBOOT_FLASH_UBI_PART (an "fbubipart" variable can name another, "fbubivid" a VID header
++ * offset), and stays attached for the next flashes.
++ */
++
++#include <env.h>
++#include <fastboot.h>
++#include <fb_ubi.h>
++#include <ubi_uboot.h>
++
++static int fb_ubi_attach(char *response)
++{
++	const char *part = env_get("fbubipart");
++	const char *vid = env_get("fbubivid");
++
++	if (!part)
++		part = CONFIG_FASTBOOT_FLASH_UBI_PART;
++	if (!vid && *CONFIG_FASTBOOT_FLASH_UBI_VID_OFFSET)
++		vid = CONFIG_FASTBOOT_FLASH_UBI_VID_OFFSET;
++	if (ubi_part(part, vid)) {
++		fastboot_fail("cannot attach UBI", response);
++		return -ENODEV;
++	}
++
++	return 0;
++}
++
++int fastboot_ubi_get_part_info(const char *part_name, size_t *size, char *response)
++{
++	struct ubi_volume *vol;
++
++	if (fb_ubi_attach(response))
++		return -ENODEV;
++	vol = ubi_find_volume(part_name);
++	if (!vol) {
++		fastboot_fail("no such UBI volume", response);
++		return -ENOENT;
++	}
++	*size = (size_t)vol->reserved_pebs * vol->usable_leb_size;
++
++	return 0;
++}
++
++void fastboot_ubi_flash_write(const char *cmd, void *download_buffer,
++			      u32 download_bytes, char *response)
++{
++	struct ubi_volume *vol;
++
++	if (fb_ubi_attach(response))
++		return;
++	vol = ubi_find_volume(cmd);
++	if (!vol) {
++		fastboot_fail("no such UBI volume", response);
++		return;
++	}
++	if ((u64)download_bytes > (u64)vol->reserved_pebs * vol->usable_leb_size) {
++		fastboot_fail("image larger than the volume", response);
++		return;
++	}
++	if (ubi_volume_write(cmd, download_buffer, 0, download_bytes)) {
++		fastboot_fail("UBI write failed", response);
++		return;
++	}
++	fastboot_okay(NULL, response);
++}
++
++void fastboot_ubi_erase(const char *cmd, char *response)
++{
++	fastboot_fail("a UBI volume is replaced by flash, not erased", response);
++}
+diff --git a/include/fb_ubi.h b/include/fb_ubi.h
+new file mode 100644
+index 00000000..0bbc70fc
+--- /dev/null
++++ b/include/fb_ubi.h
+@@ -0,0 +1,37 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++
++#ifndef _FB_UBI_H_
++#define _FB_UBI_H_
++
++#include <linux/types.h>
++
++/**
++ * fastboot_ubi_get_part_info() - the size a UBI volume can hold
++ *
++ * @part_name: the volume's name
++ * @size: its reserved size in bytes, on success
++ * @response: the fastboot answer, on failure
++ * Return: 0, or a negative error
++ */
++int fastboot_ubi_get_part_info(const char *part_name, size_t *size, char *response);
++
++/**
++ * fastboot_ubi_flash_write() - write the download buffer into a UBI volume
++ *
++ * @cmd: the volume's name
++ * @download_buffer: the image
++ * @download_bytes: its size
++ * @response: the fastboot answer
++ */
++void fastboot_ubi_flash_write(const char *cmd, void *download_buffer,
++			      u32 download_bytes, char *response);
++
++/**
++ * fastboot_ubi_erase() - refused: a UBI volume is replaced by a flash
++ *
++ * @cmd: the volume's name
++ * @response: the fastboot answer
++ */
++void fastboot_ubi_erase(const char *cmd, char *response);
++
++#endif
