@@ -8,9 +8,10 @@ Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), 
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
-command event (9, `docs/API.md` 14). Open: the machine (3, 3.2), the skip table in activity
-sequences and verified steps (5.3, 3.6), the command event's sources (3.7), step state on the
-remote (3.9), the editors (3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
+command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
+#996). Open: the machine (3, 3.2), the skip table in activity sequences and verified steps
+(5.3, 3.6), step state on the remote (3.9), the editors (3.10, 3.11), the co-simulation
+(3.12) and conditions (4.1, 3.15).
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
@@ -25,7 +26,10 @@ Hub's last power or input command to a device is unknown (5.3); a stop, a switch
 ends a wait at once (3); the machine runs every transition, no opt-in per activity (12, 13);
 the per-step field of `activity_progress` is `result` (9); `verify` has no `source` (4); the
 `Delay` after a skipped step goes with it (5.3); the Hub's estimate is defined (5); section 10
-follows Help on main; who may report state (12).
+follows Help on main; who may report state (12). After the review on #1000: a power command
+outdates power and input, an input command only input, and a `bt_link` device's link is
+always live (5.3); a device-power job and an input menu walk are never cut (3); Help sends a
+waiting tail first, as today (3); `assumed` with `wait_ms`, and Power Off's snapshot (4.1).
 
 Changes in 0.9: a reported input that is not one of the device's names no longer refuses the
 device's entry: the entry is applied with the input null and the report's answer names the
@@ -126,6 +130,10 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   (4.1): it ends the wait at once, the step is recorded as not verified, and what the Hub sent
   decides its device's state (5.3). A `timed` wait can be 120 s; Power Off must not wait for
   it.
+- Two things are never cut, because a part of them leaves a device in between: an input menu
+  walk (the commands that reach an input of `inputTargets` through `inputSwitching`, 5.3) is one
+  step, and its boundary is after its last command; and a device-power job (`docs/API.md` 4.4b)
+  that a switch or a power off takes over sends all its commands, and only its wait is ended.
 - A switch to another activity requested during a transition takes over at the next step
   boundary as well (the latest request wins). Its steps are built from the devices that are on
   at that moment: the device state where a device has a source, else what the Hub itself sent,
@@ -149,7 +157,7 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   new activity's steps select what it needs. Today `orch_take_pending_tail()` sends the waiting
   tail first, before the new sequence; the machine replaces that. A repair of the running
   activity (Help, section 10) is not a new transition: the waiting tail is still right for that
-  activity and keeps running on its track (today Help also sends it first).
+  activity, and it goes out first, as today, so the repair works from the state after it.
 - The target is written to `/tmp/activity_target` from the first step (`hub_btstack` reads it to
   reconnect the right host); the current activity changes at the Switched point, as today
   (#106), so the remotes follow when the activity is usable. A failed or cancelled start clears
@@ -239,12 +247,12 @@ app and level stay for the UIs. A leaf reads the state when the `If` is decided,
 `"at": "start"` the state of the start snapshot (below).
 
 **Three results.** A leaf is true or false when the device's state is known, and unknown
-otherwise. A state is known when it is measured or reported, fresh (5.2), and newer than the
-last power or input command the Hub sent to that device (5.3, "State older than the Hub's
-command"). No state source, a stale state, `unknown`, an input that is null, or a state from
-before the Hub's last command: unknown. `not` of unknown is unknown; `all` is false when one
-part is false, else unknown when one part is unknown, else true; `any` is true when one part is
-true, else unknown when one part is unknown, else false (strong Kleene logic).
+otherwise. A state is known when it is measured or reported, fresh (5.2), and not outdated by
+a later command of the Hub to that device (5.3, "State older than the Hub's command"). No
+state source, a stale state, `unknown`, an input that is null, or an outdated state: unknown.
+`not` of unknown is unknown; `all` is false when one part is false, else unknown when one part
+is unknown, else true; `any` is true when one part is true, else unknown when one part is
+unknown, else false (strong Kleene logic).
 
 **Unknown is chosen, not guessed.** Every `If` has `on_unknown`: `then` or `else`, the branch
 that runs when the condition is unknown. There is no default in the format, because no branch
@@ -257,14 +265,18 @@ device without a state source (without `"assumed": true`), and a `bt_link` devic
 
 **Assumed state.** A device whose only source is `assumed` (an IR device without a probe) gives
 unknown. A leaf with `"assumed": true` reads the Hub's estimate (5, `assumed`) when the
-device's state is unknown, and the estimate gives unknown when it has none. The editor marks
-such a leaf as unverified, as it marks a `timed` wait.
+device's state is unknown, and the estimate gives unknown when it has none. With `wait_ms` as
+well, the leaf first waits for a known state (Settling, below) and reads the estimate only when
+the wait ends without one. The editor marks such a leaf as unverified, as it marks a `timed`
+wait.
 
 **The start snapshot.** Taken when the machine leaves `Idle` or `Running` for a transition,
 before its first step: `available`, `power` and `input` of every device, each known or unknown
 by the rules above, and the Hub's estimate of each. A switch or a stop that takes over the
 transition, and a retry after `Failed`, keep the snapshot and take no new one: "was the soundbar
-off?" keeps the answer the user means when they switch twice in a row. The snapshot lives until
+off?" keeps the answer the user means when they switch twice in a row. A Power Off asked for
+while an activity runs leaves `Running` and takes a snapshot of its own; a stop that takes over a
+start keeps the start's. The snapshot lives until
 the machine is back in `Idle` or `Running` and the tails of that transition have ended or were
 dropped. RAM only.
 
@@ -482,11 +494,16 @@ or input command to the device (below):
 | input select | already that input, device on | skipped |
 | any other command | anything | sent |
 
-**State older than the Hub's command.** The Hub keeps, per device and in RAM, the time of the
-last power or input command it sent to it, across transitions. A state received or measured
-before that command (a report accepted before it, a probe round that started before it, a
-link event before it) is not used by the machine: it counts as unknown, and what the Hub sent
-decides, until a newer state arrives. A probe runs every 10 s and needs two failures for
+**State older than the Hub's command.** The Hub keeps, per device and in RAM, two times across
+transitions: of the last power command and of the last input command it sent to it. A power
+command outdates the device's power and input; an input command outdates its input only. A
+state received or measured before the command that outdates it (a report accepted before it, a
+probe round that started before it) is not used by the machine: it counts as unknown, and what
+the Hub sent decides, until a newer state arrives. A `bt_link` device is the exception: its
+link is live and gives no new event while it stays up, so `link_up` always reads the link, and
+its `on` is set aside only after a power off command, until the link goes down or for at most
+20 s (the time a host takes to drop it after `Sleep`, `docs/API.md` 13.2); after that a link
+still up means `on`. A probe runs every 10 s and needs two failures for
 `off`, and a Bluetooth link reads `on` for about 20 s after `Sleep` (`docs/API.md` 13.2,
 13.3): Power Off followed by a start within 20 s would otherwise skip the power on and leave
 the device off. The device-power job on main already leaves nothing out for this reason
@@ -633,7 +650,8 @@ skipped (the skip above is the skip table of 5.3, phase 2).
 **Progress.** `activity_progress` keeps its `state` (the activity's state, `docs/API.md` 10.9)
 and carries, per step: `result` (the values of `device_command`, `sent`, `acked`, `verified`,
 `skipped`, `failed`, plus `waiting`), the criterion, the elapsed time and, on failure, the
-reason. With the machine, steps after the Switched marker give frames too. An `If` step (4.1)
+reason. With the machine, steps after the Switched marker give frames too (`docs/API.md` 14.2,
+which today leaves `step` out for them, changes with 3.2 part 2). An `If` step (4.1)
 gives a frame with `result` `decided`, the condition's value (`true`, `false`, `unknown`), the
 branch taken and what it read for each device (`power`, `input`, `available`, and whether it
 came from the state, the start snapshot or the estimate). A branch not taken gives one frame
