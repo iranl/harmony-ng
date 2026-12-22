@@ -56,7 +56,8 @@ ureq = { version = "3.1", default-features = false, features = ["rustls-no-provi
 
 # USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
 # backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
-# HID range and gives these devices no hidraw node.
+# HID range and gives these devices no hidraw node. nusb also carries fastboot
+# (bulk endpoints) on every system.
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 nusb = "0.2"
 

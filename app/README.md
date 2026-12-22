@@ -75,7 +75,22 @@ hng --json hub discover --wait 5
 hng release verify ota-staging-v4.0.0.tar.gz
 hng release verify --release 4.0.0
 hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
+hng fastboot devices
+hng fastboot getvar version-bootloader
+hng fastboot --udp 192.168.1.50 oem-run printenv hubskin
+hng fastboot flash kernel harmony-hub-flash.uImage
+hng fastboot continue
 ```
+
+`hng fastboot` talks to U-Boot-NG, the Hub's recovery boot loader, in fastboot
+(`app/core/src/fastboot.rs`): over USB on the Hub (18d1:4ee0; on Linux the
+second line of `tools/udev/60-harmony.rules`, on Windows the WinUSB driver that
+U-Boot-NG asks for, on macOS nothing), and with `--udp <address>` over UDP port
+5554 on a Hub Pro 2400's Ethernet. `devices` lists the devices on USB and those
+that answer a broadcast query on the local network. `getvar`, `oem-run` (a
+U-Boot command line, whose output shows on the serial console only), `stage`,
+`flash kernel|root`, `reboot [--bootloader]` and `continue` are the commands of
+Google's `fastboot` tool that U-Boot-NG uses.
 
 `hng hub discover` lists the Harmony-NG Hubs that answer on the local network
 over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
