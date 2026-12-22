@@ -792,7 +792,7 @@ CC2544 uses a 24-channel table spanning **2405–2474 MHz** in 3 MHz steps (`RF_
   - **Type `0x10`..`0x12` from a non-stock host never reaches remote_ui** (verified 2026-12-21 against the Elite, CC2544 v72, sweeping byte 1 over 32-byte frames): every other type passes byte for byte; these three the remote's CC2544 keeps to itself, as HID++ reports addressed to it. What lets a stock Hub's `0x12` frames through is not known (not the bond record, not byte 2, not the ACK PID). An nRF52840 host therefore sends type **`0x13`**, and remote_ui takes `0x12` and `0x13` alike (`RF_IS_HUB_SUBID`, `rf_proto.h`). HID++ `0x10`/`0x11` reports never go on air: `hub_rf`'s are addressed to the Hub radio itself (device index `0xFF`) and answered locally.
 - **ESB ACK & turnaround (`TIFS`):**
   - Downlink frames ride inside standard **ESB ACK payloads** returned immediately after a CRC-OK uplink frame.
-  - Because `nRF52840` `RU_Fast` (`40 µs` ramp-up) can transmit an empty 2 Mbps ACK (`40 µs` air time) *before* the remote's ~`130–144 µs` RX window opens (Ghidra `radio_init` `CODE:3992`: `PRF_TIFS` reg `0x607E = 0x90` / `144 µs`, retransmit delay `0x6014..6015 = 0x04BC` / `1212 µs`), an nRF52840 host must use **`RU_Default` (`130 µs`)** or hardware `TIFS` delay inside a priority-0 `RADIO_IRQHandler`.
+  - Because `nRF52840` `RU_Fast` (`40 µs` ramp-up) can transmit an empty 2 Mbps ACK (`40 µs` air time) *before* the remote's ~`130–144 µs` RX window opens (Ghidra `radio_init` `CODE:3992`: `PRF_TIFS` reg `0x607E = 0x90` / `144 µs`, retransmit delay `0x6014..6015 = 0x04BC` / `1212 µs`), an nRF52840 host must start the ACK in hardware: the DISABLED->TXEN short with `TIFS` set to about 130 µs (section 7.3). An ACK the CPU starts from the radio interrupt never reached the device.
   - **Deduplication & retry caching:** Track `(PID, RXCRC)` per pipe. Re-send the cached ACK payload on exact duplicates without forwarding duplicate frames to the host (`/dev/rfspi`).
 
 ### 7.4.1 `hub_rf` with a USB radio (Linux hosts)
@@ -809,6 +809,10 @@ The reference USB radio is the nRF52840 dongle firmware in
 [Harmony-NG/harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle); harmony-ng-linux
 installs the udev rule and the `hub_rf` service for it.
 
+A remote needs a remote_ui that takes sub-ID `0x13` before a dongle Hub can send it anything,
+remote OTA included: an older remote_ui drops the OTA data frames too. Update such a remote from a
+stock Hub or over USB first.
+
 ### 7.5 Crypto & Bond Table Notes
 - **Touchscreen application frames (`0x12`/`0x20`):** transmitted in plaintext on air (confirmed by live ASCII capture).
 - **CC2544 `v39.01` AES:** contains an AES-128 CTR-style helper invoked on a single RX path with per-slot 16-byte keys (used for encrypted/pairing payloads); `v72.00` has no direct `ENCCS` hits.
@@ -816,8 +820,9 @@ installs the udev rule and the `hub_rf` service for it.
 
 ### 7.6 Verified vs. Pending Validation
 - **Verified on hardware:** 2 Mbps GFSK, whitening off, CRC-16/CCITT hardware OK, `bitrev8` + `BASE0[7:0]`-first addressing, simultaneous Hub-mode RX for Elite (`0x4021`) and Companion (`0x401E`), live unmodified `hub_rf` startup/operation over USB HID `/dev/hidrawN` -> `/dev/rfspi`, and bidirectional `TIME_SYNC` ACK payloads.
-- **Pending next scheduled RF test window:**
-  - `RU_Default` (`130 µs`) vs `RU_Fast` (`40 µs`) ACK-window soak test (confirming zero "No Hub" drops on Elites).
-  - Live `0xBB0ADCA575` pairing handshake against the clean-room host (format in 7.3) and flash bond persistence.
+- **Verified on air (nRF52840 dongle, Elite v72.00):** the `0xBB0ADCA575` pairing handshake (all three steps, section 7.3), with the ACK started by the DISABLED->TXEN short; the Elite stored the host's address and the link came up.
+- **Pending:**
+  - Soak test of the ACK timing (no "No Hub" drops on Elites over a long run).
+  - Bond persistence in flash across a power cycle of the remote.
   - `0x30` transfer mode.
 - **Verified 2026-12-21 (nRF52840 dongle, Elite, `hub_rf` on Linux):** config push (`CONFIG_END` complete, 24 frames in order), `TIME_SYNC`, remote config backup, button press/hold/release, and a full remote OTA over RF (331 KB image, 12,754 windowed chunks in ~55 s, installed and restarted).
