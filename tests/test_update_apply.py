@@ -225,7 +225,7 @@ class UpdateApply(unittest.TestCase):
     def records_restart(self, command: str) -> str:
         """A script whose restart leaves the output of command in tmp/restarted, complete as soon as it exists"""
         done = f"{self.root}/tmp/restarted"
-        return f"#!/bin/sh\n{{ {command}; }} > {done}.new\nmv {done}.new {done}\n"
+        return f"#!/bin/sh\n{{ {command}; }} > {done}.part\nmv {done}.part {done}\n"
 
     def restarted(self) -> str:
         """What ended the update (it runs in the background), or '' when nothing did"""
