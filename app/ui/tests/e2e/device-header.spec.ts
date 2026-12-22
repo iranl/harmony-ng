@@ -25,6 +25,13 @@ const others = Array.from({ length: 60 }, (_, index): Device => ({
   commands: commands(3),
 }));
 
+/** Sets the app's font: the one a system falls back on may be wider, or have fewer weights. */
+async function useFont(page: Page, family: string): Promise<void> {
+  await page.addStyleTag({
+    content: `:root { --font-sans: ${family}, sans-serif !important; }`,
+  });
+}
+
 async function open(page: Page, path: string): Promise<void> {
   const hub = await fakeHub(page, activityState('-1', 0));
   await page.route('**/api/inventory', (route) =>
@@ -58,7 +65,7 @@ for (const width of [840, 1440]) {
     }) => {
       await open(page, '/devices/2001');
       // A font whose 500 and 600 weights differ, as on Linux.
-      await page.addStyleTag({ content: ':root { --font-sans: Arial, sans-serif !important; }' });
+      await useFont(page, 'Arial');
       const places = [];
       for (const name of [/^Remote$/, /^Controls$/, /^Commands/]) {
         await page.getByRole('tab', { name }).click();
@@ -116,6 +123,7 @@ for (const locale of ['de', 'en', 'es', 'fr', 'it', 'nb', 'nl', 'nn']) {
     test('the header keeps one row at 840 px, and wraps with large text', async ({ page }) => {
       await open(page, '/devices/2001');
       await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}`));
+      await useFont(page, 'Verdana, "DejaVu Sans"');
       expect(await offset(page)).toBeLessThanOrEqual(1);
       // One line of text per tab.
       expect((await box(page, tabs)).height).toBeLessThanOrEqual(56);

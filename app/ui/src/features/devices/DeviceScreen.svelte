@@ -475,6 +475,11 @@
     margin-bottom: var(--space-1);
   }
 
+  /* Room for the longest language beside the picker at 840 px, in a wide font too. */
+  .header-row :global(.segment) {
+    padding-inline: var(--space-4);
+  }
+
   /* Each tab keeps the room of its bold label, so choosing one moves nothing. */
   .header-row :global(.segment)::after {
     content: attr(data-label);
