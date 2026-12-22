@@ -2717,7 +2717,7 @@ const de: Catalog = {
     reverted_in_use:
       'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
     reverted_interrupted:
-      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Beim Ausprobieren von {ip} fiel der Strom aus.',
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Er wurde beim Ausprobieren von {ip} neu gestartet.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:

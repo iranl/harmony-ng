@@ -2659,7 +2659,7 @@ const nb: Catalog = {
     reverted_in_use:
       'Huben gikk tilbake til de forrige IP-innstillingene: en annen enhet bruker {ip}.',
     reverted_interrupted:
-      'Huben gikk tilbake til de forrige IP-innstillingene: strømmen ble borte mens den prøvde {ip}.',
+      'Huben gikk tilbake til de forrige IP-innstillingene: den startet på nytt mens den prøvde {ip}.',
     notice_restarting:
       'Huben starter på nytt med de nye innstillingene: tilbake om omtrent ett minutt.',
     notice_joined:

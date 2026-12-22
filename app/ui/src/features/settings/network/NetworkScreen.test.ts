@@ -152,7 +152,7 @@ describe('NetworkScreen', () => {
 
   it.each([
     ['in_use', 'another device uses 192.0.2.50.'],
-    ['interrupted', 'it lost power while it tried 192.0.2.50.'],
+    ['interrupted', 'it restarted while it tried 192.0.2.50.'],
   ] as const)('says why the Hub gave an address up: %s', async (reason, text) => {
     const status: NetworkStatus = structuredClone(networkStatusFixture);
     status.eth_trial = { state: 'reverted', ip: '192.0.2.50', reason };

@@ -2697,7 +2697,7 @@ const fr: Catalog = {
     reverted_in_use:
       'Le Hub est revenu à ses réglages IP précédents : un autre appareil utilise {ip}.',
     reverted_interrupted:
-      'Le Hub est revenu à ses réglages IP précédents : le courant a été coupé pendant l’essai de {ip}.',
+      'Le Hub est revenu à ses réglages IP précédents : il a redémarré pendant l’essai de {ip}.',
     notice_restarting:
       'Le Hub redémarre avec les nouveaux réglages : de retour dans une minute environ.',
     notice_joined:

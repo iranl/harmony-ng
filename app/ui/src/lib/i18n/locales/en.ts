@@ -2634,7 +2634,7 @@ const en = {
       'The Hub went back to its previous IP settings: nothing reached it at {ip}.',
     reverted_in_use: 'The Hub went back to its previous IP settings: another device uses {ip}.',
     reverted_interrupted:
-      'The Hub went back to its previous IP settings: it lost power while it tried {ip}.',
+      'The Hub went back to its previous IP settings: it restarted while it tried {ip}.',
     notice_restarting: 'The Hub restarts with the new settings: back in about a minute.',
     notice_joined: 'The Hub is on {ssid}. If it got another address, this page stops answering.',
     notice_no_answer:

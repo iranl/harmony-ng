@@ -948,14 +948,15 @@ address_in_use() {
   [ $? -eq 1 ]
 }
 
-# ARP first: a router that ignores pings still answers it
+# By ARP, which a router that ignores pings still answers; by ping without arping
 gateway_answers() {
   [ -n "$ETH_GATEWAY" ] || return 1
   find_arping
   if [ -n "$ARP_BB" ]; then
-    "$ARP_BB" arping -f -q -c 2 -w 2 -I "$1" "$ETH_GATEWAY" >/dev/null 2>&1 && return 0
+    "$ARP_BB" arping -f -q -c 2 -w 2 -I "$1" "$ETH_GATEWAY" >/dev/null 2>&1
+  else
+    ping -c 1 "$ETH_GATEWAY" >/dev/null 2>&1
   fi
-  ping -c 1 "$ETH_GATEWAY" >/dev/null 2>&1
 }
 
 # Each cycle of the monitor: keep the address on trial, give it up, or wait
@@ -1143,9 +1144,9 @@ apply_config() {
 
 do_apply() {
   log "Applying network configuration live..."
+  stop_monitor
   trial_prepare
   load_config
-  stop_monitor
   apply_config
   start_monitor
 }

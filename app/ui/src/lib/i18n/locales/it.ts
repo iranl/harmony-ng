@@ -2674,7 +2674,7 @@ const it: Catalog = {
     reverted_in_use:
       'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
     reverted_interrupted:
-      'L’Hub è tornato alle impostazioni IP precedenti: è mancata la corrente mentre provava {ip}.',
+      'L’Hub è tornato alle impostazioni IP precedenti: si è riavviato mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',

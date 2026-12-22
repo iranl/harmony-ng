@@ -2671,7 +2671,7 @@ const es: Catalog = {
     reverted_no_answer: 'El Hub ha vuelto a sus ajustes IP anteriores: nada lo alcanzó en {ip}.',
     reverted_in_use: 'El Hub ha vuelto a sus ajustes IP anteriores: otro dispositivo usa {ip}.',
     reverted_interrupted:
-      'El Hub ha vuelto a sus ajustes IP anteriores: se quedó sin corriente mientras probaba {ip}.',
+      'El Hub ha vuelto a sus ajustes IP anteriores: se reinició mientras probaba {ip}.',
     notice_restarting:
       'El Hub se reinicia con los nuevos ajustes: vuelve en un minuto aproximadamente.',
     notice_joined:

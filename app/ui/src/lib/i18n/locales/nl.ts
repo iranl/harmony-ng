@@ -2691,7 +2691,7 @@ const nl: Catalog = {
     reverted_in_use:
       'De Hub is terug op de vorige IP-instellingen: een ander apparaat gebruikt {ip}.',
     reverted_interrupted:
-      'De Hub is terug op de vorige IP-instellingen: de stroom viel uit tijdens het proberen van {ip}.',
+      'De Hub is terug op de vorige IP-instellingen: hij startte opnieuw op tijdens het proberen van {ip}.',
     notice_restarting:
       'De Hub herstart met de nieuwe instellingen: over ongeveer een minuut terug.',
     notice_joined:

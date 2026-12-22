@@ -2665,7 +2665,7 @@ const nn: Catalog = {
     reverted_in_use:
       'Huben gjekk tilbake til dei førre IP-innstillingane: ei anna eining bruker {ip}.',
     reverted_interrupted:
-      'Huben gjekk tilbake til dei førre IP-innstillingane: straumen vart borte medan han prøvde {ip}.',
+      'Huben gjekk tilbake til dei førre IP-innstillingane: han starta på nytt medan han prøvde {ip}.',
     notice_restarting:
       'Huben startar på nytt med dei nye innstillingane: tilbake om om lag eitt minutt.',
     notice_joined: 'Huben er på {ssid}. Viss han fekk ei anna adresse, sluttar denne sida å svare.',
