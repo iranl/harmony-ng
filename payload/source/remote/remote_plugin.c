@@ -524,6 +524,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
             memset(s_bitmap, 0, sizeof(s_bitmap));
             s_blob.received = 0;
             s_blob.chunk_bytes = 0;
+            /* cppcheck-suppress incompatibleFileOpen */
             s_blob.file = fopen(RPLUGIN_BLOB_PATH, "w+b");
         }
     }
@@ -538,7 +539,13 @@ static uint8_t blob_start(const rf_frame_t *f) {
 }
 
 static bool blob_digest_ok(const uint8_t *want20) {
-    FILE *f = fopen(RPLUGIN_BLOB_PATH, "rb");
+    FILE *f = s_blob.file;
+    if (f) {
+        fflush(f);
+        rewind(f);
+    } else {
+        f = fopen(RPLUGIN_BLOB_PATH, "rb");
+    }
     if (!f) return false;
     sha256_ctx_t ctx;
     sha256_init(&ctx);
@@ -553,7 +560,7 @@ static bool blob_digest_ok(const uint8_t *want20) {
         }
         total += n;
     }
-    fclose(f);
+    if (f != s_blob.file) fclose(f);
     uint8_t digest[32];
     sha256_final(digest, &ctx);
     return total == s_blob.size && ~crc == s_blob.crc && memcmp(digest, want20, 20) == 0;
