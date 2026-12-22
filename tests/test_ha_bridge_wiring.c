@@ -7,7 +7,8 @@
  *  - the daemon hands the bridge the gated lock (config_store_lock_for_write), which the forget
  *    takes: a forget while a catalog is applied is refused (409), not run on a stale copy.
  *  - hub_rf gets each change of "connected" and of a Home Assistant device's state, and all of
- *    them at start and after a post that failed (docs/HARMONY_RF_PROTOCOL.md 5.3).
+ *    them at start and after a post that failed (docs/HARMONY_RF_PROTOCOL.md 5.3), from a thread of
+ *    its own: a hub_rf that answers slowly holds up nobody else.
  * Built by tests/suite.d/17-ha-bridge.sh.
  */
 #include <stdio.h>
@@ -24,8 +25,6 @@
 #include "cJSON.h"
 
 #include <pthread.h>
-#include <stdio.h>
-#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -54,14 +53,16 @@ int http_auth_is_enabled(void) { return 1; }
 static int g_events;
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; g_events++; cJSON_Delete(payload); }
 /* hub_rf's loopback route of the bridge's state (docs/HARMONY_RF_PROTOCOL.md 5.3) */
-static int g_rf_posts, g_rf_answer = 200;
+static pthread_mutex_t g_rf_mu = PTHREAD_MUTEX_INITIALIZER; /* the posts come from the bridge's thread */
+static volatile int g_rf_posts, g_rf_answer = 200, g_rf_delay_ms;
 static char g_rf_path[64], g_rf_body[8192];
-static int g_rf_state_posts;
+static volatile int g_rf_state_posts;
 static size_t g_rf_longest;
 static char g_rf_states[32768]; /* the bodies of POST /api/rf/ha-state, one after another */
 int hub_rf_request(const char *method, const char *path, const char *body) {
     (void)method;
-    g_rf_posts++;
+    if (g_rf_delay_ms) usleep((useconds_t)g_rf_delay_ms * 1000);
+    pthread_mutex_lock(&g_rf_mu);
     snprintf(g_rf_path, sizeof(g_rf_path), "%s", path ? path : "");
     snprintf(g_rf_body, sizeof(g_rf_body), "%s", body ? body : "");
     if (path && strcmp(path, "/api/rf/ha-state") == 0) {
@@ -72,7 +73,10 @@ int hub_rf_request(const char *method, const char *path, const char *body) {
         cJSON_Delete(j);
         strncat(g_rf_states, g_rf_body, sizeof(g_rf_states) - strlen(g_rf_states) - 1);
     }
-    return g_rf_answer;
+    g_rf_posts++;
+    int answer = g_rf_answer;
+    pthread_mutex_unlock(&g_rf_mu);
+    return answer;
 }
 /* device_state.c: the states of the devices, which the bridge passes on to hub_rf */
 static void (*g_state_listener)(const cJSON *payload);
@@ -101,7 +105,7 @@ static int g_hooks_set;
 void ha_bridge_set_hooks(const ha_bridge_hooks_t *h) { g_hooks = *h; g_hooks_set = 1; }
 void ha_bridge_set_state_path(const char *path) { (void)path; }
 int ha_bridge_init(void) { return 0; }
-static int g_connected;
+static volatile int g_connected;
 int ha_bridge_current(int *fd, unsigned int *gen) {
     (void)fd; (void)gen;
     return g_connected;
@@ -171,60 +175,73 @@ static void emit_connected(int connected) {
     g_hooks.emit(st);
 }
 
+static void rf_forget(void) {
+    pthread_mutex_lock(&g_rf_mu);
+    g_rf_posts = g_rf_state_posts = 0;
+    g_rf_longest = 0;
+    g_rf_states[0] = '\0';
+    pthread_mutex_unlock(&g_rf_mu);
+}
+
+/* The main loop's passes until n posts came, for up to 7 s (a failed post is tried again after
+ * 5 s), then a little longer for one too many. Returns whether there are n. */
+static int posts_are(int n) {
+    for (int i = 0; i < 700 && g_rf_posts < n; i++) {
+        ha_bridge_daemon_tick();
+        usleep(10000);
+    }
+    for (int i = 0; i < 10; i++) {
+        ha_bridge_daemon_tick();
+        usleep(10000);
+    }
+    return g_rf_posts == n;
+}
+
+static long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+/* a hub_daemon that starts posts "connected" and every state once */
+static void test_rf_start(void) {
+    rf_forget();
+    g_entries = 2;
+    g_connected = 0;
+    CHECK(posts_are(2) && g_rf_state_posts == 1, "start: hub_rf gets the bridge and the states, once");
+    CHECK(strcmp(g_rf_states, "{\"all\":[\"10\",\"11\"],\"devices\":["
+                 "{\"device\":\"10\",\"available\":true,\"power\":\"on\",\"level\":null,\"volume\":0.25,\"muted\":false,\"input\":\"HDMI 1\"},"
+                 "{\"device\":\"11\",\"available\":true,\"power\":\"on\",\"level\":null,\"volume\":0.25,\"muted\":false,\"input\":\"HDMI 1\"}]}") == 0,
+          "start: the Home Assistant devices, named as all there are, with the fields of RF_MSG_HA_STATE, no other device");
+}
+
 /* hub_rf is told the bridge's state only when "connected" changes, and again after a failed post */
 static void test_tell_rf(void) {
     CHECK(g_hooks.emit != NULL, "the daemon sets the emit hook");
     if (!g_hooks.emit) return;
-    g_rf_posts = 0;
+    rf_forget();
     g_events = 0;
     emit_connected(1);
-    CHECK(g_rf_posts == 1 && strcmp(g_rf_path, "/api/rf/ha-bridge") == 0 && strcmp(g_rf_body, "{\"connected\":true}") == 0,
+    CHECK(posts_are(1) && strcmp(g_rf_path, "/api/rf/ha-bridge") == 0 && strcmp(g_rf_body, "{\"connected\":true}") == 0,
           "connected: hub_rf is told");
     emit_connected(1);
-    CHECK(g_rf_posts == 1 && g_events == 2, "the same state again: the event goes, hub_rf is not told twice");
-    g_rf_answer = -1;
-    emit_connected(0);
-    CHECK(g_rf_posts == 2 && strcmp(g_rf_body, "{\"connected\":false}") == 0, "away: hub_rf is told (not running)");
-    g_rf_answer = 200;
-    emit_connected(0);
-    CHECK(g_rf_posts == 3, "after a failed post the same state is told again");
-    emit_connected(0);
-    CHECK(g_rf_posts == 3, "... once");
+    CHECK(posts_are(1) && g_events == 2, "the same state again: the event goes, hub_rf is not told twice");
     /* a thread emits the status it built before the bridge left, after the one that says so */
+    emit_connected(0);
+    CHECK(posts_are(2) && strcmp(g_rf_body, "{\"connected\":false}") == 0, "away: hub_rf is told");
     cJSON *old = cJSON_CreateObject();
     cJSON_AddBoolToObject(old, "connected", 1);
     g_hooks.emit(old);
-    CHECK(g_rf_posts == 3, "a late event of the state before: hub_rf keeps the state now");
-}
-
-static void rf_forget(void) {
-    g_rf_posts = g_rf_state_posts = 0;
-    g_rf_longest = 0;
-    g_rf_states[0] = '\0';
-}
-
-/* The tick waits 5 s after a try: call it for up to 7 s, until it posts */
-static void tick_until_post(void) {
-    for (int i = 0; i < 70 && !g_rf_posts; i++) {
-        ha_bridge_daemon_tick();
-        if (!g_rf_posts) usleep(100000);
-    }
+    CHECK(posts_are(2), "a late event of the state before: hub_rf keeps the state now");
+    g_rf_answer = -1;
+    emit_connected(1);
+    CHECK(posts_are(3), "connected: hub_rf is told (not running)");
+    g_rf_answer = 200;
+    rf_forget();
+    CHECK(posts_are(2) && g_rf_state_posts == 1, "after a failed post: the bridge and the states again, once");
 }
 
 static void test_rf_states(void) {
-    /* a hub_daemon that starts posts "connected" and every state once */
-    rf_forget();
-    g_entries = 2;
-    g_connected = 0;
-    ha_bridge_daemon_tick();
-    CHECK(g_rf_posts == 2 && g_rf_state_posts == 1, "start: hub_rf gets the bridge and the states");
-    CHECK(strcmp(g_rf_states, "{\"devices\":["
-                 "{\"device\":\"10\",\"available\":true,\"power\":\"on\",\"level\":null,\"volume\":0.25,\"muted\":false,\"input\":\"HDMI 1\"},"
-                 "{\"device\":\"11\",\"available\":true,\"power\":\"on\",\"level\":null,\"volume\":0.25,\"muted\":false,\"input\":\"HDMI 1\"}]}") == 0,
-          "start: the Home Assistant devices with the fields of RF_MSG_HA_STATE, no other device");
-    ha_bridge_daemon_tick();
-    CHECK(g_rf_posts == 2, "start: once");
-
     /* a device_state event: its devices, a removed one too */
     CHECK(g_state_listener != NULL, "the daemon listens to the device states");
     if (!g_state_listener) return;
@@ -232,31 +249,58 @@ static void test_rf_states(void) {
     cJSON *ev = cJSON_Parse("{\"devices\":[{\"device\":\"10\",\"source\":\"ha\",\"available\":true,\"power\":\"off\",\"muted\":true},"
                             "{\"device\":\"11\",\"removed\":true},{\"device\":\"1\",\"source\":\"bt_link\",\"available\":false}]}");
     g_state_listener(ev);
-    CHECK(g_rf_posts == 1 && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"10\",\"available\":true,\"power\":\"off\",\"muted\":true},"
-                                                "{\"device\":\"11\",\"removed\":true}]}") == 0,
-          "an event: its Home Assistant devices, a removed one as removed");
+    CHECK(posts_are(1) && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"11\",\"removed\":true},"
+                                              "{\"device\":\"10\",\"available\":true,\"power\":\"off\",\"muted\":true}]}") == 0,
+          "an event: its Home Assistant devices, the removed one first");
+
+    /* hub_rf answers slowly: the main loop goes on, and the latest state replaces the ones that wait */
+    rf_forget();
+    g_rf_delay_ms = 500;
+    long t0 = now_ms();
+    for (int i = 1; i <= 5; i++) {
+        char t[160];
+        snprintf(t, sizeof(t), "{\"devices\":[{\"device\":\"10\",\"source\":\"ha\",\"available\":true,\"power\":\"on\",\"level\":0.%d}]}", i);
+        cJSON *e = cJSON_Parse(t);
+        g_state_listener(e);
+        cJSON_Delete(e);
+        emit_connected(1);
+        ha_bridge_daemon_tick();
+        usleep(20000); /* the first one is on its way */
+    }
+    long took = now_ms() - t0;
+    CHECK(took < 400, "a slow hub_rf: the main loop does not wait for it");
+    CHECK(posts_are(2) && strstr(g_rf_states, "\"level\":0.1") && strstr(g_rf_states, "\"level\":0.5") &&
+          !strstr(g_rf_states, "\"level\":0.3"), "... and gets the first state, then only the latest");
+    g_rf_delay_ms = 0;
 
     /* the post fails: everything again a few seconds later, in posts hub_rf can take whole */
     g_rf_answer = -1;
+    rf_forget();
     g_state_listener(ev);
+    CHECK(posts_are(1), "a post that fails is not tried again at once");
     g_rf_answer = 200;
     cJSON_Delete(ev);
     rf_forget();
     g_entries = 64;
-    g_connected = 1;
-    tick_until_post();
+    for (int i = 0; i < 700 && !strstr(g_rf_states, "\"device\":\"73\""); i++) {
+        ha_bridge_daemon_tick();
+        usleep(10000);
+    }
+    usleep(100000);
     CHECK(g_rf_posts > 2 && strstr(g_rf_states, "\"device\":\"73\"") && strstr(g_rf_states, "\"device\":\"10\""),
           "after a failed post: the bridge and all 64 states again, over several posts");
     CHECK(g_rf_longest > 0 && g_rf_longest < 3600, "... each under hub_rf's request buffer");
-    int n = 0;
+    int n = 0, all = 0;
     for (const char *q = g_rf_states; (q = strstr(q, "\"device\":")); q++) n++;
-    CHECK(n == 64, "... every device once");
+    for (const char *q = g_rf_states; (q = strstr(q, "\"all\":")); q++) all++;
+    CHECK(n == 64 && all == 1, "... every device once, the first post names them all");
 }
 
 int main(void) {
     printf("[-] write gate and daemon hooks of the Home Assistant bridge\n");
     test_gate();
     test_daemon_hooks();
+    test_rf_start();
     test_tell_rf();
     test_rf_states();
     if (g_failures) {

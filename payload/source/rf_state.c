@@ -55,6 +55,7 @@ remote_version_t g_remote_versions[MAX_PAIRED_REMOTES] = {
 };
 #undef RV_UNKNOWN
 rf_ha_pages_t g_rf_ha_pages[MAX_PAIRED_REMOTES];
+pthread_mutex_t g_rf_ha_pages_lock = PTHREAD_MUTEX_INITIALIZER;
 
 remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 
@@ -481,7 +482,9 @@ void rf_slot_forget(uint8_t slot) {
     v->remote_id[0] = '\0';
     v->skin = 0;
     v->ota_sent[0] = '\0';
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
     memset(&g_rf_ha_pages[i], 0, sizeof(g_rf_ha_pages[i]));
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
     memset(&g_remote_batteries[i], 0, sizeof(g_remote_batteries[i]));
     memset(&g_remote_link[i], 0, sizeof(g_remote_link[i])); /* the gone remote's frame and key counts */
     char path[160];
@@ -1328,6 +1331,7 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
     }
     char pages[RF_MAX_DEVICES * 22 + 64] = ""; /* one page: its id, 8 hex digits and 6 more characters */
     const rf_ha_pages_t *h = &g_rf_ha_pages[slot - 1];
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
     if (h->valid && h->n > 0) {
         size_t pl = (size_t)snprintf(pages, sizeof(pages), ",\"ha_pages\":{\"config_version\":%u,\"pages\":{",
                                      h->config_version);
@@ -1342,6 +1346,7 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         }
         snprintf(pages + pl, sizeof(pages) - pl, "}}");
     }
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
     n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld%s}\n",
                  slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL), pages);
     return (n > 0 && (size_t)n < len) ? n : -1;
@@ -1447,6 +1452,7 @@ void rf_state_load_version_file(int slot) {
                 }
             }
             rf_ha_pages_t *h = &g_rf_ha_pages[slot - 1];
+            pthread_mutex_lock(&g_rf_ha_pages_lock);
             memset(h, 0, sizeof(*h));
             const cJSON *jp = cJSON_GetObjectItemCaseSensitive(vroot, "ha_pages");
             const cJSON *jpv = cJSON_GetObjectItemCaseSensitive(jp, "config_version");
@@ -1459,6 +1465,7 @@ void rf_state_load_version_file(int slot) {
             }
             h->valid = cJSON_IsNumber(jpv);
             h->config_version = h->valid ? (uint8_t)jpv->valueint : 0;
+            pthread_mutex_unlock(&g_rf_ha_pages_lock);
             cJSON_Delete(vroot);
         }
     }

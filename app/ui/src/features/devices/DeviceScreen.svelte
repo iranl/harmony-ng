@@ -2,7 +2,7 @@
   import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -26,6 +26,7 @@
   import { powerCommands, type PowerAction } from '../../lib/services/devices';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import { useTopBar } from '../shell/top-bar.svelte';
+  import { createWindowSize, type WindowSize } from '../shell/window-size.svelte';
   import { CommandSender } from './command-sender.svelte';
   import Button from '../../lib/components/Button.svelte';
   import { isMacro, macroTargets } from '../../lib/services/commands';
@@ -71,6 +72,7 @@
     sender?: CommandSender;
     /** The client the command editors save with, and the remote reads its layout with. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
+    windowSize?: WindowSize;
   }
 
   let {
@@ -80,12 +82,15 @@
     session = appSession(),
     sender = new CommandSender(),
     http = appHubHttp,
+    // A window without media queries (jsdom) is a narrow one.
+    windowSize = typeof window.matchMedia === 'function' ? createWindowSize() : undefined,
   }: Props = $props();
 
   const router = getRouter();
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
   inventory.follow();
+  onDestroy(() => windowSize?.destroy());
 
   type View = 'controls' | 'remote' | 'commands';
   const VIEW_PATHS: Record<View, string> = {
@@ -125,6 +130,8 @@
   // pick is also what the editors that add a command (lots 15 and 16) save the command over.
   let picked = $state<TransportChoice | null>(null);
   const admin = $derived(session.role === 'admin');
+  const expanded = $derived(windowSize?.current === 'expanded');
+  const settingsPath = $derived(fillPattern('/devices/:id/settings', { id }));
   // The command editors: a command, or a sequence (new while `macro` is null).
   let editing = $state<DeviceCommand | null>(null);
   let macroOpen = $state(false);
@@ -222,12 +229,13 @@
 
   useTopBar(() => {
     const actions: TopBarAction[] = [];
-    if (admin && device) {
+    // On an expanded window the settings are under the tabs, with their name.
+    if (admin && device && !expanded) {
       actions.push({
         id: 'settings',
         label: t('devices.settings'),
         icon: gearGlyph,
-        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
+        onclick: () => void router.navigate(settingsPath),
       });
     }
     // One power command is a button; more open a menu.
@@ -256,44 +264,75 @@
   <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
 {/snippet}
 
-{#snippet page(device: Device)}
+{#snippet picker(device: Device)}
+  <SelectField
+    label={t('terms.device')}
+    options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
+      value: each.id,
+      label: each.name,
+    }))}
+    value={device.id}
+    onchange={switchTo}
+  />
+{/snippet}
+
+{#snippet stateStrip(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
-  <div class="selector" class:controls={view === 'controls'}>
-    <div class="identity">
-      <SelectField
-        label={t('terms.device')}
-        options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
-          value: each.id,
-          label: each.name,
-        }))}
-        value={device.id}
-        onchange={switchTo}
-      />
-      <p class="properties">{deviceProperties(device)}</p>
-    </div>
-    {#if power}
-      <ul class="state-strip" aria-label={t('devices.state')}>
-        <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
-        {#each stateDetails(state, true) as detail, index (index)}
-          <li><Chip label={detail} /></li>
-        {/each}
-      </ul>
-    {/if}
+  {#if power}
+    <ul class="state-strip" aria-label={t('devices.state')}>
+      <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
+      {#each stateDetails(state, true) as detail, index (index)}
+        <li><Chip label={detail} /></li>
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
 
-    <SegmentedTabs
-      id="device-view"
-      label={t('devices.views')}
-      segments={[
-        { id: 'remote', label: t('terms.remote') },
-        ...(panel ? [{ id: 'controls', label: t('equipment.controls') }] : []),
-        { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
-      ]}
-      selected={view}
-      onselect={(segment) => void show(segment as View)}
-      panelId={(id) => `device-view-${id}`}
-    />
-  </div>
+{#snippet tabs()}
+  <SegmentedTabs
+    id="device-view"
+    label={t('devices.views')}
+    segments={[
+      { id: 'remote', label: t('terms.remote') },
+      ...(panel ? [{ id: 'controls', label: t('equipment.controls') }] : []),
+      { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
+    ]}
+    selected={view}
+    onselect={(segment) => void show(segment as View)}
+    panelId={(id) => `device-view-${id}`}
+  />
+{/snippet}
+
+{#snippet page(device: Device)}
+  {#if expanded}
+    <div class="header">
+      <div class="header-row">
+        {@render picker(device)}
+        {@render tabs()}
+      </div>
+      <div class="header-about">
+        <div class="header-row">
+          <p class="properties">{deviceProperties(device)}</p>
+          {@render stateStrip(device)}
+        </div>
+        {#if admin}
+          <Button variant="outlined" size="small" href={`#${settingsPath}`} class="settings">
+            <Icon paths={gearPaths} size={20} />{t('devices.settings')}
+          </Button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="selector" class:controls={view === 'controls'}>
+      <div class="identity">
+        {@render picker(device)}
+        <p class="properties">{deviceProperties(device)}</p>
+      </div>
+      {@render stateStrip(device)}
+      {@render tabs()}
+    </div>
+  {/if}
   <div
     class="panel"
     role="tabpanel"
@@ -411,6 +450,62 @@
 {/snippet}
 
 <style>
+  /* An expanded window: the picker and the tabs on one row, the same on every tab. It wraps only
+     when the text is too large for one row. */
+  .header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: 720px;
+  }
+
+  .header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  /* The tabs' track is higher than the field by its padding: centred on it, under the label. */
+  .header > .header-row {
+    align-items: flex-end;
+  }
+  .header-row > :global(.field) {
+    flex: 1 1 12rem;
+    margin-bottom: var(--space-1);
+  }
+
+  /* Room for the longest language beside the picker at 840 px, in a wide font too. */
+  .header-row :global(.segment) {
+    padding-inline: var(--space-4);
+  }
+
+  /* Each tab keeps the room of its bold label, so choosing one moves nothing. */
+  .header-row :global(.segment)::after {
+    content: attr(data-label);
+    display: block;
+    height: 0;
+    overflow: hidden;
+    font-weight: 600;
+    visibility: hidden;
+  }
+
+  /* Many states wrap beside the settings, which keep their place. */
+  .header-about {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .header-row .state-strip {
+    margin: 0;
+  }
+
+  .header-about > :global(.settings) {
+    flex: none;
+  }
+
   .controls {
     display: flex;
     align-items: flex-end;

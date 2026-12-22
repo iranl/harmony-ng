@@ -5,8 +5,8 @@
 
   /**
    * A wizard's page (docs/UI_DESIGN.md 10.2): its steps, the step's question (26 px asked, 24
-   * the nearest type size) and line of help, the step, and a bar at the bottom with Back and a
-   * Next that says where it goes, the app snackbar kept above it.
+   * the nearest type size) and line of help, the step, and a bar at the bottom with its
+   * messages and buttons (Back, Next, Save), the app snackbar kept above it.
    */
   interface Props {
     /** Accessible name of the list of steps. */
@@ -24,7 +24,7 @@
     children: Snippet;
     /** The bar's buttons, at its end. */
     actions: Snippet;
-    /** A button at the bar's start, away from Next (Delete). */
+    /** The bar's start, away from Next: messages to keep in sight, and Delete. */
     start?: Snippet;
   }
 
@@ -96,6 +96,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-3);
     padding: var(--space-3) 0;
     border-top: 1px solid var(--divider);
@@ -104,5 +105,16 @@
 
   .spacer {
     flex: 1;
+  }
+
+  /* Back, Next and Save share a line of a 360 px phone. */
+  @media (max-width: 599px) {
+    .bar {
+      column-gap: var(--space-2);
+    }
+
+    .bar :global(.button) {
+      padding-inline: var(--space-4);
+    }
   }
 </style>

@@ -182,6 +182,13 @@ def sync_flag(hub):
     return os.path.join(hub.data_dir, "rf_sync_pending.flag")
 
 
+def write_sync_notice(hub, details):
+    with open(os.path.join(hub.data_dir, "rf_sync_pending_details.json"), "w") as f:
+        f.write(details)
+    with open(sync_flag(hub), "w") as f:
+        f.write("1\n")
+
+
 def sync_details(hub):
     try:
         with open(os.path.join(hub.data_dir, "rf_sync_pending_details.json")) as f:
@@ -802,10 +809,14 @@ def main():
 
         # ---- kept names: a command renamed on the Hub stays renamed
         sent = dict(renamed, commands=[dict(c, name="Toggle") if c["key"] == "toggle" else c for c in renamed["commands"]])
+        write_sync_notice(hub, '{"slot":2,"diff":"brightness: 50->80"}')
         r = bridge.catalog(catalog([sent, SCENES]))
         check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True
               and r.get("keptNames") == [{"key": LIGHTS["key"], "command": "toggle", "name": "PowerToggle", "sent": "Toggle"}],
               "renamed device applied, the command keeps its name (keptNames)", str(r)[:300])
+        time.sleep(0.5)
+        check(sync_details(hub).get("slot") == 0 and "ha_only" not in sync_details(hub),
+              "a notice for one remote's settings does not hide a catalog's change: a sync for every remote", str(sync_details(hub)))
 
         # ---- another instance: 409 with the stored one
         other = Bridge(admin_tok)
@@ -847,8 +858,12 @@ def main():
             {"type": "Command", "deviceId": scenes_id, "command": "Movie"}]}, session)
         check(st == 200, "activity naming the scenes saved", "%s %s" % (st, r))
         time.sleep(5.2)
+        write_sync_notice(hub, '{"slot":0,"diff":"kept"}')
         r = bridge.catalog(catalog([]))
         check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True, "catalog without entries applied", str(r))
+        time.sleep(0.5)
+        check(sync_details(hub).get("diff") == "kept", "a notice for every remote covers a catalog's change: kept",
+              str(sync_details(hub)))
         has = {d["id"]: d for d in ha_devices(hub)}
         check(lights_id not in has, "the lights, named by nothing, are removed", str(list(has)))
         sc = has.get(scenes_id, {})

@@ -478,7 +478,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
   picked. 29 of 36 set."), with an undo;
 - a flow that edits something that exists has "Save changes" beside Back and Next on every step,
   enabled once something changed. When another step has a problem, it opens that step and says
-  what is wrong instead of saving;
+  what is wrong instead of saving. When the changes brought a new warning, it opens Review, which
+  shows it, before saving. Under 840 px, the labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
   Hub accepted the save.
 
@@ -599,7 +600,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 700 KiB for the whole app with
+  load (the page, what it loads and one language), under 750 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.

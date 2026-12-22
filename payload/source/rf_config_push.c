@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "rf_plugin.h"
 #include "rf_config_push.h"
 #include "device_cmd_find.h"
 #include "rf_spi.h"
@@ -42,14 +43,6 @@ static void slot_table_now(uint8_t *table);
  * once it is delivered (rf_ha_page.h) */
 static rf_ha_pages_t s_push_pages[MAX_PAIRED_REMOTES];
 
-/* A HomeAssistant device of the bridge (docs/API.md 12.3): type HomeAssistant with ha.key. One
-   without ha.key is a plain device and is sent as any other. */
-static int push_is_ha_device(const cJSON *d) {
-    const cJSON *j_t = cJSON_GetObjectItemCaseSensitive(d, "type");
-    return cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0 &&
-           cJSON_IsString(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "ha"), "key"));
-}
-
 /* Kept but no longer exported (12.3): its commands are refused, so it is not pushed (5.3) */
 static int push_ha_exported(const cJSON *d) {
     return !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "ha"), "exported"));
@@ -65,7 +58,7 @@ int rf_push_devices(const cJSON *devs_arr, const cJSON **out, char ids[][32], in
         cJSON_ArrayForEach(d, devs_arr) {
             /* Hidden from the remote's device pages and activity cards only */
             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d, "hideOnRemote"))) continue;
-            int is_ha = push_is_ha_device(d);
+            int is_ha = rf_is_ha_device(d);
             if (is_ha != pass || (is_ha && !push_ha_exported(d))) continue;
             const cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
             char id[32] = {0};
@@ -466,8 +459,8 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3) {
-        printf("[-] Config push skipped: RF OTA in progress on slot %d\n", g_rf_ota.target_slot);
+    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+        printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
         s_skipped_for_update = true;
         pthread_mutex_unlock(&push_lock);
         return NULL;
@@ -711,9 +704,9 @@ static void *config_push_once(void *arg) {
                         devs[i].name[sizeof(devs[0].name) - 1] = '\0';
                         devs[i].icon_type = rf_activity_icon_type(icon_str, name_str, type_str);
                         /* A Home Assistant device with no icon of its own and a name of no keyword: no
-                           type rather than the TV default, so the remote draws its kind's icon (5.3); a
-                           remote without the Home Assistant devices guesses from the name as before */
-                        if (strcasecmp(type_str, "HomeAssistant") == 0 &&
+                           type rather than the TV default, so the remote draws its kind's icon (5.3). A
+                           remote without the Home Assistant devices does not get it. */
+                        if (i >= plain_count &&
                             !rf_activity_icon_from_icon(icon_str) && !rf_activity_icon_match(name_str))
                             devs[i].icon_type = 0;
 
@@ -1677,7 +1670,9 @@ static void *config_push_once(void *arg) {
                the HomeAssistant devices it now holds. */
             s_push_pages[target_slot - 1].valid = true;
             s_push_pages[target_slot - 1].config_version = config_ver;
+            pthread_mutex_lock(&g_rf_ha_pages_lock);
             g_rf_ha_pages[target_slot - 1] = s_push_pages[target_slot - 1];
+            pthread_mutex_unlock(&g_rf_ha_pages_lock);
             rf_state_note_config_pushed(target_slot, config_ver);
             /* the custom icons chosen for the Home Assistant levels, RF_MSG_HA_BRIDGE and the
                devices' states (5.3) */
@@ -1789,7 +1784,7 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy()) return 0;
+    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
     s_skipped_for_update = false;

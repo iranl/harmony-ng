@@ -6,6 +6,7 @@
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_config_push.h"
+#include "rf_plugin.h"
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "cJSON.h"
@@ -102,9 +103,18 @@ static bool is_recipient_locked(int idx) {
 static bool slot_has_locked(int idx, const char *id) {
     if (s_slot[idx].pushed < 0) return true;
     const rf_ha_pages_t *p = &g_rf_ha_pages[idx];
-    for (int i = 0; i < p->n; i++)
-        if (strcmp(p->page[i].id, id) == 0) return true;
-    return false;
+    bool has = false;
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
+    for (int i = 0; i < p->n && !has; i++) has = strcmp(p->page[i].id, id) == 0;
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
+    return has;
+}
+
+static bool slot_has_pages(int idx) {
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
+    bool has = g_rf_ha_pages[idx].n > 0;
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
+    return has;
 }
 
 static void forget_acks_locked(ha_slot_t *s) {
@@ -119,6 +129,12 @@ static void state_changed_locked(int i) {
         s_slot[k].pending[i] = true;
         s_slot[k].try_now = true;
     }
+}
+
+/* The device is gone: its entry is free */
+static void drop_state_locked(int i) {
+    memset(&s_states[i], 0, sizeof(s_states[i]));
+    for (int k = 0; k < MAX_PAIRED_REMOTES; k++) s_slot[k].acked[i] = false;
 }
 
 static uint16_t thousandths(const cJSON *j) {
@@ -141,8 +157,7 @@ static int apply_state_locked(const cJSON *it, bool only_new) {
     }
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "removed"))) {
         if (at < 0) return 0;
-        memset(&s_states[at], 0, sizeof(s_states[at]));
-        for (int k = 0; k < MAX_PAIRED_REMOTES; k++) s_slot[k].acked[at] = false;
+        drop_state_locked(at);
         return 1;
     }
     if (at >= 0 && only_new) return 0;
@@ -263,10 +278,10 @@ static bool read_missing(void) {
 
 /* ---- the frames ---- */
 
-/* A push or a remote update has the radio: these frames wait and go after it. The push's own
- * thread sends them at the end of each remote's push. */
+/* A push, a remote update or a remote plugin's transfer has the radio: these frames wait and go
+ * after it. The push's own thread sends them at the end of each remote's push. */
 static bool radio_taken(bool from_push) {
-    return is_ota_busy() || g_rf_ota.status_code == 3 || (!from_push && rf_config_push_active());
+    return is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy() || (!from_push && rf_config_push_active());
 }
 
 /* The input's index among the options the remote holds, RF_HA_INPUT_NONE for none */
@@ -499,7 +514,7 @@ void rf_ha_start(void) {
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
         forget_acks_locked(&s_slot[i]);
         /* an image chosen while the remote slept may not have reached it */
-        s_slot[i].icon_tries = g_rf_ha_pages[i].n > 0 ? ICON_TRIES : 0;
+        s_slot[i].icon_tries = slot_has_pages(i) ? ICON_TRIES : 0;
         s_slot[i].try_now = true;
     }
     pthread_mutex_unlock(&s_lock);
@@ -535,11 +550,20 @@ int rf_ha_bridge_set(int connected) {
     return changed;
 }
 
-int rf_ha_states_set(const cJSON *devices) {
+int rf_ha_states_set(const cJSON *devices, const cJSON *all) {
     if (!cJSON_IsArray(devices)) return -1;
     int changed = 0;
     const cJSON *it = NULL;
     pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < STATES_MAX && cJSON_IsArray(all); i++) {
+        if (!s_states[i].id[0]) continue;
+        bool named = false;
+        cJSON_ArrayForEach(it, all) named = named || (cJSON_IsString(it) && strcmp(it->valuestring, s_states[i].id) == 0);
+        if (!named) {
+            drop_state_locked(i);
+            changed++;
+        }
+    }
     cJSON_ArrayForEach(it, devices) changed += apply_state_locked(it, false);
     pthread_mutex_unlock(&s_lock);
     if (changed) sender_start();
@@ -596,7 +620,7 @@ void rf_ha_after_push(uint8_t slot, const uint16_t *synced, int synced_count) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     pthread_mutex_lock(&s_lock);
     ha_slot_t *s = &s_slot[slot - 1];
-    s->pushed = g_rf_ha_pages[slot - 1].n > 0;
+    s->pushed = slot_has_pages(slot - 1);
     s->hold = false;
     forget_acks_locked(s); /* the remote emptied its tables */
     s->icon_tries = s->pushed ? ICON_TRIES : 0;

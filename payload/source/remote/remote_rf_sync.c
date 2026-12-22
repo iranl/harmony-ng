@@ -5,6 +5,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
+#include "remote_plugin.h"
 #include "remote_ui.h"
 
 #include <stdio.h>
@@ -88,7 +89,7 @@ static void stream_start(void) {
 void remote_stream_tick(uint64_t now_ms) {
     if (!s_stream_active || ms_since(now_ms, s_stream_last_ms) < STREAM_QUIET_MS) return;
     s_stream_active = false;
-    if (!g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
+    if (!g_is_ota_updating && !remote_plugin_blob_active()) remote_rf_set_power_mode(RF_PM_ACTIVE);
     printf("[*] Streamed config push ended (%u frames in order)\n", (unsigned)s_stream_contig);
 }
 
@@ -103,6 +104,7 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     pthread_mutex_unlock(&g_ota_lock);
     if (ota_frame) return;
     if (handle_icon_frame(f)) return;
+    if (remote_plugin_handle_frame(f)) return;
 
     if (f->flags & RF_FLAG_STREAM) {
         if (!s_stream_active) return; /* left over from a push that ended */
@@ -1076,7 +1078,11 @@ void *rf_rx_worker(void *arg) {
            where a typed frame has its type is part of the chunk index, and rf_is_valid_frame()
            below would take it for an unpair notice, a settings push or a sleep request. */
         if (n >= 32 && pkt[0] == 0x20 && RF_IS_HUB_SUBID(pkt[2]) && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
-            if (g_is_ota_updating) {
+            if (!g_is_ota_updating && remote_plugin_blob_active()) {
+                /* the same frames carry a plugin package (RF_MSG_BLOB_START) */
+                g_last_hub_frame_ms = get_monotonic_ms();
+                remote_plugin_blob_data(pkt);
+            } else if (g_is_ota_updating) {
                 g_last_hub_frame_ms = get_monotonic_ms();
                 pthread_mutex_lock(&g_ota_lock);
                 handle_ota_data_frame(pkt);
@@ -1174,6 +1180,7 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    (f.msg_type >= RF_MSG_BLOB_START && f.msg_type <= RF_MSG_PLUGIN_DATA) ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();
                     if (!g_rf_link_connected) {

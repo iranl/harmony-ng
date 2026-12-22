@@ -145,7 +145,9 @@ for (const layout of layouts) {
       const hub = await fakeHub(page);
       await page.goto('/#/devices/2001');
 
-      await page.getByRole('button', { name: 'Device settings' }).click();
+      // The wheel in the top bar, or the named link under the tabs of an expanded window.
+      const role = layout.name === 'expanded' ? 'link' : 'button';
+      await page.getByRole(role, { name: 'Device settings' }).click();
       await expect(page).toHaveURL(/#\/devices\/2001\/settings$/);
       await expect(page.getByRole('heading', { name: 'Device settings' })).toBeVisible();
       const save = page.getByRole('button', { name: 'Save' });

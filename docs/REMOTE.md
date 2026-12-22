@@ -20,6 +20,10 @@ These framebuffer captures show an earlier build. For the current layout, type s
 To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
 
 See [Remote themes](REMOTE_THEMES.md) for the built-in themes, Neon downloads, and icon priority.
+On the Linux 6.18 system a remote also takes themes and apps from the Hub over the radio:
+see [Remote plugins](REMOTE_PLUGINS.md). They live in `/data/themes/<id>/` (with a
+`manifest.json`), `/data/plugins/<id>/` and `/data/plugin-data/<id>/`; a firmware update keeps
+them, a factory reset removes them.
 
 ## Serial Console & U-Boot (UART)
 Baud rate: `115200 8N1` on serial pad.

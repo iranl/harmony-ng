@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -610,13 +611,17 @@ bool rf_label_matches_prefix(const char *label, const char *prefix) {
     return strncmp(san, prefix, 20) == 0;
 }
 
-/* Whether an entry of a device's "commands" is the one a remote named: its name, or its
-   label, which a push sends for a HomeAssistant command (12.2) and the remote then sends back */
-bool rf_device_cmd_matches_prefix(const cJSON *cmd, const char *prefix) {
+bool rf_is_ha_device(const cJSON *dev) {
+    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    return cJSON_IsString(jt) && strcasecmp(jt->valuestring, "HomeAssistant") == 0 &&
+           cJSON_IsString(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(dev, "ha"), "key"));
+}
+
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix) {
+    const cJSON *jl = rf_is_ha_device(dev) ? cJSON_GetObjectItemCaseSensitive(cmd, "label") : NULL;
+    if (cJSON_IsString(jl) && jl->valuestring[0]) return rf_label_matches_prefix(jl->valuestring, prefix);
     const cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItemCaseSensitive(cmd, "name");
-    if (cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix)) return true;
-    const cJSON *jl = cJSON_IsObject(cmd) ? cJSON_GetObjectItemCaseSensitive(cmd, "label") : NULL;
-    return cJSON_IsString(jl) && jl->valuestring[0] && rf_label_matches_prefix(jl->valuestring, prefix);
+    return cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix);
 }
 
 static const char *sbtn_display_label(const cJSON *item) {

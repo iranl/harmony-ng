@@ -544,11 +544,31 @@ void notify_rf_push_config(void) {
     write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
 }
 
+/* The remote the pending notice is for, 0 for all of them */
+static int pending_sync_slot(void) {
+    char buf[512];
+    FILE *f = fopen("/data/harmony/rf_sync_pending_details.json", "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *j = cJSON_Parse(buf);
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "slot");
+    int slot = cJSON_IsNumber(js) ? js->valueint : 0;
+    cJSON_Delete(j);
+    return slot;
+}
+
 /* Only HomeAssistant devices changed: a sync pending only for the remotes that take them
- * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice already
- * pending covers this change and is kept. */
+ * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice for every
+ * remote that is pending already covers this change and is kept. One for a single remote does not:
+ * it goes once that remote has its settings. There is one notice only, and that remote may take no
+ * Home Assistant devices, so both changes together become a notice for every remote. */
 void notify_rf_push_config_ha(void) {
-    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) return;
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
+        if (pending_sync_slot() > 0) notify_rf_push_config();
+        return;
+    }
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
                       "{\"slot\":0,\"ha_only\":true,"
                       "\"diff\":\"Home Assistant devices updated. Push settings to sync remotes.\"}\n");

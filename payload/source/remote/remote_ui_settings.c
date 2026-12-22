@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "harmony_version.h"
+#include "remote_plugin_app.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,9 +44,13 @@ const char *settings_theme_choice(int idx) {
     return idx >= 0 && idx < s_preview_count ? s_previews[idx].name : NULL;
 }
 
+int settings_category_count(void) {
+    return remote_plugin_app_count() > 0 ? SETTINGS_CATEGORY_MAX : SETTINGS_CATEGORY_APPS;
+}
+
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
-        case SETTINGS_VIEW_CATEGORIES: return 6;
+        case SETTINGS_VIEW_CATEGORIES: return settings_category_count();
         case SETTINGS_VIEW_ACTIVITIES: return 6;
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
         case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
@@ -65,6 +70,13 @@ int get_settings_sub_count(void) {
 #define SETTINGS_CAT_Y         UI_CONTENT_Y
 #define SETTINGS_CAT_H         43
 #define SETTINGS_CAT_GAP       3
+
+/* Six rows fill the page; a seventh (Apps, while apps are installed) makes them shorter, so
+ * every row stays on screen without scrolling (a row too short for its description drops it) */
+static int settings_cat_h(int n) {
+    int h = (FB_HEIGHT - SETTINGS_CAT_Y - (n - 1) * SETTINGS_CAT_GAP) / n;
+    return h < SETTINGS_CAT_H ? h : SETTINGS_CAT_H;
+}
 #define SETTINGS_UPDATE_INFO_Y (SETTINGS_LIST_Y + 5)
 #define SETTINGS_UPDATE_INFO_H 36
 
@@ -119,7 +131,7 @@ int settings_item_at(int x, int y) {
     bool categories = g_settings_subview == SETTINGS_VIEW_CATEGORIES;
     bool actions = g_settings_subview == SETTINGS_VIEW_UPDATE || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
                    g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_SUSPEND;
-    int h = categories ? SETTINGS_CAT_H : actions ? SETTINGS_ACTION_H : settings_list_height(g_settings_subview, n);
+    int h = categories ? settings_cat_h(n) : actions ? SETTINGS_ACTION_H : settings_list_height(g_settings_subview, n);
     for (int i = 0; i < n; i++) {
         int top = categories ? SETTINGS_CAT_Y + i * (h + SETTINGS_CAT_GAP) :
                   actions ? settings_action_y(i) : settings_list_y(g_settings_subview, i, h);
@@ -151,48 +163,58 @@ static bool setting_icon(int x, int y, int size, setting_icon_t icon) {
 }
 
 void render_settings_categories(void) {
-    int card_h = SETTINGS_CAT_H;
+    int n = settings_category_count();
+    int card_h = settings_cat_h(n);
+    if (g_selected_category >= n) g_selected_category = n - 1; /* the last app was removed */
 
-    const char *cat_names[6] = {
+    const char *cat_names[SETTINGS_CATEGORY_MAX] = {
         tr(STR_CAT_CONFIG),
         tr(STR_CAT_DISPLAY),
         tr(STR_CAT_TOUCH),
         tr(STR_CAT_POWER),
         tr(STR_CAT_SYSTEM),
-        tr(STR_CAT_UPDATE)
+        tr(STR_CAT_UPDATE),
+        tr(STR_APPS)
     };
-    const char *cat_descs[6] = {
+    const char *cat_descs[SETTINGS_CATEGORY_MAX] = {
         tr(STR_CAT_CONFIG_DESC),
         tr(STR_CAT_DISPLAY_DESC),
         tr(STR_CAT_TOUCH_DESC),
         tr(STR_CAT_POWER_DESC),
         tr(STR_CAT_SYSTEM_DESC),
-        tr(STR_CAT_UPDATE_DESC)
+        tr(STR_CAT_UPDATE_DESC),
+        tr(STR_CAT_APPS_DESC)
     };
-    static const setting_icon_t cat_icons[6] = {
+    static const setting_icon_t cat_icons[SETTINGS_CATEGORY_MAX] = {
         { "settings/preferences", "footer/devices" },
         { NULL, "hue/brightness" },
         { NULL, "gesture/gesturehand" },
         { NULL, "footer/flip" },
         { NULL, "pairing/connectHub" },
         { "settings/download", "footer/footermenu_sleeptimer" },
+        { "settings/apps", NULL },
     };
 
-    static const char *const art[] = {
+    static const char *const art[SETTINGS_CATEGORY_MAX] = {
         "categories/preferences", "categories/display", "categories/controls",
-        "categories/power", "categories/system", "categories/updates"
+        "categories/power", "categories/system", "categories/updates", "categories/apps"
     };
     bool rtl = remote_lang_is_rtl();
     bool ota = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < n; i++) {
         int y = SETTINGS_CAT_Y + i * (card_h + SETTINGS_CAT_GAP);
-        setting_row(y, card_h, i == g_selected_category, i == 5 || g_theme.glass_controls);
+        setting_row(y, card_h, i == g_selected_category, i == n - 1 || g_theme.glass_controls);
         bool large = g_theme.glass_controls &&
                      setting_icon(rtl ? FB_WIDTH - 40 : 12, y + (card_h - 28)/2, 28,
                                   (setting_icon_t){art[i], NULL});
         bool has_icon = large || setting_icon(rtl ? FB_WIDTH - 36 : 16, y + (card_h - 20)/2, 20, cat_icons[i]);
+        if (!has_icon && i == SETTINGS_CATEGORY_APPS) { /* four tiles, as the menu's Apps row */
+            int x0 = rtl ? FB_WIDTH - 36 : 16, y0 = y + (card_h - 18) / 2;
+            for (int t = 0; t < 4; t++) fb_fill_rect(x0 + (t % 2) * 10, y0 + (t / 2) * 10, 8, 8, RGB_WHITE);
+            has_icon = true;
+        }
         int inset = large ? 51 : has_icon ? 47 : 16;
-        if (g_theme.glass_controls && i < 5)
+        if (g_theme.glass_controls && i < n - 1)
             fb_fill_rect(rtl ? 12 : inset, y + card_h + 1, FB_WIDTH - inset - 12, 1, RGB_DIVIDER);
         const char *badge = i == 5 && ota ? tr(STR_DETAIL_FORMAT_UPDATE) :
                             i == 0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : NULL;

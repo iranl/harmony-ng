@@ -234,16 +234,18 @@ describe('AppShell', () => {
     expect(container.querySelector('.bottom-bar')).toBeNull();
   });
 
-  it('wraps the activity bar on expanded screens only', async () => {
+  it('has the wide activity bar on expanded screens only', async () => {
     setWidth(1024);
     const { control, stop } = activityHarness();
     try {
       renderWithActivities(control);
       const banner = await screen.findByRole('region', { name: 'Activities' });
 
-      expect(within(banner).getByRole('list')).toHaveClass('wrap');
+      const powerOff = within(banner).getByRole('button', { name: 'Power Off' });
+
+      expect(powerOff).toHaveTextContent('');
       setWidth(700);
-      await waitFor(() => expect(within(banner).getByRole('list')).not.toHaveClass('wrap'));
+      await waitFor(() => expect(powerOff).toHaveTextContent('Power Off'));
     } finally {
       stop();
     }

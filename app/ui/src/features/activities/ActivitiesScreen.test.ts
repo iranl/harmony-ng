@@ -73,6 +73,8 @@ interface Options {
   /** A real store: the screen then goes through a real activity control, as in the app. */
   hub?: HubStore;
   rfStatus?: RfStatusEvent | null;
+  /** An expanded window: the rows show their main actions as icons. */
+  expanded?: boolean;
 }
 
 function renderScreen(options: Options = {}) {
@@ -100,7 +102,7 @@ function renderScreen(options: Options = {}) {
     expectTransition: vi.fn(),
     rfStatus: options.rfStatus ?? null,
   };
-  render(ActivitiesScreen, {
+  const { unmount } = render(ActivitiesScreen, {
     context: routerContext(router),
     props: {
       http: http as unknown as HubHttpClient,
@@ -111,9 +113,10 @@ function renderScreen(options: Options = {}) {
       control: options.hub
         ? new ActivityControl(options.hub, http as unknown as HubHttpClient)
         : control,
+      expanded: { current: options.expanded ?? false },
     },
   });
-  return { http, posts, navigate, snackbar, control };
+  return { http, posts, navigate, snackbar, control, unmount };
 }
 
 const rows = () => within(screen.getByRole('list', { name: 'All activities' }));
@@ -408,12 +411,28 @@ describe('ActivitiesScreen', () => {
     expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
   });
 
+  it('opens the editor from the row itself, which never starts the activity', async () => {
+    const { control } = renderScreen();
+
+    const row = await screen.findByRole('link', { name: /^Music/ });
+    expect(row).toHaveAttribute('href', '#/activities/2/edit');
+    // The buttons are beside the link, not in it: a click on one never opens the editor.
+    expect(within(row).queryAllByRole('button')).toEqual([]);
+    expect(screen.getByRole('link', { name: /^Power Off/ })).toHaveAttribute(
+      'href',
+      '#/activities/-1/edit',
+    );
+    await userEvent.click(row);
+    expect(control.startActivity).not.toHaveBeenCalled();
+  });
+
   it('lets the user role run activities, and nothing more', async () => {
     renderScreen({ role: 'user' });
 
     expect(await screen.findByRole('button', { name: 'Start Music' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'New activity' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('says when the list cannot be read and reads it again on Retry', async () => {
@@ -462,5 +481,252 @@ describe('ActivitiesScreen', () => {
     retry?.onclick();
     await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music deleted'));
     expect(http.get.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  describe('on an expanded window', () => {
+    /** A Hub that stores the orders it is sent, with three activities. */
+    async function renderWide(options: Options = {}) {
+      const stored = list();
+      stored.activities.push({ ...stored.activities[1]!, id: '3', name: 'Radio', order: 3 });
+      const screenOf = renderScreen({ ...options, expanded: true, activities: stored });
+      screenOf.http.get.mockImplementation(async (path: string) =>
+        path === '/api/inventory'
+          ? inventory
+          : { ...stored, activities: [...stored.activities].sort((a, b) => a.order - b.order) },
+      );
+      const store = async (path: string, body: unknown) => {
+        screenOf.posts.push({ path, body });
+        const { id, order } = body as { id: string; order: number };
+        stored.activities = stored.activities.map((activity) =>
+          activity.id === id ? { ...activity, order } : activity,
+        );
+        return { ok: true };
+      };
+      screenOf.http.post.mockImplementation(store);
+      await screen.findByRole('button', { name: /^(Start|Turn off) Watch TV$/ });
+      const orders = () => stored.activities.map(({ name, order }) => [name, order]);
+      /** Holds the answer to the next change, until the function returned is called. */
+      const holdNext = (): (() => void) => {
+        let answer = (): void => {};
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        screenOf.http.post.mockImplementationOnce(async (path, body) => {
+          await held;
+          return store(path, body);
+        });
+        return answer;
+      };
+      return { ...screenOf, stored, orders, holdNext };
+    }
+    const names = () =>
+      rows()
+        .getAllByRole('listitem')
+        .map((row) => row.querySelector('.title')?.textContent);
+
+    it('names every icon after its activity, tooltip included, and keeps the rest in the menu', async () => {
+      await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
+
+      const row = within(rows().getAllByRole('listitem')[1]!);
+      const buttons = row.getAllByRole('button');
+      expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+        'Start Music',
+        'Edit Music',
+        'Buttons of Music',
+        'Move Music up',
+        'Move Music down',
+        'Duplicate Music',
+        'More for Music',
+        'Delete Music',
+      ]);
+      for (const button of buttons) expect(button.title).toBe(button.getAttribute('aria-label'));
+      await userEvent.click(row.getByRole('button', { name: 'More for Music' }));
+      expect(row.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+        'Change icon',
+      ]);
+    });
+
+    it('edits and duplicates in one click, and the Power Off steps too', async () => {
+      const { navigate, control } = await renderWide();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Watch TV' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate Music' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Edit the power-off steps' }));
+
+      expect(navigate.mock.calls.map(([path]) => path)).toEqual([
+        '/activities/1/edit',
+        '/activities/new/2',
+        '/activities/-1/edit',
+      ]);
+      expect(screen.queryByRole('button', { name: 'More for Power Off' })).toBeNull();
+      expect(control.startActivity).not.toHaveBeenCalled();
+    });
+
+    it('opens the keys of an activity from its row, on the remote picked among those paired', async () => {
+      const { navigate } = await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Buttons of Music' }));
+      const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
+      await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
+
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/remotes/2/buttons/2');
+    });
+
+    it('offers no keys to edit without a remote', async () => {
+      await renderWide();
+
+      expect(screen.queryByRole('button', { name: 'Buttons of Music' })).toBeNull();
+    });
+
+    it('deletes only once confirmed', async () => {
+      const { posts } = await renderWide();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Delete Music' }));
+      expect(posts).toEqual([]);
+      const dialog = screen.getByRole('alertdialog', { name: 'Delete Music?' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
+    });
+
+    it('keeps every quick move, and the focus on the button of the moved row', async () => {
+      const { posts, orders, holdNext } = await renderWide();
+      // The Hub takes its time over the first save: the other moves come meanwhile.
+      const answer = holdNext();
+
+      const down = screen.getByRole('button', { name: 'Move Watch TV down' });
+      down.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Watch TV', 'Radio']);
+      expect(down).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+      expect(down).toHaveFocus();
+      expect(posts).toEqual([]);
+
+      // At the end the button does nothing more, and still keeps the focus.
+      expect(down).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.keyboard('{Enter}');
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+
+      answer();
+      await vi.waitFor(() =>
+        expect(orders()).toEqual([
+          ['Watch TV', 3],
+          ['Music', 1],
+          ['PowerOff', 0],
+          ['Radio', 2],
+        ]),
+      );
+      expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
+      expect(down).toHaveFocus();
+    });
+
+    it('puts the rows back when the Hub refuses a move, and Retry makes all of it', async () => {
+      const { http, stored, snackbar } = await renderWide();
+      http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+      expect(names()).toEqual(['Watch TV', 'Music', 'Radio']);
+
+      snackbar.current?.action?.onclick();
+      await vi.waitFor(() => expect(names()).toEqual(['Watch TV', 'Radio', 'Music']));
+      await vi.waitFor(() =>
+        expect(stored.activities.find(({ name }) => name === 'Radio')?.order).toBe(2),
+      );
+    });
+
+    it('saves a later move too when the user leaves the page before the first is stored', async () => {
+      const { posts, orders, holdNext, unmount } = await renderWide();
+      const answer = holdNext();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV up' }));
+      unmount();
+      answer();
+
+      // Two saves for the move down, two for the move back up.
+      await vi.waitFor(() => expect(posts).toHaveLength(4));
+      expect(orders()).toEqual([
+        ['Watch TV', 1],
+        ['Music', 2],
+        ['PowerOff', 0],
+        ['Radio', 3],
+      ]);
+    });
+
+    it('makes the move when Retry is pressed after the user left the page', async () => {
+      const { http, orders, snackbar, unmount } = await renderWide();
+      http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+      unmount();
+      snackbar.current?.action?.onclick();
+
+      await vi.waitFor(() =>
+        expect(orders()).toEqual([
+          ['Watch TV', 1],
+          ['Music', 3],
+          ['PowerOff', 0],
+          ['Radio', 2],
+        ]),
+      );
+    });
+
+    it('sends a delete only once the move before it is stored', async () => {
+      const { http, holdNext } = await renderWide();
+      const answer = holdNext();
+      const sent = () => http.post.mock.calls.map(([path]) => path);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete Watch TV' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Delete Watch TV?' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(sent()).toEqual(['/api/activity-save']);
+
+      answer();
+      await vi.waitFor(() =>
+        expect(sent()).toEqual([
+          '/api/activity-save',
+          '/api/activity-save',
+          '/api/activity-delete',
+        ]),
+      );
+    });
+
+    it('marks the moves the first and last rows cannot make', async () => {
+      const { posts } = await renderWide();
+
+      const up = screen.getByRole('button', { name: 'Move Watch TV up' });
+      expect(up).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Move Music up' })).not.toHaveAttribute(
+        'aria-disabled',
+      );
+      expect(screen.getByRole('button', { name: 'Move Radio down' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await userEvent.click(up);
+      expect(posts).toEqual([]);
+    });
+
+    it('keeps every action while an activity starts', async () => {
+      await renderWide({ running: { ...running, state: 1 } });
+
+      for (const name of ['Edit Watch TV', 'Move Watch TV down', 'Delete Watch TV'])
+        expect(screen.getByRole('button', { name })).toBeEnabled();
+    });
+
+    it('gives the user role no icon but Start', async () => {
+      await renderWide({ role: 'user' });
+
+      const buttons = rows().getAllByRole('button');
+      expect(buttons.map((button) => button.title)).toEqual([
+        'Start Watch TV',
+        'Start Music',
+        'Start Radio',
+      ]);
+      expect(screen.queryByRole('button', { name: 'Edit the power-off steps' })).toBeNull();
+    });
   });
 });

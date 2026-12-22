@@ -24,9 +24,10 @@ void rf_ha_tick(void);
 int rf_ha_bridge_state(void);
 /* POST /api/rf/ha-bridge. Returns 1 if it changed. */
 int rf_ha_bridge_set(int connected);
-/* POST /api/rf/ha-state: the devices as GET /api/device-state lists them. Returns how many
- * changed, -1 for a body without "devices". */
-int rf_ha_states_set(const cJSON *devices);
+/* POST /api/rf/ha-state: the devices as GET /api/device-state lists them. all: the ids of every
+ * device there is, so one it does not name is gone; NULL when only changes are given. Returns how
+ * many changed, -1 for a body without "devices". */
+int rf_ha_states_set(const cJSON *devices, const cJSON *all);
 /* POST /api/rf/ha-icons: the icons chosen for the Home Assistant levels changed */
 void rf_ha_icons_changed(void);
 

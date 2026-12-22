@@ -1,4 +1,5 @@
 #include "remote_input.h"
+#include "remote_plugin_app.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -426,6 +427,10 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_apps_active()) {
+        if (is_tap) ui_apps_handle_tap(x, y);
+        return;
+    }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
@@ -524,7 +529,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else if (activity_list_count() > 0) g_selected_activity = activity_list_count() - 1;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;
@@ -541,7 +546,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else g_selected_activity = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -689,9 +694,11 @@ static void nav_step(int code);
 
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
-    if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
+    if (value == 1) { /* the Activities and Devices keys leave Help, the Sleep Timer and an app */
         ui_help_close();
         ui_sleep_close();
+        ui_apps_close();
+        remote_plugin_app_leave();
     }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;
@@ -805,7 +812,7 @@ static void nav_step(int code) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -839,7 +846,7 @@ static void nav_step(int code) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;

@@ -49,6 +49,8 @@ static volatile int s_asleep_slot; /* this one ACKs nothing */
 static frame_t s_frames[3][MAX_FRAMES];
 static int s_frame_count[3];
 
+static volatile int s_restart_before_ack; /* slot 1's remote_ui starts again before it ACKs the next state */
+
 static void *radio_worker(void *arg) {
     (void)arg;
     uint8_t buf[64];
@@ -65,6 +67,10 @@ static void *radio_worker(void *arg) {
                 static int at;
                 fr->at = ++at;
             }
+            if (s_restart_before_ack && slot == 1 && buf[3] == RF_MSG_HA_STATE) {
+                s_restart_before_ack = 0;
+                rf_ha_slot_started(1, 1);
+            }
             if (!s_asleep && slot != s_asleep_slot) rf_signal_ack(buf[2] & 0x0F, 0, NULL);
         }
     }
@@ -74,6 +80,10 @@ static void *radio_worker(void *arg) {
 /* what rf_ha_value() hands to hub_daemon */
 static int s_cmds;
 static char s_dev[64], s_cmd[64], s_cmd_id[64], s_value[RF_VALUE_MAX];
+/* a remote plugin's transfer (rf_plugin.c) */
+static volatile int s_plugin_transfer;
+bool __wrap_rf_plugin_busy(void) { return s_plugin_transfer; }
+
 void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                            const char *tr, const char *plug, const char *value) {
     (void)slot; (void)tr; (void)plug;
@@ -221,7 +231,7 @@ static int wait_frames(uint8_t type, int n) {
 
 static int post_states(const char *json) {
     cJSON *j = cJSON_Parse(json);
-    int n = rf_ha_states_set(j);
+    int n = rf_ha_states_set(j, NULL);
     cJSON_Delete(j);
     return n;
 }
@@ -394,6 +404,9 @@ int main(void) {
           "HA value: a slider value for a switch: no such command");
     CHECK(value_frame("2", 3, RF_HA_KIND_SLIDER, 5, "Brightness") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
           "HA value: another label at the index: refused, no other command is looked for");
+    CHECK(value_frame("2", 1, RF_HA_KIND_SLIDER, 5, "Volume") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0 &&
+          value_frame("2", 2, RF_HA_KIND_SELECT, 0, "Sound mode") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
+          "HA value: a slider's and a select's own index with another label: refused");
     CHECK(value_frame("1", 0, RF_HA_KIND_SLIDER, 5, "Play") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
           "HA value: a plain device: no such command");
     CHECK(value_frame("3", 1, RF_HA_KIND_SLIDER, 5, "Brightness") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
@@ -578,6 +591,14 @@ int main(void) {
         }
     }
 
+    /* a HomeAssistant device without ha.key (12.3) is a plain one: the icon type of any other */
+    write_file("/data/harmony/config/devices.json",
+               "{\"devices\": [{\"id\": \"1\", \"name\": \"HA 0\", \"type\": \"HomeAssistant\", \"commands\": [\"On\"]}]}");
+    run_push();
+    const frame_t *kl1 = nth_type(1, RF_MSG_DEVICE_LIST_CHUNK, 0), *kl2 = nth_type(2, RF_MSG_DEVICE_LIST_CHUNK, 0);
+    CHECK(kl1 && kl2 && kl1->p[2] == 1 && kl2->p[2] == 1,
+          "icon types: a HomeAssistant device without ha.key gets the TV default, on every remote");
+
     /* RF_CAP_HA_DEVICES from VERSION_REPORT payload[7], kept in the version file */
     rf_frame_t vr;
     uint8_t vp[25] = {0};
@@ -672,7 +693,7 @@ int main(void) {
         wait_frames(RF_MSG_HA_STATE, 5);
         CHECK(count_type(1, RF_MSG_HA_STATE) == 5 && s_state_reads == 1,
               "HA state: remote_ui restarted: both states again, not read again");
-        CHECK(rf_ha_states_set(NULL) == -1, "HA state: a post without a list is refused");
+        CHECK(rf_ha_states_set(NULL, NULL) == -1, "HA state: a post without a list is refused");
         rf_ha_after_push(1, NULL, 0); /* the push above carried device 2 only */
         const frame_t *d = nth_type(1, RF_MSG_HA_STATE, 5);
         CHECK(count_type(1, RF_MSG_HA_STATE) == 6 && d && d->p[0] == '2',
@@ -720,16 +741,45 @@ int main(void) {
         rf_ha_tick();
         CHECK(wait_frames(RF_MSG_HA_STATE, 13) && u16(&nth_type(1, RF_MSG_HA_STATE, 12)->p[6]) == 900, "HA state: ... then the latest");
 
+        /* a remote plugin's transfer and a config push hold back the state and the bridge too */
+        for (int push = 0; push < 2; push++) {
+            int before = count_type(1, RF_MSG_HA_BRIDGE), had = count_type(1, RF_MSG_HA_STATE);
+            if (push) g_config_push_running = true;
+            else s_plugin_transfer = 1;
+            post_states("[" ST2("0.7", "HDMI 1") "]");
+            post_states(push ? "[" ST2("0.65", "HDMI 1") "]" : "[" ST2("0.6", "HDMI 1") "]");
+            rf_ha_bridge_set(0);
+            usleep(100000);
+            rf_ha_bridge_set(1);
+            rf_ha_tick();
+            usleep(200000);
+            CHECK(count_type(1, RF_MSG_HA_STATE) == had && count_type(1, RF_MSG_HA_BRIDGE) == before,
+                  push ? "HA state: nothing during a config push" : "HA state: nothing during a remote plugin's transfer");
+            g_config_push_running = false;
+            s_plugin_transfer = 0;
+            rf_ha_tick();
+            CHECK(wait_frames(RF_MSG_HA_STATE, had + 1) && u16(&nth_type(1, RF_MSG_HA_STATE, had)->p[6]) == (push ? 650 : 600),
+                  "HA state: ... then the latest");
+            usleep(100000);
+        }
+
+        /* remote_ui starts again before the ACK of a state is taken: that ACK says nothing about it */
+        s_restart_before_ack = 1;
+        post_states("[" ST2("0.55", "HDMI 1") "]");
+        CHECK(wait_frames(RF_MSG_HA_STATE, 17) && u16(&nth_type(1, RF_MSG_HA_STATE, 16)->p[6]) == 550,
+              "HA state: the remote started again before the ACK: the state goes again");
+        usleep(100000);
+
         /* the remote reports another config version: a push follows, nothing goes before its end */
         int bridges = count_type(1, RF_MSG_HA_BRIDGE);
         rf_ha_slot_started(1, 0);
         post_states("[" ST2("0.1", "HDMI 1") "]");
         rf_ha_tick();
         usleep(200000);
-        CHECK(count_type(1, RF_MSG_HA_STATE) == 13 && count_type(1, RF_MSG_HA_BRIDGE) == bridges,
+        CHECK(count_type(1, RF_MSG_HA_STATE) == 17 && count_type(1, RF_MSG_HA_BRIDGE) == bridges,
               "HA state: another config version: nothing until the push");
         rf_ha_after_push(1, NULL, 0);
-        CHECK(count_type(1, RF_MSG_HA_STATE) == 14 && count_type(1, RF_MSG_HA_BRIDGE) == bridges + 1,
+        CHECK(count_type(1, RF_MSG_HA_STATE) == 18 && count_type(1, RF_MSG_HA_BRIDGE) == bridges + 1,
               "HA state: ... both at its end");
 
         /* the page changes on the Hub: the input has no index until the next push */
@@ -741,8 +791,8 @@ int main(void) {
         write_file("/data/harmony/config/devices.json", changed);
         free(changed);
         rf_ha_tick();
-        wait_frames(RF_MSG_HA_STATE, 15);
-        const frame_t *g = nth_type(1, RF_MSG_HA_STATE, 14);
+        wait_frames(RF_MSG_HA_STATE, 19);
+        const frame_t *g = nth_type(1, RF_MSG_HA_STATE, 18);
         CHECK(g && g->p[11] == RF_HA_INPUT_NONE && u16(&g->p[6]) == 100,
               "HA state: the page changed since the push: no input index, the level as usual");
         CHECK(value_frame("2", 1, RF_HA_KIND_SLIDER, 600, "Brightness") == RF_HA_VALUE_NO_COMMAND,
@@ -751,13 +801,13 @@ int main(void) {
         /* a change whose ACK is lost, then back to what the remote ACKed before: it goes again */
         s_asleep = 1;
         post_states("[" ST2("0.2", "HDMI 1") "]");
-        wait_frames(RF_MSG_HA_STATE, 16);
+        wait_frames(RF_MSG_HA_STATE, 20);
         post_states("[" ST2("0.1", "HDMI 1") "]");
         s_asleep = 0;
-        wait_frames(RF_MSG_HA_STATE, 17);
+        wait_frames(RF_MSG_HA_STATE, 21);
         usleep(400000);
-        g = nth_type(1, RF_MSG_HA_STATE, 16);
-        CHECK(count_type(1, RF_MSG_HA_STATE) == 17 && g && u16(&g->p[6]) == 100,
+        g = nth_type(1, RF_MSG_HA_STATE, 20);
+        CHECK(count_type(1, RF_MSG_HA_STATE) == 21 && g && u16(&g->p[6]) == 100,
               "HA state: back to the last ACKed state after a lost ACK: sent, the remote may show the other");
         bridges = count_type(1, RF_MSG_HA_BRIDGE);
         s_asleep = 1;
@@ -903,6 +953,49 @@ int main(void) {
         for (int i = 1; br && i < 25; i++) any_icon |= br->p[i];
         CHECK(!s_choose_again && br && !any_icon, "HA icons: a choice made while the older one is read is the one sent");
 
+        /* a state posted before the list is read is newer than the one in the list */
+        rf_ha_reset();
+        s_daemon_bridge = 1;
+        s_daemon_states = NULL;
+        rf_ha_start();
+        post_states("[" ST2("0.9", "HDMI 1") "]");
+        s_daemon_states = "{\"ok\":true,\"devices\":["
+            "{\"device\":\"2\",\"source\":\"ha\",\"available\":true,\"power\":\"on\",\"level\":0.1},"
+            "{\"device\":\"3\",\"source\":\"ha\",\"available\":true,\"power\":\"off\"}]}";
+        int before = count_type(1, RF_MSG_HA_STATE);
+        for (int i = 0; i < 100 && count_type(1, RF_MSG_HA_STATE) < before + 2; i++) {
+            rf_ha_tick();
+            usleep(20000);
+        }
+        usleep(100000);
+        const frame_t *nw = nth_type(1, RF_MSG_HA_STATE, before);
+        CHECK(count_type(1, RF_MSG_HA_STATE) == before + 2 && nw && nw->p[0] == '2' && u16(&nw->p[6]) == 900,
+              "HA state: one posted before the list was read stays");
+
+        /* the full list names every device: the others leave, and a full table has room for a new one */
+        {
+            cJSON *ids = cJSON_CreateArray(), *list = cJSON_CreateArray();
+            for (int i = 0; i < 64; i++) {
+                char id[8];
+                snprintf(id, sizeof(id), "%d", 100 + i);
+                cJSON_AddItemToArray(ids, cJSON_CreateString(id));
+                cJSON *one = cJSON_CreateObject();
+                cJSON_AddStringToObject(one, "device", id);
+                cJSON_AddItemToArray(list, one);
+            }
+            CHECK(rf_ha_states_set(list, ids) == 2 + 64, "HA state: a full list of 64 others: 2 and 3 leave the table");
+            CHECK(rf_ha_states_set(list, ids) == 0, "HA state: ... the same list again changes nothing");
+            cJSON_ReplaceItemInArray(ids, 5, cJSON_CreateString("200"));
+            cJSON_ReplaceItemInObject(cJSON_GetArrayItem(list, 5), "device", cJSON_CreateString("200"));
+            CHECK(rf_ha_states_set(list, ids) == 2 && rf_ha_states_set(list, ids) == 0,
+                  "HA state: ... one replaced in a full table: it leaves, the new one is taken");
+            cJSON_Delete(ids);
+            cJSON *none = cJSON_CreateArray();
+            rf_ha_states_set(none, none);
+            cJSON_Delete(none);
+            cJSON_Delete(list);
+        }
+        post_states("[" ST2("0.9", "HDMI 1") "]");
         CHECK(post_states("[{\"device\":\"2\",\"removed\":true}]") == 1 && post_states("[{\"device\":\"2\",\"removed\":true}]") == 0,
               "HA state: a removed device leaves the table");
         s_stop = 1;

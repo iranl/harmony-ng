@@ -208,13 +208,16 @@ uint32_t rf_ha_page_sum(const cJSON *map, const cJSON *dev, const char *dev_id, 
  * remote reported another config version since */
 static int kept_sum(uint8_t slot, const char *dev_id, uint32_t *sum) {
     const rf_ha_pages_t *k = &g_rf_ha_pages[slot - 1];
-    if (!k->valid || k->config_version != g_remote_versions[slot - 1].config_version) return 0;
-    for (int i = 0; i < k->n; i++) {
+    int found = 0;
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
+    bool same = k->valid && k->config_version == g_remote_versions[slot - 1].config_version;
+    for (int i = 0; same && i < k->n && !found; i++) {
         if (strcmp(k->page[i].id, dev_id) != 0) continue;
         *sum = k->page[i].sum;
-        return 1;
+        found = 1;
     }
-    return 0;
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
+    return found;
 }
 
 int rf_ha_page_open(uint8_t slot, const char *dev_id, rf_ha_page_t *pg) {

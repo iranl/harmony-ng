@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import FormSheet from '../../lib/components/FormSheet.svelte';
@@ -28,12 +28,14 @@
   import { HTTP_METHODS, problemText } from './add/net';
   import { cleanCode } from './command-codes';
   import {
+    canDuplicate,
     codeProblem,
     testProblem,
     COMMAND_PORTS,
     COMMAND_REPEATS,
     commandFields,
     commandForm,
+    duplicateFields,
     editsCode,
     formChanged,
     missingPlugin,
@@ -65,8 +67,9 @@
 
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
-   * infrared, its repeats and port, how a held key repeats it; a test, a save and a delete. The
-   * sheet is open while `command` is set. Sequences have their own editor.
+   * infrared, its repeats and port, how a held key repeats it; a test, a save and a delete, and
+   * a new command made from it (Duplicate). The sheet is open while `command` is set. Sequences
+   * have their own editor.
    */
   interface Props {
     device: Device;
@@ -122,6 +125,9 @@
   let form = $state<CommandForm>(commandForm({ name: '' }));
   // The command as it opened: what the user did not change is saved as the Hub holds it.
   let opened = $state.raw<CommandForm>(commandForm({ name: '' }));
+  // The form is a new command that started as a copy of `command`, which a save leaves as it is.
+  let copying = $state(false);
+  let nameField = $state<HTMLElement | null>(null);
   // Once a save was refused, what is still wrong shows, and goes as it is put right; a test after
   // it checks the code it sends, even unchanged, and leaves the name's problem shown.
   let saveChecked = $state(false);
@@ -132,12 +138,20 @@
     // A name of `<`, `>` or control characters only is none: the Hub would drop the command.
     if (nameKey(form.name) === '') return 'commands.name_required';
     // The name is checked in the slot the command is saved to: its new code may name a plugin.
-    const saved = plugin ? { ...command, plugin } : command;
+    const saved = {
+      ...command,
+      ...(plugin && { plugin }),
+      // A copy is no command of the device yet: the name of the one it came from is taken too.
+      ...(copying && { id: undefined, name: '' }),
+    };
     return nameTaken(device, saved, form.name) ? 'commands.name_taken' : null;
   });
   const codeIssue = $derived.by(() => {
     if (checking === 'test') return testProblem(transport, form, sendsByCode(device));
     if (checking !== 'save') return null;
+    if (copying && editsCode(transport) && cleanCode(form.code) === '') {
+      return 'commands.code_required';
+    }
     return (
       codeProblem(transport, form, opened, sendsByCode(device)) ??
       missingPlugin(device, transport, form, opened)
@@ -179,7 +193,7 @@
         opened = commandForm(next);
       }
       error = tested = '';
-      busy = confirming = saveChecked = false;
+      busy = confirming = saveChecked = copying = false;
       checking = null;
     });
   });
@@ -209,17 +223,36 @@
     saveChecked = true;
     if (nameProblem || codeIssue || Object.keys(netProblems(netTransport, form)).length > 0) return;
     const fields = {
-      ...commandFields(transport, form, opened, netTransport),
+      ...(copying
+        ? duplicateFields(device, saved, form)
+        : commandFields(transport, form, opened, netTransport)),
       ...(plugin && { plugin }),
     };
+    const replaced = copying ? undefined : saved;
     void run(async () => {
-      await saveCommand(http, device.id, fields, saved);
+      await saveCommand(http, device.id, fields, replaced);
       // Leaving was asked for while the save ran: nothing is unsaved any more.
       if (router.leavePending) router.confirmLeave();
       onclose();
       snackbar.show(t('commands.saved'));
       void inventory.load();
     });
+  }
+
+  /**
+   * Turns the form into a new command that starts as this one, with what was typed so far. The
+   * button goes away with it, so the focus moves to the name, the first thing to change.
+   */
+  async function duplicate(source: DeviceCommand): Promise<void> {
+    copying = true;
+    form.name = t('activities.copy_name', { name: form.name.trim() || source.name });
+    error = tested = '';
+    saveChecked = false;
+    checking = null;
+    await tick();
+    const input = nameField?.querySelector('input');
+    input?.focus();
+    input?.select();
   }
 
   /** The code of a Bluetooth command as typed, when it is not the saved one (issue #725). */
@@ -300,7 +333,9 @@
 
 <FormSheet
   open={command !== null}
-  title={t('devices.edit_command', { command: command?.name ?? '' })}
+  title={copying
+    ? t('command_add.title')
+    : t('devices.edit_command', { command: command?.name ?? '' })}
   closeLabel={t('actions.close')}
   submitLabel={t('actions.save')}
   {busy}
@@ -308,13 +343,15 @@
   onsubmit={() => command && save(command)}
   {onclose}
 >
-  <TextField
-    label={t('commands.name_label')}
-    error={nameProblem ? t(nameProblem) : undefined}
-    readonly={locked}
-    bind:value={form.name}
-    autocomplete="off"
-  />
+  <div bind:this={nameField}>
+    <TextField
+      label={t('commands.name_label')}
+      error={nameProblem ? t(nameProblem) : undefined}
+      readonly={locked}
+      bind:value={form.name}
+      autocomplete="off"
+    />
+  </div>
   {#if transport === 'ir'}
     <div>
       <SectionLabel label={t('commands.protocol_label')} level={3} />
@@ -482,7 +519,7 @@
   {/if}
   {#if locked}
     <p class="note">{t('commands.locked_hint')}</p>
-  {:else if transport !== 'ir' && transport !== 'bluetooth'}
+  {:else if !copying && transport !== 'ir' && transport !== 'bluetooth'}
     <p class="note">{t('commands.test_saved_hint')}</p>
   {/if}
   {#if tested}<p class="note" role="status">{tested}</p>{/if}
@@ -490,20 +527,28 @@
   {#snippet actions()}
     {#if command}
       {@const saved = command}
-      {#if !locked}
+      {#if !locked && !copying}
         <Button variant="text" disabled={busy} onclick={() => (confirming = true)}>
           {t('actions.delete')}
         </Button>
       {/if}
-      {#if irAlt}
+      {#if !copying && canDuplicate(device, saved)}
+        <Button variant="text" disabled={busy} onclick={() => void duplicate(saved)}>
+          {t('activities.duplicate')}
+        </Button>
+      {/if}
+      {#if irAlt && !copying}
         {@const code = irAlt.code}
         <Button variant="outlined" disabled={busy} onclick={() => testIrAlternative(code)}>
           {t('commands.test_ir_alt')}
         </Button>
       {/if}
-      <Button variant="outlined" disabled={busy} onclick={() => test(saved)}>
-        {t('commands.test')}
-      </Button>
+      <!-- The Hub sends the others only once saved: a copy of one has nothing to test yet. -->
+      {#if !copying || transport === 'ir' || transport === 'bluetooth'}
+        <Button variant="outlined" disabled={busy} onclick={() => test(saved)}>
+          {t('commands.test')}
+        </Button>
+      {/if}
     {/if}
   {/snippet}
 </FormSheet>

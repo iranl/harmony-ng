@@ -341,7 +341,7 @@ describe('ActivityEditorScreen, a new activity', () => {
     await userEvent.clear(name);
     await userEvent.type(name, 'Records');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     expect(
       await screen.findByText('The Hub did not save the activity: Activity file too large'),
@@ -382,22 +382,22 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(screen.getByRole('radio', { name: 'Current icon' })).toBeChecked();
 
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
     expect(saves[0]).toMatchObject({ id: '2', icon: '212.png' });
   });
 
   it('opens on every step and saves the old text steps back without losing any', async () => {
     const { saves } = open({ id: '2' });
 
-    expect(await screen.findByDisplayValue('Music')).toBeInTheDocument();
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     expect(screen.getByText('Steps: 3 on, 1 off')).toBeInTheDocument();
-    await next('Save activity');
+    await next('Save changes');
 
     expect(saves).toEqual([
       {
         id: '2',
-        name: 'Music',
+        name: 'Music room',
         type: 'ListenToMusic',
         icon: 'music.png',
         order: 2,
@@ -433,7 +433,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     // One Switched point a sequence: it is offered no more.
     expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     expect(saves[0]).toMatchObject({ order: 4, deviceIds: ['3', '1'] });
     expect(saves[0].startSequence).toEqual([
@@ -462,7 +462,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(tabs.getByRole('button', { name: 'Steps' })).toHaveAttribute('aria-current', 'step');
     expect(screen.getByRole('heading', { name: 'What else should happen?' })).toBeInTheDocument();
     await next('Next: Review');
-    expect(screen.getByRole('button', { name: 'Save activity' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
   it('says when a step replaces a device’s own power steps, and still saves', async () => {
@@ -495,7 +495,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ).toBeInTheDocument();
 
     await next('Next: Review');
-    await next('Save activity');
+    await next('Save changes');
     expect(saves[0]).toMatchObject({ startSequence: [toggle], stopSequence: [toggle] });
   });
 
@@ -511,7 +511,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
     await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[1]);
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     expect(saves[0].startSequence).toEqual([
       { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
@@ -667,7 +667,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(
       await screen.findByText('Turn on, step 1: its device is no longer on the Hub (X).'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save activity' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     expect(saves).toEqual([]);
   });
 
@@ -718,7 +718,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(
       screen.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
     ).toBeInTheDocument();
-    await next('Save activity');
+    await next('Save changes');
 
     expect(saves[0]).toMatchObject({
       id: '-1',
@@ -753,8 +753,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
   it('does not close when the Hub stored fewer steps than it was sent', async () => {
     const { back } = open({ id: '2' }, fakeHub([music], { dropSteps: true }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await next('Save changes');
 
     expect(
       await screen.findByText(
@@ -807,7 +807,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     if (action === 'save') {
-      await next('Save activity');
+      await next('Save changes');
     } else {
       await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
       // The Hub has Music: the rename is not saved.
@@ -913,11 +913,11 @@ describe('ActivityEditorScreen, an existing activity', () => {
       await rerender({ params: { id: '4' } });
       await userEvent.type(await screen.findByDisplayValue('Movie night'), ' in');
       await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-      await next('Save activity');
+      await next('Save changes');
 
       refuse();
       await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
-      expect(screen.getByRole('button', { name: 'Save activity' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute(
         'aria-disabled',
         'true',
       );
@@ -935,13 +935,11 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
   it('still asks before leaving changes made after a save', async () => {
     const { router, back } = open({ id: '2' });
-    await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await next('Save changes');
     await vi.waitFor(() => expect(back).toHaveBeenCalled());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Name and icon' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' room');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' two');
     await router.navigate('/remote');
 
     expect(router.leavePending).toBe(true);
@@ -955,7 +953,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       return answer(path);
     });
     open({ id: '2' }, hub);
-    await screen.findByDisplayValue('Music');
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
 
     expect(
@@ -963,7 +961,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
         'The devices could not be read from the Hub: the checks that need them wait.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save activity' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
 
     hub.http.get.mockImplementation(answer);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -985,6 +983,270 @@ describe('ActivityEditorScreen, an existing activity', () => {
   });
 });
 
+describe('ActivityEditorScreen, Save on every step of an existing activity', () => {
+  const save = () => screen.getByRole('button', { name: 'Save changes' });
+  const openStep = async (name: string) => {
+    await screen.findByRole('navigation', { name: 'Editor steps' });
+    await userEvent.click(screen.getByRole('button', { name }));
+  };
+
+  it('saves from the step the change was made on, and closes', async () => {
+    const { saves, back, snackbar } = open({ id: '2' });
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(save());
+
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ id: '2', name: 'Music room', deviceIds: ['1'] });
+    expect(snackbar.current?.message).toBe('Music room saved');
+    expect(back).toHaveBeenCalledWith('/activities');
+  });
+
+  it('is the main action of each step, off until something changed', async () => {
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+
+    for (const step of ['Name and icon', 'Devices and roles', 'Inputs', 'Buttons', 'Steps']) {
+      await openStep(step);
+      expect(save()).toBeDisabled();
+      expect(save()).toHaveAttribute('data-variant', 'filled');
+      expect(screen.getByRole('button', { name: /^Next: / })).toHaveAttribute(
+        'data-variant',
+        'outlined',
+      );
+    }
+    await openStep('Review');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+    await openStep('Name and icon');
+    await userEvent.type(screen.getByDisplayValue('Music'), ' room');
+    expect(save()).toBeEnabled();
+    // The Hub stores the name trimmed: back to the same one, nothing is left to save.
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Music ');
+    expect(save()).toBeDisabled();
+  });
+
+  it('is not offered before the last step of a new activity, nor of a copy', async () => {
+    const { rerender } = open({});
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+
+    await rerender({ params: { from: '2' } });
+    await screen.findByDisplayValue('Music (copy)');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
+
+  it('writes the keys picked on the Buttons step', async () => {
+    const { saves, mapSaves } = open({ id: '2' });
+    await openStep('Buttons');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(save());
+
+    expect(saves).toHaveLength(1);
+    expect(mapSaves.map(({ slot }) => slot)).toEqual([1, 2]);
+  });
+
+  it('opens the step and the tab of a problem, says it, and saves once it is solved', async () => {
+    const { saves } = open({ id: '2' });
+    await openStep('Steps');
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    const problem = 'Turn off, step 2: choose a command.';
+    expect(screen.queryByText(problem)).toBeNull();
+
+    await openStep('Name and icon');
+    await userEvent.click(save());
+
+    expect(await screen.findByText(problem)).toHaveAttribute('role', 'alert');
+    expect(screen.getByText('Step 5 of 6')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Turn off' })).toHaveAttribute('aria-selected', 'true');
+    expect(saves).toEqual([]);
+
+    const added = within(screen.getByRole('list', { name: 'Turn off' })).getAllByRole(
+      'listitem',
+    )[1]!;
+    await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Command' }), 'Mute');
+    expect(screen.queryByText(problem)).toBeNull();
+    await userEvent.click(save());
+    expect(saves).toHaveLength(1);
+  });
+
+  it('opens the name step when the name is missing', async () => {
+    const { saves } = open({ id: '2' });
+    await userEvent.clear(await screen.findByDisplayValue('Music'));
+    await openStep('Inputs');
+    await userEvent.click(save());
+
+    expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeInvalid();
+    expect(saves).toEqual([]);
+  });
+
+  it('shows Review first when the change brought a warning, and saves from there', async () => {
+    const { saves } = open({ id: '2' });
+    await openStep('Devices and roles');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.click(save());
+
+    expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Turn off, step 1: Receiver is not one of the activity/),
+    ).toBeInTheDocument();
+    expect(saves).toEqual([]);
+    await next('Save changes');
+    expect(saves[0]).toMatchObject({ deviceIds: [] });
+  });
+
+  it('stays on Review for a double click on Save that brought a warning', async () => {
+    const { saves } = open({ id: '2' });
+    await openStep('Devices and roles');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.dblClick(save());
+
+    expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+    expect(saves).toEqual([]);
+  });
+
+  it('says in the bar, beside Save, that the activities changed elsewhere', async () => {
+    const { store } = open({ id: '2' });
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    store.push('activities');
+
+    const notice = await screen.findByText(
+      'The activities changed on the Hub while you were editing.',
+    );
+    expect(save().closest('.bar')).toContainElement(notice);
+  });
+
+  it('says that a Power Off entry has no name, which no step can give', async () => {
+    const { saves } = open({ id: '-1' }, fakeHub([{ ...music, id: '-1', name: '' }]));
+    await screen.findByText('Step 1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(save());
+
+    expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument();
+    expect(saves).toEqual([]);
+  });
+
+  // A banner's text comes a frame after its alert: only the alert tells at once that none is shown.
+  const alert = () => screen.queryByRole('alert');
+
+  it('drops an old refusal when Save opens a new warning', async () => {
+    open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await openStep('Devices and roles');
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(save());
+    await waitFor(() => expect(alert()).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.click(save());
+    expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+    expect(alert()).toBeNull();
+  });
+
+  it('drops an old refusal when Save opens a problem, which is then solved', async () => {
+    open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await openStep('Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(save());
+    await waitFor(() => expect(alert()).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/choose a command\.$/)).toHaveAttribute('role', 'alert');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Delete step/ }).at(-1)!);
+    expect(alert()).toBeNull();
+  });
+
+  it('says a problem on its own step only, until another step is opened', async () => {
+    open({ id: '2' });
+    await openStep('Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await openStep('Name and icon');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await next('Next: Devices and roles');
+    expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'M');
+    expect(alert()).toBeNull();
+
+    await userEvent.click(save());
+    expect(await screen.findByText(/choose a command\.$/)).toBe(alert());
+    await openStep('Inputs');
+    await openStep('Steps');
+    expect(alert()).toBeNull();
+  });
+
+  it('opens the Steps step on its first tab, after another step or activity', async () => {
+    const { rerender } = open({ id: '2' }, fakeHub([music, { ...music, id: '4', name: 'Movie' }]));
+    const turnOn = () => screen.getByRole('tab', { name: 'Turn on' });
+    const openTurnOff = async () => {
+      await openStep('Steps');
+      await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+      expect(turnOn()).toHaveAttribute('aria-selected', 'false');
+    };
+
+    await openTurnOff();
+    await openStep('Inputs');
+    await openStep('Steps');
+    expect(turnOn()).toHaveAttribute('aria-selected', 'true');
+
+    // Power Off opens on its Steps step: nothing but the new address resets the tab.
+    await openTurnOff();
+    await rerender({ params: { id: '-1' } });
+    await screen.findByText('Step 1 of 2');
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('saves at once with a warning the activity already had', async () => {
+    const outside = { ...music, deviceIds: [] };
+    const { saves } = open({ id: '2' }, fakeHub([outside]));
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(save());
+
+    expect(saves).toHaveLength(1);
+  });
+
+  it('saves the Power Off steps from their own step', async () => {
+    const { saves } = open({ id: '-1' });
+    await screen.findByText('Step 1 of 2');
+    expect(save()).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(save());
+
+    expect(saves[0]).toMatchObject({ id: '-1', startSequence: [{ type: 'Delay', delay: 1000 }] });
+  });
+
+  it('sends one save for a double click, and takes no edit meanwhile', async () => {
+    const hub = fakeHub([music]);
+    const { saves, back } = open({ id: '2' }, hub);
+    const name = await screen.findByDisplayValue('Music');
+    await userEvent.type(name, ' room');
+    const release = holdNextCall(hub.http.post);
+    await userEvent.dblClick(save());
+
+    expect(save()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    expect(name).toBeDisabled();
+    release();
+    await vi.waitFor(() => expect(back).toHaveBeenCalledOnce());
+    expect(saves).toHaveLength(1);
+  });
+
+  it('keeps the step and its changes when the Hub refuses the save, and says why', async () => {
+    const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(save());
+
+    expect(
+      await screen.findByText('The Hub did not save the activity: Activity file too large'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Music room');
+    expect(save()).toBeEnabled();
+    expect(back).not.toHaveBeenCalled();
+  });
+});
+
 describe('ActivityEditorScreen, the Buttons step of an existing activity', () => {
   const amp = (command: string) => ({ deviceId: '1', command });
   /** Slot 1 sends the volume to the receiver, slot 2 to the TV, with a long press kept. */
@@ -1002,8 +1264,9 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
   };
 
   it('says what each set of keys does now on each remote, and changes nothing by itself', async () => {
-    const { mapSaves } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
-    await toButtons();
+    const { mapSaves, saves } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
 
     expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('');
     expect(
@@ -1014,8 +1277,9 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     expect(screen.getAllByText('Now: not set').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     expect(screen.getByText('The remotes’ keys stay as they are')).toBeInTheDocument();
-    await next('Save activity');
+    await next('Save changes');
 
+    expect(saves).toHaveLength(1);
     expect(mapSaves).toEqual([]);
   });
 
@@ -1024,7 +1288,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     await toButtons();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     const volume = { type: 'command', action: 'device_cmd', deviceId: '1' };
     expect(mapSaves.map(({ slot, map }) => ({ slot, keys: map.activities['2'] }))).toEqual([
@@ -1057,7 +1321,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     await toButtons();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     expect(saves).toHaveLength(1);
     expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
@@ -1086,7 +1350,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     expect(await screen.findAllByText('Now: Receiver')).toHaveLength(2);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
 
     expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
     expect(snackbar.current?.message).toBe(
@@ -1169,7 +1433,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     await toButtons();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
     await rerender({ params: { id: '4' } });
     await screen.findByDisplayValue('Movie night');
 
@@ -1186,7 +1450,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     const { rerender, answer, mapSaves, snackbar } = heldSave();
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    await next('Save changes');
     await rerender({ params: { id: '4' } });
     await screen.findByDisplayValue('Movie night');
     await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));

@@ -331,6 +331,11 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
+/* The Settings categories: six, and Apps (SETTINGS_CATEGORY_APPS) while apps are installed, so
+ * a remote driven by its hard keys only (touch and the capacitive keys off) reaches them */
+#define SETTINGS_CATEGORY_APPS 6
+#define SETTINGS_CATEGORY_MAX  7
+int settings_category_count(void);
 /* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int x, int y);

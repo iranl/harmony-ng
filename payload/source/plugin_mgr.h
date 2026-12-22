@@ -133,6 +133,10 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 
+/* 1 when the marketplace lists the entry here: a platform this box runs, or another one of the same
+ * kind (v4 and v4-time64; linux-*), shown as not installable. An entry for another kind of box: 0 */
+int plugin_mgr_platform_listed(const cJSON *entry);
+
 /* Verify an official repository.json payload against its Ed25519 signature text (128 hex chars
    or 64 raw bytes). Returns 1 when valid, 0 when invalid. */
 int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const char *sig_bytes, size_t sig_len);

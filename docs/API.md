@@ -4222,6 +4222,93 @@ as waiting for a push (`sync_pending`, 7.1).
 
 ---
 
+### 7.7 Remote Plugins (themes and apps on Linux 6.18 touchscreen remotes)
+
+Packages for the screen remotes (docs/REMOTE_PLUGINS.md): themes (data only) and apps (a program
+that runs on the remote beside `remote_ui`). Only remotes on the Linux 6.18 system take them: such
+a remote reports `theme_api` and `plugin_api` above 0 in `GET /api/rf/status` (`slots[]`), from
+bytes 10 and 11 of its version report. All routes are admin only. Installing an app also needs
+authentication on (`403` otherwise), as a Hub plugin does: an app reaches the Hub through its
+permissions. One install runs at a time.
+
+The Hub keeps the list of what it installed on each remote in `/data/harmony/remote_plugins.json`,
+by the remote's unit id (`remote_id`), so a slot change does not mix up two remotes.
+
+#### GET `/api/remote-plugins?slot=N[&live=1]`
+```json
+{"ok": true, "slot": 1,
+ "remote": {"found": true, "active": true, "model": "elite", "remote_id": "...", "plugin_api": 1,
+            "theme_api": 1, "themes": true, "apps": true},
+ "installed": [{"id": "neon", "type": "theme", "name": "Neon", "version": "1.0.0", "sha256": "...",
+                "installed_at": 1766400000}],
+ "on_remote": [{"id": "neon", "type": "theme", "version": "1.0.0", "active": true, "day": false, "night": false}],
+ "app": {"id": "snake", "state": "running"},
+ "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 5120}}
+```
+`installed` is the Hub's record. `live=1` also asks the remote over the radio for its own list
+(`on_remote`, `null` when it does not answer within a few seconds), the app it runs (`app`) and its
+room for plugins (`space`, in KB, left out when the remote's firmware does not report it): free on
+`/data`, what an install keeps free there, free in `/tmp` and what a package needs in `/tmp` besides
+its own size. A plugin fits when its unpacked size plus `data_keep_kb` is at most `data_free_kb`.
+`remote.reason` explains why a remote takes no plugins.
+
+#### POST `/api/remote-plugins/install`
+Body: `{"slot": 1, "archive_base64": "...", "sha256": "<64 hex>"}` (an upload; `"dev": true` instead
+of `sha256` for a local build), or `{"slot": 1, "catalog_id": "neon"}` (from the catalog, checked
+against the signed catalog's SHA-256). `"accept_permissions": true` accepts an app's permissions.
+
+The Hub checks the package as the remote will (manifest, ids, reserved theme names, file names,
+counts and sizes, PNG dimensions, fonts, the files `theme.json` names; an app's platform and C
+library against the remote's), stages it in `/tmp`, and hub_rf sends it over the radio. Answers:
+- `202` `{"ok": true, "status": "started", "id", "name", "type", "version", "size", "unpacked",
+  "expected_seconds"}`: follow it with `GET /api/remote-plugins/progress`.
+- `409` `{"status": "needs_acceptance", "permissions": [...], "sensitive": [...]}`: an app asks for
+  permissions; show them and send again with `accept_permissions`.
+- `400` a package the checks refuse (`error` says which; an archive with a link, a `../` or an
+  absolute name is refused before the Hub unpacks it), `403` an app with authentication off,
+  `409` the remote cannot take it (stock kernel, older firmware, another transfer), or a catalog
+  install whose package id is not the entry's, or an added repository's entry under an official
+  id (also while the official catalog cannot be read; docs/REMOTE_PLUGINS.md 4), `413` larger
+  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
+  (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
+
+#### GET `/api/remote-plugins/progress`
+```json
+{"ok": true, "state": "sending", "slot": 1, "id": "neon", "total_bytes": 180000, "sent_bytes": 52000,
+ "remote_status": 0, "remote_error": 0, "error": "", "elapsed_ms": 8000,
+ "result": {"state": "running", "id": "neon", "name": "Neon", "version": "1.0.0", "slot": 1}}
+```
+`state`: `idle`, `preparing`, `sending`, `installing` (the remote unpacks and checks), `done`,
+`failed` (`error`; `remote_error` is the remote's reason, an `RF_PLUGIN_ERR_*`). `result` is the
+install as hub_daemon saw it end; the Hub's record is updated when it is `done`.
+
+#### POST `/api/remote-plugins/remove`
+`{"slot": 1, "id": "neon"}`. A theme in use (now, by day or by night) becomes Classic first. An
+app's Hub storage for that remote (gateway `storage.*`) is deleted with its record. `200`
+`{"ok": true, "message": "removed"}`; `409` with `remote_error` (`10` not installed, `4` a built-in
+theme); `504` the remote did not answer.
+
+#### POST `/api/remote-plugins/theme`
+`{"slot": 1, "id": "neon", "for": "now" | "day" | "night"}`: a plugin theme or a built-in one by
+name. A settings push sends built-in themes by number and leaves any other name alone, so the Hub
+also saves the name as the remote's `theme` (`/api/rf/remote-config`).
+
+#### POST `/api/remote-plugins/launch`, POST `/api/remote-plugins/stop`
+`{"slot": 1, "id": "snake"}` starts an app on the remote (it opens there at once); `stop` ends the
+running app (`id` optional).
+
+#### GET `/api/remote-plugins/catalog[?refresh=1]`, POST `/api/remote-plugins/repositories`
+The signed remote plugin catalog, official repository first (`plugins`, `repositories`), and
+adding or removing a repository (`{"action": "add" | "remove", "url"}`, authentication on). The
+catalog's signature carries `"catalog": "remote-plugins"`, so a signed Hub plugin catalog is not
+taken as this one.
+
+#### Internal routes
+`POST /api/rf/plugin-message` (hub_rf to hub_daemon, loopback only) carries a gateway message of
+an app (`{"slot", "plugin", "message"}`). hub_rf's own `/api/rf/plugin-install`,
+`/api/rf/plugin-status`, `/api/rf/plugin-ctrl`, `/api/rf/plugin-list` and `/api/rf/plugin-send` are
+called by hub_daemon on the loopback; the `/api/rf/` proxy answers `404` to them.
+
 ## 8. Network & Broker Configuration
 
 ### 8.1 MQTT (v2)
