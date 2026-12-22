@@ -316,18 +316,22 @@ class Installer(ToolSteps):
                 *(["--skip-file", str(a.skip_file)] if a.skip_file else [])]
 
     def run_tool(self, script: pathlib.Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
-        """ToolSteps.run_tool; also reads the link's speed and a skipped backup in the tool's output, and once a
-        tool measured the link the later ones do not log in again for it (link_speed.CHECKED_ENV)"""
+        """ToolSteps.run_tool; once a tool measured the link, the later ones do not log in again for it
+        (link_speed.CHECKED_ENV)"""
         checked = {link_speed.CHECKED_ENV: "1"} if self.speed else {}
-        rc, out = super().run_tool(script, argv, {**checked, **(env or {})})
-        for line in out.splitlines():
-            if speed := link_speed.parse(line):
-                self.speed = speed
-                if speed["slow"]:
-                    self.ui.log("warn", link_speed.HINT.format(rate=min(speed["up_kbps"], speed["down_kbps"])))
-            elif line.startswith(backup_skip.SKIPPED_NONE):
-                self.rollback = "none"
-        return rc, out
+        return super().run_tool(script, argv, {**checked, **(env or {})})
+
+    def track(self, line: bytes) -> None:
+        """ToolSteps.track; also the link's speed, whose warning must come before the slow backup it is
+        about, and a backup skipped with none to go back to"""
+        super().track(line)
+        said = line.decode("utf-8", "replace").strip()
+        if speed := link_speed.parse(said):
+            self.speed = speed
+            if speed["slow"]:
+                self.ui.log("warn", link_speed.HINT.format(rate=min(speed["up_kbps"], speed["down_kbps"])))
+        elif said == backup_skip.SKIPPED_NONE:
+            self.rollback = "none"
 
     def wait_for_remote(self) -> usb_state.UsbState:
         """The USB state once the remote answers (in USB HID mode, or on its USB network over SSH or its

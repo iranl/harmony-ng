@@ -215,7 +215,13 @@ class FakeInstaller(ir.Installer):
 
     def run_tool(self, script, argv, env=None):
         """Installer.run_tool (what it reads in the output), over fake_tool instead of the tools"""
-        with mock.patch.object(install_core.ToolSteps, "run_tool", lambda _, *a: self.fake_tool(*a)):
+        def run(_, *a):   # as the real one: each whole line goes to track() as it comes
+            rc, out = self.fake_tool(*a)
+            for line in out.splitlines():
+                self.track(line.encode())
+            return rc, out
+
+        with mock.patch.object(install_core.ToolSteps, "run_tool", run):
             return super().run_tool(script, argv, env)
 
     def fake_tool(self, script, argv, env=None):
@@ -970,6 +976,20 @@ class LinkSpeed(Base):
         self.remote.kernel6_rc = 1
         self.assertEqual(self.run_json(answers=SWITCH), 1)
         self.assertEqual(self.result["speed"], {"up_kbps": 20, "down_kbps": 21, "slow": True})
+
+    def test_the_warning_comes_while_the_tool_still_runs(self):
+        """The slow backup it is about has not begun: not at the tool's end"""
+        out = EventSink([])
+        inst = ir.Installer(ir.Ui(True, out=out, err=io.StringIO()), ir.parse_args(["--key", "/k/id"]))
+        tool = self.tmp / "tool.py"
+        tool.write_text("print('Link speed: up 20 KB/s, down 21 KB/s'); print('backup ' + input())\n")
+        with mock.patch.object(inst.ui, "log", side_effect=lambda level, *_: level == "warn" and self.stop(inst)), \
+                self.assertRaises(KeyboardInterrupt):
+            inst.run_tool(tool, [])   # the tool waits for an answer nobody gives
+
+    @staticmethod
+    def stop(inst):
+        raise KeyboardInterrupt
 
     def test_no_measure_no_speed(self):
         self.run_json(answers=SWITCH)
