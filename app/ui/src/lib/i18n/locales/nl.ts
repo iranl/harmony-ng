@@ -1376,6 +1376,24 @@ const nl: Catalog = {
     download_note: 'Download een herstelpunt voor grote wijzigingen.',
     bundle_hint: 'Alles, inclusief de Hub-id. Bevat wachtwoorden en sleutels: houd hem privé.',
     secret_hint: 'Bevat wachtwoorden: houd hem privé.',
+    bundle_hint_no_secrets: 'Alles behalve de wachtwoorden en sleutels, inclusief de Hub-id.',
+    secrets: 'Wachtwoorden en sleutels opnemen',
+    secrets_hint:
+      'Uit: bij herstel op deze Hub blijven de eigen wachtwoorden staan, op een andere Hub voert u ze opnieuw in.',
+    secrets_warning:
+      'De bestanden bevatten dan het wifi-wachtwoord, de wachtwoordhashes van de accounts, het MQTT-wachtwoord, de wachtwoorden en tokens van apparaten en plug-ins en de Bluetooth-sleutels. Wie een bestand heeft, kan ze gebruiken: deel het nooit.',
+    secrets_old_firmware:
+      'De firmware van deze Hub kan de wachtwoorden en sleutels niet weglaten: de downloads bevatten ze. Deel ze nooit.',
+    secrets_typed:
+      'Een sleutel die u in het adres, de tekst of de gegevens van een HTTP- of TCP-opdracht hebt getypt, blijft in het bestand staan: controleer het voordat u het deelt.',
+    left_out:
+      'Niet in het bestand: wachtwoorden of sleutels van {parts}. De Hub houdt de eigen als die er zijn.',
+    left_out_old_firmware:
+      'Dit bestand heeft geen wachtwoorden of sleutels voor {parts}, en de firmware van deze Hub zou die van MQTT en van apparaten wissen. Werk eerst de Hub bij.',
+    secrets_kept: 'De Hub heeft de eigen wachtwoorden en sleutels behouden: {parts}',
+    secrets_missing: 'Voer deze wachtwoorden opnieuw in of koppel opnieuw: {parts}',
+    secrets_removed:
+      'Deze wachtwoorden of sleutels zijn verwijderd, het bestand heeft ze niet: {parts}',
     download_failed: 'Downloaden mislukt: {error}',
     restore: 'Herstellen',
     type: 'Back-uptype',
@@ -2588,7 +2606,7 @@ const nl: Catalog = {
     start: 'Terugzetten',
     warn_title: 'Terug naar de originele firmware?',
     warn_message:
-      'Apparaten, activiteiten, knoptoewijzingen, accounts, MQTT-instellingen, Bluetooth-koppelingen, de wifi-instellingen en de SSH-toegang worden verwijderd. Maak eerst een back-up.',
+      'Apparaten, activiteiten, knoptoewijzingen, accounts, MQTT-instellingen, Bluetooth-koppelingen, de wifi-instellingen en de SSH-toegang worden verwijderd. Maak eerst een back-up, met de wachtwoorden als u die nodig hebt.',
     continue: 'Doorgaan',
     confirm_title: 'Typ {word} om terug te gaan',
     confirm_message: 'De app kan dit niet ongedaan maken. Typ {word} om te bevestigen.',

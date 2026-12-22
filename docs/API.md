@@ -155,7 +155,8 @@ use it to decide whether an install or update fits.
     WebSocket and the MQTT `<base>/cmd`, 10.6e and 8.1; a firmware with `sleep_timer` but without this
     flag answers both `400` "unknown action"), `device_command` (the event of every command sent to
     a device, WebSocket and MQTT `<base>/device_command`, section 14), `device_state_media` (optional media metadata fields
-    `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5).
+    `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
+    passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -4545,9 +4546,10 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `bundle` (Full JSON snapshot of devices, activities, settings, MQTT, network, mappings, keys:
     one object with `version` (1), `timestamp`, one member per target below whose file exists,
     under the target's name (`devices`, `activities`, `settings` and `mqtt` are always there, empty
-    when the file is missing), `hub_id` when the Hub has that file, `bt_host_profiles` (what each
-    Bluetooth host paired the Hub as, text) when it exists, and `btstack_keys`, the
-    Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
+    when the file is missing) and `hub_id` when the Hub has that file. The passwords and keys are
+    left out unless the request asks for them ("Secrets" below); with them it also has `wifi`,
+    `auth`, `users`, `bt_host_profiles` (what each Bluetooth host paired the Hub as, text) when
+    they exist, and `btstack_keys`, the Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
   - `devices`
   - `activities`
   - `settings`
@@ -4576,6 +4578,40 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `ui_remote_layout` (also `ui-remote-layout`)
   - `auth`
 - Only one export or import runs at a time: another one meanwhile is answered `409`.
+- **Secrets** (capability `backup_secrets`): `bundle`, `devices` and `mqtt` leave the passwords and
+  keys out. `?secrets=1` includes them, as every export did before this capability; any other value
+  leaves them out.
+  - Left out as a whole, from a bundle: `wifi`, `auth` and `users` (the password hashes),
+    `btstack_keys` and `bt_host_profiles`.
+  - Left out of `mqtt`: `password`.
+  - Blank (`""`) in `devices`: `httpPassword` and `httpToken` of a device and of a combined device's
+    `http`; the value of an entry of `httpHeaders`, of a device or a command, and the plugin settings
+    (`config` and `plugins`, 3.2), when it holds a credential: a field of type `password` in the
+    plugin's manifest, or a name with `authoriz`, `cookie`, `token`, `secret`, `passw`, `passphrase`,
+    `psk` or `credential` in it, or that ends in `auth`, `key`, `pin` or `pwd`.
+  - Such a file has the root member `secrets_left_out`, the list of what the Hub had and the file
+    has not (`[]` when it had nothing). A file with the secrets has no such member:
+    ```json
+    "secrets_left_out": [
+      {"section": "wifi"},
+      {"section": "mqtt", "field": "password"},
+      {"section": "devices", "id": "50", "name": "Amplifier", "field": "httpPassword"},
+      {"section": "devices", "id": "50", "name": "Amplifier", "command": "Mute", "field": "httpHeaders.X-Api-Key"},
+      {"section": "devices", "id": "52", "name": "TV", "field": "config.client_key"}
+    ]
+    ```
+    `field` starts with `http.` in a combined device's `http`, and with `plugins.<plugin id>.` for a
+    plugin after the first.
+  - **What stays in the file**: a key typed by hand into free text, such as the path or body of an HTTP
+    command, the payload of a TCP command or the address of a `stateProbe`: the Hub cannot tell it
+    from other text. So does a plugin setting of type `password` under another name while its plugin
+    is not installed. Read a file before you share it.
+  - The single targets `wifi`, `auth` and `users` are always complete: they are nothing else.
+  - A `devices` or `mqtt` file that is not valid JSON is empty in a bundle without secrets, and answers
+    `500` as a single target.
+  - No export holds the access tokens (11), the data plugins store themselves or the pinned TLS
+    certificates. `tools/backup_hub.py` copies all of `/data/harmony` over SSH, secrets included:
+    use it for a full copy.
 
 ### 9.2 Import Configuration
 #### `POST /import`
@@ -4608,6 +4644,23 @@ file, give the device another id in the file (and in the sections that name it),
   the request has `"restore_network": true` (top level, next to `target`), so a restore does not
   cut the Hub off a network it is reached on. A bundle may be sent as the `payload` object, as
   `payload` text, or as the top-level object itself (the bundle's members next to `target`).
+- **Secrets**: a file with `secrets_left_out` (9.1) never clears a password or key of the Hub in
+  silence. `secrets_left_out` itself is not stored.
+  - A section it left out as a whole is not written: the Hub keeps its own.
+  - A blank secret of a device or of `mqtt` takes the value the Hub has for the same one (the same
+    device id, command and field), but only when it still goes to the same place: the same address,
+    port, TLS settings, `httpAuthType` and `httpUser` for HTTP, all other settings the same for a
+    plugin, the same host, port and `username` for MQTT. A stored password is never sent to an
+    address that came with a file. A value typed into the file is used.
+  - A file without `secrets_left_out`, such as every one from before the capability, is written as it is.
+  - The answer has `secrets` when there is anything to say, with entries as in 9.1:
+    `{"secrets": {"kept": [...], "missing": [...], "removed": [...]}}`. `kept`: not in the file, the Hub
+    kept its own. `missing`: not in the file and not on the Hub (or for another address): to be
+    entered again, or the Bluetooth device paired again; those are always missing on a Hub with
+    another `hub_id`. `removed`: stored before the import, and gone with what it replaced.
+  - Firmware without the capability ignores `secrets_left_out`: it clears the MQTT password and those
+    of the devices with such a file (the Wi-Fi, the accounts and the Bluetooth keys stay). Update the
+    Hub first, or restore a file with the secrets there.
 - A bundle's `btstack_keys` (base64, as exported) is restored as the Bluetooth link key file; it is
   refused, with the whole import, when it is not valid base64 or 200000 bytes or more. Hubs up to
   4.0.1 exported it with `A` where base64 has `=`, which decodes to 1 or 2 zero bytes after the
@@ -4626,8 +4679,9 @@ file, give the device another id in the file (and in the sections that name it),
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
   different numbers from 1 to 6 (written as `a b c d e f`). A `users` section that turns
   authentication on (`auth_enabled` true or missing) must hold an admin account with a password or
-  hash, or nobody could sign in: the `{"users": []}` that `GET /export/users` answers on a Hub
-  without accounts is refused. `network`, `wifi`, `auth` and `hub_id` are
+  hash, or nobody could sign in: the `{"users": []}` that `GET /export/users` answered on a Hub
+  without accounts before the capability `backup_secrets` is refused (it now also has
+  `"auth_enabled": false`, which is accepted). `network`, `wifi`, `auth` and `hub_id` are
   text files and are written as sent. An empty `devices` or `activities` list in a bundle (what an
   export holds when the file could not be read) is skipped.
 - The new files are written under temporary names first and then renamed into place.

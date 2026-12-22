@@ -1534,11 +1534,33 @@ export interface PluginPairStatus {
   timeout_s?: number;
 }
 
+/** A password or key of a backup (docs/API.md 9.1): of a whole section, or of a field in one. */
+export interface BackupSecret {
+  section: string;
+  field?: string;
+  /** The device, and its command, the field belongs to. */
+  id?: string | number;
+  name?: string;
+  command?: string;
+}
+
+/** What a restore did with the passwords and keys of the file and of the Hub. */
+export interface RestoredSecrets {
+  /** Not in the file, and the Hub kept its own. */
+  kept: BackupSecret[];
+  /** Not in the file nor on the Hub: to be entered again. */
+  missing: BackupSecret[];
+  /** Stored before the restore, and gone with what it replaced. */
+  removed: BackupSecret[];
+}
+
 /** `POST /import` (docs/API.md 9.2). */
 export interface ImportResponse {
   ok: boolean;
   message?: string;
   warning?: string;
+  /** What the import did with the passwords and keys (docs/API.md 9.2), when it had any to settle. */
+  secrets?: RestoredSecrets;
   /** The import turned sign-in on: the accounts and tokens to check (docs/API.md 11.1). */
   auth_enabled?: boolean;
 }

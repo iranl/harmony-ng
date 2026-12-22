@@ -5940,10 +5940,14 @@ paths:
         rf_slot_map, which are text/plain. bundle returns one JSON object with version, timestamp and a
         section per stored file: devices, activities, settings, mqtt, network, wifi, bluetooth,
         bt_remote_map, remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout, auth, users, hub_id,
-        plus btstack_keys (the Bluetooth key store, base64). The bundle holds secrets: the MQTT
-        broker password (mqtt), the Wi-Fi password (wifi), the account password hashes (users)
-        and the Bluetooth link keys (btstack_keys). Its reply carries the header
-        X-Checksum-CRC32.
+        bt_host_profiles, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
+        header X-Checksum-CRC32.
+
+        bundle, devices and mqtt leave the passwords and keys out unless secrets=1 asks for them:
+        a bundle then has no wifi, auth, users, bt_host_profiles and btstack_keys, the MQTT and
+        device passwords are blank, and secrets_left_out lists each of them. A key typed into free
+        text (an HTTP path or body, a TCP payload) stays in the file. The targets wifi, auth and
+        users are always complete. docs/API.md 9.1.
       parameters:
         - name: target
           in: path
@@ -5953,6 +5957,10 @@ paths:
             enum: [bundle, devices, activities, settings, mqtt, network, ethernet, wifi, bluetooth, bt_remote_map, remote-mapping, remote_slot1_map, remote_slot2_map, remote_slot3_map, remote_slot4_map, remote_slot5_map, remote_slot6_map, rf_slot_map, ui_remote_layout, ui-remote-layout, auth, users]
           description: Any other target answers 404. hub_id is only a section of bundle.
           example: bundle
+        - name: secrets
+          in: query
+          schema: {type: string, enum: ["1"]}
+          description: 1 includes the passwords and keys (capability backup_secrets; older firmware always includes them)
       responses:
         '200':
           description: Configuration snapshot
@@ -5964,10 +5972,15 @@ paths:
                 devices: {...}
                 activities: {...}
                 settings: {...}
+                secrets_left_out:
+                  - {section: wifi}
+                  - {section: devices, id: "50", name: Amplifier, field: httpPassword}
         '404':
           description: Unknown target (Export target not found)
         '409':
           description: Another import or export is still running after a wait of 1 s
+        '500':
+          description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
   /import:
     post:
@@ -5982,7 +5995,9 @@ paths:
         an import that changes it. For bundle the payload may be the bundle object, the bundle as a JSON string, or left
         out: the body itself is then taken as the bundle. A users section that turns authentication on
         needs an admin account that can sign in. Every section is checked first; when
-        one is not valid nothing is changed. The body may be up to 2 MB.
+        one is not valid nothing is changed. The body may be up to 2 MB. A file with
+        secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
+        whose address changed (docs/API.md 9.2).
       requestBody:
         required: true
         content:
@@ -6005,14 +6020,19 @@ paths:
           description: >-
             Configuration imported and applied. When an import of the accounts turns authentication
             on, the reply also carries auth_enabled and "to_check" (every account and access token,
-            as POST /api/users).
+            as POST /api/users). secrets, when there is anything to say, lists the passwords and
+            keys the Hub kept, those to be entered again (missing) and those that went away (removed).
           content:
             application/json:
               example:
                 ok: true
                 message: Restored successfully
+                secrets:
+                  kept: [{section: wifi}]
+                  missing: [{section: devices, id: "50", name: Amplifier, field: httpPassword}]
+                  removed: []
         '400':
-          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64)'
+          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64), or accounts that turn authentication on without an admin account that can sign in'
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
