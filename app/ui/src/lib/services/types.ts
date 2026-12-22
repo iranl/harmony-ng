@@ -1097,9 +1097,18 @@ export interface DevBuildList {
   builds: DevBuild[];
 }
 
+export interface HubCapabilities {
+  ir_tx: boolean;
+  ir_rx: boolean;
+  rf: boolean;
+  bt: boolean;
+}
+
 /** docs/API.md 1.3 `GET /api/system-info`; only the fields the UI reads. */
 export interface SystemInfo {
   ok: boolean;
+  platform?: string;
+  capabilities?: HubCapabilities;
   /** Formatted by the Hub: `1d 4h 12m (101520s)`. */
   uptime: string;
   /** `/proc/loadavg` as it is. */
