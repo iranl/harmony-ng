@@ -127,7 +127,9 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
  *
  *   main track (g_queue, step i = g_current_step):
  *     None ──orch_enqueue_steps()──> Due(0)
- *     Due(i), command or delay ──sent──> Timed(i) ──hold and delay over──> Due(i+1)
+ *     Due(i), command or delay ──sent──> Timed(i+1) ──hold and delay of step i over──> Due(i+1)
+ *       (i moves on when the step goes out, past the steps that go with it: the rest of a macro
+ *       that stopped, or of an input menu walk that failed)
  *     Due(i), Switched marker ──anchors its tail──> Due(i+1) at the next pass
  *       (the start's marker also changes the activity; the stop's only anchors its tail)
  *     Due(past the last step) ──the transition ends (Running or Idle)──> None,
@@ -143,7 +145,8 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
 typedef enum {
     ORCH_STEP_NONE,  /* no sequence (g_queue_len 0) */
     ORCH_STEP_DUE,   /* step g_current_step goes out at the next pass; past the last step: the end */
-    ORCH_STEP_TIMED, /* a step went out: its hold and delay run to g_next_deadline_ms, then Due */
+    ORCH_STEP_TIMED, /* a step went out: its hold and delay run to g_next_deadline_ms, then step
+                      * g_current_step, already the next one, is Due */
 } orch_step_state_t;
 
 typedef enum {
@@ -170,7 +173,8 @@ static size_t g_bg_len = 0;
 static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The main track's moves (queue lock held): a new sequence, its end or cancel, the next step due
- * (after a Switched marker), the wait after a step that went out */
+ * (after a Switched marker), the wait after a step that went out. orch_tick_locked() itself makes
+ * the other changes: it moves g_current_step on after a send, and Timed to Due when the wait is over. */
 static void main_track_start(size_t count) {
     g_queue_len = count;
     g_current_step = 0;
@@ -1141,7 +1145,7 @@ static int sequence_end(void) {
 
 /* One pass of the machine (queue lock held): the held keys, then the tail track, then at most
  * one move of the main track: at Due(i) a Switched marker, or a command or a delay that goes out
- * (then Timed(i) for its hold and delay); at Due past the last step, the end. Returns 1 while
+ * (then Timed for its hold and delay); at Due past the last step, the end. Returns 1 while
  * something is still to be sent. */
 static int orch_tick_locked(void) {
     uint64_t now = get_now_ms();
