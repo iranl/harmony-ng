@@ -49,6 +49,7 @@
     led_mode: 'green',
     led_ack: false,
     update_repo: '',
+    auto_update_check: true,
   });
   let loadError = $state('');
   let saving = $state(false);
@@ -210,6 +211,14 @@
   />
 
   <UpdateSection {update} {sourcePending} {http} />
+  {#if saved.auto_update_check !== undefined}
+    <SwitchRow
+      label={t('update.auto_check')}
+      description={t('update.auto_check_hint')}
+      disabled={saving}
+      bind:checked={form.auto_update_check}
+    />
+  {/if}
 
   <SectionLabel label={t('hub_page.source')} />
   <div class="fields">

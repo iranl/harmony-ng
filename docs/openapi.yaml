@@ -239,7 +239,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -286,6 +286,9 @@ paths:
                 ir_capture: false
                 updating: false
                 update_state: idle
+                update_available: false
+                remote_version: v2.2.0
+                last_check: 1762380000
                 activity: "-1"
                 state: 0
                 busy: false
@@ -1351,6 +1354,7 @@ paths:
                 legacy_enabled: false
                 update_repo: ""
                 update_repo_default: https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
+                auto_update_check: true
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
@@ -1378,6 +1382,7 @@ paths:
                 led_ack: {type: boolean, default: false, description: "When true and led_mode is not off, briefly blink the front light dark (60 ms, rate-limited to 180 ms) when a command is accepted"}
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
+                auto_update_check: {type: boolean, default: true, description: "The Hub checks by itself for a new release, once a day at a time of its own and a few minutes after it starts (docs/API.md 2.2). It reads one small public file from the update source and sends nothing about the Hub; it never installs anything. Off: the Hub checks only when a client asks."}
                 update_repo: {type: string, default: "", description: "Update source for update-check, update-apply, the remote OTA and Ethernet driver downloads: an http(s):// URL with only letters, digits and - _ . / : @ ~. Empty means the official source (update_repo_default in the reply). A request's own repo parameter still wins."}
                 custom_icon_max_bytes: {type: integer, default: 16384, minimum: 4096, maximum: 262144, description: "Max bytes per uploaded custom icon (0 resets to 16384). Values above 16384 require active USB storage; RF remotes only accept icons up to 16384 bytes."}
                 custom_icon_max_count: {type: integer, default: 128, minimum: 16, maximum: 2048, description: "Max number of uploaded custom icons (0 resets to 128). Values above 128 require active USB storage."}
@@ -1391,6 +1396,7 @@ paths:
               led_ack: false
               mdns_enabled: true
               legacy_enabled: false
+              auto_update_check: true
       responses:
         '200':
           description: Settings saved; the reply carries ok and every setting, as GET /api/settings
@@ -1408,6 +1414,7 @@ paths:
                 legacy_enabled: false
                 update_repo: ""
                 update_repo_default: https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
+                auto_update_check: true
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
@@ -5616,11 +5623,15 @@ paths:
                 bt_version: "BTstack v1.5 (UART)"
                 arch: "mips (AR9330)"
                 update_available: false
+                last_check: 1762380000
                 updating: false
                 update_state: idle
               schema:
                 type: object
                 properties:
+                  last_check:
+                    type: [integer, "null"]
+                    description: When the last update check got an answer (Unix time), the Hub's own or a client's; null when none did since the Hub started (kept in RAM, never on flash). Absent from a Hub older than its own daily check (see docs/API.md 2.1, 2.2)
                   kernel_incomplete:
                     type: boolean
                     description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot, usb-storage setup) until an update writes it (see docs/API.md 2.1)
@@ -5776,7 +5787,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Check online for firmware updates
-      description: Downloads the published VERSION from the default update source (update_repo_default, the official branch of the Hub's platform, ota4 or ota4-time64 on a v4-time64 Hub). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
+      description: Downloads the published VERSION from the default update source (update_repo_default, the official branch of the Hub's platform, ota4 or ota4-time64 on a v4-time64 Hub). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds. One check of the source runs at a time (a request waits for one that runs, the Hub's own daily check included), and files on flash are written only when the result changes (docs/API.md 2.2).
       responses:
         '200':
           description: Check result (the same object for GET and POST)
@@ -5959,7 +5970,8 @@ paths:
         remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout (ui-remote-layout),
         auth, users. rf_slot_map must be six different numbers from 1 to 6; hub_rf restarts after
         an import that changes it. For bundle the payload may be the bundle object, the bundle as a JSON string, or left
-        out: the body itself is then taken as the bundle. Every section is checked first; when
+        out: the body itself is then taken as the bundle. A users section that turns authentication on
+        needs an admin account that can sign in. Every section is checked first; when
         one is not valid nothing is changed. The body may be up to 2 MB.
       requestBody:
         required: true

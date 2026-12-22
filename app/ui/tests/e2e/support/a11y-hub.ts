@@ -76,6 +76,8 @@ const answers: Record<string, unknown> = {
     updating: false,
     update_state: 'idle',
     channel: 'stable',
+    // Checked an hour ago, as a Hub that checks by itself: the app does not ask on open.
+    last_check: Math.floor(Date.now() / 1000) - 3600,
   },
   '/api/system-info': {
     ok: true,

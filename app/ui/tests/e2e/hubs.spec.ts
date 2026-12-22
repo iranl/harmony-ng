@@ -150,3 +150,70 @@ test.describe('first run of a wrapped app', () => {
     await expect.poll(() => hub.requests).toContain('GET /api/auth/me');
   });
 });
+
+test.describe('several Hubs in a wrapped app', () => {
+  const DEN = 'http://10.9.8.7:8089';
+  const STUDY = 'http://10.9.8.8:8089';
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(
+      ([den, study]) => {
+        Object.assign(window, { __TAURI_INTERNALS__: {} });
+        if (localStorage.getItem('harmony-ng.hubs.saved')) return;
+        const saved = [
+          { id: 'hub-den', name: 'Den', url: den },
+          { id: 'hub-study', name: 'Study', url: study },
+        ];
+        localStorage.setItem('harmony-ng.hubs.saved', JSON.stringify(saved));
+        localStorage.setItem('harmony-ng.hubs.active', 'hub-den');
+      },
+      [DEN, STUDY],
+    );
+    await new FakeHub({ authEnabled: false }).install(page, DEN);
+    // Den's one activity: what must not stay on screen once another Hub is chosen.
+    await page.route(`${DEN}/api/activities`, (route) =>
+      route.fulfill({
+        json: {
+          activities: [{ id: '1001', name: 'Watch TV', type: 'WatchTV', order: 1, deviceIds: [] }],
+          currentId: '-1',
+          state: 0,
+        },
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      }),
+    );
+  });
+
+  for (const [where, width] of [
+    ['the rail', 1200],
+    ['the line under the title', 400],
+  ] as const) {
+    test(`switches Hubs from ${where}`, async ({ page }) => {
+      const study = new FakeHub({ authEnabled: false });
+      await study.install(page, STUDY);
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/#/activities');
+      await expect(page.getByRole('main')).toContainText('Watch TV');
+
+      await page.getByRole('button', { name: /^Den/ }).click();
+      await expect(page.getByRole('menuitemradio', { name: 'Den' })).toBeChecked();
+      await page.getByRole('menuitemradio', { name: 'Study' }).click();
+
+      await expect(page.getByText('Now using Study')).toBeVisible();
+      await expect.poll(() => study.requests).toContain('GET /api/auth/me');
+      expect(await stored(page, 'hubs.active')).toBe('hub-study');
+    });
+  }
+
+  test("does not keep a Hub's activities on screen when the next one is off", async ({ page }) => {
+    await page.route(`${STUDY}/**`, (route) => route.abort('connectionrefused'));
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto('/#/activities');
+    await expect(page.getByRole('main')).toContainText('Watch TV');
+
+    await page.getByRole('button', { name: /^Den/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Study' }).click();
+
+    await expect(page.getByText('Now using Study')).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText('Watch TV');
+  });
+});

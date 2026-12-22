@@ -125,6 +125,8 @@ const nn: Catalog = {
     no_match: 'Inga eining eller kommando passar til «{query}».',
     no_command_match: 'Ingen kommando passar til «{query}».',
     no_commands: 'Denne eininga har ingen kommandoar enno.',
+    over_remote_limit:
+      '{device} har {count} kommandoar. Sida til eininga på ein fjernkontroll med berøringsskjerm viser berre dei første {max}, med mindre du vel knappane sjølv. Dei andre verkar framleis frå denne appen og frå tastane og skjermknappane du gir dei.',
     not_found: 'Denne eininga finst ikkje på huben.',
     load_failed: 'Einingane kunne ikkje lesast frå huben: {error}',
     refresh_failed: 'Denne lista kan vere utdatert: huben kunne ikkje lesast på nytt.',
@@ -2401,6 +2403,9 @@ const nn: Catalog = {
     check: 'Sjå etter',
     found: 'Versjon {version} er tilgjengeleg.',
     check_failed: 'Huben kunne ikkje sjå etter oppdateringar: {error}',
+    auto_check: 'Sjå etter oppdateringar kvar dag',
+    auto_check_hint:
+      'Éin gong om dagen, og nokre minutt etter oppstart, les huben éi lita offentleg fil frå oppdateringskjelda si for å sjå om ein ny versjon er ute. Han sender ingenting om seg sjølv og installerer ingenting på eiga hand.',
     token: 'GitHub-token',
     token_hint:
       'Berre for ei privat oppdateringskjelde: blir send med Sjå etter og Installer, blir aldri lagra.',

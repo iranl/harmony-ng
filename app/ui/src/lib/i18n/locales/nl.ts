@@ -125,6 +125,8 @@ const nl: Catalog = {
     no_match: 'Geen apparaat of opdracht komt overeen met "{query}".',
     no_command_match: 'Geen opdracht komt overeen met "{query}".',
     no_commands: 'Dit apparaat heeft nog geen opdrachten.',
+    over_remote_limit:
+      '{device} heeft {count} opdrachten. De pagina van het apparaat op een afstandsbediening met aanraakscherm toont alleen de eerste {max}, tenzij u de knoppen zelf kiest. De andere werken nog steeds vanuit deze app en met de toetsen en schermknoppen die u ervoor instelt.',
     not_found: 'Dit apparaat staat niet op de Hub.',
     load_failed: 'De apparaten konden niet van de Hub worden gelezen: {error}',
     refresh_failed: 'Deze lijst is misschien niet actueel: de Hub kon niet opnieuw worden gelezen.',
@@ -2426,6 +2428,9 @@ const nl: Catalog = {
     check: 'Controleren',
     found: 'Versie {version} is beschikbaar.',
     check_failed: 'De Hub kon niet naar updates zoeken: {error}',
+    auto_check: 'Elke dag naar updates zoeken',
+    auto_check_hint:
+      'Eén keer per dag, en een paar minuten na het opstarten, leest de Hub één klein openbaar bestand van zijn updatebron om te zien of er een nieuwe versie is. Hij stuurt niets over zichzelf en installeert niets uit zichzelf.',
     token: 'GitHub-token',
     token_hint:
       'Alleen voor een privé-updatebron: meegestuurd met Controleren en Installeren, nooit opgeslagen.',

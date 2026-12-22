@@ -136,6 +136,8 @@ const en = {
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',
+    over_remote_limit:
+      '{device} has {count} commands. Its page on a touchscreen remote shows only the first {max}, unless you choose its buttons. The others still work from this app, and from the keys and on-screen buttons you give them.',
     not_found: 'This device is not on the Hub.',
     load_failed: 'The devices could not be read from the Hub: {error}',
     refresh_failed: 'This list may be out of date: the Hub could not be read again.',
@@ -2373,6 +2375,9 @@ const en = {
     check: 'Check',
     found: 'Version {version} is available.',
     check_failed: 'The Hub could not check for updates: {error}',
+    auto_check: 'Check for updates every day',
+    auto_check_hint:
+      'Once a day, and a few minutes after it starts, the Hub reads one small public file from its update source to see whether a new version is out. It sends nothing about itself and installs nothing on its own.',
     token: 'GitHub token',
     token_hint: 'For a private update source only: sent with Check and Install, never stored.',
     token_invalid: 'A token has letters, digits, - and _ only.',

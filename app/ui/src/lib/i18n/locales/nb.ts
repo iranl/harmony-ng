@@ -125,6 +125,8 @@ const nb: Catalog = {
     no_match: 'Ingen enhet eller kommando samsvarer med «{query}».',
     no_command_match: 'Ingen kommando samsvarer med «{query}».',
     no_commands: 'Denne enheten har ingen kommandoer ennå.',
+    over_remote_limit:
+      '{device} har {count} kommandoer. Siden til enheten på en fjernkontroll med berøringsskjerm viser bare de første {max}, med mindre du velger knappene selv. De andre virker fortsatt fra denne appen og fra tastene og skjermknappene du gir dem.',
     not_found: 'Denne enheten finnes ikke på huben.',
     load_failed: 'Enhetene kunne ikke leses fra huben: {error}',
     refresh_failed: 'Denne listen kan være utdatert: huben kunne ikke leses på nytt.',
@@ -2395,6 +2397,9 @@ const nb: Catalog = {
     check: 'Se etter',
     found: 'Versjon {version} er tilgjengelig.',
     check_failed: 'Huben kunne ikke se etter oppdateringer: {error}',
+    auto_check: 'Se etter oppdateringer hver dag',
+    auto_check_hint:
+      'Én gang om dagen, og noen minutter etter oppstart, leser huben én liten offentlig fil fra oppdateringskilden sin for å se om en ny versjon er ute. Den sender ingenting om seg selv og installerer ingenting på egen hånd.',
     token: 'GitHub-token',
     token_hint:
       'Bare for en privat oppdateringskilde: sendes med Se etter og Installer, lagres aldri.',

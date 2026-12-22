@@ -124,6 +124,9 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
             out->len = strlen(out->text);
             rc = 1;
         }
+    } else if (strcmp(key, "users") == 0 && cJSON_IsObject(obj) && http_auth_accounts_lock_out(obj)) {
+        snprintf(g_import_refusal, sizeof(g_import_refusal),
+                 "'users' turns authentication on without an admin account that can sign in");
     } else if (obj && cJSON_IsObject(obj) && !list) {
         /* a map section is written compact, also one sent as (indented) text: the limit counts
          * the bytes of the file */
@@ -635,6 +638,8 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     if (!refused && j_keys && cJSON_IsString(j_keys) && j_keys->valuestring[0]) {
                         size_t klen = 0;
                         unsigned char *raw_keys = b64_decode(j_keys->valuestring, &klen);
+                        /* a bundle exported before b64_encode() padded with '=' (http_util.h) */
+                        if (raw_keys) klen = btstack_tlv_unpad(raw_keys, klen);
                         if (!raw_keys || klen == 0 || klen >= 200000) {
                             free(raw_keys);
                             refused = "btstack_keys";

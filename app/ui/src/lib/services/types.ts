@@ -111,6 +111,10 @@ export interface UpdateStateEvent extends HubEventEnvelope {
   update_target?: string;
   /** Present only when `failed`. */
   update_error?: string;
+  /** What the last check found (docs/API.md 2.1); absent from an older Hub. */
+  update_available?: boolean;
+  remote_version?: string;
+  last_check?: number | null;
 }
 
 export interface BtHost {
@@ -602,6 +606,8 @@ export interface HubSettings {
   legacy_enabled: boolean;
   update_repo: string;
   update_repo_default: string;
+  /** The Hub checks for a new release by itself every day; absent from an older Hub. */
+  auto_update_check?: boolean;
 }
 
 /** The connection of an HTTP or TCP device (docs/API.md 3.9): the device's own fields, or a combined device's `http` or `tcp`. */
@@ -1032,6 +1038,11 @@ export interface HubUpdateStatus extends Partial<UpdateChannelState> {
   bt_version?: string;
   /** The Hub's answer to "is there an update", the way back from a development build included. */
   update_available?: boolean;
+  /**
+   * When the last check got an answer (Unix seconds); null when none did since the Hub started.
+   * Absent from a Hub older than its own daily check.
+   */
+  last_check?: number | null;
   /** The kernel partition holds no bootable kernel after a failed update. */
   kernel_incomplete?: boolean;
   /** False when `remote_version` installs with the release bundle only. */

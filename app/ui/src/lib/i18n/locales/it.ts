@@ -125,6 +125,8 @@ const it: Catalog = {
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
+    over_remote_limit:
+      '{device} ha {count} comandi. La sua pagina su un telecomando con touchscreen mostra solo i primi {max}, a meno che tu non scelga i suoi pulsanti. Gli altri funzionano comunque da questa app e dai tasti e pulsanti sullo schermo a cui li assegni.',
     not_found: 'Questo dispositivo non è sull’Hub.',
     load_failed: 'Impossibile leggere i dispositivi dall’Hub: {error}',
     refresh_failed: 'Questo elenco potrebbe non essere aggiornato: impossibile rileggere l’Hub.',
@@ -2410,6 +2412,9 @@ const it: Catalog = {
     check: 'Controlla',
     found: 'È disponibile la versione {version}.',
     check_failed: 'L’Hub non è riuscito a cercare aggiornamenti: {error}',
+    auto_check: 'Cerca aggiornamenti ogni giorno',
+    auto_check_hint:
+      'Una volta al giorno, e qualche minuto dopo l’avvio, l’Hub legge un piccolo file pubblico dalla sua fonte di aggiornamento per sapere se è uscita una nuova versione. Non invia nulla su di sé e non installa nulla da solo.',
     token: 'Token GitHub',
     token_hint: 'Solo per un’origine privata: inviato con Controlla e Installa, mai salvato.',
     token_invalid: 'Un token contiene solo lettere, cifre, - e _.',

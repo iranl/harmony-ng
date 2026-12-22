@@ -210,3 +210,6 @@ mkdir -p "$PUSH_HEBREW_DIR/data/harmony/config"
 HARMONY_MOCK_DIR="$PUSH_HEBREW_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_hebrew_labels" \
     || { rm -rf "$PUSH_HEBREW_DIR"; exit 1; }
 rm -rf "$PUSH_HEBREW_DIR"
+# Time zones: IANA name to POSIX text and the remote's prefix; stock icon ids in a device list frame
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_timezone_db" "$SCRIPT_DIR/test_timezone_db.c" "$REPO_ROOT/payload/source/timezone_db.c" && "$BUILD_DIR/test_timezone_db"
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_device_icons" "$SCRIPT_DIR/test_device_icons.c" "$REPO_ROOT/payload/source/remote_stock_icons.c" && "$BUILD_DIR/test_device_icons"

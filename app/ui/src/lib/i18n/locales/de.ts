@@ -125,6 +125,8 @@ const de: Catalog = {
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
+    over_remote_limit:
+      '{device} hat {count} Befehle. Die Seite des Geräts auf einer Fernbedienung mit Touchscreen zeigt nur die ersten {max}, solange Sie die Tasten nicht selbst auswählen. Die übrigen funktionieren weiter in dieser App und über die Tasten und Bildschirmtasten, denen Sie sie zuweisen.',
     not_found: 'Dieses Gerät ist nicht auf dem Hub.',
     load_failed: 'Die Geräte konnten nicht vom Hub gelesen werden: {error}',
     refresh_failed:
@@ -2447,6 +2449,9 @@ const de: Catalog = {
     check: 'Prüfen',
     found: 'Version {version} ist verfügbar.',
     check_failed: 'Der Hub konnte nicht nach Updates suchen: {error}',
+    auto_check: 'Täglich nach Updates suchen',
+    auto_check_hint:
+      'Einmal am Tag und einige Minuten nach dem Start liest der Hub eine kleine öffentliche Datei von seiner Update-Quelle, um zu sehen, ob eine neue Version erschienen ist. Er sendet nichts über sich und installiert nichts von selbst.',
     token: 'GitHub-Token',
     token_hint:
       'Nur für eine private Update-Quelle: Wird mit Prüfen und Installieren gesendet, nie gespeichert.',
