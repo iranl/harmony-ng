@@ -18,6 +18,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -153,8 +154,10 @@ class DeploySwitch(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, r.returncode, r.stdout.replace(str(self.root), ""), r.stderr)
         if cmd.startswith("cat /rom/etc/harmony/platform"):
             return reply("v4-time64\n")
-        answers = {"uname -m": "mips\n", "uname -r": "6.18.65-harmony\n", deploy_hub.df_cmd("/data/harmony"): self.df,
-                   "cat /proc/mtd 2>/dev/null": self.mtd}
+        answers = {"uname -m": "mips\n", "uname -r": "6.18.65-harmony\n", "cat /proc/mtd 2>/dev/null": self.mtd}
+        for folder in ("/data", "/data/harmony"):
+            if cmd == deploy_hub.df_cmd(folder):   # nothing for a folder that is not there
+                return reply(self.df if self.hub(folder).is_dir() else "")
         return reply("1 2 3" if cmd.startswith("pidof") else answers.get(cmd, ""))
 
     def fake_run(self, cmd, *_args, **_kwargs) -> subprocess.CompletedProcess[str]:
@@ -321,6 +324,14 @@ class DeploySwitch(unittest.TestCase):
         self.assertEqual((self.scp, self.at_restart, self.leftovers()), ([], "old", []))
         self.df = "330 10000"
         self.assert_deploys()
+
+    def test_no_room_for_a_first_deploy(self):
+        shutil.rmtree(self.hub("/data/harmony"))
+        self.df = "320 10000"
+        ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertIn("320 KB are free", out)
+        self.assertEqual(self.scp, [])
 
     def test_room_unknown_is_not_checked(self):
         self.df = ""
