@@ -31,7 +31,9 @@ function showLoadError(error: unknown): void {
   target.replaceChildren(message);
 }
 
-// Asked for once more on a failure: a single request may be lost on weak Wi-Fi.
+// Asked for once more on a failure: a single request may be lost on weak Wi-Fi. Firefox and older
+// Chrome keep a failed import until the page is reloaded (whatwg/html#6768): they show the
+// message at once.
 await initLocale()
   .catch(initLocale)
   .then(() => mount(App, { target }), showLoadError);
