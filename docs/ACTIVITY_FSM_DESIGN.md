@@ -28,8 +28,8 @@ the per-step field of `activity_progress` is `result` (9); `verify` has no `sour
 `Delay` after a skipped step goes with it (5.3); the Hub's estimate is defined (5); section 10
 follows Help on main; who may report state (12). After the review on #1000: a power command
 outdates power and input, an input command only input, and a `bt_link` device's link is
-always live (5.3); a device-power job and an input menu walk are never cut (3); Help sends a
-waiting tail first, as today (3); `assumed` with `wait_ms`, and Power Off's snapshot (4.1).
+always live (5.3); only a cancel cuts a device-power job or an input menu walk (3); Help sends
+a waiting tail first, as today (3); `assumed` with `wait_ms`, and Power Off's snapshot (4.1).
 
 Changes in 0.9: a reported input that is not one of the device's names no longer refuses the
 device's entry: the entry is applied with the input null and the report's answer names the
@@ -130,10 +130,13 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   (4.1): it ends the wait at once, the step is recorded as not verified, and what the Hub sent
   decides its device's state (5.3). A `timed` wait can be 120 s; Power Off must not wait for
   it.
-- Two things are never cut, because a part of them leaves a device in between: an input menu
-  walk (the commands that reach an input of `inputTargets` through `inputSwitching`, 5.3) is one
-  step, and its boundary is after its last command; and a device-power job (`docs/API.md` 4.4b)
-  that a switch or a power off takes over sends all its commands, and only its wait is ended.
+- Two things are not cut by a switch or a stop, because a part of them leaves a device in
+  between: an input menu walk (the commands that reach an input of `inputTargets` through
+  `inputSwitching`, 5.3) is one step, and its boundary is after its last command; and a
+  device-power job (`docs/API.md` 4.4b) that a switch or a power off takes over sends all its
+  commands, and only its wait is ended. A cancel (`docs/API.md` 4.5) stops both at once, as
+  today: the commands not sent yet are dropped, and the input of a device whose walk was cut is
+  unknown, so the next start syncs it.
 - A switch to another activity requested during a transition takes over at the next step
   boundary as well (the latest request wins). Its steps are built from the devices that are on
   at that moment: the device state where a device has a source, else what the Hub itself sent,
