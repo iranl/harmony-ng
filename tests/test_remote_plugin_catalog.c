@@ -284,7 +284,7 @@ int main(void) {
     serve("https://x.invalid/extra.tar.gz", "PKG", 3);
     s_last_url[0] = '\0';
     CHECK(remote_plugin_catalog_download("doom", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 409 &&
-              strstr(err, "official id") && strcmp(s_last_url, "https://evil.invalid/doom.tar.gz") != 0,
+              strstr(err, "cannot be read now") && strcmp(s_last_url, "https://evil.invalid/doom.tar.gz") != 0,
           "the official catalog unread: an added repository's official id is refused, nothing downloaded");
     CHECK(remote_plugin_catalog_download("extra", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 0 && strcmp(sha, SHA_B) == 0,
           "an id that was never official still installs from it");

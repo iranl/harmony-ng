@@ -270,6 +270,16 @@ static int app_main(void) {
 
 /* ---------------------------------------------------------------- the test */
 
+/* The uid table as text */
+static const char *uid_table(void) {
+    static char buf[2048];
+    FILE *f = fopen(RPLUGIN_DATA_DIR "/.uids", "r");
+    size_t n = f ? fread(buf, 1, sizeof(buf) - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = '\0';
+    return buf;
+}
+
 static void put(const char *path, const char *text) {
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s", path);
@@ -517,6 +527,10 @@ int main(void) {
         mkdir(RPLUGIN_DATA_DIR "/game/sub", 0700);
         put(RPLUGIN_DATA_DIR "/game/sub/level.dat", "x");
         put(RPLUGIN_DATA_DIR "/game/rootfile", "x");
+        /* a link the app made to a folder outside its data: the link moves, never what it names */
+        mkdir(TEST_ROOT "/outside", 0700);
+        put(TEST_ROOT "/outside/secret", "x");
+        if (symlink(TEST_ROOT "/outside", RPLUGIN_DATA_DIR "/game/outlink") != 0) perror("symlink");
         s_lchowned[0] = '\0';
         s_fake_from = game + 1;
         s_data_uid = (uid_t)-1;
@@ -525,6 +539,9 @@ int main(void) {
         CHECK(lv && sb && lv < sb && s_lchown_to == game && s_data_uid == game,
               "the former uid's files go to the app's uid, each file before its folder");
         CHECK(!strstr(s_lchowned, "rootfile"), "a file another uid owns is not handed over");
+        CHECK(strstr(s_lchowned, "game/outlink;") && !strstr(s_lchowned, "outlink/") && !strstr(s_lchowned, "secret"),
+              "a link is handed over itself, not followed (FTW_PHYS)");
+        unlink(RPLUGIN_DATA_DIR "/game/outlink");
         s_lchowned[0] = '\0';
         s_fake_from = 0; /* root's, not an app uid */
         remote_plugin_app_prepare_data(RPLUGIN_DATA_DIR "/game");
@@ -557,30 +574,96 @@ int main(void) {
         table = tbuf;
         CHECK(!strstr(table, "refused1 ") && strstr(table, "game "), "the refused id has no row left; the others stay");
         snprintf(rm.id, sizeof(rm.id), "game");
+        char row[48];
+        snprintf(row, sizeof(row), "game %u\n", (unsigned)game);
         CHECK(remote_plugin_app_install_check(TEST_ROOT "/refused", &rm, err, sizeof(err)) != 0 &&
-              remote_plugin_app_uid("game") == game, "a refused update of an installed app keeps its uid");
+              strstr(uid_table(), row) != NULL, "a refused update of an installed app keeps its row (read before asking)");
     }
 
-    /* a damaged uid table gives out no uid (a skipped row's uid may still own data) */
+    /* a damaged line in the uid table is skipped: the others keep their uids, a new app gets one,
+     * and the next write drops the line */
     {
-        static char keep[2048];
-        FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");
-        size_t kn = tf ? fread(keep, 1, sizeof(keep) - 1, tf) : 0;
-        if (tf) fclose(tf);
-        keep[kn] = '\0';
         FILE *wf = fopen(RPLUGIN_DATA_DIR "/.uids", "a");
-        if (wf) { fputs("broken 12\n", wf); fclose(wf); }
-        CHECK(remote_plugin_app_uid("newone") == (uid_t)-1, "a damaged uid table gives no new uid");
-        wf = fopen(RPLUGIN_DATA_DIR "/.uids", "w");
-        if (wf) { fputs(keep, wf); fclose(wf); }
-        CHECK(remote_plugin_app_uid("game") == game, "the table again: game keeps its uid");
+        if (wf) { fputs("broken 12\nalso bad\n", wf); fclose(wf); }
+        CHECK(remote_plugin_app_uid("game") == game, "with a damaged line, game keeps its uid");
+        uid_t nu = remote_plugin_app_uid("newone");
+        CHECK(nu != (uid_t)-1 && nu != game, "and a new app still gets its own uid");
+        CHECK(!strstr(uid_table(), "broken") && !strstr(uid_table(), "also bad"), "the next write drops the damaged lines");
+        remote_plugin_app_forget("newone");
+    }
+
+    /* what a uid leaves in the apps' /tmp goes when the uid is freed: its files, its folders and
+     * its links (not what they name); another uid's file and the folder itself stay */
+    {
+        uid_t pu = remote_plugin_app_uid("tmpuser");
+        mkdir(RPLUGIN_APP_TMP_DIR, 0777);
+        put(RPLUGIN_APP_TMP_DIR "/notes.txt", "x");
+        mkdir(RPLUGIN_APP_TMP_DIR "/cache", 0700);
+        put(RPLUGIN_APP_TMP_DIR "/cache/a", "x");
+        put(RPLUGIN_APP_TMP_DIR "/rootfile", "x");
+        put(TEST_ROOT "/outside/kept", "x");
+        if (symlink(TEST_ROOT "/outside", RPLUGIN_APP_TMP_DIR "/link") != 0) perror("symlink");
+        s_fake_from = pu; /* the test's files show as tmpuser's, "rootfile" excepted */
+        remote_plugin_app_forget("tmpuser");
+        s_fake_from = (uid_t)-1;
+        struct stat ts;
+        CHECK(pu != (uid_t)-1 && __real_lstat(RPLUGIN_APP_TMP_DIR "/notes.txt", &ts) != 0 &&
+                  __real_lstat(RPLUGIN_APP_TMP_DIR "/cache", &ts) != 0 && __real_lstat(RPLUGIN_APP_TMP_DIR "/link", &ts) != 0,
+              "a freed uid's files, folders and links in /tmp are removed");
+        CHECK(__real_lstat(RPLUGIN_APP_TMP_DIR "/rootfile", &ts) == 0 && __real_lstat(TEST_ROOT "/outside/kept", &ts) == 0 &&
+                  __real_lstat(RPLUGIN_APP_TMP_DIR, &ts) == 0,
+              "another uid's file, what a link names, and /tmp itself stay");
+    }
+
+    /* a removal whose data cannot all be deleted: every process of the uid ended first, the row
+     * stays, the answer is an error, and once the data can go a second removal finishes */
+    if (s_me != 0) {
+        pid_t lp = fork();
+        if (lp == 0) {
+            char *envp[] = { "HNG_DATA_DIR=" RPLUGIN_DATA_DIR "/game", NULL };
+            execle("/bin/sleep", "sleep", "30", (char *)NULL, envp);
+            _exit(127);
+        }
+        for (int i = 0; i < 50 && remote_plugin_proc_uid(lp) != game; i++) usleep(20000);
+        mkdir(RPLUGIN_DATA_DIR "/game/locked", 0700);
+        put(RPLUGIN_DATA_DIR "/game/locked/f", "x");
+        chmod(RPLUGIN_DATA_DIR "/game/locked", 0500);
+        char row[48];
+        snprintf(row, sizeof(row), "game %u\n", (unsigned)game);
+        CHECK(remote_plugin_remove("game") == RF_PLUGIN_ERR_IO, "data that cannot be deleted: the removal says so");
+        for (int i = 0; i < 50 && !gone(lp); i++) usleep(20000);
+        CHECK(gone(lp), "the app's processes ended before the delete");
+        CHECK(strstr(uid_table(), row) != NULL, "its uid row stays while the data is there");
+        kill(lp, SIGKILL);
+        waitpid(lp, NULL, 0);
+        chmod(RPLUGIN_DATA_DIR "/game/locked", 0700);
+    }
+
+    /* data nested past PATH_MAX is deleted too (relative to each folder) */
+    {
+        char deep[64];
+        memset(deep, 'd', 60);
+        deep[60] = '\0';
+        int dfd = open(RPLUGIN_DATA_DIR "/game", O_RDONLY | O_DIRECTORY);
+        for (int i = 0; dfd >= 0 && i < 80; i++) { /* 80 levels of 61 characters: past 4096 */
+            mkdirat(dfd, deep, 0700);
+            int nfd = openat(dfd, deep, O_RDONLY | O_DIRECTORY);
+            close(dfd);
+            dfd = nfd;
+        }
+        if (dfd >= 0) {
+            int ff = openat(dfd, "big", O_WRONLY | O_CREAT, 0600);
+            if (ff >= 0) close(ff);
+            close(dfd);
+        }
     }
 
     /* removing an app: its data and log go, then its uid row */
     {
         put("/tmp/rplugin-game.log", "x\n");
         put(RPLUGIN_DATA_DIR "/game/save.dat", "x");
-        CHECK(remote_plugin_remove("game") == 0, "the app is removed");
+        CHECK(remote_plugin_remove("game") == 0,
+              "the app is removed again: also when only its data folder was left, nested past PATH_MAX");
         struct stat rs;
         static char tbuf2[2048];
         FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");

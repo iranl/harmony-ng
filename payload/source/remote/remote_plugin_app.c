@@ -81,23 +81,30 @@ static uint8_t s_keys_taken[KEY_CNT / 8 + 1];  /* presses the app (or leaving it
  * assign: give the id one when it has none. (uid_t)-1 when the table cannot be read or written. */
 typedef struct { char id[RF_PLUGIN_ID_MAX + 1]; uid_t uid; } uid_row_t;
 
-/* -1 when the table cannot be read, or has a line that is not "<id> <uid in the range>": a row
- * skipped would give its uid to the next app while the old one's data folder still has it */
+/* -1 when the table cannot be read. A line that is not "<id> <uid in the range>" is skipped and
+ * logged (the next write drops it): its uid is still not given out while a data folder has it
+ * (uid_owns_data()), and its app gets a new uid at its next start, which takes over its files
+ * (remote_plugin_app_prepare_data()) */
 static int uid_table_read(uid_row_t *rows, int max) {
     FILE *f = fopen(APP_UID_TABLE, "re");
     if (!f) return errno == ENOENT ? 0 : -1;
-    int n = 0;
+    int n = 0, lineno = 0;
     char line[128], id[64];
     unsigned u;
     char extra;
     while (fgets(line, sizeof(line), f)) {
         if (line[0] == '\n' || line[0] == '\0') continue;
-        if (n >= max || !strchr(line, '\n') || sscanf(line, "%63s %u %c", id, &u, &extra) != 2 ||
+        lineno++;
+        bool whole = strchr(line, '\n') != NULL;
+        if (!whole) { /* the rest of a line too long: skipped with it */
+            int c;
+            while ((c = fgetc(f)) != EOF && c != '\n') {}
+        }
+        if (n >= max || !whole || sscanf(line, "%63s %u %c", id, &u, &extra) != 2 ||
             strlen(id) > RF_PLUGIN_ID_MAX || !rf_plugin_id_valid(id) || u < APP_UID_BASE ||
             u >= APP_UID_BASE + APP_UID_SPAN) {
-            fclose(f);
-            printf("[-] Remote apps: %s is damaged (line %d)\n", APP_UID_TABLE, n + 1);
-            return -1;
+            printf("[-] Remote apps: %s line %d is damaged, skipped\n", APP_UID_TABLE, lineno);
+            continue;
         }
         memcpy(rows[n].id, id, strlen(id) + 1);
         rows[n++].uid = (uid_t)u;
@@ -226,13 +233,32 @@ bool remote_plugin_app_kill(const char *id) {
     return uid == (uid_t)-1 || uid_kill_all(uid);
 }
 
-/* An app removed: its processes end and its uid is free again */
+#ifndef RPLUGIN_APP_TMP_DIR /* the apps' HOME; the host test puts it elsewhere */
+#define RPLUGIN_APP_TMP_DIR "/tmp"
+#endif
+static uid_t s_clean_uid;
+/* What the uid owns goes, never following a link (a link itself is removed, not its target) */
+static int clean_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
+    if (ftw->level == 0 || st->st_uid != s_clean_uid) return 0;
+    if (flag == FTW_DP ? rmdir(path) != 0 : unlink(path) != 0)
+        printf("[-] Remote apps: %s of uid %u not removed\n", path, (unsigned)s_clean_uid);
+    return 0;
+}
+
+/* Everything uid left in the apps' /tmp, before the uid goes to another app */
+static void uid_clean_tmp(uid_t uid) {
+    s_clean_uid = uid;
+    nftw(RPLUGIN_APP_TMP_DIR, clean_entry, 8, FTW_PHYS | FTW_MOUNT | FTW_DEPTH);
+}
+
+/* An app removed: its processes end, what it left in /tmp goes, and its uid is free again */
 void remote_plugin_app_forget(const char *id) {
     uid_row_t rows[APP_UID_TABLE_MAX];
     int n = uid_table_read(rows, APP_UID_TABLE_MAX);
     for (int i = 0; i < n; i++) {
         if (strcmp(rows[i].id, id) != 0) continue;
         uid_kill_all(rows[i].uid);
+        uid_clean_tmp(rows[i].uid);
         rows[i] = rows[--n];
         if (uid_table_write(rows, n) != 0) printf("[-] Remote app %s: uid table not written\n", id);
         return;

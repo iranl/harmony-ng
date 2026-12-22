@@ -188,7 +188,11 @@ and Back, Light Off and Plug On to go back (the keys these roles fall back to wi
 - **Process.** Its own session and process group, its own uid, no supplementary groups, nice 10,
   and `oom_score_adj` 1000 (the kernel's first choice when memory runs out). The uid is the first
   free one from 20000, kept for the id in `/data/plugin-data/.uids` (root's, mode 0600), so two apps
-  never share one; removing the app frees it. At its stop, every process of that uid is killed,
+  never share one. A uid still owning a folder in `/data/plugin-data` is never given out, and a
+  damaged line of the table is skipped (logged; the next write drops it). Removing the app kills
+  every process of the uid, deletes its folders, its log and what the uid owns in `/tmp` (its
+  `HOME`), and frees the uid only once its data folder is gone; until then the removal answers an
+  error and can be repeated, also when only the data folder is left. At its stop, every process of that uid is killed,
   also one that left the group with `setsid()`, and the next start waits until none is left. Limits: `RLIMIT_AS` = `memory_kb`, files of at most 4 MB, 16
   processes, 32 descriptors, no core files. The working directory is its data folder
   `/data/plugin-data/<id>` (its own, mode 0700); the package folder is read-only to it. stdout

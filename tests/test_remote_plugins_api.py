@@ -20,11 +20,13 @@ hub_rf (HARMONY_TEST_RF_PORT):
     catalog cannot be read (the downloads go to a fake hub_fetch)
 """
 
+import atexit
 import hashlib
 import http.server
 import io
 import json
 import os
+import shutil as _shutil
 import stat
 import sys
 import tarfile
@@ -42,6 +44,13 @@ STAGE_DIR = "/tmp/rplugin_hub"
 REMOTE_ID = "UNIT1234"
 
 failures = []
+
+
+def work_dir(prefix):
+    """A folder in /tmp for this run, removed when the test ends"""
+    d = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(_shutil.rmtree, d, True)
+    return d
 
 
 def check(cond, name, detail=""):
@@ -156,7 +165,7 @@ def busybox_tar():
     Returns (env, flag)."""
     import shutil
     real = shutil.which("tar")
-    work = tempfile.mkdtemp(prefix="rplugin_busybox_")
+    work = work_dir("rplugin_busybox_")
     flag = os.path.join(work, "on")
     script = os.path.join(work, "tar")
     with open(script, "w") as f:
@@ -234,7 +243,7 @@ def catalog_install(rf_port):
          "sha256": hashlib.sha256(tide).hexdigest(), "theme_api": 1},
         {"id": "tide", "type": "theme", "version": "9.0.0", "url": "https://x.invalid/tide.tar.gz",
          "sha256": hashlib.sha256(tide).hexdigest(), "theme_api": 1}]}
-    work = tempfile.mkdtemp(prefix="rplugin_fetch_")
+    work = work_dir("rplugin_fetch_")
     env = fake_fetch(work, {repo: json.dumps(listing).encode(), "https://x.invalid/foo.tar.gz": tide,
                             "https://x.invalid/tide.tar.gz": tide})
     env["HARMONY_TEST_RF_PORT"] = str(rf_port)

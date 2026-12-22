@@ -54,23 +54,32 @@ int remote_theme_need_ok(const char *feature) {
 
 /* ---------------------------------------------------------------- file helpers */
 
-int rplugin_remove_tree(const char *path) {
+/* Removes name (in the folder at) and all under it, relative to each folder's descriptor: no
+ * path length limit (an app's data can nest deeper than PATH_MAX), never following a link */
+static int remove_at(int at, const char *name) {
     struct stat st;
-    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
-    if (!S_ISDIR(st.st_mode)) return unlink(path);
-    DIR *d = opendir(path);
-    if (!d) return -1;
-    struct dirent *e;
+    if (fstatat(at, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode)) return unlinkat(at, name, 0);
+    int fd = openat(at, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
+    DIR *d = fdopendir(fd);
+    if (!d) {
+        close(fd);
+        return -1;
+    }
     int rc = 0;
+    struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        char sub[320];
-        if (snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name) >= (int)sizeof(sub)) { rc = -1; continue; }
-        if (rplugin_remove_tree(sub) != 0) rc = -1;
+        if (remove_at(dirfd(d), e->d_name) != 0) rc = -1;
     }
     closedir(d);
-    if (rmdir(path) != 0) rc = -1;
+    if (unlinkat(at, name, AT_REMOVEDIR) != 0) rc = -1;
     return rc;
+}
+
+int rplugin_remove_tree(const char *path) {
+    return remove_at(AT_FDCWD, path);
 }
 
 static int copy_file(const char *src, const char *dst, mode_t mode) {
@@ -321,10 +330,15 @@ int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
         return RF_PLUGIN_ERR_BUSY;
     }
     char staged[128];
+    bool was_installed = app_installed(m.id);
     rc = stage_new(dir, RPLUGIN_APP_DIR, m.id, staged, sizeof(staged));
     if (rc) return rc;
     rc = remote_plugin_app_install_check(staged, &m, err, err_sz);
-    if (!rc) rc = commit_new(RPLUGIN_APP_DIR, m.id);
+    if (!rc) {
+        rc = commit_new(RPLUGIN_APP_DIR, m.id);
+        /* checked but not installed: a new id gives back the uid its check took */
+        if (rc && !was_installed) remote_plugin_app_forget(m.id);
+    }
     if (rc) {
         rplugin_remove_tree(staged);
         return rc;
@@ -365,7 +379,12 @@ int remote_plugin_remove(const char *id) {
         g_screen_dirty = true;
         return 0;
     }
-    if (app_installed(id)) {
+    char data_dir[128];
+    snprintf(data_dir, sizeof(data_dir), RPLUGIN_DATA_DIR "/%s", id);
+    struct stat dst;
+    /* also when only the data folder is left (a removal that could not delete it, or a power cut
+     * in between): this removal deletes it */
+    if (app_installed(id) || lstat(data_dir, &dst) == 0) {
         remote_plugin_app_stop_id(id);
         /* every process of the app's uid ends first: one still writing would keep its data
          * folder alive, and the next app with that uid would read it */
@@ -374,12 +393,15 @@ int remote_plugin_remove(const char *id) {
         if (rplugin_remove_tree(path) != 0) return RF_PLUGIN_ERR_IO;
         snprintf(path, sizeof(path), "/tmp/rplugin-%s.log", id);
         unlink(path);
-        snprintf(path, sizeof(path), RPLUGIN_DATA_DIR "/%s", id);
-        rplugin_remove_tree(path);
-        struct stat dst;
-        /* the uid is free again only once its data is gone; until then no other app gets it */
-        if (lstat(path, &dst) == 0) printf("[-] Remote plugin: %s still there, uid of %s kept\n", path, id);
-        else remote_plugin_app_forget(id);
+        rplugin_remove_tree(data_dir);
+        /* the uid is free again only once its data is gone; until then no other app gets it, and
+         * the removal is not done: the Hub keeps its record and it can be tried again */
+        if (lstat(data_dir, &dst) == 0) {
+            printf("[-] Remote plugin: %s still there, uid of %s kept\n", data_dir, id);
+            sync();
+            return RF_PLUGIN_ERR_IO;
+        }
+        remote_plugin_app_forget(id);
         sync();
         printf("[*] Remote plugin: app %s removed\n", id);
         g_screen_dirty = true;
