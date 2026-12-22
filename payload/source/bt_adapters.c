@@ -23,6 +23,7 @@ void bt_adapters_single(bt_adapters_t *c) {
     c->n = 1;
     snprintf(c->a[0].id, sizeof(c->a[0].id), "%s", BT_INSTANCE_DEFAULT);
     c->a[0].hci = 0;
+    c->a[0].hci_implicit = true;
     for (int i = 0; i < BT_ROLE_COUNT; i++) c->role[i] = 0;
 }
 
@@ -109,7 +110,10 @@ int bt_adapters_parse(const cJSON *root, bt_adapters_t *out, char *err, size_t e
         if (i == def) continue;
         if (!c.a[i].addr[0] && c.a[i].hci < 0) return bta_fail(out, err, err_len, "adapter needs addr or hci", c.a[i].id);
     }
-    if (!c.a[def].addr[0] && c.a[def].hci < 0) c.a[def].hci = 0;
+    if (!c.a[def].addr[0] && c.a[def].hci < 0) {
+        c.a[def].hci = 0;
+        c.a[def].hci_implicit = true;
+    }
     for (int r = 0; r < BT_ROLE_COUNT; r++) c.role[r] = def;
     const cJSON *roles = cJSON_GetObjectItemCaseSensitive(root, "roles");
     if (roles && !cJSON_IsNull(roles)) {
