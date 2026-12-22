@@ -119,6 +119,9 @@ class FakeRemote:
     def check_link(self) -> None:
         self.log.append("check_link")
 
+    def close(self) -> None:
+        self.log.append("close")
+
     def push(self, local, remote: str) -> None:
         self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
         self.executable.discard(remote)
@@ -345,12 +348,13 @@ class SwitchBackup(Base):
     save the remote's original kernel2, so going without one is always asked unless a complete backup
     of this very remote is on the computer."""
 
-    VOLS = {"/dev/ubi0_0": b"kernel-image", "/dev/ubi0_1": b"original-kernel2", "/dev/ubi0_5": b"mfg of this remote"}
+    STOCK = uimage("Linux-2.6.37-ge384483", pad=36)   # 164 bytes of kernel, 200 of volume
+    VOLS = {"/dev/ubi0_0": STOCK, "/dev/ubi0_1": b"original-kernel2", "/dev/ubi0_5": b"mfg of this remote"}
 
     def setUp(self):
         super().setUp()
         self.inst.mode, self.inst.k6, self.inst.bb = irk.STOCK, "/kernel6", "/data/busybox "
-        self.inst.vols = {"kernel": ("/dev/ubi0_0", 12), "kernel2": ("/dev/ubi0_1", 16), "mfg": ("/dev/ubi0_5", 18)}
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 200), "kernel2": ("/dev/ubi0_1", 16), "mfg": ("/dev/ubi0_5", 18)}
         self.inst.r = FakeRemote(dict(self.VOLS))
         skip_file = pathlib.Path(self.tmp.name) / "skip"
         self.inst.skip = irk.backup_skip.SkipRequest(skip_file)
@@ -364,7 +368,7 @@ class SwitchBackup(Base):
             (d / f"{node[5:]}-{vol}.img").write_bytes(changed.get(vol, data))
         return d
 
-    def switch(self, *answers: str, **kw) -> tuple[pathlib.Path | None, str]:
+    def switch(self, *answers: str, kept: bool = False, **kw) -> tuple[pathlib.Path | None, str]:
         """The backup the switch keeps, and what it printed and asked"""
         out = io.StringIO()
         replies = iter(answers)
@@ -375,7 +379,7 @@ class SwitchBackup(Base):
 
         with mock.patch("builtins.input", answer if answers else mock.Mock(side_effect=EOFError)), \
                 contextlib.redirect_stdout(out):
-            bk = self.inst.switch_backup(False, **kw)
+            bk = self.inst.switch_backup(kept, **kw)
         return bk, out.getvalue()
 
     def new_backups(self) -> list[pathlib.Path]:
@@ -398,6 +402,38 @@ class SwitchBackup(Base):
         self.earlier(mfg=b"mfg of another one!")
         bk, _ = self.switch()
         self.assertEqual(bk, self.new_backups()[0])
+
+    def test_a_blank_mfg_tells_no_remote(self):
+        """Two remotes whose "mfg" was never written have the same MD5: the backup may be the other's"""
+        for blank in (b"\xff" * 18, b"\0" * 18):
+            self.inst.r.files["/dev/ubi0_5"] = blank
+            old = self.earlier(mfg=blank)
+            with self.assertRaises(SystemExit):   # going without one is asked, although a folder is here
+                self.switch("n", none=True)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_backup_with_another_kernel_does_not_count(self):
+        other = uimage("Linux-2.6.37-ge384483", b"K" * 100, pad=36)
+        for kernel in (other, b"\xff" * 200):
+            old = self.earlier(kernel=kernel)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_kernel_written_back_by_a_rollback_still_counts(self):
+        """The rollback writes the kernel without the padding the volume had"""
+        old = self.earlier(kernel=self.STOCK[:164] + b"\0" * 36)
+        self.assertEqual(self.switch()[0], old)
+
+    def test_after_a_cut_kernel_write_the_kept_kernel_tells(self):
+        self.inst.r.files.update({"/dev/ubi0_0": b"cut", "/kernel6/stock.uImage": self.STOCK[:164],
+                                  "/kernel6/stock.uImage.md5": md5(self.STOCK[:164]).encode()})
+        old = self.earlier()
+        self.assertEqual(self.switch(kept=True)[0], old)
+        shutil.rmtree(old)
+        new, _ = self.switch(kept=True)   # its kernel image is the kept one, shorter than the volume
+        self.assertEqual((new / "ubi0_0-kernel.img").read_bytes(), self.STOCK[:164])
+        self.assertEqual(self.switch(kept=True)[0], new)
 
     def test_a_backup_missing_a_volume_or_cut_does_not_count(self):
         old = self.earlier(kernel2=b"cut")

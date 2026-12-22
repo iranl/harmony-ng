@@ -351,8 +351,8 @@ the bytes read of the total. It is named `remote-<date>.partial` until every vol
 and deleted when it fails, is stopped or skipped, so a stopped backup never looks complete. The
 backup is the only copy of the remote's original `kernel2`, which the switch replaces: when a
 complete backup of this remote is on the computer already (a `remote-<date>/` folder whose `mfg`
-image is this remote's factory data, with every volume at the size the remote gives, and the MD5s
-of its `device.json` when it has one), the switch keeps that one and takes no new backup
+image is this remote's factory data and not blank, whose kernel is the remote's stock kernel, with
+every volume at the size the remote gives, and the MD5s of its `device.json` when it has one), the switch keeps that one and takes no new backup
 (`--backup` takes one all the same). Without one, `--no-backup`, or a skip while the backup runs
 (`--skip-file`), asks first, also with `--yes`; `--no-backup-without-rollback` answers it for a
 script, and the end says that no backup exists. On 6.18 it updates
