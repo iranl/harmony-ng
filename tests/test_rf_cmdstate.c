@@ -207,6 +207,40 @@ int main(void) {
     CHECK(strcmp(items(), "1:20:0=2/255 1:21:0=1/255 2:11:0=2/255 2:11:1=1/255 2:11:2=2/45") == 0,
           "restarted: all of it again (%s)", items());
 
+    printf("[-] A lost ACK: the remote may show the value the Hub counts as not sent\n");
+    clear_frames();
+    s_no_ack = 1; /* the frames arrive, their ACKs do not */
+    write_state("12\t2\t-1\tSufit 1\n12\t2\t-1\tSufit 2\n12\t2\t45\tKinkiet\n");
+    rf_cmdstate_poll();
+    settle();
+    CHECK(strstr(items(), "1:21:0=2/255") != NULL, "Sufit 2 turned on, not acknowledged (%s)", items());
+    s_no_ack = 0;
+    clear_frames();
+    write_state(text); /* off again: the value the remote last acknowledged */
+    rf_cmdstate_poll();
+    settle();
+    CHECK(strcmp(items(), "1:21:0=1/255 2:11:1=1/255") == 0, "off goes out all the same (%s)", items());
+    clear_frames();
+    rf_cmdstate_remote_heard(1, 0);
+    CHECK(settle() == 0, "acknowledged: not sent again");
+
+    printf("[-] A state file of more than 16 KB is read whole\n");
+    char *big = malloc(96 * 24 * 100);
+    size_t bl = 0;
+    for (int d = 100; d < 196; d++)
+        for (int c = 0; c < 24; c++)
+            bl += (size_t)sprintf(big + bl, "%d\t1\t-1\tA command with a rather long name, no %02d\n", d, c);
+    strcpy(big + bl, "12\t1\t-1\tSufit 1\n12\t1\t-1\tSufit 2\n12\t2\t45\tKinkiet\n");
+    clear_frames();
+    write_state(big);
+    rf_cmdstate_poll();
+    settle();
+    CHECK(strcmp(items(), "1:20:0=1/255 2:11:0=1/255") == 0, "the last lines of %zu bytes count (%s)", strlen(big), items());
+    free(big);
+    write_state(text);
+    rf_cmdstate_poll();
+    settle();
+
     printf("[-] Only for the config the remote holds, and only to remotes that draw it\n");
     clear_frames();
     g_remote_versions[0].config_version = 8; /* a newer config is on its way */
@@ -226,6 +260,13 @@ int main(void) {
     rf_cmdstate_poll();
     settle();
     CHECK(strstr(items(), "2:11:2=2/45") != NULL, "read back from flash and sent (%s)", items());
+    rf_cmdstate_set_files(s_state, s_dir);
+    unlink(s_state);
+    clear_frames();
+    rf_cmdstate_remote_heard(1, 0);
+    settle();
+    CHECK(strstr(items(), "1:20:0=0/255") != NULL, "nothing reported after the restart: old marks are cleared (%s)", items());
+    write_state(text);
     rf_cmdstate_set_files(s_state, s_dir);
     g_remote_versions[0].config_version = 9;
     g_remote_versions[1].config_version = 9;

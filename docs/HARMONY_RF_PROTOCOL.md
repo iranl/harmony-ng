@@ -517,7 +517,8 @@ and hub_rf (`rf_cmdstate.c`) draws them on the remotes:
 - hub_rf reads the state file every 200 ms and sends each change, acknowledged (3 tries), to every
   slot whose remote reports `RF_CAP_UI_STATE` and holds that config version. A remote that does not
   acknowledge gets what it missed the next time it is heard; a restarted one gets all of it. A new
-  config draws nothing until its states are sent.
+  config draws nothing until its states are sent. A value sent without an ACK may have been drawn
+  all the same, so the next value for it always goes out, also one equal to the last acknowledged.
 
 Payload:
 - `payload[0]`: the config version the indexes belong to; the remote drops a frame of another

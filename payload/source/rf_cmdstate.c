@@ -11,7 +11,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define CMDSTATE_FILE_MAX 16384               /* 96 lines of at most about 130 bytes */
+/* The state file is read by its size, up to this: 96 devices of 24 commands at under 100 bytes a
+ * line are about 220 KB */
+#define CMDSTATE_FILE_MAX (256 * 1024)
 #define CMDSTATE_TARGETS_DIR "/data/harmony"  /* rf_ui_targets_<slot>.txt */
 
 /* ── target lists ── */
@@ -81,12 +83,19 @@ typedef struct {
     uint8_t state, level;
 } ui_val_t;
 
+/* What the remote shows for a target, as far as the Hub knows */
+typedef struct {
+    ui_val_t v;               /* the last value it acknowledged */
+    uint8_t unsure;           /* a later value was sent and not acknowledged: the remote may have
+                                 taken it (only the ACK was lost), so the next one always goes */
+} ui_sent_t;
+
 typedef struct {
     rf_ui_target_t *t;        /* the targets of the config the remote holds; NULL: none known */
     int n;
     uint8_t ver;              /* that config's version */
     unsigned gen;             /* new for every target list: a send for an older list is dropped */
-    ui_val_t *sent;           /* what the remote acknowledged, per target */
+    ui_sent_t *sent;          /* per target */
     int kick;                 /* send what differs */
     int inflight;
     int loaded;               /* the flash copy was tried once */
@@ -167,7 +176,9 @@ static void load_targets_locked(uint8_t slot, slot_ui_t *s) {
         s->t = l.t;
         s->n = l.n;
         s->ver = (uint8_t)ver;
-        s->sent = (ui_val_t *)calloc((size_t)l.n, sizeof(ui_val_t)); /* unknown: nothing drawn */
+        s->sent = (ui_sent_t *)calloc((size_t)l.n, sizeof(ui_sent_t));
+        /* the remote may still draw what it got before the Hub restarted */
+        for (int i = 0; s->sent && i < l.n; i++) s->sent[i].unsure = 1;
         s->gen++;
         s->kick = 1;
         if (!s->sent) {
@@ -192,7 +203,7 @@ void rf_cmdstate_set_targets(uint8_t slot, uint8_t ver, const rf_ui_targets_t *l
     s->ver = ver;
     if (l && l->n > 0) {
         s->t = (rf_ui_target_t *)malloc((size_t)l->n * sizeof(rf_ui_target_t));
-        s->sent = (ui_val_t *)calloc((size_t)l->n, sizeof(ui_val_t)); /* a new config draws nothing */
+        s->sent = (ui_sent_t *)calloc((size_t)l->n, sizeof(ui_sent_t)); /* a new config draws nothing */
         if (s->t && s->sent) {
             memcpy(s->t, l->t, (size_t)l->n * sizeof(rf_ui_target_t));
             s->n = l->n;
@@ -249,11 +260,19 @@ static void *send_worker(void *arg) {
     while (done < job->n) {
         int count = job->n - done;
         if (count > RF_UI_STATE_ITEMS_MAX) count = RF_UI_STATE_ITEMS_MAX;
+        slot_ui_t *s = &s_slot[job->slot];
+        pthread_mutex_lock(&s_lock);
+        int current = s->gen == job->gen && s->sent;
+        for (int k = done; current && k < done + count; k++) s->sent[job->idx[k]].unsure = 1;
+        pthread_mutex_unlock(&s_lock);
+        if (!current) break; /* another config, or the remote restarted: the next dispatch sends */
         if (send_items(job, done, count) != 0) break;
         pthread_mutex_lock(&s_lock);
-        slot_ui_t *s = &s_slot[job->slot];
         if (s->gen == job->gen && s->sent) {
-            for (int k = done; k < done + count; k++) s->sent[job->idx[k]] = job->val[k];
+            for (int k = done; k < done + count; k++) {
+                s->sent[job->idx[k]].v = job->val[k];
+                s->sent[job->idx[k]].unsure = 0;
+            }
         }
         pthread_mutex_unlock(&s_lock);
         done += count;
@@ -283,7 +302,9 @@ static void dispatch_locked(void) {
             v.state = rf_cmdstate_lookup(s_text, s->t[i].dev, s->t[i].cmd, &v.level);
             if (v.state == RF_UI_STATE_UNKNOWN) v.level = RF_UI_LEVEL_NONE;
             /* unknown is unknown whatever level was kept with it (calloc'd: 0) */
-            if (v.state == s->sent[i].state && (v.state == RF_UI_STATE_UNKNOWN || v.level == s->sent[i].level)) continue;
+            const ui_sent_t *was = &s->sent[i];
+            if (!was->unsure && v.state == was->v.state &&
+                (v.state == RF_UI_STATE_UNKNOWN || v.level == was->v.level)) continue;
             if (!job && !(job = (send_job_t *)calloc(1, sizeof(*job)))) break;
             job->idx[job->n] = i;
             job->val[job->n] = v;
@@ -311,12 +332,16 @@ static void dispatch_locked(void) {
 static char *read_state_file(void) {
     FILE *f = fopen(s_state_path, "r");
     if (!f) return NULL;
-    char *buf = (char *)malloc(CMDSTATE_FILE_MAX + 1);
+    /* hub_daemon renames a new file into place, so the open one keeps its size */
+    struct stat st;
+    size_t size = fstat(fileno(f), &st) == 0 && st.st_size > 0 ? (size_t)st.st_size : 0;
+    if (size > CMDSTATE_FILE_MAX) size = CMDSTATE_FILE_MAX;
+    char *buf = (char *)malloc(size + 1);
     if (!buf) {
         fclose(f);
         return NULL;
     }
-    size_t n = fread(buf, 1, CMDSTATE_FILE_MAX, f);
+    size_t n = fread(buf, 1, size, f);
     fclose(f);
     buf[n] = '\0';
     return buf;
@@ -342,7 +367,8 @@ void rf_cmdstate_remote_heard(uint8_t slot, int restarted) {
     pthread_mutex_lock(&s_lock);
     slot_ui_t *s = &s_slot[slot];
     if (restarted && s->sent && s->n > 0) {
-        memset(s->sent, 0, (size_t)s->n * sizeof(ui_val_t)); /* a remote that started draws nothing */
+        /* a remote that started draws nothing; a value under way (unsure) may still reach it */
+        for (int i = 0; i < s->n; i++) memset(&s->sent[i].v, 0, sizeof(s->sent[i].v));
         s->gen++;                                              /* a send under way says nothing now */
     }
     s->kick = 1;
