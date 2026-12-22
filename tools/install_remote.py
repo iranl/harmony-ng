@@ -329,7 +329,7 @@ class Installer(ToolSteps):
         if speed := link_speed.parse(said):
             self.speed = speed
             if self.current in self.ui.said:
-                self.ui.step(self.current, "progress", self.ui.said[self.current], speed=speed)
+                self.tool_progress(speed=speed)
             if speed["slow"]:
                 self.ui.log("warn", link_speed.HINT.format(rate=min(speed["up_kbps"], speed["down_kbps"])))
         elif said == backup_skip.SKIPPED_NONE:

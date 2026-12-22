@@ -45,9 +45,10 @@ SSH_WAIT = 90        # seconds of the first command: one login to a busy remote 
 PORT_WAIT = 2.0      # seconds an SSH port has to answer
 LOW_SPACE_KB = 2048  # less free than this: an update may not fit
 API = "http://127.0.0.1:8089/api"
-# The data volume, then the Hub's /cache. The stock Hub's BusyBox has no df.
+# The data volume, then the Hub's /cache. The stock Hub's BusyBox has no df, and
+# no tail to keep df's last line: $o unquoted puts all of it on one line.
 SPACE = ("for d in /data {more}; do for b in '' /cache/bin/busybox /data/busybox; do "
-         "o=$($b df -k $d 2>/dev/null) && {{ echo \"$d $(echo \"$o\" | tail -n 1)\"; break; }}; done; done; true")
+         "o=$($b df -k $d 2>/dev/null) && {{ echo $d $o; break; }}; done; done; true")
 SYSTEM = "uname -r; cat /data/harmony/VERSION 2>/dev/null; true"
 
 
@@ -63,7 +64,7 @@ class Ui(install_core.Ui):
 
 
 def free_space(out: str) -> list[tuple[str, int]]:
-    """(folder, free KB) of each line of SPACE's output: "<folder> <df's last line>\""""
+    """(folder, free KB) of each line of SPACE's output: "<folder> <df's output>\""""
     found = (re.match(r"(\S+) .*?\d+\s+\d+\s+(\d+)\s+\d+%", line) for line in out.splitlines())
     return [(m[1], int(m[2])) for m in found if m]
 

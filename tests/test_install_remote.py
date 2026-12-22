@@ -961,6 +961,21 @@ class SkippedBackups(Base):
             self.assertEqual([(e.get("skippable", False), e.get("done_bytes")) for e in steps],
                              [(True, None), (True, 5), (False, None)])
 
+    def test_an_uncut_part_in_a_backup_that_can_be_skipped_keeps_both(self):
+        """Each event says both again: one left out reads as ended in the window"""
+        out = EventSink([])
+        inst = ir.Installer(ir.Ui(True, out=out, err=io.StringIO()), ir.parse_args(["--key", "/k/id"]))
+        inst.ui.step("root", "start", ir.text("root.remote_rooting", "Opening"))
+        inst.current = "root"
+        out.events.clear()
+        skip, uncut, speed = ir.backup_skip, ir.install_core.uncut, ir.link_speed.LINE.format(up=900, down=900)
+        for line in (skip.SKIPPABLE, uncut.START + "x", speed, uncut.END, uncut.START + "x", skip.SKIPPABLE_END,
+                     uncut.END):
+            inst.track(line.encode())
+        self.assertEqual([(e.get("skippable", False), e.get("uncut", False)) for e in out.events if e["type"] == "step"],
+                         [(True, False), (True, True), (True, True), (True, False), (True, True), (False, True),
+                          (False, False)])
+
     def test_the_backup_kept_instead_is_named(self):
         self.remote.kernel6_out = ir.backup_skip.SKIPPED_KEPT + "/b/remote-1\n"
         self.run_json(answers=SWITCH)

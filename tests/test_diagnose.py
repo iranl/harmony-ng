@@ -11,6 +11,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -229,6 +230,17 @@ class Checks(unittest.TestCase):
 
 
 class Space(unittest.TestCase):
+    def test_the_command_needs_nothing_but_df(self):
+        """In a shell whose PATH has only df: the stock BusyBox has no tail (nor head)"""
+        with tempfile.TemporaryDirectory() as folder:
+            df = pathlib.Path(folder, "df")
+            df.write_text("#!/bin/sh\necho 'Filesystem 1K-blocks Used Available Use% Mounted on'\n"
+                          "echo '/dev/a_long_device_name'\necho \"  40000 30000 10000 75% $2\"\n")
+            df.chmod(0o755)
+            res = subprocess.run(["/bin/sh", "-c", dg.SPACE.format(more="/cache")], env={"PATH": folder},
+                                 capture_output=True, text=True, timeout=10)
+        self.assertEqual((dg.free_space(res.stdout), res.stderr), ([("/data", 10000), ("/cache", 10000)], ""))
+
     def test_df_lines(self):
         self.assertEqual(dg.free_space("/data ubi0:data 40000 30000 10000 75% /mnt/data\n/cache \njunk\n"
                                        "/x 40000 30000 77 75% /x"),   # a long device name wraps df's line

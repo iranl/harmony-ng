@@ -465,20 +465,26 @@ class ToolSteps:
         self.ui.debug("tool", text_line)
         if text_line.startswith(uncut.START) and not self.tool_uncut:
             self.tool_uncut = True
-            self.ui.step(self.current, "progress", UNCUT_TEXT, uncut=True)
+            self.tool_progress()
         elif text_line == uncut.END and self.tool_uncut:
             self.tool_uncut = False
-            self.ui.step(self.current, "progress", self.ui.said.get(self.current, UNCUT_ENDED))
+            self.tool_progress()
         elif text_line in (backup_skip.SKIPPABLE, backup_skip.SKIPPABLE_END) and self.current in self.ui.said:
             self.tool_skippable = text_line == backup_skip.SKIPPABLE
-            self.ui.step(self.current, "progress", self.ui.said[self.current], skippable=self.tool_skippable)
+            self.tool_progress()
+
+    def tool_progress(self, **fields: Any) -> None:
+        """A progress event of the running tool's step, with its last message. Each one says again
+        what the tool is in, uncut and skippable: without them the window takes them as ended"""
+        self.ui.step(self.current, "progress",
+                     UNCUT_TEXT if self.tool_uncut else self.ui.said.get(self.current, UNCUT_ENDED),
+                     uncut=self.tool_uncut, skippable=self.tool_skippable, **fields)
 
     def count(self, unit: str, done: int, total: int | None) -> None:
         """A count of the running tool (tools/progress.py) as a progress event of its step, with the
         step's last message: at most one a second, and the end of a transfer always"""
         now = self.clock()
-        message = UNCUT_TEXT if self.tool_uncut else self.ui.said.get(self.current)
-        if message is None:
+        if not self.tool_uncut and self.current not in self.ui.said:
             return
         total = total or None   # an empty transfer has no total to count against
         if unit == progress.BYTES:
@@ -491,9 +497,7 @@ class ToolSteps:
         if not last and self.counted and self.counted[0] == self.current and now - self.counted[1] < progress.INTERVAL:
             return
         self.counted = (self.current, now)
-        self.ui.step(self.current, "progress", message, uncut=self.tool_uncut, counts=counts,
-                     skippable=self.tool_skippable,
-                     percent=done * 100 // total if unit == progress.BYTES and total else None)
+        self.tool_progress(counts=counts, percent=done * 100 // total if unit == progress.BYTES and total else None)
 
     def show(self, data: bytes) -> None:
         """tool output, redacted, on stdout (stderr with --json)"""
