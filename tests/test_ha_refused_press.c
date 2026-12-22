@@ -42,6 +42,7 @@ int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
     if (answer) *answer = NULL;
     return 200;
 }
+int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* one HomeAssistant device, no gaps between its commands */
 static cJSON *s_devs = NULL;
