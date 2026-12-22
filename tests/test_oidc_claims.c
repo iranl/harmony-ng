@@ -39,16 +39,18 @@ static char *make_jwt(const char *header_json, const char *payload_json) {
     return jwt;
 }
 
-/* A new string each call (the table below holds several at once); the test leaves them */
+/* Each call uses the next buffer: the table below holds nine payloads at once */
 static char *payload_with(const char *iss, const char *aud_json, const char *azp, long exp, long iat,
                           const char *nonce, const char *extra) {
-    char buf[1024];
+    static char bufs[16][1024];
+    static unsigned next;
+    char *buf = bufs[next++ % 16];
     char azp_part[128] = "";
     if (azp) snprintf(azp_part, sizeof(azp_part), ",\"azp\":\"%s\"", azp);
-    snprintf(buf, sizeof(buf),
+    snprintf(buf, sizeof(bufs[0]),
              "{\"iss\":\"%s\",\"aud\":%s%s,\"exp\":%ld,\"iat\":%ld,\"nonce\":\"%s\",\"sub\":\"f00-1\"%s}",
              iss, aud_json, azp_part, exp, iat, nonce, extra ? extra : "");
-    return strdup(buf);
+    return buf;
 }
 
 static int check(const char *jwt, char *err, size_t err_sz, cJSON **claims) {
