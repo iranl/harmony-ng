@@ -256,6 +256,7 @@ class DeploySwitch(unittest.TestCase):
         ok, out = self.deploy()
         self.assertFalse(ok, out)
         self.assertIn("320 KB are free", out)
+        self.assertIn("with the programs they had", out)
         self.assertEqual((self.scp, self.at_restart, self.leftovers()), ([], "old", []))
         self.df = "330 10000"
         self.assert_deploys()

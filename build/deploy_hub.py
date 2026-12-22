@@ -337,6 +337,8 @@ class HubDeployer:
         self.services_stopped = False
         # The programs being uploaded as <file>.new (install_programs): dropped when it ends early
         self.pending: list[str] = []
+        # Set once the new programs are in place (install_programs)
+        self.programs_installed = False
 
         # Resolve paths
         self.script_dir = pathlib.Path(__file__).resolve().parent
@@ -1341,8 +1343,7 @@ class HubDeployer:
         finally:
             if self.staged_ram_bb and not self.dry_run:
                 self.run_ssh("rm -f /tmp/busybox 2>/dev/null || true")
-            kept = bool(self.pending)
-            if kept:
+            if self.pending:
                 self.drop_pending()
             if self.services_stopped:
                 print("[!] Deployment ended early: starting the Hub services again...", file=sys.stderr)
@@ -1350,7 +1351,7 @@ class HubDeployer:
                 procs = self.wait_for_services()
                 if procs:
                     print(f"[!] Hub services running again (PIDs: {procs}), with "
-                          f"{'the programs they had' if kept else 'the files deployed so far'}.", file=sys.stderr)
+                          f"{'the files deployed so far' if self.programs_installed else 'the programs they had'}.", file=sys.stderr)
                 elif self.hub_unreachable:
                     print(f"[-] Hub services not confirmed: {self.services_not_back()}", file=sys.stderr)
                 else:
@@ -1758,8 +1759,8 @@ class HubDeployer:
             print("[*] Syncing programs, scripts, libraries and config files to /data/harmony/...")
             if not self.install_programs(self.program_files(dropbear_src)):
                 return self.deployed_whole()
+            self.programs_installed = True
 
-            # From here on the new programs are in place
             if dropbear_src:
                 dropbear_md5 = get_file_md5(dropbear_src)
                 dropbear_links = (
