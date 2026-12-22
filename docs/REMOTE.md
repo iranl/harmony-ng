@@ -347,7 +347,7 @@ The remote can be operated **100% via physical buttons**, allowing full control 
 
 ### Capacitive Fixed Buttons (Directly Below LCD)
 - **Left Button (`KEY_FAVORITES`, code 364)**: Jumps immediately to the **ACTIVITIES** view.
-- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Home key**.
+- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Devices key** (**Home key** on the Ultimate and Touch, where the key is a house).
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Navigation keys, per activity
@@ -414,7 +414,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 [SETTINGS]
   ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
-  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
+  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Devices key (Home key on the Ultimate and Touch)
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
   ├── 5. System        --> Hub pairing, debug log, clock, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
@@ -495,7 +495,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
-- **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
+- **`Devices key`** (**`Home key`** on the Ultimate and Touch): `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where the right capacitive key (`KEY_HOME`, 102) takes you. The row and the key hints name the capacitive keys as the remote prints them, from its skin id: Activities and Devices on the Elite, 950 and Pro 2400 (and when the skin cannot be read), a star and a house on the Ultimate and Touch. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 
 ### 4. Power
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The

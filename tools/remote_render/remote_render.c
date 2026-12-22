@@ -32,6 +32,7 @@ static void usage(void) {
     fprintf(stderr,
         "usage: remote_render render|demo|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
+        "  --skin ID         remote skin id (0x64 Ultimate, 0x70 950): keys named as printed; default Elite\n"
         "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
         "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
@@ -259,6 +260,7 @@ int main(int argc, char **argv) {
 #define TAKE() do { if (!v) usage(); i++; } while (0)
         if (!strcmp(a, "-o")) { TAKE(); out = v; }
         else if (!strcmp(a, "--language")) { TAKE(); o.language = v; }
+        else if (!strcmp(a, "--skin")) { TAKE(); o.skin = (int)strtol(v, NULL, 0); }
         else if (!strcmp(a, "--settings-page")) { TAKE(); o.settings_page = atoi(v); }
         else if (!strcmp(a, "--root")) { TAKE(); o.root = v; }
         else if (!strcmp(a, "--view")) { TAKE(); o.view = v; }

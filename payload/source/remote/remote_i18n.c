@@ -476,9 +476,21 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Off", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
     /* STR_HOME_KEY */
     { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home", "כפתור הבית" },
+    /* STR_DEVICES_KEY */
+    { "Devices key", "Geraete-Taste", "Touche Appareils", "Apparaten-toets", "Tecla Dispositivos", "Tasto Dispositivi", "כפתור מכשירים" },
 
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+    /* STR_KEY_HINT_DEVICES_ACTIVITIES */
+    { "Devices key: activity list", "Geraete-Taste: Liste", "Touche Appareils: liste", "Apparaten-toets: activiteiten", "Tecla Dispositivos: actividades", "Tasto Dispositivi: attivita", "כפתור מכשירים: רשימת פעילויות" },
+    /* STR_KEY_HINT_HOME_DEVICES */
+    { "Home key: all devices", "Home-Taste: alle Geraete", "Touche Accueil: appareils", "Home-toets: apparaten", "Tecla Inicio: todos", "Tasto Home: tutti", "כפתור הבית: כל המכשירים" },
+    /* STR_KEY_HINT_STAR */
+    { "Star key: activity list", "Stern-Taste: Liste", "Touche Etoile: liste", "Ster-toets: lijst", "Tecla Estrella: lista", "Tasto Stella: elenco", "כפתור כוכב: רשימת פעילויות" },
+    /* STR_KEY_HINT_MENU_STAR */
+    { "Gear or hold Star: menu", "Zahnrad/Halten: Menue", "Engrenage/maintien: menu", "Tandwiel/vasthouden: menu", "Engranaje/mantener: menu", "Ingranaggio/tieni: menu", "גלגל שיניים או החזק כוכב" },
+    /* STR_ORIGINAL_MENU_HINT_STAR */
+    { "Footer or hold Star: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על כוכב" },
     /* STR_ACTIVITY_OVERVIEW */
     { "Activity", "Aktivitaet", "Activite", "Activiteit", "Actividad", "Attivita", "פעילות" },
     /* STR_WAIT_FOR_HUB */

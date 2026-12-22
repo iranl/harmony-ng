@@ -47,6 +47,13 @@ void send_version_report_rf(void);
 /* The remote's factory unit id (mfg partition), read once at start; empty when unreadable */
 extern char g_remote_unit_id[32];
 extern uint8_t g_remote_skin_id;   /* "skin" record of the mfg partition, 0 when missing */
+/* The two capacitive keys under the screen are printed Activities and Devices on the Elite family
+ * (Elite 0x6F, 950 0x70, Pro 2400 0x74; also when the skin is unreadable) and as a star and a
+ * house on the Ultimate and Touch family (docs/HARMONY_RF_PROTOCOL.md): settings and key hints
+ * name them as printed. */
+static inline bool remote_keys_activities_devices(void) {
+    return g_remote_skin_id == 0 || g_remote_skin_id == 0x6F || g_remote_skin_id == 0x70 || g_remote_skin_id == 0x74;
+}
 /* RF_MSG_UNIT_ID with g_remote_unit_id; sent after every version report */
 void send_unit_id_rf(void);
 void send_remote_config_backup_rf(void);

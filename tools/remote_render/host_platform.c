@@ -6,6 +6,7 @@
 #include "remote_present.h"
 
 char g_timezone_str[64] = "UTC0";
+uint8_t g_remote_skin_id = 0;   /* render_load() sets it from --skin */
 time_t g_host_wall_time = 0;
 
 time_t ui_wall_time(void) { return g_host_wall_time ? g_host_wall_time : time(NULL); }
