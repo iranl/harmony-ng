@@ -155,6 +155,7 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$REPO_ROOT/payload/source/cJSON.c" \
     "$REPO_ROOT/payload/source/sha256.c" \
     "$REPO_ROOT/payload/source/timezone_db.c" \
+    "$REPO_ROOT/payload/source/remote_plugin_pkg.c" \
     -Wl,--wrap=system,--wrap=open,--wrap=settimeofday,--wrap=write,--wrap=ioctl,--wrap=render_screen,--wrap=pthread_create \
     -lpthread -lm -o "$BUILD_DIR/test_remote_key_wake"
 KEY_WAKE_DIR="$(mktemp -d /tmp/hng_keywake.XXXXXX)"

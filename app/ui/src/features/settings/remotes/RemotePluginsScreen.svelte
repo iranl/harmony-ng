@@ -176,7 +176,10 @@
       return;
     }
     if (remotePluginTooLarge(info?.space, file.size)) {
-      showFailure(snackbar, t('remote_plugins.install_failed', { error: t('remote_plugins.no_room') }));
+      showFailure(
+        snackbar,
+        t('remote_plugins.install_failed', { error: t('remote_plugins.no_room') }),
+      );
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());

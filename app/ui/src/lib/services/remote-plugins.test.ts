@@ -101,7 +101,12 @@ describe('remote plugin requests', () => {
 });
 
 describe('room on the remote', () => {
-  const space = { data_free_kb: 10_240, data_keep_kb: 4096, tmp_free_kb: 20_480, tmp_need_kb: 5120 };
+  const space = {
+    data_free_kb: 10_240,
+    data_keep_kb: 4096,
+    tmp_free_kb: 20_480,
+    tmp_need_kb: 5120,
+  };
 
   it('is the free space less what an install keeps free', () => {
     expect(remotePluginRoomKb(space)).toBe(6144);

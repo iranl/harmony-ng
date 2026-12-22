@@ -145,7 +145,9 @@ class BuildThemeCache(unittest.TestCase):
             with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
                 self.mod.build(name, cfg, str(out), builder, packages=[name, "colourful"])
                 run.assert_not_called()
-                self.assertEqual([p.name for p in (out / name).iterdir()], ["theme.json"])
+                # the bundled theme's manifest.json ("bundled": true) goes along
+                self.assertEqual(sorted(p.name for p in (out / name).iterdir()), ["manifest.json", "theme.json"])
+                self.assertTrue(json.loads((out / name / "manifest.json").read_text(encoding="utf-8"))["bundled"])
                 path = out / name / "theme.json"
                 shared = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(shared.pop("assets"), "colourful")
@@ -180,7 +182,8 @@ class BuildThemeCache(unittest.TestCase):
                 self.mod.build(name, cfg, str(out), builder, str(themes), packages=[name, "original"])
                 run.assert_not_called()
                 pkg = out / name
-                self.assertEqual(sorted(p.name for p in pkg.iterdir()), ["theme.json", "wallpaper.png"])
+                self.assertEqual(sorted(p.name for p in pkg.iterdir()), ["manifest.json", "theme.json", "wallpaper.png"])
+                self.assertTrue(json.loads((pkg / "manifest.json").read_text(encoding="utf-8"))["bundled"])
                 self.assertEqual((pkg / "wallpaper.png").read_bytes(), (themes / name / "wallpaper.png").read_bytes())
                 shared = json.loads((pkg / "theme.json").read_text(encoding="utf-8"))
                 self.assertEqual(shared.pop("assets"), "original")

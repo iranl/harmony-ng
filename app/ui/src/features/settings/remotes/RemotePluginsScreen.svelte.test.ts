@@ -143,7 +143,9 @@ describe('RemotePluginsScreen', () => {
   });
 
   it('shows the remote not answering as a failure', async () => {
-    const { snackbar } = setup({ refuse: new HubError('http', 'The remote did not answer', { status: 503 }) });
+    const { snackbar } = setup({
+      refuse: new HubError('http', 'The remote did not answer', { status: 503 }),
+    });
     const list = await installedList();
     await userEvent.click(within(list).getByRole('button', { name: 'Use now' }));
     await waitFor(() =>

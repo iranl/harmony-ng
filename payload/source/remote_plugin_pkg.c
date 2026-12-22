@@ -44,7 +44,7 @@ int rpkg_rel_path_ok(const char *p) {
     const char *c = p;
     while (*c) {
         size_t len = strcspn(c, "/");
-        if (len == 0) return 0;                                  /* "//" or a trailing "/" */
+        if (len == 0) return 0;                                  /* "//" */
         if (c[0] == '.') return 0;                               /* ".", "..", hidden names */
         for (size_t i = 0; i < len; i++) {
             char ch = c[i];
@@ -52,7 +52,7 @@ int rpkg_rel_path_ok(const char *p) {
                   ch == '.' || ch == '_' || ch == '-')) return 0;
         }
         c += len;
-        if (*c == '/') c++;
+        if (*c == '/' && !*++c) return 0;                     /* a trailing "/" */
     }
     return 1;
 }
