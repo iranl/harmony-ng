@@ -1,4 +1,5 @@
 #include "remote_input.h"
+#include "remote_plugin_app.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -425,6 +426,10 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_apps_active()) {
+        if (is_tap) ui_apps_handle_tap(x, y);
+        return;
+    }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
@@ -686,9 +691,11 @@ void handle_screen_touch_tap(int x, int y) {
 
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
-    if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
+    if (value == 1) { /* the Activities and Devices keys leave Help, the Sleep Timer and an app */
         ui_help_close();
         ui_sleep_close();
+        ui_apps_close();
+        remote_plugin_app_leave();
     }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;

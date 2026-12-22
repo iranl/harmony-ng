@@ -17,6 +17,8 @@
 #include "remote_flightlog.h"
 #include "remote_battery.h"
 #include "remote_plugin.h"
+#include "remote_plugin_app.h"
+#include "remote_app_proto.h"
 #include "ota_source.h"
 
 #include <stdio.h>
@@ -197,6 +199,18 @@ static bool key_swallowed(int code) {
     return code >= 0 && code < KEY_CNT && (s_swallowed_keys[code / 8] & (1u << (code % 8)));
 }
 
+/* An external trigger file in /tmp (deploy and test tools over SSH, as root). /tmp is open to
+ * every uid, and the apps of remote plugins run under their own: only a plain file root made
+ * counts. Any other is removed and ignored (trigger_rf_unpair wipes the pairing). */
+static bool root_trigger(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return false;
+    unlink(path);
+    if (S_ISREG(st.st_mode) && st.st_uid == 0) return true;
+    printf("[!] %s not made by root (uid %u): ignored\n", path, (unsigned)st.st_uid);
+    return false;
+}
+
 static void key_set_swallowed(int code, bool on) {
     if (code < 0 || code >= KEY_CNT) return;
     if (on) s_swallowed_keys[code / 8] |= (uint8_t)(1u << (code % 8));
@@ -273,6 +287,10 @@ static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
         s_touch_swallowed = false;
+        reset_idle_timer();
+        return;
+    }
+    if (remote_plugin_app_touch(HNG_TOUCH_UP, g_touch_cur_x, g_touch_cur_y)) {
         reset_idle_timer();
         return;
     }
@@ -670,6 +688,12 @@ int main(int argc, char **argv) {
             FD_SET(g_touch_fd, &rfds);
             if (g_touch_fd > max_fd) max_fd = g_touch_fd;
         }
+        /* The app of a remote plugin sent a frame or a message */
+        int app_fd = remote_plugin_app_fd();
+        if (app_fd >= 0) {
+            FD_SET(app_fd, &rfds);
+            if (app_fd > max_fd) max_fd = app_fd;
+        }
         /* Another thread lit or ended the send indicator (remote_link.h) */
         int tx_wake_fd = link_tx_wake_fd();
         if (tx_wake_fd >= 0) {
@@ -1012,19 +1036,16 @@ int main(int argc, char **argv) {
             last_log_check_ms = now_ms;
             remote_log_rotate(REMOTE_UI_LOG, REMOTE_UI_LOG_MAX);
         }
-        if (access("/tmp/trigger_rf_pair", F_OK) == 0) {
-            unlink("/tmp/trigger_rf_pair");
+        if (root_trigger("/tmp/trigger_rf_pair")) {
             printf("[*] External trigger: starting RF pairing...\n");
             rf_start_pairing();
             g_screen_dirty = true;
         }
-        if (access("/tmp/trigger_wake", F_OK) == 0) {
-            unlink("/tmp/trigger_wake");
+        if (root_trigger("/tmp/trigger_wake")) {
             printf("[*] External trigger: waking the screen\n");
             reset_idle_timer();
         }
-        if (access("/tmp/trigger_rf_unpair", F_OK) == 0) {
-            unlink("/tmp/trigger_rf_unpair");
+        if (root_trigger("/tmp/trigger_rf_unpair")) {
             printf("[*] External trigger: unpairing Remote & wiping bonding...\n");
             rf_unpair();
             g_screen_dirty = true;
@@ -1082,6 +1103,10 @@ int main(int argc, char **argv) {
                     if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
+                    /* The Apps picker too; an app in front takes the keys its manifest lists, and
+                       Back leaves it (remote_plugin_app.c); the rest goes on as always */
+                    if (!g_menu_open && ui_apps_active() && ev.value != 0 && ui_apps_handle_key(ev.code)) continue;
+                    if (remote_plugin_app_key(ev.code, ev.value)) continue;
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
 

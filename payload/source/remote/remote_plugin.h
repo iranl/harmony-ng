@@ -14,8 +14,13 @@
 #define RPLUGIN_THEME_DIR     "/data/themes"
 #define RPLUGIN_APP_DIR       "/data/plugins"
 #define RPLUGIN_DATA_DIR      "/data/plugin-data"
-#define RPLUGIN_BLOB_PATH     "/tmp/rplugin.blob"
-#define RPLUGIN_UNPACK_DIR    "/tmp/rplugin_unpack"
+/* remote_ui's own work folder: root's, mode 0700, never a link (apps run under other uids and
+ * may write /tmp: a link there would make root write through it) */
+#define RPLUGIN_WORK_DIR      "/tmp/.rplugin"
+#define RPLUGIN_BLOB_PATH     RPLUGIN_WORK_DIR "/blob"
+#define RPLUGIN_LIST_PATH     RPLUGIN_WORK_DIR "/list"
+#define RPLUGIN_UNPACK_DIR    RPLUGIN_WORK_DIR "/unpack"
+#define RPLUGIN_RESULT_PATH   RPLUGIN_WORK_DIR "/result"  /* of a request over USB */
 /* Free space kept on /data after an install, for a remote firmware update (remote_ui.new and
  * its backup, the package scripts). Phase 0 of the plan measures the real need; until then a
  * generous value. */

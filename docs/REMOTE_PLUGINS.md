@@ -150,3 +150,74 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
 
 The web app shows the catalog under Settings > Remotes > a remote > Themes and apps, with the
 themes and apps the Hub installed on that remote, and installs from a file.
+
+## 5. App runtime
+
+`remote_ui` runs one app at a time (`payload/source/remote/remote_plugin_app.c`), opened from
+the status bar menu > Apps, or by the Hub (`POST /api/remote-plugins/launch`).
+
+- **Process.** Its own session and process group, its own uid (20000 + a hash of the id), no
+  supplementary groups, nice 10. Limits: `RLIMIT_AS` = `memory_kb`, files of at most 4 MB, 16
+  processes, 32 descriptors, no core files. The working directory is its data folder
+  `/data/plugin-data/<id>` (its own, mode 0700); the package folder is read-only to it. stdout
+  and stderr go to `/tmp/rplugin-<id>.log`. The radio, input and display stay closed to it: the
+  kernel has no namespaces or seccomp, so the uid and the limits are the isolation (docs: the
+  official catalog is reviewed and signed; other repositories show a warning).
+- **Install check.** The entrypoint must be a 32-bit ARM ELF program, and `bin/<entry> --check`
+  must exit 0 within 3 s, run as the app's uid; else the install is refused and the old version
+  stays.
+- **Protocol.** fd 3 is a `SOCK_SEQPACKET` socket, one message a packet, its first byte the type
+  (`payload/source/remote/remote_app_proto.h`); fd 4 is the canvas (draw `canvas`): two 240x320
+  RGB565 images, shared. The app draws in one, sends `FRAME` with its number, and draws in the
+  other until `FRAME_DONE` gives the first back.
+- **Keys.** The app gets the keys its manifest lists (`KEY` with the Linux code and the Harmony
+  code, press, repeat, release). Every other key goes to the Hub as always (volume works during a
+  game). Back leaves an app that does not take it; the Activities and Devices keys always leave.
+  A key held when the app starts is not sent to it; the press that leaves it is not sent on.
+  Touch: an app that lists `touch` gets the lifts; in front, no tap reaches the screen under it.
+- **Screen off.** `PAUSE`, then `SIGSTOP`; on wake `SIGCONT` and `RESUME` (draw a frame). An app
+  paused for 10 minutes is stopped.
+- **Heartbeat.** An app silent for 5 s (not paused) is killed and reported as crashed; the SDK
+  sends `PING` every second while it waits for events.
+- **Stop.** `STOP`, then `SIGTERM` to its group, `SIGKILL` 2 s later. The remote reports each
+  start and end to the Hub (`RF_MSG_PLUGIN_CTRL` `0x84`), which shows it in
+  `GET /api/remote-plugins?live=1` (`app`).
+- **Gateway messages.** `HUB` messages go to the Hub in `RF_MSG_PLUGIN_DATA` fragments, sent by a
+  thread that holds back while a key is down; `remote_ui` puts the app's id in front, so an app
+  cannot pose as another one. Phase 4 adds the services behind them.
+- **Trigger files.** `remote_ui` obeys `/tmp/trigger_*` only when root made them (apps can write
+  `/tmp`); its own work files are in `/tmp/.rplugin`, root's folder, mode 0700.
+
+## 6. Writing an app
+
+`tools/remote_plugin_sdk/` holds the SDK: `hng_app.h` (one header: open, events, canvas,
+present, gateway calls, heartbeat), `hng_emu.c` (runs an app on a PC: keys from stdin, frames to
+`frame.ppm`) and `examples/snake` (the first app: D-pad, OK, Back, best score in its data folder).
+
+```sh
+cd tools/remote_plugin_sdk/examples/snake
+./build.sh host && cc -O2 -I../../../../payload/source/remote ../../hng_emu.c -o ../../hng_emu
+../../hng_emu ./build/snake-host        # type up, down, left, right, ok, back, quit
+./build.sh                              # bin/snake for the remote, snake-1.0.0.tar.gz
+```
+
+Build static with the remote's ARM toolchain (`build/compile_all.sh` names it): a static program
+does not depend on the remote's C library. A shared one must say `"libc": "1.0.59"` (the
+uClibc-ng the remote reports, `GET /api/rf/status` `libc`), and the Hub refuses it for a remote
+with another one.
+
+## 7. Developing over USB
+
+`tools/remote_plugin.py` installs, runs, stops, removes and lists plugins on a remote at
+192.168.2.1 over SSH, without the Hub, and shows an app's log:
+
+```sh
+python tools/remote_plugin.py install tools/remote_plugin_sdk/examples/snake/snake-1.0.0.tar.gz
+python tools/remote_plugin.py run snake
+python tools/remote_plugin.py logs snake -f
+```
+
+It writes root's trigger files (`/tmp/trigger_plugin_install|run|stop|remove`, one line: the
+package in `/tmp/.rplugin` or the id); `remote_ui` answers in `/tmp/.rplugin/result`. The Hub
+does not know a package installed this way, and its app gets no gateway access until an admin
+installs it through the Hub and accepts its permissions.
