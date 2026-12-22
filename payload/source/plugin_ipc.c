@@ -44,10 +44,14 @@ static int s_cond_init = 0;
 static plugin_ipc_req_t s_reqs[PLUGIN_IPC_MAX_PENDING];
 static uint64_t s_next_id = 1;
 static unsigned s_run_tag = 0;
-static __thread int t_track_wait = 0;
+static __thread int t_track_wait = 0; /* 1 tracked, 2 only with a free slot */
 
 void plugin_ipc_track_begin(void) {
     t_track_wait = 1;
+}
+
+void plugin_ipc_track_spare(void) {
+    t_track_wait = 2;
 }
 
 void plugin_ipc_track_end(void) {
@@ -208,6 +212,10 @@ int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const cha
             oldest_ms = s_reqs[i].created_ms;
             oldest_slot = i;
         }
+    }
+    if (slot < 0 && t_track_wait == 2) {
+        pthread_mutex_unlock(&s_lock);
+        return 0;
     }
     if (slot < 0) slot = oldest_slot;
 

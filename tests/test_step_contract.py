@@ -8,7 +8,8 @@ How a sequence step completes and what its failure does (docs/API.md 4.2, docs/A
     that sends nothing are refused with 400 and change nothing; "class" of a command: stored,
     removed, refused
   - a config file with "verified" (a later version's) runs it as sent with its delay, and keeps it
-  - acked: the next step waits for the web server's, the plugin's or the Bluetooth host's answer
+  - acked: the next step waits for the web server's, the plugin's or the Bluetooth host's answer; without
+    it a plugin's refusal is counted when it comes, and a plugin that never answers changes nothing
   - retry: a refused command goes out once more, only when its class allows it; no answer is not a
     refusal
   - events (10.8, 10.9, 14.2): each step's frame with its result, the steps after Switched too, with
@@ -137,6 +138,8 @@ def config_dir():
     act("25", [cmd("62", "Good", complete="acked"), cmd("61", "Ok")])
     act("26", [cmd("62", "Bad", complete="acked"), cmd("61", "Ok")])
     act("27", [cmd("62", "Bad"), cmd("61", "Ok")])
+    act("35", [cmd("62", "Bad"), cmd("61", "Ok", delay=700)])
+    act("36", [cmd("62", "Mute"), cmd("61", "Ok", delay=700)])
     act("28", [cmd("63", "Home", complete="acked", on_fail="retry"), cmd("61", "Ok")])
     act("34", [cmd("61", "Slow", complete="acked"), cmd("61", "Ok")])
     act("31", [cmd("61", "Bad", complete="acked", on_fail="ask"), cmd("61", "Ok")])
@@ -331,6 +334,17 @@ def events(hub):
 
     def done(m):
         return m.get("desc") == "Transition completed"
+
+    # a plugin's refusal of a step that does not wait for it
+    for act, fails in (("35", 1), ("36", 0)):
+        m, frames = start(act, done)
+        ev = [f for f in frames if f.get("type") == "device_command" and f.get("device") == "62"]
+        first = next((i for i, f in enumerate(frames) if f.get("type") == "device_command" and f.get("device") == "61"), -1)
+        check(m and m.get("failedSteps", 0) == fails and [(e.get("result"), e.get("reason")) for e in ev] == [("sent", None)] and
+              first > frames.index(ev[0]),
+              "a plugin that refuses: counted, and nothing waits" if fails else "a plugin that never answers: sent, nothing counted",
+              (m, ev))
+        off()
 
     # acknowledged, then only sent
     m, frames = start("34", done)

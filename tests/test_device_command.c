@@ -167,11 +167,28 @@ static void test_step_listener(void) {
     dcmd_begin("3", "TV", "Down", NULL, HW_BTN_ACTION_TAP);
     dcmd_drop();
     CHECK(g_nheard == 3 && strcmp(g_heard, "7 -") == 0);
+
+    /* the event says "sent" at once, the machine hears what came later (a plugin's reply) */
+    int n = g_count;
+    dcmd_begin("3", "TV", "Left", NULL, HW_BTN_ACTION_TAP);
+    unsigned token = dcmd_take_step();
+    CHECK(token == 7 && dcmd_take_step() == 0);
+    dcmd_end(DCMD_SENT, NULL);
+    CHECK(g_count == n + 1 && strcmp(text("result"), "sent") == 0 && g_nheard == 3);
+    dcmd_step_done(token, DCMD_FAILED, "no");
+    CHECK(g_nheard == 4 && strcmp(g_heard, "7 failed no") == 0 && g_count == n + 1);
+
+    /* put back: the event tells it */
+    dcmd_begin("3", "TV", "Left", NULL, HW_BTN_ACTION_TAP);
+    dcmd_give_step(dcmd_take_step());
+    dcmd_end(DCMD_FAILED, "plugin busy");
+    CHECK(g_nheard == 5 && strcmp(g_heard, "7 failed plugin busy") == 0);
     ha_ctx_pop(prev);
+    CHECK(dcmd_take_step() == 0);
 
     /* a key of a remote has no token */
     send_one("Left", HW_BTN_ACTION_TAP);
-    CHECK(g_nheard == 3);
+    CHECK(g_nheard == 5);
     dcmd_set_step_listener(NULL);
 }
 

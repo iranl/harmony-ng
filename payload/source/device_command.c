@@ -85,12 +85,26 @@ void dcmd_set_step_listener(dcmd_step_fn fn) {
     __atomic_store_n(&s_step_fn, fn, __ATOMIC_RELEASE);
 }
 
+void dcmd_step_done(unsigned token, const char *result, const char *reason) {
+    dcmd_step_fn fn = token ? __atomic_load_n(&s_step_fn, __ATOMIC_ACQUIRE) : NULL;
+    if (fn) fn(token, result, reason);
+}
+
 /* The machine is told once: with the result, or when the event is freed without one */
 static void step_result(dcmd_t *ev, const char *result, const char *reason) {
     unsigned token = ev->step_token;
     ev->step_token = 0;
-    dcmd_step_fn fn = token ? __atomic_load_n(&s_step_fn, __ATOMIC_ACQUIRE) : NULL;
-    if (fn) fn(token, result, reason);
+    dcmd_step_done(token, result, reason);
+}
+
+unsigned dcmd_take_step(void) {
+    unsigned token = t_event ? t_event->step_token : 0;
+    if (token) t_event->step_token = 0;
+    return token;
+}
+
+void dcmd_give_step(unsigned token) {
+    if (t_event) t_event->step_token = token;
 }
 
 static void event_free(dcmd_t *ev) {

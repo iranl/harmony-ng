@@ -1,6 +1,7 @@
 /* plugin_ipc_on_reply(): whoever waits for a plugin's reply is told exactly once: with the reply,
  * without one after PLUGIN_IPC_REPLY_MAX_MS, when 64 later requests need its slot, or when the hub
- * stops; and not at all once the request was taken back. */
+ * stops; and not at all once the request was taken back. A reply that is only good to know
+ * (plugin_ipc_track_spare()) never takes a slot from another. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,9 +97,24 @@ int main(void) {
     for (int i = 1; i < 65; i++) n += g_told[i].n;
     CHECK(n == 0);
 
+    /* one that is only good to know takes a free slot, and none from the others */
+    char spare[PLUGIN_IPC_REQ_ID_MAX];
+    plugin_ipc_track_spare();
+    CHECK(plugin_ipc_alloc_req("p", "3", "Ok", spare, sizeof(spare)) == 0 && spare[0]);
+    CHECK(plugin_ipc_on_reply(spare, told, NULL) == -1);
+    reply(id, "\"ok\":true"); /* the last one: its slot is free */
+    CHECK(g_told[64].n == 1 && g_told[64].ok == 1);
+    CHECK(plugin_ipc_alloc_req("p", "3", "Ok", spare, sizeof(spare)) == 0);
+    plugin_ipc_track_end();
+    CHECK(plugin_ipc_on_reply(spare, told, (void *)(size_t)65) == 0);
+    reply(spare, "\"ok\":false,\"reason\":\"no\"");
+    CHECK(g_told[65].n == 1 && g_told[65].ok == 0);
+    for (int i = 1; i < 64; i++) n += g_told[i].n;
+    CHECK(n == 0);
+
     /* and the hub's stop ends the rest */
     plugin_ipc_shutdown();
-    for (int i = 0; i < 65; i++) CHECK(g_told[i].n == 1 && g_told[i].ok == -1);
+    for (int i = 0; i < 64; i++) CHECK(g_told[i].n == 1 && g_told[i].ok == -1);
     printf("[%s] plugin replies\n", g_fail ? "FAIL" : "PASS");
     return g_fail;
 }

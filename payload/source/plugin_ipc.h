@@ -30,6 +30,9 @@ void plugin_ipc_shutdown(void);
  * callers that use "wait" consume a tracking slot in s_reqs[]. */
 void plugin_ipc_track_begin(void);
 void plugin_ipc_track_end(void);
+/* As plugin_ipc_track_begin(), for a reply that is only good to know: the request is tracked when a
+ * slot is free, and never takes the slot of somebody who waits (plugin_ipc_on_reply() is -1 then) */
+void plugin_ipc_track_spare(void);
 
 /* Allocates a unique request id for an outbound plugin command datagram.
  * Returns 0 on success, -1 on invalid arguments. */

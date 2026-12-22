@@ -110,7 +110,8 @@ typedef struct ha_send_ctx {
                               * remote, so the 90 ms duplicate filter leaves it alone (hw_action.c) */
     unsigned step_token;     /* not 0: a sequence step's command, whose result the activity machine is
                               * told when it is known (dcmd_set_step_listener(), device_command.h) */
-    int want_reply;          /* the step waits for the acknowledgement: a plugin's reply is its result */
+    int want_reply;          /* the step waits for the acknowledgement: its event waits for a plugin's reply
+                              * (without it the event does not, and only the machine is told of a refusal) */
     int wait;                /* HA_WAIT_*: applies to a tap only (12.4) */
     ha_done_fn done;         /* HA_WAIT_CALLBACK */
     void *done_arg;

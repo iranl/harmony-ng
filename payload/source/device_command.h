@@ -56,6 +56,13 @@ void dcmd_done(dcmd_t *ev, const char *result, const char *reason);
 typedef void (*dcmd_step_fn)(unsigned token, const char *result, const char *reason);
 void dcmd_set_step_listener(dcmd_step_fn fn);
 
+/* For a transport whose event does not wait for the result that comes later (a plugin's reply): the
+ * event of the calling thread's send says nothing to the machine any more, dcmd_step_done() does,
+ * once, on any thread. Returns the token, 0 without one; dcmd_give_step() puts it back. */
+unsigned dcmd_take_step(void);
+void dcmd_give_step(unsigned token);
+void dcmd_step_done(unsigned token, const char *result, const char *reason);
+
 #ifdef __cplusplus
 }
 #endif

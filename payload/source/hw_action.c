@@ -2755,6 +2755,13 @@ static void plugin_event_done(void *arg, int ok, const char *reason) {
               ok > 0 ? NULL : ok < 0 ? "no reply from the plugin" : reason && reason[0] ? reason : "the plugin refused it");
 }
 
+/* The plugin's reply to a step that does not wait for it: the activity machine is told, the step's
+ * event said "sent" long ago */
+static void plugin_step_done(void *arg, int ok, const char *reason) {
+    dcmd_step_done((unsigned)(uintptr_t)arg, ok > 0 ? DCMD_ACKED : ok == 0 ? DCMD_FAILED : DCMD_SENT,
+                   ok != 0 ? NULL : reason && reason[0] ? reason : "the plugin refused it");
+}
+
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config) {
     /* the id goes into the socket path */
@@ -2785,19 +2792,26 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
 
     char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
-    int want_reply = g_ha_ctx && g_ha_ctx->want_reply && dcmd_transport() &&
-                     (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS);
+    int replies = g_ha_ctx && dcmd_transport() && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS);
+    int want_reply = replies && g_ha_ctx->want_reply;
+    /* every other step of a sequence: a refusal is a late failure, as over Bluetooth and HTTP */
+    unsigned step = replies && !want_reply ? dcmd_take_step() : 0;
     if (want_reply) plugin_ipc_track_begin();
+    else if (step) plugin_ipc_track_spare();
     if (!g_dry_run && plugin_ipc_alloc_req(plugin_id, dev_id, command, req_id, sizeof(req_id)) == 0) {
         snprintf(t_last_plugin_req_id, sizeof(t_last_plugin_req_id), "%s", req_id);
     } else {
         t_last_plugin_req_id[0] = '\0';
     }
-    if (want_reply) plugin_ipc_track_end();
+    if (want_reply || step) plugin_ipc_track_end();
     dcmd_t *ev = want_reply && req_id[0] ? dcmd_take() : NULL;
     if (ev && plugin_ipc_on_reply(req_id, plugin_event_done, ev) != 0) {
         dcmd_give(ev);
         ev = NULL;
+    }
+    if (step && plugin_ipc_on_reply(req_id, plugin_step_done, (void *)(uintptr_t)step) != 0) {
+        dcmd_give_step(step); /* 64 replies are waited for: this one is not */
+        step = 0;
     }
 
     cJSON *msg = cJSON_CreateObject();
@@ -2837,14 +2851,16 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
         int werr = errno;
         if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev); /* ends with this failure */
+        if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
         errno = werr;
         if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
             dcmd_note(DCMD_FAILED, "plugin busy");
         }
         free(json);
-    } else if (ev && plugin_ipc_take_back(req_id)) {
-        dcmd_give(ev);
+    } else {
+        if (ev && plugin_ipc_take_back(req_id)) dcmd_give(ev);
+        if (step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
     }
     if (msg) cJSON_Delete(msg);
     close(s);
