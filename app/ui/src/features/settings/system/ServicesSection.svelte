@@ -21,9 +21,12 @@
     http: Pick<HubHttpClient, 'get' | 'post'>;
     /** The pause between the reads of a service that is starting. */
     retryMs?: number;
+    /** Hide a service row when the platform reports the hardware is absent. */
+    showRf?: boolean;
+    showBt?: boolean;
   }
 
-  let { http, retryMs = 1000 }: Props = $props();
+  let { http, retryMs = 1000, showRf = true, showBt = true }: Props = $props();
 
   /** Bluetooth starts within about 5 s (docs/API.md 1.6): the reads that wait for it. */
   const STARTING_READS = 6;
@@ -48,9 +51,14 @@
     return () => (mounted = false);
   });
 
+  const visibleServices = $derived([
+    ...(showRf ? (['rf'] as const) : []),
+    ...(showBt ? (['bt'] as const) : []),
+  ]);
+
   const rows = $derived(
     services
-      ? (['rf', 'bt'] as const).map((service) => {
+      ? visibleServices.map((service) => {
           const enabled = services![`${service}_enabled`];
           const running = services![`${service}_running`];
           return {
@@ -95,6 +103,7 @@
   }
 </script>
 
+{#if visibleServices.length > 0}
 <SectionLabel label={t('services.title')} id="services-label" />
 {#if failed}
   <p class="note">{t('services.load_failed')}</p>
@@ -148,6 +157,7 @@
   onconfirm={() => void apply()}
   oncancel={() => (asking = null)}
 />
+{/if}
 
 <style>
   .controls {

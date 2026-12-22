@@ -20,6 +20,15 @@ int main(void) {
     CHECK(strcmp(platform_wifi_iface(ifname, sizeof(ifname)), "ath0") == 0, "the Wi-Fi interface is ath0");
     CHECK(!platform_route_unavailable("POST", "/api/wifi-save") && !platform_route_unavailable("POST", "/api/update-apply") &&
           !platform_route_unavailable("GET", "/api/network-status"), "every route is served");
+    {
+        int ir_tx = 0, ir_rx = 0, rf = 0, bt = 0;
+        char buf[64];
+        platform_hw_capabilities(&ir_tx, &ir_rx, &rf, &bt);
+        CHECK(ir_tx && ir_rx && rf && bt, "Hub has all hardware capabilities");
+        CHECK(strcmp(platform_rf_version(buf, sizeof(buf)), "0x20 CC2544") == 0, "Hub RF version is CC2544");
+        CHECK(strcmp(platform_bt_version(buf, sizeof(buf)), "BTstack v1.5 (UART)") == 0, "Hub BT version is UART");
+        CHECK(strcmp(platform_arch(buf, sizeof(buf)), "mips (AR9330)") == 0, "Hub arch is AR9330");
+    }
 #else
     CHECK(strcmp(PLATFORM_NAME, "test-board") == 0, "the override names the platform");
     CHECK(PLATFORM_OS_MANAGED, "the override's OS owns the system");
@@ -27,6 +36,17 @@ int main(void) {
     CHECK(strcmp(platform_wifi_iface(ifname, sizeof(ifname)), "wlan9") == 0, "the override's Wi-Fi interface");
     CHECK(platform_route_unavailable("POST", "/api/wifi-save") && !platform_route_unavailable("GET", "/api/status"),
           "the override's routes");
+    {
+        int ir_tx = -1, ir_rx = -1, rf = -1, bt = -1;
+        char buf[64];
+        platform_hw_capabilities(&ir_tx, &ir_rx, &rf, &bt);
+        CHECK((ir_tx == 0 || ir_tx == 1) && (ir_rx == 0 || ir_rx == 1) &&
+              (rf == 0 || rf == 1) && (bt == 0 || bt == 1), "OS-managed capabilities are booleans");
+        CHECK(platform_rf_version(buf, sizeof(buf))[0] != '\0', "OS-managed RF version is non-empty");
+        CHECK(platform_bt_version(buf, sizeof(buf))[0] != '\0', "OS-managed BT version is non-empty");
+        CHECK(platform_arch(buf, sizeof(buf))[0] != '\0', "OS-managed arch is non-empty");
+        CHECK(strcmp(platform_arch(buf, sizeof(buf)), "mips (AR9330)") != 0, "OS-managed arch is not hardcoded AR9330");
+    }
 #ifdef PLATFORM_OTA_PLATFORM
     CHECK(strcmp(HARMONY_OTA_PLATFORM, "test-ota") == 0, "the override's update platform");
     CHECK(strcmp(HARMONY_OTA_DEFAULT_URL, "https://example.invalid/ota/test-ota") == 0, "the override's update source");

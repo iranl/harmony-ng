@@ -116,4 +116,32 @@ describe('SettingsScreen', () => {
     await rerender({ session, status: { lines: {}, load, connected: true } });
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it('hides network setup and absent RF/BT sections on generic Linux', async () => {
+    const http = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/api/system-info') {
+          return {
+            ok: true,
+            platform: 'linux',
+            capabilities: { ir_tx: false, ir_rx: true, rf: false, bt: false },
+          };
+        }
+        return {};
+      }),
+    };
+    render(SettingsScreen, {
+      session: { status: 'open', username: null, role: 'admin' },
+      status: { lines: {}, load: vi.fn(), connected: true },
+      http,
+    });
+    const list = within(screen.getByRole('list', { name: 'Settings' }));
+
+    await vi.waitFor(() => {
+      expect(list.queryByRole('link', { name: /^Network/ })).toBeNull();
+      expect(list.queryByRole('link', { name: /^Remotes/ })).toBeNull();
+      expect(list.queryByRole('link', { name: /^Bluetooth/ })).toBeNull();
+    });
+    expect(list.getByRole('link', { name: /^System/ })).toBeInTheDocument();
+  });
 });
