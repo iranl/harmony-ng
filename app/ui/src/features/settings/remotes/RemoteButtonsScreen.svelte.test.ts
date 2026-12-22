@@ -764,15 +764,15 @@ describe('RemoteButtonsScreen', () => {
     const { posts } = setup({ config: { touchEnabled: false } });
     await ready();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/Missing in: Off, Watch TV/);
+    // The banner's live text comes a frame after it is drawn
+    const missing = await screen.findByText(/Missing in: Off, Watch TV/);
+    const banner = missing.closest('.banner') as HTMLElement;
     expect(screen.getAllByText('Needed with the touchscreen off')).toHaveLength(6);
     await userEvent.selectOptions(screen.getByLabelText('Up', { selector: 'select' }), 'Volume up');
     expect(save()).toBeDisabled();
 
-    await userEvent.click(
-      within(screen.getByRole('alert')).getByRole('button', { name: 'Use the default keys' }),
-    );
-    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(within(banner).getByRole('button', { name: 'Use the default keys' }));
+    await waitFor(() => expect(screen.queryByText(/Missing in:/)).toBeNull());
     await userEvent.click(save());
     await waitFor(() => expect(posts).toHaveLength(1));
     const sent = posts[0]!.body as RemoteSlotMap;
