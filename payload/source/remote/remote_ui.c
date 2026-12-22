@@ -1292,7 +1292,10 @@ void render_screen(void) {
     bool flipped = false;
     if (transition != TRANSITION_NONE) s_dot.valid = false; /* the shown frame may be another */
     if (transition != TRANSITION_NONE) flipped = transition_play(transition);
-    else flipped = fb_present(g_backbuffer, ui_scroll_active());
+    /* Scroll frames (drags, flings) are shown as soon as they are drawn: a grid frame takes longer
+       to draw on the remote than a refresh lasts, so waiting for the paced refresh only held each
+       one back (slides still wait: their frames are cheap, and every refresh would tear) */
+    else flipped = fb_present(g_backbuffer, false);
     uint64_t t2 = get_monotonic_us();
     if (frame_timing_enabled()) {
         frame_timing_t t = { screen_name(), g_theme.name, home_layout_name(),
