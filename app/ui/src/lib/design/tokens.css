@@ -112,6 +112,13 @@
   --space-7: 48px;
   --gutter: 16px;
 
+  /*
+   * How wide a page grows: forms and text keep to --page, lists and grids (`wide` in routes.ts)
+   * and the activity bar take --page-wide, which an expanded window raises.
+   */
+  --page: 720px;
+  --page-wide: 920px;
+
   /* Sizes. */
   --touch-min: 48px;
   --key-min: 56px;
@@ -282,6 +289,12 @@
 @media (min-width: 600px) and (min-height: 480px) {
   :root {
     --gutter: 24px;
+  }
+}
+
+@media (min-width: 840px) and (min-height: 480px) {
+  :root {
+    --page-wide: 1200px;
   }
 }
 

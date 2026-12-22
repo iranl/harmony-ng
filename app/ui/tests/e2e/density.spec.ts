@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { activityState, fakeHub } from './fake-hub.ts';
+import { a11yHub } from './support/a11y-hub.ts';
 import { companion, elite, empty, fakeHub as rfHub, rfStatus } from './support/rf-hub.ts';
 
 /** What a desktop window shows at once (docs/UI_DESIGN.md 6.1): every activity, the key map. */
@@ -56,7 +57,8 @@ for (const size of desktops) {
       expect(await shownWhole(page, chip, switcher(page))).toBe(true);
       lines.add((await box(chip)).y);
     }
-    expect(lines.size).toBeLessThanOrEqual(3);
+    // The time left takes the room of the last activity.
+    expect(lines.size).toBe(2);
   });
 }
 
@@ -84,6 +86,8 @@ for (const width of [840, 1440]) {
     const middle = ({ y, height }: { y: number; height: number }) => y + height / 2;
     expect(Math.abs(middle(sleep) - middle(first))).toBeLessThanOrEqual(1);
     expect(Math.abs(middle(power) - middle(first))).toBeLessThanOrEqual(1);
+    // The seven activities fit on one line of a page 1200 px wide.
+    expect((await box(chips.at(-1)!)).y === first.y).toBe(width === 1440);
     for (const chip of chips) {
       const { x, width: chipWidth } = await box(chip);
       expect(sleep.x - (x + chipWidth)).toBeGreaterThanOrEqual(32);
@@ -162,6 +166,7 @@ for (const size of desktops) {
 
     const remote = await box(picture);
     expect(remote.width).toBeLessThanOrEqual(280);
+    expect((await box(activity)).width).toBeLessThanOrEqual(720);
     expect(remote.x + remote.width).toBeLessThan((await box(activity)).x);
     // Both in the window as the page opens, above its Save bar.
     const saveBar = await box(page.getByRole('button', { name: 'Save to the Hub' }));
@@ -210,4 +215,83 @@ test('lays a Smart Keyboard’s typing keys under both columns on a desktop wind
   const activity = await box(page.getByLabel('Activity', { exact: true }));
   expect(typing.y).toBeGreaterThan(remote.y + remote.height);
   expect(typing.x + typing.width).toBeGreaterThan(activity.x);
+});
+
+/** Where the page's column starts, its width, and how far the page scrolls sideways. */
+const column = (page: Page) =>
+  page.locator('.shell__frame').evaluate((frame) => {
+    const { x, width } = frame.getBoundingClientRect();
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return { x, width, overflow: scrollWidth - clientWidth };
+  });
+
+// Beside the 88 px rail and the two 24 px gutters; the page is in the middle of what is left.
+for (const [width, x, wide] of [
+  [840, 112, 704],
+  [1024, 112, 888],
+  [1440, 164, 1200],
+  [1920, 404, 1200],
+] as const) {
+  test(`gives lists and grids up to 1200 px at ${width} px, forms 720 px from the same edge`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await a11yHub(page);
+    const form = Math.min(wide, 720);
+    for (const [path, expected] of [
+      ['/remote', wide],
+      ['/activities', wide],
+      ['/activities/1001/edit', form],
+      ['/devices', wide],
+      ['/devices/2001', wide],
+      ['/devices/2001/controls', wide],
+      ['/devices/2001/commands', wide],
+      ['/devices/2001/settings', form],
+      ['/settings', wide],
+      ['/settings/network', form],
+      ['/settings/plugins', wide],
+      ['/settings/updates', wide],
+    ] as const) {
+      await page.goto(`/#${path}`);
+      await expect.poll(() => column(page), path).toEqual({ x, width: expected, overflow: 0 });
+    }
+    // The activity bar lines up with the page under it.
+    await page.goto('/#/remote');
+    const bar = page.getByRole('region', { name: 'Activities' });
+    await expect(bar).toBeVisible();
+    expect(await box(bar)).toMatchObject({ x, width: wide });
+  });
+}
+
+for (const [width, height, list, keys] of [
+  [390, 844, 358, 358],
+  [844, 390, 720, 812],
+  [768, 1024, 720, 720],
+] as const) {
+  test(`leaves the pages as they were at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await a11yHub(page);
+    for (const [path, expected] of [
+      ['/activities', list],
+      ['/devices/2001', list],
+      ['/remote', keys],
+    ] as const) {
+      await page.goto(`/#${path}`);
+      await expect
+        .poll(() => column(page), path)
+        .toEqual({ x: (width - expected) / 2, width: expected, overflow: 0 });
+    }
+  });
+}
+
+test('keeps the sign-in card in the middle of a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await a11yHub(page);
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ json: { ok: true, auth_enabled: true, authenticated: false } }),
+  );
+  await page.goto('/#/settings/network');
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  const { x, width } = await column(page);
+  expect(x + width / 2).toBe(88 + (1440 - 88) / 2);
 });

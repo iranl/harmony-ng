@@ -95,9 +95,9 @@
 </script>
 
 {#if shown && (!hideSwitcher || (details && (control.transitioning || control.failure)))}
-  <section class="activity-banner" aria-label={t('activity.banner')}>
+  <section class="activity-banner" class:wide aria-label={t('activity.banner')}>
     {#if !hideSwitcher}
-      <div class="bar" class:wide>
+      <div class="bar">
         <ul class="switcher">
           {#each control.activities ?? [] as activity (activity.id)}
             {@const current = control.phase === 'running' && activity.id === control.currentId}
@@ -149,9 +149,13 @@
     flex-direction: column;
     gap: var(--space-3);
     width: 100%;
-    max-width: 720px;
+    max-width: var(--page);
     margin-inline: auto;
     font-family: var(--font-sans);
+  }
+
+  .activity-banner.wide {
+    max-width: var(--page-wide);
   }
 
   /* The actions go to a line of their own when they would leave the activities too little room. */
@@ -184,7 +188,7 @@
    * must not turn everything off. The small buttons' 48 px hit areas reach 4 px past them, within
    * the 8 px row gap.
    */
-  .bar.wide {
+  .wide .bar {
     flex-wrap: nowrap;
     align-items: flex-start;
     column-gap: var(--space-6);
