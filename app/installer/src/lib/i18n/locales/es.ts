@@ -28,6 +28,10 @@ const es: InstallerCatalog = {
     searching: 'Buscando Hubs en su red…',
     none_found: 'Ningún Hub respondió en su red.',
     search_again: 'Buscar de nuevo',
+    address: '¿El Hub no está en la lista? Su dirección IP',
+    address_hint: 'Para un Hub en otra red o VLAN, que la búsqueda no alcanza.',
+    address_use: 'Usar esta dirección',
+    address_invalid: 'Introduzca una dirección IP como 192.168.1.20, o un nombre de host.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Firmware original · {address}',
@@ -67,6 +71,13 @@ const es: InstallerCatalog = {
     done: 'Hecho',
     skipped: 'Omitido',
     failed: 'Error',
+  },
+  progress: {
+    amount: '{done} de {total}',
+    stalled: 'sin datos desde hace {time}',
+    left: 'quedan unos {time}',
+    left_soon: 'queda menos de un minuto',
+    waited: '{elapsed} de {limit} como máximo',
   },
   run: {
     title: 'Instalando Harmony-NG',
@@ -221,6 +232,8 @@ const es: InstallerCatalog = {
       remote_up: 'El mando responde en {ip}',
       remote_waiting: 'Esperando la red USB del mando',
       remote_driver: 'Windows necesita el controlador de red USB del mando',
+      remote_address:
+        'Asignando una dirección al adaptador de red USB del mando (Windows pide derechos de administrador)',
     },
     wifi: {
       rooted: 'El Hub ya está abierto',
@@ -248,6 +261,7 @@ const es: InstallerCatalog = {
     },
     kernel6: {
       kept: 'El Hub conserva su sistema Linux 6.18',
+      moved: 'El Hub ejecuta el sistema Linux 6.18 (cambiado de {old} a {new})',
       switching: 'Cambiando al sistema Linux 6.18',
       updating: 'Actualizando el sistema Linux 6.18',
       unchanged: 'El Hub ya tiene este kernel y este sistema de archivos raíz',
@@ -263,7 +277,13 @@ const es: InstallerCatalog = {
     },
     verify: {
       checking: 'Comprobando los servicios y la interfaz web',
+      moved: 'El Hub pasó de {old} a {new} tras la instalación',
       done: 'Los servicios funcionan y la interfaz web responde',
+      plugins: 'Actualizando plugins para este sistema: {count}',
+      done_plugins:
+        'Los servicios funcionan y la interfaz web responde. Actualice estos plugins en Ajustes, Plugins: {names}',
+      done_plugins_unchecked:
+        'Los servicios funcionan y la interfaz web responde. No se pudieron comprobar los plugins: mire en Ajustes, Plugins.',
       remote_checking: 'Comprobando que la interfaz del mando funciona',
       remote_paired:
         'La interfaz del mando {version} funciona; el mando está emparejado con un Hub',
@@ -345,6 +365,8 @@ const es: InstallerCatalog = {
       remote_driver: 'La red USB del mando no tiene controlador en este ordenador.',
       remote_no_ssh:
         'El mando responde por SSH, pero root no inicia sesión con la clave de este ordenador.',
+      remote_address: 'El adaptador de red USB del mando no tiene dirección en la red del mando.',
+      remote_ssh_silent: 'El mando está en {ip}, pero su SSH no responde.',
       remote_no_answer: 'La red USB del mando está, pero el mando no responde en {ip}.',
       remote_usb_access: '{details}',
       remote_none: 'No se encontró ningún mando por USB.',
@@ -401,6 +423,12 @@ const es: InstallerCatalog = {
         'Instale el controlador (Windows pide derechos de administrador) y vuelva a ejecutar la instalación.',
       remote_no_ssh:
         'Ejecute la instalación en el ordenador que abrió este mando: tiene su clave SSH.',
+      remote_address_windows:
+        'Vuelva a ejecutar la instalación y permita el cambio cuando Windows pida derechos de administrador: solo este adaptador recibe una dirección.',
+      remote_address_command:
+        'Asígnele una en un terminal y vuelva a ejecutar la instalación: {command}',
+      remote_ssh_silent:
+        'Reinicie el mando con el cable USB conectado y vuelva a ejecutar la instalación: con el kernel original, SSH por USB solo se inicia cuando el mando arranca con el cable conectado.',
       remote_no_answer:
         'Reinicie el mando con el cable USB conectado (un mando configurado con una versión anterior puede no dar dirección a este ordenador hasta entonces) y vuelva a ejecutar la instalación.',
       remote_no_answer_windows:

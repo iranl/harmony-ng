@@ -28,6 +28,11 @@ const de: InstallerCatalog = {
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
     none_found: 'Kein Hub hat in Ihrem Netzwerk geantwortet.',
     search_again: 'Erneut suchen',
+    address: 'Hub nicht in der Liste? Seine IP-Adresse',
+    address_hint:
+      'Für einen Hub in einem anderen Netzwerk oder VLAN, das die Suche nicht erreicht.',
+    address_use: 'Diese Adresse verwenden',
+    address_invalid: 'Geben Sie eine IP-Adresse wie 192.168.1.20 oder einen Hostnamen ein.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original-Firmware · {address}',
@@ -67,6 +72,13 @@ const de: InstallerCatalog = {
     done: 'Fertig',
     skipped: 'Übersprungen',
     failed: 'Fehlgeschlagen',
+  },
+  progress: {
+    amount: '{done} von {total}',
+    stalled: 'seit {time} keine Daten',
+    left: 'noch etwa {time}',
+    left_soon: 'noch weniger als eine Minute',
+    waited: '{elapsed} von höchstens {limit}',
   },
   run: {
     title: 'Harmony-NG wird installiert',
@@ -223,6 +235,8 @@ const de: InstallerCatalog = {
       remote_up: 'Die Fernbedienung antwortet unter {ip}',
       remote_waiting: 'Warten auf das USB-Netzwerk der Fernbedienung',
       remote_driver: 'Windows braucht den USB-Netzwerktreiber der Fernbedienung',
+      remote_address:
+        'Der USB-Netzwerkadapter der Fernbedienung erhält eine Adresse (Windows fragt nach Administratorrechten)',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
@@ -251,6 +265,7 @@ const de: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Der Hub behält sein Linux-6.18-System',
+      moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
       switching: 'Wechsel zum Linux-6.18-System',
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
@@ -266,7 +281,13 @@ const de: InstallerCatalog = {
     },
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
+      moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
+      plugins: 'Plugins werden für dieses System aktualisiert: {count}',
+      done_plugins:
+        'Die Dienste laufen und die Weboberfläche antwortet. Aktualisieren Sie diese Plugins unter Einstellungen, Plugins: {names}',
+      done_plugins_unchecked:
+        'Die Dienste laufen und die Weboberfläche antwortet. Die Plugins konnten nicht geprüft werden: sehen Sie unter Einstellungen, Plugins nach.',
       remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
       remote_paired:
         'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist mit einem Hub gekoppelt',
@@ -348,6 +369,9 @@ const de: InstallerCatalog = {
       remote_driver: 'Das USB-Netzwerk der Fernbedienung hat auf diesem Computer keinen Treiber.',
       remote_no_ssh:
         'Die Fernbedienung antwortet über SSH, aber root meldet sich mit dem Schlüssel dieses Computers nicht an.',
+      remote_address:
+        'Der USB-Netzwerkadapter der Fernbedienung hat keine Adresse im Netzwerk der Fernbedienung.',
+      remote_ssh_silent: 'Die Fernbedienung ist unter {ip} da, aber ihr SSH antwortet nicht.',
       remote_no_answer:
         'Das USB-Netzwerk der Fernbedienung ist da, aber die Fernbedienung antwortet unter {ip} nicht.',
       remote_usb_access: '{details}',
@@ -412,6 +436,12 @@ const de: InstallerCatalog = {
         'Installieren Sie den Treiber (Windows fragt nach Administratorrechten) und führen Sie die Installation dann erneut aus.',
       remote_no_ssh:
         'Führen Sie die Installation auf dem Computer aus, der diese Fernbedienung geöffnet hat: Er hat ihren SSH-Schlüssel.',
+      remote_address_windows:
+        'Führen Sie die Installation erneut aus und erlauben Sie die Änderung, wenn Windows nach Administratorrechten fragt: Nur dieser Adapter erhält eine Adresse.',
+      remote_address_command:
+        'Geben Sie ihm in einem Terminal eine Adresse und führen Sie die Installation dann erneut aus: {command}',
+      remote_ssh_silent:
+        'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu und führen Sie die Installation dann erneut aus: Mit dem Original-Kernel startet SSH über USB nur, wenn die Fernbedienung mit eingestecktem Kabel startet.',
       remote_no_answer:
         'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu (eine mit einer älteren Version eingerichtete Fernbedienung gibt diesem Computer bis dahin eventuell keine Adresse) und führen Sie die Installation dann erneut aus.',
       remote_no_answer_windows:

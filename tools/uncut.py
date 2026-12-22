@@ -27,12 +27,13 @@ def section(what: str) -> Iterator[None]:
     """what runs in it is not cut by SIGINT: a SIGINT that comes meanwhile is raised as
     KeyboardInterrupt once it ends (an error raised in it goes on as it is). Outside the main thread
     no signal handler can be set: only the lines are written."""
-    print(START + what, flush=True)
     held: list[int] = []
     previous = None
+    # the handler first: the installer forwards a stop as soon as it reads START, and expects it held
     if threading.current_thread() is threading.main_thread():
         previous = signal.signal(signal.SIGINT, lambda signum, _frame: held.append(signum))
     try:
+        print(START + what, flush=True)
         yield
     finally:
         if previous is not None:

@@ -9,17 +9,22 @@
 #include "remote/remote_fb.h"
 #include "remote/remote_command_text.h"
 static rf_frame_t sent;
-static int have_sent, seen_he, seen_en;
+static int have_sent, seen_he, seen_en, seen_trunc;
 int __wrap_rf_send_frame(rf_frame_t *f) {
     if (f->msg_type == RF_MSG_DEVICE_CMD_INDEX) { sent = *f; have_sent++; }
     return 0;
 }
 void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t color, const font_aa_t *font) {
     (void)y; (void)color;
-    if (!strcmp(text,"מאור_כניסה")) {
-        assert(x + fb_text_width_aa(text, font) == FB_WIDTH - 30); seen_he++;
+    size_t n = text ? strlen(text) : 0;
+    assert(n == 0 || (unsigned char)text[n - 1] < 0xc0);
+    if (text && !strcmp(text, "מאור כניסה")) {
+        assert(x == (FB_WIDTH - fb_text_width_aa(text, font)) / 2); seen_he++;
     }
-    if (!strcmp(text,"EntryLight")) { assert(x == 16); seen_en++; }
+    if (text && !strcmp(text, "Entry Light")) {
+        assert(x == (FB_WIDTH - fb_text_width_aa(text, font)) / 2); seen_en++;
+    }
+    if (text && !strcmp(text, "Aאבגדהוזחטי")) seen_trunc++;
 }
 bool __wrap_resolve_button_icon(const char *key, const char *label, char *path, size_t size) {
     (void)key; (void)label; (void)path; (void)size; return false;
@@ -67,10 +72,10 @@ int main(int argc, char **argv) {
     }
     g_rf_fd=-1; g_fb_size=FB_SIZE; g_fb_mem=calloc(1,FB_SIZE); assert(g_fb_mem);
     g_current_view=VIEW_DEVICE_BROWSER; g_browse_dev=0; g_browse_sel=0;
-    render_device_browser_view(); assert(seen_he && seen_en);
+    render_device_browser_view(); assert(seen_he && seen_en && seen_trunc);
     g_theme.flat_rows = true;
     render_device_browser_view();
-    assert(seen_he == 2 && seen_en == 2);
+    assert(seen_he == 2 && seen_en == 2 && seen_trunc == 2);
     free(g_fb_mem);
     puts("PASS: real RF receive, retry, save/reload, Hebrew RTL and English LTR drawing, actual outgoing command bytes and truncated UTF-8 display");
 }

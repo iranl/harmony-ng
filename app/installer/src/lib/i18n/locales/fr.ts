@@ -28,6 +28,10 @@ const fr: InstallerCatalog = {
     searching: 'Recherche des Hubs sur votre réseau…',
     none_found: 'Aucun Hub n’a répondu sur votre réseau.',
     search_again: 'Chercher à nouveau',
+    address: 'Le Hub n’est pas dans la liste ? Son adresse IP',
+    address_hint: 'Pour un Hub sur un autre réseau ou VLAN, que la recherche n’atteint pas.',
+    address_use: 'Utiliser cette adresse',
+    address_invalid: 'Saisissez une adresse IP comme 192.168.1.20, ou un nom d’hôte.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Firmware d’origine · {address}',
@@ -67,6 +71,13 @@ const fr: InstallerCatalog = {
     done: 'Terminé',
     skipped: 'Ignoré',
     failed: 'Échec',
+  },
+  progress: {
+    amount: '{done} sur {total}',
+    stalled: 'aucune donnée depuis {time}',
+    left: 'environ {time} restantes',
+    left_soon: 'moins d’une minute restante',
+    waited: '{elapsed} sur {limit} au plus',
   },
   run: {
     title: 'Installation de Harmony-NG',
@@ -221,6 +232,8 @@ const fr: InstallerCatalog = {
       remote_up: 'La télécommande répond à {ip}',
       remote_waiting: 'Attente du réseau USB de la télécommande',
       remote_driver: 'Windows a besoin du pilote réseau USB de la télécommande',
+      remote_address:
+        'Attribution d’une adresse à l’adaptateur réseau USB de la télécommande (Windows demande les droits d’administrateur)',
     },
     wifi: {
       rooted: 'Le Hub est déjà ouvert',
@@ -249,6 +262,7 @@ const fr: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Le Hub garde son système Linux 6.18',
+      moved: 'Le Hub exécute le système Linux 6.18 (déplacé de {old} vers {new})',
       switching: 'Passage au système Linux 6.18',
       updating: 'Mise à jour du système Linux 6.18',
       unchanged: 'Le Hub a déjà ce noyau et ce système de fichiers racine',
@@ -264,7 +278,13 @@ const fr: InstallerCatalog = {
     },
     verify: {
       checking: 'Vérification des services et de l’interface web',
+      moved: 'Le Hub est passé de {old} à {new} après le déploiement',
       done: 'Les services tournent et l’interface web répond',
+      plugins: 'Mise à jour des plugins pour ce système : {count}',
+      done_plugins:
+        'Les services tournent et l’interface web répond. Mettez à jour ces plugins dans Paramètres, Plugins : {names}',
+      done_plugins_unchecked:
+        'Les services tournent et l’interface web répond. Les plugins n’ont pas pu être vérifiés : regardez dans Paramètres, Plugins.',
       remote_checking: 'Vérification que l’interface de la télécommande tourne',
       remote_paired:
         'L’interface de la télécommande {version} tourne ; la télécommande est appairée avec un Hub',
@@ -347,6 +367,9 @@ const fr: InstallerCatalog = {
       remote_driver: 'Le réseau USB de la télécommande n’a pas de pilote sur cet ordinateur.',
       remote_no_ssh:
         'La télécommande répond en SSH, mais root ne se connecte pas avec la clé de cet ordinateur.',
+      remote_address:
+        'L’adaptateur réseau USB de la télécommande n’a pas d’adresse sur le réseau de la télécommande.',
+      remote_ssh_silent: 'La télécommande est là à {ip}, mais son SSH ne répond pas.',
       remote_no_answer:
         'Le réseau USB de la télécommande est là, mais la télécommande ne répond pas à {ip}.',
       remote_usb_access: '{details}',
@@ -407,6 +430,12 @@ const fr: InstallerCatalog = {
         'Installez le pilote (Windows demande les droits d’administrateur), puis relancez l’installation.',
       remote_no_ssh:
         'Lancez l’installation sur l’ordinateur qui a ouvert cette télécommande : il a sa clé SSH.',
+      remote_address_windows:
+        'Relancez l’installation et autorisez la modification quand Windows demande les droits d’administrateur : seul cet adaptateur reçoit une adresse.',
+      remote_address_command:
+        'Donnez-lui-en une dans un terminal, puis relancez l’installation : {command}',
+      remote_ssh_silent:
+        'Redémarrez la télécommande avec le câble USB branché, puis relancez l’installation : avec le noyau d’origine, le SSH par USB ne démarre que si la télécommande démarre avec le câble branché.',
       remote_no_answer:
         'Redémarrez la télécommande avec le câble USB branché (une télécommande installée avec une version plus ancienne peut ne donner aucune adresse à cet ordinateur jusque-là), puis relancez l’installation.',
       remote_no_answer_windows:

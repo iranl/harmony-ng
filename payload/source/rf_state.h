@@ -224,7 +224,18 @@ void rf_slot_forget(uint8_t slot);
 void rf_slot_release(uint8_t slot);
 /* Gives a report made before the clock was set its reported_at; returns 1 when it changed one */
 int rf_battery_fix_times(void);
+/* Marks the slot's remote heard. A released slot (rf_slot_is_released) stays as it is. */
 void mark_remote_slot_active(uint8_t slot);
+/* The slot was released and no remote paired into it since: reports the CC2544 still sends for
+ * its pipe are not a remote (#935) */
+bool rf_slot_is_released(uint8_t slot);
+/* A remote is on the slot again (its pipe holds one): the slot takes frames again */
+void rf_slot_unrelease(uint8_t slot);
+/* Whether a frame from the slot is a remote's: false for a released slot outside a pairing
+ * window; inside one the frame is the new remote's and the slot takes frames again */
+bool rf_slot_takes_frames(uint8_t slot);
+/* The pipe table showed the slot's pipe empty (a reply or an unpair since the start) */
+bool rf_slot_pipe_known_empty(uint8_t slot);
 
 /* Slots and CC2544 pipes. The radio picks the pipe of a new remote by itself; the slot is the
  * number the user picked (POST /api/rf/pair?slot=N) and the one every map, setting, file, API

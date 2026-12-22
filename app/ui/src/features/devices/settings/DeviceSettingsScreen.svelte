@@ -6,7 +6,7 @@
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import SaveBar from '../../../lib/components/SaveBar.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
-  import SelectField from '../../../lib/components/SelectField.svelte';
+  import IrPortsField from '../IrPortsField.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -53,7 +53,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'>;
+    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -201,7 +201,7 @@
         onconvert={() => (converting = true)}
       />
 
-      <PowerSection device={base} bind:form />
+      <PowerSection device={base} bind:form inventory={inventory.devices ?? []} />
 
       <section aria-labelledby="ds-timing">
         <SectionLabel label={t('device_settings.timing')} id="ds-timing" />
@@ -260,12 +260,13 @@
           </li>
           {#if kinds.ir}
             <li class="field">
-              <SelectField
+              <IrPortsField
                 label={t('device_settings.port')}
                 hint={t('device_settings.port_hint')}
+                outputs={hub.snapshot?.hub.ir_outputs ?? 3}
                 options={portOptions}
-                value={String(form.controlPort)}
-                onchange={(value) => form && (form.controlPort = Number(value))}
+                value={form.controlPort}
+                onchange={(value) => form && (form.controlPort = value)}
               />
             </li>
           {/if}

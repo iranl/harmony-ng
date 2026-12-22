@@ -46,7 +46,7 @@ typedef enum { THEME_LAYOUT_LIST = 0, THEME_LAYOUT_GRID, THEME_LAYOUT_CAROUSEL }
 typedef struct {
     char name[32];             /* "classic", or the directory name under THEME_DIR */
     char label[24];            /* theme.json "name", shown in Settings */
-    char dir[64];              /* THEME_DIR "/<name>"; empty for Classic */
+    char dir[64];              /* asset directory, shared by palettes, empty for Classic */
     theme_palette_t pal;
     const font_aa_t *font_main;
     const font_aa_t *font_title;
@@ -56,17 +56,34 @@ typedef struct {
     const font_aa_t *font_main_xlarge;
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
+    const font_aa_t *font_display;
+    const font_aa_t *font_progress; /* Only 0-9 and %, optional on older packages. */
+    bool icon_light;          /* subtle light sampled from the activity icon */
+    bool glass_controls;      /* flat field, polished keys and status strip */
     theme_layout_t layout;
+    bool textured_grid;
+    bool grid_active_overlay;
+    bool grid_art_outline;
+    bool grid_uppercase;
+    int grid_icon_offset_y;
+    char grid_wide_icons[16][32];
+    struct { char id[32], label[48]; } grid_labels[16];
     /* Navigation geometry stays stable across automatic colour changes. */
     bool footer_navigation;
+    bool footer_help;
     bool telephone_keypad;
     bool flat_rows;
+    bool glass_rows;
+    /* Percent of the header colour Original's footer is drawn with over the wallpaper
+       (theme.json "footer_opacity", 0-100): 100 is solid; below it the wallpaper shows through */
+    uint8_t footer_opacity;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
                                   dark themes, dark on light ones (theme.json "line_art") */
 } theme_t;
 
 extern theme_t g_theme;
+const char *theme_grid_label(const char *activity_id, const char *fallback);
 
 /* Loads THEME_DIR/<name>/theme.json over Classic; Classic for "classic", an empty name, or a
    theme that can't be read. Reload the config and wallpaper afterwards, since icon paths and
@@ -83,6 +100,8 @@ enum { TEXT_FONT_AUTO, TEXT_FONT_CLASSIC, TEXT_FONT_INTER, TEXT_FONT_HEBREW, TEX
 const font_aa_t *theme_text_base(void);
 const char *theme_font_family_label(void);
 bool theme_font_family_loaded(void);
+/* Selects theme-supplied scoped fonts before drawing the current view. */
+void theme_select_fonts(unsigned view, bool inside_device);
 
 /* The name of the theme after the current one: Classic, then the themes in THEME_DIR in
    name order */
@@ -90,12 +109,22 @@ void theme_next_name(char *out, size_t len);
 void theme_next_after(const char *current, char *out, size_t len);
 bool theme_available(const char *name);
 
+/* Read palette metadata on entry to the picker. No fonts or images are
+ * loaded, and no change is made to the active theme. Caller frees *out. */
+typedef struct {
+    char name[32], label[24];
+    theme_palette_t pal;
+} theme_preview_t;
+int theme_list_previews(theme_preview_t **out);
+
 /* The theme's icon for an activity keyword: <dir>/icons/<keyword>_small.png, with a large
    version beside it as <keyword>.png. False when the theme has none (Classic draws it). */
 bool theme_keyword_icon(const char *keyword, char *out, size_t len);
 
-/* The theme's replacement for a stock asset (<dir>/stock/<path under the stock asset
-   directory>), or path itself when the theme doesn't replace it */
+/* Optional theme artwork keyed by the Hub's activity or device ID. */
+bool theme_item_icon(const char *directory, const char *id, char *out, size_t len);
+
+/* The theme replacement under stock/ or custom/, or the original path when absent. */
 const char *theme_stock_path(const char *path, char *buf, size_t len);
 
 /* List overrides reuse the selected theme's fonts; zero keeps its normal look. */

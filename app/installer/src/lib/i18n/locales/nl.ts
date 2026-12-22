@@ -28,6 +28,10 @@ const nl: InstallerCatalog = {
     searching: 'Hubs op uw netwerk zoeken…',
     none_found: 'Geen Hub heeft geantwoord op uw netwerk.',
     search_again: 'Opnieuw zoeken',
+    address: 'Hub niet in de lijst? Het IP-adres',
+    address_hint: 'Voor een Hub op een ander netwerk of VLAN, dat de zoekopdracht niet bereikt.',
+    address_use: 'Dit adres gebruiken',
+    address_invalid: 'Voer een IP-adres in zoals 192.168.1.20, of een hostnaam.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Originele firmware · {address}',
@@ -67,6 +71,13 @@ const nl: InstallerCatalog = {
     done: 'Klaar',
     skipped: 'Overgeslagen',
     failed: 'Mislukt',
+  },
+  progress: {
+    amount: '{done} van {total}',
+    stalled: 'al {time} geen gegevens',
+    left: 'nog ongeveer {time}',
+    left_soon: 'nog minder dan een minuut',
+    waited: '{elapsed} van hoogstens {limit}',
   },
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
@@ -223,6 +234,8 @@ const nl: InstallerCatalog = {
       remote_up: 'De afstandsbediening antwoordt op {ip}',
       remote_waiting: 'Wachten op het USB-netwerk van de afstandsbediening',
       remote_driver: 'Windows heeft het USB-netwerkstuurprogramma van de afstandsbediening nodig',
+      remote_address:
+        'De USB-netwerkadapter van de afstandsbediening krijgt een adres (Windows vraagt om beheerdersrechten)',
     },
     wifi: {
       rooted: 'De Hub is al geopend',
@@ -250,6 +263,7 @@ const nl: InstallerCatalog = {
     },
     kernel6: {
       kept: 'De Hub houdt zijn Linux 6.18-systeem',
+      moved: 'De Hub draait het Linux 6.18-systeem (verplaatst van {old} naar {new})',
       switching: 'Overstappen naar het Linux 6.18-systeem',
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
@@ -265,7 +279,13 @@ const nl: InstallerCatalog = {
     },
     verify: {
       checking: 'De diensten en de webinterface worden gecontroleerd',
+      moved: 'De Hub is na de installatie verplaatst van {old} naar {new}',
       done: 'De diensten draaien en de webinterface antwoordt',
+      plugins: 'Plug-ins worden bijgewerkt voor dit systeem: {count}',
+      done_plugins:
+        'De diensten draaien en de webinterface antwoordt. Werk deze plug-ins bij in Instellingen, Plug-ins: {names}',
+      done_plugins_unchecked:
+        'De diensten draaien en de webinterface antwoordt. De plug-ins konden niet worden gecontroleerd: kijk in Instellingen, Plug-ins.',
       remote_checking: 'Controleren of de interface van de afstandsbediening draait',
       remote_paired:
         'De interface van de afstandsbediening {version} draait; de afstandsbediening is gekoppeld aan een Hub',
@@ -348,6 +368,9 @@ const nl: InstallerCatalog = {
         'Het USB-netwerk van de afstandsbediening heeft geen stuurprogramma op deze computer.',
       remote_no_ssh:
         'De afstandsbediening antwoordt via SSH, maar root logt niet in met de sleutel van deze computer.',
+      remote_address:
+        'De USB-netwerkadapter van de afstandsbediening heeft geen adres op het netwerk van de afstandsbediening.',
+      remote_ssh_silent: 'De afstandsbediening is er op {ip}, maar SSH antwoordt niet.',
       remote_no_answer:
         'Het USB-netwerk van de afstandsbediening is er, maar de afstandsbediening antwoordt niet op {ip}.',
       remote_usb_access: '{details}',
@@ -409,6 +432,12 @@ const nl: InstallerCatalog = {
         'Installeer het stuurprogramma (Windows vraagt om beheerdersrechten) en voer de installatie daarna opnieuw uit.',
       remote_no_ssh:
         'Voer de installatie uit op de computer die deze afstandsbediening heeft geopend: die heeft de SSH-sleutel.',
+      remote_address_windows:
+        'Voer de installatie opnieuw uit en sta de wijziging toe wanneer Windows om beheerdersrechten vraagt: alleen deze adapter krijgt een adres.',
+      remote_address_command:
+        'Geef hem er een in een terminal en voer de installatie daarna opnieuw uit: {command}',
+      remote_ssh_silent:
+        'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten en voer de installatie daarna opnieuw uit: met de originele kernel start SSH via USB alleen als de afstandsbediening opstart met de kabel aangesloten.',
       remote_no_answer:
         'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten (een afstandsbediening die met een oudere versie is ingesteld, geeft deze computer tot dan misschien geen adres) en voer de installatie daarna opnieuw uit.',
       remote_no_answer_windows:

@@ -19,7 +19,8 @@ fi
 # uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop (for a MIPS target). No
 # unversioned fallback and no glibc fallback: either would silently build the wrong C-library ABI.
 # The remote (ARM) and apk targets need no MIPS toolchain (build_remote picks the ARM one itself).
-# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either.
+# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either. Its hub_rf
+# needs a USB radio that gives the CC2544's frames (RF_SPI_DEV, docs/HARMONY_RF_PROTOCOL.md).
 HOST_BUILD=0
 case "${1:-all}" in
     remote|elite|apk) NEEDS_MIPS=0 ;;
@@ -54,7 +55,7 @@ if [ -z "${CC:-}" ] && [ "$NEEDS_MIPS" = 1 ]; then
     STRIP="mips-buildroot-linux-uclibc-strip"
     command -v "$CC" >/dev/null 2>&1 || { echo "[!] $CC not found in $TC_ROOT/bin" >&2; exit 1; }
 fi
-# host: hub_daemon, hub_fetch and hub_btstack for a Linux host with glibc, with the host gcc or the
+# host: hub_daemon, hub_fetch, hub_rf and hub_btstack for a Linux host with glibc, with the host gcc or the
 # CC given (a cross compiler such as aarch64-linux-gnu-gcc). For projects that run the firmware on
 # other hardware and supply their own parts, it takes:
 #   IR_SRC        the IR backend, an implementation of ir_i2s.h (default: the Hub's ir_i2s.c)
@@ -289,6 +290,7 @@ build_daemon() {
         payload/source/ir_encoder.c \
         $IR_SRC \
         payload/source/hw_action.c \
+        payload/source/hub_led_ack.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \
         payload/source/bt_script.c \
@@ -313,6 +315,7 @@ build_daemon() {
         payload/source/tls_client.c \
         payload/source/http_client.c \
         payload/source/net_action.c \
+        payload/source/key_latency.c \
         payload/source/ha_catalog.c \
         payload/source/ha_bridge.c \
         payload/source/ha_bridge_daemon.c \
@@ -450,6 +453,7 @@ build_remote() {
         cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
     fi
     tar -czf "$REPO_ROOT/remote/bin/remote_ui.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
+    check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui.ota.gz"
     cp -f "$REPO_ROOT/remote/bin/remote_ui.ota.gz" "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/output/remote/"
     # the same package with the shared-library builds (build/deploy_hub.py --stage-remote-ota)
     rm -rf "$REPO_ROOT/build/output/remote/shared"
@@ -457,12 +461,27 @@ build_remote() {
     if [ -d "$REPO_ROOT/remote/bin/shared" ]; then
         cp -f "$REPO_ROOT/remote/bin/shared/remote_ui" "$REPO_ROOT/remote/bin/shared/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"
         tar -czf "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
+        check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz"
         cp -f "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz" "$REPO_ROOT/build/output/remote/"
         cp -R "$REPO_ROOT/remote/bin/shared" "$REPO_ROOT/build/output/remote/shared"
     fi
     rm -rf "$REPO_ROOT/build/output/remote/themes"
     [ -d "$REPO_ROOT/remote/bin/themes" ] && cp -R "$REPO_ROOT/remote/bin/themes" "$REPO_ROOT/build/output/remote/themes"
     rm -rf "$REPO_ROOT/build/tmp/remote_ota_pkg"
+}
+
+# Stop-and-wait RF OTA indexes 22-byte chunks with uint16_t (RF_OTA_MAX_BYTES in rf_proto.h).
+check_remote_ota_size() {
+    local ota="$1"
+    local max_bytes=1441770
+    local bytes chunks
+    bytes=$(wc -c < "$ota" | tr -d '[:space:]')
+    chunks=$(( (bytes + 21) / 22 ))
+    echo "[-] $(basename "$ota"): $bytes bytes ($chunks / 65535 chunks @ 22 B)"
+    if [ "$bytes" -gt "$max_bytes" ]; then
+        echo "[!] $(basename "$ota") exceeds the 65535-chunk RF OTA limit ($max_bytes bytes); trim bundled assets or share theme assets via palette_of." >&2
+        exit 1
+    fi
 }
 
 
@@ -514,6 +533,7 @@ case "$TARGET" in
     host)
         build_daemon
         build_fetch
+        build_rf
         build_btstack
         ;;
     all)

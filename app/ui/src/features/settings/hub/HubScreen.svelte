@@ -11,6 +11,7 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
+  import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
@@ -46,6 +47,7 @@
     timezone: '',
     ntp_server: '',
     led_mode: 'green',
+    led_ack: false,
     update_repo: '',
   });
   let loadError = $state('');
@@ -199,6 +201,12 @@
     options={ledOptions}
     disabled={saving}
     bind:value={form.led_mode}
+  />
+  <SwitchRow
+    label={t('hub_page.led_ack')}
+    description={t('hub_page.led_ack_hint')}
+    disabled={saving || form.led_mode === 'off'}
+    bind:checked={form.led_ack}
   />
 
   <UpdateSection {update} {sourcePending} {http} />

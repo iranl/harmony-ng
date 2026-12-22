@@ -3,6 +3,7 @@ import type { Device } from '../../../lib/services/types';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import {
   autoPower,
+  btIdValue,
   deviceForm,
   deviceKinds,
   formChanges,
@@ -74,6 +75,61 @@ describe('deviceForm', () => {
     expect(deviceForm({ ...player, btTriggerCommandName: '2001:PowerOn' }).btTrigger).toBe(
       '2001:PowerOn',
     );
+  });
+
+  it('reads and sends the Bluetooth identity of a host', () => {
+    expect(deviceForm(player)).toMatchObject({ btName: '', btVendorId: '', btProductId: '' });
+    const identified = deviceForm({
+      ...player,
+      btVendorId: 0x000d,
+      btProductId: 0xc52b,
+      btName: 'Harmony TV',
+    });
+    expect(identified).toMatchObject({
+      btName: 'Harmony TV',
+      btVendorId: '0x000D',
+      btProductId: '0xC52B',
+    });
+    expect(
+      edited(player, (form) => {
+        form.btName = '  Harmony TV  ';
+        form.btVendorId = '0x000D';
+        form.btProductId = '4660';
+      }),
+    ).toEqual({ btName: 'Harmony TV', btVendorId: 0x000d, btProductId: 4660 });
+    const stored: Device = { ...player, btName: 'TV', btVendorId: 0x046d, btProductId: 0xc52b };
+    expect(
+      edited(stored, (form) => {
+        form.btName = '';
+        form.btVendorId = '';
+        form.btProductId = '';
+      }),
+    ).toEqual({ btName: null, btVendorId: null, btProductId: null });
+    expect(btIdValue('0x046D')).toBe(0x046d);
+    expect(btIdValue(' 0Xffff ')).toBe(0xffff);
+    expect(btIdValue('13')).toBe(13);
+    expect(btIdValue('')).toBeNull();
+    expect(btIdValue('0x10000')).toBeUndefined();
+    expect(btIdValue('000D')).toBeUndefined();
+    expect(btIdValue('70000')).toBeUndefined();
+    expect(btIdValue('-1')).toBeUndefined();
+  });
+
+  it('refuses a Bluetooth name or id the Hub would refuse', () => {
+    expect(formProblem(player, { ...deviceForm(player), btVendorId: '0x10000' })).toBe(
+      'device_settings.bt_id_invalid',
+    );
+    expect(formProblem(player, { ...deviceForm(player), btProductId: 'xyz' })).toBe(
+      'device_settings.bt_id_invalid',
+    );
+    expect(formProblem(player, { ...deviceForm(player), btName: 'a\nb' })).toBe(
+      'device_settings.bt_name_invalid',
+    );
+    expect(formProblem(player, { ...deviceForm(player), btName: 'é'.repeat(32) })).toBe(
+      'device_settings.bt_name_invalid',
+    );
+    expect(formProblem(player, { ...deviceForm(player), btName: 'é'.repeat(31) })).toBeNull();
+    expect(formProblem(tv, { ...deviceForm(tv), btVendorId: 'xyz' })).toBeNull();
   });
 
   it('reads the settings of a plugin device and of each plugin of a combined device', () => {

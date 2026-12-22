@@ -1,0 +1,20 @@
+{
+  "name": "Aurora",
+  "palette": {
+    "bg": "#080D1D",
+    "card": "#101D37",
+    "card_sel": "#08333E",
+    "card_border": "#6E9C9C",
+    "divider": "#253553",
+    "outline": "#254551",
+    "text_muted": "#C1CCE8",
+    "on_accent": "#07231E",
+    "accent": "#54FFB8",
+    "info": "#9893FF",
+    "header": "#102854",
+    "status_bg": "#05563D",
+    "icon_well_sel": "#105450",
+    "success": "#71FFCE",
+    "danger": "#FF7C77"
+  }
+}

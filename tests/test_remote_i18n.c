@@ -75,27 +75,27 @@ int main(void) {
 
     /* 5. Verify basic translations */
     g_language = REMOTE_LANG_EN;
-    assert(strcmp(tr(STR_ACTIVITIES), "ACTIVITIES") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Activities") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Language") == 0);
 
     g_language = REMOTE_LANG_DE;
-    assert(strcmp(tr(STR_ACTIVITIES), "AKTIVITAETEN") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Aktivitaeten") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Sprache") == 0);
 
     g_language = REMOTE_LANG_FR;
-    assert(strcmp(tr(STR_ACTIVITIES), "ACTIVITES") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Activites") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Langue") == 0);
 
     g_language = REMOTE_LANG_NL;
-    assert(strcmp(tr(STR_ACTIVITIES), "ACTIVITEITEN") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Activiteiten") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Taal") == 0);
 
     g_language = REMOTE_LANG_ES;
-    assert(strcmp(tr(STR_ACTIVITIES), "ACTIVIDADES") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Actividades") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Idioma") == 0);
 
     g_language = REMOTE_LANG_IT;
-    assert(strcmp(tr(STR_ACTIVITIES), "ATTIVITA") == 0);
+    assert(strcmp(tr(STR_ACTIVITIES), "Attivita") == 0);
     assert(strcmp(tr(STR_LANGUAGE), "Lingua") == 0);
 
     printf("[+] All remote i18n tests passed successfully!\n");

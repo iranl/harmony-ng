@@ -7,6 +7,9 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { commandIndex } from '../../../lib/services/devices';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { haValueSpec } from '../../devices/ha-value';
   import type { Activity, Device, RemoteKeyBinding } from '../../../lib/services/types';
   import {
     buildAction,
@@ -29,7 +32,8 @@
   } from './button-map';
   import { hasOwnPress, type NoneAction } from './binding-source';
   import { commandChoices, deviceOptions } from './command-options';
-  import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
+  import HoldBehaviorCard from './HoldBehaviorCard.svelte';
+  import { effectiveHoldBehavior } from '../../devices/hold-behavior';
 
   /**
    * The binding of one key, stage by stage: the press, the long press and the double press, each
@@ -164,6 +168,34 @@
   const commandOptions = (deviceId: string): SelectOption[] =>
     commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
   const commandsShown = $derived(commandChoices(commands));
+  /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(
+    haValueSpec(
+      deviceById(devices, form.deviceId),
+      form.commandIndex === '' ? null : commands[Number(form.commandIndex)],
+      devices,
+    ),
+  );
+  const layerValueSpec = (deviceId: string, command: string) => {
+    const device = deviceById(devices, deviceId);
+    const all = commandsOf(device);
+    return haValueSpec(device, all[commandIndex(all, { command })], devices);
+  };
+  const selectedDevice = $derived(deviceById(devices, form.deviceId) ?? devices[0] ?? null);
+  const selectedCommand = $derived(
+    form.action === 'command' && form.commandIndex !== ''
+      ? (commands[Number(form.commandIndex)] ?? null)
+      : null,
+  );
+  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
+  const longMsNum = $derived(
+    Number.isFinite(Number(form.longMs)) && Number(form.longMs) > 0 ? Number(form.longMs) : 500,
+  );
+  const doubleMsNum = $derived(
+    Number.isFinite(Number(form.doubleMs)) && Number(form.doubleMs) > 0
+      ? Number(form.doubleMs)
+      : 280,
+  );
 </script>
 
 {#snippet commandOf(label: string, which: 'On' | 'Off')}
@@ -171,13 +203,21 @@
     {label}
     bind:value={form[`layer${which}Device`]}
     options={[{ value: '', label: t('remotes.action_none') }, ...devicesShown]}
-    onchange={(device) => (form[`layer${which}Command`] = firstCommand(device))}
+    onchange={(device) => {
+      form[`layer${which}Command`] = firstCommand(device);
+      form[`layer${which}Value`] = '';
+    }}
   />
   {#if form[`layer${which}Device`]}
     <SelectField
       label={t('remotes.target_command')}
       bind:value={form[`layer${which}Command`]}
       options={commandOptions(form[`layer${which}Device`])}
+      onchange={() => (form[`layer${which}Value`] = '')}
+    />
+    <HaValueField
+      spec={layerValueSpec(form[`layer${which}Device`], form[`layer${which}Command`])}
+      bind:value={form[`layer${which}Value`]}
     />
   {/if}
 {/snippet}
@@ -202,7 +242,10 @@
         label={t('remotes.target_device')}
         bind:value={form.deviceId}
         options={devicesShown}
-        onchange={(device) => (form.commandIndex = firstCommand(device) ? '0' : '')}
+        onchange={(device) => {
+          form.commandIndex = firstCommand(device) ? '0' : '';
+          form.value = '';
+        }}
       />
     {/if}
     {#if form.action === 'command'}
@@ -210,7 +253,22 @@
         label={t('remotes.target_command')}
         bind:value={form.commandIndex}
         options={commandsShown}
+        onchange={() => (form.value = '')}
       />
+      <HaValueField spec={valueSpec} bind:value={form.value} />
+      {#if selectedCommand && holdInfo}
+        <p class="hold-hint">
+          {t(
+            holdInfo.mode === 'auto'
+              ? holdInfo.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : holdInfo.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </p>
+      {/if}
     {:else if form.action === 'activity_start'}
       <SelectField
         label={t('remotes.target_activity')}
@@ -251,24 +309,16 @@
     {/if}
 
     {#if stage !== 'short'}
-      <div class="timings">
-        <TextField
-          type="number"
-          label={t('remotes.long_press_ms')}
-          min={LONG_PRESS_MS.min}
-          max={LONG_PRESS_MS.max}
-          step={50}
-          bind:value={form.longMs}
-        />
-        <TextField
-          type="number"
-          label={t('remotes.double_press_ms')}
-          min={DOUBLE_PRESS_MS.min}
-          max={DOUBLE_PRESS_MS.max}
-          step={20}
-          bind:value={form.doubleMs}
-        />
-      </div>
+      <HoldBehaviorCard
+        compact
+        repeats={holdInfo?.repeats ?? true}
+        longPressMs={longMsNum}
+        doublePressMs={doubleMsNum}
+        onchange={({ longPressMs, doublePressMs }) => {
+          form.longMs = String(longPressMs);
+          form.doubleMs = String(doublePressMs);
+        }}
+      />
     {/if}
 
     <div class="footer">
@@ -290,10 +340,10 @@
     gap: var(--space-4);
   }
 
-  .timings {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--space-3);
+  .hold-hint {
+    margin: calc(var(--space-2) * -1) 0 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
   }
 
   .footer {

@@ -140,11 +140,151 @@ void fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
     }
 }
 
+void fb_glass_card(int x, int y, int w, int h, uint16_t tint) {
+    static const int inset[] = {7, 5, 3, 2, 2, 1, 1};
+    if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
+        x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
+    for (int r = 0; r < h; ++r) {
+        int py = y + r;
+        if (py < g_clip_y0 || py >= g_clip_y1) continue;
+        int edge = r < h - r - 1 ? r : h - r - 1;
+        int pad = edge < 7 ? inset[edge] : 0;
+        int start = x + pad, end = x + w - pad;
+        if (start < 0) start = 0;
+        if (end > FB_WIDTH) end = FB_WIDTH;
+        uint16_t *line = g_backbuffer + py * FB_WIDTH;
+        for (int col = start; col < end; ++col) {
+            uint16_t pixel = fb_mix(line[col], tint, 19);
+            line[col] = r == 0 ? fb_mix(pixel, 0xffff, 4) : pixel;
+        }
+    }
+}
+
 void fb_draw_rect(int x, int y, int w, int h, uint16_t color) {
     fb_fill_rect(x, y, w, 1, color);
     fb_fill_rect(x, y + h - 1, w, 1, color);
     fb_fill_rect(x, y, 1, h, color);
     fb_fill_rect(x + w - 1, y, 1, h, color);
+}
+
+/* Two colour lanes in a 32-bit word. Five spare bits per channel leave room
+ * for the weighted sum, including the all-white endpoint. */
+/* Only the corners need coverage. The interior stays a run of one colour,
+ * even on a shaded key. No full-screen mask, floating point or allocation. */
+void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom) {
+    if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
+        x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
+    int r = radius > 12 ? 12 : radius < 0 ? 0 : radius;
+    if (2 * r > w) r = w / 2;
+    if (2 * r > h) r = h / 2;
+    int start = y < g_clip_y0 ? g_clip_y0 - y : 0;
+    for (int j = start; j < h && y + j < g_clip_y1; j++) {
+        uint16_t color = top == bottom || h == 1 ? top : fb_mix(top, bottom, 32 * j / (h - 1));
+        int edge = j < h - 1 - j ? j : h - 1 - j;
+        int i = 0;
+        if (edge < r) {
+            int dy = 2 * (r - edge) - 1;
+            for (; i < r; i++) {
+                int dx = 2 * (r - i) - 1;
+                /* Distance squared in half pixels, linearised at the edge. */
+                int delta = 4 * r * r - dx * dx - dy * dy;
+                if (delta >= 4 * r) break;
+                if (delta <= -4 * r) continue;
+                unsigned coverage = (unsigned)(16 + 4 * delta / r);
+                uint16_t *row = g_backbuffer + (y + j) * FB_WIDTH;
+                int left = x + i, right = x + w - 1 - i;
+                if ((unsigned)left < FB_WIDTH) row[left] = fb_mix(row[left], color, coverage);
+                if ((unsigned)right < FB_WIDTH) row[right] = fb_mix(row[right], color, coverage);
+            }
+        }
+        fb_fill_rect(x + i, y + j, w - 2 * i, 1, color);
+    }
+}
+
+/* Ordered dither at the actual colour depth. Compute four pixels per row
+ * and repeat them, so even a long subtle gradient is cheap on ARMv5. */
+void fb_wash(int y, int h, uint16_t top, uint16_t bottom) {
+    static const uint8_t dither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
+    if (h < 1 || h > FB_HEIGHT || y < -h || y >= FB_HEIGHT) return;
+    int n = h > 1 ? h - 1 : 1;
+    int first = y < g_clip_y0 ? g_clip_y0 : y;
+    for (int j = first; j < y + h && j < g_clip_y1; j++) {
+        int t = j - y;
+        int r = (((top >> 11) * (n - t) + (bottom >> 11) * t) << 4) / n;
+        int g = ((((top >> 5) & 63) * (n - t) + ((bottom >> 5) & 63) * t) << 4) / n;
+        int b = (((top & 31) * (n - t) + (bottom & 31) * t) << 4) / n;
+        uint16_t pattern[4];
+        for (int i = 0; i < 4; i++) {
+            int d = dither[j & 3][i];
+            pattern[i] = (uint16_t)((((r+d) >> 4) << 11) | (((g+d) >> 4) << 5) | ((b+d) >> 4));
+        }
+        uint16_t *row = g_backbuffer + j * FB_WIDTH;
+        for (int x = 0; x < FB_WIDTH; x += 4) memcpy(row + x, pattern, sizeof(pattern));
+    }
+}
+
+/* Preserve low gradients when quantising the final RGB565 channels. Anchor
+ * the thresholds to the LCD grid, so moving the light doesn't move the grain. */
+static const uint8_t bayer8[8][8] = {
+    { 0,48,12,60, 3,51,15,63}, {32,16,44,28,35,19,47,31},
+    { 8,56, 4,52,11,59, 7,55}, {40,24,36,20,43,27,39,23},
+    { 2,50,14,62, 1,49,13,61}, {34,18,46,30,33,17,45,29},
+    {10,58, 6,54, 9,57, 5,53}, {42,26,38,22,41,25,37,21}
+};
+
+/* A diffuse light on the glass, clipped to the same strip as a moving
+ * list. A squared falloff keeps the edge soft. The entries are distances
+ * in units of 1/256 radius squared, so there is no per-pixel division. */
+void fb_light(int cx, int cy, int rx, int ry, uint16_t tint, unsigned strength) {
+    if (rx < 1 || ry < 1 || rx > 640 || ry > 640 || !strength) return;
+    if (cx <= -rx || cx >= FB_WIDTH + rx || cy <= -ry || cy >= FB_HEIGHT + ry) return;
+    int x0 = cx > rx ? cx - rx : 0, x1 = cx + rx < FB_WIDTH ? cx + rx : FB_WIDTH;
+    int y0 = cy - ry > g_clip_y0 ? cy - ry : g_clip_y0, y1 = cy + ry < g_clip_y1 ? cy + ry : g_clip_y1;
+    if (strength > 32) strength = 32;
+    int dx[FB_WIDTH];
+    for (int x = x0; x < x1; x++) dx[x] = (x - cx) * (x - cx) * 256 / (rx * rx);
+    for (int y = y0; y < y1; y++) {
+        int rem = 256 - (y - cy) * (y - cy) * 256 / (ry * ry);
+        uint16_t *row = g_backbuffer + y * FB_WIDTH;
+        for (int x = x0; x < x1; x++) {
+            int v = rem - dx[x];
+            if (v <= 0) continue;
+            unsigned a = (v * v * strength + 1024) >> 11;
+            unsigned d = bayer8[y & 7][x & 7] * 16 + 8;
+            unsigned f = row[x], b = 1024 - a;
+            unsigned r = ((f >> 11) * b + (tint >> 11) * a + d) >> 10;
+            unsigned g = (((f >> 5) & 63) * b + ((tint >> 5) & 63) * a + d) >> 10;
+            unsigned blue = ((f & 31) * b + (tint & 31) * a + d) >> 10;
+            row[x] = (uint16_t)((r << 11) | (g << 5) | blue);
+        }
+    }
+}
+
+static bool s_background_cached;
+void fb_background(void) {
+    /* The wallpaper buffer is already allocated. Reuse it for theme lighting
+     * on themes without an image, never generate that during a drag. */
+    if (!g_has_wallpaper && !s_background_cached) {
+        fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
+        if (g_theme.glass_controls) {
+            /* Leave the page flat. Cache the strip with the field so a
+             * title change can reveal the same surface between labels. */
+            fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+            fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
+        } else {
+            fb_light(10, -20, 294, 162, g_theme.pal.status_bg, 31);
+            fb_light(250, -48, 212, 167, g_theme.pal.info, g_theme.icon_light ? 9 : 2);
+        }
+        memcpy(g_bg_wallpaper, g_backbuffer, FB_SIZE);
+        s_background_cached = true;
+    } else memcpy(g_backbuffer, g_bg_wallpaper, FB_SIZE);
+}
+
+void fb_chevron(int cx, int cy, bool back, uint16_t color) {
+    for (int i = -5; i <= 5; i++) {
+        int offset = 2 - abs(i);
+        fb_fill_rect(cx + (back ? -offset : offset), cy + i, 2, 1, color);
+    }
 }
 
 void fb_draw_cog(int cx, int cy, uint16_t color) {
@@ -201,17 +341,17 @@ void fb_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, int 
     }
 }
 
+static int advance(uint32_t cp, const font_aa_t *font) {
+    if (cp == 0x85 || cp == 0x2028 || cp == 0x2029 || cp == '\n' || cp == '\r') cp = ' ';
+    if (text_control(cp)) return 0;
+    const glyph_aa_t *glyph = text_glyph(cp, &font);
+    return glyph->adv + text_theme_bold(cp, glyph);
+}
+
 int fb_text_width_aa(const char *text, const font_aa_t *font) {
     if (!text || !font) return 0;
-    int w=0;
-    while (*text) {
-        uint32_t cp=text_next(&text);
-        if (cp == 0x85 || cp == 0x2028 || cp == 0x2029 || cp == '\n' || cp == '\r') cp = ' ';
-        if (text_control(cp)) continue;
-        const font_aa_t *f=font;
-        const glyph_aa_t *glyph = text_glyph(cp, &f);
-        w += glyph->adv + text_theme_bold(cp, glyph);
-    }
+    int w = 0;
+    while (*text) w += advance(text_next(&text), font);
     return w;
 }
 
@@ -233,6 +373,68 @@ const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_
         if (!n) { out[0]=0; return out; }
         n=text_prev(out,n);
     }
+}
+
+/* Prefer intact names and model numbers ("Denon" / "AVR-X1800H").
+ * Only split on punctuation if no space fits, and balance equal choices.
+ * Scan once per face instead of measuring ever-shorter prefixes on a drag. */
+int fb_split_text(char *first, char *second, size_t size, const char *text,
+                  const font_aa_t *font, int max_w, bool last_face) {
+    if (!size) return 0;
+    first[0] = second[0] = 0;
+    if (!text || !font || max_w <= 0) return 0;
+    size_t len = strlen(text);
+    int total = fb_text_width_aa(text, font);
+    if (len < size && total <= max_w) {
+        fb_fit_text_aa(first, size, text, font, max_w);
+        return 1;
+    }
+    int space = advance(' ', font), width = 0, best = -1;
+    size_t cut = 0, fit = 0;
+    const char *p = text;
+    while (*p) {
+        uint32_t cp = text_next(&p);
+        size_t n = (size_t)(p - text);
+        width += advance(cp, font);
+        if (width > max_w || n >= size || cp == 0xfffd) break;
+        fit = n;
+        if (*p != ' ' && cp != '/' && cp != '-') continue;
+        int rest = total - width - (*p == ' ' ? space : 0);
+        if (rest <= 0 || rest > max_w || len - n - (*p == ' ') >= size) continue;
+        int cost = abs(width - rest) + (*p == ' ' ? 0 : max_w);
+        if (best < 0 || cost < best) { cut = n; best = cost; }
+    }
+    if (!cut && (!last_face || !fit)) return 0;
+
+    /* The narrowest key may still need to break a single long word.
+     * Hyphenate only simple alphabetic labels, never IDs or UTF-8 names. */
+    bool hyphen = false;
+    if (!cut) {
+        cut = fit;
+        if (strspn(text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == len) {
+            size_t mid = (len + 1) / 2;
+            if (mid > fit) mid = fit;
+            if (mid + 1 >= size) mid--;
+            memcpy(first, text, mid);
+            while (mid > 1) {
+                first[mid] = '-';
+                first[mid+1] = 0;
+                if (fb_text_width_aa(first, font) <= max_w) break;
+                mid--;
+            }
+            if (mid > 1 && len - mid < size && fb_text_width_aa(text + mid, font) <= max_w) {
+                hyphen = true;
+                cut = mid;
+            }
+        }
+    }
+    if (!hyphen) {
+        memcpy(first, text, cut);
+        first[cut] = 0;
+    }
+    while (text[cut] == ' ') cut++;
+    fb_fit_text_aa(second, size, text + cut, font, max_w);
+    return 2;
 }
 
 static void draw_visual_aa(int x, int y, const uint32_t *visual, size_t n,
@@ -378,12 +580,55 @@ static void recolor_pixel(uint32_t *r, uint32_t *g, uint32_t *b, uint32_t a) {
     }
 }
 
+/* Source pixel centres at 8 fractional bits. Interpolate premultiplied
+ * colour so transparent edges stay clean even on the Light theme. */
+static int sample_at(int i, int src, int dst) {
+    int pos = ((2*i + 1) * src * 128) / dst - 128;
+    int last = (src - 1) * 256;
+    return pos < 0 ? 0 : pos > last ? last : pos;
+}
+
+static void resize_row(unsigned char *out, const unsigned char *src, int w, int h,
+                       const int *xs, int width, int sy, bool recolor) {
+    int y = sy >> 8, fy = sy & 255;
+    int below = y + 1 < h ? y + 1 : y;
+    for (int i = 0; i < width; i++, out += 4) {
+        int x = xs[i] >> 8, fx = xs[i] & 255;
+        int right = x + 1 < w ? x + 1 : x;
+        uint32_t r = 0, g = 0, b = 0, a = 0;
+        for (int j = 0; j < 4; j++) {
+            int row = j & 2 ? below : y, col = j & 1 ? right : x;
+            const unsigned char *p = src + (row * w + col) * 4;
+            if (!p[3]) continue;
+            uint32_t weight = (j & 1 ? fx : 256-fx) * (j & 2 ? fy : 256-fy) * p[3];
+            uint32_t pr = p[0], pg = p[1], pb = p[2];
+            if (recolor) recolor_pixel(&pr, &pg, &pb, p[3]);
+            /* Weights sum to at most 65536 * 255, even at full opacity. */
+            r += weight * pr;
+            g += weight * pg;
+            b += weight * pb;
+            a += weight;
+        }
+        out[3] = (a + 32768) >> 16;
+        out[0] = a ? (r + a/2) / a : 0;
+        out[1] = a ? (g + a/2) / a : 0;
+        out[2] = a ? (b + a/2) / a : 0;
+    }
+}
+
 /* Scales an RGBA image to tw x th, recoloured when recolor is set. Shrinking averages the
    source pixels under each target pixel, weighted by alpha: picking one of them drops whole
    lines of thin line art. */
-static unsigned char *scale_rgba(const unsigned char *src, int w, int h, int tw, int th, bool recolor) {
+static unsigned char *scale_rgba(const unsigned char *src, int stride, int w, int h, int tw, int th, bool recolor) {
     unsigned char *out = malloc((size_t)tw * th * 4);
     if (!out) return NULL;
+    if (tw <= FB_WIDTH && th <= FB_HEIGHT && w <= 2*tw && h <= 2*th) {
+        int xs[FB_WIDTH];
+        for (int i = 0; i < tw; i++) xs[i] = sample_at(i, w, tw);
+        for (int y = 0; y < th; y++)
+            resize_row(out + y*tw*4, src, w, h, xs, tw, sample_at(y, h, th), recolor);
+        return out;
+    }
     bool shrink = tw < w || th < h;
     for (int ty = 0; ty < th; ty++) {
         int sy = (ty * h) / th;
@@ -394,10 +639,12 @@ static unsigned char *scale_rgba(const unsigned char *src, int w, int h, int tw,
             int sx_end = shrink ? ((tx + 1) * w) / tw : sx + 1;
             if (sx_end <= sx) sx_end = sx + 1;
 
-            uint32_t sum_r = 0, sum_g = 0, sum_b = 0, sum_a = 0, n = 0;
+            /* A whole high-resolution icon can land in one box. */
+            uint64_t sum_r = 0, sum_g = 0, sum_b = 0, sum_a = 0;
+            uint32_t n = 0;
             for (int yy = sy; yy < sy_end; yy++) {
                 for (int xx = sx; xx < sx_end; xx++, n++) {
-                    const unsigned char *pixel = &src[(yy * w + xx) * 4];
+                    const unsigned char *pixel = &src[(yy * stride + xx) * 4];
                     uint32_t pa = pixel[3];
                     if (pa == 0) continue;
                     uint32_t pr = pixel[0], pg = pixel[1], pb = pixel[2];
@@ -422,8 +669,46 @@ static unsigned char *scale_rgba(const unsigned char *src, int w, int h, int tw,
     return out;
 }
 
+/* Take at most 16 x 16 samples. Keep transparent pixels and grey outlines
+ * out of the hue. Monochrome marks get the theme accent. */
+static uint16_t icon_tint(const unsigned char *data, int w, int h) {
+    uint32_t r = 0, g = 0, b = 0, weight = 0;
+    int sx = (w + 15) / 16, sy = (h + 15) / 16;
+    for (int y = sy/2; y < h; y += sy) {
+        for (int x = sx/2; x < w; x += sx) {
+            const unsigned char *p = data + (y * w + x) * 4;
+            if (p[3] < 64) continue;
+            int hi = p[0] > p[1] ? p[0] : p[1];
+            int lo = p[0] < p[1] ? p[0] : p[1];
+            if (p[2] > hi) hi = p[2];
+            if (p[2] < lo) lo = p[2];
+            if (hi < 95 || hi - lo < 40) continue;
+            unsigned v = ((hi - lo) * p[3]) >> 8;
+            r += p[0] * v;
+            g += p[1] * v;
+            b += p[2] * v;
+            weight += v;
+        }
+    }
+    if (!weight) return RGB_TEAL;
+    return (uint16_t)(((r / weight >> 3) << 11) | ((g / weight >> 2) << 5) | (b / weight >> 3));
+}
+
+typedef enum { ICON_PLAIN, ICON_LIST, ICON_HERO } icon_style_t;
+
+static void icon_light(int x, int y, int w, int h, uint16_t tint, icon_style_t style) {
+    if (style == ICON_HERO) {
+        int radius = y + h/2 - 35;
+        if (radius > h) radius = h;
+        fb_light(x + w/2, y + h/2, 50 + w, radius, tint, 4 + h/12);
+    } else fb_light(x + w/2, y + h/2, 85, 33, tint, 4);
+}
+
 /* Composites an RGBA image at its own size */
-static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, int h, bool recolor) {
+static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, int h,
+                      bool recolor, icon_style_t style, bool silhouette) {
+    if (!silhouette && style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
+        icon_light(dst_x, dst_y, w, h, icon_tint(data, w, h), style);
     for (int y = 0; y < h; y++) {
         int py = dst_y + y;
         if (py < g_clip_y0 || py >= g_clip_y1) continue;
@@ -434,7 +719,8 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
             uint32_t a = pixel[3];
             if (a == 0) continue;
             uint32_t r = pixel[0], g = pixel[1], b = pixel[2];
-            if (recolor) recolor_pixel(&r, &g, &b, a);
+            if (silhouette) r = g = b = 24;
+            else if (recolor) recolor_pixel(&r, &g, &b, a);
 
             if (a == 255) {
                 g_backbuffer[py * FB_WIDTH + px] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
@@ -454,8 +740,28 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
     }
 }
 
-bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath) {
-    if (!filepath || !filepath[0] || target_w <= 0 || target_h <= 0) return false;
+typedef struct {
+    uint8_t *pixels;
+    int w, h;
+    bool recolor;
+    bool owned;
+} icon_image_t;
+
+static void paint_png(int x, int y, const unsigned char *data, int w, int h,
+                      bool recolor, icon_style_t style, bool outline) {
+    if (outline) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx || dy) blit_rgba(x + dx, y + dy, data, w, h, false, ICON_PLAIN, true);
+            }
+        }
+    }
+    blit_rgba(x, y, data, w, h, recolor, style, false);
+}
+
+static bool fetch_icon_fit(icon_image_t *image, int target_w, int target_h, const char *filepath, bool fit_logo) {
+    if (!filepath || !filepath[0] || target_w <= 0 || target_h <= 0 ||
+        target_w > FB_WIDTH || target_h > FB_HEIGHT) return false;
     char themed[160];
     filepath = theme_stock_path(filepath, themed, sizeof(themed));
     /* Theme icons carry their own colours; only stock and custom line art is recoloured */
@@ -464,14 +770,14 @@ bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char 
     char scaled_key[160];
     /* A recoloured copy depends on the theme's line art colour */
     if (recolor) {
-        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d#%02x%02x%02x", filepath, target_w, target_h,
-                 g_theme.line_art[0], g_theme.line_art[1], g_theme.line_art[2]);
+        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d#%02x%02x%02x%s", filepath, target_w, target_h,
+                 g_theme.line_art[0], g_theme.line_art[1], g_theme.line_art[2], fit_logo ? ":fit" : "");
     } else {
-        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d", filepath, target_w, target_h);
+        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d%s", filepath, target_w, target_h, fit_logo ? ":fit" : "");
     }
     cached_png_t *c = png_cache_find(scaled_key);
     if (c) {
-        blit_rgba(dst_x, dst_y, c->rgba, c->w, c->h, false);
+        *image = (icon_image_t){ c->rgba, c->w, c->h, false, false };
         return true;
     }
 
@@ -492,19 +798,111 @@ bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char 
         data_cached = png_cache_add(filepath, w, h, data);
     }
 
+    if (fit_logo) {
+        int left = w, top = h, right = -1, bottom = -1;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                if (data[(y * w + x) * 4 + 3] <= 24) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+        if (right >= left && bottom >= top) {
+            int ink_w = right - left + 1, ink_h = bottom - top + 1;
+            int out_w = target_w, out_h = ink_h * out_w / ink_w;
+            if (out_h > target_h) {
+                out_h = target_h;
+                out_w = ink_w * out_h / ink_h;
+            }
+            if (out_w < 1) out_w = 1;
+            if (out_h < 1) out_h = 1;
+            unsigned char *scaled = scale_rgba(data + (top * w + left) * 4, w, ink_w, ink_h, out_w, out_h, recolor);
+            if (!data_cached) stbi_image_free(data);
+            if (!scaled) return false;
+            g_png_scales++;
+            *image = (icon_image_t){ scaled, out_w, out_h, false, !png_cache_add(scaled_key, out_w, out_h, scaled) };
+            return true;
+        }
+        if (!data_cached) stbi_image_free(data);
+        return false;
+    }
     if (w == target_w && h == target_h) {
-        blit_rgba(dst_x, dst_y, data, w, h, recolor);
-    } else {
-        unsigned char *scaled = scale_rgba(data, w, h, target_w, target_h, recolor);
-        g_png_scales++;
-        if (scaled) {
-            blit_rgba(dst_x, dst_y, scaled, target_w, target_h, false);
-            if (!png_cache_add(scaled_key, target_w, target_h, scaled)) free(scaled);
+        *image = (icon_image_t){ data, w, h, recolor, !data_cached };
+        return true;
+    }
+    unsigned char *scaled = scale_rgba(data, w, w, h, target_w, target_h, recolor);
+    if (!data_cached) stbi_image_free(data);
+    if (!scaled) return false;
+    g_png_scales++;
+    *image = (icon_image_t){ scaled, target_w, target_h, false, !png_cache_add(scaled_key, target_w, target_h, scaled) };
+    return true;
+}
+
+static bool fetch_icon(icon_image_t *image, int target_w, int target_h, const char *filepath) {
+    return fetch_icon_fit(image, target_w, target_h, filepath, false);
+}
+
+static bool blit_icon(int x, int y, int w, int h, const char *path, icon_style_t style) {
+    icon_image_t image;
+    if (!fetch_icon(&image, w, h, path)) return false;
+    blit_rgba(x, y, image.pixels, image.w, image.h, image.recolor, style, false);
+    if (image.owned) free(image.pixels);
+    return true;
+}
+
+/* Don't retain a cache pointer across frames. The Hub can replace an
+ * upload while the mark is moving. Keep intermediate sizes out of the cache. */
+uint8_t *fb_copy_icon(int size, const char *path) {
+    icon_image_t image;
+    if (size < 1 || size > 70 || !fetch_icon(&image, size, size, path)) return NULL;
+    uint8_t *pixels = image.owned ? image.pixels : malloc(size * size * 4);
+    if (!pixels) return NULL;
+    if (!image.owned) memcpy(pixels, image.pixels, size * size * 4);
+    if (image.recolor) {
+        for (int i = 0; i < size * size * 4; i += 4) {
+            uint32_t r = pixels[i], g = pixels[i+1], b = pixels[i+2];
+            recolor_pixel(&r, &g, &b, pixels[i+3]);
+            pixels[i] = r; pixels[i+1] = g; pixels[i+2] = b;
         }
     }
-    if (!data_cached) {
-        stbi_image_free(data);
+    return pixels;
+}
+
+void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source_size) {
+    if (!rgba || size < 1 || size > source_size || source_size > 70) return;
+    if (size == source_size) {
+        blit_rgba(cx-size/2, cy-size/2, rgba, size, size, false, ICON_HERO, false);
+        return;
     }
+    /* One scanline of scratch. Never allocate or add cache entries on a tick. */
+    int xs[70];
+    unsigned char row[70 * 4];
+    if (g_theme.icon_light && !g_has_wallpaper)
+        icon_light(cx-size/2, cy-size/2, size, size, icon_tint(rgba, source_size, source_size), ICON_HERO);
+    for (int x = 0; x < size; x++) xs[x] = sample_at(x, source_size, size);
+    for (int y = 0; y < size; y++) {
+        resize_row(row, rgba, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
+        blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN, false);
+    }
+}
+
+bool blit_png_file(int x, int y, int w, int h, const char *path) {
+    return blit_icon(x, y, w, h, path, ICON_PLAIN);
+}
+
+bool fb_activity_icon(int x, int y, int size, const char *path, bool hero) {
+    return blit_icon(x, y, size, size, path, hero ? ICON_HERO : ICON_LIST);
+}
+
+bool blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline) {
+    icon_image_t image;
+    if (!fetch_icon_fit(&image, w, h, path, fit)) return false;
+    int dx = fit ? x + (w - image.w) / 2 : x;
+    int dy = fit ? y + (h - image.h) / 2 : y;
+    paint_png(dx, dy, image.pixels, image.w, image.h, image.recolor, ICON_PLAIN, outline);
+    if (image.owned) free(image.pixels);
     return true;
 }
 
@@ -515,14 +913,14 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
     path = theme_stock_path(path, themed, sizeof(themed));
     snprintf(key, sizeof(key), "%s@%dx%d!%04x", path, tw, th, colour);
     cached_png_t *cached = png_cache_find(key);
-    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false); return true; }
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN, false); return true; }
     int w = 0, h = 0, comp = 0;
     cached_png_t *original = png_cache_find(path);
     unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
     if (!raw) return false;
     if (original) { w = original->w; h = original->h; }
     else g_png_decodes++;
-    unsigned char *scaled = scale_rgba(raw, w, h, tw, th, false);
+    unsigned char *scaled = scale_rgba(raw, w, w, h, tw, th, false);
     g_png_scales++;
     if (!original && !png_cache_add(path, w, h, raw)) stbi_image_free(raw);
     if (!scaled) return false;
@@ -537,13 +935,14 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
         scaled[n * 4 + 1] = ((colour >> 5) & 63) * 255 / 63;
         scaled[n * 4 + 2] = (colour & 31) * 255 / 31;
     }
-    blit_rgba(x, y, scaled, tw, th, false);
+    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN, false);
     if (!png_cache_add(key, tw, th, scaled)) free(scaled);
     return true;
 }
 
 void load_wallpaper_asset(void) {
     g_has_wallpaper = false;
+    s_background_cached = false;
     if (strcmp(g_theme.wallpaper, "none") == 0) return; /* render_frame fills the theme's background */
     const char *paths[] = {
         g_theme.wallpaper[0] ? g_theme.wallpaper : "/data/background.png",

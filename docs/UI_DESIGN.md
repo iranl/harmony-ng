@@ -231,6 +231,8 @@ Top to bottom:
    them. The D-pad takes the spare height.
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
+6. **Devices strip:** below the keypad, shortcuts to each visible device in the running activity,
+   opening its device page (`/devices/<id>`).
 
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
@@ -296,12 +298,15 @@ usable.
 - "Start something else": one row per activity with icon tile, name, devices or a warning ("No
   buttons set up"), a round start button and a menu: Edit, Buttons, Try the buttons, Sequence,
   Move up, Move down, Duplicate, Delete.
-- **Editor** (five steps, section 10.1): Name and icon, Devices and roles, Inputs, Buttons,
-  Review. Buttons picks the device of each control role (volume, navigation, playback,
+- **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
+  Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
-  choice, under a key changed in the on-screen buttons editor (section 7.3). An "Advanced" entry opens the full sequence editor: steps with device, command,
-  completion rule (sent, confirmed, verified, timed) and what to do on failure, plus the dry
-  run preview.
+  choice, under a key changed in the on-screen buttons editor (section 7.3). Steps, which can
+  be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
+  device, command, completion rule (sent, confirmed, verified, timed) and what to do on
+  failure, plus the dry run preview. It says when a step turns a device on or off itself,
+  since the Hub then leaves out that device's own power steps and, on a start, its warm-up
+  time. Review is an overview: each of its lines leads to its step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -310,13 +315,16 @@ usable.
 
 - Title, round "+", a search field over devices and commands.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
-  controlled: IR, Bluetooth, Network, Plugin, Home Assistant. When the device has a known
-  state the subtitle starts with it ("On · HDMI 1").
+  controlled: IR, Bluetooth, Network, Plugin, Home Assistant. A device set to "Hide on the
+  remote" has one more pill, an eye-slash icon with "Hidden on remote". When the device has a
+  known state the subtitle starts with it ("On · HDMI 1").
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
-  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
-  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
-  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
+  model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,
+  outside any activity), "Controls" (`/devices/<id>/controls`, shown for devices with infrared
+  commands, grouping IR controls into adaptive sections) and "Commands (N)" (searchable list,
+  tap to send, menu per command: rename, edit code, class, delete). Actions: Learn a command,
+  Import codes, Send all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).
@@ -331,7 +339,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 | Row | Status line | Page |
 |---|---|---|
-| Hub | name, version, "connected" | name, time zone, update, dry-run switch, restart |
+| Hub | name, version, RAM class, "connected" | name, time zone, update, dry-run switch, restart |
 | Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state; actions Wake, Sleep, Sync now, Update, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
@@ -348,7 +356,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Web, served by the Hub:** no connect screen. If sign-in is required, a sign-in card on the
   canvas (user, password, "Sign in"); a wrong password is an inline error, not a dialog.
 - **Wrapped apps:** a connect screen: Hubs found on the network as cards, "Enter address"
-  below. The chosen Hub is remembered.
+  below. The chosen Hub is remembered. The sign-in card links to the Hubs page, which opens
+  without a sign-in, so that another Hub can be chosen.
 - **Empty Hub:** the Remote tab offers "Add your first device", then "Create an activity".
 
 ## 8. Components
@@ -538,7 +547,7 @@ need USB or SSH and exist only in the desktop app.
 2. Navigation: four tabs, routes, sub-page top bar; today's sections moved as in 6.3 without
    changing what they do.
 3. Remote tab (7.1 to 7.3) with the state strip, More keys, Switch activity, Fix it.
-4. Activities tab and the five-step editor; buttons editor.
+4. Activities tab and the six-step editor; buttons editor.
 5. Devices tab: list with badges, device page, add device, device settings, tools.
 6. Settings pages, one by one, to the list and Save-bar pattern; Remotes first.
 7. Light theme, accessibility pass, language pass.

@@ -31,9 +31,9 @@ sys.path.insert(0, str(REPO_DIR / "scripts"))
 import publish_ota  # noqa: E402
 
 # the Linux 6.18 (v4) tree: the stable branch is ota4 (the v3 releases stay on ota)
-STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-V3_STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
-BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+V3_STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota"
+BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta"
 
 
 def function_text(text: str, name: str) -> str:
@@ -64,7 +64,7 @@ class UpdateCheck(unittest.TestCase):
             v = notice_version or version
             (d / "v2" / "release.json").write_text(json.dumps({
                 "version": v, "ota_installable": installable,
-                "release_url": url or f"https://github.com/iranl/harmony-ng/releases/tag/v{v}"}))
+                "release_url": url or f"https://github.com/Harmony-NG/harmony-ng/releases/tag/v{v}"}))
 
     def run_sh(self, repo_arg: str, cmd: str, tail: str, real_fetch: bool = False) -> str:
         """real_fetch: the script's own download_retry (attempts, waits) over a fake wget that logs
@@ -174,7 +174,7 @@ pick_official_branch
         self.assertTrue(st["ok"])
         self.assertTrue(st["update_available"])
         self.assertFalse(st["ota_installable"])
-        self.assertEqual(st["release_url"], "https://github.com/iranl/harmony-ng/releases/tag/v4.0.0")
+        self.assertEqual(st["release_url"], "https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0")
         conf = (self.root / "data/harmony/update_state.conf").read_text()
         self.assertIn("ota_installable=0", conf)
 
@@ -202,7 +202,7 @@ pick_official_branch
         self.publish(STABLE, "3.5.0", installable=False, url="https://example.org/bundle.zip")
         st = self.check()
         self.assertFalse(st["ota_installable"])
-        self.assertEqual(st["release_url"], "https://github.com/iranl/harmony-ng/releases/tag/v3.5.0")
+        self.assertEqual(st["release_url"], "https://github.com/Harmony-NG/harmony-ng/releases/tag/v3.5.0")
 
     def test_version_v4_pointer_is_next_major(self):
         self.publish(STABLE, "3.4.0")
@@ -696,7 +696,7 @@ class PublishOta(unittest.TestCase):
         self.assertNotIn("HarmonyNG", text)
         sys.path.insert(0, str(REPO_DIR / "scripts"))
         import generate_release_notes
-        md = generate_release_notes.generate_markdown("v3.1.0", None, {"Other Changes": []}, "iranl/harmony-ng")
+        md = generate_release_notes.generate_markdown("v3.1.0", None, {"Other Changes": []}, "Harmony-NG/harmony-ng")
         self.assertTrue(md.startswith("### Harmony-NG Release v3.1.0"), md[:60])
 
     def test_branch_version_of_a_remote(self):

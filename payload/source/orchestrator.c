@@ -370,12 +370,17 @@ void orch_get_status(orch_status_t *st) {
     pthread_mutex_unlock(&g_act_lock);
 }
 
-/* True when id names a configured activity (PowerOff's "-1" included) */
-static int activity_known(const char *id) {
+/* 1 when id names a configured activity (PowerOff's "-1" included), 0 when it does not, -1 when
+ * the activities could not be loaded */
+static int activity_lookup(const char *id) {
     if (strcmp(id, ORCH_POWEROFF_ID) == 0) return 1;
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_activities_acquire(&snap);
-    const cJSON *list = root ? (cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities")) : NULL;
+    if (!root) {
+        config_store_release(&snap);
+        return -1;
+    }
+    const cJSON *list = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities");
     const cJSON *a = NULL;
     int found = 0;
     cJSON_ArrayForEach(a, list) {
@@ -390,6 +395,10 @@ static int activity_known(const char *id) {
     }
     config_store_release(&snap);
     return found;
+}
+
+static int activity_known(const char *id) {
+    return activity_lookup(id) == 1;
 }
 
 /* g_current_act copied under g_act_lock, for code that reads it without holding the lock: the
@@ -468,6 +477,14 @@ orch_state_t orch_get_state(void) {
 }
 
 static void cancel_locked(void);
+
+int orch_input_position(const char *id, const char *set, char current[64]) {
+    queue_lock();
+    int status = set && (g_queue_len || orch_is_sending()) ? 409 :
+                 config_sync_input(id, set, current) ? 200 : 400;
+    queue_unlock();
+    return status;
+}
 
 void orch_cancel(void) {
     queue_lock();
@@ -736,6 +753,8 @@ static int execute_step(const orch_step_t *step) {
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+    /* a step of a macro sent inline goes out as the macro runner sends its steps (hw_action.h) */
+    g_macro_step = step->macro_group ? 1 : 0;
     switch (step->type) {
     case STEP_ACT_IR_PRONTO:
         if (step->pronto_hex[0]) {
@@ -746,7 +765,7 @@ static int execute_step(const orch_step_t *step) {
         if (step->device_id[0] && (step->command_id[0] || step->command_name[0]) && step->hold_ms > 0) {
             rc = hold_press(step); /* hold_service() releases it */
         } else if (step->device_id[0] && (step->command_id[0] || step->command_name[0])) {
-            rc = hw_device_command_send_ref(step->device_id, 0,
+            rc = hw_device_command_send_ref(step->device_id, step->input_revision ? 1 : 0,
                                             step->command_id[0] ? step->command_id : NULL,
                                             step->command_name[0] ? step->command_name : NULL,
                                             step->transport[0] ? step->transport : NULL,
@@ -756,9 +775,9 @@ static int execute_step(const orch_step_t *step) {
              * of that name without a code: its name is the code); never a refused Home
              * Assistant command, nor any command of a HomeAssistant device (an unknown one too)
              * or a Combined device's "ha" command whose target is gone (12.4: those never go
-             * out as infrared) */
+             * out as infrared), nor a generated input step */
             int sent_rc = rc;
-            if (rc != 0 && (hw_send_result_http(rc, NULL) == 0 || rc == HW_ERR_NO_CODE) &&
+            if (rc != 0 && !step->input_revision && (hw_send_result_http(rc, NULL) == 0 || rc == HW_ERR_NO_CODE) &&
                 (strncmp(step->command_name, "0000 ", 5) == 0 ||
                  step->command_name[0] == 'F' || step->command_name[0] == 'f') &&
                 !hw_device_command_never_ir(step->device_id, 0,
@@ -814,6 +833,7 @@ static int execute_step(const orch_step_t *step) {
     default:
         break;
     }
+    g_macro_step = 0;
     if (rc == HW_ERR_QUEUE_FULL) {
         /* called from orch_tick under the queue lock, which every write of g_target_act holds */
         HUB_LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
@@ -859,6 +879,19 @@ static void bg_shift_after(size_t pos, uint32_t ms) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+/* A stopOnError step of a macro sent inline could not be sent: the rest of its macro is not sent,
+ * as the macro runner stops (hw_macro.c) */
+static void bg_end_macro(uint16_t group) {
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (!g_bg_queue[b].executed && g_bg_queue[b].step.macro_group == group) {
+            g_bg_queue[b].executed = 1;
+            HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_bg_queue[b].step.description);
+        }
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
+
 static int orch_tick_locked(void) {
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
@@ -891,6 +924,7 @@ static int orch_tick_locked(void) {
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             int due_rc = execute_step(&due);
+            if (due_rc != 0 && due.macro_stop && due.macro_group) bg_end_macro(due.macro_group);
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
              * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
@@ -967,7 +1001,21 @@ static int orch_tick_locked(void) {
             ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                    g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
         }
-        int step_rc = execute_step(step);
+        /* A partial menu operation (including cancel) has no known destination.
+         * A rejected arrow must never be followed by a blind OK press. */
+        int step_rc;
+        if (step->type == STEP_ACT_INPUT_UNAVAILABLE) {
+            step_rc = -1;
+        } else if (step->input_revision && !g_dry_run) {
+            step_rc = config_input_position(step->device_id, step->input_revision, -1) &&
+                      !hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL)
+                      ? execute_step(step) : -1;
+            if (!step_rc && step->input_end &&
+                !config_input_position(step->device_id, step->input_revision, step->input_end - 1))
+                step_rc = -1;
+        } else {
+            step_rc = execute_step(step);
+        }
         if (step_rc != 0) g_failed_steps++;
         /* a power command of a device-power job could not be sent: its device is not counted as
          * powered (a retry is not answered "running", a switch sends its power on). Only a power
@@ -986,6 +1034,19 @@ static int orch_tick_locked(void) {
          * and counting from before it shortened the gap to the next step (two equal commands
          * then fell under the dispatcher's same-button filter and the second was dropped). */
         uint32_t delay = step->delay_ms ? step->delay_ms : 50;
+        /* a stopOnError step of a macro sent inline could not be sent: the rest of the macro is
+         * not sent (the macro runner stops there too), and the gap after the macro follows */
+        if (step_rc != 0 && step->macro_stop && step->macro_group) {
+            size_t end = g_current_step + 1;
+            while (end < g_queue_len && g_queue[end].macro_group == step->macro_group) {
+                HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_queue[end].description);
+                end++;
+            }
+            if (end > g_current_step + 1) {
+                delay = g_queue[end - 1].delay_ms ? g_queue[end - 1].delay_ms : 50;
+                g_current_step = end - 1;
+            }
+        }
         /* a held key: the delay runs from its release */
         if (step_rc == 0 && step->type == STEP_ACT_DEVICE_CMD && step->hold_ms > 0)
             delay += hw_hold_clamp_ms((long)step->hold_ms);
@@ -998,6 +1059,11 @@ static int orch_tick_locked(void) {
         /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
          * before it may have taken longer than their gaps) */
         if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
+        if (step_rc && step->input_revision) {
+            while (!g_queue[g_current_step].input_end && g_current_step + 1 < g_queue_len &&
+                   g_queue[g_current_step + 1].input_revision == step->input_revision)
+                g_current_step++;
+        }
         g_current_step++;
         /* a device-power job whose commands are out and whose warm-up has begun: an activity
          * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
@@ -1139,7 +1205,9 @@ static cJSON *step_json(const orch_step_t *step, int switched) {
     if (step->device_id[0]) cJSON_AddStringToObject(st, "deviceId", step->device_id);
     if (step->command_name[0]) cJSON_AddStringToObject(st, "command", step->command_name);
     /* a combined device's command whose transport is off its list: the run skips it */
-    if (step_transport_off(step))
+    if (step->type == STEP_ACT_INPUT_UNAVAILABLE)
+        cJSON_AddStringToObject(st, "notSent", step->description);
+    else if (step_transport_off(step))
         cJSON_AddStringToObject(st, "notSent", "transport off");
     else if (step_ha_unconnected(step))
         cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
@@ -1199,7 +1267,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
     if (!target_activity_id || !target_activity_id[0]) return -1;
     /* an unknown id fails here, whether it would run now or be queued (a dry run keeps its
      * empty preview) */
-    if (!dry_run && !activity_known(target_activity_id)) return -1;
+    int known = dry_run ? 1 : activity_lookup(target_activity_id);
+    if (known != 1) return known == 0 ? ORCH_ERR_UNKNOWN_ACTIVITY : -1;
     /* the queue is read and cleared by the main loop (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
@@ -1515,6 +1584,11 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
 
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
                       cJSON **steps_out) {
+    return orch_power_device_ex(device_id, on, dry_run, info, steps_out, 1);
+}
+
+int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                         cJSON **steps_out, int use_state) {
     if (steps_out) *steps_out = NULL;
     if (!info) return -1;
     memset(info, 0, sizeof(*info));
@@ -1527,7 +1601,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
      * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
      * nothing out here; the rules below decide (running, 409, takeover). */
     int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
-    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
+    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, use_state && !in_job);
     if (rc == 0) info->step_count = n;
     /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
      * request is refused where a direct command from there would be (12.1); a dry run sends
@@ -1661,18 +1735,6 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     return rc;
 }
 
-static int is_power_toggle(const orch_step_t *s) {
-    if (s->type != STEP_ACT_DEVICE_CMD) return 0;
-    /* a Home Assistant command by its class, never by its name alone (12.2) */
-    char cls[16];
-    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
-                                       s->command_name[0] ? s->command_name : NULL,
-                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
-                                       cls, sizeof(cls)))
-        return strcmp(cls, "power_toggle") == 0;
-    return strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0;
-}
-
 static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max, size_t *n) {
     for (size_t i = 0; i < *n; i++) {
         if (strcmp(toggles[i].device_id, s->device_id) == 0) return;
@@ -1683,20 +1745,59 @@ static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max
     (*n)++;
 }
 
+/* What Help does with one step (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): 1 keep it, 0 leave it
+ * out. A power-on step follows the device state; the first one of each device is listed in
+ * devices with that state and the action. */
+static int help_keep_step(const struct ir_inventory *inv, const orch_step_t *s, orch_toggle_t *toggles,
+                          size_t max_toggles, size_t *toggle_count, orch_help_device_t *devices,
+                          size_t max_devices, size_t *device_count) {
+    int kind = orch_step_power_on_kind(inv, s);
+    if (kind == ORCH_POWER_NONE) return 1;
+    char state[8];
+    orch_device_power_state(s->device_id, state, sizeof(state));
+    orch_help_action_t action;
+    if (strcmp(state, "on") == 0) action = ORCH_HELP_SKIPPED;
+    else if (kind == ORCH_POWER_TOGGLE && strcmp(state, "off") != 0) action = ORCH_HELP_ASK;
+    else action = ORCH_HELP_SENT;
+    if (action == ORCH_HELP_ASK) note_toggle(s, toggles, max_toggles, toggle_count);
+    if (action == ORCH_HELP_SKIPPED)
+        printf("[*] Orch: Help leaves out %s of device %s: its state says on\n", s->command_name, s->device_id);
+    size_t i = 0;
+    while (devices && i < *device_count && strcmp(devices[i].device_id, s->device_id) != 0) i++;
+    if (devices && i == *device_count && i < max_devices) {
+        orch_help_device_t *d = &devices[i];
+        memset(d, 0, sizeof(*d));
+        snprintf(d->device_id, sizeof(d->device_id), "%s", s->device_id);
+        snprintf(d->command, sizeof(d->command), "%s", s->command_name);
+        snprintf(d->power, sizeof(d->power), "%s", state);
+        d->action = action;
+        (*device_count)++;
+    }
+    return action == ORCH_HELP_SENT;
+}
+
 static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                                  size_t *toggle_count, char *preview_json, size_t preview_len);
+                                  size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                                  size_t *device_count, char *preview_json, size_t preview_len);
 
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                         size_t *toggle_count, char *preview_json, size_t preview_len) {
+                         size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                         size_t *device_count, char *preview_json, size_t preview_len) {
     queue_lock();
-    int rc = repair_activity_locked(act_id, dry_run, toggles, max_toggles, toggle_count, preview_json, preview_len);
+    int rc = repair_activity_locked(act_id, dry_run, toggles, max_toggles, toggle_count, devices, max_devices,
+                                    device_count, preview_json, preview_len);
     queue_unlock();
     return rc;
 }
 
 static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                                  size_t *toggle_count, char *preview_json, size_t preview_len) {
+                                  size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                                  size_t *device_count, char *preview_json, size_t preview_len) {
     *toggle_count = 0;
+    if (device_count) *device_count = 0;
+    if (!device_count) max_devices = 0;
+    size_t dummy_devices = 0;
+    if (!device_count) device_count = &dummy_devices;
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
         if (orch_is_busy() || g_device_job[0]) return -2;
@@ -1718,18 +1819,31 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
         return -1;
     }
 
+    /* the devices, for their power commands (a toggle is known by its power sequences too) */
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    if (!inv) {
+        free(main_steps);
+        free(bg_steps);
+        return -1;
+    }
+    int has_inv = (load_ir_inventory(inv) == 0);
+    const struct ir_inventory *pinv = has_inv ? inv : NULL;
     size_t m = 0, b = 0;
     /* Help's steps: a Home Assistant command goes out with origin repair (12.4) */
     for (size_t i = 0; i < main_count; i++) main_steps[i].repair = 1;
     for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = 1;
     for (size_t i = 0; i < main_count; i++) {
-        if (is_power_toggle(&main_steps[i])) note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
-        else main_steps[m++] = main_steps[i];
+        if (help_keep_step(pinv, &main_steps[i], toggles, max_toggles, toggle_count, devices, max_devices,
+                           device_count))
+            main_steps[m++] = main_steps[i];
     }
     for (size_t i = 0; i < bg_count; i++) {
-        if (is_power_toggle(&bg_steps[i].step)) note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
-        else bg_steps[b++] = bg_steps[i];
+        if (help_keep_step(pinv, &bg_steps[i].step, toggles, max_toggles, toggle_count, devices, max_devices,
+                           device_count))
+            bg_steps[b++] = bg_steps[i];
     }
+    if (has_inv) free_ir_inventory(inv);
+    free(inv);
 
     if (dry_run) {
         orch_format_preview_json(act_id, main_steps, m, bg_steps, b, sw_ms, end_ms, preview_json, preview_len);

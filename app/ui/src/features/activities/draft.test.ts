@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Activity, Device } from '../../lib/services/types';
+import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
   checkDraft,
   draftChanged,
@@ -12,8 +12,10 @@ import {
   powerRole,
   proposedInput,
   proposeInputs,
+  replacedPower,
   saveRequest,
   withDeviceInput,
+  withoutProposed,
 } from './draft';
 import { commandStep, delayStep, switchedStep } from './sequence';
 
@@ -172,10 +174,25 @@ describe('inputs', () => {
     const draft = { ...newDraft([]), deviceIds: ['3', '1', '5', '6'] };
     draft.startSequence = [commandStep('6', 'Scene')];
 
-    const { startSequence, filled } = proposeInputs(draft, devices);
+    const { startSequence, proposed } = proposeInputs(draft, devices);
 
-    expect(filled).toBe(1);
+    expect([...proposed]).toEqual([['1', 'InputGame']]);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+
+  it('are taken back without the steps added since, nor an input changed since', () => {
+    const added = [commandStep('5', 'PowerToggle'), delayStep()];
+    const draft = { ...newDraft([]), deviceIds: ['3', '1', '5'] };
+    draft.startSequence = [commandStep('1', 'InputGame'), ...added, commandStep('3', 'InputHdmi2')];
+    const proposed = new Map([
+      ['1', 'InputGame'],
+      ['3', 'InputHdmi1'],
+    ]);
+
+    expect(withoutProposed(draft, proposed, devices)).toEqual([
+      ...added,
+      commandStep('3', 'InputHdmi2'),
+    ]);
   });
 });
 
@@ -194,6 +211,73 @@ describe('powerRole', () => {
     expect(powerRole(tv)).toBe('discrete');
     expect(powerRole(console_)).toBe('toggle');
     expect(powerRole(streamer)).toBe('none');
+  });
+});
+
+describe('replacedPower', () => {
+  const ha: Device = {
+    id: '8',
+    name: 'Fan',
+    type: 'HomeAssistant',
+    commands: [
+      { name: 'Start', class: 'power_on' },
+      { name: 'Switch', class: 'power_toggle' },
+      { name: 'Power', class: 'action' },
+      { name: 'PowerOff' },
+    ],
+  };
+  const replaced = (
+    sequence: 'start' | 'stop',
+    steps: ActivityStep[],
+    { deviceIds = ['3', '1', '5', '8'], id = '7' } = {},
+  ) => {
+    const draft = draftFromActivity({
+      ...stored,
+      id,
+      deviceIds,
+      startSequence: [],
+      stopSequence: [],
+      [`${sequence}Sequence`]: steps,
+    });
+    return replacedPower(draft, sequence, [...devices, ha]).map(({ name }) => name);
+  };
+
+  it('counts the command of that sequence, letter case aside', () => {
+    expect(replaced('start', [commandStep('3', 'poweron')])).toEqual(['TV']);
+    expect(replaced('stop', [commandStep('3', 'PowerOff')])).toEqual(['TV']);
+    expect(replaced('start', [commandStep('3', 'PowerOff')])).toEqual([]);
+    expect(replaced('stop', [commandStep('3', 'PowerOn')])).toEqual([]);
+    expect(replaced('start', [commandStep('3', 'InputHdmi1'), delayStep()])).toEqual([]);
+  });
+
+  it.each(['PowerToggle', 'Power'])('counts %s both ways', (command) => {
+    expect(replaced('start', [commandStep('5', command)])).toEqual(['Console']);
+    expect(replaced('stop', [commandStep('5', command)])).toEqual(['Console']);
+  });
+
+  it('leaves out a device that is always on, which the Hub never switches', () => {
+    expect(replaced('start', [commandStep('1', 'PowerOn')])).toEqual([]);
+    expect(replaced('stop', [commandStep('1', 'PowerOff')])).toEqual([]);
+  });
+
+  it('leaves out a device outside the activity, unless the turn-on steps name it', () => {
+    // The Hub adds the devices of the turn-on steps to the activity's own (config_store.c).
+    expect(replaced('stop', [commandStep('3', 'PowerOff')], { deviceIds: ['5'] })).toEqual([]);
+    expect(replaced('start', [commandStep('3', 'PowerOn')], { deviceIds: ['5'] })).toEqual(['TV']);
+  });
+
+  it('goes by the class of a Home Assistant command, its name only without one', () => {
+    expect(replaced('start', [commandStep('8', 'Start')])).toEqual(['Fan']);
+    expect(replaced('stop', [commandStep('8', 'Start')])).toEqual([]);
+    expect(replaced('stop', [commandStep('8', 'Switch')])).toEqual(['Fan']);
+    expect(replaced('start', [commandStep('8', 'Power')])).toEqual([]);
+    expect(replaced('stop', [commandStep('8', 'PowerOff')])).toEqual(['Fan']);
+    expect(replaced('start', [commandStep('8', 'PowerOn')])).toEqual([]);
+  });
+
+  it('finds none for Power Off, which has no devices of its own', () => {
+    expect(replaced('start', [commandStep('3', 'PowerOff')], { id: '-1' })).toEqual([]);
+    expect(replaced('stop', [commandStep('3', 'PowerOn')], { id: '-1' })).toEqual([]);
   });
 });
 

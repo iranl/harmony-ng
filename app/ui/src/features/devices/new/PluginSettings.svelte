@@ -23,6 +23,7 @@
   let { http, plugin, values = $bindable() }: Props = $props();
 
   const pairing = $derived(pluginPairing(plugin));
+  const portField = $derived(configFields(plugin).find((field) => field.key === 'port'));
   const id = $props.id();
   let pairingOpen = $state(false);
 
@@ -61,6 +62,10 @@
     name={pluginTypeName(plugin)}
     {pairing}
     initialHost={typeof values.host === 'string' ? values.host.trim() : ''}
+    initialPort={typeof values.port === 'string' || typeof values.port === 'number'
+      ? values.port
+      : ''}
+    portLabel={portField?.label}
     onpaired={paired}
     onclose={() => (pairingOpen = false)}
   />

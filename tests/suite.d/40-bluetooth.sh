@@ -40,3 +40,5 @@ python3 "$SCRIPT_DIR/test_ha_fixtures_bt.py"
 python3 "$SCRIPT_DIR/test_bt_ack.py"
 # saved Bluetooth scripts through hub_daemon: save checks, errors of every route, the three ways to stop one
 python3 "$SCRIPT_DIR/test_bt_script_hub.py"
+# a host's advertised identity (btVendorId, btProductId, btName): device-save, the sanitizer, read back
+python3 "$SCRIPT_DIR/test_bt_identity_api.py"

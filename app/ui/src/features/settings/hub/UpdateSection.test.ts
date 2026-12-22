@@ -250,7 +250,7 @@ describe('UpdateSection', () => {
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Release page' }));
     expect(open).toHaveBeenCalledWith(
-      'https://github.com/iranl/harmony-ng/releases/tag/v5.0.0',
+      'https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0',
       '_blank',
       'noopener',
     );

@@ -808,7 +808,7 @@ static double num_of(const cJSON *root, const char *k1, const char *k2, const ch
 int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                                 const char *cmd_id, const char *transport, const char *plugin_id,
                                 int num_repeats, int btn_action, double delay_secs, double hold_secs,
-                                int allow_ambiguous) {
+                                int hold_by_class, int allow_ambiguous) {
     if (!dev || !dev[0] || cmd_count <= 0) return -1;
     if (!hw_device_exists(dev, is_id ? 1 : 0)) {
         HUB_LOG_ERROR("MQTT send_command: device '%s' not found", dev);
@@ -897,6 +897,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
     q->cur_cmd = 0;
     q->btn_action = btn_action;
     q->hold_ms = (uint32_t)(hold_secs * 1000.0);
+    q->hold.by_class = hold_by_class;
     q->delay_ms = (uint32_t)(delay_secs * 1000.0);
     q->next_exec_ms = 0;
     q->ha_origin = g_ha_ctx ? g_ha_ctx->origin : HA_ORIGIN_API;
@@ -912,9 +913,10 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
 }
 
 int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
-                            int num_repeats, int btn_action, double delay_secs, double hold_secs) {
+                            int num_repeats, int btn_action, double delay_secs, double hold_secs,
+                            int hold_by_class) {
     return hub_mqtt_queue_commands_ref(dev, is_id, cmd_list, cmd_count, NULL, NULL, NULL,
-                                       num_repeats, btn_action, delay_secs, hold_secs, 0);
+                                       num_repeats, btn_action, delay_secs, hold_secs, hold_by_class, 0);
 }
 
 static void handle_send_command(const char *payload) {
@@ -979,7 +981,8 @@ static void handle_send_command(const char *payload) {
         double ms = num_of(root, "hold_ms", "holdMs", NULL, -1.0);
         hold_secs = ms >= 0 ? ms / 1000.0 : 0.0;
     }
-    if (strcasecmp(action_str, "hold") == 0 && hold_secs <= 0.001) hold_secs = 0.5;
+    int hold_default = strcasecmp(action_str, "hold") == 0 && hold_secs <= 0.001;
+    if (hold_default) hold_secs = 0.5;
     int num_repeats = (int)num_of(root, "num_repeats", "numRepeats", "repeats", 1);
     cJSON_Delete(root);
     ha_send_ctx_t hctx;
@@ -992,7 +995,8 @@ static void handle_send_command(const char *payload) {
     else if (strcasecmp(action_str, "hold") == 0 || strcasecmp(action_str, "repeat") == 0) btn_action = HW_BTN_ACTION_REPEAT;
     else if (strcasecmp(action_str, "release") == 0 || strcasecmp(action_str, "up") == 0) btn_action = HW_BTN_ACTION_RELEASE;
 
-    hub_mqtt_queue_commands(dev, is_id, (const char (*)[64])cmd_list, cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
+    hub_mqtt_queue_commands(dev, is_id, (const char (*)[64])cmd_list, cmd_count, num_repeats, btn_action, delay_secs, hold_secs,
+                            hold_default);
     ha_ctx_pop(hprev);
 }
 

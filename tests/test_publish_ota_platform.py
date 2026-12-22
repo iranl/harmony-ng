@@ -177,7 +177,7 @@ class Time64Branches(unittest.TestCase):
         import re
         import shutil
         sh = (REPO_DIR / "payload" / "scripts" / "update.sh").read_text()
-        raw = "https://raw.githubusercontent.com/iranl/harmony-ng/"
+        raw = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/"
         for var, branch in (("OTA_T64_STABLE", "ota4-time64"), ("OTA_T64_BETA", "ota-beta-time64"),
                             ("OTA_STABLE", "ota4"), ("OTA_BETA", "ota-beta")):
             self.assertIn(f'{var}="{raw}{branch}"', sh)

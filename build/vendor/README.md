@@ -36,7 +36,7 @@ then change `BEARSSL_COMMIT` and `BEARSSL_TREE` in `build/fetch_bearssl.sh`, the
 | | |
 |---|---|
 | File | `build/vendor/busybox-1.36.1.tar.bz2` (2,525,473 bytes) |
-| Upstream | https://busybox.net/downloads/busybox-1.36.1.tar.bz2 |
+| Upstream | `busybox-1.36.1.tar.bz2` from https://busybox.net/downloads/ |
 | SHA-256 | `b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314` (busybox.net's `.sha256` file) |
 | Licence | GPL version 2 (`LICENSE` inside the tarball) |
 

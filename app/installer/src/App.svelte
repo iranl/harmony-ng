@@ -2,8 +2,9 @@
   import Dialog from '@ui/lib/components/Dialog.svelte';
   import { initTheme, type ThemeStore } from '@ui/lib/design/theme.svelte';
   import { onMount, tick, untrack } from 'svelte';
-  import markDark from './assets/mark-dark.png';
-  import mark from './assets/mark.png';
+  // The project's logo, as the README shows it: dark letters for a light theme, light for a dark one.
+  import logo from '../../../docs/images/logo.png';
+  import logoDark from '../../../docs/images/logo_dark.png';
   import { tauriBackend, type Backend } from './lib/backend';
   import { ti } from './lib/i18n/index.svelte';
   import { Install } from './lib/install.svelte';
@@ -17,7 +18,7 @@
 
   interface Props {
     backend?: Backend;
-    /** The web app's theme: the user's choice, and the resolved theme for the mark's variant. */
+    /** The web app's theme: the user's choice, and the resolved theme for the logo's variant. */
     theme?: Pick<ThemeStore, 'preference' | 'resolved' | 'setPreference'>;
   }
 
@@ -50,7 +51,13 @@
 <main class:with-log={showLog}>
   <div class="screen" bind:this={screenArea}>
     <header class="top">
-      <img src={theme.resolved === 'dark' ? markDark : mark} alt="" width="56" height="56" />
+      <img
+        class="logo"
+        src={theme.resolved === 'dark' ? logoDark : logo}
+        alt="Harmony-NG"
+        width="1262"
+        height="256"
+      />
       <ThemeChoice {theme} />
     </header>
     {#if install.screen === 'remote'}
@@ -125,14 +132,22 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-3);
   }
 
+  /* The wordmark at a header's height; its width follows. */
+  .logo {
+    height: 2rem;
+    width: auto;
+  }
+
   @media (min-width: 60rem) {
+    /* The steps keep a reading width; the log takes the rest of the window, however large, so the
+    tools' long lines do not wrap. */
     main.with-log {
-      grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
-      max-width: 90rem;
+      grid-template-columns: minmax(0, 30rem) minmax(0, 1fr);
+      max-width: none;
     }
 
     /* The log stays in view while the steps scroll. */

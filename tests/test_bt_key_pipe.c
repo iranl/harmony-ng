@@ -153,6 +153,7 @@ bool get_reconnect_target(bd_addr_t out) { UNUSED(out); return false; }
 bool is_host_connected(const bd_addr_t addr) { UNUSED(addr); return true; }
 void set_host_manual_disconnect(const bd_addr_t addr, bool on) { UNUSED(addr); UNUSED(on); }
 void start_host_reconnect(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void stop_host_reconnect(void) {}
 void host_reconnect_next(void) {}
 void try_connect_host_addr(const bd_addr_t addr) { UNUSED(addr); }

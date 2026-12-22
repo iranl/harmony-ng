@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { mockHubHttp } from '../../../test/mock-hub-http';
@@ -11,7 +11,12 @@ type Post = (path: string, body: Record<string, unknown>) => Promise<unknown>;
 function renderSheet(
   pairing: PluginPairing,
   replies: PluginPairStatus[],
-  extra: { initialHost?: string; onpaired?: (config: Record<string, unknown>) => void } = {},
+  extra: {
+    initialHost?: string;
+    initialPort?: string | number;
+    portLabel?: string;
+    onpaired?: (config: Record<string, unknown>) => void;
+  } = {},
 ) {
   const http = mockHubHttp<Get, Post>(
     async () => ({}),
@@ -89,5 +94,86 @@ describe('PairingSheet', () => {
     expect(await screen.findByText('k-1')).toBeInTheDocument();
     expect(http.post.mock.calls[0][1]).toMatchObject({ host: '192.0.2.30' });
     expect(onpaired).toHaveBeenCalledWith({ client_key: 'k-1' });
+  });
+
+  it('sends a manual port as a number on start and pin requests', async () => {
+    const http = renderSheet(
+      { supported: true, type: 'pin_display', pin_length: 4 },
+      [
+        { ok: true, stage: 'pin_required' },
+        { ok: true, stage: 'done', message: 'Paired' },
+      ],
+      { initialHost: '192.0.2.40', initialPort: '49153', portLabel: 'Companion port' },
+    );
+
+    expect(screen.getByLabelText('Companion port')).toHaveValue('49153');
+    await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    await userEvent.type(await screen.findByLabelText('Code'), '1234');
+    await userEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+
+    expect(await screen.findByText('Paired')).toBeInTheDocument();
+    expect(http.post.mock.calls.map((call) => call[1])).toEqual([
+      { id: 'demo-tv', action: 'start', host: '192.0.2.40', port: 49153 },
+      { id: 'demo-tv', action: 'pin', host: '192.0.2.40', port: 49153, pin: '1234' },
+    ]);
+  });
+
+  it('refuses a typed port that is zero, out of range, or not a number', async () => {
+    for (const initialPort of ['0', '70000', 'abc']) {
+      const http = renderSheet(
+        { supported: true, type: 'confirm' },
+        [{ ok: true, stage: 'confirm_on_device' }],
+        { initialHost: '192.0.2.40', initialPort, portLabel: 'Companion port' },
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+      expect(
+        await screen.findByText('Enter a port from 1 to 65535, or leave it empty.'),
+      ).toBeInTheDocument();
+      expect(http.post).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('takes a numeric port from the device settings', async () => {
+    const http = renderSheet(
+      { supported: true, type: 'confirm' },
+      [
+        { ok: true, stage: 'confirm_on_device' },
+        { ok: true, stage: 'done' },
+      ],
+      { initialHost: '192.0.2.40', initialPort: 49153, portLabel: 'Companion port' },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(http.post.mock.calls[0][1]).toEqual({
+      id: 'demo-tv',
+      action: 'start',
+      host: '192.0.2.40',
+      port: 49153,
+    });
+  });
+
+  it('omits port when it is blank, or invalid without a visible port field', async () => {
+    for (const [initialPort, portLabel] of [
+      ['', 'Companion port'],
+      ['70000', undefined],
+    ] as const) {
+      const http = renderSheet(
+        { supported: true, type: 'confirm' },
+        [
+          { ok: true, stage: 'confirm_on_device' },
+          { ok: true, stage: 'done' },
+        ],
+        { initialHost: '192.0.2.40', initialPort, portLabel },
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(http.post.mock.calls[0][1]).toEqual({
+        id: 'demo-tv',
+        action: 'start',
+        host: '192.0.2.40',
+      });
+      cleanup();
+    }
   });
 });

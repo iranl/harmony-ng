@@ -122,6 +122,41 @@ def hashed_name(name: str, salt: bytes = b"0123456789abcdefghij") -> str:
     return f"|1|{base64.b64encode(salt).decode()}|{base64.b64encode(mac).decode()}"
 
 
+class ScpLegacyOptionsTests(unittest.TestCase):
+    def setUp(self):
+        ssh_hostkeys.scp_legacy_options.cache_clear()
+        self.addCleanup(ssh_hostkeys.scp_legacy_options.cache_clear)
+
+    def test_old_apple_openssh(self):
+        result = subprocess.CompletedProcess(["scp", "-O"], 1, "",
+            "/usr/bin/scp: illegal option -- O\nusage: scp [-346ABCpqrTv]\n")
+        with mock.patch.object(ssh_hostkeys.subprocess, "run", return_value=result) as run:
+            self.assertEqual(ssh_hostkeys.scp_legacy_options(), ())
+            self.assertEqual(ssh_hostkeys.scp_legacy_options(), ())
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["scp", "-O"])
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+        self.assertFalse(run.call_args.kwargs.get("shell", False))
+
+    def test_modern_and_unrelated_errors_keep_legacy_flag(self):
+        for message in ("usage: scp [-346ABCOpqRrsTv]", "unrecognized option -- other",
+                        "scp: illegal option -- o", "Permission denied", ""):
+            with self.subTest(message=message):
+                ssh_hostkeys.scp_legacy_options.cache_clear()
+                result = subprocess.CompletedProcess(["scp", "-O"], 1, "", message)
+                with mock.patch.object(ssh_hostkeys.subprocess, "run", return_value=result):
+                    self.assertEqual(ssh_hostkeys.scp_legacy_options(), ("-O",))
+
+    def test_probe_failure_keeps_legacy_flag(self):
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired(["scp", "-O"], 5)):
+            with self.subTest(error=error):
+                ssh_hostkeys.scp_legacy_options.cache_clear()
+                with mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=error):
+                    self.assertEqual(ssh_hostkeys.scp_legacy_options(), ("-O",))
+
+
 class HelperTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -706,7 +741,8 @@ class RealOpenSsh(unittest.TestCase):
                                      stderr=subprocess.PIPE, text=True)
         import socket
         import time
-        for _ in range(50):
+        deadline = time.monotonic() + 20   # a loaded machine: a skip here would test nothing
+        while time.monotonic() < deadline:
             # Our sshd first: a listener of someone else must not be taken for it
             if self.proc.poll() is not None:
                 self.skipTest(f"sshd does not start here: {self.proc.stderr.read()[:200]}")
@@ -954,6 +990,14 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
             f"{len(payload)} {hashlib.md5(payload).hexdigest()}",
         )
 
+    def test_sent_is_told_every_piece_written(self):
+        payload = b"x" * 200_000
+        pieces: list[int] = []
+        script = "import sys; print(len(sys.stdin.buffer.read()))"
+        res = ssh_hostkeys.run_with_input([sys.executable, "-c", script], payload, timeout=10, sent=pieces.append)
+        self.assertEqual(res.stdout.decode().strip(), str(len(payload)))
+        self.assertEqual((sum(pieces), max(pieces)), (len(payload), 65536))
+
     def test_timeout_applies_while_reader_never_drains_stdin(self):
         payload = b"x" * 1_600_000  # > pipe buffer so write blocks if done synchronously
         t0 = time.monotonic()
@@ -1037,6 +1081,43 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
                  self.assertRaises(subprocess.TimeoutExpired):
                 ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
             self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
+
+
+class PinnedKeysAndRelocation(unittest.TestCase):
+    def test_pinned_keys_include_sibling_and_ignore_markers(self):
+        with tempfile.TemporaryDirectory() as d:
+            hng = pathlib.Path(d) / "harmony_ng_known_hosts"
+            ssh = pathlib.Path(d) / "known_hosts"
+            hng.write_text(
+                "# comment\n"
+                "@revoked 192.168.1.128 ssh-ed25519 AAAAREVOKED\n"
+                "@cert-authority 192.168.1.128 ssh-ed25519 AAAACA\n"
+                "192.168.1.128 ssh-ed25519 AAAAPRIMARY comment\n"
+                "192.168.1.50 ssh-ed25519 AAAAOTHER\n",
+                encoding="utf-8",
+            )
+            ssh.write_text(
+                "[192.168.1.128]:22 ssh-rsa AAAASIBLING\n"
+                "192.168.1.128 ssh-ed25519 AAAAPRIMARY dup\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                ssh_hostkeys.pinned_keys_for_host("192.168.1.128", path=hng),
+                ["ssh-ed25519 AAAAPRIMARY", "ssh-rsa AAAASIBLING"],
+            )
+            pin = ssh_hostkeys.write_temp_known_hosts("192.168.1.127", ["ssh-ed25519 AAAAPRIMARY"])
+            try:
+                self.assertEqual(pin.read_text(encoding="utf-8"), "192.168.1.127 ssh-ed25519 AAAAPRIMARY\n")
+            finally:
+                pin.unlink()
+
+    def test_nearby_lan_ips_order_and_guard(self):
+        ips = ssh_hostkeys.nearby_lan_ips("192.168.1.128")
+        self.assertEqual(ips[:4], ["192.168.1.127", "192.168.1.129", "192.168.1.126", "192.168.1.130"])
+        self.assertNotIn("192.168.1.128", ips)
+        self.assertEqual(len(ips), 253)
+        for bad in ("127.0.0.1", "169.254.1.1", "8.8.8.8", "hub.local"):
+            self.assertEqual(ssh_hostkeys.nearby_lan_ips(bad), [], bad)
 
 
 if __name__ == "__main__":

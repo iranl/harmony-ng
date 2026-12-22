@@ -18,7 +18,18 @@ void remote_rf_set_power_mode(uint8_t mode);
  * saved for a resume). Tested again under g_ota_lock, and skipped while the RF thread holds it. */
 void ota_check_timeout(void);
 bool handle_icon_frame(const rf_frame_t *f);
-void render_ota_overlay(void);
+/* Display data is copied separately from the receive lock. An install can
+ * hold that lock through hashing, file replacement and the final frame. */
+typedef enum { OTA_RECEIVING, OTA_CHECKING, OTA_INSTALLING, OTA_RESTARTING } ota_stage_t;
+typedef struct {
+    ota_stage_t stage;
+    uint32_t received, total;
+    uint64_t last_packet_ms;
+} ota_progress_t;
+#define OTA_FRAME_MS 100
+#define OTA_TRANSFER_REDRAW_MS 500
+void ota_publish_progress(ota_stage_t stage);
+ota_progress_t ota_progress(void);
 /* Install helpers (exposed for tests). ota_stage_file copies src to dst, a new file on the
  * file system of the install target, after checking that dst's directory keeps free_margin bytes
  * free, and fsyncs it; ota_replace_file renames new_path over path (with bak_path, when given,

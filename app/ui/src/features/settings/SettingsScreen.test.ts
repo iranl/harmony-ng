@@ -29,6 +29,7 @@ describe('SettingsScreen', () => {
         'integrations',
         'network',
         'plugins',
+        'icons',
         'users',
         'backup',
         'system',
@@ -36,7 +37,7 @@ describe('SettingsScreen', () => {
         'app',
       ].map((id) => `#/settings/${id}`),
     );
-    expect(links[6]).toHaveTextContent('Users and access');
+    expect(links[7]).toHaveTextContent('Users and access');
   });
 
   it.each<[SessionStatus, string | null, string]>([
@@ -66,8 +67,9 @@ describe('SettingsScreen', () => {
   it('marks the admin-only pages for a signed-in admin', () => {
     const list = renderScreen('signed-in', 'alice', 'admin');
 
-    expect(hrefs(list)).toHaveLength(11);
+    expect(hrefs(list)).toHaveLength(12);
     expect(list.getByRole('link', { name: /^Network/ })).toHaveTextContent('Admin');
+    expect(list.getByRole('link', { name: /^Custom icons/ })).toHaveTextContent('Admin');
     expect(list.getByRole('link', { name: /^Users and access/ })).not.toHaveTextContent('Admin');
     expect(list.getByRole('link', { name: /^App/ })).not.toHaveTextContent('Admin');
   });
@@ -75,7 +77,7 @@ describe('SettingsScreen', () => {
   it('marks nothing when sign-in is off, as everybody is admin', () => {
     const list = renderScreen('open', 'admin', 'admin');
 
-    expect(hrefs(list)).toHaveLength(11);
+    expect(hrefs(list)).toHaveLength(12);
     expect(list.queryByText('Admin')).toBeNull();
   });
 

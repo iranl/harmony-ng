@@ -14,7 +14,7 @@ static int drawn;
 static int expected_height;
 static uint16_t expected_color;
 void __wrap_fb_draw_text_aa(int x, int y, const char *s, uint16_t color, const font_aa_t *font) {
-    if (strcmp(s, "VolumeUp")) return;
+    if (strcmp(s, g_current_view == VIEW_DEVICE_BROWSER ? "Volume Up" : "VolumeUp")) return;
     assert(x >= 0 && x + fb_text_width_aa(s, font) <= FB_WIDTH);
     assert(y >= UI_CONTENT_Y && y + font->height <= FB_HEIGHT);
     assert(font->height == expected_height);
@@ -47,22 +47,22 @@ int main(void) {
         }
     }
     g_settings_subview = SETTINGS_VIEW_DISPLAY;
-    assert(get_settings_sub_count() == 10);
-    execute_settings_action(8);
+    assert(get_settings_sub_count() == SETTINGS_DISPLAY_COUNT);
+    execute_settings_action(SETTINGS_DISPLAY_FONT);
     assert(g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE && get_settings_sub_count() == 5);
     g_current_view = VIEW_SETTINGS;
     for (int font = 0; font < 3; font++) {
         theme_apply_font_size(font);
         for (int row = 0; row < 5; row++) {
             int pixels = 0;
-            for (int y = SETTINGS_LIST_Y; y < 318; y++) pixels += settings_item_at(y) == row;
+            for (int y = SETTINGS_LIST_Y; y < 318; y++) pixels += settings_item_at(120, y) == row;
             assert(pixels > g_font_main.height);
         }
         render_settings_screen();
     }
     assert(ui_go_back());
-    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 8);
-    execute_settings_action(8);
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_FONT);
+    execute_settings_action(SETTINGS_DISPLAY_FONT);
     g_list_text_size = g_list_text_color = 0;
     execute_settings_action(1); execute_settings_action(2);
     g_list_text_size = g_list_text_color = 0;
@@ -108,7 +108,7 @@ int main(void) {
         for (int size = 0; size < 4; size++) for (int color = 0; color < 9; color++) {
             g_list_text_size = size; theme_apply_list_text_size(); g_list_text_color = color;
             expected_height = fb_list_font(flat ? &g_font_title : &g_font_main)->height;
-            expected_color = fb_list_color(flat ? 0x18e3 : RGB_WHITE);
+            expected_color = fb_list_color(RGB_WHITE);
             drawn = 0; g_current_view = VIEW_DEVICE_BROWSER;
             render_device_browser_view(); assert(drawn == 1);
             expected_color = fb_list_color(RGB_WHITE);

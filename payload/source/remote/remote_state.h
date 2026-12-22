@@ -117,6 +117,7 @@ typedef enum {
     SETTINGS_VIEW_REBOOT,
     SETTINGS_VIEW_SUSPEND,
     SETTINGS_VIEW_THEME_SCHEDULE,
+    SETTINGS_VIEW_THEME_PICKER,
     SETTINGS_VIEW_TEXT_APPEARANCE
 } settings_subview_t;
 
@@ -145,7 +146,7 @@ typedef struct {
     uint16_t icon_id;
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
-    uint8_t ui_flags;             /* RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_* */
+    uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
 } rf_activity_t;
 
 typedef struct {
@@ -339,8 +340,13 @@ extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
 enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
 extern int g_battery_display;
+enum { CLOCK_FORMAT_24H, CLOCK_FORMAT_12H, CLOCK_FORMAT_COUNT };
+extern int g_clock_format;
 extern bool g_clean_wake;
 extern bool g_theme_auto;
+extern bool g_prefer_theme_icons;
+/* Display → Snap to rows: Original's footer grid comes to rest with whole rows showing */
+extern bool g_snap_rows;
 extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
 extern int g_night_start_hour;
 extern int g_night_end_hour;
@@ -472,6 +478,9 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
+/* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
+   caller falls back to the commands when that page is off */
+uint8_t activity_start_page(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);

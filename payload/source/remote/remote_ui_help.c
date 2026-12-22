@@ -178,16 +178,14 @@ static void draw_line(int y, const char *text, uint16_t color, const font_aa_t *
 }
 
 static void draw_button(int x, const char *label, bool sel) {
-    fb_fill_rect(x, HELP_BTN_Y, HELP_BTN_W, HELP_BTN_H, sel ? RGB_CARD_SEL : RGB_CARD);
-    if (sel) fb_draw_rect(x, HELP_BTN_Y, HELP_BTN_W, HELP_BTN_H, RGB_TEAL);
-    int tw = fb_text_width_aa(label, &g_font_title);
-    fb_draw_text_aa(x + (HELP_BTN_W - tw) / 2, HELP_BTN_Y + 14, label, sel ? RGB_WHITE : RGB_TEXT_MUTED, &g_font_title);
+    ui_key(x, HELP_BTN_Y, HELP_BTN_W, HELP_BTN_H, sel, ui_panel_pressed(x, HELP_BTN_Y, HELP_BTN_W, HELP_BTN_H));
+    ui_label(x + 4, HELP_BTN_Y, HELP_BTN_W - 8, HELP_BTN_H, label, &g_font_title, RGB_WHITE, true);
 }
 
 void render_help(void) {
     pthread_mutex_lock(&s_help_lock);
     int y = UI_CONTENT_Y;
-    fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
+    ui_clear_panel();
     fb_draw_text_aa(12, y + 8, tr(STR_HELP), RGB_WHITE, &g_font_title);
     const char *act = s_help.act_id;
     for (int i = 0; i < g_rf_activity_count; i++) {
@@ -201,10 +199,7 @@ void render_help(void) {
         case HELP_REQUESTING:
         case HELP_RESENDING: {
             draw_line(y + 84, tr(STR_HELP_RESENDING), RGB_WHITE, &g_font_main);
-            int bar_w = FB_WIDTH - 24, pulse = 40;
-            int pos = (int)((get_monotonic_ms() / 15) % (uint64_t)(bar_w - pulse));
-            fb_draw_rect(12, y + 114, bar_w, 8, RGB_CARD_BORDER);
-            fb_fill_rect(12 + pos, y + 114, pulse, 8, RGB_CYAN);
+            ui_progress(y + 114, -1, RGB_TEAL);
             draw_line(FB_HEIGHT - 26, tr(STR_HELP_BACK_CLOSES), RGB_TEXT_MUTED, &g_font_main);
             break;
         }
@@ -212,8 +207,8 @@ void render_help(void) {
             snprintf(buf, sizeof(buf), tr(STR_HELP_DEVICE_N_OF), s_help.cur + 1, s_help.count);
             draw_line(y + 74, buf, RGB_TEXT_MUTED, &g_font_main);
             if (s_help.cur < s_help.received) {
-                draw_line(y + 104, s_help.q[s_help.cur].name, RGB_WHITE, &g_font_title);
-                draw_line(y + 134, tr(STR_HELP_IS_IT_ON), RGB_CYAN, &g_font_title);
+                ui_label(12, y + 101, 216, 52, s_help.q[s_help.cur].name, &g_font_title, RGB_WHITE, false);
+                ui_label(12, y + 155, 216, 44, tr(STR_HELP_IS_IT_ON), &g_font_title, RGB_CYAN, false);
                 draw_button(8, tr(STR_YES), s_help.sel == 0);
                 draw_button(FB_WIDTH - 8 - HELP_BTN_W, tr(STR_NO), s_help.sel == 1);
             }

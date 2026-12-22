@@ -74,6 +74,12 @@ int ir_i2s_tx_drain(ir_i2s_tx_t *tx);
 void ir_i2s_tx_end(ir_i2s_tx_t *tx);
 
 /**
+ * CLOCK_MONOTONIC ms when the last stream this thread queued started (the I2S start ioctl
+ * returned), 0 before the first: the moment a key's first frame goes on air (GET /api/latency).
+ */
+uint64_t ir_i2s_last_start_ms(void);
+
+/**
  * Marks a held key from its first frame to its last (on 1, then 0): the capture mode treats
  * the whole time as one send. Calls nest with the marks of the frames themselves.
  */
@@ -110,6 +116,9 @@ int ir_i2s_capture(char *out, size_t outlen, unsigned int timeout_sec);
 /* As ir_i2s_capture, the timeout in milliseconds */
 int ir_i2s_capture_ms(char *out, size_t outlen, unsigned int timeout_ms);
 
+/* 1 on a Hub Pro 2400: its outputs need the IR port controller (046d:c12e), a send fails without
+ * it and the standard Hub's emitter lines are left off. 0 (the default): a standard Hub. */
+void ir_i2s_set_port_controller(int required);
 int ir_i2s_init(void);
 void ir_i2s_shutdown(void);
 int ir_i2s_decode_capture(const uint8_t *raw_buf, size_t raw_len, char *out, size_t outlen);

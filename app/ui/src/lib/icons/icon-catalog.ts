@@ -87,6 +87,27 @@ export function iconFileLabel(file: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const GUID_FILENAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** True when a file name contains a raw UUID/GUID (e.g. legacy Harmony asset names). */
+export function isGuidFilename(file: string): boolean {
+  return GUID_FILENAME.test(file);
+}
+
+/**
+ * Secondary filename caption under an icon tile: never prints raw GUIDs, and shows a readable
+ * filename only for uploaded icons or to tell apart tiles that share the same label.
+ */
+export function iconTileDetail(options: {
+  key: string;
+  isCustom: boolean;
+  duplicateLabel: boolean;
+}): string | undefined {
+  const { key, isCustom, duplicateLabel } = options;
+  if (isGuidFilename(key)) return undefined;
+  return isCustom || duplicateLabel ? key : undefined;
+}
+
 /** The same icon with or without `.png`, in any case. */
 export function iconFileKey(file: string): string {
   return file.toLowerCase().replace(/\.png$/, '');
@@ -144,6 +165,19 @@ export function buildCatalog(options: {
   const byLabel = (a: CatalogIcon, b: CatalogIcon) =>
     a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
   return [...uploaded.sort(byLabel), ...stockIcons.sort(byLabel)];
+}
+
+/**
+ * How many icons have each label, in lower case. A plain `Map`, as the counts never change once
+ * made: a `SvelteMap` makes a signal per label, which slows down the picker's first render.
+ */
+export function countLabels(icons: readonly CatalogIcon[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const { label } of icons) {
+    const key = label.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /** The icons of a category whose name, file name or search words hold the query. */

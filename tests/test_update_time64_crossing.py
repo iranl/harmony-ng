@@ -738,10 +738,10 @@ class ApplyCrossing(unittest.TestCase):
 class FollowTime64(unittest.TestCase):
     """follow_time64 alone: VERSION files and VERSION_TIME64 pointers served from a dict"""
 
-    STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-    BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
-    T64 = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
-    T64_BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+    STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+    BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta"
+    T64 = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64"
+    T64_BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta-time64"
 
     def run_follow(self, files: dict[str, str], repo: str = STABLE, channel: str = "stable", rom: str = "v4",
                    kernel: str = "6.18.65-harmony", mtd: str = '"kernel"', dev: str = "0", local: str = "4.0.1") -> str:

@@ -25,9 +25,14 @@
   interface Props {
     device: Device;
     form: DeviceForm;
+    /**
+     * Every device of the Hub: a Combined device's `ha` step takes the value of the Home
+     * Assistant command it points at (docs/API.md 12.4).
+     */
+    inventory?: readonly Device[];
   }
 
-  let { device, form = $bindable() }: Props = $props();
+  let { device, form = $bindable(), inventory = [] }: Props = $props();
 
   let steps = $state<'on' | 'off'>('on');
 
@@ -115,6 +120,7 @@
               label={t('device_settings.power_on_steps')}
               bind:steps={form.powerOnSequence}
               devices={[device]}
+              {inventory}
               switched={false}
             />
           {:else}
@@ -122,6 +128,7 @@
               label={t('device_settings.power_off_steps')}
               bind:steps={form.powerOffSequence}
               devices={[device]}
+              {inventory}
               switched={false}
             />
           {/if}

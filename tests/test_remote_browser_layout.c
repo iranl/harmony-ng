@@ -38,15 +38,16 @@ int main(void) {
         theme_load("classic");g_font_family=family;g_language=language;
         g_list_text_size=list;theme_apply_font_size(size);
         g_theme.flat_rows=style!=0;g_theme.footer_navigation=style==2;
+        int bottom = g_theme.footer_navigation ? ui_content_bottom() : FB_HEIGHT - 6;
         g_current_view=VIEW_DEVICE_BROWSER;g_browse_dev=0;g_browse_sel=0;
         list_scroll_to(0);assert(list_geometry(&geometry));
         assert(geometry.y>=SETTINGS_HEADING_Y+g_font_title.height+4);
-        assert(geometry.y+geometry.view_h==ui_content_bottom());
+        assert(geometry.y+geometry.view_h==bottom);
         assert(ui_list_row_h()>=fb_list_font(g_theme.flat_rows?&g_font_title:&g_font_main)->height+4);
         assert(list_item_at(120,geometry.y-1)==-1);
         assert(list_item_at(120,geometry.y)==0);
-        assert(list_item_at(120,ui_content_bottom()-1)==(geometry.view_h-1)/geometry.row_pitch);
-        assert(list_item_at(120,ui_content_bottom())==-1);
+        assert(list_item_at(120,bottom-1)==(geometry.view_h-1)/geometry.row_pitch);
+        assert(list_item_at(120,bottom)==-1);
         memset(g_backbuffer,0,FB_SIZE);commands_drawn=0;remote_marquee_begin();
         render_device_browser_view();
         assert(commands_drawn==(geometry.view_h+geometry.row_pitch-1)/geometry.row_pitch);
@@ -64,12 +65,14 @@ int main(void) {
         int offset=list_scroll_offset();
         assert(offset==geometry.total_h-geometry.view_h);
         int last_y=geometry.y+19*geometry.row_pitch-offset;
-        assert(last_y>=geometry.y && last_y+ui_list_row_h()<=ui_content_bottom());
+        assert(last_y>=geometry.y && last_y+ui_list_row_h()<=bottom);
         assert(list_item_at(120,last_y+ui_list_row_h()/2)==19);
-        assert(list_item_at(120,ui_content_bottom()-1)==19);
+        assert(list_item_at(120,bottom-1)==19);
         /* The device overview has no artificial heading reservation. */
         g_browse_dev=-1;list_scroll_to(0);assert(list_geometry(&geometry));
-        assert(geometry.y==UI_CONTENT_Y && geometry.y+geometry.view_h==ui_content_bottom());
+        assert(geometry.y == UI_CONTENT_Y);
+        assert(geometry.view_h == geometry.rows * geometry.row_pitch - LIST_ROW_GAP);
+        assert(geometry.y + geometry.view_h <= ui_content_bottom());
         cases++;
     }
     free(g_fb_mem);printf("PASS: %d browser layouts: title clearance, full viewport, font sizes, last-row reveal and touch boundaries\n",cases);

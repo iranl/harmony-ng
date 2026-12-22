@@ -17,7 +17,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, WsClient  # noqa: E402
-from ir_rx_signal import ir_rx_bitstream, nec_timings  # noqa: E402
+from ir_rx_signal import append_rx, ir_rx_bitstream, nec_timings  # noqa: E402
 import bt_status_seed  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 
@@ -245,11 +245,41 @@ def main():
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c5")
             r = jload(m[1]) if m else {}
             check(m is not None and r.get("code") == 400, "unknown action: 400", str(r))
+            cmd.publish(BASE + "/cmd", json.dumps({"id": "s1", "action": "get_sleep_timer"}), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "s1")
+            r = jload(m[1]) if m else {}
+            check(m is not None and r.get("ok") is True and r.get("active") is False and "remainingS" in r,
+                  "get_sleep_timer reply carries the timer's state", str(r))
+            # sleep_timer starts and cancels the timer for the running activity 11 (API.md 10.6e, 8.1)
+            cmd.publish(BASE + "/cmd", json.dumps({"id": "s2", "action": "sleep_timer", "minutes": 15}), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "s2")
+            r = jload(m[1]) if m else {}
+            check(m is not None and r.get("ok") is True and r.get("action") == "sleep_timer" and r.get("active") is True
+                  and r.get("activity") == "11" and r.get("minutes") == 15,
+                  "sleep_timer 15: started for activity 11, the state in the reply", str(r))
+            m = sub.wait_for(BASE + "/sleep_timer", 5, lambda p: (jload(p) or {}).get("active") is True)
+            check(m is not None and jload(m[1]).get("reason") == "started"
+                  and (retained_json(broker, BASE + "/sleep_timer") or {}).get("active") is True,
+                  "and <base>/sleep_timer retained with the started timer", str(m))
+            cmd.publish(BASE + "/cmd", json.dumps({"id": "s3", "action": "sleep_timer", "minutes": 0}), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "s3")
+            r = jload(m[1]) if m else {}
+            check(m is not None and r.get("ok") is True and r.get("active") is False and r.get("minutes") is None,
+                  "sleep_timer 0: cancelled, the state in the reply", str(r))
+            m = sub.wait_for(BASE + "/sleep_timer", 5, lambda p: (jload(p) or {}).get("active") is False)
+            check(m is not None and jload(m[1]).get("reason") == "cancelled"
+                  and (retained_json(broker, BASE + "/sleep_timer") or {}).get("active") is False,
+                  "and <base>/sleep_timer follows", str(m))
             cmd.publish(BASE + "/cmd", json.dumps({"id": "c7", "action": "start_activity"}), qos=1)
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c7")
             r = jload(m[1]) if m else {}
             check(m is not None and r.get("ok") is False and r.get("code") == 400,
                   "start_activity without activity: 400, the request id is not an activity", str(r))
+            cmd.publish(BASE + "/cmd", json.dumps({"id": "c8", "action": "start_activity", "activity": "999"}), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c8")
+            r = jload(m[1]) if m else {}
+            check(m is not None and r.get("ok") is False and r.get("code") == 404 and r.get("error") == "Activity not found",
+                  "start_activity of an unknown activity: 404, as REST", str(r))
             cmd.publish(BASE + "/cmd", '{"id":"c6","action":"ping",', qos=1)
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c6")
             r = jload(m[1]) if m else {}
@@ -377,8 +407,7 @@ def main():
             check(mh is not None and (retained_json(broker, BASE + "/hub") or {}).get("ir_capture") is True,
                   "hub object republished (retained) with ir_capture true", str(mh))
             nec = nec_timings(0x20DF10EF)
-            with open(rx, "ab") as f:
-                f.write(ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
+            append_rx(rx, ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
             mi = sub.wait_for(BASE + "/ir/received", 5)
             p = jload(mi[1]) if mi else {}
             t = p.get("timings", [])

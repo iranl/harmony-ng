@@ -15,6 +15,8 @@
 #include "remote/remote_state.h"
 #include "remote/remote_rf_ota.h"
 #include "remote/remote_theme.h"
+#include "remote/remote_ui.h"
+#include "remote/remote_fb.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -65,11 +67,15 @@ uint32_t g_icon_rx_tot_bytes = 0;
 uint16_t g_icon_rx_chunks = 0;
 uint8_t g_icon_rx_type = 0;
 char g_icon_rx_id[32] = {0};
+bool g_has_hub_config;
+pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;
+void build_activity_list(void) {}
+void load_activities(void) {}
 activity_item_t g_activities[MAX_ACTIVITIES];
 rf_activity_t g_rf_activities[MAX_ACTIVITIES];
 int g_activity_count = 0;
 int g_rf_activity_count = 0;
-void fb_invalidate_png_cache(void) {}
+void fb_invalidate_png_cache(const char *substr) { (void)substr; }
 
 /* The test moves this clock forward: the remote saves its resume checkpoint at most every 500 ms
  * (remote_rf_ota.c), and the test sends its chunks within a millisecond */
@@ -82,10 +88,35 @@ uint64_t get_monotonic_ms(void) {
 
 /* Stubs for UI & power functions called by remote_rf_ota */
 void fb_set_blank(bool blank) { (void)blank; }
-void fb_fill_rect(int x, int y, int w, int h, uint16_t color) { (void)x; (void)y; (void)w; (void)h; (void)color; }
-void fb_draw_rect(int x, int y, int w, int h, uint16_t color) { (void)x; (void)y; (void)w; (void)h; (void)color; }
-void fb_draw_text_aa(int x, int y, const char *text, uint16_t color, const void *font) { (void)x; (void)y; (void)text; (void)color; (void)font; }
-const char *tr(remote_str_id_t id) { (void)id; return "text"; }
+const char *tr(remote_str_id_t id) { (void)id; return "OTA"; }
+void show_notice(const char *text, int ms) { assert(text && ms > 0); g_screen_dirty = true; }
+
+/* The installer and final restart frame run with the receive lock held.
+ * Reading a snapshot may not wait on that lock. Pixels and copy are
+ * exercised with the real renderer in the Settings and motion suites. */
+static void test_progress_snapshot(void) {
+    pthread_mutex_lock(&g_ota_lock);
+    ota_publish_progress(OTA_RECEIVING);
+    assert(ota_progress().total == 0);
+    g_ota_total_bytes = 4096;
+    g_ota_received_bytes = 1024;
+    g_ota_last_packet_ms = get_monotonic_ms();
+    ota_publish_progress(OTA_RECEIVING);
+    ota_progress_t p = ota_progress();
+    assert(p.received == 1024 && p.total == 4096 && p.last_packet_ms == g_ota_last_packet_ms);
+    g_ota_received_bytes = 4104; /* last checkpoint includes a short final chunk */
+    assert(ota_progress().received == 1024);
+    ota_publish_progress(OTA_RECEIVING);
+    assert(ota_progress().received == 4096);
+    for (int stage = OTA_CHECKING; stage <= OTA_RESTARTING; ++stage) {
+        ota_publish_progress((ota_stage_t)stage);
+        assert(ota_progress().stage == (ota_stage_t)stage);
+    }
+    pthread_mutex_unlock(&g_ota_lock);
+    g_ota_last_packet_ms = g_ota_total_bytes = g_ota_received_bytes = 0;
+    puts("[+] OTA snapshots stay bounded and independent of the receive lock");
+}
+
 void read_remote_battery(void) {}
 void render_screen(void) {}
 
@@ -98,6 +129,8 @@ int rf_send_frame(rf_frame_t *f) {
 
 int main(void) {
     printf("[*] Starting test_rf_ota_resume unit test...\n");
+
+    test_progress_snapshot();
 
     /* Clean old test artifacts */
     unlink("/tmp/remote_ui.ota.gz");
@@ -212,6 +245,7 @@ int main(void) {
         assert(handle_ota_frame(&chunk_f) == true);
     }
     assert(g_ota_received_chunks == 100);
+    assert(ota_progress().stage == OTA_RECEIVING && ota_progress().received == test_size);
     printf("[+] Step 5 passed: Streamed chunks 50..99 to completion (total=100)\n");
 
     /* 7. Step 6: Verify file on disk matches byte-for-byte */

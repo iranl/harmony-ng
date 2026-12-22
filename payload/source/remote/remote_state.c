@@ -123,8 +123,11 @@ bool g_gyro_enabled = true;
 int g_deep_standby_min = -1;   /* -1 = at once (2 s after the screen blanks, as stock), 15, 30, 60, 120, 240, 0 = never */
 int g_btn_backlight_mode = 2;  /* 0 = OFF, 1 = ON, 2 = NIGHT_SCHEDULE */
 int g_battery_display = BATTERY_DISPLAY_ICON;
+int g_clock_format = CLOCK_FORMAT_24H;
 bool g_clean_wake = false;     /* keeps the panel powered while the screen is off (see fb_set_blank) */
 bool g_theme_auto = false;
+bool g_prefer_theme_icons = false;
+bool g_snap_rows = false;
 char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
@@ -354,6 +357,11 @@ bool activity_numpad_enabled(void) {
     if (!g_numpad_enabled || !remote_activity_running()) return false;
     const rf_activity_t *a = active_rf_act();
     return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
+}
+
+uint8_t activity_start_page(void) {
+    const rf_activity_t *a = active_rf_act();
+    return a ? (uint8_t)(a->ui_flags & RF_ACT_START_PAGE_MASK) : RF_ACT_START_COMMANDS;
 }
 
 bool activity_favorites_enabled(void) {

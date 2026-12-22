@@ -207,14 +207,50 @@ void rf_slot_forget(uint8_t slot) {
     v->skin = 0;
     v->ota_sent[0] = '\0';
     memset(&g_remote_batteries[i], 0, sizeof(g_remote_batteries[i]));
+    memset(&g_remote_link[i], 0, sizeof(g_remote_link[i])); /* the gone remote's frame and key counts */
     char path[160];
     battery_cache_path(slot, path, sizeof(path));
     unlink(path);
     rf_state_save_version_file(slot);
 }
 
+/* [slot]: released (unpaired, moved, or gone from the CC2544's table) and no remote paired into it
+ * since. The CC2544 still sends reports for the pipe right after it takes it out (a status report
+ * and an all-zero 0x20 report): they must not bring the slot back as an empty "active" remote
+ * (#935). Set by rf_slot_release(); cleared when the pipe table shows a remote on the slot's pipe,
+ * when a pipe moves to the slot, or by a frame while a pairing window is open (a new remote sends
+ * its first frames before the table reply). Not kept over a restart: hub_rf starts from the table. */
+static bool s_slot_released[MAX_PAIRED_REMOTES + 1];
+
+static bool pair_window_open(void);
+
+bool rf_slot_is_released(uint8_t slot) {
+    return slot >= 1 && slot <= MAX_PAIRED_REMOTES && __atomic_load_n(&s_slot_released[slot], __ATOMIC_SEQ_CST);
+}
+
+void rf_slot_unrelease(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    if (__atomic_exchange_n(&s_slot_released[slot], false, __ATOMIC_SEQ_CST))
+        printf("[*] Slot %d holds a remote again\n", slot);
+}
+
+bool rf_slot_takes_frames(uint8_t slot) {
+    if (!rf_slot_is_released(slot)) return true;
+    if (!pair_window_open()) return false;
+    /* A remote that pairs now: its first frames come before the table reply. Any released slot,
+     * not only the one asked for: the radio picks the new remote's pipe, so its frames name the
+     * slot of that pipe until the table reply moves the pipe to the chosen slot
+     * (rf_slot_map_claim_pipe). A late report from a pipe the radio just took out, inside a
+     * window, can bring that slot back too; it has a non-zero payload only in theory (the empty
+     * 20 <pipe> 40 report is dropped before this), and a pairing into it is still let through by
+     * the empty-pipe check in rf_api.c. */
+    rf_slot_unrelease(slot);
+    return true;
+}
+
 void rf_slot_release(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    __atomic_store_n(&s_slot_released[slot], true, __ATOMIC_SEQ_CST);
     rf_slot_forget(slot);
     /* a push waiting for this remote has no remote left to go to */
     if (rf_sync_pending_slot(NULL, 0) == slot) {
@@ -243,6 +279,7 @@ int rf_battery_fix_times(void) {
 
 void mark_remote_slot_active(uint8_t slot) {
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
+        if (!rf_slot_takes_frames(slot)) return; /* a report for a pipe taken out: no remote */
         int idx = slot - 1;
         g_paired_remotes[idx].active = true;
         g_paired_remotes[idx].link_lost = false;
@@ -438,16 +475,41 @@ static bool s_pipe_had_remote[MAX_PAIRED_REMOTES + 1];
 static uint64_t s_pair_window_until_ms; /* 0: no pairing window since the start */
 static uint8_t s_new_pipe; /* the pipe the last pairing filled; 0: not known */
 
+static bool s_pipe_table_known[MAX_PAIRED_REMOTES + 1]; /* [pipe]: a table reply or unpair since the start */
+
+static bool pair_window_open(void) {
+    pthread_mutex_lock(&s_slot_map_lock);
+    bool open = s_pair_window_until_ms && get_monotonic_ms() < s_pair_window_until_ms;
+    pthread_mutex_unlock(&s_slot_map_lock);
+    return open;
+}
+
+bool rf_slot_pipe_known_empty(uint8_t slot) {
+    pthread_mutex_lock(&s_slot_map_lock);
+    slot_map_ensure_locked();
+    uint8_t pipe = (slot >= 1 && slot <= MAX_PAIRED_REMOTES) ? s_pipe_of_slot[slot] : 0;
+    bool empty = pipe >= 1 && pipe <= MAX_PAIRED_REMOTES && s_pipe_table_known[pipe] && !s_pipe_has_remote[pipe];
+    pthread_mutex_unlock(&s_slot_map_lock);
+    return empty;
+}
+
 void rf_slot_map_note_table(uint8_t pipe, bool has_remote) {
     if (pipe < 1 || pipe > MAX_PAIRED_REMOTES) return;
+    uint8_t slot = 0;
     pthread_mutex_lock(&s_slot_map_lock);
     s_pipe_has_remote[pipe] = has_remote;
+    s_pipe_table_known[pipe] = true;
+    if (has_remote) {
+        slot_map_ensure_locked();
+        slot = s_slot_of_pipe[pipe];
+    }
     if (!has_remote) {
         if (s_new_pipe == pipe) s_new_pipe = 0;
     } else if (!s_pipe_had_remote[pipe] && get_monotonic_ms() < s_pair_window_until_ms) {
         s_new_pipe = pipe;
     }
     pthread_mutex_unlock(&s_slot_map_lock);
+    if (slot) rf_slot_unrelease(slot);
 }
 
 bool rf_slot_map_is_new_pipe(uint8_t pipe) {
@@ -548,6 +610,7 @@ void rf_slot_move_state(uint8_t from, uint8_t to) {
     paired_remote_t p = g_paired_remotes[from - 1];
     p.slot = to;
     p.active = true;
+    rf_slot_unrelease(to);
     g_paired_remotes[to - 1] = p;
     g_remote_versions[to - 1] = g_remote_versions[from - 1];
     g_remote_batteries[to - 1] = g_remote_batteries[from - 1];

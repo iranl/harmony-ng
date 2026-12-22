@@ -36,6 +36,22 @@ class HeldSigint(unittest.TestCase):
         self.assertIsInstance(raised, KeyboardInterrupt)
         self.assertEqual(lines, [uncut.START + "writing", uncut.END])
 
+    def test_a_sigint_right_after_the_start_line_is_held(self):
+        """The installer forwards a stop as soon as it reads the start line: the hold is in place by then"""
+        class Out(io.StringIO):
+            def write(self, s):
+                n = super().write(s)
+                if s.startswith(uncut.START):
+                    signal.raise_signal(signal.SIGINT)
+                return n
+
+        done, out = [], Out()
+        with contextlib.redirect_stdout(out), self.assertRaises(KeyboardInterrupt):
+            with uncut.section("writing"):
+                done.append(True)
+        self.assertEqual(done, [True], "the part ran to its end")
+        self.assertEqual(out.getvalue().splitlines(), [uncut.START + "writing", uncut.END])
+
     def test_the_handler_comes_back(self):
         before = signal.getsignal(signal.SIGINT)
         section(lambda: None)

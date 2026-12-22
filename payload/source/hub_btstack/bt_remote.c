@@ -2,15 +2,37 @@
 #include "bt_pairing.h"
 #include "bt_hid.h"
 #include "bt_listen.h"
+#include "bt_listen_report.h"
+#include "bt_ps3.h"
 #include "../net_device.h"
 #include "../cmd_class.h"
 #include "../key_disambig.h"
 #include "../remote_slots.h"
 #include <sys/stat.h>
+#include <errno.h>
 
 #ifndef DEVICES_FILE
 #define DEVICES_FILE "/data/harmony/config/devices.json"
 #endif
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
+#endif
+#ifndef ACTIVITY_TARGET_FILE
+#define ACTIVITY_TARGET_FILE "/tmp/activity_target"
+#endif
+#ifndef ACTIVITY_NOW_FILE
+#define ACTIVITY_NOW_FILE "/tmp/current_activity"
+#endif
+#ifndef ACTIVITY_STATE_FILE
+#define ACTIVITY_STATE_FILE "/tmp/activity_state"
+#endif
+#ifndef ACTIVITY_SWITCHES_FILE
+#define ACTIVITY_SWITCHES_FILE "/tmp/activity_switches" /* orchestrator.c: one more at every switch */
+#endif
+#ifndef RF_API_PORT
+#define RF_API_PORT 8092 /* hub_rf's API, on the loopback only (rf_api.c) */
+#endif
+#define RF_LAYER_NAME_MAX 24 /* with its NUL, as hub_rf's (rf_keymap.c) */
 
 static cJSON *g_cached_map_json = NULL;
 static btstack_timer_source_t g_remote_watchdog_timer;
@@ -89,6 +111,103 @@ static const char *keyboard_key_name(uint8_t k) {
     }
 }
 
+/* The Consumer usages parse_button() names. The names stay as they are; any other usage is
+ * forwarded as consumer_<four lowercase hex digits> (bt_remote_generic_name) so a mapping or Home
+ * Assistant can bind it instead of the report being dropped. A usage later given a name here keeps
+ * the maps saved with its generic name working: bt_resolve_btn_obj() tries the other name too. */
+static const struct { uint16_t usage; const char *name; } k_consumer_btns[] = {
+    {0x0042, "up"},
+    {0x0043, "down"},
+    {0x0044, "left"},
+    {0x0045, "right"},
+    {0x0041, "select"},
+    {0x0223, "home"},
+    {0x0224, "back"},
+    {0x0030, "power"},
+    {0x01BB, "input"},
+    {0x00E2, "mute"},
+    {0x00E9, "vol_up"},
+    {0x00EA, "vol_down"},
+    {0x0069, "red"},
+    {0x006A, "green"},
+    {0x006C, "yellow"},
+    {0x006B, "blue"},
+    {0x006D, "blue"},
+    {0x0061, "guide"},
+    {0x008D, "live_tv"},
+    {0x01BD, "info"},
+    {0x009C, "ch_up"},
+    {0x009D, "ch_down"},
+    {0x0077, "youtube"},
+    {0x0078, "netflix"},
+    {0x0079, "prime_video"},
+    {0x007A, "google_play"},
+    {0x0096, "settings"},
+    {0x0221, "assistant"},
+    {0x022A, "watchlist"},
+    {0x009F, "settings"}, /* the Homatics BIG's gear key */
+    {0x0187, "tv"},       /* the Homatics BIG's TV key */
+    {0x019C, "profile"},  /* the Homatics BIG's profile key */
+    /* the BuzzTV BT-350's: the Consumer Menu is the House menu key, as the BIG's gear; the
+     * magnifier, and its media keys */
+    {0x0040, "settings"},
+    {0x021F, "search"},   /* AC Find (the mic is AC Search, "assistant") */
+    {0x00B4, "rewind"},
+    {0x00CD, "play_pause"},
+    {0x00B3, "fast_forward"},
+    {0x00B2, "record"},
+    {0x00B7, "stop"},
+};
+
+static const char *consumer_btn_name(uint16_t cc) {
+    for (size_t i = 0; i < sizeof(k_consumer_btns) / sizeof(k_consumer_btns[0]); i++) {
+        if (k_consumer_btns[i].usage == cc) return k_consumer_btns[i].name;
+    }
+    return NULL;
+}
+
+/* "consumer_0x00ab" of a Consumer usage: four lowercase hex digits, as API.md 6.6 documents */
+static const char *bt_remote_generic_name(uint16_t cc) {
+    static char buf[16];
+    snprintf(buf, sizeof(buf), "consumer_0x%04x", (unsigned)cc);
+    return buf;
+}
+
+/* The other name a button may be saved under: a Consumer usage with a proper name also answers
+ * to consumer_0xXXXX, and a generic name to its proper name once one is given. out holds up to
+ * max names, returns how many were written. The names live in static buffers and are only valid
+ * until the next call: copy them before keeping them. */
+static int bt_btn_alt_names(const char *btn, const char **out, int max) {
+    int n = 0;
+    if (!btn || !btn[0] || max <= 0) return 0;
+    if (strncmp(btn, "consumer_0x", 11) == 0) {
+        char *end = NULL;
+        unsigned long v = strtoul(btn + 11, &end, 16);
+        if (end && *end == 0 && v <= 0xffff) {
+            const char *proper = consumer_btn_name((uint16_t)v);
+            if (proper) out[n++] = proper;
+        }
+        return n;
+    }
+    /* a named key: every usage of that name as its generic name (blue and settings send more
+     * than one) */
+    for (size_t i = 0; i < sizeof(k_consumer_btns) / sizeof(k_consumer_btns[0]) && n < max; i++) {
+        if (strcmp(k_consumer_btns[i].name, btn) != 0) continue;
+        const char *g = bt_remote_generic_name(k_consumer_btns[i].usage);
+        bool seen = false;
+        for (int k = 0; k < n; k++) if (strcmp(out[k], g) == 0) seen = true;
+        if (!seen) {
+            /* the buffer is static: keep a copy for each name */
+            static char generic_buf[8][16];
+            static int generic_next;
+            char *slot = generic_buf[generic_next++ % 8];
+            snprintf(slot, sizeof(generic_buf[0]), "%s", g);
+            out[n++] = slot;
+        }
+    }
+    return n;
+}
+
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
@@ -99,14 +218,17 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         return keyboard_key_name(k);
     }
 
-    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8) */
+    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8): a keyboard report,
+     * never a Consumer one. An unnamed key is left to the keyboard forwarding (and is no button
+     * when typing is off), not read as a Consumer usage from its first bytes. */
     if (len == 8) {
         uint8_t k = (data[1] == 0 && data[3] != 0) ? data[3] : data[2];
-        if (k != 0x00) {
-            const char *name = keyboard_key_name(k);
-            if (name) return name;
-        }
+        return k != 0x00 ? keyboard_key_name(k) : NULL;
     }
+
+    /* Report ID 0x03 is the composite descriptor's air mouse (buttons, dx, dy, wheel), not a
+     * Consumer report: its first two bytes read as usage 0x0003, which is no Consumer key */
+    if (data[0] == 0x03 && len == 5) return NULL;
 
     /* Report ID 0x02 or direct 16-bit Consumer Control */
     uint16_t cc = 0;
@@ -117,50 +239,8 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
     }
     if (cc == 0x0000) return NULL; // Release
 
-    switch (cc) {
-        case 0x0042: return "up";
-        case 0x0043: return "down";
-        case 0x0044: return "left";
-        case 0x0045: return "right";
-        case 0x0041: return "select";
-        case 0x0223: return "home";
-        case 0x0224: return "back";
-        case 0x0030: return "power";
-        case 0x01BB: return "input";
-        case 0x00E2: return "mute";
-        case 0x00E9: return "vol_up";
-        case 0x00EA: return "vol_down";
-        case 0x0069: return "red";
-        case 0x006A: return "green";
-        case 0x006C: return "yellow";
-        case 0x006B:
-        case 0x006D: return "blue";
-        case 0x0061: return "guide";
-        case 0x008D: return "live_tv";
-        case 0x01BD: return "info";
-        case 0x009C: return "ch_up";
-        case 0x009D: return "ch_down";
-        case 0x0077: return "youtube";
-        case 0x0078: return "netflix";
-        case 0x0079: return "prime_video";
-        case 0x007A: return "google_play";
-        case 0x0096: return "settings";
-        case 0x0221: return "assistant";
-        case 0x022A: return "watchlist";
-        case 0x009F: return "settings"; /* the Homatics BIG's gear key */
-        case 0x0187: return "tv";       /* the Homatics BIG's TV key */
-        case 0x019C: return "profile";  /* the Homatics BIG's profile key */
-        /* the BuzzTV BT-350's: ≡ (Consumer Menu) is the House menu key, as the BIG's gear; the
-         * magnifier, and its media keys */
-        case 0x0040: return "settings";
-        case 0x021F: return "search";   /* AC Find (the mic is AC Search, "assistant") */
-        case 0x00B4: return "rewind";
-        case 0x00CD: return "play_pause";
-        case 0x00B3: return "fast_forward";
-        case 0x00B2: return "record";
-        case 0x00B7: return "stop";
-        default: return NULL;
-    }
+    const char *named = consumer_btn_name(cc);
+    return named ? named : bt_remote_generic_name(cc);
 }
 
 void trigger_http_post(const char *endpoint, const char *json_body) {
@@ -209,7 +289,18 @@ char *read_entire_file(const char *path) {
     return buf;
 }
 
+static void keyboard_end(void);
+static struct stat map_identity;
+
+static bool keyboard_file_current(const char *path, const struct stat *saved) {
+    struct stat current;
+    return !stat(path, &current) && current.st_ino == saved->st_ino &&
+           current.st_mtime == saved->st_mtime && current.st_size == saved->st_size;
+}
+
 void bt_remote_invalidate_map(void) {
+    keyboard_end();
+    memset(&map_identity, 0, sizeof(map_identity));
     if (g_cached_map_json) {
         cJSON_Delete(g_cached_map_json);
         g_cached_map_json = NULL;
@@ -218,17 +309,22 @@ void bt_remote_invalidate_map(void) {
 
 cJSON *get_cached_map(void) {
     if (g_cached_map_json) return g_cached_map_json;
+    struct stat identity;
+    if (stat(MAP_FILE, &identity)) return NULL;
     char *buf = read_entire_file(MAP_FILE);
     if (buf) {
-        g_cached_map_json = cJSON_Parse(buf);
+        if (keyboard_file_current(MAP_FILE, &identity)) {
+            g_cached_map_json = cJSON_ParseWithOpts(buf, NULL, 1);
+            if (g_cached_map_json) map_identity = identity;
+        }
         free(buf);
     }
     return g_cached_map_json;
 }
 
 void read_current_activity(char *out, size_t outlen) {
-    FILE *f = fopen("/tmp/activity_target", "r");
-    if (!f) f = fopen("/tmp/current_activity", "r");
+    FILE *f = fopen(ACTIVITY_TARGET_FILE, "r");
+    if (!f) f = fopen(ACTIVITY_NOW_FILE, "r");
     if (!f) f = fopen(CURRENT_ACT_FILE, "r");
     if (f) {
         if (fgets(out, outlen, f)) {
@@ -305,7 +401,7 @@ int is_bt_device_id(const char *target) {
                             if ((id_str[0] && strcmp(id_str, target) == 0) ||
                                 (name_str && name_str[0] && strcasecmp(name_str, target) == 0)) {
                                 cJSON *j_type = cJSON_GetObjectItemCaseSensitive(item, "type");
-                                cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(item, "controlPort");
+                                cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(item, "transport");
                                 if (j_type && cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, "BT") == 0) {
                                     is_bt = 1;
                                 } else if (device_is_combined(item)) {
@@ -313,7 +409,7 @@ int is_bt_device_id(const char *target) {
                                      * over its command's own transport (Bluetooth keys through the
                                      * key pipe), as for any device that is not BT */
                                     is_bt = 0;
-                                } else if (j_cp && cJSON_IsNumber(j_cp) && (int)j_cp->valuedouble == 32) {
+                                } else if (j_tr && cJSON_IsNumber(j_tr) && (int)j_tr->valuedouble == 32) {
                                     is_bt = 1;
                                 }
                                 break;
@@ -507,39 +603,448 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
     return repeatable;
 }
 
-static cJSON *bt_resolve_btn_obj(const char *btn, const char *act_id) {
+/* Key layers (docs/API.md 6.7), as an RF remote's (7.6): while one is on, the keys of the map's
+ * "layers" -> <the layer's name, or its activity's id for the activity's own> come before the
+ * activity's, and a key bound as layer_toggle turns it over. The remote has a layer of its own,
+ * kept here, so it needs no RF remote and no hub_rf. With "layerSlot" (1 to REMOTE_SLOT_MAX) in
+ * the map it shares that RF slot's instead, which hub_rf keeps (rf_keymap.h): both remotes turn
+ * the same one over, and an app turns it on through POST /api/rf/layer while its menu is up.
+ * hub_rf writes its layers to RF_LAYER_FILE at every change (remote_slots.h), and a key reads
+ * them there: only a layer_toggle asks hub_rf, to turn the layer over. */
+static int remote_layer_slot(const cJSON *map) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(map, "layerSlot");
+    return (cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 0;
+}
+
+static bool remote_layers_bind(const cJSON *map, const char *btn) {
+    const cJSON *layers = cJSON_GetObjectItemCaseSensitive(map, "layers");
+    const cJSON *layer;
+    if (!cJSON_IsObject(layers)) return false;
+    cJSON_ArrayForEach(layer, layers) {
+        if (cJSON_IsObject(layer) && cJSON_GetObjectItemCaseSensitive(layer, btn)) return true;
+    }
+    return false;
+}
+
+/* The remote's own layer: on while s_own_layer_act is set, with its name, "" for the activity's
+ * own. In memory only, and for the run of the activity it was turned on in: every switch counts
+ * one more in ACTIVITY_SWITCHES_FILE, so one that ends in the same activity turns it off too. */
+static char s_own_layer_act[32] = "";
+static char s_own_layer_name[RF_LAYER_NAME_MAX] = "";
+static unsigned long s_own_layer_switches = 0;
+
+static unsigned long read_activity_switches(void) {
+    unsigned long n = 0;
+    FILE *f = fopen(ACTIVITY_SWITCHES_FILE, "r");
+    if (!f) return 0;
+    if (fscanf(f, "%lu", &n) != 1) n = 0;
+    fclose(f);
+    return n;
+}
+
+/* An activity is being started or stopped: the state says so and hub_daemon has written the
+ * activity it goes to. A Help re-send of the running activity says "starting" without one. */
+static bool activity_switch_under_way(void) {
+    char st[32] = "", target[32] = "";
+    FILE *f = fopen(ACTIVITY_STATE_FILE, "r");
+    if (!f) return false;
+    if (fscanf(f, "%31s", st) != 1) st[0] = '\0';
+    fclose(f);
+    if (strcmp(st, "starting") != 0 && strcmp(st, "stopping") != 0) return false;
+    f = fopen(ACTIVITY_TARGET_FILE, "r");
+    if (!f) return false;
+    if (fscanf(f, "%31s", target) != 1) target[0] = '\0';
+    fclose(f);
+    return target[0] != '\0';
+}
+
+static bool own_layer_on(const char *act_id, unsigned long switches) {
+    if (!s_own_layer_act[0]) return false;
+    if (strcmp(act_id, "-1") != 0 && strcmp(s_own_layer_act, act_id) == 0 && s_own_layer_switches == switches) return true;
+    s_own_layer_act[0] = s_own_layer_name[0] = '\0';
+    log_msg("Key layer of the remote off: the activity was switched");
+    return false;
+}
+
+/* Turns the remote's own layer over for a key that went down in act_id: "on" or "off" as it
+ * turned, NULL when it did not. name: the named layer the key asks for, "" for whichever is on,
+ * or the activity's own. */
+static const char *own_layer_toggle(const cJSON *map, const char *name, const char *act_id) {
+    /* the count before the rest, as hub_rf reads them: a switch that begins in between is seen as
+     * one below, or leaves this layer with the count from before it, which is off */
+    unsigned long switches = read_activity_switches();
+    char now[32] = "-1";
+    read_current_activity(now, sizeof(now));
+    if (strcmp(now, act_id) != 0) return NULL; /* switched while the key was down */
+    if (own_layer_on(act_id, switches) && (!name[0] || strcmp(s_own_layer_name, name) == 0)) {
+        s_own_layer_act[0] = s_own_layer_name[0] = '\0';
+        return "off";
+    }
+    if (activity_switch_under_way()) return NULL;
+    if (name[0] && !cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), name)))
+        return NULL;
+    snprintf(s_own_layer_act, sizeof(s_own_layer_act), "%s", act_id);
+    snprintf(s_own_layer_name, sizeof(s_own_layer_name), "%s", name);
+    s_own_layer_switches = switches;
+    return "on";
+}
+
+/* hub_rf's file as it was when a toggle found no hub_rf to ask (its port refused the connection:
+ * hub_rf died without removing the file) while the file had the layer on. Nothing can turn that
+ * layer off, so that very file is no state: the keys are the activity's until hub_rf writes
+ * again, which it does when it starts. */
+static struct {
+    bool set;
+    ino_t ino;
+    time_t mtime;
+    off_t size;
+} s_layer_file_dead;
+
+static void shared_layer_file_dead(void) {
+    struct stat st;
+    if (stat(RF_LAYER_FILE, &st) != 0) return;
+    s_layer_file_dead.set = true;
+    s_layer_file_dead.ino = st.st_ino;
+    s_layer_file_dead.mtime = st.st_mtime;
+    s_layer_file_dead.size = st.st_size;
+    log_msg("Key layers of hub_rf: it is not running, its last state is dropped");
+}
+
+/* The slot's shared layer, as hub_rf wrote it last (remote_slots.h), for a key that went down in
+ * act_id at that count of activity switches: 1 on (key_out: its name, or act_id for the
+ * activity's own), 0 off, -1 when there is no file (hub_rf has not run, or has stopped) or the
+ * file is one a dead hub_rf left. hub_rf's rule for "on" is checked here, so a layer is off from
+ * the moment a switch begins, before hub_rf has seen it. */
+static int shared_layer_read(int slot, const char *act_id, unsigned long switches, char *key_out, size_t key_len) {
+    if (key_out && key_len) key_out[0] = '\0';
+    FILE *f = fopen(RF_LAYER_FILE, "r");
+    if (!f) return -1;
+    if (s_layer_file_dead.set) {
+        struct stat st;
+        if (fstat(fileno(f), &st) == 0 && st.st_ino == s_layer_file_dead.ino &&
+            st.st_mtime == s_layer_file_dead.mtime && st.st_size == s_layer_file_dead.size) {
+            fclose(f);
+            return -1;
+        }
+        s_layer_file_dead.set = false; /* hub_rf has written since */
+    }
+    char line[128];
+    int on = 0;
+    while (fgets(line, sizeof(line), f)) {
+        int s = 0;
+        unsigned long sw = 0;
+        char act[32] = "", name[RF_LAYER_NAME_MAX] = "";
+        if (sscanf(line, "%d %lu %31s %23s", &s, &sw, act, name) < 3 || s != slot) continue;
+        if (strcmp(act_id, "-1") != 0 && strcmp(act, act_id) == 0 && sw == switches) {
+            on = 1;
+            if (key_out && key_len) snprintf(key_out, key_len, "%s", name[0] ? name : act);
+        }
+        break;
+    }
+    fclose(f);
+    return on;
+}
+
+/* Sets the slot's layer through hub_rf (POST /api/rf/layer, with the name of a named layer or
+ * ""), which answers with the state it left: 1 on (key_out: its name, or its activity's id for
+ * the activity's own), 0 off. -1 when the request did not reach hub_rf or its answer is none,
+ * RF_LAYER_LATE when hub_rf has the request and did not answer within 400 ms: it answers its API
+ * one request at a time, and sets the layer when it comes to this one. RF_LAYER_GONE when nothing
+ * listens on its port: hub_rf is not running. */
+#define RF_LAYER_LATE (-2)
+#define RF_LAYER_GONE (-3)
+static int rf_layer_post(int slot, int set_on, const char *name, char *key_out, size_t key_len) {
+    if (key_out && key_len) key_out[0] = '\0';
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 400000 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(RF_API_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int gone = errno == ECONNREFUSED;
+        close(fd);
+        return gone ? RF_LAYER_GONE : -1;
+    }
+    char req[224];
+    int rl = snprintf(req, sizeof(req), "POST /api/rf/layer?slot=%d&on=%d%s%s HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                      "Content-Length: 0\r\nConnection: close\r\n\r\n", slot, set_on ? 1 : 0,
+                      (name && name[0]) ? "&name=" : "", name ? name : "");
+    if (rl <= 0 || rl >= (int)sizeof(req) || write(fd, req, (size_t)rl) != rl) {
+        close(fd);
+        return -1;
+    }
+    char buf[4096];
+    size_t got = 0;
+    ssize_t n = 0;
+    while (got < sizeof(buf) - 1 && (n = read(fd, buf + got, sizeof(buf) - 1 - got)) > 0) got += (size_t)n;
+    bool timed_out = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+    close(fd);
+    buf[got] = '\0';
+    const char *body = strstr(buf, "\r\n\r\n");
+    cJSON *root = body ? cJSON_Parse(body + 4) : NULL;
+    cJSON *slots = root ? cJSON_GetObjectItemCaseSensitive(root, "slots") : NULL;
+    cJSON *entry;
+    int on = timed_out ? RF_LAYER_LATE : -1;
+    cJSON_ArrayForEach(entry, slots) {
+        cJSON *js = cJSON_GetObjectItemCaseSensitive(entry, "slot");
+        if (!cJSON_IsNumber(js) || js->valueint != slot) continue;
+        cJSON *jact = cJSON_GetObjectItemCaseSensitive(entry, "activity");
+        cJSON *jname = cJSON_GetObjectItemCaseSensitive(entry, "name");
+        on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "on")) ? 1 : 0;
+        const char *key = (cJSON_IsString(jname) && jname->valuestring[0]) ? jname->valuestring
+                        : cJSON_IsString(jact) ? jact->valuestring : "";
+        if (on && key_out && key_len) snprintf(key_out, key_len, "%s", key);
+        break;
+    }
+    cJSON_Delete(root);
+    return on;
+}
+
+/* What a press is looked up in: the running activity and, after a newline (an activity id read
+ * from a file never has one), the key layer that is on. Taken once, when the key goes down, and
+ * kept with it (key_disambig.h's ctx): its long press, or the short press told apart only after
+ * the double press window, belongs to the layer the key was pressed in. A shared layer is read
+ * from hub_rf's file, for a key some layer binds, and hub_rf is not asked: when it has written
+ * none, or left one behind and is gone, the keys are the activity's. */
+static void bt_press_ctx(const char *btn, char *out, size_t outlen) {
+    char act_id[32] = "-1", lkey[40] = "";
+    unsigned long switches = read_activity_switches();
+    read_current_activity(act_id, sizeof(act_id));
+    cJSON *map = get_cached_map();
+    if (map && remote_layers_bind(map, btn)) {
+        int lslot = remote_layer_slot(map);
+        if (!lslot) {
+            if (own_layer_on(act_id, switches))
+                snprintf(lkey, sizeof(lkey), "%s", s_own_layer_name[0] ? s_own_layer_name : act_id);
+        } else if (shared_layer_read(lslot, act_id, switches, lkey, sizeof(lkey)) < 0) {
+            hub_bt_log_debug("No key layer state from hub_rf: the activity's keys");
+        }
+    }
+    snprintf(out, outlen, "%s%s%s", act_id, lkey[0] ? "\n" : "", lkey);
+}
+
+/* ctx: an activity id, or bt_press_ctx()'s */
+static void bt_ctx_activity(const char *ctx, char *out, size_t outlen) {
+    snprintf(out, outlen, "%.*s", (int)strcspn(ctx ? ctx : "", "\n"), ctx ? ctx : "");
+}
+
+/* The binding of btn in obj (a layer, activity or default map), also under its other name: a map
+ * saved as consumer_0x00ab still resolves once the usage has a proper name, and one saved with
+ * the name resolves under its generic name. */
+static cJSON *map_btn_item(cJSON *obj, const char *btn) {
+    if (!obj || !cJSON_IsObject(obj)) return NULL;
+    cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, btn);
+    if (it) return it;
+    const char *alts[8];
+    int n = bt_btn_alt_names(btn, alts, 8);
+    for (int i = 0; i < n; i++) {
+        it = cJSON_GetObjectItemCaseSensitive(obj, alts[i]);
+        if (it) return it;
+    }
+    return NULL;
+}
+
+static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
     cJSON *map = get_cached_map();
     if (!map) return NULL;
+    const char *lkey = ctx ? strchr(ctx, '\n') : NULL;
+    if (lkey) {
+        cJSON *layer = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), lkey + 1);
+        cJSON *lb = cJSON_IsObject(layer) ? map_btn_item(layer, btn) : NULL;
+        if (lb) return cJSON_IsObject(lb) ? lb : NULL; /* {} or null there: the key does nothing in the layer */
+    }
+    char act_id[32];
+    bt_ctx_activity(ctx, act_id, sizeof(act_id));
     cJSON *activities = cJSON_GetObjectItemCaseSensitive(map, "activities");
     if (!activities || !cJSON_IsObject(activities)) activities = map;
     cJSON *btn_obj = NULL;
-    if (act_id && act_id[0] && strcmp(act_id, "-1") != 0) {
+    if (act_id[0] && strcmp(act_id, "-1") != 0) {
         cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
+        if (act_obj && cJSON_IsObject(act_obj)) btn_obj = map_btn_item(act_obj, btn);
     }
     if (!btn_obj) {
         cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
         if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
-        if (def_obj && cJSON_IsObject(def_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
+        if (def_obj && cJSON_IsObject(def_obj)) btn_obj = map_btn_item(def_obj, btn);
     }
     return (btn_obj && cJSON_IsObject(btn_obj)) ? btn_obj : NULL;
 }
 
-static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t stage, kd_out_action_t kd_act) {
-    int is_press = (kd_act == KD_OUT_PRESS) ? 1 : (kd_act == KD_OUT_HOLD) ? 2 : (kd_act == KD_OUT_TAP) ? 3 : 0;
-    cJSON *root_obj = bt_resolve_btn_obj(btn, act_id);
-    if (!root_obj) {
-        if (is_press == 0) send_host_release_all();
-        return;
-    }
-    cJSON *btn_obj = root_obj;
-    if (stage == KD_STAGE_LONG) btn_obj = cJSON_GetObjectItemCaseSensitive(root_obj, "longPress");
-    else if (stage == KD_STAGE_DOUBLE) btn_obj = cJSON_GetObjectItemCaseSensitive(root_obj, "doublePress");
-    if (!btn_obj || !cJSON_IsObject(btn_obj)) {
-        if (is_press == 0) send_host_release_all();
-        return;
-    }
+static bool bt_layer_name_ok(const char *name) {
+    size_t n = strlen(name);
+    return n > 0 && n < RF_LAYER_NAME_MAX && strspn(name, "0123456789") != n &&
+           strspn(name, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == n;
+}
 
+static void bt_send_binding(const cJSON *btn_obj, int is_press);
+
+/* The device command a layer_toggle sends: its "on" or "off", as a copy to free */
+static cJSON *layer_toggle_cmd(const cJSON *send) {
+    cJSON *cmd = cJSON_IsObject(send) ? cJSON_Duplicate(send, 1) : NULL;
+    if (cmd) {
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "action");
+        cJSON_AddStringToObject(cmd, "action", "device_cmd");
+    }
+    return cmd;
+}
+
+/* A toggle of a shared layer that hub_rf had not answered in time (RF_LAYER_LATE): hub_rf still
+ * turns the layer when it comes to the request, and the toggle's "on" or "off" must go with it,
+ * or the layer is on with the menu it belongs to closed. hub_rf's file is read every
+ * LAYER_LATE_EVERY_MS until it shows the layer as the toggle left it; the command is sent then,
+ * once (a tap: the key may be up by now). Given up after LAYER_LATE_MAX_MS, and when hub_rf
+ * refused (a switch under way, no such layer): nothing is sent, as for a toggle that did not turn.
+ * One at a time: the next toggle settles this one first. */
+#define LAYER_LATE_EVERY_MS 50
+#ifndef LAYER_LATE_MAX_MS /* a test's is shorter */
+#define LAYER_LATE_MAX_MS 5000
+#endif
+static struct {
+    int slot;        /* 0: none waits */
+    bool want_on;
+    char act[32];    /* the activity the key went down in */
+    char key[40];    /* want_on: the layer it turns on, its name or act */
+    uint64_t until;
+    cJSON *cmd;      /* layer_toggle_cmd()'s, NULL when the toggle has none for this turn */
+} s_layer_late;
+static btstack_timer_source_t s_layer_late_timer;
+static bool s_layer_late_timer_active = false;
+
+/* Sends the waiting toggle's command when the layer has turned, or gives it up when its time is
+ * over (always, with give_up). false: it still waits. */
+static bool layer_late_settle(bool give_up) {
+    if (!s_layer_late.slot) return true;
+    char lkey[40], msg[160];
+    int on = shared_layer_read(s_layer_late.slot, s_layer_late.act, read_activity_switches(), lkey, sizeof(lkey));
+    bool turned = s_layer_late.want_on ? (on == 1 && strcmp(lkey, s_layer_late.key) == 0) : on == 0;
+    if (!turned && !give_up && get_time_monotonic_ms() < s_layer_late.until) return false;
+    snprintf(msg, sizeof(msg), "Key layer of RF slot %d %s in activity %s", s_layer_late.slot,
+             !turned ? "not turned (hub_rf answered late and refused, or not at all)"
+                     : s_layer_late.want_on ? "on (hub_rf answered late)" : "off (hub_rf answered late)",
+             s_layer_late.act);
+    log_msg(msg);
+    cJSON *cmd = s_layer_late.cmd;
+    s_layer_late.cmd = NULL;
+    s_layer_late.slot = 0;
+    if (s_layer_late_timer_active) {
+        btstack_run_loop_remove_timer(&s_layer_late_timer);
+        s_layer_late_timer_active = false;
+    }
+    if (turned && cmd) bt_send_binding(cmd, 3 /* tap */);
+    cJSON_Delete(cmd);
+    return true;
+}
+
+static void layer_late_timer_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    s_layer_late_timer_active = false;
+    if (layer_late_settle(false)) return;
+    btstack_run_loop_set_timer_handler(&s_layer_late_timer, layer_late_timer_handler);
+    btstack_run_loop_set_timer(&s_layer_late_timer, LAYER_LATE_EVERY_MS);
+    btstack_run_loop_add_timer(&s_layer_late_timer);
+    s_layer_late_timer_active = true;
+}
+
+/* cmd: owned from here on */
+static void layer_late_wait(int slot, bool want_on, const char *name, const char *act_id, cJSON *cmd) {
+    s_layer_late.slot = slot;
+    s_layer_late.want_on = want_on;
+    snprintf(s_layer_late.act, sizeof(s_layer_late.act), "%s", act_id);
+    snprintf(s_layer_late.key, sizeof(s_layer_late.key), "%s", name[0] ? name : act_id);
+    s_layer_late.until = get_time_monotonic_ms() + LAYER_LATE_MAX_MS;
+    s_layer_late.cmd = cmd;
+    s_layer_late_timer_active = false;
+    layer_late_timer_handler(NULL);
+}
+
+/* Turns the shared layer of an RF slot over through hub_rf, as own_layer_toggle() does the
+ * remote's own: "on" or "off" as it turned, NULL when it did not. Which way is decided from
+ * hub_rf's file; hub_rf refuses a switch under way and a named layer the slot's map lacks.
+ * *late: "on" or "off" when hub_rf has the request and has not answered yet. */
+static const char *rf_layer_toggle(int lslot, const char *name, const char *act_id, const char **late) {
+    char lkey[40], now[32] = "-1";
+    unsigned long switches = read_activity_switches();
+    read_current_activity(now, sizeof(now));
+    if (strcmp(now, act_id) != 0) return NULL; /* switched while the key was down */
+    int on = shared_layer_read(lslot, act_id, switches, lkey, sizeof(lkey));
+    if (on < 0) return NULL;
+    bool want_on = !(on && (!name[0] || strcmp(lkey, name) == 0));
+    int r = rf_layer_post(lslot, want_on ? 1 : 0, name, lkey, sizeof(lkey));
+    if (r == RF_LAYER_LATE) {
+        *late = want_on ? "on" : "off";
+        return NULL;
+    }
+    if (r == RF_LAYER_GONE) {
+        /* a layer the file still has on would stay on for good: no hub_rf, no state */
+        if (on == 1) shared_layer_file_dead();
+        return NULL;
+    }
+    if (!want_on) return r == 0 ? "off" : NULL;
+    return (r == 1 && strcmp(lkey, name[0] ? name : act_id) == 0) ? "on" : NULL;
+}
+
+/* A layer_toggle's press, as hub_rf's apply_layer_toggle_unlocked() for an RF remote. With a
+ * "layer" it turns that named layer on or off; without one it turns off whichever is on, or the
+ * activity's own on. Returns the binding's "on" or "off" to send, NULL when the layer did not
+ * turn: no activity runs, one is being switched, there is no such named layer, or hub_rf did not
+ * answer for a shared one (when it answers late, the command is sent then: layer_late_settle()). */
+static const cJSON *bt_layer_toggle(const cJSON *b, const char *act_id) {
+    const cJSON *map = get_cached_map();
+    int lslot = map ? remote_layer_slot(map) : 0;
+    const char *send = NULL, *late = NULL;
+    layer_late_settle(true);
+    if (map && act_id[0] && strcmp(act_id, "-1") != 0) {
+        const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "layer");
+        const char *name = (cJSON_IsString(jl) && bt_layer_name_ok(jl->valuestring)) ? jl->valuestring : "";
+        send = lslot ? rf_layer_toggle(lslot, name, act_id, &late) : own_layer_toggle(map, name, act_id);
+        if (late) layer_late_wait(lslot, strcmp(late, "on") == 0, name, act_id, layer_toggle_cmd(cJSON_GetObjectItemCaseSensitive(b, late)));
+    }
+    char whose[24] = "the remote", msg[176];
+    if (lslot) snprintf(whose, sizeof(whose), "RF slot %d", lslot);
+    snprintf(msg, sizeof(msg), "Key layer of %s %s in activity %s", whose,
+             send ? send : late ? "not turned yet (hub_rf has not answered)"
+                  : lslot ? "not turned (no activity, a switch under way, no such layer or no hub_rf)"
+                          : "not turned (no activity, a switch under way or no such layer)", act_id);
+    log_msg(msg);
+    return send ? cJSON_GetObjectItemCaseSensitive(b, send) : NULL;
+}
+
+/* What the key's press (or its long or double press) runs, as a copy to free: NULL for nothing.
+ * A layer_toggle is turned over here and becomes the device command it sends. */
+static cJSON *bt_stage_binding(const char *btn, const char *ctx, kd_stage_t stage) {
+    cJSON *b = bt_resolve_btn_obj(btn, ctx);
+    if (b && stage == KD_STAGE_LONG) b = cJSON_GetObjectItemCaseSensitive(b, "longPress");
+    else if (b && stage == KD_STAGE_DOUBLE) b = cJSON_GetObjectItemCaseSensitive(b, "doublePress");
+    if (!cJSON_IsObject(b)) return NULL;
+    const cJSON *j_act = cJSON_GetObjectItemCaseSensitive(b, "action");
+    if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(b, "type");
+    if (!cJSON_IsString(j_act) || strcmp(j_act->valuestring, "layer_toggle") != 0) return cJSON_Duplicate(b, 1);
+
+    char act_id[32];
+    bt_ctx_activity(ctx, act_id, sizeof(act_id));
+    return layer_toggle_cmd(bt_layer_toggle(b, act_id));
+}
+
+/* What the press of the key that is down sent (NULL: nothing). Its holds and its release send the
+ * same, whatever the key layer, the activity or the map is by then, as hub_rf does for an RF
+ * remote: a release to another device would leave the first one's key held. One key at a time:
+ * remote_report() releases the key that is down before the next one's press. */
+static char g_held_btn[64] = "";
+static cJSON *g_held_binding = NULL;
+
+static void bt_held_set(const char *btn, cJSON *binding) {
+    cJSON_Delete(g_held_binding);
+    g_held_binding = binding;
+    snprintf(g_held_btn, sizeof(g_held_btn), "%s", btn);
+}
+
+/* btn_obj: bt_stage_binding()'s; is_press: 1 press, 2 hold, 0 release, 3 tap */
+static void bt_send_binding(const cJSON *btn_obj, int is_press) {
     cJSON *j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "action");
     if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "type");
     const char *action = (j_act && cJSON_IsString(j_act)) ? j_act->valuestring : "";
@@ -664,6 +1169,57 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
     }
 }
 
+/* The key's event for hub_daemon's bus (Home Assistant and MQTT see it): the key as "button" and,
+ * when it sent a device command, that command as "deviceId" and "command", as hub_rf posts an RF
+ * remote's: a listener can tell a layer_toggle that sent "off" from one that sent "on". A key
+ * with a long or double press has not sent anything yet when it goes down. */
+static void bt_button_event(const char *btn, int is_press, const cJSON *binding) {
+    cJSON *ev = cJSON_CreateObject();
+    if (!ev) return;
+    cJSON_AddStringToObject(ev, "button", btn);
+    cJSON_AddStringToObject(ev, "action", is_press == 1 ? "press" : (is_press == 2 ? "hold" : "release"));
+    cJSON_AddStringToObject(ev, "source", "bt_remote");
+    const cJSON *j_act = cJSON_GetObjectItemCaseSensitive(binding, "action");
+    if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(binding, "type");
+    const char *action = cJSON_IsString(j_act) ? j_act->valuestring : "";
+    const cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(binding, "command");
+    if ((strcmp(action, "device_cmd") == 0 || strcmp(action, "passthrough_bt") == 0) &&
+        cJSON_IsString(j_cmd) && j_cmd->valuestring[0]) {
+        const cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(binding, "deviceId");
+        if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(binding, "targetDevice");
+        if (cJSON_IsString(j_dev) && j_dev->valuestring[0]) cJSON_AddStringToObject(ev, "deviceId", j_dev->valuestring);
+        cJSON_AddStringToObject(ev, "command", j_cmd->valuestring);
+    }
+    char *body = cJSON_PrintUnformatted(ev);
+    cJSON_Delete(ev);
+    if (body) trigger_http_post("/api/button-press", body);
+    cJSON_free(body);
+}
+
+/* One step of a key (key_disambig.h). down: the key whose press this call is, its bus event not
+ * sent yet: it goes before the command, with it. */
+static void bt_dispatch_stage(const kd_emit_t *em, const char **down) {
+    if (em->action == KD_OUT_PRESS || em->action == KD_OUT_TAP) {
+        cJSON *b = bt_stage_binding(em->key, em->ctx, em->stage);
+        if (em->action == KD_OUT_PRESS && down && *down && strcmp(*down, em->key) == 0) {
+            bt_button_event(em->key, 1, b);
+            *down = NULL;
+        }
+        if (b) bt_send_binding(b, em->action == KD_OUT_PRESS ? 1 : 3);
+        if (em->action == KD_OUT_PRESS) bt_held_set(em->key, b);
+        else cJSON_Delete(b);
+        return;
+    }
+    bool held = g_held_btn[0] && strcmp(g_held_btn, em->key) == 0;
+    if (em->action == KD_OUT_HOLD) {
+        if (held && g_held_binding) bt_send_binding(g_held_binding, 2);
+        return;
+    }
+    if (held && g_held_binding) bt_send_binding(g_held_binding, 0);
+    else send_host_release_all();
+    if (held) bt_held_set("", NULL);
+}
+
 static void bt_kd_arm_timer(void);
 
 static void bt_kd_timer_handler(btstack_timer_source_t *ts) {
@@ -672,7 +1228,7 @@ static void bt_kd_timer_handler(btstack_timer_source_t *ts) {
     kd_emit_t emits[8];
     int n = kd_tick(&s_bt_kd_table, get_time_monotonic_ms(), emits, 8);
     for (int i = 0; i < n; i++) {
-        bt_dispatch_stage(emits[i].key, emits[i].ctx[0] ? emits[i].ctx : "-1", emits[i].stage, emits[i].action);
+        bt_dispatch_stage(&emits[i], NULL);
     }
     bt_kd_arm_timer();
 }
@@ -712,22 +1268,10 @@ void dispatch_button_event(const char *btn, int is_press) {
         char msg[160];
         snprintf(msg, sizeof(msg), "Button pressed: %s", btn);
         hub_bt_log_debug(msg);
-
-        char mqtt_body[256];
-        snprintf(mqtt_body, sizeof(mqtt_body),
-                 "{\"command\":\"%s\",\"action\":\"press\",\"source\":\"bt_remote\"}",
-                 btn);
-        trigger_http_post("/api/button-press", mqtt_body);
     } else if (is_press == 2) {
         char msg[160];
         snprintf(msg, sizeof(msg), "Button repeat/hold: %s", btn);
         hub_bt_log_debug(msg);
-
-        char mqtt_body[256];
-        snprintf(mqtt_body, sizeof(mqtt_body),
-                 "{\"command\":\"%s\",\"action\":\"hold\",\"source\":\"bt_remote\"}",
-                 btn);
-        trigger_http_post("/api/button-press", mqtt_body);
     } else {
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {
@@ -743,28 +1287,39 @@ void dispatch_button_event(const char *btn, int is_press) {
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
             hub_bt_log_debug("Remote first button released; wake grace window ended");
         }
-
-        char mqtt_body[256];
-        snprintf(mqtt_body, sizeof(mqtt_body),
-                 "{\"command\":\"%s\",\"action\":\"release\",\"source\":\"bt_remote\"}",
-                 btn);
-        trigger_http_post("/api/button-press", mqtt_body);
     }
 
-    char act_id[32] = "-1";
-    read_current_activity(act_id, sizeof(act_id));
-
-    cJSON *map = get_cached_map();
-    if (!map) {
-        if (!is_press) send_host_release_all();
-        log_msg("Mapping file not available or invalid JSON");
+    kd_emit_t emits[4];
+    uint64_t now = get_time_monotonic_ms();
+    if (is_press != 1) {
+        /* A hold or the release goes with its press, not with the map or the activity of now. A
+         * key whose press was not mapped sends nothing while it is held or when it comes up. */
+        bt_button_event(btn, is_press, strcmp(g_held_btn, btn) == 0 ? g_held_binding : NULL);
+        kd_entry_t *e = kd_find_entry(&s_bt_kd_table, 0, btn);
+        if (!e) {
+            if (is_press == 0) send_host_release_all();
+            return;
+        }
+        int n = kd_on_event(&s_bt_kd_table, 0, btn, is_press == 2 ? KD_EV_HOLD : KD_EV_RELEASE,
+                            e->has_long, e->has_double, e->long_ms, e->double_ms, now, e->ctx, emits, 4);
+        bt_kd_arm_timer();
+        for (int i = 0; i < n; i++) bt_dispatch_stage(&emits[i], NULL);
         return;
     }
 
-    cJSON *btn_obj = bt_resolve_btn_obj(btn, act_id);
+    bt_held_set("", NULL);
+    char ctx[sizeof(emits[0].ctx)];
+    bt_press_ctx(btn, ctx, sizeof(ctx));
+    cJSON *map = get_cached_map();
+    cJSON *btn_obj = map ? bt_resolve_btn_obj(btn, ctx) : NULL;
     if (!btn_obj) {
-        if (!is_press) send_host_release_all();
-        char msg[160];
+        bt_button_event(btn, 1, NULL);
+        if (!map) {
+            log_msg("Mapping file not available or invalid JSON");
+            return;
+        }
+        char act_id[32], msg[160];
+        bt_ctx_activity(ctx, act_id, sizeof(act_id));
         snprintf(msg, sizeof(msg), "Button '%s' unmapped for activity %s", btn, act_id);
         hub_bt_log_debug(msg);
         return;
@@ -779,22 +1334,170 @@ void dispatch_button_event(const char *btn, int is_press) {
     uint32_t long_ms = (cJSON_IsNumber(jlpm) && jlpm->valueint > 0) ? kd_clamp_long_ms(jlpm->valueint) : KD_DEFAULT_LONG_MS;
     uint32_t double_ms = (cJSON_IsNumber(jdpm) && jdpm->valueint > 0) ? kd_clamp_double_ms(jdpm->valueint) : KD_DEFAULT_DOUBLE_MS;
 
-    kd_ev_t ev = (is_press == 1) ? KD_EV_PRESS : (is_press == 2) ? KD_EV_HOLD : KD_EV_RELEASE;
-    kd_emit_t emits[4];
-    int n = kd_on_event(&s_bt_kd_table, 0, btn, ev, has_long, has_double, long_ms, double_ms,
-                        get_time_monotonic_ms(), act_id, emits, 4);
+    int n = kd_on_event(&s_bt_kd_table, 0, btn, KD_EV_PRESS, has_long, has_double, long_ms, double_ms,
+                        now, ctx, emits, 4);
     bt_kd_arm_timer();
-    if (n == 0 && ev == KD_EV_RELEASE && !has_long && !has_double) {
-        bt_dispatch_stage(btn, act_id, KD_STAGE_SHORT, KD_OUT_RELEASE);
-        return;
-    }
-    for (int i = 0; i < n; i++) {
-        bt_dispatch_stage(emits[i].key, emits[i].ctx[0] ? emits[i].ctx : act_id, emits[i].stage, emits[i].action);
-    }
+    const char *down = btn;
+    for (int i = 0; i < n; i++) bt_dispatch_stage(&emits[i], &down);
+    if (down) bt_button_event(btn, 1, NULL); /* a long or double press may follow: nothing sent yet */
 }
 
 void dispatch_button(const char *btn) {
     dispatch_button_event(btn, 1);
+}
+
+/* The map opts a specific input into typing. Its keyboard reports never fall
+ * through to button mappings, even while off or with an unavailable host. */
+static btstack_timer_source_t keyboard_timer;
+static bool keyboard_wait_up;
+static uint16_t keyboard_cid;
+static unsigned long keyboard_switch;
+static char keyboard_activity[64];
+static bd_addr_t keyboard_host;
+static uint8_t keyboard_last[8];
+
+/* The two configs can be large. Resolve once per selection and notice atomic
+ * replacements even during a hold. Never cache a disconnected host channel. */
+static struct stat keyboard_devices, keyboard_activities;
+static char resolved_activity[64], resolved_device[64];
+
+static bool keyboard_config_current(void) {
+    return keyboard_file_current(MAP_FILE, &map_identity) &&
+           keyboard_file_current(DEVICES_FILE, &keyboard_devices) &&
+           keyboard_file_current(ACTIVITIES_FILE, &keyboard_activities);
+}
+
+static bool keyboard_resolve(const char *device) {
+    if (!device[0] || strlen(device) >= sizeof(resolved_device)) return false;
+    if (!strcmp(resolved_activity, keyboard_activity) && !strcmp(resolved_device, device) &&
+        keyboard_config_current()) return true;
+    resolved_activity[0] = 0;
+    if (stat(DEVICES_FILE, &keyboard_devices) || stat(ACTIVITIES_FILE, &keyboard_activities) ||
+        !activity_device_host(keyboard_activity, device, keyboard_host)) return false;
+    strcpy(resolved_activity, keyboard_activity);
+    strcpy(resolved_device, device);
+    return keyboard_config_current();
+}
+
+static void keyboard_end(void) {
+    if (!keyboard_cid) return;
+    btstack_run_loop_remove_timer(&keyboard_timer);
+    bt_hid_keyboard_end();
+    keyboard_cid = 0;
+    memset(keyboard_last, 0, sizeof(keyboard_last));
+    keyboard_wait_up = true;
+}
+
+static bool keyboard_running(char activity[64]) {
+    char state[16];
+    FILE *f = fopen(ACTIVITY_STATE_FILE, "r");
+    if (!f) return false;
+    bool running = fscanf(f, "%15s", state) == 1 && !strcmp(state, "running");
+    fclose(f);
+    if (!running) return false;
+    f = fopen(ACTIVITY_NOW_FILE, "r");
+    if (!f) return false;
+    running = fscanf(f, "%63s", activity) == 1 && strcmp(activity, "-1");
+    fclose(f);
+    return running;
+}
+
+static uint16_t keyboard_channel(void) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        const host_conn_t *h = &g_hosts[i];
+        if (h->connected && !memcmp(h->addr, keyboard_host, 6) &&
+            h->profile == BT_PROFILE_KEYBOARD && (host_pages_effective(h) & BT_PAGE_KBD))
+            return h->hid_cid;
+    }
+    return 0;
+}
+
+/* A held key may produce no further notifications. Watch the orchestrator,
+ * including a stop and restart of the same activity between timer ticks. */
+static bool keyboard_current(void) {
+    char activity[64];
+    return bt_hid_keyboard_active() && keyboard_config_current() && keyboard_channel() == keyboard_cid &&
+           keyboard_running(activity) && !strcmp(activity, keyboard_activity) &&
+           read_activity_switches() == keyboard_switch;
+}
+
+static void keyboard_watch(btstack_timer_source_t *ts) {
+    if (!keyboard_file_current(MAP_FILE, &map_identity)) {
+        bt_remote_invalidate_map();
+        return;
+    }
+    if (!keyboard_current()) {
+        keyboard_end();
+        return;
+    }
+    btstack_run_loop_set_timer(ts, 50);
+    btstack_run_loop_add_timer(ts);
+}
+
+static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
+    /* A reload command can be lost. Check before dispatch so a stale map
+     * cannot authorize a press or expose input to remote report logging. */
+    bool changed = map_identity.st_ino && !keyboard_file_current(MAP_FILE, &map_identity);
+    if (changed) bt_remote_invalidate_map();
+    cJSON *map = get_cached_map();
+    if (!map && (map_identity.st_ino || access(MAP_FILE, F_OK) == 0)) return true;
+    cJSON *keyboard = cJSON_GetObjectItemCaseSensitive(map, "keyboard");
+    cJSON *source = cJSON_GetObjectItemCaseSensitive(keyboard, "source");
+    bd_addr_t addr;
+    if (!cJSON_IsString(source) || !parse_bd_addr(source->valuestring, addr) ||
+        is_null_bd_addr(addr) || memcmp(remote_device.addr, addr, 6)) {
+        if (!keyboard_wait_up) return false;
+        const uint8_t *held = ble_keyboard_report(val, len, hids);
+        if (held && !memcmp(held, (uint8_t[8]){0}, 8)) keyboard_wait_up = false;
+        return held != NULL;
+    }
+
+    if (changed) keyboard_wait_up = true;
+    const uint8_t *keys = ble_keyboard_report(val, len, hids);
+    if (!keys) {
+        if (len == (hids ? 9 : 8) && (!hids || val[0] <= 1)) {
+            keyboard_end();
+            keyboard_wait_up = true;
+        }
+        return true;
+    }
+    static const uint8_t up[8] = {0};
+    if (!memcmp(keys, up, 8)) {
+        keyboard_end();
+        keyboard_wait_up = false;
+        return true;
+    }
+    if (keyboard_wait_up) return true;
+    if (keyboard_cid) {
+        if (!keyboard_current()) {
+            keyboard_end();
+            return true;
+        }
+        if (!memcmp(keys, keyboard_last, 8)) return true;
+    } else {
+        keyboard_switch = read_activity_switches();
+        keyboard_wait_up = true;
+        if (!keyboard_running(keyboard_activity)) return true;
+        cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(targets, keyboard_activity);
+        if (!cJSON_IsString(id) || !keyboard_resolve(id->valuestring))
+            return true;
+        keyboard_cid = keyboard_channel();
+        if (!keyboard_cid) return true;
+        char check[64];
+        if (!keyboard_running(check) || strcmp(check, keyboard_activity) ||
+            read_activity_switches() != keyboard_switch) {
+            keyboard_cid = 0;
+            return true;
+        }
+        keyboard_wait_up = false;
+        btstack_run_loop_set_timer_handler(&keyboard_timer, keyboard_watch);
+        btstack_run_loop_set_timer(&keyboard_timer, 50);
+        btstack_run_loop_add_timer(&keyboard_timer);
+    }
+    if (!keyboard_file_current(MAP_FILE, &map_identity) || !bt_hid_keyboard_live(keyboard_cid, keys)) keyboard_end();
+    else memcpy(keyboard_last, keys, 8);
+    return true;
 }
 
 /* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */
@@ -870,6 +1573,7 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
     const uint8_t *val = gatt_event_notification_get_value(packet);
     if (!val || val_len == 0) return;
 
+    if (keyboard_input(val, val_len, false)) return;
     remote_log_report("GATT notify", val, val_len);
     remote_report(val, val_len);
 }
@@ -906,11 +1610,12 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             break;
         }
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
+            keyboard_end();
             log_msg("HIDS client disconnected");
             g_remote_hids_connected = false;
             g_remote_wake_grace_active = true;
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            remote_key_up();
+            if (g_active_remote_btn[0]) remote_key_up();
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -919,6 +1624,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_REPORT: {
             const uint8_t *report = gattservice_subevent_hid_report_get_report(packet);
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
+            if (keyboard_input(report, report_len, true)) break;
             remote_log_report("HID report", report, report_len);
             remote_report(report, report_len);
             break;
@@ -929,8 +1635,9 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    keyboard_end();
     g_remote_hids_connected = false;
     g_remote_wake_grace_active = true;
     btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    remote_key_up();
+    if (g_active_remote_btn[0]) remote_key_up();
 }

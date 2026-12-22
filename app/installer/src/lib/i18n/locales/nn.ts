@@ -28,6 +28,10 @@ const nn: InstallerCatalog = {
     searching: 'Ser etter huber på nettverket ditt…',
     none_found: 'Ingen Hub svara på nettverket ditt.',
     search_again: 'Søk igjen',
+    address: 'Er ikkje huben på lista? IP-adressa hans',
+    address_hint: 'For ein hub på eit anna nettverk eller VLAN, som søket ikkje når.',
+    address_use: 'Bruk denne adressa',
+    address_invalid: 'Skriv inn ei IP-adresse som 192.168.1.20, eller eit vertsnamn.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Opphavleg fastvare · {address}',
@@ -67,6 +71,13 @@ const nn: InstallerCatalog = {
     done: 'Ferdig',
     skipped: 'Hoppa over',
     failed: 'Mislukkast',
+  },
+  progress: {
+    amount: '{done} av {total}',
+    stalled: 'ingen data på {time}',
+    left: 'om lag {time} att',
+    left_soon: 'mindre enn eitt minutt att',
+    waited: '{elapsed} av høgst {limit}',
   },
   run: {
     title: 'Installerer Harmony-NG',
@@ -221,6 +232,8 @@ const nn: InstallerCatalog = {
       remote_up: 'Fjernkontrollen svarar på {ip}',
       remote_waiting: 'Ventar på USB-nettverket til fjernkontrollen',
       remote_driver: 'Windows treng USB-nettverksdrivaren til fjernkontrollen',
+      remote_address:
+        'Gir USB-nettverksadapteren til fjernkontrollen ei adresse (Windows ber om administratorrettar)',
     },
     wifi: {
       rooted: 'Huben er alt opna',
@@ -248,6 +261,7 @@ const nn: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Huben held på Linux 6.18-systemet sitt',
+      moved: 'Huben køyrer Linux 6.18-systemet (flytta frå {old} til {new})',
       switching: 'Byter til Linux 6.18-systemet',
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
@@ -263,7 +277,13 @@ const nn: InstallerCatalog = {
     },
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
+      moved: 'Huben flytta frå {old} til {new} etter installasjonen',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
+      plugins: 'Oppdaterer utvidingar for dette systemet: {count}',
+      done_plugins:
+        'Tenestene køyrer og nettgrensesnittet svarar. Oppdater desse utvidingane i Innstillingar, Utvidingar: {names}',
+      done_plugins_unchecked:
+        'Tenestene køyrer og nettgrensesnittet svarar. Utvidingane kunne ikkje kontrollerast: sjå i Innstillingar, Utvidingar.',
       remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen køyrer',
       remote_paired:
         'Grensesnittet på fjernkontrollen {version} køyrer; fjernkontrollen er para med ein Hub',
@@ -344,6 +364,9 @@ const nn: InstallerCatalog = {
       remote_driver: 'USB-nettverket til fjernkontrollen har ingen drivar på denne datamaskina.',
       remote_no_ssh:
         'Fjernkontrollen svarar på SSH, men root loggar ikkje inn med nøkkelen til denne datamaskina.',
+      remote_address:
+        'USB-nettverksadapteren til fjernkontrollen har inga adresse på nettverket til fjernkontrollen.',
+      remote_ssh_silent: 'Fjernkontrollen er der på {ip}, men SSH svarar ikkje.',
       remote_no_answer:
         'USB-nettverket til fjernkontrollen er der, men fjernkontrollen svarar ikkje på {ip}.',
       remote_usb_access: '{details}',
@@ -403,6 +426,12 @@ const nn: InstallerCatalog = {
         'Installer drivaren (Windows ber om administratorrettar), og køyr så installasjonen på nytt.',
       remote_no_ssh:
         'Køyr installasjonen på datamaskina som opna denne fjernkontrollen: ho har SSH-nøkkelen.',
+      remote_address_windows:
+        'Køyr installasjonen på nytt og tillat endringa når Windows ber om administratorrettar: berre denne adapteren får ei adresse.',
+      remote_address_command:
+        'Gi han ei adresse i ein terminal, og køyr så installasjonen på nytt: {command}',
+      remote_ssh_silent:
+        'Start fjernkontrollen på nytt med USB-kabelen tilkopla, og køyr så installasjonen på nytt: med den originale kjernen startar SSH over USB berre når fjernkontrollen startar med kabelen tilkopla.',
       remote_no_answer:
         'Start fjernkontrollen på nytt med USB-kabelen tilkopla (ein fjernkontroll sett opp med ein eldre versjon gir kanskje ikkje denne datamaskina ei adresse før då), og køyr så installasjonen på nytt.',
       remote_no_answer_windows:

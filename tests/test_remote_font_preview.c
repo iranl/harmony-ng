@@ -41,11 +41,11 @@ static void render_preview(int row) {
     memset(g_backbuffer,0,FB_SIZE); fb_clip_reset(); remote_marquee_begin();preview_drawing=true;render_settings_screen();preview_drawing=false;
     assert(sample_calls > 0);
     assert(sample_height == (row == 0 ? g_font_main.height : fb_list_font(g_theme.flat_rows ? &g_font_title : &g_font_main)->height));
-    assert(sample_color == (row == 0 ? RGB_WHITE : fb_list_color(g_theme.flat_rows ? 0x18e3 : RGB_WHITE)));
+    assert(sample_color == (row == 0 ? RGB_WHITE : fb_list_color(RGB_WHITE)));
     assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE);
-    for (int i=0;i<5;i++) assert(settings_item_at(66+i*36+16)==i);
-    for (int y=252;y<320;y++) assert(settings_item_at(y)==-1);
-    assert(g_backbuffer[310*FB_WIDTH+10] == (row != 0 && g_theme.flat_rows ? 0xef7d : RGB_CARD));
+    for (int i=0;i<5;i++) assert(settings_item_at(120, 70+i*35+16)==i);
+    for (int y=252;y<320;y++) assert(settings_item_at(120, y)==-1);
+    assert(g_backbuffer[310*FB_WIDTH+10] == (row != 0 && g_theme.flat_rows ? RGB_BG : RGB_CARD));
 }
 static void hebrew_frame(uint16_t *out) {
     memset(g_backbuffer,0,FB_SIZE); fb_clip_reset();

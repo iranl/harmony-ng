@@ -213,9 +213,13 @@ const STOCK_IMAGES: Readonly<Record<string, IconKeyword>> = {
   '468668ab-2587-4662-9e89-cf66bd70f314': 'pc',
 };
 
-/** The keyword of a stock image GUID; an inherited name such as `constructor` is not one. */
+/**
+ * The keyword of a stock image GUID, with or without `_small`/`_smallon` or extension, matching
+ * `rf_activity_icon_from_icon` in `payload/source/rf_proto.h`. An inherited name such as
+ * `constructor` is not one.
+ */
 function stockImage(icon: string): IconKeyword | undefined {
-  const guid = icon.split('/').pop()!.toLowerCase();
+  const guid = icon.split('/').pop()!.toLowerCase().slice(0, 36);
   return Object.hasOwn(STOCK_IMAGES, guid) ? STOCK_IMAGES[guid] : undefined;
 }
 

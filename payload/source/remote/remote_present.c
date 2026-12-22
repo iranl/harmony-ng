@@ -44,6 +44,7 @@ static void wait_for_paced_refresh(void) {
 void fb_present_init(void) {
     s_pages = 1;
     s_shown = 0;
+    s_last_paced_us = 0;
     if (g_fb_fd < 0 || !g_fb_mem) return;
     if (ioctl(g_fb_fd, FBIOGET_VSCREENINFO, &s_vinfo) != 0) return;
     int pages = (int)(g_fb_size / FB_SIZE);
@@ -57,7 +58,9 @@ void fb_present_init(void) {
 }
 
 bool fb_can_animate(void) {
-    return s_pages >= 2;
+    /* A single mapped page can still follow a finger. The presentation
+     * path below also paces copies, even when vsync is unavailable. */
+    return g_fb_fd >= 0 && g_fb_mem && g_fb_size >= FB_SIZE;
 }
 
 static void copy_to_every_page(const uint16_t *frame) {
@@ -68,6 +71,7 @@ static void copy_to_every_page(const uint16_t *frame) {
 
 static bool present_frame(const uint16_t *frame, bool wait_vsync) {
     if (s_pages < 2) {
+        if (wait_vsync) wait_for_paced_refresh();
         copy_to_every_page(frame);
         return false;
     }
@@ -89,6 +93,22 @@ bool fb_present(const uint16_t *frame, bool wait_vsync) {
     bool flipped = present_frame(frame, wait_vsync);
     backlight_frame_shown(); /* a wake's backlight stays dark until this first frame */
     return flipped;
+}
+
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h) {
+    if (g_fb_fd < 0 || !g_fb_mem || !frame) return;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > FB_WIDTH) w = FB_WIDTH - x;
+    if (y + h > FB_HEIGHT) h = FB_HEIGHT - y;
+    if (w <= 0 || h <= 0) return;
+    for (size_t off = 0; off + FB_SIZE <= g_fb_size && off < FB_SIZE * 3; off += FB_SIZE) {
+        /* page flipping: only the page shown; the next frame is copied whole into another */
+        if (s_pages >= 2 && off != (size_t)s_shown * FB_SIZE) continue;
+        uint16_t *page = (uint16_t *)((uint8_t *)g_fb_mem + off);
+        for (int r = y; r < y + h; r++)
+            memcpy(&page[r * FB_WIDTH + x], &frame[r * FB_WIDTH + x], (size_t)w * sizeof(uint16_t));
+    }
 }
 
 static FILE *s_timing_log = NULL;

@@ -22,6 +22,7 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
 # build/deploy_hub.py: the files of the removed recovery access point go from older Hubs
@@ -48,6 +49,8 @@ python3 "$SCRIPT_DIR/test_install_kernel6.py"
 python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
 # tools/uncut.py: the part of a tool a stop must not cut (a kernel write)
 python3 "$SCRIPT_DIR/test_uncut.py"
+# tools/progress.py: the counts of a long transfer or wait, which install_core.py sends as progress events
+python3 "$SCRIPT_DIR/test_progress.py"
 python3 "$SCRIPT_DIR/test_uboot_loady_boot.py"
 # build/deploy_hub.py: stock-kernel refusal, the Hub's 6.18 system against the local images
 python3 "$SCRIPT_DIR/test_deploy_hub_kernel_check.py"
@@ -68,7 +71,8 @@ python3 "$SCRIPT_DIR/test_root_hub_usb_lan_address.py"
 python3 "$SCRIPT_DIR/test_hid_write_result.py"
 # tools/harmony_firmware.py flash flow (fake USB device)
 python3 "$SCRIPT_DIR/test_harmony_firmware_flash.py"
-# tools/migrate_hub_configs.py: tar.gz members stay in the extraction folder, transport and isMacro kept
+# tools/migrate_hub_configs.py: tar.gz members stay in the extraction folder, transport, isMacro,
+# Combined devices and command sequences kept
 python3 "$SCRIPT_DIR/test_migrate_tar_paths.py"
 python3 "$SCRIPT_DIR/test_migrate_keep_transport.py"
 # tools/migrate_hub_configs.py: remote maps written compact, one the Hub would not read stops it
@@ -80,6 +84,8 @@ python3 "$SCRIPT_DIR/test_hub_discovery.py"
 python3 "$SCRIPT_DIR/test_install_hub.py"
 # tools/install_remote.py: the same against a fake remote
 python3 "$SCRIPT_DIR/test_install_remote.py"
+# tools/setup_remote_driver.ps1: a static address on the remote's adapter alone (fake Windows cmdlets, needs pwsh)
+python3 "$SCRIPT_DIR/test_setup_remote_driver.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links
 python3 "$SCRIPT_DIR/test_release_bundle_docs.py"
 

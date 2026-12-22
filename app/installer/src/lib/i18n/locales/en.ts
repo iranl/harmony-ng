@@ -31,6 +31,10 @@ const en = {
     searching: 'Looking for Hubs on your network…',
     none_found: 'No Hub answered on your network.',
     search_again: 'Search again',
+    address: 'Hub not in the list? Its IP address',
+    address_hint: 'For a Hub on another network or VLAN, which the search does not reach.',
+    address_use: 'Use this address',
+    address_invalid: 'Enter an IP address such as 192.168.1.20, or a host name.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original firmware · {address}',
@@ -70,6 +74,13 @@ const en = {
     done: 'Done',
     skipped: 'Skipped',
     failed: 'Failed',
+  },
+  progress: {
+    amount: '{done} of {total}',
+    stalled: 'no data for {time}',
+    left: 'about {time} left',
+    left_soon: 'less than a minute left',
+    waited: '{elapsed} of at most {limit}',
   },
   run: {
     title: 'Installing Harmony-NG',
@@ -224,6 +235,8 @@ const en = {
       remote_up: 'The remote answers at {ip}',
       remote_waiting: 'Waiting for the remote’s USB network',
       remote_driver: 'Windows needs the remote’s USB network driver',
+      remote_address:
+        'Giving the remote’s USB network adapter an address (Windows asks for administrator rights)',
     },
     wifi: {
       rooted: 'The Hub is already open',
@@ -251,6 +264,7 @@ const en = {
     },
     kernel6: {
       kept: 'The Hub keeps its Linux 6.18 system',
+      moved: 'The Hub runs the Linux 6.18 system (moved from {old} to {new})',
       switching: 'Switching to the Linux 6.18 system',
       updating: 'Updating the Linux 6.18 system',
       unchanged: 'The Hub already has this kernel and root file system',
@@ -266,7 +280,13 @@ const en = {
     },
     verify: {
       checking: 'Checking the services and the web UI',
+      moved: 'The Hub moved from {old} to {new} after deployment',
       done: 'The services run and the web UI answers',
+      plugins: 'Updating plugins for this system: {count}',
+      done_plugins:
+        'The services run and the web UI answers. Update these plugins in Settings, Plugins: {names}',
+      done_plugins_unchecked:
+        'The services run and the web UI answers. The plugins could not be checked: look in Settings, Plugins.',
       remote_checking: 'Checking that the remote’s interface runs',
       remote_paired: 'The remote’s interface {version} runs; the remote is paired with a Hub',
       remote_unpaired:
@@ -342,6 +362,8 @@ const en = {
       remote_driver: 'The remote’s USB network has no driver on this computer.',
       remote_no_ssh:
         'The remote answers on SSH, but root does not log in with this computer’s key.',
+      remote_address: 'The remote’s USB network adapter has no address on the remote’s network.',
+      remote_ssh_silent: 'The remote is there at {ip}, but its SSH does not answer.',
       remote_no_answer:
         'The remote’s USB network is there, but the remote does not answer at {ip}.',
       remote_usb_access: '{details}',
@@ -395,6 +417,11 @@ const en = {
         'Install the driver (Windows asks for administrator rights), then run the install again.',
       remote_no_ssh:
         'Run the install on the computer that opened this remote: it has the remote’s SSH key.',
+      remote_address_windows:
+        'Run the install again and allow the change when Windows asks for administrator rights: only this adapter gets an address.',
+      remote_address_command: 'Give it one in a terminal, then run the install again: {command}',
+      remote_ssh_silent:
+        'Restart the remote with the USB cable plugged in, then run the install again: with the original kernel, SSH over USB starts only when the remote starts with the cable plugged in.',
       remote_no_answer:
         'Restart the remote with the USB cable plugged in (a remote set up with an older release may give this computer no address until then), then run the install again.',
       remote_no_answer_windows:
