@@ -83,7 +83,8 @@ Maintainers set these to show who acts next:
 - **Translations:** a new or changed text goes into every language of that UI. Machine translations are
   fine when they are listed as such. [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) explains how.
 - **Tests:** add a test that fails without your change, where that is practical. The firmware tests are
-  in `tests/`, and CI runs them on every pull request that needs them.
+  in `tests/`, and CI runs them on every pull request that needs them. When a test closes a gap, or
+  is renamed or removed, change its row in [`docs/TEST_COVERAGE.md`](docs/TEST_COVERAGE.md).
 
 Building and running the tests is described in the [README](README.md#building-from-source). For touchscreen remote UI changes, use the offline [firmware UI iteration loop](docs/FIRMWARE_UI_ITERATION_LOOP.md) (`tools/remote_simulator/iterate.mjs`).
 
