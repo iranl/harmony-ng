@@ -6,6 +6,7 @@
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
 #include "remote_ui.h"
+#include "remote_ir.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,6 +104,7 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     pthread_mutex_unlock(&g_ota_lock);
     if (ota_frame) return;
     if (handle_icon_frame(f)) return;
+    if (remote_ir_handle_frame(f)) return; /* IR blobs and IR_PLAY (remote_ir.h) */
 
     if (f->flags & RF_FLAG_STREAM) {
         if (!s_stream_active) return; /* left over from a push that ended */
@@ -869,6 +871,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
+            remote_ir_note_ack(f); /* a learned code's transfer */
             break;
 
         case RF_MSG_PING: {
@@ -1135,6 +1138,7 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    (f.msg_type >= RF_MSG_BLOB_START && f.msg_type <= RF_MSG_IR_PLAY) ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();
                     if (!g_rf_link_connected) {
