@@ -6,8 +6,9 @@
 #include "cJSON.h"
 
 /* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
- * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones). Host/Linux builds may
- * override these limits via CFLAGS or platform headers. */
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones). A host build may raise
+ * these with -D in its EXTRA_CFLAGS (harmony-ng-linux's build.sh does); a config with more, restored
+ * onto a Hub, keeps only the first ones. */
 #ifndef MAX_IR_DEVICES
 #define MAX_IR_DEVICES 96
 #endif

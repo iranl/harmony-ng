@@ -106,10 +106,6 @@ NOPIE="-no-pie -Wl,-z,max-page-size=4096"
 # kernel (Raspberry Pi 5)
 [ "$HOST_BUILD" = 1 ] && NOPIE=""
 CFLAGS="-Wall -Os -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE"
-if [ "$HOST_BUILD" = 1 ]; then
-    HOST_LIMITS="-DMAX_IR_DEVICES=256 -DMAX_IR_COMMANDS=2048 -DMAX_ACTIVITIES=64 -DMAX_ACTIVITY_STEPS=128 -DMAX_HTTP_USERS=64 -DMAX_AUTH_SESSIONS=128 -DMAX_DISCOVERED=64"
-    CFLAGS="-Wall -O2 -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE $HOST_LIMITS"
-fi
 [ "${LINK:-dynamic}" = static ] && CFLAGS="$CFLAGS -static"
 # The commit the Hub reports (/api/status and the OTA status said "dev" for every release)
 GIT_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)

@@ -40,12 +40,17 @@ int main(void) {
         int ir_tx = -1, ir_rx = -1, rf = -1, bt = -1;
         char buf[64];
         platform_hw_capabilities(&ir_tx, &ir_rx, &rf, &bt);
-        CHECK((ir_tx == 0 || ir_tx == 1) && (ir_rx == 0 || ir_rx == 1) &&
-              (rf == 0 || rf == 1) && (bt == 0 || bt == 1), "OS-managed capabilities are booleans");
-        CHECK(platform_rf_version(buf, sizeof(buf))[0] != '\0', "OS-managed RF version is non-empty");
-        CHECK(platform_bt_version(buf, sizeof(buf))[0] != '\0', "OS-managed BT version is non-empty");
-        CHECK(platform_arch(buf, sizeof(buf))[0] != '\0', "OS-managed arch is non-empty");
-        CHECK(strcmp(platform_arch(buf, sizeof(buf)), "mips (AR9330)") != 0, "OS-managed arch is not hardcoded AR9330");
+#ifdef PLATFORM_HAS_HW_CAPABILITIES
+        CHECK(ir_tx == 0 && ir_rx == 1 && rf == 0 && bt == 1, "the override's capabilities");
+        CHECK(strcmp(platform_rf_version(buf, sizeof(buf)), "test-radio") == 0, "the override's RF version");
+        CHECK(strcmp(platform_bt_version(buf, sizeof(buf)), "test-bt") == 0, "the override's BT version");
+        CHECK(strcmp(platform_arch(buf, sizeof(buf)), "test-cpu") == 0, "the override's arch");
+#else
+        CHECK(ir_tx == 1 && ir_rx == 1 && rf == 1 && bt == 1, "an override without the hooks: every capability");
+        CHECK(strcmp(platform_rf_version(buf, sizeof(buf)), "unknown") == 0, "... RF version unknown");
+        CHECK(strcmp(platform_bt_version(buf, sizeof(buf)), "unknown") == 0, "... BT version unknown");
+        CHECK(platform_arch(buf, sizeof(buf))[0] && strcmp(buf, "mips (AR9330)") != 0, "... arch from uname()");
+#endif
     }
 #ifdef PLATFORM_OTA_PLATFORM
     CHECK(strcmp(HARMONY_OTA_PLATFORM, "test-ota") == 0, "the override's update platform");
