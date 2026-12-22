@@ -309,6 +309,7 @@ class HubDeployer:
         password_stdin: bool = False,
         start_fresh: bool = False,
         import_stock_setup: bool = False,
+        no_icons: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -321,6 +322,7 @@ class HubDeployer:
         self.no_backup = no_backup
         self.start_fresh = start_fresh
         self.import_stock_setup = import_stock_setup
+        self.no_icons = no_icons
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
@@ -461,6 +463,11 @@ class HubDeployer:
             # A release bundle has no icon archive: the Hub's own stays (building one would replace
             # it with icons from a remote backup or Logitech's firmware, issue #805)
             print(f"[*] {self.icons_tar.name} not found on host; the Hub has its icon archive: left as it is")
+        elif not self.icons_tar.is_file() and self.no_icons:
+            # no question and no download of Logitech's remote firmware: for scripts and installers
+            # (an icons.tar.gz that exists is still deployed, below)
+            print(f"    {'[dry-run] ' if self.dry_run else ''}--no-icons: {self.icons_tar.name} is not built; "
+                  "Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.dry_run:
             print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.fw_tool.is_file():
@@ -1969,6 +1976,10 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    parser.add_argument("--no-icons", action="store_true",
+                        help="Do not offer to build icons.tar.gz (that offer downloads Logitech's remote firmware, "
+                             "about 13 MB, and needs 7-Zip): Hub icons are left as they are. An icons.tar.gz that "
+                             "already exists is still deployed. For scripts, which have no one to answer the question")
     stock = parser.add_mutually_exclusive_group()
     stock.add_argument("--start-fresh", action="store_true",
                        help="Leave out the Logitech setup already on the Hub (a second-hand Hub's devices and "
@@ -2022,6 +2033,7 @@ def main() -> None:
         password_stdin=args.password_stdin,
         start_fresh=args.start_fresh,
         import_stock_setup=args.import_stock_setup,
+        no_icons=args.no_icons,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)
