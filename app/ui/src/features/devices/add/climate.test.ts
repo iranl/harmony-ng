@@ -6,9 +6,9 @@ import {
   climateMatch,
   climateOptions,
   firstChoice,
-  REMOTE_COMMANDS_MAX,
   type ClimateChoice,
 } from './climate';
+import { REMOTE_COMMANDS_MAX } from '../devices';
 
 const commands = parseIrFile('smartir', smartIrAcFixture).filter(({ code }) => code !== '');
 const options = climateOptions(commands)!;

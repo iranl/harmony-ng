@@ -50,6 +50,15 @@ describe('hub form', () => {
     expect(formChanges(hubForm(stored), stored)).toEqual({});
   });
 
+  it('reads the daily update check as on when the Hub does not report it', () => {
+    expect(hubForm(saved).auto_update_check).toBe(true);
+    const off = { ...saved, auto_update_check: false };
+    expect(hubForm(off).auto_update_check).toBe(false);
+    expect(formChanges({ ...hubForm(off), auto_update_check: true }, off)).toEqual({
+      auto_update_check: true,
+    });
+  });
+
   it('sends only the fields that changed, trimmed as the Hub stores them', () => {
     const form = hubForm(saved);
     expect(formChanges(form, saved)).toEqual({});

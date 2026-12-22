@@ -259,6 +259,8 @@ const fr: InstallerCatalog = {
       saved: 'Enregistrée et vérifiée : {path}',
       remote_system: 'La télécommande tourne déjà sous le système Linux 6.18',
       remote_saving: 'Sauvegarde de /data, /opt/luadraws et /etc de la télécommande',
+      skipped_none:
+        'Ignorée : aucune sauvegarde sur cet ordinateur ne permet de revenir en arrière',
     },
     kernel6: {
       kept: 'Le Hub garde son système Linux 6.18',

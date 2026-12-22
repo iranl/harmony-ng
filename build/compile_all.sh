@@ -272,6 +272,7 @@ build_daemon() {
         payload/source/http_api_remotes.c \
         payload/source/http_api_ota.c \
         payload/source/http_api_backup.c \
+        payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
         payload/source/plugin_mgr.c \
@@ -292,6 +293,7 @@ build_daemon() {
         payload/source/ir_encoder.c \
         $IR_SRC \
         payload/source/hw_action.c \
+        payload/source/device_command.c \
         payload/source/hub_led_ack.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \
@@ -323,6 +325,8 @@ build_daemon() {
         payload/source/ha_bridge_daemon.c \
         payload/source/ha_command.c \
         payload/source/ha_command_daemon.c \
+        payload/source/ota_autocheck.c \
+        payload/source/ota_autocheck_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 

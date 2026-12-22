@@ -881,7 +881,7 @@ static bool bt_layer_name_ok(const char *name) {
            strspn(name, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == n;
 }
 
-static void bt_send_binding(const cJSON *btn_obj, int is_press);
+static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press);
 
 /* The device command a layer_toggle sends: its "on" or "off", as a copy to free */
 static cJSON *layer_toggle_cmd(const cJSON *send) {
@@ -906,6 +906,7 @@ static cJSON *layer_toggle_cmd(const cJSON *send) {
 #endif
 static struct {
     int slot;        /* 0: none waits */
+    char btn[64];    /* the toggle's key */
     bool want_on;
     char act[32];    /* the activity the key went down in */
     char key[40];    /* want_on: the layer it turns on, its name or act */
@@ -935,7 +936,7 @@ static bool layer_late_settle(bool give_up) {
         btstack_run_loop_remove_timer(&s_layer_late_timer);
         s_layer_late_timer_active = false;
     }
-    if (turned && cmd) bt_send_binding(cmd, 3 /* tap */);
+    if (turned && cmd) bt_send_binding(s_layer_late.btn, cmd, 3 /* tap */);
     cJSON_Delete(cmd);
     return true;
 }
@@ -951,8 +952,9 @@ static void layer_late_timer_handler(btstack_timer_source_t *ts) {
 }
 
 /* cmd: owned from here on */
-static void layer_late_wait(int slot, bool want_on, const char *name, const char *act_id, cJSON *cmd) {
+static void layer_late_wait(const char *btn, int slot, bool want_on, const char *name, const char *act_id, cJSON *cmd) {
     s_layer_late.slot = slot;
+    snprintf(s_layer_late.btn, sizeof(s_layer_late.btn), "%s", btn);
     s_layer_late.want_on = want_on;
     snprintf(s_layer_late.act, sizeof(s_layer_late.act), "%s", act_id);
     snprintf(s_layer_late.key, sizeof(s_layer_late.key), "%s", name[0] ? name : act_id);
@@ -993,7 +995,7 @@ static const char *rf_layer_toggle(int lslot, const char *name, const char *act_
  * activity's own on. Returns the binding's "on" or "off" to send, NULL when the layer did not
  * turn: no activity runs, one is being switched, there is no such named layer, or hub_rf did not
  * answer for a shared one (when it answers late, the command is sent then: layer_late_settle()). */
-static const cJSON *bt_layer_toggle(const cJSON *b, const char *act_id) {
+static const cJSON *bt_layer_toggle(const char *btn, const cJSON *b, const char *act_id) {
     const cJSON *map = get_cached_map();
     int lslot = map ? remote_layer_slot(map) : 0;
     const char *send = NULL, *late = NULL;
@@ -1002,7 +1004,7 @@ static const cJSON *bt_layer_toggle(const cJSON *b, const char *act_id) {
         const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "layer");
         const char *name = (cJSON_IsString(jl) && bt_layer_name_ok(jl->valuestring)) ? jl->valuestring : "";
         send = lslot ? rf_layer_toggle(lslot, name, act_id, &late) : own_layer_toggle(map, name, act_id);
-        if (late) layer_late_wait(lslot, strcmp(late, "on") == 0, name, act_id, layer_toggle_cmd(cJSON_GetObjectItemCaseSensitive(b, late)));
+        if (late) layer_late_wait(btn, lslot, strcmp(late, "on") == 0, name, act_id, layer_toggle_cmd(cJSON_GetObjectItemCaseSensitive(b, late)));
     }
     char whose[24] = "the remote", msg[176];
     if (lslot) snprintf(whose, sizeof(whose), "RF slot %d", lslot);
@@ -1027,7 +1029,7 @@ static cJSON *bt_stage_binding(const char *btn, const char *ctx, kd_stage_t stag
 
     char act_id[32];
     bt_ctx_activity(ctx, act_id, sizeof(act_id));
-    return layer_toggle_cmd(bt_layer_toggle(b, act_id));
+    return layer_toggle_cmd(bt_layer_toggle(btn, b, act_id));
 }
 
 /* What the press of the key that is down sent (NULL: nothing). Its holds and its release send the
@@ -1043,8 +1045,9 @@ static void bt_held_set(const char *btn, cJSON *binding) {
     snprintf(g_held_btn, sizeof(g_held_btn), "%s", btn);
 }
 
-/* btn_obj: bt_stage_binding()'s; is_press: 1 press, 2 hold, 0 release, 3 tap */
-static void bt_send_binding(const cJSON *btn_obj, int is_press) {
+/* btn: the remote's key; btn_obj: bt_stage_binding()'s; is_press: 1 press, 2 hold, 0 release, 3 tap */
+static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press) {
+    const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
     cJSON *j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "action");
     if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "type");
     const char *action = (j_act && cJSON_IsString(j_act)) ? j_act->valuestring : "";
@@ -1094,6 +1097,8 @@ static void bt_send_binding(const cJSON *btn_obj, int is_press) {
          * a device whose host is not the current target, with its TARGET line. A key sent from
          * here goes to the current target: it went to the host used last. */
         if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0 && bt_host_is_target(host)) {
+            /* hub_daemon gives the command's event (docs/API.md 14.2); a hold gives none */
+            if (is_press != 2) bt_req_begin_own(act_name, target, cmd_id, cmd, btn);
             if (!g_host_connected || !g_host_hid_cid) {
                 if (!g_host_reconnect_active) {
                     bd_addr_t tgt;
@@ -1108,25 +1113,29 @@ static void bt_send_binding(const cJSON *btn_obj, int is_press) {
                     if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
                         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
                         hub_bt_log_debug(msg);
+                        bt_req_end(true, true);
                         return;
                     }
                 } else if (is_press == 0 && rep) {
                     send_host_release_all();
                     snprintf(msg, sizeof(msg), "Dispatched device_cmd release to BT host: dev=%s cmd=%s", target, cmd);
                     hub_bt_log_debug(msg);
+                    bt_req_end(true, true);
                     return;
                 } else if (!rep) {
+                    bt_req_end_command(); /* a release that sends nothing */
                     return;
                 }
+                if (is_press != 2) bt_req_drop_own();
             } else {
                 snprintf(msg, sizeof(msg), "device_cmd for BT host dev=%s cmd=%s dropped (host connecting/offline)", target, cmd);
                 hub_bt_log_debug(msg);
+                bt_req_end(true, false);
                 return;
             }
         }
-        const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
         /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote.
-         * origin: a Home Assistant command says it came from the Bluetooth remote (12.4).
+         * origin and button: the command came from this key of the Bluetooth remote (12.4, 14.2).
          * Built with cJSON: a command name may hold a quote or a backslash (12.2 refuses only <,
          * > and control characters, and Home Assistant names follow labels) */
         cJSON *jb = cJSON_CreateObject();
@@ -1140,6 +1149,7 @@ static void bt_send_binding(const cJSON *btn_obj, int is_press) {
             cJSON_AddStringToObject(jb, "action", act_name);
             cJSON_AddBoolToObject(jb, "live", 1);
             cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            cJSON_AddStringToObject(jb, "button", btn);
             /* the binding's fixed value of a Home Assistant slider or select (12.4) */
             cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
             if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
@@ -1205,17 +1215,17 @@ static void bt_dispatch_stage(const kd_emit_t *em, const char **down) {
             bt_button_event(em->key, 1, b);
             *down = NULL;
         }
-        if (b) bt_send_binding(b, em->action == KD_OUT_PRESS ? 1 : 3);
+        if (b) bt_send_binding(em->key, b, em->action == KD_OUT_PRESS ? 1 : 3);
         if (em->action == KD_OUT_PRESS) bt_held_set(em->key, b);
         else cJSON_Delete(b);
         return;
     }
     bool held = g_held_btn[0] && strcmp(g_held_btn, em->key) == 0;
     if (em->action == KD_OUT_HOLD) {
-        if (held && g_held_binding) bt_send_binding(g_held_binding, 2);
+        if (held && g_held_binding) bt_send_binding(em->key, g_held_binding, 2);
         return;
     }
-    if (held && g_held_binding) bt_send_binding(g_held_binding, 0);
+    if (held && g_held_binding) bt_send_binding(em->key, g_held_binding, 0);
     else send_host_release_all();
     if (held) bt_held_set("", NULL);
 }

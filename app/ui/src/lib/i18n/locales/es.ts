@@ -124,6 +124,8 @@ const es: Catalog = {
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',
+    over_remote_limit:
+      '{device} tiene {count} comandos. Su página en un mando con pantalla táctil solo muestra los primeros {max}, salvo que elija sus botones. Los demás siguen funcionando desde esta aplicación y desde las teclas y los botones en pantalla que les asigne.',
     not_found: 'Este dispositivo no está en el Hub.',
     load_failed: 'No se pudieron leer los dispositivos del Hub: {error}',
     refresh_failed: 'Puede que esta lista no esté al día: no se pudo volver a leer el Hub.',
@@ -1371,6 +1373,23 @@ const es: Catalog = {
     download_note: 'Descarga un punto de restauración antes de hacer cambios grandes.',
     bundle_hint: 'Todo, incluido el ID del Hub. Contiene contraseñas y claves: no la compartas.',
     secret_hint: 'Contiene contraseñas: no la compartas.',
+    bundle_hint_no_secrets: 'Todo menos las contraseñas y las claves, incluido el ID del Hub.',
+    secrets: 'Incluir contraseñas y claves',
+    secrets_hint:
+      'Desactivado: una restauración en este Hub conserva las suyas; en otro Hub las introduces de nuevo.',
+    secrets_warning:
+      'Los archivos contienen entonces la contraseña del Wi-Fi, los hashes de las contraseñas de las cuentas, la contraseña de MQTT, las contraseñas y los tokens de dispositivos y plugins, y las claves Bluetooth. Quien tenga uno puede usarlas: no lo compartas nunca.',
+    secrets_old_firmware:
+      'El firmware de este Hub no puede omitir las contraseñas y las claves: las descargas las contienen. No las compartas nunca.',
+    secrets_typed:
+      'Una clave que escribiste en la dirección, el texto o los datos de un comando HTTP o TCP queda en el archivo: revísalo antes de compartirlo.',
+    left_out:
+      'No están en el archivo: contraseñas o claves de {parts}. El Hub conserva las suyas si las tiene.',
+    left_out_old_firmware:
+      'Este archivo no tiene contraseñas ni claves de {parts}, y el firmware de este Hub borraría las de MQTT y de los dispositivos. Actualiza antes el Hub.',
+    secrets_kept: 'El Hub conservó sus propias contraseñas y claves: {parts}',
+    secrets_missing: 'Introduce de nuevo estas contraseñas o vuelve a emparejar: {parts}',
+    secrets_removed: 'Estas contraseñas o claves se eliminaron, el archivo no las tiene: {parts}',
     download_failed: 'La descarga ha fallado: {error}',
     restore: 'Restaurar',
     type: 'Tipo de copia de seguridad',
@@ -2415,6 +2434,9 @@ const es: Catalog = {
     check: 'Comprobar',
     found: 'La versión {version} está disponible.',
     check_failed: 'El Hub no pudo buscar actualizaciones: {error}',
+    auto_check: 'Buscar actualizaciones cada día',
+    auto_check_hint:
+      'Una vez al día, y unos minutos después de arrancar, el Hub lee un pequeño archivo público de su fuente de actualizaciones para saber si hay una versión nueva. No envía nada sobre sí mismo y no instala nada por su cuenta.',
     token: 'Token de GitHub',
     token_hint: 'Solo para un origen privado: se envía con Comprobar e Instalar, nunca se guarda.',
     token_invalid: 'Un token solo tiene letras, cifras, - y _.',
@@ -2570,7 +2592,7 @@ const es: Catalog = {
     start: 'Volver',
     warn_title: '¿Volver al firmware original?',
     warn_message:
-      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad.',
+      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad, con las contraseñas si vas a necesitarlas.',
     continue: 'Continuar',
     confirm_title: 'Escribe {word} para volver atrás',
     confirm_message: 'La aplicación no podrá deshacerlo. Escribe {word} para confirmar.',

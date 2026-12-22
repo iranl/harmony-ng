@@ -13,7 +13,7 @@
   import { untrack } from 'svelte';
   import { CommandsPartlySaved, type CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
-  import { matcher, nameKey, type TransportChoice } from '../devices';
+  import { matcher, nameKey, REMOTE_COMMANDS_MAX, type TransportChoice } from '../devices';
   import {
     hasCommand,
     importFields,
@@ -21,7 +21,6 @@
     namesOfCode,
     type ImportCode,
   } from './add-command';
-  import { REMOTE_COMMANDS_MAX } from './climate';
   import type { CreatorRequest } from './request.svelte';
 
   /**

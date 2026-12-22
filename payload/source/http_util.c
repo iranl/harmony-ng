@@ -244,7 +244,7 @@ uint32_t crc32_simple(const unsigned char *buf, size_t len) {
     for (size_t i = 0; i < len; i++) {
         crc ^= buf[i];
         for (int j = 0; j < 8; j++) {
-            crc = (crc >> 1) ^ (0xEDB88320 & (-(int)(crc & 1)));
+            crc = (crc >> 1) ^ (0xEDB88320 & (0u - (crc & 1)));
         }
     }
     return ~crc;
@@ -578,4 +578,20 @@ int is_proc_running(const char *proc_name) {
     if (is_rf) { s_rf_running = running; s_rf_time = now; }
     if (is_bt) { s_bt_running = running; s_bt_time = now; }
     return running;
+}
+
+size_t btstack_tlv_unpad(const unsigned char *data, size_t len) {
+    if (!data || len < 8 || memcmp(data, "BTstack", 7) != 0) return len;
+    size_t pos = 8;
+    while (len - pos >= 8) {
+        const unsigned char *e = data + pos + 4;
+        uint32_t vlen = ((uint32_t)e[0] << 24) | ((uint32_t)e[1] << 16) | ((uint32_t)e[2] << 8) | e[3];
+        if (vlen > len - pos - 8) return len;
+        pos += 8 + vlen;
+    }
+    size_t rest = len - pos;
+    if (rest == 0 || rest > 2) return len;
+    for (size_t i = pos; i < len; i++)
+        if (data[i] != 0) return len;
+    return pos;
 }

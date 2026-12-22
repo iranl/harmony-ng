@@ -74,7 +74,7 @@ class UpdateCheck(unittest.TestCase):
         text = SCRIPT.read_text()
         head = text[text.index('OTA_STABLE="'):text.index("TIMESTAMP=")]
         names = ("get_local_version", "is_version_newer", "version_fields", "offer_rule", "source_version",
-                 "pick_official_branch", "do_check")
+                 "pick_official_branch", "write_if_changed", "do_check")
         if real_fetch:
             names = ("fetch_usable", "download_retry") + names
         funcs = "".join(function_text(text, n) for n in names)

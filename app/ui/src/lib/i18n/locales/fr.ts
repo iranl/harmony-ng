@@ -125,6 +125,8 @@ const fr: Catalog = {
     no_match: 'Aucun appareil ni aucune commande ne correspond à « {query} ».',
     no_command_match: 'Aucune commande ne correspond à « {query} ».',
     no_commands: 'Cet appareil n’a pas encore de commande.',
+    over_remote_limit:
+      '{device} a {count} commandes. Sa page sur une télécommande à écran tactile n’affiche que les {max} premières, sauf si vous choisissez ses boutons. Les autres fonctionnent toujours depuis cette application, et depuis les touches et les boutons à l’écran que vous leur attribuez.',
     not_found: 'Cet appareil n’est pas sur le Hub.',
     load_failed: 'Les appareils n’ont pas pu être lus sur le Hub : {error}',
     refresh_failed: 'Cette liste n’est peut-être plus à jour : le Hub n’a pas pu être relu.',
@@ -1385,6 +1387,24 @@ const fr: Catalog = {
     bundle_hint:
       'Tout, identifiant du Hub compris. Contient des mots de passe et des clés : ne la partagez pas.',
     secret_hint: 'Contient des mots de passe : ne la partagez pas.',
+    bundle_hint_no_secrets: 'Tout sauf les mots de passe et les clés, identifiant du Hub compris.',
+    secrets: 'Inclure les mots de passe et les clés',
+    secrets_hint:
+      'Désactivé : une restauration sur ce Hub garde les siens ; sur un autre Hub, vous les saisissez de nouveau.',
+    secrets_warning:
+      'Les fichiers contiennent alors le mot de passe Wi-Fi, les empreintes des mots de passe des comptes, le mot de passe MQTT, les mots de passe et jetons des appareils et des plugins, et les clés Bluetooth. Toute personne qui en a un peut les utiliser : ne les partagez jamais.',
+    secrets_old_firmware:
+      'Le firmware de ce Hub ne sait pas retirer les mots de passe et les clés : les téléchargements les contiennent. Ne les partagez jamais.',
+    secrets_typed:
+      'Une clé saisie dans l’adresse, le texte ou les données d’une commande HTTP ou TCP reste dans le fichier : vérifiez avant de le partager.',
+    left_out:
+      'Absents du fichier : mots de passe ou clés de {parts}. Le Hub garde les siens quand il les a.',
+    left_out_old_firmware:
+      'Ce fichier n’a pas les mots de passe ni les clés de {parts}, et le firmware de ce Hub effacerait ceux de MQTT et des appareils. Mettez d’abord le Hub à jour.',
+    secrets_kept: 'Le Hub a gardé ses propres mots de passe et clés : {parts}',
+    secrets_missing: 'Saisissez de nouveau ces mots de passe, ou refaites l’appairage : {parts}',
+    secrets_removed:
+      'Ces mots de passe ou clés ont été supprimés, le fichier ne les contient pas : {parts}',
     download_failed: 'Échec du téléchargement : {error}',
     restore: 'Restaurer',
     type: 'Type de sauvegarde',
@@ -2436,6 +2456,9 @@ const fr: Catalog = {
     check: 'Vérifier',
     found: 'La version {version} est disponible.',
     check_failed: 'Le Hub n’a pas pu chercher de mise à jour : {error}',
+    auto_check: 'Rechercher les mises à jour chaque jour',
+    auto_check_hint:
+      'Une fois par jour, et quelques minutes après son démarrage, le Hub lit un petit fichier public sur sa source de mise à jour pour savoir si une nouvelle version est sortie. Il n’envoie rien sur lui-même et n’installe rien de lui-même.',
     token: 'Jeton GitHub',
     token_hint:
       'Pour une source de mises à jour privée uniquement : envoyé avec Vérifier et Installer, jamais enregistré.',
@@ -2594,7 +2617,7 @@ const fr: Catalog = {
     start: 'Revenir',
     warn_title: 'Revenir au firmware d’origine ?',
     warn_message:
-      'Les appareils, activités, affectations de touches, comptes, réglages MQTT, appairages Bluetooth, la configuration Wi-Fi et l’accès SSH sont supprimés. Faites d’abord une sauvegarde.',
+      'Les appareils, activités, affectations de touches, comptes, réglages MQTT, appairages Bluetooth, la configuration Wi-Fi et l’accès SSH sont supprimés. Faites d’abord une sauvegarde, avec les mots de passe si vous en aurez besoin.',
     continue: 'Continuer',
     confirm_title: 'Tapez {word} pour revenir en arrière',
     confirm_message: 'L’application ne pourra pas l’annuler. Tapez {word} pour confirmer.',

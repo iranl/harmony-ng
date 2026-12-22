@@ -568,6 +568,52 @@ static enum http_role validate_pat_token(const char *token, const struct user_ac
     return role;
 }
 
+/* The switch in users.json: on when the file does not say */
+static int accounts_json_enabled(const cJSON *root) {
+    const cJSON *j_en = cJSON_GetObjectItemCaseSensitive(root, "auth_enabled");
+    return j_en ? (cJSON_IsTrue(j_en) || (cJSON_IsNumber(j_en) && j_en->valueint != 0)) : 1;
+}
+
+/* One entry of users.json; 0 when it is no account. *has_password: it holds a plain password */
+static int account_from_json(const cJSON *it, struct user_account *acc, int *has_password) {
+    const cJSON *ju = cJSON_GetObjectItemCaseSensitive(it, "username");
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(it, "password");
+    const cJSON *jha = cJSON_GetObjectItemCaseSensitive(it, "ha1");
+    const cJSON *jr = cJSON_GetObjectItemCaseSensitive(it, "role");
+    if (!cJSON_IsString(ju)) return 0;
+    if (strlen(ju->valuestring) >= MAX_USERNAME_LEN) {
+        printf("[-] AUTH: skipping account with a name of %u bytes or more\n", (unsigned)MAX_USERNAME_LEN);
+        return 0;
+    }
+    memset(acc, 0, sizeof(*acc));
+    strncpy(acc->username, ju->valuestring, sizeof(acc->username) - 1);
+    if (cJSON_IsString(jha) && (strlen(jha->valuestring) == 64 || strlen(jha->valuestring) == 32)) {
+        strncpy(acc->ha1, jha->valuestring, sizeof(acc->ha1) - 1);
+    } else if (cJSON_IsString(jp) && jp->valuestring[0]) {
+        compute_ha1(acc->username, HARMONY_AUTH_REALM, jp->valuestring, acc->ha1);
+    }
+    acc->role = (cJSON_IsString(jr) && strcasecmp(jr->valuestring, "user") == 0) ? ROLE_USER : ROLE_ADMIN;
+    *has_password = cJSON_IsString(jp);
+    return 1;
+}
+
+int http_auth_accounts_lock_out(const cJSON *root) {
+    if (!accounts_json_enabled(root)) return 0;
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "users");
+    if (!cJSON_IsArray(arr)) return 1;
+    int count = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, arr) {
+        struct user_account acc;
+        int has_password;
+        if (count >= MAX_HTTP_USERS) break;
+        if (!account_from_json(it, &acc, &has_password)) continue;
+        if (acc.role == ROLE_ADMIN && acc.username[0] && acc.ha1[0]) return 0;
+        count++;
+    }
+    return 1;
+}
+
 int load_user_accounts(struct user_account *users, int max_users, int *auth_enabled) {
     if (auth_enabled) *auth_enabled = 0;
     int count = 0;
@@ -583,43 +629,19 @@ int load_user_accounts(struct user_account *users, int max_users, int *auth_enab
         free(json_txt);
         if (root) {
             users_file_broken = 0;
-            cJSON *j_en = cJSON_GetObjectItemCaseSensitive(root, "auth_enabled");
-            int is_en = j_en ? (cJSON_IsTrue(j_en) || (cJSON_IsNumber(j_en) && j_en->valueint != 0)) : 1;
+            int is_en = accounts_json_enabled(root);
             int needs_resave = 0;
             cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "users");
             if (arr && cJSON_IsArray(arr)) {
                 const cJSON *it = NULL;
                 cJSON_ArrayForEach(it, arr) {
                     if (users && count >= max_users) break;
-                    cJSON *ju = cJSON_GetObjectItemCaseSensitive(it, "username");
-                    cJSON *jp = cJSON_GetObjectItemCaseSensitive(it, "password");
-                    cJSON *jha = cJSON_GetObjectItemCaseSensitive(it, "ha1");
-                    cJSON *jr = cJSON_GetObjectItemCaseSensitive(it, "role");
-                    if (ju && cJSON_IsString(ju) && strlen(ju->valuestring) >= MAX_USERNAME_LEN) {
-                        printf("[-] AUTH: skipping account with a name of %u bytes or more\n", (unsigned)MAX_USERNAME_LEN);
-                        continue;
-                    }
-                    if (ju && cJSON_IsString(ju)) {
-                        if (users && count < max_users) {
-                            /* The caller's array is not initialized: a 64-character ha1 copied
-                             * with strncpy would have no terminator */
-                            memset(&users[count], 0, sizeof(users[count]));
-                            strncpy(users[count].username, ju->valuestring, sizeof(users[count].username) - 1);
-                            users[count].password[0] = '\0';
-                            if (jha && cJSON_IsString(jha) && (strlen(jha->valuestring) == 64 || strlen(jha->valuestring) == 32)) {
-                                strncpy(users[count].ha1, jha->valuestring, sizeof(users[count].ha1) - 1);
-                            } else if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
-                                compute_ha1(users[count].username, HARMONY_AUTH_REALM, jp->valuestring, users[count].ha1);
-                                needs_resave = 1;
-                            } else {
-                                users[count].ha1[0] = '\0';
-                            }
-                            if (jp && cJSON_IsString(jp)) needs_resave = 1;
-                            const char *rstr = (jr && cJSON_IsString(jr)) ? jr->valuestring : "admin";
-                            users[count].role = (strcasecmp(rstr, "user") == 0) ? ROLE_USER : ROLE_ADMIN;
-                        }
-                        count++;
-                    }
+                    struct user_account acc;
+                    int has_password = 0;
+                    if (!account_from_json(it, &acc, &has_password)) continue;
+                    if (has_password) needs_resave = 1;
+                    if (users) users[count] = acc;
+                    count++;
                 }
             }
             /* Enabled with no account left also fails closed (only loopback and SSH get in) */

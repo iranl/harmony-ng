@@ -3,6 +3,7 @@
  * 3.81 V within seconds of the screen turning on, back at rest after the blank. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "remote_battery.h"
 
 static int g_failures = 0;
@@ -187,6 +188,53 @@ int main(void) {
     CHECK(remote_battery_report_due(&r, 125000, 77, true, true), "screen on, 3 points, a minute later");
     CHECK(!remote_battery_report_due(&r, 400000, 77, true, false), "screen off and no change: the interval");
     CHECK(remote_battery_report_due(&r, 425000, 77, true, false), "the 5-minute interval");
+
+    /* 8. a restart of remote_ui: seen on an Elite after an update, 100 -> 72 % at 3.840 V and
+     *    100 -> 81 % at 3.871 V, the curve's value of the first reading under load */
+    char path[] = "/tmp/test_remote_battery_XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0, "temporary file");
+    close(fd);
+    remote_battery_filter_init(&f);
+    remote_battery_filter_step(&f, 3950, false, false, true, 0);
+    CHECK(remote_battery_filter_step(&f, 3840, false, false, false, 1000) == 100, "the same run holds 100 %");
+    f.chg_offset_mv = 170;
+    CHECK(remote_battery_state_save(&f, path, 5000000), "state saved");
+    remote_batt_filter_t g;
+    remote_battery_filter_init(&g);
+    CHECK(remote_battery_filter_step(&g, 3840, false, false, false, 1000) == 72, "a new run without the state: 72 %");
+    remote_battery_filter_init(&g);
+    CHECK(remote_battery_state_load(&g, path, 5002000) && g.pct == 100 && g.chg_offset_mv == 170,
+          "the new run has the percentage and the charging offset");
+    g.last_drop_ms = 2000;
+    CHECK(remote_battery_filter_step(&g, 3840, false, false, false, 3000) == 100, "and holds it under load");
+    CHECK(remote_battery_filter_step(&g, 3840, false, false, false, 2000 + REMOTE_BATT_DROP_STEP_MS) == 99,
+          "then one point per step");
+    CHECK(remote_battery_filter_step(&g, 3800, false, false, true, 200000) == 60, "a rested reading corrects it");
+    /* charged while it was not running: the charging reading raises it */
+    f.pct = 40;
+    CHECK(remote_battery_state_save(&f, path, 5000000), "state saved");
+    remote_battery_filter_init(&g);
+    CHECK(remote_battery_state_load(&g, path, 5002000) &&
+          remote_battery_filter_step(&g, 4020, true, false, false, 3000) == 75, "a restart on the charger goes up");
+    /* too old, from a later time (another boot), damaged, missing: nothing is taken */
+    remote_battery_filter_init(&g);
+    CHECK(remote_battery_state_load(&g, path, 5000000 + REMOTE_BATT_STATE_MAX_AGE_MS), "10 minutes old: taken");
+    remote_battery_filter_init(&g);
+    CHECK(!remote_battery_state_load(&g, path, 5000001 + REMOTE_BATT_STATE_MAX_AGE_MS), "older: not taken");
+    CHECK(!remote_battery_state_load(&g, path, 4999999), "a time that has not come yet: not taken");
+    static const char *const bad[] = { "", "90", "90 100", "101 100 5000000", "-1 100 5000000", "90 0 5000000",
+                                       "90 251 5000000", "x 100 5000000" };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        FILE *fp = fopen(path, "w");
+        if (fp) { fputs(bad[i], fp); fclose(fp); }
+        CHECK(!remote_battery_state_load(&g, path, 5002000), bad[i]);
+    }
+    unlink(path);
+    CHECK(!remote_battery_state_load(&g, path, 5002000) && g.pct == 0xFF && g.chg_offset_mv == REMOTE_BATT_CHARGE_OFFSET_MV,
+          "a missing file; none of these changed the filter");
+    remote_battery_filter_init(&g);
+    CHECK(!remote_battery_state_save(&g, path, 0), "no reading yet: nothing saved");
 
     if (g_failures) { printf("[-] %d battery filter checks failed\n", g_failures); return 1; }
     printf("[+] All battery filter checks passed\n");

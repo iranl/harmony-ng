@@ -125,6 +125,8 @@ const it: Catalog = {
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
+    over_remote_limit:
+      '{device} ha {count} comandi. La sua pagina su un telecomando con touchscreen mostra solo i primi {max}, a meno che tu non scelga i suoi pulsanti. Gli altri funzionano comunque da questa app e dai tasti e pulsanti sullo schermo a cui li assegni.',
     not_found: 'Questo dispositivo non è sull’Hub.',
     load_failed: 'Impossibile leggere i dispositivi dall’Hub: {error}',
     refresh_failed: 'Questo elenco potrebbe non essere aggiornato: impossibile rileggere l’Hub.',
@@ -1371,6 +1373,23 @@ const it: Catalog = {
     download_note: 'Scarica un punto di ripristino prima di grandi modifiche.',
     bundle_hint: 'Tutto, ID dell’Hub compreso. Contiene password e chiavi: non condividerlo.',
     secret_hint: 'Contiene password: non condividerlo.',
+    bundle_hint_no_secrets: 'Tutto tranne le password e le chiavi, ID dell’Hub compreso.',
+    secrets: 'Includi password e chiavi',
+    secrets_hint:
+      'Disattivato: un ripristino su questo Hub mantiene le sue; su un altro Hub le inserisci di nuovo.',
+    secrets_warning:
+      'I file contengono allora la password Wi-Fi, gli hash delle password degli account, la password MQTT, le password e i token di dispositivi e plugin e le chiavi Bluetooth. Chi ne ha uno può usarle: non condividerlo mai.',
+    secrets_old_firmware:
+      'Il firmware di questo Hub non può escludere le password e le chiavi: i download le contengono. Non condividerli mai.',
+    secrets_typed:
+      'Una chiave digitata nell’indirizzo, nel testo o nei dati di un comando HTTP o TCP resta nel file: controlla prima di condividerlo.',
+    left_out: 'Non nel file: password o chiavi di {parts}. L’Hub mantiene le sue se le ha.',
+    left_out_old_firmware:
+      'Questo file non ha password o chiavi per {parts}, e il firmware di questo Hub cancellerebbe quelle di MQTT e dei dispositivi. Aggiorna prima l’Hub.',
+    secrets_kept: 'L’Hub ha mantenuto le proprie password e chiavi: {parts}',
+    secrets_missing: 'Inserisci di nuovo queste password o ripeti l’abbinamento: {parts}',
+    secrets_removed:
+      'Queste password o chiavi sono state rimosse, il file non le contiene: {parts}',
     download_failed: 'Download non riuscito: {error}',
     restore: 'Ripristina',
     type: 'Tipo di backup',
@@ -2416,6 +2435,9 @@ const it: Catalog = {
     check: 'Controlla',
     found: 'È disponibile la versione {version}.',
     check_failed: 'L’Hub non è riuscito a cercare aggiornamenti: {error}',
+    auto_check: 'Cerca aggiornamenti ogni giorno',
+    auto_check_hint:
+      'Una volta al giorno, e qualche minuto dopo l’avvio, l’Hub legge un piccolo file pubblico dalla sua fonte di aggiornamento per sapere se è uscita una nuova versione. Non invia nulla su di sé e non installa nulla da solo.',
     token: 'Token GitHub',
     token_hint: 'Solo per un’origine privata: inviato con Controlla e Installa, mai salvato.',
     token_invalid: 'Un token contiene solo lettere, cifre, - e _.',
@@ -2571,7 +2593,7 @@ const it: Catalog = {
     start: 'Torna indietro',
     warn_title: 'Tornare al firmware originale?',
     warn_message:
-      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup.',
+      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup, con le password se ti serviranno.',
     continue: 'Continua',
     confirm_title: 'Digita {word} per tornare indietro',
     confirm_message: 'L’app non potrà annullarlo. Digita {word} per confermare.',

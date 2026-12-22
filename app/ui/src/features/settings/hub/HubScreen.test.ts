@@ -152,6 +152,25 @@ describe('HubScreen', () => {
     await waitFor(() => expect(name).toBeEnabled());
   });
 
+  it('turns the Hub’s own daily update check off, on a Hub that has it', async () => {
+    const { http, stored } = fakeHub({ ...hubSettingsFixture, auto_update_check: true });
+    renderScreen(http);
+    const daily = await screen.findByRole('switch', { name: /Check for updates every day/ });
+    expect(daily).toBeChecked();
+    expect(screen.getByText(/sends nothing about itself/)).toBeInTheDocument();
+    await userEvent.click(daily);
+    await userEvent.click(save());
+    expect(http.post).toHaveBeenCalledWith('/api/settings', { auto_update_check: false });
+    expect(stored.auto_update_check).toBe(false);
+  });
+
+  it('shows no daily check switch on a Hub too old to have it', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    await screen.findByRole('textbox', { name: 'Hub name' });
+    expect(screen.queryByRole('switch', { name: /Check for updates every day/ })).toBeNull();
+  });
+
   it('opens unchanged on a Hub that stores the default source by its address', async () => {
     const { http } = fakeHub({
       ...hubSettingsFixture,

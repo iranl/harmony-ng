@@ -125,6 +125,8 @@ const nb: Catalog = {
     no_match: 'Ingen enhet eller kommando samsvarer med «{query}».',
     no_command_match: 'Ingen kommando samsvarer med «{query}».',
     no_commands: 'Denne enheten har ingen kommandoer ennå.',
+    over_remote_limit:
+      '{device} har {count} kommandoer. Siden til enheten på en fjernkontroll med berøringsskjerm viser bare de første {max}, med mindre du velger knappene selv. De andre virker fortsatt fra denne appen og fra tastene og skjermknappene du gir dem.',
     not_found: 'Denne enheten finnes ikke på huben.',
     load_failed: 'Enhetene kunne ikke leses fra huben: {error}',
     refresh_failed: 'Denne listen kan være utdatert: huben kunne ikke leses på nytt.',
@@ -1369,6 +1371,23 @@ const nb: Catalog = {
     download_note: 'Last ned et gjenopprettingspunkt før store endringer.',
     bundle_hint: 'Alt, inkludert hub-ID-en. Inneholder passord og nøkler: hold den privat.',
     secret_hint: 'Inneholder passord: hold den privat.',
+    bundle_hint_no_secrets: 'Alt unntatt passord og nøkler, inkludert hub-ID-en.',
+    secrets: 'Ta med passord og nøkler',
+    secrets_hint:
+      'Av: en gjenoppretting på denne huben beholder sine egne, på en annen hub skriver du dem inn på nytt.',
+    secrets_warning:
+      'Filene inneholder da Wi-Fi-passordet, passordhashene til kontoene, MQTT-passordet, passord og tokener for enheter og plugins, og Bluetooth-nøklene. Alle som har en fil, kan bruke dem: del den aldri.',
+    secrets_old_firmware:
+      'Fastvaren på denne huben kan ikke utelate passord og nøkler: nedlastingene inneholder dem. Del dem aldri.',
+    secrets_typed:
+      'En nøkkel du har skrevet i adressen, teksten eller dataene til en HTTP- eller TCP-kommando, blir værende i filen: sjekk før du deler den.',
+    left_out:
+      'Ikke i filen: passord eller nøkler for {parts}. Huben beholder sine egne der den har dem.',
+    left_out_old_firmware:
+      'Denne filen har ingen passord eller nøkler for {parts}, og fastvaren på denne huben ville slettet dem for MQTT og enheter. Oppdater huben først.',
+    secrets_kept: 'Huben beholdt sine egne passord og nøkler: {parts}',
+    secrets_missing: 'Skriv inn disse passordene på nytt, eller par på nytt: {parts}',
+    secrets_removed: 'Disse passordene eller nøklene ble fjernet, filen har dem ikke: {parts}',
     download_failed: 'Nedlastingen mislyktes: {error}',
     restore: 'Gjenopprett',
     type: 'Type sikkerhetskopi',
@@ -2401,6 +2420,9 @@ const nb: Catalog = {
     check: 'Se etter',
     found: 'Versjon {version} er tilgjengelig.',
     check_failed: 'Huben kunne ikke se etter oppdateringer: {error}',
+    auto_check: 'Se etter oppdateringer hver dag',
+    auto_check_hint:
+      'Én gang om dagen, og noen minutter etter oppstart, leser huben én liten offentlig fil fra oppdateringskilden sin for å se om en ny versjon er ute. Den sender ingenting om seg selv og installerer ingenting på egen hånd.',
     token: 'GitHub-token',
     token_hint:
       'Bare for en privat oppdateringskilde: sendes med Se etter og Installer, lagres aldri.',
@@ -2556,7 +2578,7 @@ const nb: Catalog = {
     start: 'Gå tilbake',
     warn_title: 'Gå tilbake til den originale fastvaren?',
     warn_message:
-      'Enheter, aktiviteter, knappeoppsett, kontoer, MQTT-innstillinger, Bluetooth-paringer, Wi-Fi-oppsettet og SSH-tilgang slettes. Lagre en sikkerhetskopi først.',
+      'Enheter, aktiviteter, knappeoppsett, kontoer, MQTT-innstillinger, Bluetooth-paringer, Wi-Fi-oppsettet og SSH-tilgang slettes. Lagre en sikkerhetskopi først, med passordene hvis du trenger dem.',
     continue: 'Fortsett',
     confirm_title: 'Skriv {word} for å gå tilbake',
     confirm_message: 'Dette kan ikke angres fra appen. Skriv {word} for å bekrefte.',

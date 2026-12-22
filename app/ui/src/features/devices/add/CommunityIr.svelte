@@ -15,16 +15,10 @@
   } from '../../../lib/services/community-ir';
   import type { IrFileCommand } from '../../../lib/services/ir-files';
   import type { Device } from '../../../lib/services/types';
-  import type { TransportChoice } from '../devices';
+  import { REMOTE_COMMANDS_MAX, type TransportChoice } from '../devices';
   import ClimatePicker from './ClimatePicker.svelte';
   import CodeImportList from './CodeImportList.svelte';
-  import {
-    climateMatch,
-    climateOptions,
-    firstChoice,
-    REMOTE_COMMANDS_MAX,
-    type ClimateChoice,
-  } from './climate';
+  import { climateMatch, climateOptions, firstChoice, type ClimateChoice } from './climate';
   import { communityCode, SOURCE_NAMES } from './community';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';

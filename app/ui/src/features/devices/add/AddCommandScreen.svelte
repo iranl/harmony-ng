@@ -54,6 +54,7 @@
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
+  import RemoteLimitNotice from '../RemoteLimitNotice.svelte';
   import IrLearn from './IrLearn.svelte';
   import IrPaste from './IrPaste.svelte';
   import HarmonyArchive from './HarmonyArchive.svelte';
@@ -352,6 +353,7 @@
 
 {#snippet creators(device: Device, choice: TransportChoice)}
   <div class="page">
+    <RemoteLimitNotice {device} />
     {#if choices.length > 1}
       <SelectField
         label={t('commands.transport_filter')}

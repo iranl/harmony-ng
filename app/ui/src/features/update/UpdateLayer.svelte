@@ -13,7 +13,7 @@
    * The app-wide part of a Hub update (docs/UI_INVENTORY.md 2.2.03, 16.18): the question before
    * an install, and the overlay that blocks the app while the Hub installs, restarts and comes
    * back. It reads the update state on every connection and update event, and every few seconds
-   * while it follows one.
+   * while it follows one. After the first read it has the Hub check when its last check is old.
    */
   interface Props {
     hub: Pick<HubStore, 'connection' | 'resyncCount' | 'updateState'>;
@@ -30,7 +30,8 @@
   $effect(() => {
     void hub.resyncCount;
     void hub.updateState;
-    if (hub.connection === 'connected') untrack(() => void update.read());
+    if (hub.connection === 'connected')
+      untrack(() => void update.read().then(() => update.checkIfStale()));
   });
 
   // A pushed `restarting` can be over before the next read.

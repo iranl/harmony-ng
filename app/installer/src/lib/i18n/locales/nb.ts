@@ -259,6 +259,7 @@ const nb: InstallerCatalog = {
       saved: 'Lagret og kontrollert: {path}',
       remote_system: 'Fjernkontrollen kjører allerede Linux 6.18-systemet',
       remote_saving: 'Sikkerhetskopierer /data, /opt/luadraws og /etc på fjernkontrollen',
+      skipped_none: 'Hoppet over: ingen sikkerhetskopi på denne datamaskinen å gå tilbake til',
     },
     kernel6: {
       kept: 'Huben beholder Linux 6.18-systemet sitt',

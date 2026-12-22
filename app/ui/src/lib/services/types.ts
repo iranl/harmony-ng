@@ -111,6 +111,10 @@ export interface UpdateStateEvent extends HubEventEnvelope {
   update_target?: string;
   /** Present only when `failed`. */
   update_error?: string;
+  /** What the last check found (docs/API.md 2.1); absent from an older Hub. */
+  update_available?: boolean;
+  remote_version?: string;
+  last_check?: number | null;
 }
 
 export interface BtHost {
@@ -606,6 +610,8 @@ export interface HubSettings {
   legacy_enabled: boolean;
   update_repo: string;
   update_repo_default: string;
+  /** The Hub checks for a new release by itself every day; absent from an older Hub. */
+  auto_update_check?: boolean;
 }
 
 /** The connection of an HTTP or TCP device (docs/API.md 3.9): the device's own fields, or a combined device's `http` or `tcp`. */
@@ -1036,6 +1042,11 @@ export interface HubUpdateStatus extends Partial<UpdateChannelState> {
   bt_version?: string;
   /** The Hub's answer to "is there an update", the way back from a development build included. */
   update_available?: boolean;
+  /**
+   * When the last check got an answer (Unix seconds); null when none did since the Hub started.
+   * Absent from a Hub older than its own daily check.
+   */
+  last_check?: number | null;
   /** The kernel partition holds no bootable kernel after a failed update. */
   kernel_incomplete?: boolean;
   /** False when `remote_version` installs with the release bundle only. */
@@ -1527,11 +1538,33 @@ export interface PluginPairStatus {
   timeout_s?: number;
 }
 
+/** A password or key of a backup (docs/API.md 9.1): of a whole section, or of a field in one. */
+export interface BackupSecret {
+  section: string;
+  field?: string;
+  /** The device, and its command, the field belongs to. */
+  id?: string | number;
+  name?: string;
+  command?: string;
+}
+
+/** What a restore did with the passwords and keys of the file and of the Hub. */
+export interface RestoredSecrets {
+  /** Not in the file, and the Hub kept its own. */
+  kept: BackupSecret[];
+  /** Not in the file nor on the Hub: to be entered again. */
+  missing: BackupSecret[];
+  /** Stored before the restore, and gone with what it replaced. */
+  removed: BackupSecret[];
+}
+
 /** `POST /import` (docs/API.md 9.2). */
 export interface ImportResponse {
   ok: boolean;
   message?: string;
   warning?: string;
+  /** What the import did with the passwords and keys (docs/API.md 9.2), when it had any to settle. */
+  secrets?: RestoredSecrets;
   /** The import turned sign-in on: the accounts and tokens to check (docs/API.md 11.1). */
   auth_enabled?: boolean;
 }

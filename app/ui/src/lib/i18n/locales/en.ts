@@ -136,6 +136,8 @@ const en = {
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',
+    over_remote_limit:
+      '{device} has {count} commands. Its page on a touchscreen remote shows only the first {max}, unless you choose its buttons. The others still work from this app, and from the keys and on-screen buttons you give them.',
     not_found: 'This device is not on the Hub.',
     load_failed: 'The devices could not be read from the Hub: {error}',
     refresh_failed: 'This list may be out of date: the Hub could not be read again.',
@@ -1362,6 +1364,22 @@ const en = {
     download_note: 'Download a restore point before large changes.',
     bundle_hint: 'Everything, the Hub id included. Holds passwords and keys: keep it private.',
     secret_hint: 'Holds passwords: keep it private.',
+    bundle_hint_no_secrets: 'Everything but the passwords and keys, the Hub id included.',
+    secrets: 'Include passwords and keys',
+    secrets_hint: 'Off: a restore on this Hub keeps its own, on another Hub you enter them again.',
+    secrets_warning:
+      'The files then hold the Wi-Fi password, the accounts’ password hashes, the MQTT password, the passwords and tokens of devices and plugins, and the Bluetooth keys. Anyone who has one can use them: never share it.',
+    secrets_old_firmware:
+      'This Hub’s firmware cannot leave the passwords and keys out: the downloads hold them. Never share them.',
+    secrets_typed:
+      'A key you typed in the address, the text or the data of an HTTP or TCP command stays in the file: check before you share it.',
+    left_out:
+      'Not in the file: passwords or keys of {parts}. The Hub keeps its own where it has them.',
+    left_out_old_firmware:
+      'This file has no passwords or keys for {parts}, and this Hub’s firmware would clear those of MQTT and of devices. Update the Hub first.',
+    secrets_kept: 'The Hub kept its own passwords and keys: {parts}',
+    secrets_missing: 'Enter these passwords again, or pair again: {parts}',
+    secrets_removed: 'These passwords or keys were removed, the file does not have them: {parts}',
     download_failed: 'The download failed: {error}',
     restore: 'Restore',
     type: 'Backup type',
@@ -2379,6 +2397,9 @@ const en = {
     check: 'Check',
     found: 'Version {version} is available.',
     check_failed: 'The Hub could not check for updates: {error}',
+    auto_check: 'Check for updates every day',
+    auto_check_hint:
+      'Once a day, and a few minutes after it starts, the Hub reads one small public file from its update source to see whether a new version is out. It sends nothing about itself and installs nothing on its own.',
     token: 'GitHub token',
     token_hint: 'For a private update source only: sent with Check and Install, never stored.',
     token_invalid: 'A token has letters, digits, - and _ only.',
@@ -2532,7 +2553,7 @@ const en = {
     start: 'Revert',
     warn_title: 'Revert to the stock firmware?',
     warn_message:
-      'Devices, activities, button maps, accounts, MQTT settings, Bluetooth pairings, the Wi-Fi setup and SSH access are deleted. Save a backup first.',
+      'Devices, activities, button maps, accounts, MQTT settings, Bluetooth pairings, the Wi-Fi setup and SSH access are deleted. Save a backup first, with the passwords if you will need them.',
     continue: 'Continue',
     confirm_title: 'Type {word} to revert',
     confirm_message: 'This cannot be undone from the app. Type {word} to confirm.',

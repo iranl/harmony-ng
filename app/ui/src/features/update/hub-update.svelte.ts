@@ -33,6 +33,8 @@ const INSTALL_LIMIT_MS = 30 * 60_000;
 const RESTART_LIMIT_MS = 5 * 60_000;
 /** A Hub from before `update_state` reports `idle` at once when its update did not start. */
 const IDLE_LIMIT_MS = 60_000;
+/** A last check older than this, or unknown, is done again when the app opens. */
+const STALE_CHECK_MS = 24 * 60 * 60_000;
 
 interface Follow {
   /** The version that ran before the update. */
@@ -97,6 +99,9 @@ export class HubUpdate {
 
   private follow: Follow | null = null;
   private reads = 0;
+  private staleChecked = false;
+  /** A `GET /api/update-status` answered: a pushed state alone has no `last_check` to judge. */
+  private statusRead = false;
 
   constructor(
     private readonly http: Pick<HubHttpClient, 'get' | 'post'>,
@@ -118,6 +123,7 @@ export class HubUpdate {
     }
     // A later read is under way: this answer is older.
     if (read !== this.reads) return;
+    this.statusRead = true;
     this.status = status;
     this.advance(status);
   }
@@ -127,6 +133,24 @@ export class HubUpdate {
     const result = await checkForUpdate(this.http, token);
     await this.read();
     return result;
+  }
+
+  /**
+   * Once after the app opens, when the state is read: asks the Hub for a check when its last one
+   * is more than a day old or unknown (a Hub from before its own daily check, a Hub just started).
+   * A check refused or failed leaves the banner as it was; the next app start asks again.
+   */
+  async checkIfStale(): Promise<void> {
+    const status = this.status;
+    if (this.staleChecked || !this.statusRead || !status || status.updating) return;
+    this.staleChecked = true;
+    const last = status.last_check;
+    if (typeof last === 'number' && this.now() - last * 1000 < STALE_CHECK_MS) return;
+    try {
+      await this.check();
+    } catch {
+      // Out of reach, or not allowed (a development channel while sign-in is off)
+    }
   }
 
   /** Changes the update channel (docs/API.md 2.2); the Hub clears its last check. */

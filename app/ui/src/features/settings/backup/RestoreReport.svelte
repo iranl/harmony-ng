@@ -5,7 +5,8 @@
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import type { RestoreComparison } from '../../../lib/services/backup';
   import type { HubHttpClient } from '../../../lib/services/http';
-  import { partLabel } from './parts';
+  import type { RestoredSecrets } from '../../../lib/services/types';
+  import { partLabel, secretOwners } from './parts';
   import type { RestoreJob } from './restore-job.svelte';
 
   /**
@@ -21,6 +22,11 @@
     ['differing', 'backup.report_differing'],
     ['kept', 'backup.report_kept'],
     ['unchecked', 'backup.report_unchecked'],
+  ];
+
+  const secretLines: [keyof RestoredSecrets, MessageKey][] = [
+    ['kept', 'backup.secrets_kept'],
+    ['removed', 'backup.secrets_removed'],
   ];
 
   // The Hub's own words, under Details (docs/UI_DESIGN.md 10.3).
@@ -73,6 +79,20 @@
           {/if}
         {/each}
       </ul>
+    {/if}
+    {#if phase.phase === 'done' && phase.secrets}
+      {@const secrets = phase.secrets}
+      {#if secrets.missing.length > 0}
+        <Banner
+          tone="warning"
+          message={t('backup.secrets_missing', { parts: secretOwners(secrets.missing) })}
+        />
+      {/if}
+      {#each secretLines as [group, key] (group)}
+        {#if secrets[group].length > 0}
+          <p class="line">{t(key, { parts: secretOwners(secrets[group]) })}</p>
+        {/if}
+      {/each}
     {/if}
     {#if phase.phase === 'done' && phase.signInOn}
       <p class="line">{t('backup.sign_in_on')}</p>

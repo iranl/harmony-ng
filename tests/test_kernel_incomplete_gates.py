@@ -63,6 +63,9 @@ def main():
         check(st == 200 and r.get("kernel_incomplete") is False, "status without the mark: kernel_incomplete false", r)
         st, r = hub.http_post("/api/system-action", {"action": "reboot"})
         check(st == 200, "reboot without the mark: accepted (test build does not run it)", (st, r))
+        for confirm in ({}, {"confirm": "yes"}):
+            st, r = hub.http_post("/api/system-action", dict(confirm, action="factory_reset"))
+            check(st == 400 and "RESET" in str(r), "factory reset not confirmed with RESET: 400 (%s)" % confirm, (st, r))
         st, r = hub.http_post("/api/system-action", {"action": "factory_reset", "confirm": "RESET"})
         check(st != 409, "factory reset without the mark: not refused for the kernel", (st, r))
         st, r = hub.http_post("/api/usb-storage", usb)

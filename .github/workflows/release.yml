@@ -151,6 +151,19 @@ jobs:
           python build/gzip_assets.py payload/www
       - name: Build the new app (served at /app/)
         run: python build/build_webui.py --app-only
+      # Recorded with the release (scripts/app_size.py); its budgets are checked by app-ui.yml.
+      # A size that cannot be measured does not stop a release
+      - name: Measure the new app
+        id: app-size
+        continue-on-error: true
+        working-directory: app/ui
+        run: npm run size -- --json size.json
+      - name: Archive the new app's size
+        if: steps.app-size.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-size
+          path: app/ui/size.json
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:
@@ -519,7 +532,7 @@ jobs:
               mkdir -p staging_hub/tools/bin
               cp -f artifacts/stock-tools/* staging_hub/tools/bin/
             fi
-            cp -f tools/install_hub.py tools/install_core.py tools/hub_discovery.py tools/root_hub_usb.py tools/root_hub_lan.py tools/set_wifi_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/icon_pack.py tools/install_kernel6.py tools/uncut.py tools/progress.py tools/rollback_kernel6.py tools/uboot_mm_load.py staging_hub/tools/
+            cp -f tools/install_hub.py tools/install_core.py tools/hub_discovery.py tools/root_hub_usb.py tools/root_hub_lan.py tools/set_wifi_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/icon_pack.py tools/install_kernel6.py tools/uncut.py tools/rollback_kernel6.py tools/uboot_mm_load.py tools/progress.py tools/ssh_session.py tools/link_speed.py tools/backup_skip.py staging_hub/tools/
             # the Linux 6.18 system for tools/install_kernel6.py (bundle layout: kernel6/)
             if [ -d artifacts/kernel6-images ]; then
               mkdir -p staging_hub/kernel6
@@ -559,7 +572,7 @@ jobs:
             cp -f remote/deploy_remote.py staging_remote/
             # the release's version, which tools/install_remote.py reports for remote_ui
             printf '%s\n' "$VERSION" > staging_remote/VERSION
-            cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/progress.py remote/setup_remote.py staging_remote/tools/
+            cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/progress.py tools/ssh_session.py tools/link_speed.py tools/backup_skip.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
             # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/),
             # and tools/install_remote.py, which runs the three remote tools in one command
@@ -653,6 +666,8 @@ jobs:
         with:
           path: artifacts/
       - name: Collect Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p release_assets
           cp -f artifacts/release-assets/* release_assets/
@@ -662,6 +677,9 @@ jobs:
           if [ "${{ needs.build-installer.result }}" != success ]; then
             echo "::warning::the installer app was not built for every system: ${#archives[@]} archives in this release"
           fi
+          python scripts/app_size.py --version "${{ needs.prepare-version.outputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --size artifacts/app-ui-size/size.json --assets release_assets ||
+            echo "::warning::the new app's size is not recorded with this release"
           cd release_assets
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
