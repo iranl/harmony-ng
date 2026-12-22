@@ -2,7 +2,8 @@
   import Chip from '../../../lib/components/Chip.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
-  import { climateLabel, REMOTE_COMMANDS_MAX, type ClimateChoice } from './climate';
+  import { REMOTE_COMMANDS_MAX } from '../devices';
+  import { climateLabel, type ClimateChoice } from './climate';
 
   /**
    * The air conditioner picker of a SmartIR climate file (UI_INVENTORY 7.4.12, legacy

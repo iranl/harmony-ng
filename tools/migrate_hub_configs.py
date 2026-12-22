@@ -371,6 +371,25 @@ def convert_hid_code(code: str) -> str:
     return convert_hid_code_checked(code)[0]
 
 
+def btstack_tlv_unpad(data: bytes) -> bytes:
+    """A BTstack key file without the 1 or 2 zero bytes that a bundle exported before the Hub's
+    base64 encoder padded with '=' (up to 4.0.1) decodes to; anything else as it is. The same rule
+    as btstack_tlv_unpad() in payload/source/http_util.c, so both restore paths write the file the
+    Hub exported."""
+    if len(data) < 8 or data[:7] != b"BTstack":
+        return data
+    pos = 8
+    while len(data) - pos >= 8:
+        vlen = int.from_bytes(data[pos + 4:pos + 8], "big")
+        if vlen > len(data) - pos - 8:
+            return data
+        pos += 8 + vlen
+    rest = data[pos:]
+    if 0 < len(rest) <= 2 and not any(rest):
+        return data[:pos]
+    return data
+
+
 def _write_secret(path: str, data: bytes) -> None:
     """Write a file that holds a password or key readable by the owner only (0600)."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -2355,7 +2374,7 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
         try:
             if not isinstance(bt_keys, str):
                 raise ValueError("not a base64 string")
-            raw_keys = base64.b64decode("".join(bt_keys.split()), validate=True)
+            raw_keys = btstack_tlv_unpad(base64.b64decode("".join(bt_keys.split()), validate=True))
             for name in ("btstack_keys.tlv", "btstack_keys.bin"):
                 _write_secret(os.path.join(dest_harmony, name), raw_keys)
             stats["bt_keys"] = True

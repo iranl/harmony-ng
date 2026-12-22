@@ -238,6 +238,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -2708,7 +2709,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "es": [
     "b25.typing",
@@ -2950,6 +2953,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -5420,7 +5424,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "fr": [
     "b25.typing",
@@ -5663,6 +5669,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -8133,7 +8140,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "it": [
     "b25.typing",
@@ -8375,6 +8384,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -10845,7 +10855,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nl": [
     "b25.typing",
@@ -11088,6 +11100,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -13558,7 +13571,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nb": [
     "b25.typing",
@@ -13618,6 +13633,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -16367,7 +16383,9 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nn": [
     "b25.typing",
@@ -16427,6 +16445,7 @@
     "devices.no_match",
     "devices.no_command_match",
     "devices.no_commands",
+    "devices.over_remote_limit",
     "devices.not_found",
     "devices.load_failed",
     "devices.refresh_failed",
@@ -19176,6 +19195,8 @@
     "remote_map.nav_keys_defaults_all",
     "remote_map.nav_keys_off",
     "remote_map.nav_keys_required",
-    "remote_map.nav_keys_problem"
+    "remote_map.nav_keys_problem",
+    "update.auto_check",
+    "update.auto_check_hint"
   ]
 }
