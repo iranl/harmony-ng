@@ -16,6 +16,10 @@
 #include <unistd.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <pthread.h>
+
+/* The last check found an update to offer (update.sh check writes it too) */
+#define UPDATE_FLAG "/data/harmony/update_available.flag"
 
 /* The flags and latest_version live on flash: written only when they change (an update check
  * with remote_version could be repeated without limit, each one rewriting them) */
@@ -412,39 +416,105 @@ static void add_update_state(cJSON *obj, int with_step) {
     }
 }
 
+/* The last check: try_up= the uptime when it ran (the hour between two of the Hub's own checks
+ * counts from it), ok_at= the wall time of the last one that got an answer (kept when a later one
+ * fails; not written while the clock is not set). In RAM: every check writes it, never the flash,
+ * and a reboot forgets it (the Hub's start check comes a few minutes later). Replaced by a rename:
+ * state_watch reads it every second, and a file cut for a rewrite would push last_check null.
+ * The lock keeps a check and a channel change from undoing each other's write. */
+static pthread_mutex_t g_last_check_lock = PTHREAD_MUTEX_INITIALIZER;
+static const char *last_check_path(void) { OTA_PATH("HARMONY_TEST_LAST_CHECK", "/tmp/update_last_check"); }
+
+static void read_last_check(long *try_up, long *ok_at) {
+    char line[64];
+    *try_up = *ok_at = -1;
+    FILE *f = fopen(last_check_path(), "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "try_up=", 7) == 0) *try_up = strtol(line + 7, NULL, 10);
+        else if (strncmp(line, "ok_at=", 6) == 0) *ok_at = strtol(line + 6, NULL, 10);
+    }
+    fclose(f);
+}
+
+static void write_last_check(long try_up, long ok_at) {
+    char text[64];
+    snprintf(text, sizeof(text), "try_up=%ld\nok_at=%ld\n", try_up, ok_at);
+    (void)atomic_file_write_str(last_check_path(), text);
+}
+
+static void record_check(int ok) {
+    long try_up, ok_at;
+    pthread_mutex_lock(&g_last_check_lock);
+    read_last_check(&try_up, &ok_at);
+    if (ok && hub_info_boot_time() > 0) ok_at = (long)time(NULL);
+    write_last_check(uptime_secs(), ok_at);
+    pthread_mutex_unlock(&g_last_check_lock);
+}
+
+/* The last check was for another channel: last_check goes (null), the hour since it still counts */
+static void forget_last_check(void) {
+    long try_up, ok_at;
+    pthread_mutex_lock(&g_last_check_lock);
+    read_last_check(&try_up, &ok_at);
+    if (ok_at > 0) write_last_check(try_up, -1);
+    pthread_mutex_unlock(&g_last_check_lock);
+}
+
+long ota_last_check_try_up(void) {
+    long try_up, ok_at;
+    read_last_check(&try_up, &ok_at);
+    return try_up;
+}
+
+/* What the stored last check offers: remote_ver as remote_version ("v" and the running version
+ * when nothing newer is known), 1 when an update is offered. drop: removes a flag the offer rule
+ * no longer offers (a flash write only when the flag is there). */
+static int stored_offer(char *remote_ver, size_t sz, int drop) {
+    snprintf(remote_ver, sz, "v%s", HARMONY_VERSION);
+    int has_update = (access(UPDATE_FLAG, F_OK) == 0);
+    FILE *rf = fopen(config_store_path("latest_version"), "r");
+    if (rf) {
+        char lbuf[64] = {0};
+        if (fgets(lbuf, sizeof(lbuf), rf)) {
+            lbuf[strcspn(lbuf, "\r\n")] = '\0';
+            if (lbuf[0]) {
+                has_update = offered(lbuf);
+                if (has_update) snprintf(remote_ver, sz, "%s", lbuf);
+            }
+        }
+        fclose(rf);
+    }
+    if (has_update && !offered(remote_ver)) has_update = 0;
+    if (!has_update && drop) set_flag_file(UPDATE_FLAG, 0);
+    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
+    return has_update;
+}
+
+/* last_check: the wall time of the last check that got an answer, null when none is known since
+ * the Hub started */
+static void add_last_check(cJSON *obj) {
+    long try_up, ok_at;
+    read_last_check(&try_up, &ok_at);
+    if (ok_at > 0) cJSON_AddNumberToObject(obj, "last_check", (double)ok_at);
+    else cJSON_AddNullToObject(obj, "last_check");
+}
+
 void ota_update_state_fields(cJSON *obj) {
-    if (obj) add_update_state(obj, 0);
+    if (!obj) return;
+    char remote_ver[64];
+    add_update_state(obj, 0);
+    cJSON_AddBoolToObject(obj, "update_available", stored_offer(remote_ver, sizeof(remote_ver), 0));
+    cJSON_AddStringToObject(obj, "remote_version", remote_ver);
+    add_last_check(obj);
 }
 
 /* GET /api/update-status object */
 cJSON *ota_update_status(void) {
     char fw_str[128];
     hub_info_firmware(fw_str, sizeof(fw_str));
-    char remote_ver[64] = "v" HARMONY_VERSION;
-    int has_update = (access("/data/harmony/update_available.flag", F_OK) == 0);
-    FILE *rf = fopen(config_store_path("latest_version"), "r");
-    if (rf) {
-        char lbuf[64] = {0};
-        if (fgets(lbuf, sizeof(lbuf), rf)) {
-            char *nl = strchr(lbuf, '\n'); if (nl) *nl = '\0';
-            nl = strchr(lbuf, '\r'); if (nl) *nl = '\0';
-            if (strlen(lbuf) > 0) {
-                if (offered(lbuf)) {
-                    snprintf(remote_ver, sizeof(remote_ver), "%s", lbuf);
-                    has_update = 1;
-                } else {
-                    has_update = 0;
-                    unlink("/data/harmony/update_available.flag");
-                }
-            }
-        }
-        fclose(rf);
-    }
-    if (has_update && !offered(remote_ver)) {
-        has_update = 0;
-        unlink("/data/harmony/update_available.flag");
-    }
-    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
+    char remote_ver[64];
+    int has_update = stored_offer(remote_ver, sizeof(remote_ver), 1);
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
@@ -460,6 +530,7 @@ cJSON *ota_update_status(void) {
     cJSON_AddStringToObject(st, "bt_version", "BTstack v1.5 (UART)");
     cJSON_AddStringToObject(st, "arch", "mips (AR9330)");
     cJSON_AddBoolToObject(st, "update_available", has_update);
+    add_last_check(st);
     cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
     add_release_notice(st, remote_ver, has_update);
     add_build_object(st);
@@ -468,10 +539,54 @@ cJSON *ota_update_status(void) {
     return st;
 }
 
-/* POST /api/update-check: runs update.sh check (or fetches the published VERSION), which can take
- * several seconds: callers on the main loop run it on a thread (hub_cmd.c). params: repo, token,
- * remote_version (all optional), or NULL. */
-cJSON *ota_update_check(const cJSON *params) {
+/* One check of the source at a time: two update.sh check in parallel wrote the same files */
+static pthread_mutex_t g_check_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Checks the source (update.sh check, else the published VERSION) and records the check; 1 when
+ * the source answered. Called with g_check_lock held. */
+static int check_source(const char *repo, const char *token) {
+    char cmd[512] = {0};
+    int have_script = access("/data/harmony/update.sh", X_OK) == 0;
+    if (have_script) {
+        snprintf(cmd, sizeof(cmd), "/data/harmony/update.sh check '%s' '%s' >/tmp/update_check.log 2>&1", repo, token);
+    } else {
+        /* no update.sh: the request's source, else the update_repo setting, else the default */
+        struct hub_settings hs;
+        config_store_get_settings(&hs);
+        const char *src = repo[0] && ota_source_url_ok(repo) ? repo :
+                          hs.update_repo[0] ? hs.update_repo : HARMONY_OTA_DEFAULT_URL;
+        snprintf(cmd, sizeof(cmd),
+            "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 6 -o /tmp/update_latest_version '%s/VERSION' 2>/dev/null", src);
+    }
+#ifndef TEST_HARNESS
+    int ok = system(cmd) == 0;
+    if (!have_script) {
+        /* into RAM first: latest_version is written to flash only when it changes */
+        char ver[64] = "";
+        FILE *f = fopen("/tmp/update_latest_version", "r");
+        if (f) {
+            if (!fgets(ver, sizeof(ver), f)) ver[0] = '\0';
+            fclose(f);
+            unlink("/tmp/update_latest_version");
+        }
+        ver[strcspn(ver, "\r\n")] = '\0';
+        ok = ok && ver[0];
+        if (ok) write_latest_version(ver);
+    }
+#else
+    /* test build: no network; HARMONY_TEST_UPDATE_CHECK_MS simulates a slow check */
+    const char *delay = getenv("HARMONY_TEST_UPDATE_CHECK_MS");
+    if (delay && atoi(delay) > 0) usleep((useconds_t)atoi(delay) * 1000);
+    int ok = 1;
+#endif
+    record_check(ok);
+    return ok;
+}
+
+/* The update check. wait 0: returns NULL at once when another check of the source runs (*ok -1).
+ * ok (may be NULL): 1 when the source answered or a client gave the version, else 0. */
+static cJSON *update_check(const cJSON *params, int wait, int *ok) {
+    if (ok) *ok = 1;
     cJSON *refused = dev_channel_auth_refusal();
     if (refused) return refused;
     const cJSON *p = params;
@@ -506,27 +621,18 @@ cJSON *ota_update_check(const cJSON *params) {
         strncpy(clean_ver, src, sizeof(clean_ver) - 1);
         const char *save_ver = (harmony_version_compare(clean_ver, HARMONY_VERSION) > 0) ? clean_ver : HARMONY_VERSION;
         write_latest_version(save_ver);
-        set_flag_file("/data/harmony/update_available.flag", harmony_version_compare(clean_ver, HARMONY_VERSION) > 0);
+        set_flag_file(UPDATE_FLAG, harmony_version_compare(clean_ver, HARMONY_VERSION) > 0);
+        record_check(1);
     } else {
-        char cmd[512] = {0};
-        if (access("/data/harmony/update.sh", X_OK) == 0) {
-            snprintf(cmd, sizeof(cmd), "/data/harmony/update.sh check '%s' '%s' >/tmp/update_check.log 2>&1", repo, token);
-        } else {
-            /* no update.sh: the request's source, else the update_repo setting, else the default */
-            struct hub_settings hs;
-            config_store_get_settings(&hs);
-            const char *src = repo[0] && ota_source_url_ok(repo) ? repo :
-                              hs.update_repo[0] ? hs.update_repo : HARMONY_OTA_DEFAULT_URL;
-            snprintf(cmd, sizeof(cmd),
-                "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 6 -o /data/harmony/latest_version '%s/VERSION' 2>/dev/null", src);
+        if (wait) {
+            pthread_mutex_lock(&g_check_lock);
+        } else if (pthread_mutex_trylock(&g_check_lock) != 0) {
+            if (ok) *ok = -1;
+            return NULL;
         }
-#ifndef TEST_HARNESS
-        system(cmd);
-#else
-        /* test build: no network; HARMONY_TEST_UPDATE_CHECK_MS simulates a slow check */
-        const char *delay = getenv("HARMONY_TEST_UPDATE_CHECK_MS");
-        if (delay && atoi(delay) > 0) usleep((useconds_t)atoi(delay) * 1000);
-#endif
+        int got = check_source(repo, token);
+        pthread_mutex_unlock(&g_check_lock);
+        if (ok) *ok = got;
     }
 
     char remote_ver[64] = HARMONY_VERSION;
@@ -541,7 +647,7 @@ cJSON *ota_update_check(const cJSON *params) {
                 const char *clean = (lbuf[0] == 'v' || lbuf[0] == 'V') ? lbuf + 1 : lbuf;
                 snprintf(remote_ver, sizeof(remote_ver), "%s", clean);
                 has_update = offered(clean);
-                set_flag_file("/data/harmony/update_available.flag", has_update);
+                set_flag_file(UPDATE_FLAG, has_update);
             }
         }
         fclose(rf);
@@ -580,6 +686,19 @@ cJSON *ota_update_check(const cJSON *params) {
     for (cJSON *it = notice->child; it; it = it->next) cJSON_AddItemToObject(st, it->string, cJSON_Duplicate(it, 1));
     cJSON_Delete(notice);
     return st;
+}
+
+/* POST /api/update-check: runs update.sh check (or fetches the published VERSION), which can take
+ * several seconds: callers on the main loop run it on a thread (hub_cmd.c). params: repo, token,
+ * remote_version (all optional), or NULL. Waits for a check that runs already. */
+cJSON *ota_update_check(const cJSON *params) {
+    return update_check(params, 1, NULL);
+}
+
+int ota_update_check_auto(void) {
+    int ok;
+    cJSON_Delete(update_check(NULL, 0, &ok));
+    return ok;
 }
 
 /* POST /api/update-apply: starts update.sh apply in the background and returns at once */
@@ -773,8 +892,9 @@ cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char 
         /* the last check was for the other channel: its version, its flag, and its source (which
          * hub_rf and the remote commands would otherwise still use) */
         unlink(config_store_path("latest_version"));
-        set_flag_file("/data/harmony/update_available.flag", 0);
+        set_flag_file(UPDATE_FLAG, 0);
         unlink(update_conf_path());
+        forget_last_check();
         drop_retained_remote_image();
     }
     read_channel(&cur);
@@ -795,8 +915,9 @@ int ota_channel_drop_dev_if_auth_off(void) {
     unlink(ota_channel_path());
     unlink(ota_channel_switch_path());
     unlink(config_store_path("latest_version"));
-    set_flag_file("/data/harmony/update_available.flag", 0);
+    set_flag_file(UPDATE_FLAG, 0);
     unlink(update_conf_path());
+    forget_last_check();
     drop_retained_remote_image();
     printf("[*] OTA: authentication is off, update channel %s set back to stable\n", cur.value);
     return 1;

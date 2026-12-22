@@ -2373,6 +2373,9 @@ const en = {
     check: 'Check',
     found: 'Version {version} is available.',
     check_failed: 'The Hub could not check for updates: {error}',
+    auto_check: 'Check for updates every day',
+    auto_check_hint:
+      'Once a day, and a few minutes after it starts, the Hub reads one small public file from its update source to see whether a new version is out. It sends nothing about itself and installs nothing on its own.',
     token: 'GitHub token',
     token_hint: 'For a private update source only: sent with Check and Install, never stored.',
     token_invalid: 'A token has letters, digits, - and _ only.',

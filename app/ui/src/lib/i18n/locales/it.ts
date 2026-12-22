@@ -2410,6 +2410,9 @@ const it: Catalog = {
     check: 'Controlla',
     found: 'È disponibile la versione {version}.',
     check_failed: 'L’Hub non è riuscito a cercare aggiornamenti: {error}',
+    auto_check: 'Cerca aggiornamenti ogni giorno',
+    auto_check_hint:
+      'Una volta al giorno, e qualche minuto dopo l’avvio, l’Hub legge un piccolo file pubblico dalla sua fonte di aggiornamento per sapere se è uscita una nuova versione. Non invia nulla su di sé e non installa nulla da solo.',
     token: 'Token GitHub',
     token_hint: 'Solo per un’origine privata: inviato con Controlla e Installa, mai salvato.',
     token_invalid: 'Un token contiene solo lettere, cifre, - e _.',

@@ -2447,6 +2447,9 @@ const de: Catalog = {
     check: 'Prüfen',
     found: 'Version {version} ist verfügbar.',
     check_failed: 'Der Hub konnte nicht nach Updates suchen: {error}',
+    auto_check: 'Täglich nach Updates suchen',
+    auto_check_hint:
+      'Einmal am Tag und einige Minuten nach dem Start liest der Hub eine kleine öffentliche Datei von seiner Update-Quelle, um zu sehen, ob eine neue Version erschienen ist. Er sendet nichts über sich und installiert nichts von selbst.',
     token: 'GitHub-Token',
     token_hint:
       'Nur für eine private Update-Quelle: Wird mit Prüfen und Installieren gesendet, nie gespeichert.',

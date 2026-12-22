@@ -2395,6 +2395,9 @@ const nb: Catalog = {
     check: 'Se etter',
     found: 'Versjon {version} er tilgjengelig.',
     check_failed: 'Huben kunne ikke se etter oppdateringer: {error}',
+    auto_check: 'Se etter oppdateringer hver dag',
+    auto_check_hint:
+      'Én gang om dagen, og noen minutter etter oppstart, leser huben én liten offentlig fil fra oppdateringskilden sin for å se om en ny versjon er ute. Den sender ingenting om seg selv og installerer ingenting på egen hånd.',
     token: 'GitHub-token',
     token_hint:
       'Bare for en privat oppdateringskilde: sendes med Se etter og Installer, lagres aldri.',

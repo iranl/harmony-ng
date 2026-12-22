@@ -2694,7 +2694,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "es": [
     "b25.typing",
@@ -5392,7 +5394,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "fr": [
     "b25.typing",
@@ -8091,7 +8095,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "it": [
     "b25.typing",
@@ -10789,7 +10795,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nl": [
     "b25.typing",
@@ -13488,7 +13496,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nb": [
     "b25.typing",
@@ -16283,7 +16293,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nn": [
     "b25.typing",
@@ -19078,6 +19090,8 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "update.auto_check",
+    "update.auto_check_hint"
   ]
 }
