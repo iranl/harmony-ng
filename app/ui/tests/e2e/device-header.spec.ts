@@ -138,6 +138,9 @@ for (const locale of ['de', 'en', 'es', 'fr', 'it', 'nb', 'nl', 'nn']) {
           expect((await box(page, part)).right).toBeLessThanOrEqual(840);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(840);
       }
+      // At 200%, the tabs are under the picker.
+      const field = await box(page, picker);
+      expect((await box(page, tabs)).y).toBeGreaterThan(field.y + field.height);
     });
   });
 }
