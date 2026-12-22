@@ -222,7 +222,10 @@ describe('device state', () => {
 
     // Without a position, or out of its source's sight, it stays unknown.
     expect(shown(at(null))).toEqual(['State unknown']);
+    expect(shown(at(null, { level: undefined }))).toEqual(['State unknown']);
     expect(shown(at(0.37, { available: false }))).toEqual(['State unknown']);
+    // A source that does say on or off is believed.
+    expect(powerState(at(0.37, { power: 'on' }), cover)?.label).toBe('On');
     // Only a cover's level is a position: a light's is its brightness.
     expect(powerState(at(0.37), { group: 'light' })?.label).toBe('State unknown');
   });
