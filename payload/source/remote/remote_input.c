@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 
 #include <stdio.h>
@@ -18,8 +19,29 @@
 #include <linux/input.h>
 
 uint16_t g_held_rf_code = 0;
+static uint64_t s_held_rf_since_ms = 0;
+static unsigned s_held_rf_ticks = 0;
 pthread_mutex_t g_repeat_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t g_repeat_cond = PTHREAD_COND_INITIALIZER;
+
+bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out) {
+    uint16_t code;
+    uint64_t since;
+    unsigned ticks;
+    pthread_mutex_lock(&g_repeat_mutex);
+    code = g_held_rf_code;
+    since = s_held_rf_since_ms;
+    ticks = s_held_rf_ticks;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    if (code == 0) return false;
+    if (code_out) *code_out = code;
+    if (held_ms_out) {
+        uint64_t now = get_monotonic_ms();
+        *held_ms_out = (since && now >= since) ? (now - since) : 0;
+    }
+    if (ticks_out) *ticks_out = ticks;
+    return true;
+}
 
 uint16_t linux_to_harmony_rf_key(int code) {
     switch (code) {
@@ -82,10 +104,15 @@ bool remote_release_held_rf_key(int code) {
     pthread_mutex_lock(&g_repeat_mutex);
     if (g_held_rf_code == rf_code) {
         g_held_rf_code = 0; /* stops the hold repeats */
+        s_held_rf_since_ms = 0;
+        s_held_rf_ticks = 0;
         held = true;
     }
     pthread_mutex_unlock(&g_repeat_mutex);
-    if (held) rf_send_button_event(rf_code, 0);
+    if (held) {
+        rf_send_button_event(rf_code, 0);
+        g_screen_dirty = true;
+    }
     return held;
 }
 
@@ -165,6 +192,8 @@ bool remote_key_down(uint16_t rf_code) {
     rf_send_button_event(rf_code, 1);
     pthread_mutex_lock(&g_repeat_mutex);
     g_held_rf_code = rf_code;
+    s_held_rf_since_ms = get_monotonic_ms();
+    s_held_rf_ticks = 0;
     pthread_cond_signal(&g_repeat_cond);
     pthread_mutex_unlock(&g_repeat_mutex);
     return true;
@@ -176,9 +205,14 @@ void remote_key_up(uint16_t rf_code) {
         return;
     }
     pthread_mutex_lock(&g_repeat_mutex);
-    if (g_held_rf_code == rf_code) g_held_rf_code = 0;
+    if (g_held_rf_code == rf_code) {
+        g_held_rf_code = 0;
+        s_held_rf_since_ms = 0;
+        s_held_rf_ticks = 0;
+    }
     pthread_mutex_unlock(&g_repeat_mutex);
     rf_send_button_event(rf_code, 0);
+    g_screen_dirty = true;
 }
 
 void remote_key_tap(uint16_t rf_code) {
@@ -273,6 +307,10 @@ void *key_repeat_thread(void *arg) {
                 }
                 break;
             }
+            pthread_mutex_lock(&g_repeat_mutex);
+            if (g_held_rf_code == key) s_held_rf_ticks++;
+            pthread_mutex_unlock(&g_repeat_mutex);
+            g_screen_dirty = true;
             rf_send_button_event(key, 2);
             usleep(KEY_HOLD_INTERVAL_MS * 1000);
         }
@@ -353,6 +391,8 @@ static void tile_off(bool from_ok) {
 }
 
 static bool stock_power_hit(int idx, int x, int y) {
+    /* Only the footer List draws the running row's power icon; Grid and Carousel tiles have none. */
+    if (!home_scrolls_continuously() || home_layout_is_grid()) return false;
     int top = UI_CONTENT_Y + idx * STOCK_ROW_PITCH - list_scroll_offset() + STOCK_ICON_TOP;
     return x >= STOCK_ICON_X && x < STOCK_ICON_X + STOCK_ICON_SIZE &&
            y >= UI_CONTENT_Y && y < STOCK_FOOTER_Y && y >= top && y < top + STOCK_ICON_SIZE;
@@ -372,7 +412,7 @@ void handle_screen_touch_tap(int x, int y) {
 
     int h_thresh = (g_touch_sensitivity == 1) ? 48 : ((g_touch_sensitivity == 3) ? 28 : 38);
     int v_thresh = (g_touch_sensitivity == 1) ? 36 : ((g_touch_sensitivity == 3) ? 22 : 28);
-    int tap_slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    int tap_slop = touch_tap_slop();
 
     int dx = x - g_touch_down_x;
     int dy = y - g_touch_down_y;
@@ -407,10 +447,11 @@ void handle_screen_touch_tap(int x, int y) {
         if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x >= l.link_x - 4 && x < l.link_x + l.link_w + 4) {
+        } else if (x < l.link_x + l.link_w + (l.badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4) || /* the send light too */
+                   (l.badge_x >= 0 && y >= HDR_BADGE_Y && x < l.badge_x + l.badge_w + 3)) {
             g_link_panel_open = true;
             render_screen();
-        } else if (l.update_x >= 0 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
+        } else if (l.update_x >= 0 && y >= HDR_STATUS_Y - 3 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
             printf("[*] Touch tap on update badge -> jump to UPDATE & SYNC\n");
             g_current_view = VIEW_SETTINGS;
             g_settings_subview = SETTINGS_VIEW_UPDATE;
@@ -455,12 +496,24 @@ void handle_screen_touch_tap(int x, int y) {
                 g_selected_sub_item = 0;
                 changed = true;
             }
-            if (changed) render_screen();
+            if (changed) {
+                transition_hint_forward();
+                render_screen();
+            }
         }
         return;
     }
 
     if (!is_tap && abs(dy) >= v_thresh && abs(dy) >= (abs(dx) * 3 / 2)) {
+        if (g_current_view == VIEW_SETTINGS) ui_local_key_used();
+        if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+            int first = (g_selected_sub_item / SETTINGS_PICKER_PAGE + (dy < 0 ? 1 : -1)) * SETTINGS_PICKER_PAGE;
+            if (first >= 0 && first < get_settings_sub_count()) {
+                g_selected_sub_item = first;
+                render_screen();
+            }
+            return;
+        }
         if (dy < 0) {
             printf("[*] Swipe Up (dy=%d) -> next page\n", dy);
             if (g_current_view == VIEW_ACTIVITIES) {
@@ -528,6 +581,16 @@ void handle_screen_touch_tap(int x, int y) {
 
     if (!is_tap) return;
 
+    /* A finger rolling off the gear or first command must not go Back. */
+    if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
+        ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
+         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+        if (g_touch_down_y < UI_CONTENT_Y || g_touch_down_y >= SETTINGS_LIST_Y) return;
+        if (ui_go_back())
+            render_screen();
+        return;
+    }
+
     if (g_current_view == VIEW_ACTIVITIES) {
         /* On the running activity's carousel card, a device row opens that device's commands */
         int dev = home_card_device_at(y);
@@ -553,7 +616,7 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
-        int row = list_row_at(y);
+        int row = list_item_at(x, y);
         if (row >= 0) {
             device_browser_activate(row);
             render_screen();
@@ -594,7 +657,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     } else if (g_current_view == VIEW_SETTINGS) {
         /* The rows as the page draws them (settings_item_at) */
-        int i = settings_item_at(y);
+        int i = settings_item_at(x, y);
         if (i >= 0) {
             if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = i;
             else g_selected_sub_item = i;
@@ -603,10 +666,9 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_PAIRING) {
-        int opt_y = 42 + 114, opt_h = 40, spacing = 10;
         for (int i = 0; i < pair_opt_count(); i++) {
-            int cy = opt_y + i * (opt_h + spacing);
-            if (y >= cy && y < cy + opt_h) {
+            int cy = pair_opt_y(i);
+            if (y >= cy && y < cy + PAIR_ACTION_H) {
                 g_selected_pair_opt = i;
                 execute_pairing_menu_opt(i);
                 return;
@@ -660,6 +722,7 @@ void handle_navigation_key(int code, int value) {
             g_confirm_pending_btn_ctype = 0;
             g_confirm_pending_btn_idx = -1;
             g_confirm_pending_btn_deadline_ms = 0;
+            if (g_unpair_confirm_active) g_selected_pair_opt = 0;
             g_unpair_confirm_active = false;
             show_notice(NULL, 0);
             render_screen();
@@ -707,6 +770,7 @@ void handle_navigation_key(int code, int value) {
         return;
     }
 
+    ui_local_key_used();
     switch (code) {
         case 78:  /* KEY_KPPLUS (RockerUp) */
             if (g_current_view == VIEW_DEVICES) {
@@ -716,7 +780,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity > 0) ? g_selected_activity - 1 : count - 1;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
@@ -750,7 +814,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity < count - 1) ? g_selected_activity + 1 : 0;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);
@@ -787,23 +851,8 @@ void handle_navigation_key(int code, int value) {
                     g_settings_subview = SETTINGS_VIEW_SYSTEM;
                     g_selected_sub_item = 0;
                 } else if (g_current_view == VIEW_SETTINGS) {
-                    if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                        bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                        bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                        g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
-                        g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                    } else if (g_settings_subview == SETTINGS_VIEW_SCREENSAVER) {
-                        g_settings_subview = SETTINGS_VIEW_POWER;
-                        g_selected_sub_item = 6;
-                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                        g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                        g_selected_sub_item = 5;
-                    } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
+                    if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                        ui_go_back();
                     } else {
                         g_current_view = VIEW_NOT_PAIRED;
                     }
@@ -833,23 +882,8 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
-                if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                    bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                    bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                    g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
-                    g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                } else if (g_settings_subview == SETTINGS_VIEW_SCREENSAVER) {
-                    g_settings_subview = SETTINGS_VIEW_POWER;
-                    g_selected_sub_item = 6;
-                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                    g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                    g_selected_sub_item = 5;
-                } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
+                if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                    ui_go_back();
                 } else {
                     open_device_browser();
                 }
@@ -1026,6 +1060,12 @@ static bool s_pair_menu_down = false;
 static uint64_t s_pair_combo_down_ms = 0;
 static bool s_pair_combo_fired = false;
 
+/* The "Remote not paired" screen names the combo, so there it always works: is_remote_paired() can
+ * still say yes (a radio event that looks like a link). Elsewhere only an unpaired remote pairs. */
+static bool pair_combo_allowed(void) {
+    return g_pairing_state != 1 && (g_current_view == VIEW_NOT_PAIRED || !is_remote_paired());
+}
+
 void pair_combo_key_event(int code, int value) {
     if (code == 174) {
         s_pair_exit_down = (value != 0);
@@ -1043,7 +1083,7 @@ void pair_combo_key_event(int code, int value) {
         return;
     }
 
-    if (value == 1 && !s_pair_combo_fired && !is_remote_paired() && g_pairing_state != 1) {
+    if (value == 1 && !s_pair_combo_fired && pair_combo_allowed()) {
         s_pair_combo_down_ms = get_monotonic_ms();
     }
 }
@@ -1054,7 +1094,7 @@ bool pair_combo_active(void) {
 
 bool pair_combo_check(uint64_t now_ms) {
     if (s_pair_combo_down_ms == 0 || s_pair_combo_fired) return false;
-    if (is_remote_paired() || g_pairing_state == 1) {
+    if (!pair_combo_allowed()) {
         s_pair_combo_down_ms = 0;
         return false;
     }

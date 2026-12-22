@@ -77,7 +77,7 @@ In stock `hal_remote` (`libhal/rf/hot.c`, device mode `DAT_0003b530 == 1`), the 
 - **Byte 1 (`0x21`)**: `(Pipe & 0x0F) | PowerMode`:
   - `PowerMode = 0x20` (Active mode).
   - `Pipe = 0x01` (Hub downlink pipe).
-- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging.
+- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging. A Hub frame from an nRF52840 dongle Hub carries `0x13` instead (section 7.4); `remote_ui` takes both (`RF_IS_HUB_SUBID`).
 - **Byte 3 (`0x01`)**: Pipe/Slot routing identifier.
 - **Byte 4 (`Hdr/Seq`)**: `0x50 | (seq & 0x0F)` on every frame `rf_build_frame()` builds, `0x40 | (seq & 0x0F)` on `RF_MSG_ACK` frames (as in section 3.1; the ACK request is bit 0 of the flags byte).
 - **Byte 5 (`Msg Type`)**: Harmony / eQuad message type.
@@ -89,17 +89,16 @@ Screenless remotes (Harmony Companion and Smart Control) communicate directly vi
 
 #### 1. HID Keyboard / Keypad Reports (Sub-ID `0x01`)
 ```
-+--------+---------------+--------+-----------+----------+-----------+-----+
-| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |  Byte 4  |  Byte 5   | ... |
-|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Reserved | Keycode 1 | ... |
-+--------+---------------+--------+-----------+----------+-----------+-----+
++--------+---------------+--------+-----------+---------------+-----+---------------+
+| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |    Byte 4     | ... |    Byte 9     |
+|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Keycode slot1 | ... | Keycode slot6 |
++--------+---------------+--------+-----------+---------------+-----+---------------+
 ```
 - **Byte 0 (`0x20`)**: Vendor Report ID.
 - **Byte 1**: `0x20 | (pipe & 0x0F)` (`0x21` for Slot 1, `0x22` for Slot 2).
 - **Byte 2 (`0x01`)**: Sub-ID discriminator for standard HID Keyboard reports.
 - **Byte 3**: Modifier bitmask (Ctrl, Shift, Alt, GUI).
-- **Byte 4**: Reserved (0x00).
-- **Byte 5..10**: Up to 6 simultaneous HID keycodes (e.g. `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). All zeros indicate button release.
+- **Bytes 4..9**: Up to 6 simultaneous HID keycodes (e.g. `0x04` KeyA..`0x1D` KeyZ, `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). Harmony Smart Keyboard fills this array right-to-left from Byte 9 down to Byte 4, so a single key press appears in Byte 9 with Bytes 4..8 set to `0x00`. All zeros indicate button release.
 
 #### 2. HID Consumer Control Reports (Sub-ID `0x03`)
 ```
@@ -352,7 +351,9 @@ One frame per activity, after the device list in a config push:
   of the frame before (an activity with more than 22 devices gets a second frame with `0x80 | n`).
   Only remotes that report `RF_CAP_ACT_UI_OPTS` get the second frame; the others get at most 16
   indexes, all below 16, in one frame.
-- `payload[3..3+n-1]`: Indexes into the device list of this push, from the activity's `deviceIds`
+- `payload[3..3+n-1]`: Indexes into the device list of this push, from the activity's `deviceIds`,
+  in the order the remote's card shows them: first the devices the activity's `deviceOrder` in the
+  slot map names, then the rest in `deviceIds` order (docs/API.md 7.6)
 
 #### `RF_MSG_ACT_FLAGS` (`0x35`)
 Hub -> remote, one frame per activity (and `-1`) that has an option set, in the config push after
@@ -360,7 +361,13 @@ the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
 - `payload[0..11]`: Activity id, NUL-padded
 - `payload[12]`: `0x01` number pad off (`numpadDisabled` of the activity in the remote map),
   `0x02` favourites on (`favoritesEnabled`), `0x04` favourites drawn as icons only
-  (`favoritesIconOnly`)
+  (`favoritesIconOnly`); bits 3..4 (`RF_ACT_START_PAGE_MASK`, `0x18`) the page the activity
+  opens on (`startPage`, or the older `numpadFirst`): `0x00` its commands, `0x08` its number pad
+  (`RF_ACT_START_NUMPAD`), `0x10` its favourites (`RF_ACT_START_FAVORITES`); `0x18` is reserved
+  and opens the commands. A remote opens the commands when the page asked for is off (the pad
+  turned off, favourites off or empty). A remote reads only the bits it knows: an older one
+  ignores bits 3..4 and opens the activity's commands, so the Hub sends them to every remote with
+  `RF_CAP_ACT_UI_OPTS`, with no capability bit of their own
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
@@ -407,7 +414,7 @@ while fragments can split a code point and are reassembled before display. Older
 receive only the original base label.
 
 #### Help: `RF_MSG_HELP_REQUEST` (`0x2D`), `RF_MSG_HELP_STATUS` (`0x2E`), `RF_MSG_HELP_ANSWER` (`0x2F`)
-Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle. The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
+Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle and whose power state the Hub does not know (`docs/API.md` 4.11; the frames are unchanged). The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
 
 1. The remote sends `RF_MSG_HELP_REQUEST` and repeats it every 2 s, up to 3 times, until it gets "started".
 2. hub_rf calls `POST /api/activity/help` on the daemon and replies "started", or "busy" or "failed".
@@ -501,7 +508,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
-- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
+- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
@@ -576,7 +583,11 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `0x0000`: Fallback to legacy keyword from `payload[2]`.
 
 #### `RF_MSG_DEVICE_LIST_CHUNK` (`0x0C`)
-- Hub transmits list of Hub devices during config push (ACK'd):
+- Hub transmits list of Hub devices during config push (ACK'd), in this remote's order: first
+  the devices the slot map's `deviceOrder` names, then the others in `devices.json` order
+  (docs/API.md 7.6). Every index into the device list in the same push (`RF_MSG_ACT_DEVICES_CHUNK`,
+  `RF_MSG_DEVICE_CMD_CHUNK`, a `Warmup` step) refers to this order; frames from the remote name
+  devices by id, so the order needs nothing of the remote.
   - `payload[0]`: Device 0-based index.
   - `payload[1]`: Total device count.
   - `payload[2]`: Legacy icon type, `1`..`27` (`< 0x20`), matching activity icon types or `0` for fallback (`payload[2] >= 0x20` starts legacy 4-byte ID).
@@ -617,12 +628,12 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - The remote takes a frame only when it is the next in order. The Hub keeps at most 15 frames in
     flight (the 4-bit index) and sends from the remote's count again when it has not grown for 100 ms
     (go-back-N). It gives up after 10 s without progress.
-  - The Hub sends 2 ms apart, as for the windowed OTA. In `RF_PM_ACTIVE` the remote gets a Hub frame
+  - The Hub sends 2 ms apart. In `RF_PM_ACTIVE` the remote gets a Hub frame
     only with the ACK of one it sends, which held the stop-and-wait push to about 7 frames a second.
   - Both radios go back to `RF_PM_ACTIVE` at the end. The Hub does this when the remote has every
     frame or the push fails; the remote does it 3 s after the last stream frame. Until then it still
     answers a resend after its last ACK was lost.
-- Limits of a push: 16 activities, 16 devices, 16 devices per activity, 255 commands per device, 255 button entries (`RF_BUTTON_LIST_MAX`), 64 steps. A device ID longer than 4 characters is cut to 4 in the device list, so the remote's device pages cannot address that device.
+- Limits of a push: 24 activities (`RF_MAX_ACTIVITIES`; an older remote keeps the first 16), 32 devices (`RF_MAX_DEVICES`; 16 to a remote without `RF_CAP_ACT_UI_OPTS`), 15 start/stop and Help keys plus 24 Sleep Timer keys (`RF_BUTTON_TRIGGERS_MAX`, `RF_SLEEP_TRIGGERS_MAX`; an older remote keeps only 15 of these keys, so it drops the Sleep Timer keys first), 16 devices per activity, 255 commands per device, 255 button entries (`RF_BUTTON_LIST_MAX`), 64 steps. A device ID longer than 4 characters is cut to 4 in the device list, so the remote's device pages cannot address that device.
 - A chunk frame that arrives without a clear opens a sync by itself (with no total, so the 30 s limit below applies) and is stored and ACKed like any other. A complete that arrives outside a sync is ACKed only when it carries the version the remote already holds (a resend after a lost ACK); with another version it is ignored and not ACKed. The remote applies the config and adopts the version on complete.
 - If no frame arrives for 15 s (30 s when the clear carried no total), the remote abandons the push and restores its last complete config. It then waits 10 s (3 s when it has no config yet) before requesting a full sync on its own again.
 
@@ -707,7 +718,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
 #### RF OTA transfer (`0x22`..`0x25` and the `0x60` data frame)
 - `RF_MSG_OTA_START` (`0x22`, ACK'd): `payload[0..3]` image size, `payload[4..5]` chunk count for the stop-and-wait transfer (22-byte chunks), `payload[6..9]` CRC32 of the image (identifies a checkpoint). The remote's ACK: `payload[1]` status (`0x02` battery under 40 % and not charging, `0x03` cannot write, also when `/tmp` has no room for the image or the image size is outside 1..1,441,770 bytes, `RF_OTA_MAX_BYTES` = 65535 chunks of 22 bytes), `payload[2..3]` the 22-byte chunk to resume from (checkpoint made by a stop-and-wait transfer), `payload[4]` = `0xF1` (`RF_OTA_WINDOWED`) if the remote supports the windowed transfer, `payload[6..7]` the 26-byte chunk to resume from (checkpoint made by a windowed transfer). A remote cannot continue a checkpoint with the other kind of frames; it starts over. Before `RF_MSG_OTA_START` the Hub sets its CC2544 to power mode `0x30` (section 4.2) and sends up to 4 `RF_MSG_WAKE` frames; it then sends `RF_MSG_OTA_START` up to 10 times (1 s wait for the ACK, 0.8 s pause). The remote sets its own radio to `0x30` when it accepts the frame, and leaves OTA mode (keeping its checkpoint) after 60 s without a frame.
 - Stop-and-wait transfer (`RF_MSG_OTA_CHUNK` `0x23`): `payload[0..1]` chunk index, `payload[2]` length, `payload[3..24]` up to 22 data bytes. The Hub asks for an ACK on every 4th chunk and waits for it (15 retries with backoff and CC2544 wake pulses), 15 ms between chunks. About 20 chunks/s (440 B/s) on a Harmony Ultimate. Used for remotes that do not announce `0xF1`.
-- Windowed transfer (remote announced `0xF1`): the Hub streams **OTA data frames**, which have no message type: like Logitech's own HOT continuation packets they use the header byte `0x60`: `12 <slot> <0x60 | idx[3:0] | ack> <idx[11:4]> <data[26]>` (30-byte Hub frame; the remote reads it as `20 <pipe> 12 <slot> <hdr> <idx[11:4]> <data[26]>`). `ack` = `0x10` asks for an ACK; the chunk index is 12 bits and the remote completes it from the chunk it expects next; the last chunk is shorter (the remote knows the image size). Every ACK carries the remote's contiguous chunk count in `payload[2..3]` and `0xF1` in `payload[4]`. The Hub streams with 2 ms between frames (the Hub's CC2544 queues 8 and drops frames beyond that), asks for an ACK every 16th chunk without waiting, stays at most 64 chunks ahead of the contiguous count, and resends from that count when it has not advanced for 300 ms (go-back-N). It gives up (resumable) after 20 s without progress. A remote accepts these frames only while in OTA mode. Measured on a Harmony Ultimate: about 250 frames/s, 6.5 KB/s, the 667 KB image in about 100 s.
+- Windowed transfer (remote announced `0xF1`): the Hub streams **OTA data frames**, which have no message type: like Logitech's own HOT continuation packets they use the header byte `0x60`: `12 <slot> <0x60 | idx[3:0] | ack> <idx[11:4]> <data[26]>` (30-byte Hub frame; the remote reads it as `20 <pipe> 12 <slot> <hdr> <idx[11:4]> <data[26]>`). `ack` = `0x10` asks for an ACK; the chunk index is 12 bits and the remote completes it from the chunk it expects next; the last chunk is shorter (the remote knows the image size). Every ACK carries the remote's contiguous chunk count in `payload[2..3]` and `0xF1` in `payload[4]`. The Hub streams with 3 ms between frames (the Hub's CC2544 queues 8 and drops frames beyond that; at 2 ms a Harmony Elite still lost frames in bursts and the transfer took twice as long), asks for an ACK every 16th chunk without waiting, stays at most 64 chunks ahead of the contiguous count, and resends from that count when it has not advanced for 300 ms (go-back-N). It gives up (resumable) after 20 s without progress. A remote accepts these frames only while in OTA mode. Measured on a Harmony Ultimate at 2 ms: about 250 frames/s, 6.5 KB/s, the 667 KB image in about 100 s.
 - `RF_MSG_OTA_END` (`0x25`, ACK'd): `payload[0]` = `0x01`, `payload[1..20]` first 20 bytes of the image's SHA-256. The remote checks it has every chunk (`0x05` otherwise) and that the image was written to `/tmp` (`0x03` otherwise), verifies the digest (`0x06` on mismatch, and also when `payload[0]` is not `0x01`: an image is never installed without the digest; Hubs send it since v2.0.0), checks that the unpacked `remote_ui` is an ELF file (`0x05` otherwise), installs (`0x07` when the image is good but cannot be put in place, for example no space left on `/data`, or a shared-library build that does not start there: the current binary is kept, and after the shared-library image the Hub sends the static one at the next update) and then reboots when it is on the cradle or on USB power; on battery it starts the new `remote_ui` in place instead (a reboot on battery switches the remote off), and a changed boot script applies at the next boot. The ACK comes after the install, so the Hub sends the same frame (same sequence number) up to 3 times, waiting 6 s each; a remote that already took it ignores the others. A remote whose checkpoint holds every chunk (its OTA_END was lost) answers OTA_START with the chunk count as the resume chunk, and the Hub then sends only OTA_END.
 
 ## 6. Reverse Engineering Reference Mapping
@@ -725,3 +736,93 @@ Source traces from disassembly of stock binaries (`hal_hub` and `hal_remote`):
 | `libhal_getactivedongle` | `hal_remote: 0x00018eb0` | Sends 10-byte pulse `12 01 00 ...` to synchronize hopping channel |
 | `libhal_rf_device_pair_write` | `hal_remote: 0x00019e50` | Sends pairing start command `10 FF 80 B2 01 01 00` |
 | `libhal_get_paired_device_info`| `hal_remote: 0x000193d4` | Queries pipes `0x03`, `0x20..0x40` via `10 FF 83 B5` |
+
+---
+
+## 7. 2.4 GHz Air Interface (nRF52840 Host Replacement)
+
+This section documents the over-the-air PHY and framing recovered from static analysis of CC2544 host firmware (`v39.01`) and verified live over-the-air on an nRF52840 USB dongle acting as a clean-room CC2544 host replacement against Harmony Elite (Juniper, `0x4021`) and Harmony Companion / Smart Control (`0x401E`) remotes. No private device addresses or Logitech binaries are included.
+
+### 7.1 Physical Layer Parameters (Hardware Verified)
+
+| Parameter | Value | Notes |
+| :--- | :--- | :--- |
+| Modulation / Rate | **2 Mbps GFSK** | Nordic `Nrf_2Mbit` compatible |
+| Whitening | **Disabled** | CC2544 `PRF_PKT_CONF` whitening off |
+| Preamble | **1 byte (`0xAA`/`0x55`)** | nRF52840 `PLEN_8bit` |
+| Framing | **Enhanced ShockBurst (ESB) DPL** | 9-bit PCF: 6-bit `LEN` + 2-bit `PID` + 1-bit `NO_ACK` |
+| CRC | **CRC-16/CCITT** | Polynomial `0x1021`, init `0xFFFF`, address included (`SKIPADDR = Include`) |
+| Bit / Byte Order | **Big-Endian payload/PCF/CRC** | On nRF52840, `BASE0`/`PREFIX0` are still shifted LSBit-first per byte with `BASE0[7:0]` sent first; apply per-byte `bitrev8` to address registers |
+| Hardware Verdict | **nRF52840 GO (no PHY gap)** | Live captures achieved >99% hardware CRC-16 OK with zero software dewhitening or CRC workarounds |
+
+### 7.2 Channel Table
+CC2544 uses a 24-channel table spanning **2405–2474 MHz** in 3 MHz steps (`RF_FREQ_MHZ = 2400 + ch`):
+
+```
+5, 8, 11, 14, 17, 20, 23, 26,
+29, 32, 35, 38, 41, 44, 47, 50,
+53, 56, 59, 62, 65, 68, 71, 74
+```
+
+- In host mode, the Hub parks on one active channel while remotes transmit to it and re-scan if ACKs are lost.
+- Live tests observed operational traffic on channels `5` (2405 MHz), `65` (2465 MHz), and `68` (2468 MHz).
+
+### 7.3 Addressing Model
+- **Operational 5-byte ESB address:**
+  - Bytes `0..3`: 4-byte Hub base address (`83 B5 03` register bytes `5..8`).
+  - Byte `4`: 1-byte per-remote pipe prefix from `83 B5 2n` (`EQUAD_2n`) byte `5` (not `83 B5 3n`).
+- **Public pairing address (eQuad/Unifying):** `0xBB0ADCA575` (5 bytes, MSB-first on air: base `BB 0A DC A5`, prefix `75`).
+- **Pairing exchange (22-byte ESB payloads, device to host; the host's reply rides in the ACK payload of a later device frame):**
+  - The device sends type `0x5F` (`0x1F` plus the `0x40` keep-alive flag); the host accepts type `0x1F` only while pairing is open (host `80 B2 01`): step 1 on the pairing pipe, steps 2 and 3 on the device's new pipe.
+  - Step 1 request: `[r] 5F 01 00 00 00 00 00 [b7] [b8] [equad_hi] [equad_lo] [b11=04] [b12] [b13] [b14] 00.. [csum]`. The host checks `b14` bit 2, `b11 == 04` and `b8 >= 08`.
+  - Step 1 reply: `[r] 1F 01 [hub_addr:4] [prefix] [b8] 88 0B 04 01 [b13] [b14 & 0x2F] 00 00 00 00 [flag] 00 [csum]`. The prefix comes from a counter that skips `01..06`, `0x75` and prefixes in use. Confirmed independently: the remote stores this reply as its pipe record (`83 B5 20` returns `[prefix] [b8] 88 0B 04 01 [b13] [hub_addr:4]`).
+  - After each request the device sends 5-byte keep-alive polls `[r] 40 00 08 [csum]` (about 9 ms, then 1.2 ms later) and takes the host's reply from the ACK payload of a poll.
+  - Step 2 and step 3 do not use the pairing address: once the device has the step 1 reply it sends them on its new address (Hub base address + the prefix from step 1). The host must already listen there.
+  - Step 2: the device sends `[r] 5F 02 [nonce:4] [serial:4] ..`; the host answers `[r] 1F 02 [host nonce:4] [serial:4] [b11..b14] [b15] .. [csum]`.
+  - Step 3: the device sends `[r] 5F 03 01 [len] [name..]` (e.g. `07 "Juniper"`); the host answers `[r] 0F 06 02 03 ..` (9 bytes plus checksum) and reports `10 <pipe> 4A ..` to its host processor. The device confirms with `[r] 4F 06 01 00..` and then starts normal traffic on the new address.
+  - Checksum: two's complement, `csum = (-sum(bytes[0..n-1])) & 0xFF`.
+  - Status: verified on air. A clean-room nRF52840 host completed all three steps with an Elite (radio v72.00); the Elite stored the host's address and the link came up.
+  - ACK turnaround: the host's ACK must start about 130 us after the device's frame ends (a real Hub: ~133 us). An nRF52840 meets this only with the DISABLED->TXEN short; an ACK started by the CPU in the interrupt never reached the device. The ACK PID is the host's own counter; the device does not check it.
+  - The remote's radio (v72.00) has no unpair command (`80 B2` takes only `01`). Unpair zeroes its pipe records in test mode: `80 D0 01`, `82 B5 20` and `82 B5 30` with zeros, `80 D0 00`; each write is answered, and `83 B5 20` reads the result back. While the old record is still stored, `80 B2 01` keeps failing with `10 FF 8F 80 B2 04` (connect fail).
+
+### 7.4 On-Air Payload & Turnaround Timing
+- **Application frames (32-byte ESB payload, plaintext, last byte a checksum: all bytes sum to 0):**
+  - Uplink (remote -> Hub): `00 D2 [slot] [hdr/seq] [msg_type] [flags] [payload...]`.
+  - Downlink (Hub -> remote, in the ACK payload): `01 [type] 48 [hdr/seq] [msg_type] [flags] [payload...] [csum]`. The remote's CC2544 drops byte 0 and hands remote_ui `20 [slot] [type] 48 [hdr/seq] [msg_type] ...` (section 3.2). A stock Hub's CC2544 sends type `0x12`.
+  - **Type `0x10`..`0x12` from a non-stock host never reaches remote_ui** (verified 2026-12-21 against the Elite, CC2544 v72, sweeping byte 1 over 32-byte frames): every other type passes byte for byte; these three the remote's CC2544 keeps to itself, as HID++ reports addressed to it. What lets a stock Hub's `0x12` frames through is not known (not the bond record, not byte 2, not the ACK PID). An nRF52840 host therefore sends type **`0x13`**, and remote_ui takes `0x12` and `0x13` alike (`RF_IS_HUB_SUBID`, `rf_proto.h`). HID++ `0x10`/`0x11` reports never go on air: `hub_rf`'s are addressed to the Hub radio itself (device index `0xFF`) and answered locally.
+- **ESB ACK & turnaround (`TIFS`):**
+  - Downlink frames ride inside standard **ESB ACK payloads** returned immediately after a CRC-OK uplink frame.
+  - Because `nRF52840` `RU_Fast` (`40 µs` ramp-up) can transmit an empty 2 Mbps ACK (`40 µs` air time) *before* the remote's ~`130–144 µs` RX window opens (Ghidra `radio_init` `CODE:3992`: `PRF_TIFS` reg `0x607E = 0x90` / `144 µs`, retransmit delay `0x6014..6015 = 0x04BC` / `1212 µs`), an nRF52840 host must start the ACK in hardware: the DISABLED->TXEN short with `TIFS` set to about 130 µs (section 7.3). An ACK the CPU starts from the radio interrupt never reached the device.
+  - **Deduplication & retry caching:** Track `(PID, RXCRC)` per pipe. Re-send the cached ACK payload on exact duplicates without forwarding duplicate frames to the host (`/dev/rfspi`).
+
+### 7.4.1 `hub_rf` with a USB radio (Linux hosts)
+`hub_rf` speaks to the radio with plain `read()`/`write()` of these frames, so a USB HID radio whose
+reports have the CC2544's IDs and lengths (`0x10` 7 bytes, `0x11` 20, `0x12` 30, `0x20` 32) works
+through its `/dev/hidrawN` node unchanged. The `host` build target (`build/compile_all.sh host`)
+builds `hub_rf` with the other host daemons. Two environment variables adapt it:
+- **`RF_SPI_DEV`**: the radio's device (default `/dev/rfspi`), e.g. a udev symlink to the hidraw node.
+- **`RF_PAIR_BUTTON_DEV`**: the input device of the Pair button (default `/dev/input/event0`, the
+  Hub's button); `none` for no button. On a PC `event0` is often a keyboard, whose every key would
+  start pairing.
+
+The reference USB radio is the nRF52840 dongle firmware in
+[Harmony-NG/harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle); harmony-ng-linux
+installs the udev rule and the `hub_rf` service for it.
+
+A remote needs a remote_ui that takes sub-ID `0x13` before a dongle Hub can send it anything,
+remote OTA included: an older remote_ui drops the OTA data frames too. Update such a remote from a
+stock Hub or over USB first.
+
+### 7.5 Crypto & Bond Table Notes
+- **Touchscreen application frames (`0x12`/`0x20`):** transmitted in plaintext on air (confirmed by live ASCII capture).
+- **CC2544 `v39.01` AES:** contains an AES-128 CTR-style helper invoked on a single RX path with per-slot 16-byte keys (used for encrypted/pairing payloads); `v72.00` has no direct `ENCCS` hits.
+- **CC2544 NV bond layout:** ping-pong 1 KB flash pages at `0x7400` and `0x7800` (XDATA `0xF400`/`0xF800`).
+
+### 7.6 Verified vs. Pending Validation
+- **Verified on hardware:** 2 Mbps GFSK, whitening off, CRC-16/CCITT hardware OK, `bitrev8` + `BASE0[7:0]`-first addressing, simultaneous Hub-mode RX for Elite (`0x4021`) and Companion (`0x401E`), live unmodified `hub_rf` startup/operation over USB HID `/dev/hidrawN` -> `/dev/rfspi`, and bidirectional `TIME_SYNC` ACK payloads.
+- **Verified on air (nRF52840 dongle, Elite v72.00):** the `0xBB0ADCA575` pairing handshake (all three steps, section 7.3), with the ACK started by the DISABLED->TXEN short; the Elite stored the host's address and the link came up.
+- **Pending:**
+  - Soak test of the ACK timing (no "No Hub" drops on Elites over a long run).
+  - Bond persistence in flash across a power cycle of the remote.
+  - `0x30` transfer mode.
+- **Verified 2026-12-21 (nRF52840 dongle, Elite, `hub_rf` on Linux):** config push (`CONFIG_END` complete, 24 frames in order), `TIME_SYNC`, remote config backup, button press/hold/release, and a full remote OTA over RF (331 KB image, 12,754 windowed chunks in ~55 s, installed and restarted).

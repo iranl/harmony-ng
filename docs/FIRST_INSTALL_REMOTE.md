@@ -26,18 +26,18 @@ This guide covers initial USB rooting and installation of the **Harmony-NG** cus
 ### Choose Your Installation Method
 
 #### Option A: Release Bundle (Recommended — No Compilation)
-1. Download `harmony-remote-v*.zip` (Windows) or `harmony-remote-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
+1. Download `harmony-remote-v*.zip` (Windows) or `harmony-remote-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases).
 2. Extract the archive into a folder on your PC.
 3. Open a terminal in the extracted folder. All required binaries (`remote_ui`, `dropbearmulti_musl`, `b64dec_tiny`), scripts, and deployment tools are pre-packaged and ready to run.
 
 #### Option B: From Git Repository (Developers)
 ```bash
-git clone https://github.com/iranl/harmony-ng.git
+git clone https://github.com/Harmony-NG/harmony-ng.git
 cd harmony-ng
 
 # Bootlin ARM toolchain (the one the release build uses), unpacked into build/toolchains/
 mkdir -p build/toolchains
-curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz
+# download armv5-eabi--uclibc--stable-2026.08-1.tar.xz from https://toolchains.bootlin.com/ (armv5-eabi, uclibc, stable 2026.08-1)
 tar -xJf armv5-eabi--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 
 # Compile ARM userspace binaries
@@ -63,7 +63,7 @@ python tools/install_remote.py
 | Step | Tool | Section |
 | :--- | :--- | :--- |
 | Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
-| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator); a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator), and a static address when the adapter has only a 169.254.x.x one; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
 | Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
 | Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
 | Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
@@ -73,12 +73,19 @@ python tools/install_remote.py
 It asks before the switch to the Linux 6.18 system (`--yes` answers it) and relays the tools' own
 questions (the firmware update). Nothing more is written to a stock remote before its backup is
 checked. With each new Harmony-NG release, run it again on every remote: it updates the system and the
-interface. For another remote, plug it in instead and run it again. Options: `--key <file>`,
-`--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote already on 6.18 keeps its system),
+interface. A remote that runs the release's 6.18 system already keeps it: no kernel write and no
+restart (`--force` writes and restarts it all the same). For another remote, plug it in instead and
+run it again. Options: `--key <file>`, `--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote
+already on 6.18 keeps its system), `--force`,
 `--verbose`. On Windows, when the remote's USB network has no driver, it offers to install it
 (`tools/setup_remote_driver.ps1`, which Windows runs as administrator). A remote set up with an older
 release (before the DHCP fix of #745) may give the computer no address once plugged in again, and
-then does not answer: restart it with the USB cable plugged in, then run it again. The sections below
+then does not answer: restart it with the USB cable plugged in, then run it again. A remote on its
+original kernel gives no address either: when the remote's network adapter has only a self-assigned one
+(169.254.x.x), the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
+administrator rights); on Linux and macOS it stops and names the command that does. When the remote
+answers a ping but not SSH, restart it with the USB cable plugged in: the original kernel starts SSH
+over USB only then. The sections below
 say what each tool does, and how to run it alone.
 
 ### With the installer app
@@ -91,7 +98,10 @@ installed over USB, or one it sees there). **Install on this remote** runs `inst
 window, as for the Hub: the same steps with their progress, its questions, the debug log, and what to
 do when a step fails. **Remote ready** gives the version of the remote's interface and whether the
 remote is paired with the Hub (with how to pair it when not); **Another remote** goes back to the
-cable screen for the next one. The prerequisites above (the network
+cable screen for the next one. **Cancel** stops the install and every tool it runs at once, the
+backup included, except while the Linux 6.18 system is written: the window then says so, asks
+first, and stops once that part has ended (within a few minutes, the restart included). The
+prerequisites above (the network
 adapter, the Linux udev rule, the SSH client) apply as they are.
 
 ---
@@ -321,8 +331,13 @@ python tools/install_remote_kernel6.py
 ```
 
 On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
-roughly 20 minutes over USB), then copies the files and writes the kernel. On 6.18 it updates
-the kernel and root file system. During the first switch it holds the older UI off with
+roughly 20 minutes over USB; named `remote-<date>.partial` until every volume is there, so a stopped
+backup never looks complete), then copies the files and writes the kernel. On 6.18 it updates
+the kernel and root file system; when the remote runs these already (the `kernel` volume holds this
+kernel, whose release runs, and the root file system that booted is this image) it says
+`the 6.18 system is current` and neither writes the kernel nor restarts (`--force` does both all
+the same). Ctrl+C stops it except while it writes `kernel2` and from the kernel write until the
+remote is back: it waits for that part to end, then stops. During the first switch it holds the older UI off with
 `kernel6/ui-upgrade-pending`: a 3.x UI uses stock-only power-supply paths and can mistake
 USB for disconnected on 6.18, stopping USB networking and SSH. It waits until the remote is
 back on 6.18. Run `python remote/deploy_remote.py` again to install the compatible UI and

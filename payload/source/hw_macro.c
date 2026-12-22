@@ -13,16 +13,7 @@
 /* How long a stopOnError step waits for the plugin's reply, as "wait" of POST /api/ir-send */
 #define MACRO_REPLY_WAIT_MS 2000
 
-typedef struct {
-    int is_delay;
-    int stop_on_error;
-    uint32_t delay_ms;
-    uint32_t hold_ms;
-    char command_id[32];
-    char command[128];
-    char transport[16];
-    char plugin[64];
-} macro_step_t;
+typedef hw_macro_step_t macro_step_t;
 
 /* Who started the macro, for its Home Assistant steps (docs/API.md 12.1, 12.4): the route and
  * the broker login decide the refusals, the origin and slot go into the frame. Kept with the
@@ -98,22 +89,17 @@ static int copy_str_field(const cJSON *o, const char *k, char *out, size_t sz) {
     return 0;
 }
 
-int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
-    if (!device_id || !device_id[0] || !macro_cmd || !device_command_is_macro(macro_cmd)) return -1;
+int hw_macro_parse_steps(const cJSON *macro_cmd, hw_macro_step_t *out, int max) {
+    if (!macro_cmd || !out || max <= 0 || !device_command_is_macro(macro_cmd)) return 0;
     const cJSON *ms = cJSON_GetObjectItemCaseSensitive(macro_cmd, "macroSteps");
-    if (!cJSON_IsArray(ms) || cJSON_GetArraySize(ms) <= 0) return -1;
-
-    macro_slot_t next;
-    memset(&next, 0, sizeof(next));
-    snprintf(next.device_id, sizeof(next.device_id), "%s", device_id);
-    copy_str_field(macro_cmd, "id", next.macro_id, sizeof(next.macro_id));
-    caller_take(&next.caller);
-
+    if (!cJSON_IsArray(ms)) return 0;
+    int count = 0;
     const cJSON *s = NULL;
     cJSON_ArrayForEach(s, ms) {
         if (!cJSON_IsObject(s)) continue;
-        if (next.step_count >= HW_MACRO_MAX_STEPS) break;
-        macro_step_t *st = &next.steps[next.step_count];
+        if (count >= max) break;
+        hw_macro_step_t *st = &out[count];
+        memset(st, 0, sizeof(*st));
         const char *tstr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "type"));
         const cJSON *jd = cJSON_GetObjectItemCaseSensitive(s, "delay");
         int dval = 0;
@@ -127,7 +113,7 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
              !cJSON_GetObjectItemCaseSensitive(s, "command") && dval > 0)) {
             st->is_delay = 1;
             st->delay_ms = (uint32_t)(dval > 0 ? dval : 500);
-            next.step_count++;
+            count++;
             continue;
         }
         copy_str_field(s, "commandId", st->command_id, sizeof(st->command_id));
@@ -144,8 +130,20 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
         }
         st->hold_ms = hw_hold_clamp_ms(hval);
         st->stop_on_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError")) ? 1 : 0;
-        next.step_count++;
+        count++;
     }
+    return count;
+}
+
+int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
+    if (!device_id || !device_id[0] || !macro_cmd || !device_command_is_macro(macro_cmd)) return -1;
+
+    macro_slot_t next;
+    memset(&next, 0, sizeof(next));
+    snprintf(next.device_id, sizeof(next.device_id), "%s", device_id);
+    copy_str_field(macro_cmd, "id", next.macro_id, sizeof(next.macro_id));
+    caller_take(&next.caller);
+    next.step_count = hw_macro_parse_steps(macro_cmd, next.steps, HW_MACRO_MAX_STEPS);
     if (next.step_count == 0) return -1;
 
     hw_hold_t old_hold;

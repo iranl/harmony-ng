@@ -317,10 +317,10 @@ def main_checks():
             pipe.clear()
             st, r = power(hub, "3", "off")
             wait_quiet(hub)
-            keys = [(c["target"], c["command"]) for c in pipe.wait(1)]
-            check(keys[:1] == [(STREAMER, "CONSUMER 32")] and
+            keys = [(c["target"], c["command"]) for c in pipe.wait(2)]
+            check(keys[:2] == [(STREAMER, "CONSUMER_DOWN 32"), (STREAMER, "CONSUMER_UP")] and
                   "Orch: device 3 powered off, 0 step(s) not sent" in log_since(log_path, mark),
-                  "the held Sleep key went to the streamer's host, every step sent",
+                  "the Sleep key went down and up on the streamer's host, every step sent",
                   [keys, [ln for ln in log_since(log_path, mark).splitlines() if "not sent" in ln]])
             lines = log_since(log_path, mark).splitlines()
             sleep_i = next((i for i, ln in enumerate(lines) if "Orch step" in ln and "Power off Streamer: Sleep" in ln), -1)
@@ -863,17 +863,18 @@ def rules_checks():
             check(st == 200 and len(d2) == 127 and d2[-1] == "Power off Long: close the Bluetooth link",
                   "126 commands, then the close of the Bluetooth link", [len(d2), d2[-2:]])
 
-            print("[-] a power command that is a macro (docs/API.md 4.4b: known limits)")
+            print("[-] a power command that is a macro: its steps are the job's (docs/API.md 4.4b)")
             mark = log_len(log_path)
             st, r = power(hub, "25", "on")
-            check(st == 200 and descs(r) == ["Power on Mac"] and r.get("durationMs") == 300 and r.get("reason") is None,
-                  "the step sends the macro; its time is not counted", r)
-            check(wait_quiet(hub), "the job ends after the step's gap")
+            check(st == 200 and descs(r) == ["Power on Mac: PowerToggle", "Power on Mac: Delay 800ms", "Power on Mac: Input"] and
+                  r.get("durationMs") == 1200 and r.get("reason") is None,
+                  "the macro's toggle, wait and input are the job's steps, and its time is counted", r)
+            check(wait_quiet(hub), "the job ends after the macro's last step")
             t_end = time.time()
             n_end = log_since(log_path, mark).count("IR Keycode simulated")
             time.sleep(1.5)
             n_after = log_since(log_path, mark).count("IR Keycode simulated")
-            check(n_end <= 1 and n_after == 2, "the macro's toggle and input both go out, the input after the job ended",
+            check(n_end == 2 and n_after == 2, "the macro's toggle and input both go out before the job ends",
                   [n_end, n_after, time.time() - t_end])
 
             print("[-] /ir/device-power is a name of device-save, not of this route")
@@ -1715,10 +1716,50 @@ def ha_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def deferred_bt_checks():
+    print("[-] deferred Bluetooth link disconnect past entering/PowerOff steps")
+    d = tempfile.mkdtemp(prefix="deferred_bt_")
+    log_path = os.path.join(d, "hub.log")
+    acts = {"activities": [
+        {"id": "30", "name": "Listen", "type": "Custom", "order": 1, "deviceIds": ["4"],
+         "startSequence": [], "stopSequence": []},
+        {"id": "31", "name": "Watch", "type": "Custom", "order": 2, "deviceIds": ["1"],
+         "startSequence": [{"type": "Command", "deviceId": "1", "command": "InputHdmi1"}], "stopSequence": []},
+        {"id": "-1", "name": "PowerOff", "type": "PowerOff", "order": 99, "deviceIds": [],
+         "startSequence": [{"type": "Command", "deviceId": "4", "command": "PowerToggle"}], "stopSequence": []},
+    ]}
+    json.dump(devices(0), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    try:
+        with HubHarness(port=PORT + 4, config_dir=d, log_path=log_path,
+                        env={"HARMONY_DEVICE_STATE_POLL_MS": "60000"}) as hub:
+            # Enter activity 30 (uses always-on BT device 4)
+            st, r = hub.http_post("/api/activity", {"activity": "30"})
+            check(st == 200, "started activity 30 (always-on BT device 4)", r)
+            wait_quiet(hub)
+            # PowerOff targets device 4 in startSequence: disconnect must be deferred after it
+            st, r = hub.http_post("/api/activity", {"activity": "-1", "dry_run": True})
+            steps = descs(r)
+            toggle_i = next((i for i, s in enumerate(steps) if "PowerToggle" in s), -1)
+            disc_i = next((i for i, s in enumerate(steps) if "close the Bluetooth link" in s), -1)
+            check(st == 200 and toggle_i >= 0 and disc_i > toggle_i,
+                  "30 -> PowerOff defers BT disconnect past PowerOff startSequence step", steps)
+            # Activity 31 does NOT target device 4: disconnect must stay before 31's startSequence
+            st, r = hub.http_post("/api/activity", {"activity": "31", "dry_run": True})
+            steps = descs(r)
+            disc_i = next((i for i, s in enumerate(steps) if "close the Bluetooth link" in s), -1)
+            hdmi_i = next((i for i, s in enumerate(steps) if "InputHdmi1" in s), -1)
+            check(st == 200 and disc_i >= 0 and hdmi_i > disc_i,
+                  "30 -> 31 keeps BT disconnect before entering startSequence", steps)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles runs only those parts (for quick
-    # reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles").split(",") if x]
+    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles,deferred_bt runs only those parts
+    # (for quick reruns); default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles,deferred_bt").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
@@ -1733,6 +1774,8 @@ def main():
         ha_checks()
     if "roles" in parts:
         role_checks()
+    if "deferred_bt" in parts:
+        deferred_bt_checks()
     if failures:
         print("device power: %d FAILED" % len(failures))
         for f in failures:

@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "key_trace.h"
 #include <unistd.h>
 
 #ifndef DEBUG_LOG_CONFIG
@@ -25,12 +26,21 @@ extern __thread int g_live_remote_key;
  * must know that nothing went out. */
 extern __thread int g_macro_step;
 
-/* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
- * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
- * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
- * hub_btstack adds its own times and writes one line per key to /tmp/key_trace.log. */
-extern __thread unsigned long long g_key_trace_rx_ms;
-extern __thread unsigned long long g_key_trace_daemon_ms;
+/* Set while hw_hold.c sends the press, a beat or the release of a hold somebody gave a length: the
+ * key goes down and stays down whatever the command's class, which is for a key kept pressed. */
+extern __thread int g_timed_hold;
+
+/* Key trace (key_trace.h) of the key from a remote this thread is sending: when hub_rf received
+ * it, handed it over and when hub_daemon took it from the key channel; rx_ms 0 = not a key from
+ * a remote. The send that starts first hands it to the hook of hw_set_key_start_hook() (GET
+ * /api/latency) and clears it, so a key is counted once. With debug logging on the times also go
+ * to hub_btstack in a "TS" line before a Bluetooth command; hub_btstack adds its own times and
+ * writes one line per key to /tmp/key_trace.log. */
+extern __thread key_trace_t g_key_trace;
+
+/* The hook that gets each traced key when its command starts (key_latency_record in
+ * hub_daemon); NULL: none */
+void hw_set_key_start_hook(key_trace_hook_t hook);
 
 static inline int is_debug_log_enabled(void) {
     return (access(DEBUG_LOG_CONFIG, F_OK) == 0 || access(BT_DEBUG_FLAG, F_OK) == 0);
@@ -39,7 +49,13 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_INTERNAL  (1 << 0) /* 1 */
 #define IR_PORT_BLASTER1  (1 << 1) /* 2 */
 #define IR_PORT_BLASTER2  (1 << 2) /* 4 */
-#define IR_PORT_ALL       (IR_PORT_BLASTER1 | IR_PORT_BLASTER2 | IR_PORT_INTERNAL) /* 7 */
+/* Hub Pro 2400 only: jacks 3 to 6 (issue #827). A standard Hub has outputs 0 to 2. */
+#define IR_PORT_JACK3     (1 << 3) /* 8 */
+#define IR_PORT_JACK4     (1 << 4)
+#define IR_PORT_JACK5     (1 << 5)
+#define IR_PORT_JACK6     (1 << 6)
+/* Every output of the Hub: on a standard Hub the same three as 7 */
+#define IR_PORT_ALL       0x7f
 
 #ifdef __cplusplus
 extern "C" {
@@ -108,6 +124,10 @@ int hw_ir_cancel(uint8_t ports);
  * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
+/* 1 when code is one POST /api/ir-send's "pronto" (or "code") sends: Pronto hex, or a Harmony
+ * code (G:..., a learned F<carrier>P...S...) the encoder understands; 0 otherwise (400 there, not
+ * a failed send). Encodes only, sends nothing. */
+int hw_ir_code_encodes(const char *code);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0
@@ -146,6 +166,8 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    int by_class;           /* set before the press: nobody gave the length, so a fire_once command
+                             * is still sent once (g_timed_hold) */
     uint64_t release_ms;    /* CLOCK_MONOTONIC */
     uint64_t next_beat_ms;
 } hw_hold_t;
@@ -261,23 +283,28 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
                                    const char *transport, const char *plugin_id,
                                    char *cls, size_t cls_len);
 /* The fixed value of a binding or step that names a Home Assistant slider or select (12.4
- * "Fixed values in bindings"), checked as a save checks it: 0 (also for any other command, one not
- * found, or no value given: such a binding saves and sends nothing at a press), or
- * HW_ERR_VALUE_RANGE for a value the command does not take. */
+ * "Fixed values in bindings"): 0 (also for any other command, one not found, or no value given:
+ * such a binding saves and sends nothing at a press), or HW_ERR_VALUE_RANGE for a value the
+ * command does not take. at_save: checked as a save checks it, where a select option need only be
+ * one a catalog could offer (1 to HA_OPTION_MAX bytes, no '<', '>' or control characters), not one
+ * of the current catalog's: an option a later catalog drops stays saved, and its press sends
+ * nothing until a catalog offers it again. 0: as a send checks it (Test Live). */
 int hw_device_command_value_check_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id_filter,
-                                      const cJSON *value);
+                                      const cJSON *value, int at_save);
 /* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
  * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's.
  * seq names the sequence in the refusal text written to why ("value out of range: seq[2] (device
- * 4, command Input)"). */
-int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
+ * 4, command Input)"). at_save as for hw_device_command_value_check_ref(): 1 for a save, 0 for
+ * steps about to run (Test Live). */
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
+                         size_t why_len);
 /* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
  * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
  * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
  * the section key, as hub_rf reads a device page). The first refusal (text with the binding's
- * path in why), or 0. */
+ * path in why), or 0. Checked as a save checks them (at_save). */
 int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len);
 /* Removes the "value" of every step whose command is found and takes none (a command other than a
  * Home Assistant slider or select, a delay): a save stores a value only where it is used. A step
@@ -326,6 +353,12 @@ int hw_device_command_exists_ref(const char *target, int match_mode,
 int hw_device_command_ambiguous_ref(const char *target, int match_mode,
                                     const char *command_id, const char *command,
                                     const char *transport, const char *plugin_id);
+/* A copy of the command the sender takes for this reference (by command id, its name when the
+ * id is stale, else by name with transport and plugin_id as filters), or NULL when the device
+ * or the command is not found. The caller deletes it. An activity's steps read a macro's steps
+ * with it (orchestrator_queue.c). */
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.

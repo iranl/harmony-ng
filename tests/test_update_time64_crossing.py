@@ -738,10 +738,10 @@ class ApplyCrossing(unittest.TestCase):
 class FollowTime64(unittest.TestCase):
     """follow_time64 alone: VERSION files and VERSION_TIME64 pointers served from a dict"""
 
-    STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-    BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
-    T64 = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
-    T64_BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+    STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+    BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta"
+    T64 = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64"
+    T64_BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta-time64"
 
     def run_follow(self, files: dict[str, str], repo: str = STABLE, channel: str = "stable", rom: str = "v4",
                    kernel: str = "6.18.65-harmony", mtd: str = '"kernel"', dev: str = "0", local: str = "4.0.1") -> str:
@@ -800,6 +800,17 @@ echo "repo=$REPO ver=$PICKED_VER"
 
     def test_no_pointer_stays(self):
         self.assertEqual(self.run_follow({f"{self.STABLE}/VERSION": "4.0.1"}), f"repo={self.STABLE} ver=")
+
+    def test_pointer_is_compared_with_the_branch_not_the_hub(self):
+        """The branches after v4.0.0 (documents why publish_ota.py without --crossing removes the
+        pointer; update.sh is unchanged): ota4 holds 3.1.0, its pointer names 4.0.0, a beta Hub on
+        the stable channel runs 4.0.0. The pointer still moves its source to ota4-time64 (check offers nothing
+        there only because the version read is the pointer's), and apply follows too; with no
+        pointer the Hub stays."""
+        files = {f"{self.STABLE}/VERSION": "3.1.0", f"{self.STABLE}/VERSION_TIME64": "4.0.0"}
+        self.assertEqual(self.run_follow(files, local="4.0.0"), f"repo={self.T64} ver=4.0.0")
+        del files[f"{self.STABLE}/VERSION_TIME64"]
+        self.assertEqual(self.run_follow(files, local="4.0.0"), f"repo={self.STABLE} ver=")
 
     def test_beta_takes_the_newer_pointer(self):
         files = {f"{self.BETA}/VERSION": "4.0.1", f"{self.STABLE}/VERSION_TIME64": "4.1.0",

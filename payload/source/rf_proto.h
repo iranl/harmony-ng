@@ -21,6 +21,8 @@
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
+#define RF_MAX_ACTIVITIES          24    /* max activities synced to RF remotes (matches Hub MAX_ACTIVITIES) */
+#define RF_SLEEP_TRIGGERS_MAX      RF_MAX_ACTIVITIES /* Sleep Timer hard-key entries a push carries after the start/stop and Help keys: a key of the fallback layout takes one per activity */
 #define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
 #define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
 #define RF_CONFIRM_KEYS_MAX        64    /* RF_MSG_CONFIRM_KEY entries a remote keeps (MAX_CONFIRM_KEYS): the Hub sends no more */
@@ -138,7 +140,7 @@
  * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
 #define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
-#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
+#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (number pad, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
@@ -162,6 +164,13 @@
 #define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
 #define RF_ACT_FLAG_FAVORITES_ENABLED  0x02
 #define RF_ACT_FLAG_FAVORITES_ICON_ONLY 0x04
+/* Bits 3..4: the page the activity opens on (startPage of the activity in the remote map). A remote
+ * that predates them ignores them and opens the commands; one that has them opens the commands
+ * when the page asked for is off (the pad turned off, no favourites) or unknown (0x18). */
+#define RF_ACT_START_PAGE_MASK         0x18
+#define RF_ACT_START_COMMANDS          0x00
+#define RF_ACT_START_NUMPAD            0x08
+#define RF_ACT_START_FAVORITES         0x10
 
 /* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
 #define RF_FONT_NORMAL             0
@@ -179,6 +188,12 @@
 #define RF_CMD_FLAG_PRESS          0x04
 #define RF_CMD_FLAG_HOLD           0x08
 #define RF_CMD_FLAG_RELEASE        0x10
+
+/* RF_MSG_DEVICE_CMD_INDEX f->flags action bits (0 = single tap, backward compatible with older
+ * remotes/Hubs). Avoids 0x01 (RF_FLAG_ACK_REQ), 0x02 (RF_FLAG_IS_ACK), 0x04 (RF_FLAG_STREAM). */
+#define RF_DEV_CMD_FLAG_PRESS      0x08
+#define RF_DEV_CMD_FLAG_HOLD       0x10
+#define RF_DEV_CMD_FLAG_RELEASE    0x20
 #define RF_SLEEP_QUERY             0xFFFF
 #define RF_SLEEP_OFF               0x00  /* no timer runs */
 #define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
@@ -294,10 +309,17 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
     return (uint8_t)(c >= 255 ? 1 : c + 1);
 }
 
+/* Sub-ID of a Hub frame as the remote's radio delivers it (raw[2] of report 0x20). A stock Hub
+ * radio sends 0x12. The remote's CC2544 keeps air types 0x10-0x12 from any other host to itself
+ * (HID++), so an nRF52840 dongle Hub sends 0x13; the remote takes both. */
+#define RF_SUBID_HUB      0x12
+#define RF_SUBID_HUB_ALT  0x13
+#define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
+
 /* Helper: validate received frame. A new message type must be added here (the last one is
    RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
-    if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
+    if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
@@ -388,11 +410,11 @@ static inline const char *rf_activity_icon_keyword(uint8_t type) {
     return (type >= 1 && type <= RF_ACTIVITY_ICON_COUNT) ? names[type - 1] : names[0];
 }
 
-/* The built-in themes the Hub can choose in the settings push (payload[21], 1..4). 0 keeps the
-   remote's own choice; other theme packages are chosen on the remote. */
+/* Settings push payload[21]. Append IDs so a previous build keeps its own
+   theme for an unknown choice. Zero always means leave unchanged. */
 static inline const char *rf_theme_name(uint8_t id) {
-    static const char *const names[] = { "classic", "dark", "light", "colourful" };
-    return (id >= 1 && id <= 4) ? names[id - 1] : NULL;
+    static const char *const names[] = { "classic", "dark", "light", "colourful", "aurora", "dusk", "tide" };
+    return (id >= 1 && id <= sizeof(names) / sizeof(names[0])) ? names[id - 1] : NULL;
 }
 
 static inline uint8_t rf_theme_id(const char *name) {
@@ -426,6 +448,13 @@ static inline int rf_has_word(const char *s, const char *word) {
     return 0;
 }
 
+/* True if a lower-case name or icon file names the Nintendo Switch: "nintendo" anywhere, or
+   "switch" as the first word ("Switch 2", "Switch OLED", "switch.png", "switch_small.png"). After
+   another word ("HDMI Switch", "Light Switch") it is a switch, not the console. */
+static inline int rf_names_switch_console(const char *low) {
+    return strstr(low, "nintendo") || (strncmp(low, "switch", 6) == 0 && !isalpha((unsigned char)low[6]));
+}
+
 /* Icon type for a keyword, activity name or Logitech activity type; 0 when nothing matches. */
 static inline uint8_t rf_activity_icon_match(const char *s) {
     char low[64] = {0};
@@ -452,7 +481,7 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     if (strstr(low, "dvd") || strstr(low, "blu") || rf_has_word(low, "disc")) return 19;
     if (strstr(low, "game") || strstr(low, "console")) return 4;
     if (rf_has_word(low, "ps") || strstr(low, "playstation")) return 5;
-    if (strstr(low, "switch") || strstr(low, "nintendo")) return 7;
+    if (rf_names_switch_console(low)) return 7;
     if (rf_has_word(low, "pc") || strstr(low, "computer") || strstr(low, "laptop")) return 12;
     if (strstr(low, "sonos")) return 14;
     if (strstr(low, "receiver") || rf_has_word(low, "avr") || rf_has_word(low, "amp") ||
@@ -465,9 +494,8 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     return 0;
 }
 
-/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
-   older web UIs stored; falls back to the activity name, then its type, then TV. */
-static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+/* Match only an icon string itself (stock Logitech GUID or keyword); 0 when it names neither. */
+static inline uint8_t rf_activity_icon_from_icon(const char *icon) {
     static const struct { const char *guid; uint8_t type; } stock[] = {
         { "3bf99e7b-9904-4afa-8d3d-7337cd8e9bfd", 1 },
         { "bab09c4a-e61d-4284-b1f3-84135f562217", 2 },
@@ -479,18 +507,22 @@ static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, 
         { "5f5e0c9d-1d5a-4f6f-9dd4-243afccd8285", 11 },
         { "468668ab-2587-4662-9e89-cf66bd70f314", 12 },
     };
-    if (icon && icon[0]) {
-        const char *base = strrchr(icon, '/');
-        base = base ? base + 1 : icon;
-        char low[40] = {0};
-        for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
-        for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
-            if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
-        }
-        uint8_t t = rf_activity_icon_match(base);
-        if (t) return t;
+    if (!icon || !icon[0]) return 0;
+    const char *base = strrchr(icon, '/');
+    base = base ? base + 1 : icon;
+    char low[40] = {0};
+    for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
+    for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
+        if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
     }
-    uint8_t t = rf_activity_icon_match(name);
+    return rf_activity_icon_match(base);
+}
+
+/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
+   older web UIs stored; falls back to the activity name, then its type, then TV. */
+static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+    uint8_t t = rf_activity_icon_from_icon(icon);
+    if (!t) t = rf_activity_icon_match(name);
     if (!t) t = rf_activity_icon_match(type);
     return t ? t : 1;
 }

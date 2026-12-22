@@ -6,6 +6,8 @@
 - every line of --json against docs/INSTALL_HUB_EVENTS.md (the remote's events), result last;
 - detect: no remote, no USB access, a USB network that does not answer (the restart hint), a remote
   plugged in late, the Windows driver (asked, installed, refused, still missing), a key that does not log in;
+- the remote's network adapter with only a 169.254.x.x address (a static one set, refused, the command on
+  Linux and macOS), and a remote that answers a ping but not SSH;
 - prompts (the switch, --yes), the tools' own questions (their source read), stops (the remote's texts);
 - the message keys: each made by a test, one English per key across install_hub.py and install_core.py.
 """
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -30,10 +33,12 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_core  # noqa: E402
 import install_remote as ir  # noqa: E402
+from test_progress import COUNTS, check_counts  # noqa: E402
 
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
 STOCK_REL, K6_REL = "2.6.37-ge384483", "6.18.2-harmony"
+GUID = "{4D36E972-E325-11CE-BFC1-08002BE10318}"
 REMOTE_UI = b"remote_ui of this release"
 REMOTE_UI_MD5 = hashlib.md5(REMOTE_UI).hexdigest()
 SCRIPT_KEY = re.compile(r"(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
@@ -79,8 +84,11 @@ def check_event(obj: dict) -> None:
     assert obj.get("v") == 1, obj
     t, have = obj.get("type"), set(obj) - {"v", "type"}
     if t == "step":
-        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params"}, obj
+        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut",
+                                                              "percent", *COUNTS}, obj
+        check_counts(obj)
         assert obj["id"] in ir.STEPS and obj["status"] in {"start", "progress", "done", "skipped", "failed"}, obj
+        assert obj.get("uncut", True) is True and ("uncut" not in obj or obj["status"] == "progress"), obj
         check_keyed(obj)
     elif t == "prompt":
         assert {"id", "kind", "label"} <= have <= {"id", "kind", "label", "key", "params", "default"}, obj
@@ -91,7 +99,10 @@ def check_event(obj: dict) -> None:
         assert {"level", "message"} <= have <= {"level", "message", "source"}, obj
         assert obj.get("source", "tool") in {"tool", "usb", "ssh", "remote"}, obj
     elif t == "result":
-        assert {"status"} <= have <= {"status", "remote", "backup", "error"}, obj
+        assert {"status"} <= have <= {"status", "remote", "backup", "rollback", "speed", "error"}, obj
+        assert obj.get("rollback", "none") == "none", obj
+        assert "speed" not in obj or (set(obj["speed"]) == {"up_kbps", "down_kbps", "slow"}
+                                      and isinstance(obj["speed"]["slow"], bool)), obj
         assert ("remote" in obj) == (obj["status"] == "ok") == ("error" not in obj), obj
         if "remote" in obj:
             assert obj["remote"]["address"] == IP and isinstance(obj["remote"]["paired"], bool), obj
@@ -118,11 +129,15 @@ class FakeRemote:
         self.ui_md5 = REMOTE_UI_MD5
         self.ssh_down = False            # SSH fails from the verify on
         self.root_rc = self.prepare_rc = self.kernel6_rc = self.deploy_rc = 0
+        self.kernel6_out = ""            # what install_remote_kernel6.py prints
         self.root_backup = True          # setup_remote.py takes the backup
         self.backup_works = True         # setup_remote.py --backup
         self.ssh_after_root = True
         self.driver_works = True
         self.driver_fixes = True         # the driver brings the USB network up
+        self.address_allowed = True      # the user accepts Windows' administrator request
+        self.after_address: list[ir.usb_state.UsbState] = []   # the USB states once the address is set
+        self.pings = False               # the remote answers a ping
         self.interrupt_in: str | None = None
         self.checks = 0
         self.hub = False                 # a Harmony Hub is on USB
@@ -141,6 +156,13 @@ class FakeRemote:
         self.rel, self.rooted = rel, True
         self.states = [self.usb(UsbMode.USB_ETHERNET, ssh=True)]
 
+    def no_address(self, **fields) -> ir.usb_state.UsbState:
+        return self.usb(UsbMode.USB_ETHERNET, adapter_guid=GUID, ip_address="169.254.12.34", needs_address=True,
+                        **fields)
+
+    def with_address(self, **answers) -> ir.usb_state.UsbState:
+        return self.usb(UsbMode.USB_ETHERNET, adapter_guid=GUID, ip_address="192.168.2.2", ip_valid=True, **answers)
+
     def write_backup(self) -> None:
         self.backups.mkdir(parents=True, exist_ok=True)
         path = self.backups / f"remote_backup_{len(list(self.backups.glob('*.tar'))):04d}.tar"
@@ -156,6 +178,8 @@ class FakeInstaller(ir.Installer):
         self.remote, self.timeline, self.tmp = remote, timeline, tmp
         self.calls: list[tuple[str, list[str]]] = []
         self.driver_runs = 0
+        self.addressed: list[str] = []   # the adapters given a static address
+        self.pinged_from: list[str] = []
 
     def usb_state(self):
         r = self.remote
@@ -170,6 +194,16 @@ class FakeInstaller(ir.Installer):
         if self.remote.driver_fixes:
             self.remote.states = [self.remote.usb(UsbMode.USB_ETHERNET, http=True)]
         return self.remote.driver_works
+
+    def set_address(self, adapter_guid):
+        self.addressed.append(adapter_guid)
+        if self.remote.address_allowed:
+            self.remote.states = self.remote.after_address
+        return self.remote.address_allowed
+
+    def ping(self, source):
+        self.pinged_from.append(source)
+        return self.remote.pings
 
     def remote_ui_file(self):
         local = self.tmp / "remote_ui"
@@ -201,7 +235,7 @@ class FakeInstaller(ir.Installer):
         if name == "install_remote_kernel6.py":
             if not r.kernel6_rc:
                 r.rel = K6_REL
-            return r.kernel6_rc, ""
+            return r.kernel6_rc, r.kernel6_out
         raise AssertionError(name)
 
     def ssh(self, command):
@@ -334,6 +368,26 @@ class Kinds(Base):
         st = self.final_status()
         self.assertEqual((st["root"], st["backup"], st["kernel6"]), ("skipped", "skipped", "done"))
         self.assertNotIn("backup", self.result, "no backup of this run")
+
+    def test_a_remote_on_this_system_is_not_written_again(self):
+        """Issue #805, section 9: install_remote_kernel6.py finds the release's system on the remote, writes
+        nothing and does not restart it: the step says so; the deploy still runs"""
+        self.remote.opened(K6_REL)
+        self.remote.kernel6_out = f"  {ir.install_remote_kernel6.SYSTEM_CURRENT}: no kernel write and no restart\n"
+        self.assertEqual(self.run_json(), 0)
+        self.assertEqual(self.tools(), ["install_remote_kernel6.py", "deploy_remote.py"])
+        kernel6 = [e for e in self.events if e["type"] == "step" and e["id"] == "kernel6"]
+        self.assertEqual((kernel6[-1]["status"], kernel6[-1]["key"]), ("skipped", "kernel6.remote_unchanged"))
+
+    def test_force_writes_the_system_again(self):
+        self.remote.opened(K6_REL)
+        self.run_json("--force")
+        self.assertEqual(self.inst.calls[0], ("install_remote_kernel6.py", [IP, "--key", "/k/id", "--force"]))
+
+    def test_the_switch_takes_no_force(self):
+        """A stock remote's switch writes the kernel whatever is on the remote: no --force for the tool"""
+        self.run_json("--force", answers=SWITCH)
+        self.assertNotIn("--force", dict(self.inst.calls)["install_remote_kernel6.py"])
 
     def test_6_18_remote_without_a_backup_warns(self):
         self.remote.opened(K6_REL)
@@ -569,6 +623,63 @@ class Detect(Base):
                 rc, out = self.run_text()
                 self.assertEqual("setup_remote_driver.ps1" in out, windows)
 
+    def run_without_address(self, *after_address, windows=True, **kwargs) -> int:
+        self.remote.states = [self.remote.no_address(remediation_cmd="sudo give-an-address")]
+        self.remote.after_address = list(after_address)
+        with mock.patch.object(install_core, "WINDOWS", windows):
+            return self.run_json(**kwargs)
+
+    def test_adapter_without_an_address_gets_one(self):
+        self.assertEqual(self.run_without_address(self.remote.with_address(), self.remote.with_address(http=True),
+                                                  answers=SWITCH), 0)
+        self.assertEqual(self.inst.addressed, [GUID], "once, on the remote's own adapter")
+        network = [(e["status"], e["key"]) for e in self.events if e["type"] == "step" and e["id"] == "network"]
+        self.assertEqual(network, [("start", "network.remote_waiting"), ("progress", "network.remote_address"),
+                                   ("done", "network.remote_up")])
+        self.assertEqual(self.prompts(), ["switch"], "Windows asks, the script does not ask too")
+        self.assertGreaterEqual(self.clock[0], ir.NETWORK_WAIT + ir.DHCP_WAIT, "DHCP had its time first")
+
+    def test_address_from_dhcp_after_all(self):
+        self.remote.states = [self.remote.no_address()] * 13 + [self.remote.with_address(http=True)]
+        with mock.patch.object(install_core, "WINDOWS", True):
+            self.assertEqual(self.run_json(answers=SWITCH), 0)
+        self.assertEqual(self.inst.addressed, [])
+
+    def test_usable_address_is_left_alone(self):
+        self.remote.states = [self.remote.with_address()]
+        with mock.patch.object(install_core, "WINDOWS", True):
+            self.run_json()
+        self.assertEqual((self.error(), self.inst.addressed), (("no_answer", "network"), []))
+        self.assertEqual(self.result["error"]["hint_key"], "hint.remote_no_answer_windows")
+
+    def test_administrator_rights_refused(self):
+        self.remote.address_allowed = False
+        self.run_without_address()
+        self.assertEqual((self.error(), self.result["error"]["hint_key"]),
+                         (("usb_address", "network"), "hint.remote_address_windows"))
+        self.assertEqual(len(self.inst.addressed), 1, "asked once")
+
+    def test_address_set_but_the_remote_stays_silent(self):
+        self.run_without_address(self.remote.with_address())
+        self.assertEqual((self.error(), self.result["error"]["key"]),
+                         (("no_answer", "network"), "error.remote_no_answer"))
+        self.assertEqual((len(self.inst.addressed), self.inst.pinged_from), (1, ["192.168.2.2"]))
+
+    def test_linux_and_macos_name_the_command(self):
+        self.run_without_address(windows=False)
+        self.assertEqual((self.error(), self.inst.addressed), (("usb_address", "network"), []))
+        self.assertEqual((self.result["error"]["hint_key"], self.result["error"]["hint_params"]),
+                         ("hint.remote_address_command", {"command": "sudo give-an-address"}))
+
+    def test_ping_answers_but_ssh_does_not(self):
+        self.remote.pings = True
+        self.remote.states = [self.remote.with_address()]
+        for windows in (False, True):
+            with self.subTest(windows=windows), mock.patch.object(install_core, "WINDOWS", windows):
+                self.run_json()
+                self.assertEqual((self.error(), self.result["error"]["key"], self.result["error"]["hint_key"]),
+                                 (("no_answer", "network"), "error.remote_ssh_silent", "hint.remote_ssh_silent"))
+
     def test_ssh_that_does_not_let_root_in(self):
         self.remote.states = [self.remote.usb(UsbMode.USB_ETHERNET, ssh=True)]
         self.run_json()
@@ -621,6 +732,12 @@ class Detect(Base):
         self.assertEqual(self.final_status()["network"], "done")
 
 
+# A tool that writes the kernel in a part a stop must not cut, and would restart the remote after it
+UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+              "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
+              "time.sleep(1)\nprint('restarting', flush=True)\n")
+
+
 class Stops(Base):
     """A stopped tool: the remote's own texts; install_remote_kernel6.py ends its step"""
 
@@ -635,7 +752,6 @@ class Stops(Base):
     def installer(self) -> ir.Installer:
         return ir.Installer(ir.Ui(True, out=EventSink([]), err=io.StringIO()), ir.parse_args([]))
 
-    @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_tool_that_does_not_end_is_killed(self):
         proc = self.started("import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
         inst = self.installer()
@@ -659,14 +775,50 @@ class Stops(Base):
             inst.stop_tool(proc, pathlib.Path("deploy_remote.py"), [], interrupted=True)
         self.assertEqual(inst.tool_stop.key, "stop.remote_killed_half")
 
-    def test_the_kernel_tool_ends_its_step(self):
-        proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
-                            "except KeyboardInterrupt:\n    print('interrupted')\n")
-        chunks: list[bytes] = []
-        with mock.patch.object(ir.Installer, "stop_wait", 0.2):
-            self.installer().stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
-        self.assertIn(b"kernel written", b"".join(chunks))
-        self.assertEqual(proc.returncode, 0)
+    def stopped_in_its_uncut_part(self, windows: bool, read: bool = True) -> tuple[ir.Installer, bytes]:
+        """A tool stopped in the middle of a part a stop must not cut (tools/uncut.py), as Cancel stops it;
+        the line that starts the part read before the stop (as run_tool reads it), or still in the pipe"""
+        proc = self.started(UNCUT_TOOL)
+        inst, chunks = self.installer(), []
+        inst.current = "kernel6"
+        if read:
+            inst.track(proc.stdout.readline().rstrip(b"\n"))
+        else:
+            time.sleep(0.3)
+        with mock.patch.object(ir.Installer, "stop_wait", 0.2), mock.patch.object(ir.Installer, "windows", windows):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
+        return inst, b"".join(chunks)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_the_kernel_write_ends_then_the_tool_stops(self):
+        """Its SIGINT waits for the end of the write, past stop_wait; then it stops there, its restart not
+        reached"""
+        inst, out = self.stopped_in_its_uncut_part(windows=False)
+        self.assertIn(b"kernel written", out)
+        self.assertNotIn(b"restarting", out)
+        self.assertEqual(inst.tool_stop.key, "stop.ended")
+        uncut = [e.get("uncut", False) for e in inst.ui.out.events if e["type"] == "step"]
+        self.assertEqual(uncut, [True, False], "the window is told where the part starts and ends")
+
+    def test_windows_kills_once_the_kernel_write_has_ended(self):
+        """No SIGINT on Windows: the tool is killed, but not before its write has ended"""
+        inst, out = self.stopped_in_its_uncut_part(windows=True)
+        self.assertIn(b"kernel written", out)
+        self.assertNotIn(b"restarting", out, "killed at the end of the part")
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
+
+    def test_windows_sees_a_part_started_just_before_the_stop(self):
+        """Its line still unread when the kill would come: the write ends all the same"""
+        inst, out = self.stopped_in_its_uncut_part(windows=True, read=False)
+        self.assertIn(b"kernel written", out)
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
+
+    def test_a_tool_outside_its_uncut_part_is_killed_at_once_on_windows(self):
+        proc = self.started("import time\ntime.sleep(30)\n")
+        inst = self.installer()
+        with mock.patch.object(ir.Installer, "windows", True):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), [], interrupted=False)
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
 
 
 class ToolQuestions(unittest.TestCase):
@@ -802,9 +954,16 @@ class Packaging(unittest.TestCase):
 class Driver(unittest.TestCase):
     def test_runs_elevated_and_exits_with_the_script_s_code(self):
         command = ir.driver_command(pathlib.PureWindowsPath(r"C:\Users\O'Neil\hng\tools\setup_remote_driver.ps1"))
-        self.assertEqual(command, "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "
+        self.assertEqual(command, "$ErrorActionPreference = 'Stop'; $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "
                                   "'-NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\O''Neil\\hng\\tools\\"
                                   "setup_remote_driver.ps1\" -NonInteractive'; exit $p.ExitCode")
+
+    def test_the_address_goes_to_one_adapter(self):
+        inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
+        with mock.patch.object(ir.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.assertTrue(inst.set_address(GUID))
+        self.assertIn(f"-NonInteractive -AdapterGuid {GUID.strip('{}')}'; exit", run.call_args.args[0][3])
 
     def test_a_failed_install_is_reported(self):
         inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
@@ -815,6 +974,29 @@ class Driver(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:3], ["powershell.exe", "-NoProfile", "-Command"])
         with mock.patch.object(ir.subprocess, "run", side_effect=FileNotFoundError("powershell.exe")):
             self.assertFalse(inst.install_driver())
+
+
+class Ping(unittest.TestCase):
+    def ping(self, platform: str, rc: int, out: bytes) -> tuple[bool, list[str]]:
+        with mock.patch.object(ir.sys, "platform", platform), \
+                mock.patch.object(install_core, "WINDOWS", platform == "win32"), \
+                mock.patch.object(ir.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], rc, out, b"")) as run:
+            return ir.ping("192.168.2.2"), run.call_args.args[0]
+
+    def test_from_the_usb_address_on_each_system(self):
+        reply = b"64 bytes from 192.168.2.1: icmp_seq=0 ttl=64 time=0.9 ms"
+        for platform, option in (("win32", "-S"), ("darwin", "-S"), ("linux", "-I")):
+            found, argv = self.ping(platform, 0, reply)
+            self.assertTrue(found)
+            self.assertEqual(argv[argv.index(option):], [option, "192.168.2.2", IP])
+
+    def test_no_reply(self):
+        self.assertFalse(self.ping("linux", 1, b"")[0])
+        self.assertFalse(self.ping("win32", 0, b"Antwort von 192.168.2.2: Zielhost nicht erreichbar. \x81")[0],
+                         "this computer's own answer")
+        with mock.patch.object(ir.subprocess, "run", side_effect=subprocess.TimeoutExpired("ping", 10)):
+            self.assertFalse(ir.ping("192.168.2.2"))
 
 
 class UsbState(unittest.TestCase):

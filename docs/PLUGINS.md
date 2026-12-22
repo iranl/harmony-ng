@@ -322,13 +322,18 @@ A plugin whose device has `"stateSource": "plugin"` may report device state (`av
       "volume": 0.35,
       "muted": false,
       "playing": "playing",
-      "app": "Netflix"
+      "app": "Netflix",
+      "title": "Pilot",
+      "artist": null,
+      "album": null,
+      "elapsed": 42,
+      "duration": 2700
     }
   ]
 }
 ```
 
-Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`.
+Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`. Optional media metadata fields (`title`, `artist`, `album`, up to 127 bytes UTF-8 without control characters; `elapsed`, `duration`, integers 0 to 2147483647 seconds; capability `device_state_media`) travel inside the same `states[]` entry so rate limiting, heartbeat, and stale expiry stay in one place. The Hub stamps `elapsedAt` (wall-clock ms, output only) alongside `elapsed` and suppresses events/MQTT republishes for smooth `elapsed` progression (emitting only when `elapsed` jumps by more than 2 s from the extrapolated position, or when another field changes).
 
 **The reported `input` is checked against the device's inputs** (`docs/API.md` 3.2, capability `device_inputs`). When the device has an input list, `input` must be one of its names, compared without case for ASCII letters, and it is stored as the list spells it. Any other name is dropped: the entry is applied with `input` null, `power` and the display fields as reported (the Hub logs the device and the reason, `"input is not one of the device's inputs"`; a datagram gets no answer). An `input` that is empty, longer than 63 bytes or not UTF-8 text still rejects that device's whole entry: the device goes to `unknown` until a report the Hub takes. A device without a list takes any name of 1 to 63 bytes. The user sets the names, so a plugin reads them instead of assuming its own: `GET http://127.0.0.1:8089/api/inventory` gives each device with its `inputs` (`[{"name", "command"}]`). A request from `127.0.0.1` needs no token, with or without authentication. Map the device's own input to one of those names (for example by the command the entry names), and send `"input": null` when none of them matches; read the list at each plugin start, and again when the configuration changes (the WebSocket event `config_changed`, `docs/API.md` 10.10).
 
@@ -432,7 +437,7 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
   ```
   Repeats are not filtered: the plugin drops what it saw already. The scan runs at 50 % (interval 60 ms, window 30 ms) and pauses while a Bluetooth host is paged. One plugin listens at a time; a listen is refused while a remote scan or pairing runs, and a remote scan or pairing started by the user ends a listen. Meanwhile the BLE remote reconnect waits; when the paired remote advertises (a key pressed), the listen ends so it can connect, and a new listen is refused until it is connected (15 s at most). If it is not ready once in those 15 s (it cannot connect: bond lost, or another device sends from its address), its advertising does not end the next listen, until that listen ends (60 s at most, renewals included) or the remote is ready: such a remote ends every second listen, not every one.
 - **Older firmware** answers neither: it ignores `adv_listen`, and sends an `adv ... addr=` from the Hub's own address. With `addr=` the address must be six hex pairs with `:` (not all zero); a broadcast from another address waits while the BLE remote connects or a remote pairing window is open (plain broadcasts queued behind it go first), and is dropped after 10 s of waiting.
-- **`bt_page <target_mac> [spoof_mac]`**: a text datagram a plugin may send to `/tmp/hub_btstack.sock`. `bt_page` pages the target (optionally from a spoofed BD_ADDR, restored afterwards) and disconnects at once. One page runs at a time; a page with no answer ends after 10 s.
+- **`bt_page <target_mac> [spoof_mac]`**: a text datagram a plugin may send to `/tmp/hub_btstack.sock`. `bt_page` pages the target (optionally from a spoofed BD_ADDR, restored afterwards) and disconnects at once. The spoof needs a controller whose address hub_btstack can change (CSR, as in the Hub, or Broadcom/Cypress/Infineon); on any other controller a page with a spoof address is dropped and logged. One page runs at a time; a page with no answer ends after 10 s.
 - **`/tmp/hub_btstack.lock`**: a helper that needs the radio alone (the `ps5-wake` cold wake restarts the CSR8811) creates this file; while it exists the `init.sh` supervisor does not restart `hub_btstack`. Remove it when done. A lock older than 120 s is taken as stale and removed.
 
 ---

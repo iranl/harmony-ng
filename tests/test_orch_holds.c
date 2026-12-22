@@ -15,6 +15,8 @@ int g_dry_run = 0;
 int g_log_level = 1;
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 0; }
+int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 0; }
 /* the sending flag of the last state event, -1 before one */
 static int s_ev_sending = -1, s_ev_count = 0;
 void hub_events_emit(hub_event_type_t type, cJSON *payload) {
@@ -44,6 +46,7 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
 int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
 /* Home Assistant commands (12.4): none in these tests */
 __thread ha_send_ctx_t *g_ha_ctx;
+__thread int g_macro_step;
 int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -75,6 +78,7 @@ int hw_device_command_send_ref(const char *target, int match_mode,
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+__thread int g_timed_hold;
 /* the gap the last press "waited" (the device's interDeviceDelay), set by the test */
 static uint32_t s_send_wait_ms = 0;
 uint32_t hw_last_send_wait_ms(void) { return s_send_wait_ms; }

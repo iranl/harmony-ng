@@ -216,6 +216,29 @@ test('pairs a host with a PIN, links a device to it and forgets it', async ({ pa
   ]);
 });
 
+test('saves a BLE keyboard target only for the selected activity', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const source = '11:22:33:44:55:66';
+  hub.remote = { ...hub.remote, name: 'BLE Keyboard', bdaddr: source };
+  await page.goto('/#/settings/remotes/b25');
+  const activity = page.getByLabel('Activity', { exact: true });
+  const target = page.getByLabel('BLE keyboard target');
+  await expect(target).toHaveCount(0);
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('');
+  await expect(target.locator('option')).toHaveCount(2);
+  await target.selectOption('3001');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.map.keyboard).toEqual({ source, targets: { '4001': '3001' } });
+  await page.reload();
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('3001');
+  await target.selectOption('');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect.poll(() => hub.map.keyboard).toBeUndefined();
+});
+
 test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings/bluetooth');
@@ -234,7 +257,7 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   await page.getByLabel('Activity', { exact: true }).selectOption('4001');
   await page.getByLabel('Device', { exact: true }).last().selectOption('3001');
   await page.getByRole('button', { name: 'Auto-map' }).click();
-  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
   await expect(
     keys.getByRole('button', { name: 'Up: DirectionUp on Streaming box' }),
   ).toBeVisible();
@@ -273,6 +296,45 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
       },
     },
   ]);
+});
+
+test('gives the Bluetooth remote a key layer and a key that turns it on', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/remotes/b25');
+
+  // The film activity's own layer, asked for as the map has none: the arrows go to the
+  // amplifier's menu.
+  await page.getByLabel('Activity', { exact: true }).selectOption('4001');
+  await page.getByRole('button', { name: 'Key layers' }).click();
+  const layer = page.getByLabel('Key layer', { exact: true });
+  await expect(layer).toHaveValue('');
+  await layer.selectOption({ label: 'Activity layer' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
+  await keys.getByRole('button', { name: 'Up: as in the activity', exact: true }).click();
+  let sheet = page.getByRole('dialog', { name: 'Key: Up' });
+  await sheet.getByLabel('Action').selectOption('device_cmd');
+  await sheet.getByLabel('Device').selectOption('3002');
+  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await expect(keys.getByRole('button', { name: /^Up: VolumeUp on/ })).toBeVisible();
+
+  // The key that turns it over, in the activity's own keys.
+  await layer.selectOption({ label: 'Default' });
+  await keys.getByRole('button', { name: /^Settings/ }).click();
+  sheet = page.getByRole('dialog', { name: 'Key: Settings' });
+  await sheet.getByLabel('Action').selectOption('layer_toggle');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await expect(keys.getByRole('button', { name: 'Settings: Toggle key layer' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.posts.map(({ path }) => path)).toEqual(['/api/remote-mapping-save']);
+  expect(hub.posts[0].body).toMatchObject({
+    activities: { '4001': { settings: { action: 'layer_toggle' } } },
+    layers: {
+      '4001': { up: { action: 'device_cmd', deviceId: '3002', command: 'VolumeUp' } },
+    },
+  });
 });
 
 test('sums up the Bluetooth remote and the keyboard on the Settings list', async ({ page }) => {

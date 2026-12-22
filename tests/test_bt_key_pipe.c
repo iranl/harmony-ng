@@ -153,6 +153,7 @@ bool get_reconnect_target(bd_addr_t out) { UNUSED(out); return false; }
 bool is_host_connected(const bd_addr_t addr) { UNUSED(addr); return true; }
 void set_host_manual_disconnect(const bd_addr_t addr, bool on) { UNUSED(addr); UNUSED(on); }
 void start_host_reconnect(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void stop_host_reconnect(void) {}
 void host_reconnect_next(void) {}
 void try_connect_host_addr(const bd_addr_t addr) { UNUSED(addr); }
@@ -168,6 +169,11 @@ const char *bd_addr_to_str(const bd_addr_t a) {
 }
 uint8_t hci_send_cmd_packet(uint8_t *packet, int size) { UNUSED(packet); UNUSED(size); record("hci_cmd"); return 0; }
 void gap_local_bd_addr(bd_addr_t out) { memset(out, 0, 6); }
+uint16_t hci_get_manufacturer(void) { return 0x000A; } /* CSR, as on the Hub */
+#define BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG 0x0009
+#define BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO 0x000A
+#define BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION 0x000F
+#define BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR 0x0131
 void bt_adv_handle_cmd(const char *args) { record("adv %s", args); }
 void bt_listen_handle_cmd(const char *args) { record("adv_listen %s", args); }
 void forget_ble_remote(void) {}

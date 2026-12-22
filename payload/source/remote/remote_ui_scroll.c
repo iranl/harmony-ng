@@ -16,6 +16,9 @@
 
 _Static_assert(ACT_PAGE_SIZE * (ACT_CARD_H + ACT_CARD_GAP) == HOME_PAGE_PITCH, "list page height");
 _Static_assert(ACT_GRID_ROWS * (ACT_TILE_H + ACT_CARD_GAP) == HOME_PAGE_PITCH, "grid page height");
+#define FOOTER_GRID_ROWS 3 /* whole grid rows between the header and Original's footer */
+_Static_assert(FOOTER_GRID_ROWS * ACT_FOOTER_GRID_PITCH - ACT_CARD_GAP == STOCK_FOOTER_Y - UI_CONTENT_Y,
+               "footer grid height");
 
 typedef struct { int pos; uint64_t ms; } sample_t; /* finger position along the scroll axis */
 typedef struct { sample_t samples[8]; int count; } tracker_t;
@@ -54,7 +57,7 @@ static int pitch(void) {
 }
 
 static bool can_scroll(void) {
-    return !g_theme.footer_navigation && g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() &&
+    return !home_scrolls_continuously() && g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() &&
            !g_link_panel_open && !g_key_hint_pending && !ui_charging_page_active() && g_confirm_pending_idx < 0 &&
            !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating && page_count() > 1;
 }
@@ -229,27 +232,57 @@ static struct {
     uint32_t settle_ms;
 } l = { .key = -1 };
 
-bool list_geometry(list_geom_t *g) {
-    if(g_theme.footer_navigation && g_menu_open) {
-        int count=ui_menu_item_count();
-        *g=(list_geom_t){200,38,count,count,g_menu_sel,282,54,count*54};
-    } else if(g_theme.footer_navigation && g_current_view==VIEW_ACTIVITIES) {
-        *g=(list_geom_t){201,UI_CONTENT_Y,4,activity_list_count(),g_selected_activity,
-            ui_content_bottom()-UI_CONTENT_Y,STOCK_ROW_PITCH,activity_list_count()*STOCK_ROW_PITCH};
-    } else if (g_current_view == VIEW_DEVICES) {
+/* A swipe preview, an open device list and a return from a command page
+ * must agree on the same row boundaries, even after a text size change. */
+static void device_list_geometry(list_geom_t *g, int selected) {
+    int rows = ui_list_page_size(), pitch = ui_list_row_pitch();
+    *g = (list_geom_t){
+        .key = 9, .y = UI_CONTENT_Y, .rows = rows, .count = g_rf_device_count, .sel = selected,
+        .view_h = rows * pitch - LIST_ROW_GAP, .row_pitch = pitch,
+        .total_h = g_rf_device_count ? g_rf_device_count * pitch - LIST_ROW_GAP : 0
+    };
+}
+
+static bool page_geometry(ui_view_t page, list_geom_t *g) {
+    if (g_theme.footer_navigation && g_menu_open && page == g_current_view) {
+        int count = ui_menu_item_count();
+        *g = (list_geom_t){200, 38, count, count, g_menu_sel, 282, 54, count * 54};
+        return true;
+    }
+    if (home_scrolls_continuously() && page == VIEW_ACTIVITIES) {
+        /* Rows of the home layout: one activity per list row, a pair of tiles per grid row.
+           Grid rows sit flush with the header and the footer, three whole rows to a screen. */
+        bool grid = home_layout_is_grid();
+        int per = home_row_items(), rows = (activity_list_count() + per - 1) / per;
+        int pitch = grid ? ACT_FOOTER_GRID_PITCH : STOCK_ROW_PITCH;
+        *g = (list_geom_t){ grid ? 202 : 201, UI_CONTENT_Y, 4, rows, g_selected_activity / per,
+                            ui_content_bottom() - UI_CONTENT_Y, pitch,
+                            grid ? (rows > 0 ? rows * pitch - ACT_CARD_GAP : 0) : rows * pitch };
+        return true;
+    }
+    if (page == VIEW_DEVICES) {
         int total_h = 0;
-        screen_btns_item_y(g_selected_device_cmd, NULL, NULL, &total_h);
+        /* Opening the running activity from Home selects the first key. */
+        int selected = g_current_view == VIEW_ACTIVITIES ? 0 : g_selected_device_cmd;
+        screen_btns_item_y(selected, NULL, NULL, &total_h);
         int pitch = ui_screen_btn_row_h() + 6;
         int vh = activity_screen_bottom() - UI_CONTENT_Y;
-        *g = (list_geom_t){ 1, UI_CONTENT_Y, LIST_PAGE_SIZE, get_active_dev_cmd_count(), g_selected_device_cmd,
+        *g = (list_geom_t){ 1, UI_CONTENT_Y, LIST_PAGE_SIZE, get_active_dev_cmd_count(), selected,
                             vh, pitch, total_h };
-    } else if (g_current_view == VIEW_DEVICE_BROWSER) {
+    } else if (page == VIEW_DEVICE_BROWSER && (page != g_current_view || g_browse_dev < 0)) {
+        /* Entering from outside the browser opens the list, even when
+         * g_browse_dev still remembers an earlier detail view. */
+        int selected = page == g_current_view && g_browse_sel > 0 ? g_browse_sel : 0;
+        device_list_geometry(g, selected);
+    } else if (page == VIEW_DEVICE_BROWSER) {
         int rows = browser_page_size();
-        int pitch = ui_list_row_pitch();
+        int pitch = browser_row_height() + LIST_ROW_GAP;
         int cnt = browser_item_count();
-        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
-                            g_theme.footer_navigation ? ui_content_bottom()-browser_list_y() : rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
-    } else if (g_current_view == VIEW_FAVORITES) {
+        int selected = g_browse_sel < 0 ? 0 : g_browse_sel;
+        int total_h = cnt ? cnt * pitch - LIST_ROW_GAP : 0;
+        int vh = g_theme.footer_navigation ? ui_content_bottom() - browser_list_y() : FB_HEIGHT - browser_list_y() - 6;
+        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, selected, vh, pitch, total_h };
+    } else if (page == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
         int pitch = 57 + 6;
@@ -262,6 +295,10 @@ bool list_geometry(list_geom_t *g) {
     return true;
 }
 
+bool list_geometry(list_geom_t *g) {
+    return page_geometry(g_current_view, g);
+}
+
 static int list_max(const list_geom_t *g) {
     return g->total_h > g->view_h ? (g->total_h - g->view_h) : 0;
 }
@@ -271,17 +308,45 @@ static int clamp_scroll(const list_geom_t *g, int px) {
     return px < 0 ? 0 : (px > max ? max : px);
 }
 
-/* A list shown for the first time opens on the page holding its selection */
+/* A list shown for the first time opens on the page holding its selection. */
+static int initial_offset(const list_geom_t *g) {
+    int top = 0;
+    if (g->key == 1) screen_btns_item_y(g->sel, &top, NULL, NULL);
+    else if (g->key == 100) favorites_item_y(g->sel, &top, NULL, NULL);
+    else top = g->sel * g->row_pitch;
+    return clamp_scroll(g, (top / (g->view_h > 0 ? g->view_h : 1)) * g->view_h);
+}
+
+int list_render_offset(ui_view_t page, list_geom_t *g) {
+    if (!page_geometry(page, g)) { *g = (list_geom_t){0}; return 0; }
+    if (page == g_current_view) return list_scroll_offset();
+    if (g->key == l.key) return clamp_scroll(g, l.scroll);
+    return g->sel ? initial_offset(g) : 0;
+}
+
+int list_device_offset(list_geom_t *g, int parent_scroll) {
+    if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0) {
+        /* Looking back at the list underneath the current command page.
+         * Leave the command page's live scroll alone until release. */
+        device_list_geometry(g, g_browse_dev);
+        return clamp_scroll(g, parent_scroll);
+    }
+    return list_render_offset(VIEW_DEVICE_BROWSER, g);
+}
+
 static bool list_sync(list_geom_t *g) {
     if (!list_geometry(g)) return false;
     if (g->key != l.key) {
         l.key = g->key;
         l.tracking = l.dragging = l.caught = l.settling = false;
-        int top = 0, bot = 0;
-        if (g->key == 1) screen_btns_item_y(g->sel, &top, &bot, NULL);
-        else if (g->key == 100) favorites_item_y(g->sel, &top, &bot, NULL);
-        else top = g->sel * g->row_pitch;
-        l.scroll = clamp_scroll(g, (top / (g->view_h > 0 ? g->view_h : 1)) * g->view_h);
+        if (g->key == 202) {
+            /* The screen of three whole grid rows holding the selection */
+            int top = g->sel * g->row_pitch;
+            int screen = FOOTER_GRID_ROWS * g->row_pitch;
+            l.scroll = clamp_scroll(g, top / screen * screen);
+        } else {
+            l.scroll = initial_offset(g);
+        }
     } else if (!l.dragging && !l.settling) {
         l.scroll = clamp_scroll(g, l.scroll);
     }
@@ -338,6 +403,17 @@ bool list_scroll_touch_move(int x, int y, uint64_t ms) {
     return true;
 }
 
+/* Lists come to rest with a row at the top. Original's footer lists scroll freely, apart
+   from the grid with Display → Snap to rows on. */
+static bool snaps_to_rows(const list_geom_t *g) {
+    return !g_theme.footer_navigation || (g->key == 202 && g_snap_rows);
+}
+
+static int resting_offset(const list_geom_t *g, int px) {
+    int pitch = g->row_pitch > 0 ? g->row_pitch : LIST_ROW_PITCH;
+    return clamp_scroll(g, ((px + pitch / 2) / pitch) * pitch);
+}
+
 /* A fling carries on and slows down, coming to rest with a row at the top */
 bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     list_geom_t g;
@@ -348,9 +424,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     if (!l.dragging) {
         if (!l.caught) return false;
         l.caught = false;
-        int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
-        int row = g_theme.footer_navigation ? l.scroll : (l.scroll + pitch / 2) / pitch * pitch;
-        list_settle_to(clamp_scroll(&g, row), LIST_SETTLE_MS, ms);
+        list_settle_to(!snaps_to_rows(&g) ? clamp_scroll(&g, l.scroll) : resting_offset(&g, l.scroll), LIST_SETTLE_MS, ms);
         return true;
     }
     l.dragging = l.caught = false;
@@ -361,10 +435,9 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
         list_settle_to(clamp_scroll(&g, l.scroll), LIST_BOUNCE_MS, ms);
         return true;
     }
-    int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
     float v = release_velocity(&l.finger);
     float rest = (float)l.scroll - v * LIST_FLING_TAU;
-    int target = clamp_scroll(&g, g_theme.footer_navigation ? (int)rest : (int)(rest / pitch + (rest < 0 ? -0.5f : 0.5f)) * pitch);
+    int target = !snaps_to_rows(&g) ? clamp_scroll(&g, (int)rest) : resting_offset(&g, (int)rest);
     /* Ease-out cubic starts at 3 * distance / duration: the list leaves at the finger's speed */
     float speed = fabsf(v);
     float dur = speed > 0.05f ? 3.0f * (float)abs(target - l.scroll) / speed : LIST_SETTLE_MS;
@@ -398,7 +471,7 @@ void list_scroll_reveal(uint64_t ms) {
     int top = 0, bot = 0;
     if (g.key == 1) screen_btns_item_y(g.sel, &top, &bot, NULL);
     else if (g.key == 100) favorites_item_y(g.sel, &top, &bot, NULL);
-    else { top = g.sel * g.row_pitch; bot = top + g.row_pitch - LIST_ROW_GAP; }
+    else { top = g.sel * g.row_pitch; bot = top + g.row_pitch - (g.key == 202 ? ACT_CARD_GAP : LIST_ROW_GAP); }
     int target = l.scroll;
     if (top < l.scroll) target = top;
     else if (bot > l.scroll + g.view_h) target = bot - g.view_h;
@@ -440,7 +513,7 @@ int list_item_at(int x, int y) {
     if(g_theme.footer_navigation && (y<g.y || y>=g.y+g.view_h))return -1;
     if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
     if (g.key == 100) return favorites_item_at(x, y, l.scroll);
-    if (x<0 || x>=FB_WIDTH || y < g.y || y >= g.y + (g_theme.footer_navigation?g.view_h:g.rows*g.row_pitch)) return -1;
+    if (x < 0 || x >= FB_WIDTH || y < g.y || y >= g.y + g.view_h) return -1;
     int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;
 }

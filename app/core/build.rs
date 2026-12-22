@@ -26,7 +26,14 @@ fn main() {
 fn git_describe() -> Option<String> {
     let git_dir = git_dir()?;
     watch_git_state(&git_dir);
-    git_stdout(&["describe", "--tags", "--always", "--abbrev=12"])
+    // Firmware tags only: the app's own (ui-v*, hng-core-v*) name no Harmony-NG release.
+    git_stdout(&[
+        "describe",
+        "--tags",
+        "--match=v*",
+        "--always",
+        "--abbrev=12",
+    ])
 }
 
 /// Resolves the git directory through git, which also works from a worktree,

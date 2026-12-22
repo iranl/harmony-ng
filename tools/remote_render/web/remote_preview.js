@@ -60,7 +60,10 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
     // The devices the activity uses, as indexes into the device list, as the Hub pushes them
     const devs = (a.deviceIds || []).map((id) => deviceIds.indexOf(String(id))).filter((i) => i >= 0).slice(0, 32);
     const ma = mapActs[String(a.id)] || {};
-    const uiFlags = (ma.numpadDisabled ? 1 : 0) | (ma.favoritesEnabled ? 2 : 0) | (ma.favoritesIconOnly ? 4 : 0);
+    // The page it opens on: startPage, or numpadFirst in a map saved before it (rf_config_push.c)
+    const startPage = typeof ma.startPage === 'string' ? ma.startPage : (ma.numpadFirst === true ? 'numpad' : '');
+    const uiFlags = (ma.numpadDisabled ? 1 : 0) | (ma.favoritesEnabled ? 2 : 0) | (ma.favoritesIconOnly ? 4 : 0) |
+      ({ numpad: 0x08, favorites: 0x10 }[startPage] || 0); // rf_proto.h RF_ACT_FLAG_*, RF_ACT_START_*
     return {
       id: remoteActivityId(a.id),
       name: name.slice(0, 39),
@@ -218,15 +221,39 @@ export function stockIconId(module, icon, name) {
 // Loads a theme package (assets/themes/<name>.tar, built by tools/remote_render/build_theme.py)
 // into the module, where the remote has its themes; resolves to false when there is none.
 // Classic is built in.
-const themes = new Map();
-export function loadTheme(module, name) {
-  if (!name || name === 'classic') return Promise.resolve(true);
+const themePackages = new WeakMap();
+function loadPackage(module, name) {
+  let themes = themePackages.get(module);
+  if (!themes) {
+    themes = new Map();
+    themePackages.set(module, themes);
+  }
   if (!themes.has(name)) {
     themes.set(name, fetchTar(new URL(`themes/${name}.tar${VERSION}`, import.meta.url).href)
-      .then((tar) => { writeTar(module, tar, `/data/themes/${name}`); return true; })
-      .catch((e) => { console.warn(`Remote preview: no theme ${name}`, e); return false; }));
+      .then((tar) => {
+        const dir = `/data/themes/${name}`;
+        writeTar(module, tar, dir);
+        return JSON.parse(module.FS.readFile(`${ROOT}${dir}/theme.json`, { encoding: 'utf8' }));
+      })
+      .catch((e) => { themes.delete(name); throw e; }));
   }
   return themes.get(name);
+}
+
+export async function loadTheme(module, name) {
+  if (!name || name === 'classic') return true;
+  try {
+    const { assets } = await loadPackage(module, name);
+    // Joint builds share one set of fonts and icons across colour palettes.
+    if (assets !== undefined) {
+      if (typeof assets !== 'string' || !/^[A-Za-z0-9_-]{1,31}$/.test(assets)) return false;
+      await loadPackage(module, assets);
+    }
+    return true;
+  } catch (e) {
+    console.warn(`Remote preview: no theme ${name}`, e);
+    return false;
+  }
 }
 
 // The themes built into assets/themes ([{ id, name }]), Classic first
@@ -295,16 +322,19 @@ function iconUrl(module, path, theme) {
 
 // state: { view: 'activities'|'commands'|'devices'|'device'|'settings'|'sync', select (the
 // row, or the device for 'device'), active (remote activity ID), theme (loaded with
-// loadTheme()), layout ('theme', 'list', 'grid' or 'carousel'), icons, battery, usb, charging, noHub, minutes }
+// loadTheme()), layout ('theme', 'list', 'grid' or 'carousel'),
+// fontSize ('normal', 'large' or 'xlarge'), language (e.g. 'de'), icons, battery, usb, charging, noHub, minutes }
 // Draws a screen. state.listTop scrolls the list on it that many pixels down (clamped to its
 // ends); without it a list opens on the page holding its selection. Returns where the list
 // ended up ({ listTop }, 0 without a list) and the home layout's page size ({ homePageSize }).
 export function render(module, canvas, state = {}) {
   const ptr = module.ccall('er_render', 'number',
-    ['string', 'string', 'number', 'string', 'string', 'number', 'number', 'number', 'number', 'number', 'string', 'string', 'number'],
+    ['string', 'string', 'number', 'string', 'string', 'number', 'number', 'number', 'number', 'number',
+     'string', 'string', 'number', 'string', 'string'],
     [ROOT, state.view || 'activities', state.select || 0, state.active || '', state.icons || 'classic',
      state.battery ?? 80, state.usb ? 1 : 0, state.charging ? 1 : 0, state.noHub ? 1 : 0, state.minutes ?? 21 * 60 + 30,
-     state.theme || 'classic', state.layout || 'theme', state.listTop ?? -1]);
+     state.theme || 'classic', state.layout || 'theme', state.listTop ?? -1,
+     state.fontSize || 'normal', state.language || 'en']);
   const pixels = new ImageData(new Uint8ClampedArray(module.HEAPU8.buffer, ptr, 240 * 320 * 4).slice(), 240, 320);
   canvas.getContext('2d').putImageData(pixels, 0, 0);
   module.screenDrawn = true;

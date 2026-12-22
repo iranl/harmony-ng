@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "remote_platform.h"
 
 #include <fcntl.h>

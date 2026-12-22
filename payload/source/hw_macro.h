@@ -3,8 +3,30 @@
 
 #include "cJSON.h"
 
+#include <stdint.h>
+
 #define HW_MACRO_MAX_ACTIVE 8
 #define HW_MACRO_MAX_STEPS  32
+
+/* One step of a device macro (its "macroSteps", docs/API.md 3.2): a wait, or a command of the
+ * macro's device */
+typedef struct {
+    int is_delay;
+    int stop_on_error;
+    uint32_t delay_ms;
+    uint32_t hold_ms;
+    char command_id[32];
+    char command[128];
+    char transport[16];
+    char plugin[64];
+} hw_macro_step_t;
+
+/* The steps of a macro command as the runner sends them, into out (at most max): a delay of
+ * 0 or less is 500 ms, holds are clamped, a step that names a macro is left out (never
+ * recursive), as is a step without a command. Returns the count, 0 when macro_cmd is no macro
+ * or has no step to send. hw_macro_start() and an activity's steps (orchestrator_queue.c, which
+ * sends a macro's steps in place of the macro) read a macro with it. */
+int hw_macro_parse_steps(const cJSON *macro_cmd, hw_macro_step_t *out, int max);
 
 /* Enqueue a device macro command (non-blocking, executed step-by-step by hw_macro_tick()).
  * The calling thread's Home Assistant context (g_ha_ctx: route, broker login, origin, slot) is

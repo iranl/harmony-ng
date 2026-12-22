@@ -32,6 +32,7 @@ from unittest import mock
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
+from test_progress import COUNTS, check_counts  # noqa: E402
 
 IP = "10.0.0.5"
 USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
@@ -117,11 +118,14 @@ def check_event(obj: dict) -> None:
         assert isinstance(obj[name], str), (name, obj)
 
     if t == "step":
-        keys({"id", "status", "message", "key"}, {"percent", "params"})
+        keys({"id", "status", "message", "key"}, {"percent", "params", "uncut", *COUNTS})
         assert obj["id"] in ih.STEPS and obj["status"] in STEP_STATUS, obj
         text("message"), check_keyed(obj)
         if "percent" in obj:
             assert obj["status"] == "progress" and isinstance(obj["percent"], int) and 0 <= obj["percent"] <= 100
+        if "uncut" in obj:
+            assert obj["status"] == "progress" and obj["uncut"] is True, obj
+        check_counts(obj)
     elif t == "prompt":
         keys({"id", "kind", "label"}, {"choices", "default", "key", "params"})
         assert obj["kind"] in PROMPT_KINDS, obj
@@ -146,7 +150,8 @@ def check_event(obj: dict) -> None:
         keys({"kind", "address", "name"}, {"version"})
         assert obj["kind"] in ("ng", "stock") and all(isinstance(v, str) and v for v in list(obj.values())[2:]), obj
     elif t == "result":
-        keys({"status"}, {"hub", "backup", "error"})
+        keys({"status"}, {"hub", "backup", "rollback", "error"})
+        assert obj.get("rollback", "none") == "none", obj
         assert obj["status"] in RESULT_STATUS, obj
         if "hub" in obj:   # with any status once the address is known; web_ui only when installed
             assert set(obj["hub"]) <= {"address", "web_ui"} and "address" in obj["hub"], obj
@@ -185,6 +190,7 @@ class FakeHub:
         self.backup_empty = False        # the backups the tools write have no entries
         self.kernel6_rc = 0
         self.kernel6_nothing = False
+        self.kernel6_relocated: str | None = None
         self.deploy_rc = 0
         self.deploy_starts_daemon = True
         self.ssh_after_root = True
@@ -194,6 +200,7 @@ class FakeHub:
         self.mtd = ""                    # /proc/mtd
         self.key_dir: pathlib.Path | None = None   # the root tool makes its owner key there
         self.ssh_down_after_deploy = False
+        self.deploy_output = ""
         self.ssh_keys: list = []         # the key of each ssh call
         self.reachable = {IP}            # where SSH reaches the Hub from this computer
         self.usb: dict[str, str] = {"connect_status": "connected", "ip_address": IP}   # its Wi-Fi status over USB
@@ -204,6 +211,12 @@ class FakeHub:
         self.searches = 0
         self.ng_at: ih.hub_discovery.FoundHub | None = None   # the Harmony-NG Hub that answers mDNS at IP
         self.ng_asked: list = []         # the addresses asked whether they are a Harmony-NG Hub
+        self.plugins: list = []          # GET /api/plugins "plugins"
+        self.pull_fails: set = set()     # plugin ids POST /api/plugins/pull fails for
+        self.pull_late: set = set()      # plugin ids whose pull outlasts wget, then finishes on the Hub
+        self.list_fails = False          # GET /api/plugins does not answer
+        self.list_fails_after_pull = False  # it answers until the first pull, then no more
+        self.pulled: list = []           # (id, ssh timeout) of each pull
 
     def harmony_ng_on_usb(self, key: bool, usb_network: bool = True, wifi_ip: str = "") -> None:
         """A Hub that runs Harmony-NG on the 6.18 system, on USB; root logs in when it has the key"""
@@ -262,16 +275,19 @@ class FakeInstaller(ih.Installer):
             if h.kernel6_rc:
                 return h.kernel6_rc, ""
             h.rel = K6_REL
-            return 0, "nothing to write\n" if h.kernel6_nothing else "=== Done ===\n"
+            out = "nothing to write\n" if h.kernel6_nothing else "=== Done ===\n"
+            if h.kernel6_relocated:
+                out += f"HUB_RELOCATED_IP={h.kernel6_relocated}\n"
+            return 0, out
         if name == "deploy_hub.py":
             if h.deploy_rc:
                 return h.deploy_rc, ""
             h.daemon = h.deploy_starts_daemon
             h.rooted = not h.ssh_down_after_deploy
-            return 0, ""
+            return 0, h.deploy_output
         raise AssertionError(name)
 
-    def ssh(self, command):
+    def ssh(self, command, timeout=30):
         h = self.hub
         self.ui.debug("ssh", f"$ {command}")
         if h.host_key_changed:
@@ -283,6 +299,19 @@ class FakeInstaller(ih.Installer):
             return subprocess.CompletedProcess([], 0, h.rel + "\n" + ("harmony-ng\n" if h.ng_data else "") + h.mtd, "")
         if command == "pidof hub_daemon":
             return subprocess.CompletedProcess([], 0, "123\n" if h.daemon else "", "")
+        if command == f"wget -q -T 10 -O - {ih.PLUGIN_API}":
+            if h.list_fails:
+                return subprocess.CompletedProcess([], 1, "", "")
+            return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "plugins": h.plugins}), "")
+        if command.startswith("wget ") and command.endswith(f" {ih.PLUGIN_API}/pull"):
+            pid = json.loads(re.search(r"--post-data '([^']*)'", command).group(1))["id"]
+            h.pulled.append((pid, timeout))
+            h.list_fails = h.list_fails or h.list_fails_after_pull
+            if pid not in h.pull_fails:
+                for p in h.plugins:
+                    if p["id"] == pid:
+                        p["compatible"] = True
+            return subprocess.CompletedProcess([], 1 if pid in h.pull_fails | h.pull_late else 0, "", "")
         raise AssertionError(command)
 
     def web_ui_answers(self):
@@ -406,6 +435,15 @@ class HappyPaths(Base):
         self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id", "--password-stdin"],
                          "kernel6 compared the system already; same key; no console for a password")
         self.assertIn("--password-stdin", self.inst.calls[0][1])
+
+    def test_stock_commands_left_out_is_a_warning(self):
+        """The deploy's line on the stock commands the import left out, and where their list is
+        kept, becomes a warning of its own: with --json the deploy's output is only debug lines"""
+        kept = "/b/migration_report_hub_20261220_120000/migration_dropped.json"
+        self.hub.deploy_output = f"[+] Stock configurations converted\n[!] Stock commands left out: 3, listed in {kept}\n"
+        self.assertEqual(self.run_json(answers=USB_ANSWERS), 0)
+        warns = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
+        self.assertIn(f"Stock commands left out: 3, listed in {kept}", warns)
 
     def test_start_fresh_goes_to_the_deploy(self):
         self.run_json("--start-fresh", answers=USB_ANSWERS)
@@ -563,6 +601,22 @@ class Resume(Base):
         self.assertTrue(any(e["type"] == "log" and e["level"] == "warn" and str(earlier) in e["message"]
                             for e in self.events), "the warning names the archive kept")
 
+    def test_kernel6_relocation_logs_moved_and_updates_ip(self):
+        moved_ip = "10.0.0.99"
+        self.hub.rooted = True
+        self.hub.write_backup()
+        self.hub.kernel6_relocated = moved_ip
+        self.hub.reachable.add(moved_ip)
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.result["hub"]["address"], moved_ip)
+        self.assertTrue(any(e["type"] == "log" and e["level"] == "info"
+                            and f"moved from {IP} to {moved_ip}" in e["message"]
+                            for e in self.events))
+        deploy_calls = [c for c in self.inst.calls if c[0] == "deploy_hub.py"]
+        self.assertEqual(len(deploy_calls), 1)
+        self.assertIn(moved_ip, deploy_calls[0][1])
+
     def test_harmony_ng_3_on_the_stock_kernel_upgrades(self):
         self.hub.rooted, self.hub.ng_data = True, True
         self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
@@ -677,6 +731,63 @@ class Failures(Base):
                 self.run_json("--hub-ip", IP)
                 self.assert_failed("detect", "unknown_kernel")
                 self.assertEqual((self.tools(), self.prompts()), ([], []))
+
+    def test_plugins_of_another_platform_are_updated_in_place(self):
+        """Issue #805: a 4.0.0 beta Hub's plugins (platform v4) do not start on v4-time64. The verify
+        step pulls each one the Hub does not start, never uninstalls, and names those left."""
+        self.hub.plugins = [
+            {"id": "webos", "name": "LG webOS", "compatible": False,
+             "incompatible_reason": "This plugin is built for platform v4 but this Hub runs v4-time64"},
+            {"id": "atv", "name": "Android TV", "compatible": False, "incompatible_reason": "platform"},
+            {"id": "fine", "name": "Fine", "compatible": True},
+        ]
+        self.hub.pull_fails = {"atv"}
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual([pid for pid, _ in self.hub.pulled], ["webos", "atv"])
+        self.assertTrue(all(t > ih.PLUGIN_PULL_WAIT for _, t in self.hub.pulled),
+                        "ssh waits longer than wget, which waits for the Hub's whole pull")
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins")
+        self.assertEqual(done["params"]["names"], "Android TV")
+
+    def test_a_pull_that_outlasts_wget_but_finishes_is_not_named(self):
+        """The Hub's own list after the pulls decides, not each wget's exit status (review of #838)"""
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.pull_late = {"webos"}
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done")
+
+    def test_plugin_list_unreadable_says_unchecked(self):
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.list_fails = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.hub.pulled, [])
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins_unchecked")
+
+    def test_plugin_list_unreadable_after_the_pulls_says_unchecked(self):
+        """Every pull answered, but the list after them is not read: not "done" (self-review of #838)"""
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.list_fails_after_pull = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual([pid for pid, _ in self.hub.pulled], ["webos"])
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins_unchecked")
+
+    def test_no_plugin_to_update(self):
+        self.hub.plugins = [{"id": "fine", "name": "Fine", "compatible": True}]
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.hub.pulled, [])
 
     def test_ssh_lost_at_verify(self):
         self.hub.ssh_down_after_deploy = True
@@ -1399,6 +1510,20 @@ class TextMode(Base):
         self.assertIn("Hint:", out)
 
 
+BACKUP_SAVING = ih.text("backup.saving", "Stock backup of /cache and /data")
+
+
+def counting_tool(*lines: str) -> str:
+    """A tool that prints lines, each [progress] count as tools/progress.py writes it to a pipe"""
+    return "".join(f"print({ln!r}, flush=True)\n" for ln in lines)
+
+
+# A tool that writes the kernel in a part a stop must not cut, and would restart the Hub after it
+UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+              "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
+              "time.sleep(1)\nprint('restarting', flush=True)\n")
+
+
 class ToolQuestions(Base):
     """--json: the tools' questions become prompts; their stdin carries only the answers"""
 
@@ -1459,7 +1584,9 @@ class ToolQuestions(Base):
         self.assertEqual({k for k in self.TOOL_QUESTIONS if any(k in q for _, q in questions)}, set(self.TOOL_QUESTIONS),
                          "a TOOL_QUESTIONS entry no tool asks any more")
 
-    def run_child(self, code: str, answers: list[dict], *argv, tool_argv=()) -> tuple[int, str, io.StringIO]:
+    def run_child(self, code: str, answers: list[dict], *argv, tool_argv=(), clock=None) -> tuple[int, str, io.StringIO]:
+        """clock: the times the installer reads, one per count of the tool; the run is then in the
+        backup step, started"""
         script = self.tmp / "tool.py"
         script.write_text(code)
         self.out = EventSink([])
@@ -1467,6 +1594,11 @@ class ToolQuestions(Base):
         args = ih.parse_args(list(argv))
         ui = ih.Ui(True, out=self.out, err=io.StringIO(), inp=inp, assume_yes=args.yes)
         self.ui, self.installer = ui, ih.Installer(ui, args)
+        if clock is not None:
+            times = iter(clock)
+            self.installer.clock = lambda: next(times)
+            self.installer.current = "backup"
+            ui.step("backup", "start", BACKUP_SAVING)
         rc, text = self.installer.run_tool(script, list(tool_argv))
         return rc, text, inp
 
@@ -1575,9 +1707,13 @@ class ToolQuestions(Base):
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
 
-    def stop(self, proc, name="deploy_hub.py", interrupted=False) -> tuple[ih.Installer, str]:
+    def stop(self, proc, name="deploy_hub.py", interrupted=False, uncut=False) -> tuple[ih.Installer, str]:
+        """uncut: the tool's next line starts a part a stop must not cut, read before the stop as run_tool
+        reads it"""
         ui = ih.Ui(True, out=EventSink([]), err=io.StringIO())
         inst = ih.Installer(ui, ih.parse_args([]))
+        if uncut:
+            inst.track(proc.stdout.readline().rstrip(b"\n"))
         chunks: list[bytes] = []
         inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
         return inst, b"".join(chunks).decode()
@@ -1608,10 +1744,11 @@ class ToolQuestions(Base):
                     self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", str(inst.tool_stop))
                 else:
                     self.assertEqual(sent, [])
-        proc = self.started("import time\ntime.sleep(1)\nprint('kernel written')\n")
+        proc = self.started(UNCUT_TOOL)
         with mock.patch.object(ih, "WINDOWS", True):
-            inst, out = self.stop(proc, name="install_kernel6.py")
-        self.assertIn("kernel written", out, "never the kernel step")
+            inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
+        self.assertIn("kernel written", out, "never in the middle of its kernel write")
+        self.assertNotIn("restarting", out, "killed once the write has ended")
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_stop_reaches_a_silent_tool_at_once(self):
@@ -1660,14 +1797,76 @@ class ToolQuestions(Base):
         self.assertEqual((inst.tool_stop.key, inst.tool_stop.params), ("stop.killed_half", {"tool": "deploy_hub.py"}))
         self.assertEqual(str(inst.tool_stop), "deploy_hub.py was killed in the middle of its step: the Hub may be half done")
 
-    def test_kernel_tool_ends_its_step(self):
-        proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
-                            "except KeyboardInterrupt:\n    print('interrupted')\n")
-        with mock.patch.object(ih, "STOP_WAIT", 0.2):   # no time limit either
-            inst, out = self.stop(proc, name="install_kernel6.py")
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_kernel_tool_ends_its_write(self):
+        """Its SIGINT is held until the write has ended, past the time limit; then it stops there"""
+        proc = self.started(UNCUT_TOOL)
+        with mock.patch.object(ih, "STOP_WAIT", 0.2):
+            inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
         self.assertIn("kernel written", out)
-        self.assertNotIn("interrupted", out)
-        self.assertEqual(proc.returncode, 0)
+        self.assertNotIn("restarting", out)
+        self.assertEqual(inst.tool_stop.key, "stop.ended")
+
+    def test_a_tool_that_ends_inside_its_uncut_part_lets_the_window_stop_again(self):
+        """A tool that fails (or is killed) in the middle of such a part never says it ended: run_tool does"""
+        code = (f"import sys\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+                "with uncut.section('writing the kernel'):\n    import os\n    os._exit(3)\n")
+        rc, _, _ = self.run_child(code, [])
+        self.assertEqual(rc, 3)
+        self.assertFalse(self.installer.tool_uncut)
+        steps = [e for e in self.out.events if e["type"] == "step"]
+        self.assertEqual([e.get("uncut", False) for e in steps], [True, False])
+
+    def counts(self) -> list[dict]:
+        return [{k: v for k, v in e.items() if k not in ("v", "type", "id", "status")}
+                for e in self.out.events if e["type"] == "step" and e["status"] == "progress"]
+
+    def test_a_tools_counts_are_progress_events_at_most_once_a_second(self):
+        rc, text, _ = self.run_child(counting_tool("[progress] 0 / 1000 bytes", "[progress] 400 / 1000 bytes",
+                                                   "[progress] 700 / 1000 bytes", "[progress] 1000 / 1000 bytes"),
+                                     [], clock=[0.0, 0.5, 1.2, 1.3])
+        self.assertEqual(rc, 0)
+        keyed = {"message": str(BACKUP_SAVING), "key": "backup.saving"}
+        self.assertEqual(self.counts(), [
+            {**keyed, "done_bytes": 0, "total_bytes": 1000, "percent": 0},
+            {**keyed, "done_bytes": 700, "total_bytes": 1000, "percent": 70},
+            {**keyed, "done_bytes": 1000, "total_bytes": 1000, "percent": 100},   # the end, however soon
+        ])
+        self.assertFalse([e for e in self.out.events if e["type"] == "log" and "[progress]" in e["message"]],
+                         "a count is an event, not a debug line")
+        self.assertIn("[progress] 400 / 1000 bytes", text, "the tool's output keeps it")
+
+    def test_an_unknown_total_and_a_wait_send_no_percentage(self):
+        self.run_child(counting_tool("[progress] 300 / ? bytes", "[progress] 120 / 600 s", "[progress] 7 / ? s"),
+                       [], clock=[0.0, 2.0, 4.0])
+        self.assertEqual([{k: v for k, v in c.items() if k not in ("message", "key")} for c in self.counts()],
+                         [{"done_bytes": 300}, {"elapsed_s": 120, "limit_s": 600}, {"elapsed_s": 7}])
+
+    def test_a_count_past_its_total_or_of_an_empty_transfer_stays_valid(self):
+        self.run_child(counting_tool("[progress] 1200 / 1000 bytes", "[progress] 0 / 0 bytes"), [],
+                       clock=[0.0, 2.0])
+        self.assertEqual([(c["done_bytes"], c.get("total_bytes")) for c in self.counts()], [(1000, 1000), (0, None)])
+
+    def test_another_step_sends_its_first_count_at_once(self):
+        self.run_child("", [], clock=[0.0, 0.1, 0.2])
+        self.installer.count("bytes", 10, 100)
+        self.installer.current = "kernel6"
+        self.ui.step("kernel6", "start", ih.text("kernel6.switching", "Switching to the Linux 6.18 system"))
+        self.installer.count("bytes", 20, 100)
+        self.installer.count("bytes", 30, 100)   # the same step within the second: left out
+        self.assertEqual([(c["key"], c["done_bytes"]) for c in self.counts()],
+                         [("backup.saving", 10), ("kernel6.switching", 20)])
+
+    def test_counts_inside_an_uncut_part_keep_it(self):
+        code = (f"import sys\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+                "with uncut.section('writing the kernel'):\n    print('[progress] 5 / 10 bytes', flush=True)\n")
+        self.run_child(code, [], clock=[0.0])
+        self.assertEqual([(c.get("uncut", False), c["key"], c.get("done_bytes")) for c in self.counts()],
+                         [(True, "stop.uncut", None), (True, "stop.uncut", 5), (False, "backup.saving", None)])
+
+    def test_a_tool_without_counts_sends_none(self):
+        self.run_child(counting_tool("Uploading", "done"), [], clock=[])
+        self.assertEqual(self.counts(), [])
 
     def test_tool_output_is_utf8(self):
         rc, text, _ = self.run_child("import os\nprint('encoding', os.environ.get('PYTHONIOENCODING'))\n", [])
@@ -1822,6 +2021,59 @@ class WebUi(Case):
         srv.server_close()
         with mock.patch.object(ih, "WEB_UI_PORT", srv.server_port):
             self.assertFalse(inst.web_ui_answers(), "nothing listening")
+
+    def test_relocated_ip_helper_validates_private_ipv4(self):
+        self.assertEqual(ih._relocated_ip("done\nHUB_RELOCATED_IP=192.168.1.127\n"), "192.168.1.127")
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=8.8.8.8\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=127.0.0.1\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=not-an-ip\n"))
+        self.assertIsNone(ih._relocated_ip("no marker here\n"))
+
+
+class VerifyRelocation(unittest.TestCase):
+    def test_step_verify_relocates_with_strict_pinned_key(self):
+        sink = EventSink([])
+        ui = ih.Ui(True, out=sink, err=io.StringIO())
+        inst = ih.Installer(ui, ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        inst.key = None
+        found = [
+            ih.hub_discovery.FoundHub(ih.hub_discovery.NG, "192.168.2.99", "Other", "4.1.2"),
+            ih.hub_discovery.FoundHub(ih.hub_discovery.NG, "192.168.1.128", "Pro 2400", "4.1.2"),
+        ]
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(ih.install_kernel6, "find_key", return_value="/tmp/owner_key"), \
+             mock.patch.object(inst, "find_hubs", return_value=found), \
+             mock.patch.object(ih.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="1234\n")) as run_mock, \
+             mock.patch.object(ih.ssh_hostkeys, "record_pinned_keys") as rec_mock, \
+             mock.patch.object(inst, "web_ui_answers", return_value=True), \
+             mock.patch.object(inst, "update_plugins", return_value=[]), \
+             mock.patch.object(inst, "run", side_effect=inst.step_verify):
+            rc = ih.install(ui, inst)
+        self.assertEqual(rc, 0)
+        self.assertEqual(inst.ip, "192.168.1.128")
+        cmd = run_mock.call_args[0][0]
+        self.assertIn("StrictHostKeyChecking=yes", cmd)
+        self.assertNotIn("StrictHostKeyChecking=no", cmd)
+        self.assertIn("-i", cmd)
+        self.assertEqual(cmd[cmd.index("-i") + 1], "/tmp/owner_key")
+        rec_mock.assert_called_once_with("192.168.1.128", ["ssh-ed25519 AAAA1"])
+        moved = [e for e in sink.events if e.get("key") == "verify.moved"]
+        self.assertEqual(len(moved), 1)
+        self.assertEqual(moved[0].get("params"), {"old": "192.168.1.127", "new": "192.168.1.128"})
+        result = [e for e in sink.events if e.get("type") == "result"][-1]
+        self.assertEqual(result["hub"]["address"], "192.168.1.128")
+        self.assertEqual(result["hub"]["web_ui"], "http://192.168.1.128:8089/app/")
+
+    def test_step_verify_fails_when_no_pinned_candidate_matches(self):
+        out = EventSink([])
+        inst = ih.Installer(ih.Ui(True, out=out, err=io.StringIO()), ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(inst, "find_hubs", return_value=[]):
+            with self.assertRaises(ih.StepFailed) as ctx:
+                inst.step_verify()
+        self.assertEqual(ctx.exception.code, "verify_failed")
 
 
 if __name__ == "__main__":

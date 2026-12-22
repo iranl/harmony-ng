@@ -28,6 +28,10 @@ const nl: InstallerCatalog = {
     searching: 'Hubs op uw netwerk zoeken…',
     none_found: 'Geen Hub heeft geantwoord op uw netwerk.',
     search_again: 'Opnieuw zoeken',
+    address: 'Hub niet in de lijst? Het IP-adres',
+    address_hint: 'Voor een Hub op een ander netwerk of VLAN, dat de zoekopdracht niet bereikt.',
+    address_use: 'Dit adres gebruiken',
+    address_invalid: 'Voer een IP-adres in zoals 192.168.1.20, of een hostnaam.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Originele firmware · {address}',
@@ -68,6 +72,13 @@ const nl: InstallerCatalog = {
     skipped: 'Overgeslagen',
     failed: 'Mislukt',
   },
+  progress: {
+    amount: '{done} van {total}',
+    stalled: 'al {time} geen gegevens',
+    left: 'nog ongeveer {time}',
+    left_soon: 'nog minder dan een minuut',
+    waited: '{elapsed} van hoogstens {limit}',
+  },
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
     writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',
@@ -80,6 +91,12 @@ const nl: InstallerCatalog = {
     stopping_quit_kill:
       'Bezig met stoppen, daarna sluit de app. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
     writing_remote: 'Er wordt naar de afstandsbediening geschreven: laat hem aan de USB-kabel.',
+    uncut:
+      'Het Linux 6.18-systeem wordt geschreven: houd de Hub aangesloten. Dit deel wordt nooit afgebroken.',
+    uncut_remote:
+      'Het Linux 6.18-systeem wordt geschreven: houd de afstandsbediening aan de USB-kabel. Dit deel wordt nooit afgebroken.',
+    stopping_uncut:
+      'Stopt zodra het Linux 6.18-systeem is geschreven: houd het apparaat tot dan aangesloten.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -99,6 +116,11 @@ const nl: InstallerCatalog = {
       'Er wordt naar de afstandsbediening geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: begin opnieuw om af te ronden. De back-up van de originele bestanden blijft bewaard.',
     message_kill_remote:
       'Er wordt naar de afstandsbediening geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder opruimen: de afstandsbediening kan half geïnstalleerd blijven tot u opnieuw begint. Het schrijven van het Linux 6.18-systeem wordt nooit afgebroken. De back-up van de originele bestanden blijft bewaard.',
+    message_uncut:
+      'Het Linux 6.18-systeem wordt geschreven. Afgebroken kan de Hub daarna niet meer starten, dus de installatie stopt pas aan het eind van dit deel, binnen enkele minuten. Houd de Hub tot dan aangesloten.',
+    message_uncut_remote:
+      'Het Linux 6.18-systeem wordt geschreven. Afgebroken kan de afstandsbediening daarna niet meer starten, dus de installatie stopt pas aan het eind van dit deel, binnen enkele minuten. Houd de afstandsbediening tot dan aan de USB-kabel.',
+    confirm_uncut: 'Stoppen na dit deel',
   },
   done: {
     title: 'Harmony-NG is geïnstalleerd',
@@ -212,6 +234,8 @@ const nl: InstallerCatalog = {
       remote_up: 'De afstandsbediening antwoordt op {ip}',
       remote_waiting: 'Wachten op het USB-netwerk van de afstandsbediening',
       remote_driver: 'Windows heeft het USB-netwerkstuurprogramma van de afstandsbediening nodig',
+      remote_address:
+        'De USB-netwerkadapter van de afstandsbediening krijgt een adres (Windows vraagt om beheerdersrechten)',
     },
     wifi: {
       rooted: 'De Hub is al geopend',
@@ -239,6 +263,7 @@ const nl: InstallerCatalog = {
     },
     kernel6: {
       kept: 'De Hub houdt zijn Linux 6.18-systeem',
+      moved: 'De Hub draait het Linux 6.18-systeem (verplaatst van {old} naar {new})',
       switching: 'Overstappen naar het Linux 6.18-systeem',
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
@@ -246,6 +271,7 @@ const nl: InstallerCatalog = {
       remote_kept: 'De afstandsbediening houdt haar Linux 6.18-systeem',
       remote_preparing: 'Installeren wat de overstap nodig heeft op de originele kernel',
       remote_done: 'De afstandsbediening draait het Linux 6.18-systeem',
+      remote_unchanged: 'De afstandsbediening heeft deze kernel en dit root-bestandssysteem al',
     },
     deploy: {
       deploying: 'Harmony-NG wordt geïnstalleerd',
@@ -253,7 +279,13 @@ const nl: InstallerCatalog = {
     },
     verify: {
       checking: 'De diensten en de webinterface worden gecontroleerd',
+      moved: 'De Hub is na de installatie verplaatst van {old} naar {new}',
       done: 'De diensten draaien en de webinterface antwoordt',
+      plugins: 'Plug-ins worden bijgewerkt voor dit systeem: {count}',
+      done_plugins:
+        'De diensten draaien en de webinterface antwoordt. Werk deze plug-ins bij in Instellingen, Plug-ins: {names}',
+      done_plugins_unchecked:
+        'De diensten draaien en de webinterface antwoordt. De plug-ins konden niet worden gecontroleerd: kijk in Instellingen, Plug-ins.',
       remote_checking: 'Controleren of de interface van de afstandsbediening draait',
       remote_paired:
         'De interface van de afstandsbediening {version} draait; de afstandsbediening is gekoppeld aan een Hub',
@@ -336,6 +368,9 @@ const nl: InstallerCatalog = {
         'Het USB-netwerk van de afstandsbediening heeft geen stuurprogramma op deze computer.',
       remote_no_ssh:
         'De afstandsbediening antwoordt via SSH, maar root logt niet in met de sleutel van deze computer.',
+      remote_address:
+        'De USB-netwerkadapter van de afstandsbediening heeft geen adres op het netwerk van de afstandsbediening.',
+      remote_ssh_silent: 'De afstandsbediening is er op {ip}, maar SSH antwoordt niet.',
       remote_no_answer:
         'Het USB-netwerk van de afstandsbediening is er, maar de afstandsbediening antwoordt niet op {ip}.',
       remote_usb_access: '{details}',
@@ -397,6 +432,12 @@ const nl: InstallerCatalog = {
         'Installeer het stuurprogramma (Windows vraagt om beheerdersrechten) en voer de installatie daarna opnieuw uit.',
       remote_no_ssh:
         'Voer de installatie uit op de computer die deze afstandsbediening heeft geopend: die heeft de SSH-sleutel.',
+      remote_address_windows:
+        'Voer de installatie opnieuw uit en sta de wijziging toe wanneer Windows om beheerdersrechten vraagt: alleen deze adapter krijgt een adres.',
+      remote_address_command:
+        'Geef hem er een in een terminal en voer de installatie daarna opnieuw uit: {command}',
+      remote_ssh_silent:
+        'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten en voer de installatie daarna opnieuw uit: met de originele kernel start SSH via USB alleen als de afstandsbediening opstart met de kabel aangesloten.',
       remote_no_answer:
         'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten (een afstandsbediening die met een oudere versie is ingesteld, geeft deze computer tot dan misschien geen adres) en voer de installatie daarna opnieuw uit.',
       remote_no_answer_windows:
@@ -424,6 +465,8 @@ const nl: InstallerCatalog = {
         '{tool} heeft zijn stap niet binnen {seconds} s afgerond en is beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
       remote_killed_half:
         '{tool} is midden in zijn stap beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
+      uncut: 'Niet loskoppelen: dit deel wordt nooit afgebroken, een stop wacht tot het klaar is',
+      uncut_ended: 'Het deel dat nooit wordt afgebroken, is klaar',
     },
   },
 };

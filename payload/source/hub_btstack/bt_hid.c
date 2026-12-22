@@ -120,7 +120,14 @@ static void cid_addr(uint16_t cid, char *out, size_t n) {
     }
 }
 
+/* Keep the actual channel, independent of the default host and command timers.
+ * Under backpressure only a neutral report may wait for the controller. */
+static uint16_t live_keyboard_cid;
+
 void bt_hid_send_report(uint16_t cid, const uint8_t *report, uint16_t len) {
+    /* A live snapshot owns just this keyboard page, including against raw
+     * commands and their delayed releases. Never replay a competing press. */
+    if (cid && cid == live_keyboard_cid && len >= 2 && report[0] == 0xa1 && report[1] == 1) return;
     bt_hid_queue_init(); /* a report sent before main() set it up must not be lost */
     uint32_t tag = 0;
     if (g_bt_req_cur) {
@@ -140,7 +147,32 @@ void bt_hid_can_send_now(uint16_t cid) {
     hidq_arm_timer();
 }
 
+bool bt_hid_keyboard_active(void) {
+    return live_keyboard_cid != 0;
+}
+
+void bt_hid_keyboard_end(void) {
+    if (!live_keyboard_cid) return;
+    const uint8_t up[10] = {0xa1, 1};
+    uint16_t cid = live_keyboard_cid;
+    live_keyboard_cid = 0;
+    bt_hid_send_report(cid, up, sizeof(up));
+}
+
+bool bt_hid_keyboard_live(uint16_t cid, const uint8_t keys[8]) {
+    uint8_t report[10] = {0xa1, 1};
+    if (cid && cid == g_host_pending_cid &&
+        (g_host_pending_release_type == 1 ||
+         (g_host_pending_release_type == 3 && g_host_custom_release_len >= 2 &&
+          g_host_custom_release_buf[1] == 1))) send_host_release_all();
+    memcpy(report + 2, keys, 8);
+    if (!cid || hidq_pending(cid) || hidq_btstack_send(cid, report, sizeof(report))) return false;
+    live_keyboard_cid = cid;
+    return true;
+}
+
 void bt_hid_link_closed(uint16_t cid) {
+    if (live_keyboard_cid == cid) live_keyboard_cid = 0;
     hidq_drop(cid);
     hidq_arm_timer();
 }
@@ -477,6 +509,7 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
         host_link_down(wake);
         return;
     }
+    if (cid == live_keyboard_cid) return;
     if (g_host_pending_release_type != 0) {
         btstack_run_loop_remove_timer(&g_host_key_release_timer);
         host_key_release_timer_handler(NULL);

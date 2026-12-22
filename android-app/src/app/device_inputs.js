@@ -24,17 +24,25 @@ export function inputsReadOnly(dev) {
   return dev?.homeAssistant === true || (String(dev?.type || '') === 'HomeAssistant' && Boolean(dev?.ha?.key));
 }
 
-// The rows of the editor table: name field, command select (the device's commands), remove button.
-// A command the device does not have is not offered: its row asks for a command again, so the
-// check before the save names the row (the Hub would refuse the save). A read-only list (a Home
-// Assistant device's) shows its commands as they are.
-export function renderInputRows(rows, commandNames, readOnly = false) {
+// The names of the device's commands that are sequences ("transport": "macro", docs/API.md 3.2):
+// an input reached by several commands (InputTuner, then InputFM) names one
+export function macroCommandNames(dev) {
+  return (dev?.commands || []).filter(c => c && c.transport === 'macro' && c.name).map(c => String(c.name));
+}
+
+// The rows of the editor table: name field, command select (the device's commands, a sequence
+// marked as one), remove button. A command the device does not have is not offered: its row asks
+// for a command again, so the check before the save names the row (the Hub would refuse the save).
+// A read-only list (a Home Assistant device's) shows its commands as they are.
+export function renderInputRows(rows, commandNames, readOnly = false, macroNames = []) {
   if (!rows.length) return `<div class="mini muted dev-input-none">${escapeHtml(t('dev_inputs_none'))}</div>`;
   const names = [...new Set((commandNames || []).filter(Boolean).map(String))];
+  const macros = new Set((macroNames || []).map(String));
+  const label = n => (macros.has(n) ? tf('dev_inputs_cmd_macro', { name: n }) : n);
   return rows.map((r, i) => {
     const opts = [`<option value="">${escapeHtml(t('dev_inputs_cmd_choose'))}</option>`]
       .concat((names.includes(r.command) || !r.command || !readOnly ? names : [r.command, ...names])
-        .map(n => `<option value="${escapeHtml(n)}"${n === r.command ? ' selected' : ''}>${escapeHtml(n)}</option>`));
+        .map(n => `<option value="${escapeHtml(n)}"${n === r.command ? ' selected' : ''}>${escapeHtml(label(n))}</option>`));
     const dis = readOnly ? ' disabled' : '';
     return `<div class="dev-input-row" data-idx="${i}" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; margin-top: 4px;">` +
       `<input type="text" class="form-control form-control-sm dev-input-name" maxlength="63" value="${escapeHtml(r.name)}"` +

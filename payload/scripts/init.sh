@@ -122,8 +122,8 @@ case "$1" in
     ;;
 esac
 
-# Clear stop trigger flag
-rm -f /tmp/harmony_stop 2>/dev/null || true
+# Clear stop trigger flag and any stale LED busy flag from an interrupted pairing/update
+rm -f /tmp/harmony_stop /tmp/hub_led_busy 2>/dev/null || true
 
 # Avoid duplicate supervisor loop spawns
 if [ -f /tmp/harmony_supervisors.pid ]; then

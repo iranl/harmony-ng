@@ -219,7 +219,7 @@ class StockHubHttpTest(unittest.TestCase):
     def test_waits_for_a_slow_hub(self):
         class Slow(handler(200, b'{"code":"417"}')):
             def do_POST(self):
-                time.sleep(4)
+                time.sleep(3.5)   # past the 3 s of before, 2.5 s short of HUB_HTTP_TIMEOUT_S for a slow machine
                 super().do_POST()
 
         self.assertGreaterEqual(root_hub_usb.HUB_HTTP_TIMEOUT_S, 6)

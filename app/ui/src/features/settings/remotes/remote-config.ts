@@ -8,7 +8,15 @@ import type { RfRemoteConfig } from '../../../lib/services/types';
 
 /** The remote's languages, in the order of `language_id` (0 to 6). */
 export const REMOTE_LANGUAGES = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'] as const;
-export const REMOTE_THEMES = ['classic', 'dark', 'light', 'colourful'] as const;
+export const REMOTE_THEMES = [
+  'classic',
+  'dark',
+  'light',
+  'colourful',
+  'aurora',
+  'dusk',
+  'tide',
+] as const;
 export const HOME_LAYOUTS = ['theme', 'list', 'grid', 'carousel'] as const;
 export const FONT_SIZES = ['normal', 'large', 'xlarge'] as const;
 /** The screen timeouts the legacy page offered, in seconds; the Hub takes 5 to 600. */

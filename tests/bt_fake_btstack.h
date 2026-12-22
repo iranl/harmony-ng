@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <utime.h>
 #include "cJSON.h"
+#include "bt_identity.h"
 
 /* ---- paths ---- */
 #ifndef TEST_DIR
@@ -45,6 +46,7 @@
 #define CURRENT_ACT_FILE TEST_DIR "/current_activity"
 #define TARGET_FILE TEST_DIR "/bt_remote_target"
 #define TLV_DB_PATH TEST_DIR "/btstack_keys.tlv"
+#define BT_BD_ADDR_FILE TEST_DIR "/bt_bd_addr.conf"
 #define DEBUG_LOG_CONFIG TEST_DIR "/debug_logging.conf"
 #define BT_DEBUG_FLAG TEST_DIR "/bt_remote_debug"
 #define CMD_FILE TEST_DIR "/hub_btstack_cmd"
@@ -251,9 +253,29 @@ void gap_discoverable_control(uint8_t on) { UNUSED(on); }
 void gap_connectable_control(uint8_t on) { UNUSED(on); }
 void gap_set_local_name(const char *name) { UNUSED(name); }
 void gap_set_class_of_device(uint32_t cod) { UNUSED(cod); }
-/* bt_page (raw HCI paging) and the BLE broadcast command */
-uint8_t hci_send_cmd_packet(uint8_t *packet, int size) { UNUSED(packet); UNUSED(size); return 0; }
-void gap_local_bd_addr(bd_addr_t out) { memset(out, 0, 6); }
+/* bt_page (raw HCI paging) and the BLE broadcast command. The last commands sent are kept; a test
+ * may set the controller's manufacturer, its address and the send result. */
+#define BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG 0x0009
+#define BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO 0x000A
+#define BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION 0x000F
+#define BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR 0x0131
+static uint16_t s_fake_manufacturer = BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO;
+uint16_t hci_get_manufacturer(void) { return s_fake_manufacturer; }
+#define FAKE_HCI_MAX 16
+static uint8_t s_hci_pkts[FAKE_HCI_MAX][64];
+static int s_hci_lens[FAKE_HCI_MAX];
+static int s_hci_n;
+static uint8_t s_hci_send_result;
+uint8_t hci_send_cmd_packet(uint8_t *packet, int size) {
+    if (s_hci_send_result) return s_hci_send_result;
+    if (s_hci_n < FAKE_HCI_MAX && size > 0 && size <= 64) {
+        memcpy(s_hci_pkts[s_hci_n], packet, (size_t)size);
+        s_hci_lens[s_hci_n++] = size;
+    }
+    return 0;
+}
+static bd_addr_t s_fake_local_addr;
+void gap_local_bd_addr(bd_addr_t out) { memcpy(out, s_fake_local_addr, 6); }
 /* A test that builds the real bt_adv.c and bt_listen.c defines BT_FAKE_REAL_LISTEN_ADV */
 #ifndef BT_FAKE_REAL_LISTEN_ADV
 void bt_adv_handle_cmd(const char *args) { UNUSED(args); }
@@ -308,6 +330,27 @@ void bt_set_pairing_profile(uint8_t profile) { s_pairing_profile_calls++; g_pair
 static int s_serve_sdp_calls;
 static uint8_t s_serve_sdp_profile, s_serve_sdp_pages;
 void bt_serve_sdp(uint8_t profile, uint8_t pages) { s_serve_sdp_calls++; s_serve_sdp_profile = profile; s_serve_sdp_pages = pages; }
+static char s_serve_sdp_host[18];
+void bt_serve_sdp_for_host(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
+    s_serve_sdp_calls++;
+    s_serve_sdp_profile = profile;
+    s_serve_sdp_pages = pages;
+    snprintf(s_serve_sdp_host, sizeof(s_serve_sdp_host), "%s", bd_addr_to_str(addr));
+}
+/* bt_identity.c is the real one in test_bt_identity.c; here a host has the caller's identity */
+void bt_identity_load(const char *path) { UNUSED(path); }
+void bt_identity_clear(void) {}
+bool bt_identity_for(const char *addr, const bt_identity_t *in, bt_identity_t *out) {
+    UNUSED(addr);
+    if (in) *out = *in;
+    else {
+        memset(out, 0, sizeof(*out));
+        out->vendor_id = 0x046D;
+        out->product_id = 0xC52B;
+        snprintf(out->name, sizeof(out->name), "%s", "Harmony Keyboard");
+    }
+    return false;
+}
 /* The controller's PIN replies. BTstack keeps the pointer and copies the digits later: the test
  * reads s_pin_reply_ptr after the command buffer is gone. s_pin_reply_rc is what it returns. */
 static const char *s_pin_reply_ptr;

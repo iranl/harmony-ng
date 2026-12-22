@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCatalog,
+  countLabels,
   filterIcons,
   iconFileKey,
   iconFileLabel,
+  iconTileDetail,
+  isGuidFilename,
   loadStockIcons,
   stockCategory,
   type StockIcons,
@@ -106,5 +109,41 @@ describe('icon catalogue', () => {
     expect(
       Object.values(icons).every((entry) => !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(entry[2] ?? '')),
     ).toBe(true);
+  });
+
+  it('counts the icons of each label, in any case', () => {
+    const catalog = buildCatalog({
+      stock: { 'play.png': ['Play'], 'button_play.png': ['PLAY'], 'tv.png': ['TV'] },
+      hubNames: [],
+      custom: [],
+      baseUrl: '',
+      revision: 0,
+    });
+
+    expect([...countLabels(catalog)].sort()).toEqual([
+      ['play', 2],
+      ['tv', 1],
+    ]);
+  });
+
+  it('hides raw GUID filenames and only shows readable details for custom or duplicate labels', () => {
+    expect(isGuidFilename('3AEBFA09-DE9A-46F5-86FB-AC5E585295FB_small.png')).toBe(true);
+    expect(isGuidFilename('hopsmenu.png')).toBe(false);
+    expect(
+      iconTileDetail({
+        key: '3AEBFA09-DE9A-46F5-86FB-AC5E585295FB_small.png',
+        isCustom: false,
+        duplicateLabel: true,
+      }),
+    ).toBeUndefined();
+    expect(
+      iconTileDetail({ key: 'hopsmenu.png', isCustom: false, duplicateLabel: false }),
+    ).toBeUndefined();
+    expect(iconTileDetail({ key: 'hopsmenu.png', isCustom: false, duplicateLabel: true })).toBe(
+      'hopsmenu.png',
+    );
+    expect(iconTileDetail({ key: 'custom_kodi.png', isCustom: true, duplicateLabel: false })).toBe(
+      'custom_kodi.png',
+    );
   });
 });

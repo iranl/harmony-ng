@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Please check the [roadmap](https://github.com/iranl/harmony-ng/blob/main/docs/ROADMAP.md) first: it may be planned already.
-        For a loose idea you would like to discuss first, [Discussions, Ideas](https://github.com/iranl/harmony-ng/discussions/categories/ideas) is a better place.
+        Thanks for the idea. Please check the [roadmap](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/ROADMAP.md) first: it may be planned already.
+        For a loose idea you would like to discuss first, [Discussions, Ideas](https://github.com/Harmony-NG/harmony-ng/discussions/categories/ideas) is a better place.
 
   - type: textarea
     id: problem

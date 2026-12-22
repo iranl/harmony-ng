@@ -11,7 +11,13 @@
   import { failureText } from './sign-in-failure';
 
   /** The sign-in card of docs/UI_DESIGN.md 7.7: a wrong password is an inline error. */
-  let { session }: { session: Pick<SessionStore, 'signIn'> } = $props();
+  interface Props {
+    session: Pick<SessionStore, 'signIn'>;
+    /** The Hubs page, in an app that can talk to another Hub instead of signing in to this one. */
+    hubsHref?: string;
+  }
+
+  let { session, hubsHref }: Props = $props();
 
   let username = $state('');
   let password = $state('');
@@ -62,6 +68,9 @@
       <p class="sign-in__error" role="alert">{failureText(failure)}</p>
     {/if}
     <Button type="submit" loading={busy}>{t('session.submit')}</Button>
+    {#if hubsHref}
+      <Button variant="text" href={hubsHref}>{t('settings.hubs')}</Button>
+    {/if}
   </form>
 </section>
 

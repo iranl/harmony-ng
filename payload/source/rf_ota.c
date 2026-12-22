@@ -25,9 +25,12 @@
  * without waiting, asks for an ACK every OTA_WIN_ACK_EVERY chunks, and the ACKs carry the
  * remote's contiguous chunk count. It stays at most OTA_WIN_IN_FLIGHT chunks ahead of that count
  * and resends from it when it stops advancing for OTA_WIN_REWIND_MS (go-back-N). The Hub's
- * CC2544 queues 8 frames: more than about one frame per 2 ms overflows it and frames are lost. */
+ * CC2544 queues 8 frames: more than about one frame per 2 ms overflows it and frames are lost.
+ * At 2 ms the losses still come in bursts on a Harmony Elite (Linux 6.18 image, 51,970 chunks):
+ * about 780 rewinds, 111 chunks/s, 429 s. 3 ms was the fastest pace measured: no rewind,
+ * 263 chunks/s, 198 s (3.5 ms: 232 chunks/s, 4 ms: 206). */
 #define OTA_WIN_ACK_EVERY   16
-#define OTA_WIN_GAP_US      2000
+#define OTA_WIN_GAP_US      3000
 #define OTA_WIN_IN_FLIGHT   64
 #define OTA_WIN_REWIND_MS   300
 #define OTA_WIN_STALL_MS    20000

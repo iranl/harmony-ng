@@ -32,6 +32,8 @@ int g_dry_run;
 int g_log_level;
 void bt_migrate_legacy_state(const char *harmony_dir, bt_migrate_log_fn log_fn) { (void)harmony_dir; (void)log_fn; }
 void sanitize_devices_json(cJSON *root) { (void)root; }
+int input_targets_valid(const cJSON *targets) { (void)targets; return 0; }
+int input_index(const cJSON *profile, const char *name) { (void)profile; (void)name; return -1; }
 int sanitize_devices_json_changed(cJSON *root) { (void)root; return 0; }
 void sanitize_activities_json(cJSON *root) { (void)root; }
 int sanitize_activities_json_changed(cJSON *root) { (void)root; return 0; }

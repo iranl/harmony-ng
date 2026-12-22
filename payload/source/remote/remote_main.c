@@ -12,6 +12,7 @@ static remote_touch_wake_t s_clock_contact;
 #include "remote_ui.h"
 #include "remote_input.h"
 #include "remote_present.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
@@ -257,10 +258,20 @@ static int touch_scale(int v, int max, int out) {
 /* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
  * the lift, goes to nothing else (no button, swipe, scroll or tap) */
 static bool s_touch_swallowed = false;
+static bool s_page_drag;
 
 /* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
+    /* An evdev read burst can include movement and lift. Present the
+     * newest pending position while the finger still owns the page. */
+    if (s_page_drag && g_screen_dirty) render_screen();
+    g_touch_is_down = false;
+    g_touch_need_down_latch = false;
+    ui_press_cancel();
+    bool was_drag = s_page_drag;
+    s_page_drag = false;
+    transition_drag(0);
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
         s_touch_swallowed = false;
@@ -279,6 +290,13 @@ static void touch_released(void) {
         list_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms)) {
         reset_input_idle_timer();
         g_screen_dirty = true;
+        return;
+    }
+    /* Returning to the original key after a page preview is cancellation,
+     * never a tap on the key the finger started on. */
+    if (was_drag && abs(g_touch_cur_x - g_touch_down_x) <= touch_tap_slop() &&
+        abs(g_touch_cur_y - g_touch_down_y) <= touch_tap_slop()) {
+        reset_idle_timer();
         return;
     }
     handle_screen_touch_tap(g_touch_cur_x, g_touch_cur_y);
@@ -660,6 +678,12 @@ int main(int argc, char **argv) {
             FD_SET(g_touch_fd, &rfds);
             if (g_touch_fd > max_fd) max_fd = g_touch_fd;
         }
+        /* Another thread lit or ended the send indicator (remote_link.h) */
+        int tx_wake_fd = link_tx_wake_fd();
+        if (tx_wake_fd >= 0) {
+            FD_SET(tx_wake_fd, &rfds);
+            if (tx_wake_fd > max_fd) max_fd = tx_wake_fd;
+        }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
         bool allow_gyro_wake = remote_gyro_wake_allowed();
@@ -669,7 +693,8 @@ int main(int argc, char **argv) {
         }
 
         struct timeval tv;
-        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
+        bool in_deep = false;
+        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
             tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
         } else if (g_screen_on && remote_saver_active()) {
@@ -681,9 +706,18 @@ int main(int argc, char **argv) {
                 uint64_t now = get_monotonic_ms();
                 uint64_t wait_ms = s_nav_hold_next_ms > now ? s_nav_hold_next_ms - now : 0;
                 if (wait_ms < 100) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
+            } else {
+                uint64_t held_ms = 0;
+                if (remote_held_key_info(NULL, &held_ms, NULL) && held_ms < 220) {
+                    uint64_t rem = held_ms < 200 ? (200 - held_ms) : 20;
+                    if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
+                }
             }
+            /* wake when the send indicator goes out or turns back from red */
+            int tx_ms = link_tx_next_ms(get_monotonic_ms());
+            if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
         } else {
-            bool in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
+            in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
             tv.tv_usec = 0;
         }
@@ -696,12 +730,18 @@ int main(int argc, char **argv) {
         remote_saver_tick(time(NULL));
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
+        if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
          * so requiring it left the remote one sync attempt to find the Hub */
         bool has_paired_hub = is_remote_paired();
-        if (g_screen_on && g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating && (now_ms - last_sync_query_ms >= 800)) {
-            rf_send_sync_query();
-            last_sync_query_ms = now_ms;
+        if (g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating) {
+            /* Keep the screen dark during background polls so docked/standby remotes sync silently.
+             * Off the dock, poll every 60 s in light standby to preserve Elite battery life. */
+            uint64_t sync_interval_ms = g_screen_on ? 800 : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
+            if (sync_interval_ms > 0 && now_ms - last_sync_query_ms >= sync_interval_ms) {
+                rf_send_sync_query();
+                last_sync_query_ms = now_ms;
+            }
         }
 
         static uint64_t last_reconnect_pulse_ms = 0;
@@ -802,6 +842,15 @@ int main(int argc, char **argv) {
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
+        {
+            static bool s_hold_pill_drawn = false;
+            uint64_t p_held_ms = 0;
+            bool p_held_show = remote_held_key_info(NULL, &p_held_ms, NULL) && p_held_ms >= 200;
+            if (p_held_show != s_hold_pill_drawn) {
+                s_hold_pill_drawn = p_held_show;
+                g_screen_dirty = true;
+            }
+        }
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
@@ -867,16 +916,58 @@ int main(int argc, char **argv) {
         }
 
         static uint64_t last_ota_stall_sync_ms = 0;
+        static uint64_t last_ota_draw_ms = 0;
+        static bool ota_draw_valid = false;
+        static ota_stage_t last_ota_stage = OTA_RECEIVING;
+        static uint32_t last_ota_kb = 0;
+        static uint32_t last_ota_pct = 0;
+        static bool last_ota_waiting = false;
         if (g_is_ota_updating) {
             /* The receiver thread stamps each chunk; a chunk that arrived after now_ms was read
              * is newer than now_ms, and an unsigned now_ms - stamp wrapped to a "timeout" that
              * dropped the remote out of OTA mode mid-transfer */
-            uint64_t ota_quiet_ms = ms_since(now_ms, g_ota_last_packet_ms);
+            ota_progress_t progress = ota_progress();
+            uint64_t ota_quiet_ms = progress.stage == OTA_RECEIVING ? ms_since(now_ms, progress.last_packet_ms) : 0;
+            bool waiting = progress.stage == OTA_RECEIVING && progress.last_packet_ms != 0 && ota_quiet_ms > 4000;
+            if (g_screen_on) {
+                bool redraw = false;
+                if (progress.stage == OTA_RECEIVING && progress.total > 0) {
+                    uint32_t kb = progress.received / 1024;
+                    uint32_t pct = (uint32_t)((uint64_t)progress.received * 100 / progress.total);
+                    if (!ota_draw_valid || progress.stage != last_ota_stage || waiting != last_ota_waiting) {
+                        redraw = true;
+                    } else if ((kb != last_ota_kb || pct != last_ota_pct) &&
+                               ms_since(now_ms, last_ota_draw_ms) >= OTA_TRANSFER_REDRAW_MS) {
+                        redraw = true;
+                    }
+                    if (redraw) {
+                        last_ota_kb = kb;
+                        last_ota_pct = pct;
+                    }
+                } else if (progress.stage == OTA_CHECKING || progress.stage == OTA_INSTALLING ||
+                           (progress.stage == OTA_RECEIVING && progress.total == 0)) {
+                    if (!ota_draw_valid || progress.stage != last_ota_stage ||
+                        ms_since(now_ms, last_ota_draw_ms) >= OTA_FRAME_MS) {
+                        redraw = true;
+                    }
+                } else if (!ota_draw_valid || progress.stage != last_ota_stage) {
+                    redraw = true;
+                }
+                if (redraw) {
+                    last_ota_draw_ms = now_ms;
+                    last_ota_stage = progress.stage;
+                    last_ota_waiting = waiting;
+                    ota_draw_valid = true;
+                    g_screen_dirty = true;
+                }
+            }
             if (ota_quiet_ms >= 5000 && now_ms - last_ota_stall_sync_ms >= 10000) {
                 last_ota_stall_sync_ms = now_ms;
                 rf_wake_and_reconnect();
             }
             if (ota_quiet_ms >= 60000) ota_check_timeout();
+        } else {
+            ota_draw_valid = false;
         }
 
         /* Redraw once when the charging page times out */
@@ -918,8 +1009,12 @@ int main(int argc, char **argv) {
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
         remote_saver_tick(time(NULL));
+        ui_send_indicator_tick(get_monotonic_ms());
         if (g_screen_dirty && g_screen_on) {
             render_screen();
+        } else if (g_screen_on && sel == 0) {
+            /* A ready key or touch wins over the next flip. */
+            transition_tick();
         }
 
         frame_timing_poll();
@@ -1081,6 +1176,7 @@ int main(int argc, char **argv) {
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
+                        ui_press_cancel();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1099,11 +1195,7 @@ int main(int argc, char **argv) {
                     if (ev.code == 330) {
                         printf("[*] Touch BTN_TOUCH: val=%d at (%d, %d)\n", ev.value, g_touch_cur_x, g_touch_cur_y);
                         if (ev.value == 0) {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         } else {
                             if (!g_touch_is_down) {
                                 s_touch_swallowed = g_screen_fading_out;
@@ -1128,11 +1220,7 @@ int main(int argc, char **argv) {
                                 g_touch_need_down_latch = true;
                             }
                         } else {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         }
                     }
                 } else if (ev.type == EV_SYN) {
@@ -1142,8 +1230,10 @@ int main(int argc, char **argv) {
                         g_touch_down_x = g_touch_cur_x;
                         g_touch_down_y = g_touch_cur_y;
                         g_touch_down_ms = get_monotonic_ms();
+                        s_page_drag = false;
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
+                        ui_press_begin();
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
@@ -1156,9 +1246,18 @@ int main(int argc, char **argv) {
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
-                        screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
-                        if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
-                        if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||
+                            abs(g_touch_cur_y - g_touch_down_y) > touch_tap_slop()) ui_press_cancel();
+                        if (!s_page_drag) {
+                            screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
+                            if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                            if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        }
+                        bool first = !s_page_drag;
+                        s_page_drag = transition_track_swipe(s_page_drag);
+                        /* Show the first preview promptly. Later reports in a
+                         * burst coalesce to the most recent finger position. */
+                        if (first && s_page_drag) break;
                     }
                 }
             }

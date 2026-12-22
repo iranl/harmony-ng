@@ -94,6 +94,19 @@ static void execute_remote_factory_reset(void) {
     exit(0);
 }
 
+/* Cancel, swipe and both hardware Back keys restore the same parent row.
+ * The top-level page order belongs to the caller. */
+bool settings_go_back(void) {
+    if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) return false;
+    int row;
+    g_settings_subview = settings_parent(&row);
+    if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = row;
+    else g_selected_sub_item = row;
+    g_factory_reset_stage = 0;
+    g_suspend_countdown_start_ms = 0;
+    return true;
+}
+
 void execute_settings_action(int idx) {
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
         if (idx >= 0 && idx < 6) {
@@ -135,6 +148,10 @@ void execute_settings_action(int idx) {
                 g_numpad_enabled = !g_numpad_enabled;
                 save_settings_conf();
                 break;
+            case 5:
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -142,38 +159,31 @@ void execute_settings_action(int idx) {
 
     if (g_settings_subview == SETTINGS_VIEW_DISPLAY) {
         switch (idx) {
-            case 0:
+            case SETTINGS_DISPLAY_BRIGHTNESS:
                 g_brightness_val = (g_brightness_val % 5) + 1;
                 set_backlight_level(g_brightness_val);
                 save_settings_conf();
                 break;
-            case 1:
+            case SETTINGS_DISPLAY_TIMEOUT:
                 g_timeout_seconds = (g_timeout_seconds == 10) ? 15 :
                                     ((g_timeout_seconds == 15) ? 30 :
                                      ((g_timeout_seconds == 30) ? 60 :
                                       ((g_timeout_seconds == 60) ? 120 : 10)));
                 save_settings_conf();
                 break;
-            case 2:
+            case SETTINGS_DISPLAY_KEYS:
                 g_btn_backlight_mode = (g_btn_backlight_mode + 1) % 3;
                 fb_set_blank(!g_screen_on);
                 save_settings_conf();
                 break;
-            case 3:   /* night start and end: one hour per tap, wrapping at midnight */
-                g_night_start_hour = (g_night_start_hour + 1) % 24;
-                fb_set_blank(!g_screen_on);   /* the key light follows the new window at once */
+            case SETTINGS_DISPLAY_FONT:
+                g_font_size = (g_font_size + 1) % 3;
+                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
+                theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
-            case 4:
-                g_night_end_hour = (g_night_end_hour + 1) % 24;
-                fb_set_blank(!g_screen_on);
-                save_settings_conf();
-                break;
-            case 5:
-                g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
-                g_selected_sub_item = 0;
-                break;
-            case 6:
+            case SETTINGS_DISPLAY_LAYOUT:
                 if (g_physical_nav_enabled) {
                     show_notice("Layout locked to List by Physical Nav", 2500);
                     break;
@@ -183,15 +193,12 @@ void execute_settings_action(int idx) {
                 home_select_running();
                 save_settings_conf();
                 break;
-            case 7:   /* takes effect at the next blank (the screen is on while it is changed) */
-                g_clean_wake = !g_clean_wake;
-                save_settings_conf();
+            case SETTINGS_DISPLAY_THEME:
+                g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
+                g_selected_sub_item = 0;
                 break;
-            case 8:
-                g_font_size = (g_font_size + 1) % 3;
-                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
-                theme_apply_font_size(g_font_size);
-                pthread_mutex_unlock(&g_render_mutex);
+            case SETTINGS_DISPLAY_SNAP_ROWS:  /* applies to Original's footer grid from the next scroll */
+                g_snap_rows = !g_snap_rows;
                 save_settings_conf();
                 break;
             default: break;
@@ -199,33 +206,50 @@ void execute_settings_action(int idx) {
         return;
     }
 
+    if (g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+        const char *choice = settings_theme_choice(idx);
+        if (!choice || !theme_available(choice)) return;
+        int row = settings_theme_picker_row();
+        if (row == SETTINGS_COLOUR) {
+            g_theme_auto = false;
+            apply_theme(choice);
+        } else if (row == SETTINGS_DAY) {
+            snprintf(g_theme_day, sizeof(g_theme_day), "%s", choice);
+        } else {
+            snprintf(g_theme_night, sizeof(g_theme_night), "%s", choice);
+        }
+        settings_go_back();
+        theme_schedule_tick(time(NULL));
+        save_settings_conf();
+        g_screen_dirty = true;
+        return;
+    }
+
     if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-        char next[32];
         switch (idx) {
-            case 0:
-                theme_next_after(g_theme_manual, next, sizeof(next));
-                g_theme_auto = false;
-                apply_theme(next);
-                break;
-            case 1:
+            case SETTINGS_COLOUR:
+            case SETTINGS_DAY:
+            case SETTINGS_NIGHT:
+                settings_open_theme_picker(idx);
+                return;
+            case SETTINGS_AUTO:
                 g_theme_auto = !g_theme_auto;
                 if (!g_theme_auto) apply_theme(g_theme_manual);
                 break;
-            case 2:
-                theme_next_after(g_theme_day, next, sizeof(next));
-                snprintf(g_theme_day, sizeof(g_theme_day), "%s", next);
-                break;
-            case 3:
-                theme_next_after(g_theme_night, next, sizeof(next));
-                snprintf(g_theme_night, sizeof(g_theme_night), "%s", next);
-                break;
-            case 4:
+            case SETTINGS_NIGHT_START:
                 g_night_start_hour = (g_night_start_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
                 break;
-            case 5:
+            case SETTINGS_NIGHT_END:
                 g_night_end_hour = (g_night_end_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
+                break;
+            case SETTINGS_ICON_PRIORITY:
+                pthread_mutex_lock(&g_render_mutex);
+                g_prefer_theme_icons = !g_prefer_theme_icons;
+                if (g_has_hub_config) build_activity_list();
+                else load_activities();
+                pthread_mutex_unlock(&g_render_mutex);
                 break;
             default: return;
         }
@@ -255,6 +279,7 @@ void execute_settings_action(int idx) {
                     g_home_layout = HOME_LAYOUT_LIST;
                     g_selected_activity = 0;
                     home_select_running();
+                    show_notice(tr(STR_NOTICE_PHYSICAL_NAV_KEYS), 3000);
                 }
                 save_settings_conf();
                 break;
@@ -289,12 +314,16 @@ void execute_settings_action(int idx) {
     }
     if (g_settings_subview == SETTINGS_VIEW_POWER) {
         switch (idx) {
-            case 6: g_settings_subview = SETTINGS_VIEW_SCREENSAVER; g_selected_sub_item = 0; break;
-            case 0:
+            case SETTINGS_POWER_SAVER: g_settings_subview = SETTINGS_VIEW_SCREENSAVER; g_selected_sub_item = 0; break;
+            case SETTINGS_POWER_TILT:
                 set_gyro_enabled(!g_gyro_enabled);
                 save_settings_conf();
                 break;
-            case 1:
+            case SETTINGS_POWER_CLEAN_WAKE:   /* takes effect at the next blank (the screen is on while it is changed) */
+                g_clean_wake = !g_clean_wake;
+                save_settings_conf();
+                break;
+            case SETTINGS_POWER_STANDBY:
                 if (g_deep_standby_min < 0) g_deep_standby_min = 15;
                 else if (g_deep_standby_min == 15) g_deep_standby_min = 30;
                 else if (g_deep_standby_min == 30) g_deep_standby_min = 60;
@@ -304,7 +333,7 @@ void execute_settings_action(int idx) {
                 else g_deep_standby_min = -1;
                 save_settings_conf();
                 break;
-            case 2: {
+            case SETTINGS_POWER_BATTERY: {
                 read_remote_battery();
                 char bat_msg[64];
                 snprintf(bat_msg, sizeof(bat_msg), "Battery: %d%% (%dmV) %s",
@@ -313,7 +342,27 @@ void execute_settings_action(int idx) {
                 show_notice(bat_msg, 2000);
                 break;
             }
-            case 3:
+            case SETTINGS_POWER_BATTERY_DISPLAY:
+                g_battery_display = (g_battery_display + 1) % BATTERY_DISPLAY_COUNT;
+                save_settings_conf();
+                g_screen_dirty = true;
+                break;
+            case SETTINGS_POWER_SUSPEND_ITEM:
+                g_settings_subview = SETTINGS_VIEW_SUSPEND;
+                g_suspend_countdown_start_ms = get_monotonic_ms();
+                g_selected_sub_item = 0;
+                break;
+            default: break;
+        }
+        return;
+    }
+
+    if (g_settings_subview == SETTINGS_VIEW_SYSTEM) {
+        switch (idx) {
+            case SETTINGS_SYSTEM_HUB:
+                ui_open_pairing_screen();
+                break;
+            case SETTINGS_SYSTEM_DEBUG:
                 if (g_debug_logging) {
                     log_remote_debug("[*] Debug logging disabled from Settings\n");
                     g_debug_logging = false;
@@ -326,31 +375,16 @@ void execute_settings_action(int idx) {
                     show_notice("Debug Log: ENABLED", 2000);
                 }
                 break;
-            case SETTINGS_POWER_SUSPEND_ITEM:
-                g_settings_subview = SETTINGS_VIEW_SUSPEND;
-                g_suspend_countdown_start_ms = get_monotonic_ms();
-                g_selected_sub_item = 0;
-                break;
-            case 5:
-                g_battery_display = (g_battery_display + 1) % BATTERY_DISPLAY_COUNT;
+            case SETTINGS_SYSTEM_CLOCK:   /* the status bar clock and the night hours on the Theme page */
+                g_clock_format = (g_clock_format + 1) % CLOCK_FORMAT_COUNT;
                 save_settings_conf();
                 g_screen_dirty = true;
                 break;
-            default: break;
-        }
-        return;
-    }
-
-    if (g_settings_subview == SETTINGS_VIEW_SYSTEM) {
-        switch (idx) {
-            case 0:
-                ui_open_pairing_screen();
-                break;
-            case 1:
+            case SETTINGS_SYSTEM_REBOOT:
                 g_settings_subview = SETTINGS_VIEW_REBOOT;
                 g_selected_sub_item = 0;
                 break;
-            case 2:
+            case SETTINGS_SYSTEM_RESET:
                 g_settings_subview = SETTINGS_VIEW_FACTORY_RESET;
                 g_factory_reset_stage = 0;
                 g_selected_sub_item = 0;
@@ -364,7 +398,7 @@ void execute_settings_action(int idx) {
         switch (idx) {
             case 0:
                 if (!g_rf_link_connected) {
-                    show_notice("Hub not connected", 2500);
+                    show_notice(tr(STR_NOTICE_HUB_NOT_CONNECTED), 2500);
                 } else {
                     read_remote_battery();
                     if (g_battery_info.percent < 40 && !g_battery_info.charging) {
@@ -380,7 +414,7 @@ void execute_settings_action(int idx) {
                 break;
             case 1:
                 if (!g_rf_link_connected) {
-                    show_notice("Hub not connected", 2500);
+                    show_notice(tr(STR_NOTICE_HUB_NOT_CONNECTED), 2500);
                 } else {
                     send_version_report_rf();
                     rf_send_sync_query();
@@ -394,9 +428,7 @@ void execute_settings_action(int idx) {
 
     if (g_settings_subview == SETTINGS_VIEW_SUSPEND) {
         if (idx == 0) {
-            g_suspend_countdown_start_ms = 0;
-            g_settings_subview = SETTINGS_VIEW_POWER;
-            g_selected_sub_item = SETTINGS_POWER_SUSPEND_ITEM;
+            settings_go_back();
         } else if (idx == 1) {
             g_suspend_countdown_start_ms = 0;
             trigger_manual_suspend_to_ram();
@@ -408,8 +440,7 @@ void execute_settings_action(int idx) {
 
     if (g_settings_subview == SETTINGS_VIEW_REBOOT) {
         if (idx == 0) {
-            g_settings_subview = SETTINGS_VIEW_SYSTEM;
-            g_selected_sub_item = 1;
+            settings_go_back();
         } else if (idx == 1) {
             execute_remote_reboot();
         }
@@ -418,9 +449,7 @@ void execute_settings_action(int idx) {
 
     if (g_settings_subview == SETTINGS_VIEW_FACTORY_RESET) {
         if (idx == 0) {
-            g_settings_subview = SETTINGS_VIEW_SYSTEM;
-            g_factory_reset_stage = 0;
-            g_selected_sub_item = 2;
+            settings_go_back();
         } else if (idx == 1) {
             if (g_factory_reset_stage == 0) {
                 g_factory_reset_stage = 1;

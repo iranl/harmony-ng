@@ -1,12 +1,15 @@
 #define _GNU_SOURCE
 #include "orchestrator_queue.h"
 #include "config_store.h"
+#include "config_sanitize.h"
+#include "device_state.h"
 #include "step_value.h"
 /* a step's fixed value is copied whole from the stored step (12.4) */
 _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "activity_step value size");
 _Static_assert(sizeof(((orch_step_t *)0)->value) == STEP_VALUE_MAX, "orch_step_t value size");
 #include "cJSON.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "device_state.h"
 
 #include <stdio.h>
@@ -66,6 +69,21 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
     (*count)++;
 }
 
+/* True when the entering activity's main start sequence has a step targeting dev_id. */
+static int entering_targets_device(const struct activity_item *entering_act, const char *dev_id) {
+    if (!entering_act || !dev_id || !dev_id[0]) return 0;
+    for (int k = 0; k < entering_act->start_count; k++) {
+        const struct activity_step *st = &entering_act->start_steps[k];
+        if (strcasecmp(st->type, "Switched") == 0 ||
+            strcasecmp(st->type, "ActivitySwitched") == 0 ||
+            strcasecmp(st->command, "Switched") == 0) {
+            break;
+        }
+        if (strcmp(st->device_id, dev_id) == 0) return 1;
+    }
+    return 0;
+}
+
 /* The step that closes a departing device's Bluetooth link (see section 2 below) */
 static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, const struct ir_device *dev,
                                  uint32_t *t_sim) {
@@ -87,9 +105,25 @@ static const struct ir_device *inv_device(const struct ir_inventory *inv, const 
     return NULL;
 }
 
+/* 1 when a command step of the device's power-on (on = 1) or power-off sequence names command */
+static int in_power_seq(const struct ir_device *dev, const char *command, int on) {
+    int n = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    for (int k = 0; seq && k < n; k++) {
+        if (strcasecmp(seq[k].type, "Delay") == 0 || strcasecmp(seq[k].type, "BTCommand") == 0) continue;
+        if ((!seq[k].device_id[0] || strcmp(seq[k].device_id, dev->id) == 0) &&
+            strcasecmp(seq[k].command, command) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
  * both: by name, and for a HomeAssistant device by its class only (docs/API.md 12.2: a scene named
- * "Power" is never a power command) */
+ * "Power" is never a power command). A command that both power sequences of the device name is
+ * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
+ * device gets it as its power-on and power-off sequence), and sending it as a plain command
+ * switched an "on" device off. */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
     if (dev && dev->is_ha) {
@@ -100,6 +134,7 @@ static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, cons
         }
         return 0;
     }
+    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
@@ -206,6 +241,126 @@ static int shared_device_power_step(const struct ir_inventory *inv, const struct
     return 0;
 }
 
+static const char *input_key(const cJSON *profile, const char *key) {
+    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(profile, key));
+}
+
+/* One contiguous group per device. Resolve every button before opening a menu.
+ * Repeated Next presses must remain separated even when the device has no send delay. */
+static int append_input(const struct ir_device *dev, const char *id, const char *name,
+                        orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
+    unsigned revision = 0;
+    int from = -1;
+    const cJSON *inputs = NULL;
+    const cJSON *p = dev ? config_input_profile(id, &revision, &from, &inputs) : NULL;
+    if (dev && !inputs) return 0; /* No inputs list on this device */
+    int to = input_index(inputs, name);
+    const char *reason = "check device input settings";
+    /* open + at most DEVICE_INPUTS_MAX - 1 moves + confirm */
+    const char *keys[DEVICE_INPUTS_MAX + 2];
+    const int keys_max = (int)(sizeof(keys) / sizeof(keys[0]));
+    int n = 0;
+    if (to < 0) goto unavailable;
+    const cJSON *entry = cJSON_GetArrayItem(inputs, to);
+    const char *direct_cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "command"));
+    const char *open = p ? input_key(p, "open") : NULL;
+    if (direct_cmd && direct_cmd[0]) {
+        keys[n++] = direct_cmd;
+    } else {
+        const char *mode = p ? input_key(p, "mode") : NULL;
+        if (!mode) goto unavailable;
+        /* A reported input from a state source (plugin, Home Assistant) comes before the estimate. */
+        cJSON *ds = device_state_entries(id);
+        if (ds) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, ds) {
+                const char *rep = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "input"));
+                int ri = rep && *rep ? input_index(inputs, rep) : -1;
+                if (ri >= 0) { from = ri; break; }
+            }
+            cJSON_Delete(ds);
+        }
+        int fixed = !strcmp(mode, "fixed");
+        if (fixed) from = 0;
+        if (from < 0) {
+            reason = "sync the current input";
+            goto unavailable;
+        }
+        if (!fixed && from == to) return 0;
+        if (open) keys[n++] = open;
+        int size = cJSON_GetArraySize(inputs);
+        /* A hand-edited or restored ir_devices.json can skip the sanitizer's limit */
+        if (size <= 0 || size > DEVICE_INPUTS_MAX || from >= size) goto unavailable;
+        int moves = (to - from + size) % size;
+        const char *direction = input_key(p, "next");
+        const char *back = input_key(p, "previous");
+        if (back && size - moves < moves) {
+            direction = back;
+            moves = size - moves;
+        }
+        const char *confirm = input_key(p, "confirm");
+        if (n + moves + (confirm ? 1 : 0) > keys_max) goto unavailable;
+        while (moves-- > 0) keys[n++] = direction;
+        if (confirm) keys[n++] = confirm;
+    }
+    if (*count + n > max) return -1;
+    const cJSON *menu = p ? cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs") : NULL;
+    const cJSON *step = p ? cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs") : NULL;
+    for (int i = 0; i < n; i++) {
+        int matches = 0;
+        for (int j = 0; j < dev->command_count; j++)
+            if (!strcasecmp(dev->commands[j].name, keys[i])) matches++;
+        if (matches != 1 || !strcasecmp(keys[i], "PowerToggle") || !strcasecmp(keys[i], "Power") ||
+            !strcasecmp(keys[i], "PowerOn") || !strcasecmp(keys[i], "PowerOff")) {
+            reason = "check the input command";
+            goto unavailable;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        orch_step_t *s = &steps[(*count)++];
+        memset(s, 0, sizeof(*s));
+        s->type = STEP_ACT_DEVICE_CMD;
+        snprintf(s->device_id, sizeof(s->device_id), "%s", id);
+        snprintf(s->command_name, sizeof(s->command_name), "%s", keys[i]);
+        snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %.48s", name, dev->name, keys[i]);
+        s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
+        s->input_revision = revision;
+        if (i == n-1) s->input_end = to+1;
+        *elapsed += s->delay_ms;
+    }
+    return 0;
+
+unavailable:
+    if (*count >= max) return -1;
+    orch_step_t *s = &steps[(*count)++];
+    memset(s, 0, sizeof(*s));
+    s->type = STEP_ACT_INPUT_UNAVAILABLE;
+    snprintf(s->device_id, sizeof(s->device_id), "%s", id);
+    snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %s", name, dev ? dev->name : id, reason);
+    s->delay_ms = 50;
+    *elapsed += s->delay_ms;
+    return 0;
+}
+
+static int append_inputs(const struct activity_item *act, const struct ir_inventory *ir,
+                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
+    if (!act || !act->input_count) return 0;
+    int rc = 0;
+    config_store_lock();
+    for (int i = 0; i < act->input_count && !rc; i++) {
+        const char *id = act->input_targets[i].id;
+        int j = 0;
+        while (j < act->device_count && strcmp(act->device_ids[j], id)) j++;
+        if (j == act->device_count) continue;
+        const struct ir_device *dev = NULL;
+        for (j = 0; j < ir->device_count; j++)
+            if (!strcmp(ir->devices[j].id, id)) { dev = &ir->devices[j]; break; }
+        rc = append_input(dev, id, act->input_targets[i].name, steps, max, count, elapsed);
+    }
+    config_store_unlock();
+    return rc;
+}
+
 static orch_warm_t s_warm[ORCH_WARM_MAX];
 static size_t s_warm_n;
 
@@ -247,6 +402,139 @@ static int warm_power_on_step(const struct ir_inventory *inv, const struct activ
     printf("[*] Orch: %s of device %s left out: a device-power job has just powered it on\n", st->command,
            st->device_id);
     return 1;
+}
+
+/* ---- Device macros in a sequence (docs/API.md 3.2, 4.3) ----------------------------------
+ * A step whose command is a device macro ("transport": "macro") is sent as the macro's own
+ * steps, in its place: its commands as device commands, its waits as delays. The macro runner
+ * (hw_macro.c) sent them on its own while the job went on, so with one infrared transmitter a
+ * macro's commands went out between the next steps' (an Onkyo's InputTuner, a wait, InputFM
+ * mixed with the TV's input), and a job ended before its macro. Inline, the next step waits for
+ * the macro's last command, a dry run lists the commands that go out, and a cancel stops them.
+ * Between two commands of the macro the gap is the device's interKeyDelay, as the runner's
+ * sends wait it; after the last one, the gap of the step the macro replaces. The steps of one
+ * macro share a group: they go out as the runner's (g_macro_step), and a stopOnError step that
+ * cannot be sent ends its macro (orchestrator.c). Macros sent by a key, the API or a command
+ * list still go to the runner. */
+
+static uint16_t s_macro_group;
+
+static uint16_t next_macro_group(void) {
+    if (++s_macro_group == 0) s_macro_group = 1;
+    return s_macro_group;
+}
+
+/* The device's interKeyDelay (100 ms without one) */
+static uint32_t macro_key_gap(const struct ir_inventory *inv, const char *dev_id) {
+    const struct ir_device *dev = inv_device(inv, dev_id);
+    int ikd = dev ? dev->inter_key_delay : 100;
+    return ikd > 0 ? (uint32_t)ikd : 1; /* 0 would be the default gap of 50 ms */
+}
+
+/* The steps that go out for in: the macro's steps when its command is a device macro (at most
+ * room of them, a warning when they do not all fit), else in itself. Returns the count written. */
+static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in, orch_step_t *out, size_t room) {
+    if (room == 0) return 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    int n = 0;
+    if (in->type == STEP_ACT_DEVICE_CMD && in->device_id[0] && (in->command_id[0] || in->command_name[0])) {
+        cJSON *cmd = hw_device_command_copy_ref(in->device_id, 0, in->command_id[0] ? in->command_id : NULL,
+                                                in->command_name[0] ? in->command_name : NULL,
+                                                in->transport[0] ? in->transport : NULL,
+                                                in->plugin[0] ? in->plugin : NULL);
+        n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);
+        cJSON_Delete(cmd);
+    }
+    if (n <= 0) {
+        out[0] = *in;
+        return 1;
+    }
+    if ((size_t)n > room) {
+        printf("[!] Orch: macro %s of device %s has %d steps, room for %zu: the rest are not sent\n",
+               in->command_name, in->device_id, n, room);
+        n = (int)room;
+    }
+    uint16_t group = next_macro_group();
+    uint32_t gap = macro_key_gap(inv, in->device_id);
+    for (int k = 0; k < n; k++) {
+        orch_step_t *o = &out[k];
+        memset(o, 0, sizeof(*o));
+        o->repair = in->repair;
+        o->power_cmd = in->power_cmd;
+        o->caller = in->caller;
+        o->macro_group = group;
+        if (ms[k].is_delay) {
+            o->type = STEP_ACT_DELAY;
+            o->delay_ms = ms[k].delay_ms;
+            snprintf(o->description, sizeof(o->description), "%.80s: Delay %ums", in->description, ms[k].delay_ms);
+            continue;
+        }
+        o->type = STEP_ACT_DEVICE_CMD;
+        snprintf(o->device_id, sizeof(o->device_id), "%s", in->device_id);
+        snprintf(o->command_id, sizeof(o->command_id), "%s", ms[k].command_id);
+        utf8_copy(o->command_name, sizeof(o->command_name), ms[k].command[0] ? ms[k].command : ms[k].command_id);
+        snprintf(o->transport, sizeof(o->transport), "%s", ms[k].transport);
+        snprintf(o->plugin, sizeof(o->plugin), "%s", ms[k].plugin);
+        o->hold_ms = ms[k].hold_ms;
+        o->delay_ms = gap;
+        o->macro_stop = (uint8_t)ms[k].stop_on_error;
+        snprintf(o->description, sizeof(o->description), "%.80s: %s", in->description, o->command_name);
+    }
+    /* after the macro, the gap of the step it replaces */
+    if (out[n - 1].type == STEP_ACT_DELAY) out[n - 1].delay_ms += in->delay_ms;
+    else out[n - 1].delay_ms = in->delay_ms;
+    return (size_t)n;
+}
+
+/* The main steps with their macros sent inline (expand_step), in place; at most max steps, the
+ * Switched markers always kept. Returns the new count. */
+static size_t expand_main_macros(const struct ir_inventory *inv, orch_step_t *steps, size_t count, size_t max) {
+    orch_step_t *out = (orch_step_t *)calloc(max ? max : 1, sizeof(orch_step_t));
+    if (!out) return count;
+    size_t markers = 0;
+    for (size_t i = 0; i < count; i++)
+        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) markers++;
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) {
+            if (n < max) out[n++] = steps[i];
+            markers--;
+            continue;
+        }
+        size_t room = max > n + markers ? max - n - markers : 0;
+        n += expand_step(inv, &steps[i], out + n, room);
+    }
+    memcpy(steps, out, n * sizeof(orch_step_t));
+    free(out);
+    return n;
+}
+
+/* The background steps with their macros sent inline: each command of a macro gets its own
+ * offset, and the later steps of the same anchor move by what the macro adds. Returns the new
+ * count (at most max). */
+static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *bg, size_t count, size_t max) {
+    orch_bg_step_t *out = (orch_bg_step_t *)calloc(max ? max : 1, sizeof(orch_bg_step_t));
+    orch_step_t ex[HW_MACRO_MAX_STEPS];
+    if (!out) return count;
+    uint32_t shift[5] = {0};
+    size_t n = 0;
+    for (size_t i = 0; i < count && n < max; i++) {
+        int a = bg[i].anchor_step == 1 ? 1 : 4;
+        size_t k = expand_step(inv, &bg[i].step, ex, max - n < HW_MACRO_MAX_STEPS ? max - n : HW_MACRO_MAX_STEPS);
+        uint32_t off = bg[i].relative_offset_ms + shift[a];
+        uint32_t was = bg[i].step.delay_ms + bg[i].step.hold_ms, now = 0;
+        for (size_t j = 0; j < k; j++) {
+            out[n] = bg[i];
+            out[n].step = ex[j];
+            out[n].relative_offset_ms = off + now;
+            now += ex[j].delay_ms + ex[j].hold_ms;
+            n++;
+        }
+        if (now > was) shift[a] += now - was;
+    }
+    memcpy(bg, out, n * sizeof(orch_bg_step_t));
+    free(out);
+    return n;
 }
 
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -360,6 +648,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
+    /* Departing Bluetooth devices referenced by the entering activity's start sequence (e.g.
+     * PowerOff's Stop/Sleep steps) must stay connected until those steps finish. */
+    const struct ir_device *deferred_bt[32];
+    size_t deferred_bt_n = 0;
+
     /* 2. Power OFF departing devices (in leaving_act, but not in entering_act) */
     if (has_ir && leaving_devs) {
         for (int i = 0; i < leaving_act->device_count && main_count < max_main; i++) {
@@ -386,8 +679,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
                  * asleep swallows the next start's power-on key. */
                 char bt_host[32];
                 int bt_disconnect = hw_device_bt_host(dev->id, bt_host, sizeof(bt_host));
+                int defer_bt = bt_disconnect && entering_targets_device(entering_act, dev->id) &&
+                               deferred_bt_n < (sizeof(deferred_bt) / sizeof(deferred_bt[0]));
                 if (dev->is_power_always_on) {
-                    if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                    if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                    else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
 
@@ -402,12 +698,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 /* powered off by the device-power job this switch takes over: not sent again (a
                  * toggle would switch it on); the link is still closed, as after a stop sequence's */
                 if (in_stop_seq || hint_entry(dev_id, 1)) {
-                    if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                    if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                    else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
 
                 append_device_power(main_steps, &main_count, max_main, dev, 0, &t_sim);
-                if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
             }
         }
     }
@@ -469,7 +767,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     }
 
     /* 4. Start sequence of entering activity */
-    if (entering_act && entering_act->start_count > 0) {
+    if (entering_act && (entering_act->start_count > 0 || (entering_devs && entering_devs->input_count))) {
         int sw4_idx = -1;
         for (int k = 0; k < entering_act->start_count; k++) {
             if (strcasecmp(entering_act->start_steps[k].type, "Switched") == 0 ||
@@ -489,7 +787,17 @@ int orch_build_steps(const char *current_id, const char *target_id,
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
+        for (size_t d = 0; d < deferred_bt_n && main_count < max_main; d++) {
+            append_bt_disconnect(main_steps, &main_count, max_main, deferred_bt[d], &t_sim);
+        }
 
+        /* Explicit power commands in a start sequence must run before its input selection. */
+        if (append_inputs(entering_devs, ir_inv, main_steps, max_main, &main_count, &t_sim)) {
+            if (has_ir) free_ir_inventory(ir_inv);
+            free(act_inv);
+            free(ir_inv);
+            return -1;
+        }
         t_sw4 = t_sim;
         if (main_count < max_with_marker) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
@@ -533,6 +841,16 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
+    /* the macros of the sequences go out inline; the Switched points move by their steps */
+    main_count = expand_main_macros(has_ir ? ir_inv : NULL, main_steps, main_count, max_with_marker);
+    if (bg_steps) bg_count = expand_bg_macros(has_ir ? ir_inv : NULL, bg_steps, bg_count, max_bg);
+    t_sim = 0;
+    for (size_t i = 0; i < main_count; i++) {
+        if (main_steps[i].type == STEP_ACT_STOP_SWITCHED) t_sw1 = t_sim;
+        if (main_steps[i].type == STEP_ACT_SWITCHED) t_sw4 = t_sim;
+        t_sim += main_steps[i].delay_ms + main_steps[i].hold_ms;
+    }
+
     if (has_ir) free_ir_inventory(ir_inv);
     free(act_inv);
     free(ir_inv);
@@ -558,7 +876,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
  * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
  * state source (stateSource assumed) */
-static void device_power_state(const char *device_id, char *out, size_t len) {
+void orch_device_power_state(const char *device_id, char *out, size_t len) {
     out[0] = '\0';
     cJSON *arr = device_state_entries(device_id);
     const cJSON *e = cJSON_GetArrayItem(arr, 0);
@@ -583,28 +901,35 @@ static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_
     return step_is_power(inv, s, 1) && step_is_power(inv, s, 0);
 }
 
-int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return ORCH_POWER_NONE;
+    /* a Home Assistant command (also a Combined device's) by its class, never by its name (12.2) */
+    char cls[16];
+    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                       s->command_name[0] ? s->command_name : NULL,
+                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
+                                       cls, sizeof(cls)))
+        return strcmp(cls, "power_toggle") == 0 ? ORCH_POWER_TOGGLE
+               : strcmp(cls, "power_on") == 0   ? ORCH_POWER_ON
+                                                : ORCH_POWER_NONE;
+    if (step_is_power_toggle(inv, s)) return ORCH_POWER_TOGGLE;
+    return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
+}
+
+/* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
+static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
+                                  orch_step_t *steps, size_t max, size_t *count_out,
+                                  orch_device_power_info_t *info, int use_state) {
     if (count_out) *count_out = 0;
     if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
     memset(info, 0, sizeof(*info));
-    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
-    if (!ir_inv) return -1;
-    if (load_ir_inventory(ir_inv) != 0) {
-        free(ir_inv);
-        return -1;
-    }
     const struct ir_device *dev = NULL;
     for (int j = 0; j < ir_inv->device_count && !dev; j++) {
         if (strcmp(ir_inv->devices[j].id, device_id) == 0) dev = &ir_inv->devices[j];
     }
-    if (!dev) {
-        free_ir_inventory(ir_inv);
-        free(ir_inv);
-        return -5;
-    }
+    if (!dev) return -5;
     snprintf(info->name, sizeof(info->name), "%s", dev->name);
-    device_power_state(dev->id, info->power_state, sizeof(info->power_state));
+    orch_device_power_state(dev->id, info->power_state, sizeof(info->power_state));
 
     size_t count = 0;
     uint32_t t_sim = 0;
@@ -644,6 +969,8 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
             w++;
         }
         count = w;
+        /* a power command that is a macro: its steps go out inline, the warm-up after them */
+        count = expand_main_macros(ir_inv, steps, count, max_cmds);
         info->power_steps = count;
         /* a sequence left with delays only (or none at all) sends nothing */
         if (cmds == 0) {
@@ -672,8 +999,38 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         total += steps[i].delay_ms + steps[i].hold_ms;
     }
     info->duration_ms = total;
-    free_ir_inventory(ir_inv);
-    free(ir_inv);
     *count_out = count;
     return 0;
+}
+
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    if (count_out) *count_out = 0;
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    if (!ir_inv) return -1;
+    if (load_ir_inventory(ir_inv) != 0) {
+        free(ir_inv);
+        return -1;
+    }
+    int rc = build_device_power_inv(ir_inv, device_id, on, steps, max, count_out, info, use_state);
+    free_ir_inventory(ir_inv);
+    free(ir_inv);
+    return rc;
+}
+
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id) {
+    if (!inv || !device_id || !inv_device(inv, device_id)) return -1;
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    orch_device_power_info_t info;
+    size_t n = 0;
+    int kind = -1;
+    if (steps && build_device_power_inv(inv, device_id, 1, steps, ORCH_MAX_STEPS, &n, &info, 0) == 0) {
+        kind = ORCH_POWER_NONE;
+        for (size_t i = 0; i < n && kind != ORCH_POWER_TOGGLE; i++) {
+            int k = orch_step_power_on_kind(inv, &steps[i]);
+            if (k > kind) kind = k;
+        }
+    }
+    free(steps);
+    return kind;
 }

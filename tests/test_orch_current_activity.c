@@ -19,6 +19,7 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode, cons
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 /* Home Assistant commands (12.4): none in these tests */
 __thread ha_send_ctx_t *g_ha_ctx;
+__thread int g_macro_step;
 int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -34,6 +35,8 @@ int hw_device_command_never_ir(const char *target, int match_mode, const char *c
 int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 0; }
+int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 0; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
@@ -52,6 +55,7 @@ int hw_device_command_send_ref(const char *target, int match_mode,
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+__thread int g_timed_hold;
 uint32_t hw_last_send_wait_ms(void) { return 0; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }
 int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }

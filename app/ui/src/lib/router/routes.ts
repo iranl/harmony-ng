@@ -188,6 +188,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
+    name: 'device-controls',
+    pattern: '/devices/:id/controls',
+    tab: 'devices',
+    titleKey: 'screen.device',
+    subPage: true,
+    wide: true,
+    parent: '/devices',
+    load: loadDeviceScreen,
+  },
+  {
     // The device page on its Commands tab.
     name: 'device-commands',
     pattern: '/devices/:id/commands',
@@ -236,6 +246,16 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings',
     load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
+  },
+  {
+    name: 'settings-icons',
+    pattern: '/settings/icons',
+    tab: 'settings',
+    titleKey: 'icons.title',
+    subPage: true,
+    adminOnly: true,
+    parent: '/settings',
+    load: () => import('../../features/icons/CustomIconsSettingsPanel.svelte'),
   },
   {
     // The app's own preferences (theme, language), kept on this device: open to every role.

@@ -243,7 +243,7 @@ int hub_cmd_ir_raw(const cJSON *req, cJSON **reply) {
     }
     const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "port");
     if (!err && jp) {
-        if (!cJSON_IsNumber(jp) || jp->valueint < 1 || jp->valueint > 7) err = "port: bitmask 1 to 7";
+        if (!cJSON_IsNumber(jp) || jp->valueint < 1 || jp->valueint > 0x7f) err = "port: bitmask 1 to 127";
         else port = jp->valueint;
     }
     const cJSON *jr = cJSON_GetObjectItemCaseSensitive(req, "repeats");
@@ -312,9 +312,8 @@ int hub_cmd_ir_raw(const cJSON *req, cJSON **reply) {
     cJSON_AddBoolToObject(*reply, "ok", 1);
     cJSON_AddNumberToObject(*reply, "count", (double)count);
     cJSON_AddNumberToObject(*reply, "frequency", (double)freq);
-    /* What went out: the IR player sends a frame once (repeats are written into the code but
-     * not played), so the duration of one frame, not "repeats" of them */
-    cJSON_AddNumberToObject(*reply, "duration_ms", (double)((sum_us + 999) / 1000));
+    /* hw_ir_send_raw() plays the start frame plus (repeats - 1) repeat frames. */
+    cJSON_AddNumberToObject(*reply, "duration_ms", (double)((sum_us * (uint64_t)repeats + 999) / 1000));
     return 200;
 }
 
@@ -498,10 +497,17 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out) {
         return -1;
     }
     for (;;) {
+        if (got >= cap - 1) {
+            /* a key list with its bindings (GET /api/activity-keys?detail=1) can pass 32 KB; one
+             * larger than 256 KB is cut and does not parse */
+            char *bigger = cap < 262144 ? (char *)realloc(resp, cap * 2) : NULL;
+            if (!bigger) break;
+            resp = bigger;
+            cap *= 2;
+        }
         ssize_t r = recv(s, resp + got, cap - 1 - got, 0);
         if (r <= 0) break;
         got += (size_t)r;
-        if (got >= cap - 1) break; /* a list larger than this is cut and does not parse */
     }
     close(s);
     resp[got] = '\0';
@@ -716,8 +722,9 @@ int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON *
     return code;
 }
 
-/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1, activity optional) */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out) {
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1); activity optional,
+ * detail for the key list only */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out) {
     *out = NULL;
     const char *text = NULL;
     const char *reason = NULL;
@@ -731,7 +738,8 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out)
         int st = -1;
         if (body) {
             cJSON_AddNumberToObject(body, "slot", slot);
-            if (favorites && activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (!favorites && detail) cJSON_AddBoolToObject(body, "detail", 1);
             st = hub_rf_call(favorites ? "/api/rf/favorite-list" : "/api/rf/key-list", body, &res);
             cJSON_Delete(body);
         }
@@ -811,10 +819,18 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
+        else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
+        else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
+        if (strcmp(action, "get_sleep_timer") == 0 && !http_auth_is_user_role_permitted("GET", "/api/sleep-timer")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
         if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
+        if (strcmp(action, "activity_help_list") == 0 && !http_auth_is_user_role_permitted("GET", "/api/activity/help")) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
     }
@@ -1030,7 +1046,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
         /* the job keeps the origin of this context (api or mqtt) for its sends */
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
-                                             num_repeats, btn_action, delay_secs, hold_secs, live_single);
+                                             num_repeats, btn_action, delay_secs, hold_secs, 0, live_single);
         ha_ctx_pop(hprev);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
@@ -1055,6 +1071,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         }
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
+        if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");
@@ -1283,6 +1300,34 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_Delete(rest);
         return r;
     }
+    if (strcmp(action, "activity_help_list") == 0) {
+        /* GET /api/activity/help (4.11): the reply's fields on success */
+        cJSON *rest = NULL;
+        int code = activity_help_list(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_fix") == 0) {
+        /* POST /api/activity/help/fix (4.11): Home Assistant steps with this route's origin and
+         * refusals, as device_power's */
+        cJSON *rest = NULL;
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = activity_help_fix(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
+        cJSON_Delete(rest);
+        return r;
+    }
     if (strcmp(action, "device_power") == 0) {
         /* POST /api/device-power (4.4b): the reply's fields on success; on a 409 the running job
          * as well (ack_with keeps only the error of a failure) */
@@ -1304,6 +1349,18 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
         }
         cJSON_Delete(rest);
+        return r;
+    }
+    /* The sleep timer (4.4a): get_sleep_timer is GET /api/sleep-timer, sleep_timer is its POST
+     * ("minutes" 0..240, 0 cancels; optional "activity"). The ack carries the timer's state. */
+    if (strcmp(action, "get_sleep_timer") == 0 || strcmp(action, "sleep_timer") == 0) {
+        cJSON *st = NULL;
+        int code = 200;
+        if (strcmp(action, "sleep_timer") == 0) code = sleep_timer_request(req, &st);
+        else st = sleep_timer_status();
+        if (code == 200 && !st) return ack(req, action, 0, 500, "out of memory");
+        cJSON *r = ack_with(req, action, code, st);
+        cJSON_Delete(st);
         return r;
     }
     /* The Home Assistant bridge's catalog (API.md 12.2): WebSocket only, never MQTT. Applied on

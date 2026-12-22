@@ -47,6 +47,7 @@ export interface DeviceChanges extends NetConnectionSave {
   interKeyDelay?: number;
   holdInterKeyDelay?: number;
   pressMinRepeats?: number | '';
+  repeatPerHold?: boolean;
   powerOnDelay?: number;
   isPowerAlwaysOn?: boolean;
   powerOnSequence?: ActivityStep[];
@@ -58,6 +59,10 @@ export interface DeviceChanges extends NetConnectionSave {
   btReconnectDelaySec?: number;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
+  /** null removes the stored value, so the Hub's default applies again (docs/API.md 3.2). */
+  btVendorId?: number | null;
+  btProductId?: number | null;
+  btName?: string | null;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
   /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
@@ -94,6 +99,27 @@ export async function deleteDevice(
   const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-delete', { deviceId });
   if (reply?.ok !== true) {
     throw new HubError('http', 'The Hub has no such device', { status: 200, data: reply });
+  }
+}
+
+/**
+ * Stores the order of every device (docs/API.md 3.2, `/api/devices-reorder`): `ids` is the
+ * complete list of the Hub's devices, in the new order, hidden ones included. The Hub refuses
+ * with 400 when the id set no longer matches what it has, which `http.post` raises; an answer
+ * that says it did not store the order is no success either.
+ */
+export async function reorderDevices(
+  http: Pick<HubHttpClient, 'post'>,
+  ids: readonly string[],
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/devices-reorder', {
+    order: [...ids],
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the device order', {
+      status: 200,
+      data: reply,
+    });
   }
 }
 
@@ -295,6 +321,7 @@ export interface NewDevice {
   manufacturer: string;
   model: string;
   icon: string;
+  controlPort?: number;
   transports?: string[];
   plugin?: string;
   config?: Record<string, unknown>;
@@ -304,6 +331,9 @@ export interface NewDevice {
   mqttEnabled?: boolean;
   mqttTopic?: string;
   mqttPulseMs?: number;
+  btVendorId?: number;
+  btProductId?: number;
+  btName?: string;
   commands?: DeviceCommand[];
 }
 

@@ -19,6 +19,7 @@
   import type { DiskSpace, SystemInfo } from '../../../lib/services/types';
   import KernelPackagesPanel from '../KernelPackagesPanel.svelte';
   import { formatMegabytes, formatUptime, uptimeSeconds } from './format';
+  import IrOutputsSection from './IrOutputsSection.svelte';
   import LogsSection from './LogsSection.svelte';
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
@@ -31,7 +32,7 @@
    */
   interface Props {
     http?: HubHttpClient;
-    hub?: Pick<HubStore, 'activityState' | 'connection'>;
+    hub?: Pick<HubStore, 'activityState' | 'connection'> & Partial<Pick<HubStore, 'snapshot'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
   }
 
@@ -75,6 +76,7 @@
   });
 
   const devices = $derived(inventory.devices);
+  const irOutputs = $derived(hub.snapshot?.hub.ir_outputs ?? 3);
   const commands = $derived(
     devices ? devices.reduce((sum, device) => sum + device.commands.length, 0) : null,
   );
@@ -112,7 +114,19 @@
   <ListRow title={t('system.activity')} value={activity ?? '–'} />
   <ListRow title={t('system.devices')} value={devices ? formatNumber(devices.length) : '–'} />
   <ListRow title={t('system.commands')} value={commands === null ? '–' : formatNumber(commands)} />
+  {#if irOutputs >= 7}
+    <ListRow title={t('system.ir_outputs')} value={formatNumber(irOutputs)} />
+  {/if}
 </ListGroup>
+
+{#if irOutputs >= 7}
+  <IrOutputsSection
+    {http}
+    outputs={irOutputs}
+    {devices}
+    disabled={hub.connection !== 'connected'}
+  />
+{/if}
 
 <SectionLabel label={t('system.storage')} id="storage-label" />
 {#if diskFailed}<p class="error">{t('system.load_failed')}</p>{/if}

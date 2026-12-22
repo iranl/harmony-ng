@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
-  import type { ActivityDraft } from '../draft';
+  import { replacedPower, type ActivityDraft } from '../draft';
   import { commandMissing } from '../sequence';
   import type { LiveTest } from './live-test.svelte';
   import SequenceList from './SequenceList.svelte';
@@ -13,7 +14,8 @@
   /**
    * The turn-on and turn-off steps (docs/UI_INVENTORY.md 6.07, 6.10): what the Hub sends after
    * it powered the devices on, and before it powers them off; for Power Off, when everything turns
-   * off and when an activity starts from it. Each can be tried on the devices as it is edited
+   * off and when an activity starts from it. A step that switches a device itself replaces the
+   * device's own power steps, which a notice says. Each can be tried on the devices as it is edited
    * (6.13).
    */
   interface Props {
@@ -30,6 +32,8 @@
   const panelId = `${tabsId}-panel`;
   let selected = $state<SequenceId>('start');
   const texts = $derived(sequenceTexts(powerOff));
+
+  const replaced = $derived(replacedPower(draft, selected, devices));
 
   // The activity's own devices first, in power-on order, then every other one.
   const choices = $derived([
@@ -51,6 +55,14 @@
 />
 <div class="panel" role="tabpanel" id={panelId} aria-labelledby={segmentTabId(tabsId, selected)}>
   <p class="help">{t(texts[selected].help)}</p>
+  {#each replaced as device (device.id)}
+    <Banner
+      message={t(
+        selected === 'start' ? 'activity_editor.replaced_on' : 'activity_editor.replaced_off',
+        { device: device.name },
+      )}
+    />
+  {/each}
   {#if selected === 'start'}
     <SequenceList label={t(texts.start.label)} bind:steps={draft.startSequence} devices={choices} />
     {@render test(draft.startSequence)}

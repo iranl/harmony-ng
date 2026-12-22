@@ -28,6 +28,11 @@ const de: InstallerCatalog = {
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
     none_found: 'Kein Hub hat in Ihrem Netzwerk geantwortet.',
     search_again: 'Erneut suchen',
+    address: 'Hub nicht in der Liste? Seine IP-Adresse',
+    address_hint:
+      'Für einen Hub in einem anderen Netzwerk oder VLAN, das die Suche nicht erreicht.',
+    address_use: 'Diese Adresse verwenden',
+    address_invalid: 'Geben Sie eine IP-Adresse wie 192.168.1.20 oder einen Hostnamen ein.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original-Firmware · {address}',
@@ -68,6 +73,13 @@ const de: InstallerCatalog = {
     skipped: 'Übersprungen',
     failed: 'Fehlgeschlagen',
   },
+  progress: {
+    amount: '{done} von {total}',
+    stalled: 'seit {time} keine Daten',
+    left: 'noch etwa {time}',
+    left_soon: 'noch weniger als eine Minute',
+    waited: '{elapsed} von höchstens {limit}',
+  },
   run: {
     title: 'Harmony-NG wird installiert',
     writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',
@@ -80,6 +92,12 @@ const de: InstallerCatalog = {
     stopping_quit_kill:
       'Wird angehalten, dann schließt sich die App. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
     writing_remote: 'Die Fernbedienung wird beschrieben: Lassen Sie sie am USB-Kabel.',
+    uncut:
+      'Das Linux-6.18-System wird geschrieben: Lassen Sie den Hub eingesteckt. Dieser Teil wird nie abgebrochen.',
+    uncut_remote:
+      'Das Linux-6.18-System wird geschrieben: Lassen Sie die Fernbedienung am USB-Kabel. Dieser Teil wird nie abgebrochen.',
+    stopping_uncut:
+      'Wird beendet, sobald das Linux-6.18-System geschrieben ist: Lassen Sie das Gerät bis dahin eingesteckt.',
   },
   prompt: {
     submit: 'Weiter',
@@ -99,6 +117,11 @@ const de: InstallerCatalog = {
       'Die Fernbedienung wird beschrieben. Ein Abbruch jetzt kann sie halb installiert lassen: Starten Sie erneut, um fertig zu werden. Die Sicherung ihrer Originaldateien bleibt erhalten.',
     message_kill_remote:
       'Die Fernbedienung wird beschrieben. Unter Windows beendet ein Abbruch den laufenden Schritt sofort, ohne aufzuräumen: Die Fernbedienung kann halb installiert bleiben, bis Sie erneut starten. Das Schreiben des Linux-6.18-Systems wird nie abgebrochen. Die Sicherung ihrer Originaldateien bleibt erhalten.',
+    message_uncut:
+      'Das Linux-6.18-System wird geschrieben. Ein Abbruch könnte den Hub am Starten hindern, daher endet die Installation erst nach diesem Teil, in wenigen Minuten. Lassen Sie den Hub bis dahin eingesteckt.',
+    message_uncut_remote:
+      'Das Linux-6.18-System wird geschrieben. Ein Abbruch könnte die Fernbedienung am Starten hindern, daher endet die Installation erst nach diesem Teil, in wenigen Minuten. Lassen Sie die Fernbedienung bis dahin am USB-Kabel.',
+    confirm_uncut: 'Nach diesem Teil beenden',
   },
   done: {
     title: 'Harmony-NG ist installiert',
@@ -212,6 +235,8 @@ const de: InstallerCatalog = {
       remote_up: 'Die Fernbedienung antwortet unter {ip}',
       remote_waiting: 'Warten auf das USB-Netzwerk der Fernbedienung',
       remote_driver: 'Windows braucht den USB-Netzwerktreiber der Fernbedienung',
+      remote_address:
+        'Der USB-Netzwerkadapter der Fernbedienung erhält eine Adresse (Windows fragt nach Administratorrechten)',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
@@ -240,6 +265,7 @@ const de: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Der Hub behält sein Linux-6.18-System',
+      moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
       switching: 'Wechsel zum Linux-6.18-System',
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
@@ -247,6 +273,7 @@ const de: InstallerCatalog = {
       remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
       remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
       remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',
+      remote_unchanged: 'Die Fernbedienung hat diesen Kernel und dieses Root-Dateisystem bereits',
     },
     deploy: {
       deploying: 'Harmony-NG wird installiert',
@@ -254,7 +281,13 @@ const de: InstallerCatalog = {
     },
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
+      moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
+      plugins: 'Plugins werden für dieses System aktualisiert: {count}',
+      done_plugins:
+        'Die Dienste laufen und die Weboberfläche antwortet. Aktualisieren Sie diese Plugins unter Einstellungen, Plugins: {names}',
+      done_plugins_unchecked:
+        'Die Dienste laufen und die Weboberfläche antwortet. Die Plugins konnten nicht geprüft werden: sehen Sie unter Einstellungen, Plugins nach.',
       remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
       remote_paired:
         'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist mit einem Hub gekoppelt',
@@ -336,6 +369,9 @@ const de: InstallerCatalog = {
       remote_driver: 'Das USB-Netzwerk der Fernbedienung hat auf diesem Computer keinen Treiber.',
       remote_no_ssh:
         'Die Fernbedienung antwortet über SSH, aber root meldet sich mit dem Schlüssel dieses Computers nicht an.',
+      remote_address:
+        'Der USB-Netzwerkadapter der Fernbedienung hat keine Adresse im Netzwerk der Fernbedienung.',
+      remote_ssh_silent: 'Die Fernbedienung ist unter {ip} da, aber ihr SSH antwortet nicht.',
       remote_no_answer:
         'Das USB-Netzwerk der Fernbedienung ist da, aber die Fernbedienung antwortet unter {ip} nicht.',
       remote_usb_access: '{details}',
@@ -400,6 +436,12 @@ const de: InstallerCatalog = {
         'Installieren Sie den Treiber (Windows fragt nach Administratorrechten) und führen Sie die Installation dann erneut aus.',
       remote_no_ssh:
         'Führen Sie die Installation auf dem Computer aus, der diese Fernbedienung geöffnet hat: Er hat ihren SSH-Schlüssel.',
+      remote_address_windows:
+        'Führen Sie die Installation erneut aus und erlauben Sie die Änderung, wenn Windows nach Administratorrechten fragt: Nur dieser Adapter erhält eine Adresse.',
+      remote_address_command:
+        'Geben Sie ihm in einem Terminal eine Adresse und führen Sie die Installation dann erneut aus: {command}',
+      remote_ssh_silent:
+        'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu und führen Sie die Installation dann erneut aus: Mit dem Original-Kernel startet SSH über USB nur, wenn die Fernbedienung mit eingestecktem Kabel startet.',
       remote_no_answer:
         'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu (eine mit einer älteren Version eingerichtete Fernbedienung gibt diesem Computer bis dahin eventuell keine Adresse) und führen Sie die Installation dann erneut aus.',
       remote_no_answer_windows:
@@ -428,6 +470,8 @@ const de: InstallerCatalog = {
         '{tool} hat seinen Schritt nicht innerhalb von {seconds} s beendet und wurde beendet: Die Fernbedienung ist eventuell halb installiert',
       remote_killed_half:
         '{tool} wurde mitten in seinem Schritt beendet: Die Fernbedienung ist eventuell halb installiert',
+      uncut: 'Nicht ausstecken: Dieser Teil wird nie abgebrochen, ein Abbruch wartet auf sein Ende',
+      uncut_ended: 'Der Teil, der nie abgebrochen wird, ist beendet',
     },
   },
 };

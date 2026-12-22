@@ -5,8 +5,9 @@
   import FormSheet from '../../lib/components/FormSheet.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
-  import SelectField from '../../lib/components/SelectField.svelte';
+  import IrPortsField from './IrPortsField.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
+  import SelectField from '../../lib/components/SelectField.svelte';
   import Stepper from '../../lib/components/Stepper.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
@@ -21,6 +22,7 @@
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
   import { deviceHost } from '../remote/bt-keys';
+  import { HTTP_METHODS, problemText } from './add/net';
   import { cleanCode } from './command-codes';
   import {
     codeProblem,
@@ -32,12 +34,14 @@
     editsCode,
     formChanged,
     missingPlugin,
+    netProblems,
     pluginToSend,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
   import {
+    commandNetTransport,
     commandTransport,
     holdClassOptions,
     irAlternative,
@@ -46,6 +50,7 @@
     nameTaken,
     sendsByCode,
   } from './devices';
+  import { effectiveHoldBehavior } from './hold-behavior';
   import {
     btScriptErrorMessage,
     btScriptOfCode,
@@ -69,6 +74,8 @@
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The socket a typed Bluetooth code goes out on; the app's Hub when not given. */
     hub?: BtHub;
+    /** The Hub's IR outputs (3, or 7 on a Hub Pro 2400); the app's Hub's when not given. */
+    irOutputs?: number;
   }
 
   let {
@@ -79,7 +86,10 @@
     inventory = appInventory(),
     snackbar = appSnackbar(),
     hub,
+    irOutputs,
   }: Props = $props();
+
+  const outputs = $derived(irOutputs ?? getHub().snapshot?.hub.ir_outputs ?? 3);
 
   const CODE_LABELS: Readonly<Record<CodeTransport, MessageKey>> = {
     ir: 'commands.code_ir',
@@ -88,6 +98,7 @@
   };
 
   const transport = $derived(command ? commandTransport(device, command) : 'ir');
+  const netTransport = $derived(command ? commandNetTransport(device, command) : null);
   const locked = $derived(command !== null && isLockedCommand(device, command));
   const irAlt = $derived(command && irAlternative(device, command));
   const portOptions = $derived(
@@ -126,6 +137,7 @@
       missingPlugin(device, transport, form, opened)
     );
   });
+  const netIssues = $derived(saveChecked ? netProblems(netTransport, form) : {});
   // Commands go to the remotes with a push: one held here would be left out of it. A save in
   // flight still counts, until the sheet closes.
   const router = getRouter();
@@ -178,8 +190,11 @@
   function save(saved: DeviceCommand): void {
     checking = 'save';
     saveChecked = true;
-    if (nameProblem || codeIssue) return;
-    const fields = { ...commandFields(transport, form, opened), ...(plugin && { plugin }) };
+    if (nameProblem || codeIssue || Object.keys(netProblems(netTransport, form)).length > 0) return;
+    const fields = {
+      ...commandFields(transport, form, opened, netTransport),
+      ...(plugin && { plugin }),
+    };
     void run(async () => {
       await saveCommand(http, device.id, fields, saved);
       // Leaving was asked for while the save ran: nothing is unsaved any more.
@@ -242,7 +257,7 @@
       return;
     }
     void run(async () => {
-      await sendIrCode(http, cleanCode(form.code), testPress(device, form));
+      await sendIrCode(http, cleanCode(form.code), testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -250,7 +265,7 @@
   /** A plugin command's infrared alternative goes out as an infrared command of the device would. */
   function testIrAlternative(code: string): void {
     void run(async () => {
-      await sendIrCode(http, code, testPress(device, form));
+      await sendIrCode(http, code, testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -304,6 +319,70 @@
       bind:value={form.code}
     />
   {/if}
+  {#if netTransport === 'http'}
+    <div class="net-row">
+      <SelectField
+        label={t('command_add.net_method')}
+        options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
+        bind:value={form.httpMethod}
+      />
+      <TextField
+        label={t('command_add.net_path')}
+        code
+        placeholder="/"
+        autocomplete="off"
+        error={netIssues.path && problemText(netIssues.path)}
+        bind:value={form.httpPath}
+      />
+    </div>
+    <TextField
+      label={t('command_add.net_body')}
+      rows={3}
+      code
+      error={netIssues.body && problemText(netIssues.body)}
+      bind:value={form.httpBody}
+    />
+    <TextField
+      label={t('command_add.net_content_type')}
+      code
+      autocomplete="off"
+      error={netIssues.contentType && problemText(netIssues.contentType)}
+      bind:value={form.httpContentType}
+    />
+    <TextField
+      label={t('command_add.net_command_headers')}
+      rows={2}
+      code
+      hint={t('command_add.net_headers_hint')}
+      error={netIssues.headers && problemText(netIssues.headers)}
+      bind:value={form.httpHeaders}
+    />
+    <p class="note">
+      {t('command_add.net_placeholders_hint', { device: '{device}', command: '{command}' })}
+    </p>
+  {:else if netTransport === 'tcp'}
+    <div class="net-row">
+      <TextField
+        label={t('command_add.net_payload')}
+        code
+        autocomplete="off"
+        hint={form.tcpFormat === 'text' ? t('command_add.net_escapes_hint') : undefined}
+        error={netIssues.payload && problemText(netIssues.payload)}
+        bind:value={form.tcpPayload}
+      />
+      <SelectField
+        label={t('command_add.net_format')}
+        options={[
+          { value: 'text', label: t('command_add.net_format_text') },
+          { value: 'hex', label: t('command_add.net_format_hex') },
+        ]}
+        bind:value={form.tcpFormat}
+      />
+    </div>
+    <p class="note">
+      {t('command_add.net_placeholders_hint', { device: '{device}', command: '{command}' })}
+    </p>
+  {/if}
   {#if transport === 'ir'}
     <Stepper
       label={t('commands.repeats_label')}
@@ -314,14 +393,20 @@
       max={COMMAND_REPEATS.max}
       bind:value={form.repeats}
     />
-    <SelectField
+    <IrPortsField
       label={t('commands.port_label')}
+      {outputs}
       options={portOptions}
-      value={String(form.port)}
-      onchange={(value) => (form.port = Number(value))}
+      useDevice={t('commands.port_0')}
+      value={form.port}
+      onchange={(value) => (form.port = value)}
     />
   {/if}
   {#if transport !== 'ha'}
+    {@const resolved = effectiveHoldBehavior(
+      device,
+      command ? { ...command, commandClass: form.commandClass } : null,
+    )}
     <div>
       <SectionLabel label={t('commands.hold_class_label')} level={3} />
       <RadioGroup
@@ -329,6 +414,19 @@
         options={holdClassOptions()}
         bind:value={form.commandClass}
       />
+      {#if resolved}
+        <p class="note">
+          {t(
+            resolved.mode === 'auto'
+              ? resolved.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : resolved.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </p>
+      {/if}
     </div>
   {/if}
   {#if irAlt}
@@ -375,6 +473,16 @@
 />
 
 <style>
+  .net-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .net-row > :global(*) {
+    flex: 1 1 10rem;
+  }
+
   .note {
     margin: 0;
     color: var(--text-variant);

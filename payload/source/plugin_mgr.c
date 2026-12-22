@@ -12,6 +12,7 @@
 #include "sha256.h"
 #include "harmony_version.h"
 #include "ota_source.h"
+#include "platform.h"
 #include "ota_verify.h"
 
 #include <stdio.h>
@@ -578,7 +579,8 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
 /* The platform a manifest's binaries were built for ("platform", ota_source.h); no field means
  * "v4". v4-time64's 64-bit time_t is an ABI break: a plugin of one platform on the other's
  * libc.so.0 reads garbage times and oversized structs, and the SONAMEs match so the loader cannot
- * catch it. The Hub's own platform is HARMONY_OTA_PLATFORM, a constant of this build. */
+ * catch it. The Hub's own platform is HARMONY_OTA_PLATFORM, a constant of this build
+ * (PLATFORM_PLUGIN_ABI, platform.h). */
 static const char *manifest_platform(const cJSON *m) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(m, "platform");
     return (j && cJSON_IsString(j) && j->valuestring[0]) ? j->valuestring : "v4";
@@ -586,13 +588,13 @@ static const char *manifest_platform(const cJSON *m) {
 
 /* "any": a plugin with no binary of its own (shell only) runs on every platform */
 static int platform_ok(const char *p) {
-    return strcmp(p, HARMONY_OTA_PLATFORM) == 0 || strcmp(p, "any") == 0;
+    return strcmp(p, PLATFORM_PLUGIN_ABI) == 0 || strcmp(p, "any") == 0;
 }
 
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) {
     if (platform_ok(manifest_platform(entry))) return 0;
     if (err_msg) snprintf(err_msg, err_msg_sz, "This plugin is built for platform %.20s but this Hub runs %s",
-                          manifest_platform(entry), HARMONY_OTA_PLATFORM);
+                          manifest_platform(entry), PLATFORM_PLUGIN_ABI);
     return -1;
 }
 
@@ -841,7 +843,7 @@ static int do_start(const char *plugin_id) {
     plugin_dir_platform(plug_dir, p_pf, sizeof(p_pf));
     if (!platform_ok(p_pf)) {
         printf("[!] plugin %s not started: built for platform %s, this Hub runs %s (update the plugin)\n",
-               plugin_id, p_pf, HARMONY_OTA_PLATFORM);
+               plugin_id, p_pf, PLATFORM_PLUGIN_ABI);
         fflush(stdout);
         return -1;
     }

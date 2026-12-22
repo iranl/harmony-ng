@@ -177,9 +177,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                query answered mid-switch says the same (a remote that woke or restarted). */
             if (sync_state == RF_ACT_SYNC_STARTING || sync_state == RF_ACT_SYNC_QUERY_SWITCHING) {
                 s_hub_sends_start = true;
-                /* A query sent on a wake with the screen off (alarm wake): no switch state, it
-                   would block the suspend, and no queries go out to end it. The first query with
-                   the screen on shows the switch. */
+                /* A query sent while the screen is off (background poll or alarm wake): no switch
+                   state, it would block the suspend, and no queries go out to end it. The first
+                   query with the screen on shows the switch. */
                 if (sync_state == RF_ACT_SYNC_QUERY_SWITCHING && !g_screen_on) break;
                 g_switch_hub_heard_ms = now_ms;
                 if (g_is_switching_activity && strcmp(act_id, g_switching_target_id) == 0) {
@@ -500,7 +500,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             char cname[23] = {0};
             memcpy(cname, &f->payload[3], 22);
             if (f->payload[0] < MAX_RF_DEVICES && cname[0]) {
-                sanitize_ascii(cname, sizeof(cname));
+                /* Keep the byte prefix used by the Hub to resolve this command.
+                 * A final partial UTF-8 character is removed only for drawing. */
+                sanitize_display(cname, sizeof(cname));
                 store_rf_dev_cmd(f->payload[0], f->payload[1], cname);
             }
             rf_frame_t ack;
@@ -674,8 +676,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (g_no_screen_mode) {
                 set_backlight_level(0);
                 g_screen_on = false;
-            } else {
-                g_screen_on = true;
+            } else if (g_screen_on) {
+                /* Keep screen state during silent background syncs; new brightness applies on wake. */
                 set_backlight_level(g_brightness_val);
             }
             save_settings_conf();
@@ -897,6 +899,27 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
     }
 }
 
+static void rf_pairing_succeeded(void) {
+    g_pairing_state = 2;
+    rf_forget_unpaired_hub();
+    s_hub_sends_start = false; /* a new Hub: learnt again from its first start notice */
+    if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) g_current_view = VIEW_ACTIVITIES;
+    rf_send_full_sync_request();
+}
+
+/* The radio's answer to 80 B2 01 (start pairing). The CC2544 runs the whole pairing before it
+ * answers: the echo 10 FF 80 B2 01 .. is a completed pairing, 10 FF 8F 80 B2 04 a failed one. The
+ * remote's radio sends no 4A event. Missed, the worker sent 80 B2 01 again a second later, which
+ * took the radio back into pairing: the new link stayed down until the worker gave up after 30 s,
+ * the screen said "pairing failed", and the link came up right after. */
+static void rf_handle_pair_start_reply(void) {
+    if (g_pairing_state != 1) return;
+    printf("[+] Remote RF Pairing SUCCESS (radio answered start pairing)\n");
+    rf_pairing_succeeded();
+    rf_query_device_info(); /* the new Hub's address, for the pairing screen */
+    render_screen();
+}
+
 void rf_handle_pairing_event(const uint8_t pkt[7]) {
     uint8_t pair_status = pkt[4];
     printf("[*] Remote RF CC2544 Pairing Event: status=0x%02X slot=%d\n", pair_status, pkt[1]);
@@ -906,10 +929,7 @@ void rf_handle_pairing_event(const uint8_t pkt[7]) {
     if (pair_status == 0x00) {
         printf("[+] Remote RF Pairing SUCCESS! Paired to Hub on Slot %d\n", g_remote_slot);
         g_rf_link_connected = true;
-        g_pairing_state = 2;
-        s_hub_sends_start = false; /* a new Hub: learnt again from its first start notice */
-        if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) g_current_view = VIEW_ACTIVITIES;
-        rf_send_full_sync_request();
+        rf_pairing_succeeded();
     } else if (pair_status == 0x01) {
         printf("[*] Remote RF Pairing still in progress on Slot %d\n", g_remote_slot);
     } else {
@@ -990,13 +1010,22 @@ void *rf_rx_worker(void *arg) {
                 printf("[+] Remote Own RF Address (pipe 0x03): %02X%02X%02X%02X\n",
                        g_remote_own_addr[0], g_remote_own_addr[1], g_remote_own_addr[2], g_remote_own_addr[3]);
             } else if (pipe == 0x20 || pipe == 0x30) {
-                if (pkt[12] != 0 || pkt[13] != 0 || pkt[14] != 0 || pkt[15] != 0) {
+                if (pipe == 0x20) rf_note_pipe20_reply(&pkt[12]);
+                if (rf_hub_addr_is_stale(&pkt[12])) {
+                    printf("[*] Remote radio still holds the unpaired Hub %02X%02X%02X%02X (pipe 0x%02X): ignored\n",
+                           pkt[12], pkt[13], pkt[14], pkt[15], pipe);
+                } else if (pkt[12] != 0 || pkt[13] != 0 || pkt[14] != 0 || pkt[15] != 0) {
                     memcpy(g_paired_hub_addr, &pkt[12], 4);
                     printf("[+] Remote Paired Hub Address (pipe 0x%02X): %02X%02X%02X%02X\n",
                            pipe, g_paired_hub_addr[0], g_paired_hub_addr[1], g_paired_hub_addr[2], g_paired_hub_addr[3]);
                 }
             }
             if (g_current_view == VIEW_PAIRING) render_screen();
+            continue;
+        }
+
+        if (n == 7 && pkt[0] == 0x10 && pkt[1] == 0xFF && pkt[2] == 0x80 && pkt[3] == 0xB2 && pkt[4] == 0x01) {
+            rf_handle_pair_start_reply();
             continue;
         }
 
@@ -1009,7 +1038,7 @@ void *rf_rx_worker(void *arg) {
            mode (remote_ui restarted while the Hub still sends a transfer) one is dropped: the byte
            where a typed frame has its type is part of the chunk index, and rf_is_valid_frame()
            below would take it for an unpair notice, a settings push or a sleep request. */
-        if (n >= 32 && pkt[0] == 0x20 && pkt[2] == 0x12 && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
+        if (n >= 32 && pkt[0] == 0x20 && RF_IS_HUB_SUBID(pkt[2]) && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
             if (g_is_ota_updating) {
                 g_last_hub_frame_ms = get_monotonic_ms();
                 pthread_mutex_lock(&g_ota_lock);
@@ -1021,6 +1050,7 @@ void *rf_rx_worker(void *arg) {
 
         if (rf_is_valid_frame(pkt, (size_t)n)) {
             g_last_hub_frame_ms = get_monotonic_ms();
+            rf_forget_unpaired_hub(); /* a Hub talks to us: paired again */
             if (!g_rf_link_connected) {
                 g_rf_link_connected = true;
                 g_screen_dirty = true;

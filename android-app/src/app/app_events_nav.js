@@ -559,7 +559,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       const rows = readInputRows(list);
       rows.push({ name: '', command: '' });
       this.devInputsDirty = true;
-      list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
+      list.innerHTML = renderInputRows(rows, this.devInputsCommands || [], false, this.devInputsMacros || []);
       list.querySelector('.dev-input-row:last-child .dev-input-name')?.focus();
     });
     document.getElementById('devInputsList')?.addEventListener('click', (e) => {
@@ -569,7 +569,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       const rows = readInputRows(list);
       rows.splice(Number(btn.getAttribute('data-idx')), 1);
       this.devInputsDirty = true;
-      list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
+      list.innerHTML = renderInputRows(rows, this.devInputsCommands || [], false, this.devInputsMacros || []);
     });
     // a typed name or a picked command is an edit the next draw of the same device keeps
     const markInputsDirty = () => { if (!this.devInputsReadOnly) this.devInputsDirty = true; };

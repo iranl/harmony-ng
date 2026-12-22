@@ -145,8 +145,9 @@ char *rf_api_layer_json(int ok) {
 /* ---- Internal routes of hub_daemon's activity keys and favorites (docs/API.md 4.12, 4.13) ----
  * POST /api/rf/key-run {"slot", "button", "action"} or {"slot", "label"}: the key or favorite
  * looked up as the slot's remote's (rf_keymap_api_key(), rf_keymap_api_favorite()); what the
- * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot"} and
- * POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now, the favorites. Each
+ * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot",
+ * "activity", "detail"} and POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now
+ * (with what each runs when "detail" is true), the favorites. Each
  * answers 200 with {"ok": false, "reason"} when it ran nothing. hub_daemon's /api/rf/ proxy does
  * not pass these on (http_api_remotes.c). */
 static cJSON *rf_api_req_body(const char *buf) {
@@ -222,7 +223,8 @@ cJSON *rf_api_key_list(const char *buf, int favorites) {
     cJSON *o = NULL;
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
         o = favorites ? rf_keymap_api_favorites((uint8_t)slot, rf_api_req_str(req, "activity"), &r)
-                      : rf_keymap_api_keys((uint8_t)slot, &r);
+                      : rf_keymap_api_keys_ex((uint8_t)slot, rf_api_req_str(req, "activity"),
+                                              cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "detail")), &r);
     }
     cJSON_Delete(req);
     if (!o) return rf_api_refusal(r);
@@ -410,20 +412,22 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         bool ota_avail = !no_screen[i] && rf_remote_ota_available((uint8_t)slot);
         /* needs_usb: older than RF_REMOTE_OTA_MIN_VERSION, updated once over USB */
         bool needs_usb = !no_screen[i] && rf_remote_needs_usb_update((uint8_t)slot);
+        /* needs_kernel6: v4-time64 image and the remote does not report RF_CAP_TIME64_KERNEL */
+        bool needs_kernel6 = !no_screen[i] && !rf_remote_can_run_image((uint8_t)slot);
         char sent_json[48] = "null";
         if (!no_screen[i] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[i].sw_version) != 0)
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
             "\"has_screen\":%s,\"gestures\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
-            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"config_version\":%d,"
+            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             no_screen[i] ? "false" : "true",
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
-            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
+            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
             stable ? 0 : g_remote_batteries[i].voltage_mv,
             reported_json, g_remote_batteries[i].restored ? "true" : "false", link_json);
@@ -528,6 +532,13 @@ void *api_server_worker(void *arg) {
             } else if (route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair")) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";
+                    write(cli, res, strlen(res));
+                } else if (qslot > 0 && g_paired_remotes[qslot - 1].active && rf_slot_pipe_known_empty((uint8_t)qslot)) {
+                    /* active, but the CC2544's table shows its pipe empty: nothing to unpair first */
+                    printf("[*] Slot %d is active with an empty pipe: released for the pairing\n", qslot);
+                    rf_slot_release((uint8_t)qslot);
+                    start_pairing_mode(qslot);
+                    const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"pairing_started\"}";
                     write(cli, res, strlen(res));
                 } else if (qslot > 0 && g_paired_remotes[qslot - 1].active) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"

@@ -3,6 +3,15 @@
 #include "bt_listen_report.h"
 
 int main(void) {
+    uint8_t keys[9] = {1, 0x22, 0, 4, 5, 6, 7, 8, 9};
+    assert(ble_keyboard_report(keys, 9, 1) == keys + 1);
+    assert(ble_keyboard_report(keys + 1, 8, 0) == keys + 1);
+    assert(!ble_keyboard_report(keys, 8, 1));
+    keys[0] = 2;
+    assert(!ble_keyboard_report(keys, 9, 1));
+    keys[8] = 1;
+    assert(!ble_keyboard_report(keys + 1, 8, 0));
+
     uint8_t f[ADV_LISTEN_FILTER_MAX];
     assert(adv_listen_parse_filter("", f) == 0);
     assert(adv_listen_parse_filter("53050100037e05", f) == 7 && f[0] == 0x53 && f[6] == 0x05);

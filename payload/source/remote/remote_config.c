@@ -58,7 +58,7 @@ void map_icon_type_to_str(uint8_t type, const char *name, char *out, size_t out_
     } else if (name && name[0]) {
         char low[64] = {0};
         for (int k = 0; name[k] && k < 63; k++) low[k] = tolower((unsigned char)name[k]);
-        if (strstr(low, "switch") || strstr(low, "nintendo")) strncpy(out, "switch", out_len - 1);
+        if (rf_names_switch_console(low)) strncpy(out, "switch", out_len - 1);
         else strncpy(out, name, out_len - 1);
     } else {
         strncpy(out, "watchtv", out_len - 1);
@@ -84,47 +84,55 @@ static const char *added_keyword_stock_icon(uint8_t type) {
     return type > 17 && type <= RF_ACTIVITY_ICON_COUNT ? get_stock_icon_path(lookup_stock_icon_id(added[type - 18])) : NULL;
 }
 
-/* Per-activity files distributed by the Hub take precedence in every activity view. */
+static bool custom_item_icon(const char *kind, const char *id, char *out, size_t len) {
+    if (!id || !id[0] || strchr(id, '/') || strchr(id, '\\') ||
+        strcmp(id, ".") == 0 || strcmp(id, "..") == 0) return false;
+    char path[128];
+    int n = snprintf(path, sizeof(path), "/data/assets/custom/%s_%s.png", kind, id);
+    if (n <= 0 || (size_t)n >= sizeof(path) || !fs_readable(path)) {
+        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", id);
+        if (n <= 0 || (size_t)n >= sizeof(path) || !fs_readable(path)) return false;
+    }
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
+static bool custom_index_icon(uint16_t icon_id, char *out, size_t len) {
+    if (!(icon_id & 0x8000)) return false;
+    char path[128];
+    snprintf(path, sizeof(path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
+    if (!fs_readable(path)) return false;
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
 void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
                                   const char *name, char *out, size_t len) {
     if (!out || !len) return;
-    if (activity_id && activity_id[0] && !strchr(activity_id, '/') &&
-        !strchr(activity_id, '\\') && strcmp(activity_id, ".") && strcmp(activity_id, "..")) {
-        char path[128];
-        int n = snprintf(path, sizeof(path), "/data/assets/custom/activity_%s.png", activity_id);
-        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
-            snprintf(out, len, "%s", path);
-            return;
-        }
-        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", activity_id);
-        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
-            snprintf(out, len, "%s", path);
-            return;
-        }
-    }
-    resolve_activity_icon(icon_id, image_key, name, out, len);
+    if (g_prefer_theme_icons && theme_item_icon("activities", activity_id, out, len)) return;
+    if (custom_item_icon("activity", activity_id, out, len) || custom_index_icon(icon_id, out, len)) return;
+    if (theme_item_icon("activities", activity_id, out, len)) return;
+    resolve_activity_icon(icon_id & 0x8000 ? 0 : icon_id, image_key, name, out, len);
 }
 
 void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *clean_name, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return;
     out_path[0] = '\0';
 
-    if (icon_id & 0x8000) {
-        char test_path[128];
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
-        if (fs_readable(test_path)) {
-            strncpy(out_path, test_path, max_len - 1);
-            out_path[max_len - 1] = '\0';
-            return;
-        }
-    } else if (icon_id > 0 && icon_id < 0x8000) {
-        /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
-           for the keyword instead, and only other stock images are drawn as they are */
-        if (image_key && lookup_stock_icon_id(image_key) == icon_id &&
-            theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
-            return;
-        }
+    if (custom_index_icon(icon_id, out_path, max_len)) return;
+    if (icon_id > 0 && icon_id < 0x8000) {
+        /* Older Hubs also send a keyword's own stock image, alias or placeholder (e.g.
+           default.png, dvd.png, switch.png, or a stock GUID) as an index; a theme draws its icon
+           for the keyword instead, and only other stock images are drawn as they are. */
+        uint8_t key_type = image_key ? rf_activity_icon_match(image_key) : 0;
         const char *stock = get_stock_icon_path(icon_id);
+        if (key_type && stock &&
+            (lookup_stock_icon_id(image_key) == icon_id ||
+             icon_id == lookup_stock_icon_id("default.png") ||
+             rf_activity_icon_from_icon(stock) == key_type) &&
+            theme_keyword_icon(rf_activity_icon_keyword(key_type), out_path, max_len)) {
+            return;
+        }
         if (stock && stock[0]) {
             strncpy(out_path, stock, max_len - 1);
             out_path[max_len - 1] = '\0';
@@ -191,7 +199,7 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD_small.png");
     } else if (strstr(low, "movie") || strstr(low, "cinema") || strstr(low, "stream") || strstr(low, "netflix") || strstr(low, "plex")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/BAB09C4A-E61D-4284-B1F3-84135F562217_small.png");
-    } else if (strstr(low, "switch") || strstr(low, "nintendo") || strstr(low, "game") || strstr(low, "console")) {
+    } else if (rf_names_switch_console(low) || strstr(low, "game") || strstr(low, "console")) {
         if (fs_readable("/data/assets/switch.png")) {
             snprintf(out_path, max_len, "/data/assets/switch.png");
         } else if (fs_readable("/opt/luadraws/appscommon/asset/hopsactivity/9D24EB35-468B-4148-A6A2-BB764AA9609C_small.png")) {
@@ -229,16 +237,20 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
 bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev_name, const char *dev_id, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
-
-    if (icon_id & 0x8000) {
-        char test_path[128];
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
-        if (fs_readable(test_path)) {
-            strncpy(out_path, test_path, max_len - 1);
-            out_path[max_len - 1] = '\0';
-            return true;
-        }
-    } else if (icon_id > 0 && icon_id < 0x8000) {
+    char themed[128];
+    size_t theme_len = max_len < sizeof(themed) ? max_len : sizeof(themed);
+    bool has_theme_icon = theme_item_icon("devices", dev_id, themed, theme_len);
+    if (g_prefer_theme_icons && has_theme_icon) {
+        snprintf(out_path, max_len, "%s", themed);
+        return true;
+    }
+    if (custom_index_icon(icon_id, out_path, max_len)) return true;
+    if (has_theme_icon) {
+        if (!custom_item_icon("device", dev_id, out_path, max_len))
+            snprintf(out_path, max_len, "%s", themed);
+        return true;
+    }
+    if (icon_id > 0 && icon_id < 0x8000) {
         /* As for activities, a theme draws its icon for the keyword in place of the keyword's
            own stock image */
         uint8_t type = icon_key && lookup_stock_icon_id(icon_key) == icon_id ? rf_activity_icon_match(icon_key) : 0;
@@ -265,12 +277,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
     }
 
     char test_path[128];
-    if (dev_id && dev_id[0]) {
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/device_%s.png", dev_id);
-        if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%s.png", dev_id);
-        if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
-    }
+    if (custom_item_icon("device", dev_id, out_path, max_len)) return true;
     if (base[0]) {
         snprintf(test_path, sizeof(test_path), "/data/assets/custom/device_%s.png", base);
         if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
@@ -317,7 +324,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/0F40F257-68C8-4F24-9561-3CB3441DA395_small.png");
     } else if (strstr(low, "roku")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_small.png");
-    } else if (strstr(low, "switch") || strstr(low, "nintendo")) {
+    } else if (rf_names_switch_console(low)) {
         if (fs_readable("/data/assets/switch.png")) {
             snprintf(out_path, max_len, "/data/assets/switch.png");
         } else if (fs_readable("/opt/luadraws/appscommon/asset/hopsactivity/9D24EB35-468B-4148-A6A2-BB764AA9609C_small.png")) {
@@ -517,17 +524,9 @@ void load_activities(void) {
                 strncpy(g_activities[g_activity_count].id, id, sizeof(g_activities[0].id) - 1);
                 strncpy(g_activities[g_activity_count].name, name, sizeof(g_activities[0].name) - 1);
 
-                char cpath[128];
-                snprintf(cpath, sizeof(cpath), "/data/assets/custom/activity_%s.png", id);
-                if (!fs_readable(cpath)) {
-                    snprintf(cpath, sizeof(cpath), "/data/assets/custom/%s.png", id);
-                }
-                if (fs_readable(cpath)) {
-                    copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
-                } else {
-                    const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
-                    resolve_activity_icon(0, img_key, name, g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path));
-                }
+                const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
+                resolve_activity_icon_for_id(id, 0, img_key, name, g_activities[g_activity_count].icon_path,
+                                             sizeof(g_activities[0].icon_path));
                 g_activity_count++;
             }
         }
@@ -929,21 +928,10 @@ void build_activity_list(void) {
     for (int i = 0; i < g_rf_activity_count && g_activity_count < MAX_ACTIVITIES; i++) {
         copy_str(g_activities[g_activity_count].id, sizeof(g_activities[0].id), g_rf_activities[i].id);
         strncpy(g_activities[g_activity_count].name, g_rf_activities[i].name, sizeof(g_activities[0].name) - 1);
-        char cpath[128];
-        const int idlen = (int)sizeof(g_rf_activities[0].id) - 1;
-        snprintf(cpath, sizeof(cpath), "/data/assets/custom/activity_%.*s.png", idlen, g_rf_activities[i].id);
-        if (!fs_readable(cpath)) {
-            snprintf(cpath, sizeof(cpath), "/data/assets/custom/%.*s.png", idlen, g_rf_activities[i].id);
-        }
-        if (fs_readable(cpath)) {
-            copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
-        } else {
-            resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
-                                  g_rf_activities[i].icon,
-                                  g_rf_activities[i].name,
-                                  g_activities[g_activity_count].icon_path,
-                                  sizeof(g_activities[0].icon_path));
-        }
+        resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
+                                     g_rf_activities[i].icon, g_rf_activities[i].name,
+                                     g_activities[g_activity_count].icon_path,
+                                     sizeof(g_activities[0].icon_path));
         g_activity_count++;
     }
     sort_activity_list();
@@ -1052,12 +1040,14 @@ static void apply_theme_visual(const char *name, bool scheduled) {
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     theme_layout_t manual_layout = g_theme.layout;
     bool footer = g_theme.footer_navigation;
+    bool help = g_theme.footer_help;
     bool telephone = g_theme.telephone_keypad;
     theme_load(name);
     /* Day/night changes must never remap navigation during use. */
     if (scheduled) {
         g_theme.layout = manual_layout;
         g_theme.footer_navigation = footer;
+        g_theme.footer_help = help;
         g_theme.telephone_keypad = telephone;
     } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {
         home_scroll_cancel();
@@ -1067,6 +1057,7 @@ static void apply_theme_visual(const char *name, bool scheduled) {
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();
+    else load_activities();
     load_wallpaper_asset();
     pthread_mutex_unlock(&g_render_mutex);
     g_screen_dirty = true;
@@ -1112,6 +1103,8 @@ void load_settings_conf(void) {
     g_original_home_activities = true;
     g_home_key_activities = false;
     g_theme_auto = false;
+    g_prefer_theme_icons = false;
+    g_snap_rows = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
     snprintf(g_theme_night, sizeof(g_theme_night), "dark");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
@@ -1141,6 +1134,7 @@ void load_settings_conf(void) {
             }
             else if (strcmp(key, "btn_backlight") == 0) g_btn_backlight_mode = (val >= 0 && val <= 2) ? val : 2;
             else if (strcmp(key, "battery_display") == 0) { if (val >= 0 && val < BATTERY_DISPLAY_COUNT) g_battery_display = val; }
+            else if (strcmp(key, "clock_format") == 0) { if (val >= 0 && val < CLOCK_FORMAT_COUNT) g_clock_format = val; }
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
@@ -1159,6 +1153,8 @@ void load_settings_conf(void) {
                 g_language = remote_lang_from_code(sval);
             }
             else if (strcmp(key, "theme_auto") == 0) g_theme_auto = (val == 1);
+            else if (strcmp(key, "prefer_theme_icons") == 0) g_prefer_theme_icons = strcmp(sval, "1") == 0;
+            else if (strcmp(key, "snap_rows") == 0) g_snap_rows = strcmp(sval, "1") == 0;
             else if (strcmp(key, "theme_day") == 0 && strlen(sval) < sizeof(g_theme_day) && !strchr(sval, '/')) {
                 snprintf(g_theme_day, sizeof(g_theme_day), "%s", sval);
             }
@@ -1181,6 +1177,11 @@ void load_settings_conf(void) {
                 if (strcmp(sval, "large") == 0 || val == RF_FONT_LARGE) g_font_size = RF_FONT_LARGE;
                 else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
                 else g_font_size = RF_FONT_NORMAL;
+            }
+            else if (strcmp(key, "row_size") == 0) {
+                if (strcmp(sval, "large") == 0 || val == ROW_SIZE_LARGE) g_row_size = ROW_SIZE_LARGE;
+                else if (strcmp(sval, "xlarge") == 0 || val == ROW_SIZE_XLARGE) g_row_size = ROW_SIZE_XLARGE;
+                else g_row_size = ROW_SIZE_NORMAL;
             }
             else if (strcmp(key, "numpad_enabled") == 0) {
                 g_numpad_enabled = (val != 0);
@@ -1230,6 +1231,7 @@ void save_settings_conf(void) {
         "deep_standby=%d\n"
         "btn_backlight=%d\n"
         "battery_display=%d\n"
+        "clock_format=%d\n"
         "clean_wake=%d\n"
         "night_start=%d\n"
         "night_end=%d\n"
@@ -1247,11 +1249,14 @@ void save_settings_conf(void) {
         "language=%s\n"
         "theme=%s\n"
         "theme_auto=%d\n"
+        "prefer_theme_icons=%d\n"
+        "snap_rows=%d\n"
         "theme_day=%s\n"
         "theme_night=%s\n"
         "layout=%s\n"
         "order=%s\n"
         "font_size=%d\n"
+        "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
         "tz=%s\n",
@@ -1266,6 +1271,7 @@ void save_settings_conf(void) {
         g_deep_standby_min,
         g_btn_backlight_mode,
         g_battery_display,
+        g_clock_format,
         g_clean_wake ? 1 : 0,
         g_night_start_hour,
         g_night_end_hour,
@@ -1282,12 +1288,15 @@ void save_settings_conf(void) {
         remote_lang_code(g_language),
         g_theme_manual,
         g_theme_auto ? 1 : 0,
+        g_prefer_theme_icons ? 1 : 0,
+        g_snap_rows ? 1 : 0,
         g_theme_day,
         g_theme_night,
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_font_size,
+        g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
         g_timezone_str);

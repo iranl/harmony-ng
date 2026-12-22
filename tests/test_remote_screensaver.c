@@ -207,7 +207,7 @@ int main(void) {
  assert(get_settings_sub_count()==5);
  for(int row=0;row<5;row++) {
   int hits=0;
-  for(int y=SETTINGS_LIST_Y;y<318;y++) if(settings_item_at(y)==row) hits++;
+  for(int y=SETTINGS_LIST_Y;y<318;y++) if(settings_item_at(120, y)==row) hits++;
   assert(hits>=25);
  }
  g_saver_style=7;execute_settings_action(1);assert(g_saver_style==1);

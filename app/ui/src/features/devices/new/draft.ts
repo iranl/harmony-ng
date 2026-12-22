@@ -4,6 +4,7 @@ import { pluginCombinedCommands, pluginDefaultCommands } from '../../../lib/serv
 import type { DeviceCommand, InstalledPlugin } from '../../../lib/services/types';
 import type { CombinedTransport } from '../devices';
 import { configValues, defaultConfig, type ConfigValue } from '../plugin-config';
+import { IR_PORTS_ALL } from '../settings/device-form';
 
 /** How a new device is controlled: the types of the legacy wizard (`#newDeviceType`). */
 export type DeviceKind = 'IR' | 'BT' | 'MQTT' | 'HTTP' | 'TCP' | 'Combined' | 'plugin';
@@ -17,6 +18,8 @@ export interface DeviceDraft {
   manufacturer: string;
   model: string;
   icon: string;
+  /** Infrared emitter port mask (`0..127`); default `IR_PORTS_ALL` (all outputs). */
+  controlPort: number;
   /** A Combined device's transports, in the order ticked: the first is its default. */
   transports: CombinedTransport[];
   /** The plugin of a plugin device, or those of a Combined device's plugin transport. */
@@ -33,6 +36,7 @@ export function newDeviceDraft(): DeviceDraft {
     model: '',
     // The legacy wizard's first icon.
     icon: 'tv',
+    controlPort: IR_PORTS_ALL,
     transports: [],
     plugins: [],
     config: {},
@@ -197,6 +201,8 @@ export function deviceRequest(draft: DeviceDraft, plugins: readonly InstalledPlu
       ...typed,
       type: 'Combined',
       transports: draft.transports,
+      ...(draft.transports.includes('ir') &&
+        draft.controlPort !== IR_PORTS_ALL && { controlPort: draft.controlPort }),
       ...(usesPlugin && { plugin: first.id, plugins: configs, config: configs[first.id] }),
       ...(draft.transports.includes('mqtt') && {
         mqttTopic: mqttButtonTopic(typed.name),
@@ -220,5 +226,10 @@ export function deviceRequest(draft: DeviceDraft, plugins: readonly InstalledPlu
     };
   }
   // Infrared, HTTP and TCP devices start empty: their codes and connection come next.
-  return { ...typed, type: draft.kind ?? 'IR' };
+  return {
+    ...typed,
+    type: draft.kind ?? 'IR',
+    ...(draft.kind === 'IR' &&
+      draft.controlPort !== IR_PORTS_ALL && { controlPort: draft.controlPort }),
+  };
 }

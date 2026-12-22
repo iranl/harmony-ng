@@ -9,6 +9,7 @@ pub mod contract;
 pub mod locate;
 pub mod runner;
 pub mod session;
+mod tree;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

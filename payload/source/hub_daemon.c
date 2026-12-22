@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "config_store.h"
+#include "platform.h"
 #include "orchestrator.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
@@ -29,6 +30,8 @@
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
 #include "hub_key_channel.h"
+#include "key_latency.h"
+#include "net_action.h"
 #include "bt_ack.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
@@ -278,10 +281,13 @@ int main(int argc, char **argv) {
         hh.auth_enabled = ha_auth_enabled_cached;
         hw_set_ha_hooks(&hh);
     }
+    /* the keys of RF remotes: their times when their command starts (GET /api/latency) */
+    hw_set_key_start_hook(key_latency_record);
+    net_action_set_key_start_hook(key_latency_record);
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
-    wifi_config_recover();
+    if (!PLATFORM_OS_MANAGED) wifi_config_recover();
     /* Rewrite VERSION only when it differs: every daemon start wrote it to flash */
     char cur_ver[64] = {0};
     FILE *cvf = fopen("/data/harmony/VERSION", "r");
@@ -300,6 +306,12 @@ int main(int argc, char **argv) {
      * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
     remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
+    if (hub_info_ir_outputs() == 7) {
+        /* Hub Pro 2400 (issue #827): a send fails when the IR port controller is missing, and the
+         * old "All" (7) takes jacks 3 to 6 too, once */
+        ir_i2s_set_port_controller(1);
+        config_store_widen_pro_ports();
+    }
     struct hub_settings settings;
     config_store_get_settings(&settings);
     apply_hub_settings(&settings);
@@ -486,7 +498,7 @@ int main(int argc, char **argv) {
         hub_ssdp_tick();
 
         /* Tick SNTP network time sync (the round itself runs on a thread) */
-        sntp_tick_async(ntp_host);
+        if (!PLATFORM_OS_MANAGED) sntp_tick_async(ntp_host); /* else the OS keeps the time */
 
         /* Tick MQTT client packet reader, keepalive, and periodic state poll */
         hub_mqtt_tick();

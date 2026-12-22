@@ -32,7 +32,7 @@ def get_repo_slug():
     m = re.search(r"github\.com[:/]([^/]+/[^/\.]+?)(?:\.git)?$", remote_url)
     if m:
         return m.group(1)
-    return "iranl/harmony-ng"
+    return "Harmony-NG/harmony-ng"
 
 
 def get_tags():
@@ -156,31 +156,88 @@ def install_block(tag, repo_slug, assets=None):
     return lines
 
 
-def generate_markdown(version, prev_tag, categories, repo_slug, assets=None):
+# GitHub refuses a release body over 125000 characters (HTTP 422 "body is too long"): the notes
+# stay under it with room to spare for an edit on the release page
+MAX_BODY_CHARS = 120000
+
+# Collapsed first when the notes are too long: the least read categories go before the features
+COLLAPSE_ORDER = (
+    "Other Changes",
+    "Maintenance & Tooling",
+    "Refactoring",
+    "Documentation",
+    "Performance Improvements",
+    "Bug Fixes",
+    "Features",
+)
+
+
+def _commit_word(n):
+    return f"{n} commit" if n == 1 else f"{n} commits"
+
+
+def _render(version, prev_tag, categories, repo_slug, assets, shown):
+    """The notes with at most shown[category] commits listed in each category (all when absent)."""
     norm_version = version.lstrip("v")
+    target_tag = "v" + norm_version
     lines = [f"### Harmony-NG Release v{norm_version}\n"]
-    lines += install_block("v" + norm_version, repo_slug, assets)
+    lines += install_block(target_tag, repo_slug, assets)
 
     has_any = False
     for cat_name, items in categories.items():
         if not items:
             continue
         has_any = True
+        limit = shown.get(cat_name, len(items))
         lines.append(f"#### {cat_name}")
-        for item in items:
+        for item in items[:limit]:
             commit_url = f"https://github.com/{repo_slug}/commit/{item['full_hash']}"
             lines.append(f"* {item['subject']} ([{item['short_hash']}]({commit_url}))")
+        hidden = len(items) - limit
+        if hidden:
+            more = "and " if limit else ""
+            lines.append(f"* ...{more}{_commit_word(hidden)} more: see the full changelog below")
         lines.append("")
 
     if not has_any:
         lines.append("* No code changes recorded in this release.\n")
 
-    target_tag = "v" + norm_version
     if prev_tag:
         compare_url = f"https://github.com/{repo_slug}/compare/{prev_tag}...{target_tag}"
         lines.append(f"**Full Changelog**: {compare_url}")
+    elif shown:
+        lines.append(f"**Full Changelog**: https://github.com/{repo_slug}/commits/{target_tag}")
 
     return "\n".join(lines).strip() + "\n"
+
+
+def generate_markdown(version, prev_tag, categories, repo_slug, assets=None, max_chars=MAX_BODY_CHARS):
+    """Release notes of the commits by category. Over max_chars, whole categories are cut down to
+    a count in COLLAPSE_ORDER, and then the features list is shortened, until the notes fit."""
+    shown = {}
+    text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+    for cat_name in COLLAPSE_ORDER:
+        if len(text) <= max_chars:
+            return text
+        items = categories.get(cat_name) or []
+        if not items:
+            continue
+        if cat_name != COLLAPSE_ORDER[-1]:
+            shown[cat_name] = 0
+            text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+            continue
+        # the last category: as many of its first commits as fit
+        lo, hi = 0, len(items)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            shown[cat_name] = mid
+            if len(_render(version, prev_tag, categories, repo_slug, assets, shown)) <= max_chars:
+                lo = mid
+            else:
+                hi = mid - 1
+        shown[cat_name] = lo
+        text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+    return text
 
 
 def main():

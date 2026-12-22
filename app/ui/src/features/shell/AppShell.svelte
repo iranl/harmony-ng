@@ -13,6 +13,7 @@
   import Snackbar from '../../lib/components/Snackbar.svelte';
   import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
   import TopBar from '../../lib/components/TopBar.svelte';
+  import { homeLayout } from '../../lib/design/home-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { tabIcons } from '../../lib/icons/tab-icons';
@@ -23,9 +24,11 @@
     setActivityControl,
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
+  import { redirects } from '../../lib/router/routes';
+  import { pendingPushTarget } from '../../lib/services/rf-status';
   import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { canChooseHub, type HubsStore } from '../../lib/services/hubs.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
@@ -33,6 +36,7 @@
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
+  import ClassicHome from './ClassicHome.svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
@@ -67,6 +71,7 @@
     activities = new ActivityControl(hub, appHubHttp),
     hubs = appHubs(),
     wrapped = !servedByHub(),
+    canChoose = canChooseHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
@@ -76,10 +81,23 @@
     hubs?: Pick<HubsStore, 'active'>;
     /** A wrapped app: no Hub served the page, so the user picks one first. */
     wrapped?: boolean;
+    /** Whether this app can talk to another Hub: the Hubs page then needs no sign-in. */
+    canChoose?: boolean;
     update?: HubUpdate;
   } = $props();
 
-  const router = createRouter();
+  const windowSize = createWindowSize();
+  const router = createRouter({
+    redirects: redirects.map((rule) => {
+      if (rule.from !== '/') return rule;
+      return {
+        ...rule,
+        get to() {
+          return homeLayout.classic && windowSize.current === 'compact' ? '/activities' : rule.to;
+        },
+      };
+    }),
+  });
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
   // The control is the shell's for its whole life: a later prop value is not handed down.
@@ -87,7 +105,7 @@
   setActivityControl(activities);
   const topBar = new TopBarSlot();
   setTopBarContext(topBar);
-  const windowSize = createWindowSize();
+
   let shellElement = $state<HTMLElement | null>(null);
   let frameElement = $state<HTMLElement | null>(null);
   // The main column is the shell minus the rail or the bottom bar: the difference keeps the
@@ -111,18 +129,31 @@
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
   // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
-  setScreenStatus(() =>
-    needsHub
-      ? null
-      : hubStatus(
-          hub.connection,
-          hub.connectingVisible,
-          hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
-        ),
-  );
+  setScreenStatus(() => {
+    if (needsHub) return null;
+    const status = hubStatus(
+      hub.connection,
+      hub.connectingVisible,
+      hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
+    );
+    if (homeLayout.classic && compact && managing === router.navigation.id) {
+      return {
+        ...status,
+        onback: () => {
+          managing = null;
+          window.scrollTo(0, 0);
+        },
+      };
+    }
+    return status;
+  });
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
     !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
+  );
+  // The way out of a Hub one cannot sign in to: the Hubs page asks nothing of the active Hub.
+  const signInShown = $derived(
+    signInNeeded && !(canChoose && router.route?.name === 'settings-hubs'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -142,7 +173,17 @@
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
   );
-  const showBottomBar = $derived(!needsHub && !(compact && subPage));
+  // Opening management lasts for this visit only. A deep link always keeps its own screen.
+  let managing = $state<number | null>(null);
+  const classicHome = $derived(
+    homeLayout.classic &&
+      compact &&
+      !needsHub &&
+      !signInNeeded &&
+      (router.route?.name === 'activities' || router.route?.name === 'devices') &&
+      managing !== router.navigation.id,
+  );
+  const showBottomBar = $derived(!needsHub && !classicHome && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -191,11 +232,11 @@
 
   // The sign-in card replacing the screen (signed out, or the session ran out), and the screen
   // coming back once signed in, move the focus to the new heading, as a route change does.
-  let signInShown: boolean | undefined;
+  let signInWasShown: boolean | undefined;
   $effect(() => {
-    const shown = signInNeeded;
-    const changed = signInShown !== undefined && shown !== signInShown;
-    signInShown = shown;
+    const shown = signInShown;
+    const changed = signInWasShown !== undefined && shown !== signInWasShown;
+    signInWasShown = shown;
     if (changed) frameElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   });
 
@@ -269,10 +310,16 @@
           onturnedoff={() =>
             shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
-        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
+        <RfBanners
+          hidePending={classicHome}
+          {hub}
+          canPush={session.role === 'admin'}
+          unsaved={router.pushHeld}
+        />
         <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
         {#if !signInNeeded}
           <ActivityBanner
+            hideSwitcher={classicHome}
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
@@ -326,8 +373,8 @@
     {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
       <ConnectScreen />
     {/await}
-  {:else if signInNeeded}
-    <SignInCard {session} />
+  {:else if signInShown}
+    <SignInCard {session} hubsHref={canChoose ? '#/settings/hubs' : undefined} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
     <EmptyState message={t('access.admin_only_page')}>
@@ -338,6 +385,17 @@
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
     </div>
+  {:else if classicHome}
+    <ClassicHome
+      name={hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub')}
+      pending={hub.connection === 'connected' && pendingPushTarget(hub.rfStatus) !== null}
+      devices={activeTab === 'devices'}
+      canEdit={session.role !== 'user'}
+      manage={() => {
+        managing = router.navigation.id;
+        window.scrollTo(0, 0);
+      }}
+    />
   {:else if router.component && !adminOnlyWaiting}
     {@const Screen = router.component}
     <Screen params={router.params} />

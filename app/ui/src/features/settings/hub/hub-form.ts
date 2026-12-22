@@ -14,6 +14,7 @@ export interface HubForm {
   timezone: string;
   ntp_server: string;
   led_mode: LedMode;
+  led_ack: boolean;
   /** Empty: the official source of the Hub's platform. */
   update_repo: string;
 }
@@ -35,19 +36,27 @@ export function ledMode(stored: string): LedMode {
 }
 
 // The v3 releases' source: the Hub reads it as its official one (HARMONY_OTA_V3_URL, ota_source.h).
-const V3_SOURCE = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota';
+const V3_SOURCE = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota';
+const FORMER_PREFIX = 'https://raw.githubusercontent.com/iranl/harmony-ng/';
+const OFFICIAL_PREFIX = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/';
 
 /**
  * A source as the Hub reads it (`ota_source_normalize`): no trailing slash or `/bin/mips`; the
  * official one, by its address or the v3 one, as empty.
  */
 export function normalizeSource(source: string, defaultSource: string): string {
-  const clean = source
+  let clean = source
     .trim()
     .replace(/\/+$/, '')
     .replace(/\/bin\/mips$/, '')
     .replace(/\/+$/, '');
-  return clean === defaultSource || clean === V3_SOURCE ? '' : clean;
+  if (clean.startsWith(FORMER_PREFIX)) {
+    clean = OFFICIAL_PREFIX + clean.slice(FORMER_PREFIX.length);
+  }
+  const normalizedDefault = defaultSource.startsWith(FORMER_PREFIX)
+    ? OFFICIAL_PREFIX + defaultSource.slice(FORMER_PREFIX.length)
+    : defaultSource;
+  return clean === normalizedDefault || clean === V3_SOURCE ? '' : clean;
 }
 
 export function hubForm(settings: HubSettings): HubForm {
@@ -56,6 +65,7 @@ export function hubForm(settings: HubSettings): HubForm {
     timezone: settings.timezone,
     ntp_server: settings.ntp_server,
     led_mode: ledMode(settings.led_mode),
+    led_ack: Boolean(settings.led_ack),
     update_repo: normalizeSource(settings.update_repo, settings.update_repo_default),
   };
 }

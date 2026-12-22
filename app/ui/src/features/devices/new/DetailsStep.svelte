@@ -4,9 +4,12 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+  import { getHub } from '../../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { MarketplacePlugin } from '../../../lib/services/types';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, type CombinedTransport } from '../devices';
+  import IrPortsField from '../IrPortsField.svelte';
+  import { CONTROL_PORTS } from '../settings/device-form';
   import {
     draftErrors,
     pluginDefaults,
@@ -49,6 +52,14 @@
   const combined = $derived(draft.kind === 'Combined');
   const withPlugins = $derived(
     draft.kind === 'plugin' || (combined && draft.transports.includes('plugin')),
+  );
+  const withIr = $derived(draft.kind === 'IR' || (combined && draft.transports.includes('ir')));
+  const irOutputs = $derived(getHub().snapshot?.hub.ir_outputs ?? 3);
+  const portOptions = $derived(
+    CONTROL_PORTS.map((port) => ({
+      value: String(port),
+      label: t(`device_settings.port_${port}`),
+    })),
   );
   // A plugin device takes its plugin's maker and type when they are left empty.
   const devicePlugin = $derived(
@@ -138,6 +149,17 @@
       <FindPlugins {plugins} size="small" />
       {#if errors.plugins}<p class="error" role="alert">{t(errors.plugins)}</p>{/if}
     </section>
+  {/if}
+
+  {#if withIr}
+    <IrPortsField
+      label={t('device_settings.port')}
+      hint={t('device_settings.port_hint')}
+      outputs={irOutputs}
+      options={portOptions}
+      value={draft.controlPort}
+      onchange={(value) => (draft.controlPort = value)}
+    />
   {/if}
 
   {#if withPlugins}

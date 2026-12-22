@@ -280,6 +280,15 @@ int main(void) {
     CHECK(rf_is_valid_frame(raw_remote, sizeof(raw_remote)) && rf_is_valid_frame(raw_hub, sizeof(raw_hub)),
           "rf_is_valid_frame() refuses RF_MSG_BUTTON_ICON (%d, %d)",
           rf_is_valid_frame(raw_remote, sizeof(raw_remote)), rf_is_valid_frame(raw_hub, sizeof(raw_hub)));
+    /* An nRF52840 dongle Hub sends sub-ID 0x13 (the remote's CC2544 keeps 0x10-0x12 from it):
+       taken like 0x12; other sub-IDs are still refused */
+    raw_remote[2] = RF_SUBID_HUB_ALT;
+    CHECK(rf_is_valid_frame(raw_remote, sizeof(raw_remote)), "rf_is_valid_frame() refuses a dongle Hub's sub-ID 0x13");
+    raw_remote[2] = 0x14;
+    CHECK(!rf_is_valid_frame(raw_remote, sizeof(raw_remote)), "rf_is_valid_frame() takes sub-ID 0x14");
+    raw_remote[2] = 0x11;
+    CHECK(!rf_is_valid_frame(raw_remote, sizeof(raw_remote)), "rf_is_valid_frame() takes sub-ID 0x11");
+    raw_remote[2] = RF_SUBID_HUB;
     bi[0] = 250; /* no such button */
     last_ack(NULL);
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
