@@ -14,7 +14,8 @@
 # volume (its bootcmd "ubi read 0xc0700000 kernel; bootm"), in the place of the 6.18 kernel, which
 # U-Boot-NG then starts from the volume kernelvol; the stock boot area of the NAND is never written.
 # Fastboot over USB with Off + OK held or "reboot fastboot" (build/kernel6_remote/drivers/
-# harmony_msp430.c), "fastboot flash <UBI volume>". Not installed by any tool yet.
+# harmony_msp430.c), "fastboot flash <UBI volume>". Installed by tools/install_remote_kernel6.py
+# --uboot-ng, which moves the 6.18 kernel to the volume "linux" (build/kernel6_remote/layout.sh).
 #
 #   BOARDS     what to build: hub, remote or "hub remote" (default hub)
 #   UBOOT_SRC  a U-Boot git clone that has the v2026.10 commit (default: a shallow clone into WORK)

@@ -416,6 +416,45 @@ cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `
 and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
 `--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
 
+### U-Boot-NG: USB recovery without a serial cable (experimental, not tested on a remote yet)
+
+On a remote that runs the 6.18 system, `--uboot-ng` installs U-Boot-NG, a current U-Boot with
+USB fastboot recovery and the Harmony-NG logo:
+
+```bash
+BOARDS=remote bash build/build_uboot_ng.sh       # build/output/uboot_ng/u-boot-ng-remote.uImage
+python tools/install_remote_kernel6.py --uboot-ng
+```
+
+The stock U-Boot is never replaced, and the boot area of the NAND is never written: the stock
+U-Boot starts U-Boot-NG from the `kernel` UBI volume as if it were its kernel, and U-Boot-NG starts
+the 6.18 kernel from a new volume, `linux`. The space comes from the stock `cache` volume, which the
+6.18 system uses only to hand a factory reset to the stock system (`build/kernel6_remote/layout.sh`):
+
+| Volume | Stock | Under U-Boot-NG |
+|---|---|---|
+| `kernel` | stock or 6.18 kernel (2.1 MB) | U-Boot-NG |
+| `kernel2` | fallback kernel (2.1 MB) | the stock kernel, as before |
+| `root`, `data`, `mfg`, `log` | | unchanged |
+| `cache` | 35.7 MB | 4.8 MB |
+| `linux` | | the 6.18 kernel (2.9 MB) |
+| free | none | 26 MB, for later |
+
+The tool first makes the new volumes (the 6.18 kernel in `kernel` still starts if it is cut there),
+writes the 6.18 kernel to `linux`, then U-Boot-NG to `kernel`, restarts and checks that U-Boot-NG
+started the system. A cut U-Boot-NG write makes the stock U-Boot start the stock kernel in
+`kernel2`: the stock system, with USB network and SSH. Run the tool from there without
+`--uboot-ng`, then again with it. Updates afterwards write the 6.18 kernel to `linux`.
+
+U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **Off + OK**
+are held at power-on, after `echo fastboot > /sys/bus/i2c/devices/1-0034/next` and a restart, or
+when `linux` holds no kernel it can start. `fastboot flash <volume> <image>` writes a UBI volume
+(`fastboot flash linux harmony-remote.uImage`), `fastboot reboot` restarts.
+
+The way back to stock (`rollback_remote_kernel6.py`, **Menu + Off**, the factory reset in
+Settings) writes the stock kernel over U-Boot-NG, removes `linux` and makes `cache` large again
+(empty; 32 MB, as `linux` still held its space when it was made).
+
 ---
 
 

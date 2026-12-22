@@ -63,6 +63,11 @@ case "$(uname -r)" in
         [ "$(dd if="$dev" bs="$(wc -c < $K/stock.uImage)" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ] || {
         echo "[!] The stock kernel write failed: run this again. (If \"kernel\" was cut, a restart boots the stock"
         echo "    kernel the installer wrote to \"kernel2\"; the reset then needs a second run there.)"; exit 1; }
+    # under U-Boot-NG (it was in "kernel", the 6.18 kernel in "linux"): the stock volumes again, the
+    # stock cache back (kernel6/layout.sh); the stock system starts from "kernel" either way
+    if [ -f $K/layout.sh ] && [ "$(sh $K/layout.sh show)" = ubootng ]; then
+        sh $K/layout.sh stock || echo "[!] The stock volumes were not restored: the stock system starts with less cache."
+    fi
     touch /data/factory_reset_pending
     sync
     if [ -z "$REBOOT" ]; then

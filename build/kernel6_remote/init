@@ -21,6 +21,11 @@
 # "kernel" with /mnt/cache/factoryreset in the cache volume, which the stock kernel's own init
 # takes as the reset: the remote restarts into the stock reset, as without the 6.18 system.
 #
+# Under U-Boot-NG (layout.sh: the "linux" volume holds this kernel, "kernel" holds U-Boot-NG)
+# the way back to stock also puts the stock volumes back (layout_stock), after the stock kernel
+# is in "kernel"; a never confirmed first boot cannot happen there (U-Boot-NG is installed on a
+# confirmed 6.18 system), so it never writes over U-Boot-NG.
+#
 # Rescue boot (no root file system): a shell on the serial console, plus the USB network
 # (192.168.2.1) and SSH when /kernel6/usb_gadget.sh and /kernel6/dropbearmulti are there.
 K=/kernel6
@@ -34,6 +39,8 @@ say() { echo "init: $*" > /dev/console; }
 # (empty directories only on the data volume: the stock union merges them with its own)
 mkdir -p /sys
 mount -t sysfs sys /sys
+# the volume layouts (layout.sh)
+[ -f $K/layout.sh ] && LAYOUT_LIB=1 . $K/layout.sh
 
 # A valid kept copy of the running stock kernel is present (the installer saved it and checked its
 # release), apart from the write of it. Telling "no copy" from "the write failed" matters: a cut
@@ -69,15 +76,42 @@ write_stock_kernel() {
     return 1
 }
 
-# 0 when the "kernel" volume still holds the running 6.18 kernel (its uImage name): a stock kernel
-# write that failed before it changed the volume. A started but cut update leaves the volume
-# unreadable (UBI's update marker), so U-Boot falls back to "kernel2" only in that case; a restart
-# here would boot this same 6.18 kernel and fail the same way again.
+# 0 when the "kernel" volume still holds the running 6.18 kernel (its uImage name), or U-Boot-NG
+# under U-Boot-NG: a stock kernel write that failed before it changed the volume. A started but
+# cut update leaves the volume unreadable (UBI's update marker), so U-Boot falls back to "kernel2"
+# only in that case; a restart here would boot this same system and fail the same way again.
 kernel_is_running() {
     dev=$(kernel_dev)
     [ -n "$dev" ] || return 1
-    name=$(dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000')
+    name=$(kernel_name)
+    case "$name" in "U-Boot-NG "*) return 0 ;; esac
     [ "$name" = "Linux-$(uname -r)" ]
+}
+
+# the uImage name in the "kernel" volume (empty when it holds none)
+kernel_name() {
+    dev=$(kernel_dev)
+    [ -n "$dev" ] || return 0
+    dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000'
+}
+
+# 0 under U-Boot-NG: the "kernel" volume holds it (and "linux" this kernel)
+under_ubootng() {
+    case "$(kernel_name)" in "U-Boot-NG "*) return 0 ;; esac
+    return 1
+}
+
+# after the stock kernel went back to "kernel": the stock volumes too when U-Boot-NG's are there
+# (the stock system's cache back, "linux" gone), then the factory reset armed again when $1 is
+# "reset" (the new cache is empty). A failure here only costs cache space: the stock system starts
+# from "kernel" either way.
+back_to_stock_layout() {
+    command -v layout_stock >/dev/null && [ "$(layout_show)" = ubootng ] || return 0
+    layout_stock 2>&1 | while read -r l; do say "$l"; done
+    if [ "$1" = reset ]; then
+        mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
+    fi
+    sync
 }
 
 case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
@@ -90,6 +124,7 @@ case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) "
         mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
         sync
         if write_stock_kernel; then
+            back_to_stock_layout reset
             reboot -f
         elif kernel_is_running; then
             # nothing changed: disarm the reset, or the next return to stock by any route would wipe
@@ -110,6 +145,10 @@ if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
         rm -f $K/rootfs.unconfirmed
         mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed
         mv -f $K/rootfs.sqfs.old $K/rootfs.sqfs
+        sync
+    elif under_ubootng; then
+        say "the 6.18 system was never confirmed, under U-Boot-NG: staying on 6.18 (U-Boot-NG stays)"
+        rm -f $K/rootfs.unconfirmed
         sync
     elif have_stock_copy; then
         # keep the mark until the stock kernel is actually written back

@@ -1,0 +1,185 @@
+"""build/kernel6_remote/layout.sh, the screen remote's UBI volume layouts (stock and U-Boot-NG), on a
+fake UBI device: a sysfs tree as /sys/class/ubi has it and ubimkvol / ubirmvol stand-ins that keep it
+the way UBI does (lowest free volume ID, free eraseblocks)."""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6_remote" / "layout.sh"
+SH = shutil.which("sh")
+LEB = 126976
+
+# the test Elite's volumes (stock layout): name, LEBs; the device has no free eraseblocks
+STOCK = (("kernel", 17), ("kernel2", 17), ("root", 248), ("data", 415), ("cache", 281), ("mfg", 2), ("log", 9))
+
+UBIMKVOL = """#!/bin/sh
+echo "ubimkvol $*" >> "$FAKE_SYS/calls"
+[ -f "$FAKE_SYS/fail_mk" ] && exit 1
+shift
+while [ $# -gt 0 ]; do
+    case $1 in -N) name=$2; shift 2 ;; -s) size=$2; shift 2 ;; *) shift ;; esac
+done
+lebs=$((size / 126976))
+avail=$(cat "$FAKE_SYS/ubi0/avail_eraseblocks")
+[ "$lebs" -le "$avail" ] || exit 1
+n=0
+while [ -d "$FAKE_SYS/ubi0_$n" ]; do n=$((n + 1)); done
+mkdir "$FAKE_SYS/ubi0_$n"
+echo "$name" > "$FAKE_SYS/ubi0_$n/name"
+echo "$lebs" > "$FAKE_SYS/ubi0_$n/reserved_ebs"
+echo $((avail - lebs)) > "$FAKE_SYS/ubi0/avail_eraseblocks"
+"""
+
+UBIRMVOL = """#!/bin/sh
+echo "ubirmvol $*" >> "$FAKE_SYS/calls"
+[ -f "$FAKE_SYS/fail_rm" ] && exit 1
+for v in "$FAKE_SYS"/ubi0_*; do
+    if [ "$(cat "$v/name")" = "$3" ]; then
+        avail=$(cat "$FAKE_SYS/ubi0/avail_eraseblocks")
+        echo $((avail + $(cat "$v/reserved_ebs"))) > "$FAKE_SYS/ubi0/avail_eraseblocks"
+        rm -r "$v"
+        exit 0
+    fi
+done
+exit 1
+"""
+
+
+@unittest.skipUnless(SH, "no sh")
+class Layout(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = pathlib.Path(self.tmp.name)
+        self.sys = d / "sys"
+        (self.sys / "ubi0").mkdir(parents=True)
+        for i, (name, lebs) in enumerate(STOCK):
+            self.make(i, name, lebs)
+        self.set_free(0)
+        self.bin = d / "bin"
+        self.bin.mkdir()
+        for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL)):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        self.mounts = d / "mounts"
+        self.mounts.write_text("ubi0:data /mnt/data ubifs rw 0 0\n")
+
+    def make(self, i: int, name: str, lebs: int) -> None:
+        (self.sys / f"ubi0_{i}").mkdir()
+        (self.sys / f"ubi0_{i}" / "name").write_text(name + "\n")
+        (self.sys / f"ubi0_{i}" / "reserved_ebs").write_text(f"{lebs}\n")
+
+    def set_free(self, n: int) -> None:
+        (self.sys / "ubi0" / "avail_eraseblocks").write_text(f"{n}\n")
+
+    def free(self) -> int:
+        return int((self.sys / "ubi0" / "avail_eraseblocks").read_text())
+
+    def vols(self) -> dict[str, tuple[int, int]]:
+        """name: (volume ID, LEBs)"""
+        return {(v / "name").read_text().strip(): (int(v.name.split("_")[1]), int((v / "reserved_ebs").read_text()))
+                for v in self.sys.glob("ubi0_*")}
+
+    def calls(self) -> list[str]:
+        f = self.sys / "calls"
+        return f.read_text().splitlines() if f.exists() else []
+
+    def run_layout(self, cmd: str) -> subprocess.CompletedProcess:
+        env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SYS=str(self.sys),
+                   LAYOUT_SYS=str(self.sys), LAYOUT_DEV="/dev", LAYOUT_MOUNTS=str(self.mounts))
+        return subprocess.run([SH, str(SCRIPT), cmd], capture_output=True, text=True, env=env)
+
+    def ubootng(self) -> None:
+        self.assertEqual(self.run_layout("ubootng").returncode, 0)
+
+    def test_ubootng_from_stock(self):
+        out = self.run_layout("ubootng")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        v = self.vols()
+        self.assertEqual(v["cache"], (4, 40))     # the freed ID again: the stock system mounts by name anyway
+        self.assertEqual(v["linux"], (7, 24))
+        self.assertEqual(self.free(), 281 - 40 - 24)
+        for name, lebs in STOCK:
+            if name != "cache":
+                self.assertEqual(v[name][1], lebs)
+        self.assertIn("linux 24 LEBs", out.stdout)
+        self.assertIn(f"-s {40 * LEB}", " ".join(self.calls()))
+
+    def test_ubootng_twice_changes_nothing(self):
+        self.ubootng()
+        before, calls = self.vols(), len(self.calls())
+        self.ubootng()
+        self.assertEqual(self.vols(), before)
+        self.assertEqual(len(self.calls()), calls)
+
+    def test_ubootng_goes_on_after_a_cut_without_cache(self):
+        shutil.rmtree(self.sys / "ubi0_4")
+        self.set_free(281)
+        self.ubootng()
+        self.assertEqual(self.vols()["cache"][1], 40)
+        self.assertEqual(self.vols()["linux"][1], 24)
+
+    def test_ubootng_goes_on_after_a_cut_before_linux(self):
+        shutil.rmtree(self.sys / "ubi0_4")
+        self.make(4, "cache", 40)
+        self.set_free(241)
+        self.ubootng()
+        self.assertEqual(self.vols()["cache"], (4, 40))
+        self.assertEqual(self.vols()["linux"][1], 24)
+        self.assertFalse(any(c.startswith("ubirmvol") for c in self.calls()))
+
+    def test_mounted_cache_is_left_alone(self):
+        self.mounts.write_text("ubi0:cache /mnt/cache ubifs rw 0 0\n")
+        out = self.run_layout("ubootng")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("cache is mounted", out.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_not_a_remotes_layout(self):
+        shutil.rmtree(self.sys / "ubi0_5")   # no mfg
+        out = self.run_layout("ubootng")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("no volume mfg", out.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_failed_volume_creation_says_so(self):
+        (self.sys / "fail_mk").write_text("")
+        out = self.run_layout("ubootng")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("making the volume cache", out.stdout)
+
+    def test_stock_again(self):
+        self.ubootng()
+        out = self.run_layout("stock")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        v = self.vols()
+        self.assertNotIn("linux", v)
+        # cache made while "linux" still held its 24 LEBs: all that was free then
+        self.assertEqual(v["cache"][1], 281 - 24)
+        self.assertEqual(self.free(), 24)
+        rm_cache = self.calls().index("ubirmvol /dev/ubi0 -N cache")
+        mk_cache = next(i for i, c in enumerate(self.calls()) if c.startswith("ubimkvol /dev/ubi0 -N cache")
+                        and i > rm_cache)
+        self.assertLess(mk_cache, self.calls().index("ubirmvol /dev/ubi0 -N linux"))
+
+    def test_stock_on_a_stock_remote_changes_nothing(self):
+        out = self.run_layout("stock")
+        self.assertEqual(out.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.vols()["cache"], (4, 281))
+
+    def test_show(self):
+        self.assertEqual(self.run_layout("show").stdout.strip(), "stock")
+        self.ubootng()
+        self.assertEqual(self.run_layout("show").stdout.strip(), "ubootng")
+
+    def test_usage(self):
+        self.assertEqual(self.run_layout("other").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -27,6 +27,10 @@ it keeps Harmony-NG and SSH on the stock kernel.
 
 A remote that already runs stock, from "kernel2" after a 6.18 write to "kernel" was cut, is accepted
 too: then only "kernel" is written back (its content is not a stock kernel).
+
+Under U-Boot-NG ("kernel" holds U-Boot-NG, the 6.18 kernel is in "linux": install_remote_kernel6.py
+--uboot-ng) the stock kernel replaces U-Boot-NG in "kernel", then the stock volumes come back
+(kernel6/layout.sh stock: "linux" removed, the cache volume large again and empty).
 """
 
 from __future__ import annotations
@@ -161,6 +165,26 @@ def install_runtime(r: Remote, files: dict[str, bytes]) -> None:
     print("  v4 programs installed (" + ", ".join(files) + ")")
 
 
+def restore_stock_layout(r: Remote, k6: str, bb: str, stock: bool) -> None:
+    """After the stock kernel is back in "kernel": the stock volumes again (layout.sh stock). Only
+    warns when it fails: the stock system starts from "kernel" either way, with less cache."""
+    print("=== The stock volumes again (cache back, \"linux\" removed) ===")
+    if stock:
+        r.run(MKNODS_CMD, check=False)   # /dev/ubi0 for ubimkvol and ubirmvol
+    try:
+        out = r.run(f"[ -f {k6}/layout.sh ] && LAYOUT_BB='{bb}' sh {k6}/layout.sh stock 2>&1; echo \"rc=$?\"",
+                    check=False)
+    finally:
+        if stock:
+            r.run(UNMKNODS_CMD, check=False)
+    for ln in out.splitlines():
+        if ln.startswith("layout: "):
+            print(f"  {ln.removeprefix('layout: ')}")
+    if "rc=0" not in out:
+        print(f"  [!] the stock volumes were not restored ({out.strip()}): the stock system starts anyway. Run "
+              f"this tool's step again later: LAYOUT_BB='{bb}' sh {k6}/layout.sh stock")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put a Harmony screen remote on the 6.18 system back on its stock kernel")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
@@ -253,6 +277,8 @@ def main() -> None:
         raise SystemExit(f"Error: the kernel write failed ({out.strip()}). Run this again now (a restart boots "
                          "\"kernel2\" when \"kernel\" is cut; the serial console's U-Boot can boot it too: "
                          "ubi read c0700000 kernel2; bootm).")
+    if "linux" in vols:
+        restore_stock_layout(r, K6, bb, stock)
     print("=== Restarting ===")
     r.run(f"{bb}sync; ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' >/dev/null 2>&1 </dev/null &)", check=False,
           timeout=30)

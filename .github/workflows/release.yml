@@ -286,7 +286,7 @@ jobs:
           # the bundle's kernel6/: what tools/install_remote_kernel6.py takes from it
           mkdir -p build/output/kernel6_remote_asset
           cp -f build/output/kernel6_remote/harmony-remote.uImage build/output/kernel6_remote/harmony-remote-rootfs.sqfs build/output/kernel6_remote_asset/
-          for s in init usb_gadget.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
+          for s in init usb_gadget.sh layout.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
           ls -l build/output/kernel6_remote_asset
       - name: Archive the remote's Linux 6.18 System
         uses: actions/upload-artifact@v7
