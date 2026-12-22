@@ -136,6 +136,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ip", default="192.168.2.1", help="the remote's address (default 192.168.2.1, USB)")
     parser.add_argument("--key", type=pathlib.Path, help="SSH key")
+    ssh_hostkeys.add_reset_option(parser, "the remote", "192.168.2.1")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pack")
     p.add_argument("folder", type=pathlib.Path)
@@ -166,6 +167,8 @@ def main() -> int:
         if part and not all(c.isalnum() and c.islower() or c.isdigit() or c == "-" for c in part):
             raise SystemExit("an id is 1 to 16 of a-z 0-9 -")
     ssh_hostkeys.require_known_hosts()
+    if args.reset_host_key:
+        ssh_hostkeys.reset_host(args.ip)
     remote = Remote(args.ip, args.key)
 
     if args.cmd == "install":
