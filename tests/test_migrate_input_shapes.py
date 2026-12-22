@@ -280,6 +280,27 @@ class MigrateInputShapes(unittest.TestCase):
         self.assertFalse(stats["bt_keys"])
         self.assertTrue(any("link keys" in w for w in stats["warnings"]), stats["warnings"])
 
+    def test_bundle_old_link_keys_trimmed(self):
+        # a bundle from a Hub up to 4.0.1: 'A' where base64 has '=', 1 or 2 zero bytes too many
+        tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
+        bundle = self.base / "bundle.json"
+        write_json(bundle, {"devices": {"devices": [{"id": "1", "name": "TV"}]},
+                            "btstack_keys": base64.b64encode(tlv).decode().replace("=", "A")})
+        out = self.base / "out"
+        stats = mig.migrate(str(bundle), str(out))
+        self.assertTrue(stats["bt_keys"])
+        for name in ("btstack_keys.tlv", "btstack_keys.bin"):
+            self.assertEqual((out / name).read_bytes(), tlv, name)
+
+    def test_btstack_tlv_unpad(self):
+        tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0"), tlv)
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0\0"), tlv)
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0\0\0"), tlv + b"\0\0\0")
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\x01"), tlv + b"\x01")
+        self.assertEqual(mig.btstack_tlv_unpad(tlv[:-1]), tlv[:-1])
+        self.assertEqual(mig.btstack_tlv_unpad(b"\x01\x02\x03"), b"\x01\x02\x03")
+
     def test_secrets_owner_only(self):
         bundle = self.base / "bundle.json"
         write_json(bundle, {"devices": {"devices": [{"id": "1", "name": "TV"}]},
