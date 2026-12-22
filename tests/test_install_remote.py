@@ -85,7 +85,8 @@ def check_event(obj: dict) -> None:
     t, have = obj.get("type"), set(obj) - {"v", "type"}
     if t == "step":
         assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut",
-                                                              "percent", *COUNTS}, obj
+                                                              "skippable", "speed", "percent", *COUNTS}, obj
+        assert obj.get("skippable", True) is True and not {"skippable", "speed"} & have or obj["status"] == "progress"
         check_counts(obj)
         assert obj["id"] in ir.STEPS and obj["status"] in {"start", "progress", "done", "skipped", "failed"}, obj
         assert obj.get("uncut", True) is True and ("uncut" not in obj or obj["status"] == "progress"), obj
@@ -944,6 +945,28 @@ class SkippedBackups(Base):
         self.assertEqual(self.run_json(answers=SWITCH), 1)
         self.assertEqual(self.result["rollback"], "none")
 
+    def test_a_backup_that_can_be_skipped_is_said_from_its_start_to_its_end(self):
+        """The window's Skip button shows in between; a tool that ends in the middle ends it too"""
+        out = EventSink([])
+        inst = ir.Installer(ir.Ui(True, out=out, err=io.StringIO()), ir.parse_args(["--key", "/k/id"]))
+        inst.ui.step("root", "start", ir.text("root.remote_rooting", "Opening"))
+        inst.current = "root"
+        tool = self.tmp / "tool.py"
+        for last in (ir.backup_skip.SKIPPABLE_END, "killed here"):
+            tool.write_text(f"print({ir.backup_skip.SKIPPABLE!r}); print('[progress] 5 / 9 bytes'); print({last!r})\n")
+            out.events.clear()
+            inst.counted = None
+            inst.run_tool(tool, [])
+            steps = [e for e in out.events if e["type"] == "step"]
+            self.assertEqual([(e.get("skippable", False), e.get("done_bytes")) for e in steps],
+                             [(True, None), (True, 5), (False, None)])
+
+    def test_the_backup_kept_instead_is_named(self):
+        self.remote.kernel6_out = ir.backup_skip.SKIPPED_KEPT + "/b/remote-1\n"
+        self.run_json(answers=SWITCH)
+        self.assertTrue(any(e["type"] == "log" and e["level"] == "info" and "/b/remote-1" in e["message"]
+                            for e in self.events))
+
     def test_text_mode_says_there_is_no_way_back(self):
         self.remote.kernel6_out = ir.backup_skip.SKIPPED_NONE + "\n"
         rc, out = self.run_text("--yes")
@@ -969,6 +992,7 @@ class LinkSpeed(Base):
         self.run_json(answers=SWITCH)
         self.assertTrue(self.result["speed"]["slow"])
         warn = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
+        self.assertTrue(any(e.get("speed", {}).get("slow") for e in self.events if e["type"] == "step"))
         self.assertTrue(any("20 KB/s" in m and "not a hub, dock or monitor" in m for m in warn), warn)
 
     def test_speed_comes_with_a_failure_too(self):

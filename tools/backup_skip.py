@@ -20,8 +20,10 @@ stdout: tools/install_remote.py and tools/install_hub.py read them, so never rew
 from __future__ import annotations
 
 import argparse
+import contextlib
 import pathlib
 import sys
+from collections.abc import Iterator
 
 QUESTION = "Go on without a backup? [y/N] "
 # What a root without the Hub's stock backup loses (tools/root_hub_usb.py, tools/root_hub_lan.py): no
@@ -31,6 +33,12 @@ HUB_STOCK_WHY = ("The stock backup of this Hub (/cache and /data) is taken only 
                  "Logitech's firmware.")
 SKIPPED_NONE = "Backup skipped: no rollback backup of this device is on this computer"
 SKIPPED_KEPT = "Backup skipped: the complete backup kept for a rollback is "
+
+
+# where a backup that --skip-file can skip starts and ends in a tool's output: tools/install_core.py
+# reads them, and the window shows its Skip button in between
+SKIPPABLE = "[backup] running: it can be skipped"
+SKIPPABLE_END = "[backup] no longer running"
 
 
 def add_options(ap: argparse.ArgumentParser, skip_file: bool = True) -> None:
@@ -66,6 +74,19 @@ class SkipRequest:
     def clear(self) -> None:
         if self.path is not None:
             self.path.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def skippable(skip: SkipRequest) -> Iterator[None]:
+    """Around the transfer of a backup: says when the --skip-file is looked at, if there is one"""
+    if skip.path is None:
+        yield
+        return
+    print(SKIPPABLE, flush=True)
+    try:
+        yield
+    finally:
+        print(SKIPPABLE_END, flush=True)
 
 
 def confirmed(why: str, unattended: bool) -> bool:
