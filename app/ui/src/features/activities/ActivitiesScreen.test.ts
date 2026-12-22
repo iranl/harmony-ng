@@ -102,7 +102,7 @@ function renderScreen(options: Options = {}) {
     expectTransition: vi.fn(),
     rfStatus: options.rfStatus ?? null,
   };
-  render(ActivitiesScreen, {
+  const { unmount } = render(ActivitiesScreen, {
     context: routerContext(router),
     props: {
       http: http as unknown as HubHttpClient,
@@ -116,7 +116,7 @@ function renderScreen(options: Options = {}) {
       expanded: { current: options.expanded ?? false },
     },
   });
-  return { http, posts, navigate, snackbar, control };
+  return { http, posts, navigate, snackbar, control, unmount };
 }
 
 const rows = () => within(screen.getByRole('list', { name: 'All activities' }));
@@ -504,7 +504,18 @@ describe('ActivitiesScreen', () => {
       };
       screenOf.http.post.mockImplementation(store);
       await screen.findByRole('button', { name: /^(Start|Turn off) Watch TV$/ });
-      return { ...screenOf, stored, store };
+      const orders = () => stored.activities.map(({ name, order }) => [name, order]);
+      /** Holds the answer to the next change, until the function returned is called. */
+      const holdNext = (): (() => void) => {
+        let answer = (): void => {};
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        screenOf.http.post.mockImplementationOnce(async (path, body) => {
+          await held;
+          return store(path, body);
+        });
+        return answer;
+      };
+      return { ...screenOf, stored, orders, holdNext };
     }
     const names = () =>
       rows()
@@ -577,13 +588,9 @@ describe('ActivitiesScreen', () => {
     });
 
     it('keeps every quick move, and the focus on the button of the moved row', async () => {
-      const { http, posts, stored, store } = await renderWide();
+      const { posts, orders, holdNext } = await renderWide();
       // The Hub takes its time over the first save: the other moves come meanwhile.
-      let answer = (): void => {};
-      http.post.mockImplementationOnce(async (path, body) => {
-        await new Promise<void>((resolve) => (answer = resolve));
-        return store(path, body);
-      });
+      const answer = holdNext();
 
       const down = screen.getByRole('button', { name: 'Move Watch TV down' });
       down.focus();
@@ -601,7 +608,6 @@ describe('ActivitiesScreen', () => {
       expect(names()).toEqual(['Music', 'Radio', 'Watch TV']);
 
       answer();
-      const orders = () => stored.activities.map(({ name, order }) => [name, order]);
       await vi.waitFor(() =>
         expect(orders()).toEqual([
           ['Watch TV', 3],
@@ -626,6 +632,65 @@ describe('ActivitiesScreen', () => {
       await vi.waitFor(() => expect(names()).toEqual(['Watch TV', 'Radio', 'Music']));
       await vi.waitFor(() =>
         expect(stored.activities.find(({ name }) => name === 'Radio')?.order).toBe(2),
+      );
+    });
+
+    it('saves a later move too when the user leaves the page before the first is stored', async () => {
+      const { posts, orders, holdNext, unmount } = await renderWide();
+      const answer = holdNext();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV up' }));
+      unmount();
+      answer();
+
+      // Two saves for the move down, two for the move back up.
+      await vi.waitFor(() => expect(posts).toHaveLength(4));
+      expect(orders()).toEqual([
+        ['Watch TV', 1],
+        ['Music', 2],
+        ['PowerOff', 0],
+        ['Radio', 3],
+      ]);
+    });
+
+    it('makes the move when Retry is pressed after the user left the page', async () => {
+      const { http, orders, snackbar, unmount } = await renderWide();
+      http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+      unmount();
+      snackbar.current?.action?.onclick();
+
+      await vi.waitFor(() =>
+        expect(orders()).toEqual([
+          ['Watch TV', 1],
+          ['Music', 3],
+          ['PowerOff', 0],
+          ['Radio', 2],
+        ]),
+      );
+    });
+
+    it('sends a delete only once the move before it is stored', async () => {
+      const { http, holdNext } = await renderWide();
+      const answer = holdNext();
+      const sent = () => http.post.mock.calls.map(([path]) => path);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete Watch TV' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Delete Watch TV?' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(sent()).toEqual(['/api/activity-save']);
+
+      answer();
+      await vi.waitFor(() =>
+        expect(sent()).toEqual([
+          '/api/activity-save',
+          '/api/activity-save',
+          '/api/activity-delete',
+        ]),
       );
     });
 

@@ -234,8 +234,13 @@
       try {
         do {
           order = wanted;
+          // Not `stored` and `entries`: a `$derived` goes stale once the user has left the page.
+          const list = (activities ?? []).filter((each) => !isPowerOffEntry(each));
           await save(
-            reorder(stored, entries).map(({ activity, order }) => ({ activity, patch: { order } })),
+            reorder(list, inOrder(list, order)).map(({ activity, order }) => ({
+              activity,
+              patch: { order },
+            })),
           );
         } while (wanted !== order);
       } finally {
