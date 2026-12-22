@@ -4,7 +4,7 @@
 
 **Time limits.** A request's line and headers must arrive within 10 s and its body within 20 s, with no gap longer than 5 s; a keep-alive connection takes no new request after 30 s (only the web UI's static files are served keep-alive: every API answer closes the connection). A client that is slower is disconnected, so it cannot hold one of the Hub's 8 request workers (the same limits apply on port 8088).
 
-**Requests from web pages.** Port 8089 refuses requests and WebSocket upgrades that a browser sends on behalf of another web site: an `Origin` header that is not the Hub's own clients answers `403`, and so does a request without `Origin` that the browser marks `Sec-Fetch-Site: cross-site` or `same-site`. A WebSocket upgrade refused this way gets no answer: the connection is closed. Allowed origins: the Hub itself (the `Origin` host matches the request's `Host`, or `X-Forwarded-Host` behind a reverse proxy), `http://` and `https://` with `localhost`, `127.0.0.1` or `[::1]` on any port (the Android app, local development servers), `capacitor://localhost` and `ionic://localhost`. Clients outside a browser (the Home Assistant integration, scripts, `curl`) send neither header and are not affected. A CORS preflight (`OPTIONS`) from any other origin is answered `403`. On port 8088 (Logitech protocol) only the WebSocket upgrade is checked: one with an `Origin` other than the request's own `Host` is answered `403`; its two HTTP routes (1.12) are not checked.
+**Requests from web pages.** Port 8089 refuses requests and WebSocket upgrades that a browser sends on behalf of another web site: an `Origin` header that is not the Hub's own clients answers `403`, and so does a request without `Origin` that the browser marks `Sec-Fetch-Site: cross-site` or `same-site`. A WebSocket upgrade refused this way gets no answer: the connection is closed. Allowed origins: the Hub itself (the `Origin` host matches the request's `Host`, or `X-Forwarded-Host` behind a reverse proxy), `http://` and `https://` with `localhost`, `127.0.0.1` or `[::1]` on any port (the Android app, local development servers), `capacitor://localhost` and `ionic://localhost`. Clients outside a browser (the Home Assistant integration, scripts, `curl`) send neither header and are not affected. One route is let through: `GET /api/auth/oidc/callback`, where an OpenID Connect provider sends the browser back (11.7). A CORS preflight (`OPTIONS`) from any other origin is answered `403`. On port 8088 (Logitech protocol) only the WebSocket upgrade is checked: one with an `Origin` other than the request's own `Host` is answered `403`; its two HTTP routes (1.12) are not checked.
 
 **Request size.** A request body may be at most 64 KB, except `POST /api/rf-mapping-save`, `POST /api/remote-mapping-save` and `POST /api/ui-remote-layout` (a whole button map or the web remote layouts, up to 256 KB), and `POST /import`, `POST /api/custom-icons` and `POST /api/plugins/install` (up to 2 MB; the icon image itself may be at most 16 KB, see 1.8). A larger `Content-Length` is answered `413` before the body is read.
 
@@ -1984,8 +1984,11 @@ Switches to or starts the target activity sequence.
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
-- **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
-  be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
+- **Error `404`**: `{"ok": false, "error": "Activity not found"}` when no activity has that id.
+  Nothing is sent, and nothing is queued for it either. The WebSocket and MQTT `start_activity`
+  answer the same (10.4). A dry run does not check the id.
+- **Error `500`**: the transition could not be built:
+  `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
   4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
   clients.
 
@@ -3948,7 +3951,10 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
     named by the list, so it joins at the end, after every device the list names, not at its place
     in `devices.json`. A remote that keeps 16 devices (`RF_CAP_ACT_UI_OPTS` not reported, HARMONY_RF_PROTOCOL.md)
     gets the first 16 of this order. The remote still gets at most the first 32 devices of
-    `devices.json` (`RF_MAX_DEVICES`): the order arranges those.
+    `devices.json` (`RF_MAX_DEVICES`): the order arranges those. A remote that reports
+    `RF_CAP_HA_DEVICES` gets `HomeAssistant` devices only in the room the other devices leave of
+    the 32, wherever they stand in `devices.json`; the order then arranges the devices chosen
+    as any others (HARMONY_RF_PROTOCOL.md 5.3).
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
     card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
     in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
@@ -4705,8 +4711,8 @@ a `value` while a job runs is queued behind it and acked at once (`"state": "que
 ```
 `activity` names the activity (`id` is taken only when there is no `activity` and it names a
 configured activity; as the request id it is then also echoed in the reply). `state` is `queued`
-while another transition runs (REST 4.3). Errors: `400` `activity required`, `500`
-`could not build the transition` for an unknown activity.
+while another transition runs (REST 4.3). Errors: `400` `activity required`, `404`
+`Activity not found` for an unknown activity, `500` `could not build the transition`.
 
 #### 10.5 Stop Activity / Power Off
 ```json
@@ -5552,9 +5558,74 @@ With authentication on, each request is checked before its route runs:
   unknown name, `400` for the only admin. Percent-encode `+` as `%2B` in the query string (otherwise
   query decoding turns `+` into a space).
 
+### 11.7 OpenID Connect login
+
+The web UI can log in through an OpenID Connect provider (Keycloak, Authentik, Authelia, ...).
+Setting it up is described in [OIDC.md](OIDC.md). It is offered only while authentication is on,
+so the password login of 11.1 always stays as a way back in.
+
+The flow is the authorization code flow with PKCE (S256):
+
+1. The app asks `GET /api/auth/providers` whether the login is offered and shows a button.
+2. The button opens `GET /api/auth/oidc/login`, which redirects to
+   the provider with a one-time `state` and `nonce` (10 minutes). It also sets the cookie
+   `hng_oidc` (`HttpOnly; SameSite=Lax; Path=/api/auth/oidc`, 10 minutes), the SHA-256 of the
+   state, which ties the login to this browser.
+3. The provider sends the browser back to `GET /api/auth/oidc/callback?code=...&state=...`. This
+   is the only route let through the cross-site check ("Requests from web pages" at the top); the
+   state ties it to a login this Hub started, the cookie to the browser that started it (a
+   callback without it, or with another login's, ends with `state` and leaves the login unused). The Hub sends the code and the PKCE verifier to the
+   token endpoint with `hub_fetch` (the server certificate checked against the CA bundle; a client
+   secret as HTTP Basic), checks the ID token and maps its claims to a role.
+4. The callback redirects to `/app/#oidc_handoff=<code>`. The app trades that code within 60
+   seconds, once, from the same address, for a session token:
+   `POST /api/auth/oidc/handoff {"code"}`, answered like `POST /api/auth/token`. The session
+   token is never part of a URL.
+
+Errors come back as `/app/#oidc_error=<reason>`: `disabled`, `auth_off`, `state`, `denied`,
+`provider`, `id_token`, `clock`, `no_role`, `locked` or `internal`. The Hub's log names the cause.
+
+**Provider discovery.** The Hub reads the provider's discovery document at the first login and
+keeps it an hour. One fetch runs at a time: a login while one runs fails at once with `provider`,
+and after a failed fetch the logins of the next 30 seconds fail the same way without asking the
+provider. Saving the settings starts afresh. So a slow or unreachable provider holds at most one
+HTTP worker.
+
+**ID token checks.** The ID token comes straight from the token endpoint over a TLS connection
+whose certificate was verified, so, as OpenID Connect Core 1.0 section 3.1.3.7 item 6 allows, the
+TLS check takes the place of the signature check. Checked are: `alg` is not `none`, `iss` equals
+the issuer, `aud` holds the client id (and `azp` is the client id when there are several
+audiences), `exp` has not passed and `iat` is not in the future (2 minutes of clock skew), and
+`nonce` is the one sent. The issuer and both endpoints must be `https://` URLs, and the issuer in
+the discovery document must equal the one set. A Hub whose clock was never set refuses the login
+(`clock`).
+
+**Sessions.** The account name is `oidc:` and the value of `username_claim` (`sub` when it is
+missing; characters a local name may not have become `_`). A local name cannot contain `:`, so the
+two never meet. The role comes from `role_claim` (a string or an array of strings, dots for nested
+objects such as `realm_access.roles`): `admin` when a value is in `admin_values`, else `user` when
+one is in `user_values`, else the login is refused (`no_role`). The session behaves like a
+password session (11.2: 24 hours, RAM only, ends with logout) and also ends when the OpenID Connect
+settings change or are switched off. An OpenID Connect session cannot create personal access
+tokens (`409`): a token belongs to an account in `users.json`.
+
+**Routes.**
+- `GET /api/auth/providers` (open): `{"ok", "providers": [{"id", "label", "login_url"}]}`, the ways to
+  log in besides a password. Holds `{"id": "oidc", ...}` while the settings are complete and
+  authentication is on, else the list is empty.
+- `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback` (open): `302` as above.
+- `POST /api/auth/oidc/handoff` `{"code"}` (open): `401` for a code that is unknown, used,
+  expired or from another address.
+- `GET /api/auth/oidc/config` (admin): the settings without the client secret
+  (`has_client_secret` instead), `usable`, `auth_enabled`, and `redirect_uri_hint`, the redirect
+  URI for the address the request was sent to.
+- `PUT /api/auth/oidc/config` (admin, `POST` too): fields left out keep their value;
+  `client_secret` is replaced when sent (`""` removes it). `400` names a wrong field. The settings
+  are stored in `config/oidc.json` (mode 0600); the backup bundle does not carry them.
+
 ---
 
-## 12. Home Assistant bridge (proposed, roadmap 4.3)
+## 12. Home Assistant bridge (roadmap 4.3)
 
 **Status: partly implemented.** This section fixes the message formats agreed in discussion
 #351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
@@ -5743,8 +5814,9 @@ always the whole catalog: what it does not list is no longer exported.
     standard name where one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
     `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
-    from step 2 of the roadmap on (it needs a change of the RF config push, which today sends
-    command names cut at 22 bytes).
+    from step 2 of the roadmap on: the RF config push sends it to a remote that reports
+    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today these
+    devices are not sent to the remotes at all.
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
     (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
@@ -5932,8 +6004,9 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   `ha` command the device already has keeps pointing at its command after that command leaves
   the export; it is one of the references that keep it (above). `command-delete` removes it.
   It is sent through that device, with its rules.
-- **Remotes.** A remote without the Home Assistant capability (a bit of version report byte 5,
-  allocated in step 2) gets no `HomeAssistant` devices in its Devices list and in activity device
+- **Remotes.** A remote without the Home Assistant capability (`RF_CAP_HA_DEVICES`, bit `0x04`
+  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3, not
+  implemented yet) gets no `HomeAssistant` devices in its Devices list and in activity device
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
   command. A change that touches only `HomeAssistant` devices starts no sync for those remotes.
 - `config_changed` (10.10) is emitted after a catalog that changed something.
@@ -6193,7 +6266,7 @@ MQTT the retained topic `<base>/ha_bridge`:
 - Every role sees this object and the exported devices in the inventory (the registry ids in
   `ha.key`, `area`, `group`, the instance id and name). None of it is secret.
 
-`POST /api/ha-bridge/forget` (admin; a button in the web app comes with the bridge card):
+`POST /api/ha-bridge/forget` (admin; the web app's Home Assistant bridge card under Settings, Integrations has a button for it):
 forgets the stored instance, closes the bridge's connection if there is one, and treats every
 `HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are
 removed at once, the others stay with `exported: false` until their references are gone. When
@@ -6206,7 +6279,7 @@ the place is free from the `ha_bridge` event the forget sends, whose `instance` 
 integration then sends its catalog again. A forget does not reset the 5 s rule of 12.1: that
 catalog may still be answered `429`, and is sent again after `retry_after`.
 
-### 12.7 Sections to change when this is implemented
+### 12.7 Sections changed with it
 
 Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame size), 10.14
 (the snapshot field), 10.15 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic,

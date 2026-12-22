@@ -43,6 +43,7 @@
   import { BT_REMOTE, LivePress } from '../remotes/live-press.svelte';
   import { BT_KEYS } from './bt-layouts';
   import { keyName, type BtKey } from './b25-keys';
+  import { consumerKey, isConsumerId, mappedConsumerKeys, reportedName } from './consumer-keys';
   import {
     autoMap,
     bindingActivity,
@@ -51,6 +52,7 @@
     bindingOf,
     DEFAULT_CONTEXT,
     keyState,
+    resolvedActivities,
     withBinding,
     withLayerSlot,
     withoutAddress,
@@ -131,6 +133,8 @@
   /** The calls that turn the layer shown on from an app, open in a sheet. */
   let apiOpen = $state(false);
   let picked = $state<BtKey | null>(null);
+  /** The keys the Hub has no name for: those the map has, and those pressed since the page opened. */
+  let consumerIds = $state.raw<string[]>([]);
   let note = $state<string | null>(null);
   let saving = $state(false);
   let confirmClear = $state(false);
@@ -237,6 +241,17 @@
     }
   }
 
+  const consumerKeys = $derived(
+    consumerIds.map(consumerKey).filter((key): key is BtKey => key !== null),
+  );
+
+  /** Such a key keeps its place while the page is open, also once it is cleared. */
+  function showConsumerKeys(ids: string[]): void {
+    consumerIds = [...new Set([...consumerIds, ...ids])].sort();
+  }
+
+  const findKey = (id: string | null) => [...BT_KEYS, ...consumerKeys].find((key) => key.id === id);
+
   /** A key unmapped in an activity is described by the default it falls back to. */
   function describe(key: BtKey) {
     const state = keyState(draft, context, key.id, section);
@@ -276,7 +291,7 @@
 
   /** A key by its name, in the grid; one the Hub does not name by its map name. */
   const btKeyName = (id: string) => {
-    const key = BT_KEYS.find((each) => each.id === id);
+    const key = BT_KEYS.find((each) => each.id === id) ?? consumerKey(id);
     return key ? keyName(key) : id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ');
   };
 
@@ -315,7 +330,7 @@
     const name = layerPick === DEFAULT_LAYER ? '' : layerPick;
     const lines: { text: string; api?: boolean }[] = [];
     // This remote's keys first: those that turn the layer on, or how to set one.
-    const here = layerSources(draft.activities, name, activityId);
+    const here = layerSources(resolvedActivities(draft), name, activityId);
     lines.push({
       text: here.length ? sourceLine(here, btKeyName, null) : t('b25.layer_on_key_none'),
     });
@@ -355,8 +370,14 @@
   $effect(() => {
     const event = hub.lastButton ?? null;
     untrack(() => {
-      const id = live.take(event, BT_REMOTE, keyIds);
-      const key = BT_KEYS.find((each) => each.id === id);
+      // Keep the wire name for LivePress so the release matches even on an older Hub.
+      const button = event?.button;
+      const generic = typeof button === 'string' && isConsumerId(button);
+      const id = live.take(event, BT_REMOTE, generic ? [button] : keyIds);
+      if (!id) return;
+      const name = reportedName(id);
+      if (generic && name === id) showConsumerKeys([id]);
+      const key = findKey(name);
       if (!key) return;
       const { action } = describe(key);
       lastPressed = action ? `${keyName(key)}: ${action}` : keyName(key);
@@ -390,6 +411,7 @@
     try {
       const [map, list] = await Promise.all([getBtRemoteMap(http), getActivities(http)]);
       saved = draft = map;
+      showConsumerKeys(mappedConsumerKeys(map));
       activities = list.activities.filter((activity) => activity.id !== POWER_OFF_ID);
     } catch (error) {
       loadError = errorMessage(error);
@@ -493,6 +515,7 @@
       }
       await saveBtRemoteMap(http, { ...next, remote: current.remote ?? draft.remote });
       saved = draft = await getBtRemoteMap(http);
+      showConsumerKeys(mappedConsumerKeys(saved));
       snackbar.show(t('b25.saved'));
     } catch (error) {
       fail(error);
@@ -632,9 +655,10 @@
       {/if}
     </p>
     <BtKeyLayout
+      extra={consumerKeys}
       {describe}
       {inLayer}
-      pressed={live.pressed}
+      pressed={live.pressed && reportedName(live.pressed)}
       onpick={(key) => (picked = context ? key : null)}
     />
   </div>

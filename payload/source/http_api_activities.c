@@ -860,6 +860,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 cJSON_AddStringToObject(suc, "state", rc == 1 ? "queued" : "starting");
                 send_cjson_resp(client_fd, 200, suc);
                 cJSON_Delete(suc);
+            } else if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) {
+                send_json_error(client_fd, 404, "Activity not found");
             } else {
                 send_json_error(client_fd, 500, "Could not build the transition");
             }

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { ActivityStateEvent } from '../../../src/lib/services/types.ts';
 import { activitiesFixture } from '../../../src/test/fixtures/activities.ts';
 import { activityStateRunningFixture } from '../../../src/test/fixtures/activityState.ts';
+import { haBridgeStateFixture } from '../../../src/test/fixtures/haBridge.ts';
 import { hubStatusFixture } from '../../../src/test/fixtures/hubStatus.ts';
 import { customIconsFixture, iconNamesFixture } from '../../../src/test/fixtures/icons.ts';
 import { inventoryFixture } from '../../../src/test/fixtures/inventory.ts';
@@ -26,6 +27,7 @@ const answers: Record<string, unknown> = {
   '/api/settings': hubSettingsFixture,
   '/api/network-status': networkStatusFixture,
   '/api/mqtt-status': mqttStatusResponseFixture,
+  '/api/ha-bridge': { ok: true, ...haBridgeStateFixture },
   '/api/plugins': pluginsFixture,
   '/api/plugins/marketplace': marketplaceFixture,
   '/api/plugins/repositories': { ok: true, repositories: [] },
@@ -51,6 +53,22 @@ const answers: Record<string, unknown> = {
     ],
   },
   '/api/auth/tokens': { ok: true, tokens: [] },
+  '/api/auth/oidc/config': {
+    ok: true,
+    enabled: true,
+    usable: true,
+    auth_enabled: true,
+    issuer: 'https://id.example/realms/home',
+    client_id: 'harmony-hub',
+    has_client_secret: true,
+    redirect_uri: 'http://hub.test/api/auth/oidc/callback',
+    scopes: 'profile',
+    username_claim: 'preferred_username',
+    role_claim: 'groups',
+    admin_values: ['hub-admins'],
+    user_values: ['hub-users'],
+    label: 'Keycloak',
+  },
   '/api/update-status': {
     current_version: '2.4.2',
     remote_version: 'v2.4.2',

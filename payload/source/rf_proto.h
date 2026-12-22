@@ -309,10 +309,17 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
     return (uint8_t)(c >= 255 ? 1 : c + 1);
 }
 
+/* Sub-ID of a Hub frame as the remote's radio delivers it (raw[2] of report 0x20). A stock Hub
+ * radio sends 0x12. The remote's CC2544 keeps air types 0x10-0x12 from any other host to itself
+ * (HID++), so an nRF52840 dongle Hub sends 0x13; the remote takes both. */
+#define RF_SUBID_HUB      0x12
+#define RF_SUBID_HUB_ALT  0x13
+#define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
+
 /* Helper: validate received frame. A new message type must be added here (the last one is
    RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
-    if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
+    if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
