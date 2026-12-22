@@ -1,7 +1,8 @@
 #!/bin/sh
 # Puts the files of an update in place together, so that the Hub never starts new and old programs
 # side by side (issue #917). update.sh, and build/deploy_hub.py from a PC, write every new file as
-# <file>.new, then the list LIST, then run this script; init.sh runs it before it starts anything, for a switch that was cut.
+# <file>.new, then the list LIST, then run this script; init.sh runs it before it starts anything,
+# for a switch that was cut.
 #   LIST: one line "<md5> <file>" per file, then "end". It exists only once every new file is
 #   whole on flash, so the switch can always be finished: a file is either still <file>.new or
 #   already in place. The init.sh on flash must know this script whenever the files are mixed:
