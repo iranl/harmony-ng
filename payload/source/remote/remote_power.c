@@ -99,7 +99,11 @@ static void write_backlight_raw(int raw) {
  * as its square root, so the fade looks even. */
 #define BL_STEP_MS        10
 #define BL_FRAME_SETTLE_MS 30  /* two refreshes (about 70 Hz) after a frame is panned to */
-#define BL_PANEL_SETTLE_MS 120 /* a powered-up panel: the ILI9341 needs up to 120 ms after sleep out */
+/* A powered-up panel, from the start of the unblank: the ILI9341 needs up to 120 ms after sleep
+ * out, which comes about 10 ms into it. The 6.18 panel driver (harmony_ili9340.c) waits that long
+ * itself before the unblank returns, so nothing is left to wait then; a kernel built before it did
+ * returns at once. */
+#define BL_PANEL_SETTLE_MS 130
 #define BL_FIRST_FRAME_MAX_MS 400 /* no frame by then (nothing draws): fade in anyway */
 
 static pthread_mutex_t s_bl_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -158,6 +162,7 @@ static void *backlight_thread(void *arg) {
                     val = to + (d > di ? di + 1 : di);
                 }
             }
+            if (val == 0 && to > 0) val = 1; /* up from dark: the first part of the curve is below 1 */
             if (val != s_bl_raw) {
                 s_bl_raw = val;
                 write_backlight_raw(val); /* under the lock: set_backlight_level() can't cross it */
@@ -220,10 +225,11 @@ void backlight_fade_to(int level, int ms) {
     pthread_mutex_unlock(&s_bl_lock);
 }
 
-/* A wake: dark until the first frame is shown (and a powered-up panel has settled), then a fade up */
-static void backlight_wake_fade_in(int level, bool panel_powered_up) {
+/* A wake: dark until the first frame is shown (and a panel powered up at panel_on_ms, 0 = it was
+ * not, has settled), then a fade up */
+static void backlight_wake_fade_in(int level, uint64_t panel_on_ms) {
     pthread_mutex_lock(&s_bl_lock);
-    s_bl_not_before_ms = panel_powered_up ? get_monotonic_ms() + BL_PANEL_SETTLE_MS : 0;
+    s_bl_not_before_ms = panel_on_ms ? panel_on_ms + BL_PANEL_SETTLE_MS : 0;
     backlight_request_locked(backlight_raw(level), BL_FADE_IN_MS, true);
     pthread_mutex_unlock(&s_bl_lock);
 }
@@ -321,13 +327,15 @@ void fb_set_blank(bool blank) {
     pthread_mutex_lock(&g_render_mutex);
     if (blank) transition_reset(); /* the frame before sleep isn't one to slide away from */
     bool was_on = g_screen_on;
-    bool panel_powered_up = false;
+    uint64_t panel_on_ms = 0; /* when the unblank of a powered-down panel started */
     if (blank) {
         /* Dark before the panel goes down: a kernel that restores the backlight at the unblank
          * then restores 0, and the wake lights it (backlight_wake_fade_in()) */
         set_backlight_level(0);
     }
     if (blank && !g_clean_wake) {
+        /* Both ways here, unlike the unblank below: nobody waits for a blank, so a second call
+         * that does nothing costs nothing */
         if (g_fb_fd >= 0) {
             ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN);
         }
@@ -339,16 +347,17 @@ void fb_set_blank(bool blank) {
         s_panel_powered_down = true;
     } else if (!blank && s_panel_powered_down) {
         set_backlight_level(0); /* the panel is white until it has settled (at a start the logo was lit) */
-        if (g_fb_fd >= 0) {
-            ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_UNBLANK);
-        }
-        int fd = open(FB_BLANK_SYSFS, O_WRONLY);
-        if (fd >= 0) {
-            write(fd, "0\n", 2);
-            close(fd);
+        panel_on_ms = get_monotonic_ms();
+        /* The sysfs file does the same as the ioctl, and a second unblank waits for one more
+         * refresh: only when the ioctl did not work */
+        if (g_fb_fd < 0 || ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_UNBLANK) != 0) {
+            int fd = open(FB_BLANK_SYSFS, O_WRONLY);
+            if (fd >= 0) {
+                write(fd, "0\n", 2);
+                close(fd);
+            }
         }
         s_panel_powered_down = false;
-        panel_powered_up = true;
     }
     g_screen_on = !blank;
     uint64_t now_ms = get_boot_ms(); /* the blank time counts a suspend (get_boot_ms) */
@@ -356,9 +365,9 @@ void fb_set_blank(bool blank) {
     if (g_screen_on) {
         s_last_wake_ms = now_ms;
         uint64_t sleep_sec = s_last_blank_time_ms > 0 ? (now_ms - s_last_blank_time_ms) / 1000 : 0;
-        if (!was_on || panel_powered_up) {
+        if (!was_on || panel_on_ms) {
             /* dark until the first frame is up, then a fade: no white flash at the wake */
-            backlight_wake_fade_in(g_brightness_val, panel_powered_up);
+            backlight_wake_fade_in(g_brightness_val, panel_on_ms);
         } else {
             set_backlight_level(g_brightness_val); /* already lit: a new level, or the same again */
         }
