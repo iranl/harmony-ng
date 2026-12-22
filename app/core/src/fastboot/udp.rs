@@ -347,7 +347,7 @@ mod tests {
                 self.last_packet = packet.clone();
             }
             self.sent += 1;
-            if self.drop_every != 0 && self.sent % self.drop_every == 0 {
+            if self.drop_every != 0 && self.sent.is_multiple_of(self.drop_every) {
                 return;
             }
             let _ = self.socket.send_to(&packet, to);

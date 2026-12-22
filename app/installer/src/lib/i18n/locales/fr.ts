@@ -184,8 +184,7 @@ const fr: InstallerCatalog = {
     before: 'Avant de commencer',
     enter:
       'Débranchez le Hub. Maintenez Pair enfoncé pendant que vous le branchez à cet ordinateur avec un câble USB de données, jusqu’à ce que son voyant devienne orange.',
-    auto:
-      'Un Hub qui n’a pas pu démarrer trois fois de suite est déjà en récupération USB : son voyant est orange.',
+    auto: 'Un Hub qui n’a pas pu démarrer trois fois de suite est déjà en récupération USB : son voyant est orange.',
     pro: 'Un Hub Pro 2400 se répare par le réseau : reliez-le à ce réseau en Ethernet.',
     steps: 'Étapes',
     kernel6_hint: 'Le noyau et le système de fichiers racine de cette version.',

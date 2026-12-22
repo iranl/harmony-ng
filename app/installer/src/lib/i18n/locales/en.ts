@@ -186,8 +186,7 @@ const en = {
     before: 'Before you start',
     enter:
       'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
-    auto:
-      'A Hub that failed to start three times in a row is in USB recovery already: its light is amber.',
+    auto: 'A Hub that failed to start three times in a row is in USB recovery already: its light is amber.',
     pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
     steps: 'Steps',
     kernel6_hint: 'The kernel and the root file system of this release.',

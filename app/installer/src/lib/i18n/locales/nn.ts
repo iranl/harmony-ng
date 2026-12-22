@@ -184,10 +184,8 @@ const nn: InstallerCatalog = {
     before: 'Før du byrjar',
     enter:
       'Kopla frå Huben. Hald inne Pair medan du koplar han til denne datamaskina med ein USB-datakabel, til lampa vert gul.',
-    auto:
-      'Ein Hub som ikkje klarte å starta tre gonger på rad, er alt i USB-gjenoppretting: lampa er gul.',
-    pro:
-      'Ein Hub Pro 2400 vert reparert over nettverket: kopla han til dette nettverket med Ethernet.',
+    auto: 'Ein Hub som ikkje klarte å starta tre gonger på rad, er alt i USB-gjenoppretting: lampa er gul.',
+    pro: 'Ein Hub Pro 2400 vert reparert over nettverket: kopla han til dette nettverket med Ethernet.',
     steps: 'Steg',
     kernel6_hint: 'Kjernen og rotfilsystemet i denne utgåva.',
     verify_hint: 'Huben startar systemet sitt att.',

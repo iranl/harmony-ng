@@ -185,10 +185,8 @@ const nl: InstallerCatalog = {
     before: 'Voordat u begint',
     enter:
       'Koppel de Hub los. Houd Pair ingedrukt terwijl u hem met een USB-datakabel op deze computer aansluit, tot het lampje oranje wordt.',
-    auto:
-      'Een Hub die drie keer na elkaar niet startte, staat al in USB-herstel: het lampje is oranje.',
-    pro:
-      'Een Hub Pro 2400 wordt via het netwerk hersteld: verbind hem via Ethernet met dit netwerk.',
+    auto: 'Een Hub die drie keer na elkaar niet startte, staat al in USB-herstel: het lampje is oranje.',
+    pro: 'Een Hub Pro 2400 wordt via het netwerk hersteld: verbind hem via Ethernet met dit netwerk.',
     steps: 'Stappen',
     kernel6_hint: 'De kernel en het root-bestandssysteem van deze release.',
     verify_hint: 'De Hub start zijn systeem opnieuw.',

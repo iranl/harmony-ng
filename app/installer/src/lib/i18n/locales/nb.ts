@@ -183,8 +183,7 @@ const nb: InstallerCatalog = {
     before: 'Før du begynner',
     enter:
       'Koble fra Huben. Hold inne Pair mens du kobler den til denne datamaskinen med en USB-datakabel, til lampen blir gul.',
-    auto:
-      'En Hub som ikke klarte å starte tre ganger på rad, er allerede i USB-gjenoppretting: lampen er gul.',
+    auto: 'En Hub som ikke klarte å starte tre ganger på rad, er allerede i USB-gjenoppretting: lampen er gul.',
     pro: 'En Hub Pro 2400 repareres over nettverket: koble den til dette nettverket med Ethernet.',
     steps: 'Trinn',
     kernel6_hint: 'Kjernen og rotfilsystemet i denne utgivelsen.',

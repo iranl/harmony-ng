@@ -183,8 +183,7 @@ const it: InstallerCatalog = {
     before: 'Prima di iniziare',
     enter:
       'Scollega l’Hub. Tieni premuto Pair mentre lo colleghi a questo computer con un cavo USB dati, finché la sua luce diventa ambra.',
-    auto:
-      'Un Hub che non è riuscito ad avviarsi tre volte di seguito è già in ripristino USB: la sua luce è ambra.',
+    auto: 'Un Hub che non è riuscito ad avviarsi tre volte di seguito è già in ripristino USB: la sua luce è ambra.',
     pro: 'Un Hub Pro 2400 si ripara via rete: collegalo a questa rete via Ethernet.',
     steps: 'Passaggi',
     kernel6_hint: 'Il kernel e il file system root di questa release.',

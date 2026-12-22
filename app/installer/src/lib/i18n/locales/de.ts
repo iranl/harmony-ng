@@ -186,10 +186,8 @@ const de: InstallerCatalog = {
     before: 'Bevor Sie beginnen',
     enter:
       'Trennen Sie den Hub. Halten Sie Pair gedrückt, während Sie ihn mit einem USB-Datenkabel an diesen Computer anschließen, bis seine Leuchte gelb wird.',
-    auto:
-      'Ein Hub, der dreimal hintereinander nicht starten konnte, ist bereits in der USB-Wiederherstellung: seine Leuchte ist gelb.',
-    pro:
-      'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
+    auto: 'Ein Hub, der dreimal hintereinander nicht starten konnte, ist bereits in der USB-Wiederherstellung: seine Leuchte ist gelb.',
+    pro: 'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
     steps: 'Schritte',
     kernel6_hint: 'Der Kernel und das Root-Dateisystem dieses Releases.',
     verify_hint: 'Der Hub startet sein System neu.',

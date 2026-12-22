@@ -335,7 +335,7 @@ fn run_fastboot(udp: Option<&str>, command: &FastbootCommand, json: bool) -> Res
 fn progress_printer(json: bool) -> impl FnMut(u64, u64) {
     let mut shown = None;
     move |done, total| {
-        let percent = if total == 0 { 100 } else { done * 100 / total };
+        let percent = (done * 100).checked_div(total).unwrap_or(100);
         if json || shown.is_some_and(|last| percent < last + 10 && percent != 100) {
             return;
         }

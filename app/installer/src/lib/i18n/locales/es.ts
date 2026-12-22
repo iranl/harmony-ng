@@ -184,8 +184,7 @@ const es: InstallerCatalog = {
     before: 'Antes de empezar',
     enter:
       'Desconecte el Hub. Mantenga pulsado Pair mientras lo conecta a este ordenador con un cable USB de datos, hasta que su luz se ponga ámbar.',
-    auto:
-      'Un Hub que no pudo arrancar tres veces seguidas ya está en recuperación por USB: su luz es ámbar.',
+    auto: 'Un Hub que no pudo arrancar tres veces seguidas ya está en recuperación por USB: su luz es ámbar.',
     pro: 'Un Hub Pro 2400 se repara por la red: conéctelo a esta red por Ethernet.',
     steps: 'Pasos',
     kernel6_hint: 'El kernel y el sistema de archivos raíz de esta versión.',

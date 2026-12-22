@@ -741,7 +741,7 @@ mod tests {
                 } if s.done_bytes.is_some() => Some(s.clone()),
                 _ => None,
             })
-            .last()
+            .next_back()
             .unwrap();
         assert!(last.uncut);
         assert_eq!(

@@ -358,6 +358,7 @@ fn resumes_with_skipped_steps_on_the_hub_it_names() {
     let options = StartOptions::Hub {
         hub_ip: Some("192.0.2.10".into()),
         start_fresh: true,
+        uboot_ng: false,
     };
     let fake = start_with("resume", &options);
     let mut skipped = Vec::new();

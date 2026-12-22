@@ -87,6 +87,11 @@ class FakeHub:
     def push(self, local, remote):
         self.pushed.append(remote)
 
+    def mtd_if_any(self, name):
+        """as the real Hub: the partition when it has one (the test's mtd), else an empty string"""
+        mtd = getattr(self, "mtd", None)
+        return mtd(name) if mtd else ""
+
     def close(self):
         self.cmds.append("(session closed)")
 
