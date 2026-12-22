@@ -43,6 +43,14 @@ if command -v setarch >/dev/null 2>&1 && setarch "$(uname -m)" -R true 2>/dev/nu
 else
     echo "[*] SKIP: test_orch_thread under TSan (setarch -R not available)"
 fi
+# The step contract: waiting for an acknowledgement, the second send, the question, a failed transition, with a transport on another thread (orchestrator.c); also under ThreadSanitizer
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_contract" "$SCRIPT_DIR/test_orch_contract.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_contract"
+if command -v setarch >/dev/null 2>&1 && setarch "$(uname -m)" -R true 2>/dev/null; then
+    build_test -Wall -O1 -g -fsanitize=thread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_contract_tsan" "$SCRIPT_DIR/test_orch_contract.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
+        TSAN_OPTIONS=halt_on_error=1 setarch "$(uname -m)" -R "$BUILD_DIR/test_orch_contract_tsan"
+else
+    echo "[*] SKIP: test_orch_contract under TSan (setarch -R not available)"
+fi
 # A timed hold (hw_hold.c): press, a hold every 300 ms, release; the same for MQTT, sequence steps and Test Live
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hw_hold" "$SCRIPT_DIR/test_hw_hold.c" "$REPO_ROOT/payload/source/hw_hold.c" && "$BUILD_DIR/test_hw_hold"
 # Hub init.sh log cap in a host sandbox (every log in /tmp is capped)

@@ -73,6 +73,15 @@ int run_bt_saved_script(const char *type, const char *bdaddr, const char *script
 }
 #if ORCH_STUBS_BUILDER
 int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
+/* the device state, of every device: -1 unknown, 0 off, 1 on, read at s_dev_read_ms (0: now) */
+static int s_dev_state = -1;
+static long long s_dev_read_ms;
+int device_state_power(const char *dev_id, long long *read_ms, int *link) {
+    (void)dev_id;
+    *read_ms = s_dev_read_ms ? s_dev_read_ms : (long long)get_now_ms();
+    *link = 0;
+    return s_dev_state;
+}
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
@@ -188,8 +197,23 @@ static orch_step_t *tail_step(plan_t *p, int anchor, uint32_t offset, const char
     return &b->step;
 }
 
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
-void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
+/* what the last plan was built from: "from B stop 2 tv=1 av=0" ("-" without a takeover) */
+static char s_built_from[256];
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+    if (!warm) return;
+    s_built_from[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        size_t l = strlen(s_built_from);
+        snprintf(s_built_from + l, sizeof(s_built_from) - l, " %s=%d", warm[i].device_id, !warm[i].off);
+    }
+}
+void orch_build_set_takeover(const orch_takeover_t *t) {
+    if (!t) return;
+    char devices[sizeof(s_built_from)];
+    snprintf(devices, sizeof(devices), "%s", s_built_from);
+    snprintf(s_built_from, sizeof(s_built_from), "from %.31s stop %d%.180s", t->interrupted ? t->interrupted : "-",
+             t->stop_done, devices);
+}
 int orch_build_steps(const char *current_id, const char *target_id, orch_step_t *main_steps, size_t max_main,
                      size_t *main_count_out, orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms) {
@@ -207,7 +231,8 @@ int orch_build_steps(const char *current_id, const char *target_id, orch_step_t 
     }
     return -1;
 }
-/* a device-power job's plan: the power command, then a warm-up of 50 ms */
+/* a device-power job's plan: the power command (with this contract), then a warm-up of 50 ms */
+static int s_job_complete, s_job_on_fail;
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max, size_t *count_out,
                             orch_device_power_info_t *info, int use_state) {
     (void)use_state;
@@ -215,6 +240,9 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     memset(info, 0, sizeof(*info));
     steps[0] = mk(STEP_ACT_DEVICE_CMD, device_id, on ? "PowerOn" : "PowerOff", 10);
     steps[0].power_cmd = 1;
+    steps[0].complete = (uint8_t)s_job_complete;
+    steps[0].on_fail = (uint8_t)s_job_on_fail;
+    steps[0].retry = ORCH_RETRY_YES;
     steps[1] = mk(STEP_ACT_DELAY, NULL, NULL, 50);
     *count_out = 2;
     info->power_steps = 1;
@@ -231,6 +259,7 @@ static __attribute__((unused)) void forget(void) {
     left_set("", 0);
     g_warm_n = 0;
     g_stop_done = 0;
+    memset(g_flight, 0, sizeof(g_flight));
     queue_unlock();
 }
 

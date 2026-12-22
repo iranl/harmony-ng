@@ -27,6 +27,9 @@
  *     release included, when another transition has taken over meanwhile
  * 14. a cancel keeps what the interrupted transition had switched: the next start sends no toggle
  *     twice, a power off reaches what is on
+ * 15. a power command whose refusal comes later: the device is as it was before it, whatever was
+ *     sent since
+ * 16. abort on a tail step: the power steps behind it still go out
  */
 #include <time.h>
 #include <pthread.h>
@@ -61,7 +64,17 @@ static int rec_file(const char *path, const char *text) {
 
 static char s_ctx[1024]; /* "tv/PowerOn=A#1 ": each command with its activity and step number */
 static const char *s_fail_cmd = ""; /* "device/command" that cannot be sent */
+static int s_late;                  /* the result of a command comes later: late() */
+static unsigned s_late_token;       /* of the last one */
+static void late(unsigned token, const char *result) {
+    orch_step_result(token, result, "timed out");
+    orch_tick();
+}
 int stub_send(const char *device, const char *command, int action) {
+    if (s_late && g_ha_ctx->step_token) {
+        s_late_token = g_ha_ctx->step_token;
+        g_ha_ctx->step_begun = 1;
+    }
     char what[128];
     snprintf(what, sizeof(what), "%s/%s", device, command);
     size_t l = strlen(s_ctx);
@@ -227,6 +240,7 @@ static void from(const char *act_id) {
     orch_cancel();
     orch_tick();
     forget();
+    s_late = 0;
     s_now_ms += 100000;
     memset(&s_state, 0, sizeof(s_state));
     s_fail_cmd = "";
@@ -301,6 +315,15 @@ static void t_switch_during_start(void) {
     run_out();
     check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/Tuner",
                 "the amp is on: the toggle in S's own sequence is left out");
+}
+
+static orch_step_t *queued(const char *command) {
+    for (size_t i = 0; i < g_queue_len; i++)
+        if (strcmp(g_queue[i].command_name, command) == 0) return &g_queue[i];
+    for (size_t i = 0; i < g_bg_len; i++)
+        if (strcmp(g_bg_queue[i].step.command_name, command) == 0) return &g_bg_queue[i].step;
+    printf("  no step %s\n", command);
+    exit(1);
 }
 
 static void t_leaving(void) {
@@ -599,6 +622,14 @@ static void t_job(void) {
     check(at("send amp/Tuner") - at("send amp/PowerToggle") >= 1600, "and waits for the amp's warm-up");
     from("-1");
     orch_power_device("amp", 1, 0, &info, NULL);
+    go("C");
+    s_fail_cmd = "amp/PowerToggle";
+    run_to("send amp/PowerToggle");
+    s_fail_cmd = "";
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a command that cannot be sent: the amp is off, C powers it on");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
     run_to("send amp/PowerToggle");
     go("C");
     run_to("send lamp/PowerToggle");
@@ -611,6 +642,29 @@ static void t_job(void) {
     run_out();
     check_sends("send box/Sleep | send box/close | send tv/PowerOff | send box/close",
                 "both go out, then the power off, which does not send Sleep again");
+    from("B");
+    orch_power_device("box", 0, 0, &info, NULL);
+    queued("Sleep")->complete = STEP_COMPLETE_ACKED;
+    s_late = 1;
+    run_to("send box/Sleep");
+    s_late = 0;
+    run_ms(5);
+    check(go("-1") == 1, "a power off while the job's first command waits for its acknowledgement: queued");
+    uint64_t next = next_move_ms(s_now_ms);
+    check(next && next <= s_now_ms, "the machine moves at once");
+    run_to("send tv/PowerOff");
+    check(at("send box/close") == 600 && at("send tv/PowerOff") <= 601, "the job's gaps are kept, the wait is not");
+    from("A");
+    orch_power_device("tv", 0, 0, &info, NULL);
+    queued("PowerOff")->complete = STEP_COMPLETE_ACKED;
+    s_late = 1;
+    run_to("send tv/PowerOff");
+    s_late = 0;
+    check(go("C") == 0, "a switch while its last command waits: at once");
+    late(s_late_token, "failed");
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 2, "a refusal that comes then still counts: the TV is still on, the next plan powers it off");
     from("A");
     orch_power_device("tv", 0, 0, &info, NULL);
     check(go("B") == 1, "the TV off, then a switch to B, which uses it as A does");
@@ -768,6 +822,7 @@ static void t_cancel(void) {
     run_out();
     check_sends("send amp/PowerToggle | send lamp/PowerToggle", "asked again: only the lamp is still on");
     cancel_after("A", "-1", "send tv/Hdmi2");
+    check(g_stop_done == 0, "A's stop sequence is over: the Hub is in PowerOff");
     go("-1");
     run_out();
     check(count("send tv/PowerOff") == 1 && count("send amp/PowerToggle") == 1, "a power off cancelled before its power steps, again");
@@ -784,6 +839,18 @@ static void t_cancel(void) {
     go("A");
     run_out();
     check(count("send box/close") == 1, "a link still to be closed is closed by the next start");
+
+    from("-1");
+    go("A");
+    s_late = 1;
+    run_to("send tv/PowerOn");
+    s_late = 0;
+    orch_cancel();
+    late(s_late_token, "failed");
+    check(at_boundary() && !busy_or_sending(), "a refusal after the cancel");
+    go("A");
+    run_out();
+    check(count("send tv/PowerOn") == 2, "it counts: the TV is not on");
 
     from("A");
     orch_toggle_t tg[4];
@@ -814,6 +881,142 @@ static void t_cancel(void) {
     check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1", "a job after a cancelled start: both are known to be on");
 }
 
+static void t_late(void) {
+    printf("[-] 15. a refusal that comes later\n");
+    orch_toggle_t tg[4];
+    size_t n = 0;
+    for (int abort = 0; abort < 2; abort++) {
+        from("A");
+        orch_repair_activity("A", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0);
+        if (abort) {
+            queued("PowerOn")->complete = STEP_COMPLETE_ACKED;
+            queued("PowerOn")->on_fail = STEP_ON_FAIL_ABORT;
+        }
+        s_late = 1;
+        run_to("send tv/PowerOn");
+        s_late = 0;
+        run_ms(5);
+        late(s_late_token, "failed");
+        check(orch_is_busy() == !abort, abort ? "Help ends when its power on is refused" : "Help goes on after a refused power on");
+        if (abort) s_now_ms += 3600000;
+        go("-1");
+        run_out();
+        check(count("send tv/PowerOff") == 1, "a power off then: the TV, on under A, goes off");
+    }
+    for (int k = 0; k < 2; k++) { /* 0 the discrete power on of tv, 1 the toggle of amp */
+        const char *to = k ? "C" : "A", *on = k ? "send amp/PowerToggle" : "send tv/PowerOn", *off = k ? on : "send tv/PowerOff";
+        from("-1");
+        go(to);
+        s_late = 1;
+        run_to(on);
+        s_late = 0;
+        unsigned first = s_late_token;
+        run_ms(5);
+        go("-1");
+        run_to(off);
+        run_ms(5);
+        go(to);
+        run_to(on);
+        run_ms(5);
+        late(first, "failed");
+        rec_clear();
+        go("-1");
+        run_out();
+        /* tv: off, off, on. amp: nothing, toggled on, toggled off */
+        check(count(off) == !k, k ? "the first of three toggles did nothing: the amp is off, no fourth one"
+                                  : "an old power on fails after a newer one: the TV is on, and goes off");
+    }
+    from("-1");
+    go("C");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    run_ms(5);
+    go("-1");
+    run_to("send amp/PowerToggle");
+    run_ms(5);
+    late(s_late_token, "failed");
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "the first of two toggles did nothing: the amp is on, no third one");
+    from("B");
+    go("C");
+    s_late = 1;
+    run_to("send tv/PowerOff");
+    s_late = 0;
+    run_ms(5);
+    late(s_late_token, "failed");
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 2, "a refused power off: the next plan sends it again");
+    from("-1");
+    go("A");
+    s_late = 1;
+    run_to("send tv/PowerOn");
+    s_late = 0;
+    s_state.id = "tv";
+    s_state.on = 0;
+    s_state.read_ms = s_now_ms + 1;
+    run_ms(5);
+    go("C"); /* the state says that the TV is off */
+    s_state.id = NULL;
+    late(s_late_token, "failed");
+    go("A");
+    run_out();
+    check(count("send tv/PowerOn") == 2 && in("A"), "a state newer than the command: its failure changes nothing more");
+    from("-1");
+    go("C");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    s_state.id = "amp";
+    s_state.on = 0;
+    s_state.read_ms = s_now_ms + 1;
+    run_ms(5);
+    go("A"); /* it will send the toggle again, after the TV's power on */
+    s_state.id = NULL;
+    run_to("send tv/PowerOn");
+    late(s_late_token, "failed");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "nor for a toggle: the amp is off");
+}
+
+static void t_tail_abort(void) {
+    printf("[-] 16. abort on a tail step\n");
+    from("A");
+    go("H");
+    run_to("state running H*");
+    queued("PowerOff")->on_fail = STEP_ON_FAIL_ABORT;
+    s_fail_cmd = "tv/PowerOff";
+    run_out();
+    s_fail_cmd = "";
+    check(count("send amp/PowerToggle") == 1, "the amp behind the refused power off of the TV still goes off");
+    from("-1");
+    go("B");
+    run_to("state running B*");
+    orch_bg_step_t extra[3];
+    memset(extra, 0, sizeof(extra));
+    for (int i = 0; i < 3; i++) {
+        extra[i].step = *queued("Hdmi2");
+        extra[i].anchor_step = 4;
+        extra[i].target_time_ms = s_now_ms + 100 + (uint64_t)i * 100;
+    }
+    extra[0].step.on_fail = STEP_ON_FAIL_ABORT;
+    snprintf(extra[1].step.command_name, sizeof(extra[1].step.command_name), "Menu");
+    extra[1].step.macro_group = 9; /* a macro that powers the TV off: Menu, then Off */
+    extra[2].step.macro_group = 9;
+    snprintf(extra[2].step.command_name, sizeof(extra[2].step.command_name), "Off");
+    snprintf(extra[2].step.power_dev, sizeof(extra[2].step.power_dev), "tv");
+    extra[2].step.power_dir = ORCH_DIR_OFF;
+    orch_enqueue_bg_steps(extra, 3);
+    s_fail_cmd = "tv/Hdmi2";
+    rec_clear();
+    run_out();
+    s_fail_cmd = "";
+    check_sends("send tv/Hdmi2 | send tv/Menu | send tv/Off", "a macro with a power step goes out whole");
+}
+
 int main(void) {
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
@@ -832,6 +1035,8 @@ int main(void) {
     t_files();
     t_context();
     t_cancel();
+    t_late();
+    t_tail_abort();
     orch_cancel();
     unlink("/tmp/activity_target");
     unlink("/tmp/activity_state");

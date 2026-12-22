@@ -45,6 +45,7 @@ const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 1; }
 int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 1; }
+int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
 int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }

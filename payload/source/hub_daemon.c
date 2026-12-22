@@ -2,6 +2,7 @@
 #include "config_store.h"
 #include "platform.h"
 #include "orchestrator.h"
+#include "device_command.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
@@ -332,6 +333,7 @@ int main(int argc, char **argv) {
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
+    dcmd_set_step_listener(orch_step_result);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 

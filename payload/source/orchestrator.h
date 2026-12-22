@@ -69,9 +69,23 @@ typedef struct {
      * any other step. on: the device is up ready_ms after the step went out. */
     char power_dev[32];
     uint8_t power_dir;
+    uint8_t power_toggle; /* a toggle, not a discrete power command */
     uint32_t ready_ms;
     uint16_t stop_idx; /* a step of the leaving activity's stop sequence: its place there, from 1 */
+    /* the step contract (docs/ACTIVITY_FSM_DESIGN.md 4): STEP_COMPLETE_*, STEP_ON_FAIL_*
+     * (step_contract.h); of a macro sent inline, each of its commands has the macro step's */
+    uint8_t complete;
+    uint8_t on_fail;
+    uint8_t retry;   /* ORCH_RETRY_*: whether the command's class allows a second send */
+    uint8_t retried; /* it was sent again: not a third time */
 } orch_step_t;
+
+/* orch_step_t.retry, from the class of the step's command (design section 6) */
+enum {
+    ORCH_RETRY_NO = 0, /* a toggle, a step, an action: sent twice it does something else */
+    ORCH_RETRY_YES,    /* a discrete power command, an input, a wake key */
+    ORCH_RETRY_STATE   /* a power toggle: only when the device state says it did not switch */
+};
 
 typedef struct {
     orch_step_t step;
@@ -145,9 +159,30 @@ typedef void (*orch_progress_cb)(const char *activity_id, orch_state_t state,
                                  const char *step_desc, int step_error, int failed_steps,
                                  void *user_data);
 
+/* What a step's frame says besides the callback's arguments (docs/API.md 14.2) */
+typedef struct {
+    const char *result;   /* "sent", "acked", "skipped", "failed", "waiting"; NULL: the step sends nothing */
+    const char *complete; /* the step's criterion, "" none */
+    const char *reason;   /* "" none */
+    uint32_t elapsed_ms;  /* since the step's command began to go out */
+    uint32_t ask_ms;      /* the step waits this long at most for orch_step_answer(), 0: no question */
+} orch_frame_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Inside the progress callback: the frame's step fields, NULL when the frame is about no step */
+const orch_frame_t *orch_progress_frame(void);
+
+/* The result of a sequence step's command (dcmd_step_fn, device_command.h), from any thread */
+void orch_step_result(unsigned token, const char *result, const char *reason);
+
+/* The user's answer to a failed step with "on_fail": "ask": send it again, go on without it, or
+ * end the transition. step: the number of the step asked about, 0 for whatever waits. 0, -3 when
+ * no such step waits for an answer. */
+typedef enum { ORCH_ANSWER_RETRY, ORCH_ANSWER_SKIP, ORCH_ANSWER_ABORT } orch_answer_t;
+int orch_step_answer(int step, orch_answer_t answer);
 
 /* Initialize the orchestrator */
 int orch_init(void);
@@ -192,6 +227,17 @@ int orch_get_queued_activity(char *buf, size_t len);
  * orchestrator's lock. Read one by one, a reader could take "not busy" from the end of one
  * transition and "nothing queued" from the start of the queued one, and report an idle Hub
  * that was about to switch. */
+/* A step the user has to know about: it waits for an answer (ask), or it ended its transition
+ * (failed), until the next transition or a cancel */
+typedef struct {
+    enum { ORCH_PROBLEM_NONE = 0, ORCH_PROBLEM_ASK, ORCH_PROBLEM_FAILED } kind;
+    char activity[32]; /* where the transition goes, or went */
+    int step;          /* the number of its activity_progress frame */
+    char device[32];
+    char command[64];
+    char reason[96];
+} orch_problem_t;
+
 typedef struct {
     char activity[32];
     char target[32];  /* where a running transition goes ("-1": a power off); activity when not busy */
@@ -199,8 +245,11 @@ typedef struct {
     int busy;
     int sending;
     char queued[32]; /* "" when nothing is queued */
+    orch_problem_t problem;
 } orch_status_t;
 void orch_get_status(orch_status_t *st);
+/* Adds the problem as "ask" or "failed" to the activity's state (docs/API.md 4.1, 14.2) */
+void orch_problem_json(const orch_problem_t *pr, cJSON *to);
 
 /*
  * Power off all devices in current activity.

@@ -4,6 +4,7 @@
 #include "config_sanitize.h"
 #include "device_state.h"
 #include "step_value.h"
+#include "step_contract.h"
 /* a step's fixed value is copied whole from the stored step (12.4) */
 _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "activity_step value size");
 _Static_assert(sizeof(((orch_step_t *)0)->value) == STEP_VALUE_MAX, "orch_step_t value size");
@@ -33,6 +34,11 @@ static void step_texts_whole(orch_step_t *s) {
     s->command_name[utf8_cut_len(s->command_name, strlen(s->command_name))] = '\0';
 }
 
+static void step_contract_take(orch_step_t *s, const struct activity_step *st) {
+    s->complete = st->complete;
+    s->on_fail = st->on_fail;
+}
+
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix) {
     if (!steps || !count || !st || *count >= ORCH_MAX_STEPS) return;
     memset(&steps[*count], 0, sizeof(orch_step_t));
@@ -53,8 +59,10 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
         strncpy(steps[*count].command_name, st->command, sizeof(steps[*count].command_name) - 1);
         steps[*count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
         snprintf(steps[*count].description, sizeof(steps[*count].description), "%s: %s", prefix, st->command);
+        step_contract_take(&steps[*count], st);
     } else {
         steps[*count].type = STEP_ACT_DEVICE_CMD;
+        step_contract_take(&steps[*count], st);
         strncpy(steps[*count].device_id, st->device_id, sizeof(steps[*count].device_id) - 1);
         strncpy(steps[*count].command_name, st->command, sizeof(steps[*count].command_name) - 1);
         strncpy(steps[*count].command_id, st->command_id, sizeof(steps[*count].command_id) - 1);
@@ -120,29 +128,37 @@ static int in_power_seq(const struct ir_device *dev, const char *command, int on
     return 0;
 }
 
+/* The command's class decides what it is, not its name: a HomeAssistant device's, or one given in the
+ * configuration */
+static int by_class(const struct ir_device *dev, const struct ir_command *c) {
+    return dev->is_ha || c->cls_set;
+}
+
+static const struct ir_command *dev_command(const struct ir_device *dev, const char *command) {
+    for (int k = 0; dev && k < dev->command_count; k++)
+        if (strcasecmp(dev->commands[k].name, command) == 0) return &dev->commands[k];
+    return NULL;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
- * both: by name, and for a HomeAssistant device by its class only (docs/API.md 12.2: a scene named
- * "Power" is never a power command). A command that both power sequences of the device name is
+ * both: by its class, the explicit one ("class", docs/API.md 3.5) or the one of its name; for a
+ * HomeAssistant device never by name alone (12.2: a scene named "Power" is not a power command). A command that both power sequences of the device name is
  * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
  * device gets it as its power-on and power-off sequence), and sending it as a plain command
  * switched an "on" device off. */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
-    if (dev && dev->is_ha) {
-        for (int k = 0; k < dev->command_count; k++) {
-            if (strcasecmp(dev->commands[k].name, command) != 0) continue;
-            const char *cls = dev->commands[k].cls;
-            return strcmp(cls, on ? "power_on" : "power_off") == 0 || strcmp(cls, "power_toggle") == 0;
-        }
-        return 0;
-    }
+    const struct ir_command *c = dev_command(dev, command);
+    if (dev && dev->is_ha && !c) return 0;
+    if (c && by_class(dev, c))
+        return strcmp(c->cls, on ? "power_on" : "power_off") == 0 || strcmp(c->cls, "power_toggle") == 0;
     if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
 
 /* The command the engine sends to power the device on (1) or off (0) without a power sequence:
- * the discrete command, else the toggle; for a HomeAssistant device chosen by class (12.2), and
+ * the discrete command, else the toggle, by class (cmd_is_power()); for a HomeAssistant device
  * never one Home Assistant no longer exports (it would only answer 409) while another one is */
 static const struct ir_command *power_cmd(const struct ir_device *dev, int on) {
     for (int pass = 0; pass < (dev->is_ha ? 2 : 1); pass++) {
@@ -150,15 +166,15 @@ static const struct ir_command *power_cmd(const struct ir_device *dev, int on) {
         for (int k = 0; k < dev->command_count; k++) {
             const struct ir_command *c = &dev->commands[k];
             if (skip_unexported && c->unexported) continue;
-            if (dev->is_ha ? strcmp(c->cls, on ? "power_on" : "power_off") == 0
-                           : strcasecmp(c->name, on ? "PowerOn" : "PowerOff") == 0)
+            if (by_class(dev, c) ? strcmp(c->cls, on ? "power_on" : "power_off") == 0
+                                 : strcasecmp(c->name, on ? "PowerOn" : "PowerOff") == 0)
                 return c;
         }
         for (int k = 0; k < dev->command_count; k++) {
             const struct ir_command *c = &dev->commands[k];
             if (skip_unexported && c->unexported) continue;
-            if (dev->is_ha ? strcmp(c->cls, "power_toggle") == 0
-                           : (strcasecmp(c->name, "PowerToggle") == 0 || strcasecmp(c->name, "Power") == 0))
+            if (by_class(dev, c) ? strcmp(c->cls, "power_toggle") == 0
+                                 : (strcasecmp(c->name, "PowerToggle") == 0 || strcasecmp(c->name, "Power") == 0))
                 return c;
         }
     }
@@ -191,8 +207,10 @@ static void append_device_power(orch_step_t *main_steps, size_t *count, size_t m
                 main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                 snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
                          "%s %s: %s", pfx, dev->name, st->command);
+                step_contract_take(&main_steps[main_count], st);
             } else {
                 main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
+                step_contract_take(&main_steps[main_count], st);
                 strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
                 strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
                 strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
@@ -525,6 +543,8 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         o->caller = in->caller;
         o->macro_group = group;
         o->stop_idx = in->stop_idx;
+        o->complete = in->complete;
+        o->on_fail = in->on_fail;
         if (ms[k].is_delay) {
             o->type = STEP_ACT_DELAY;
             o->delay_ms = ms[k].delay_ms;
@@ -551,6 +571,7 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
             last = 0;
             snprintf(out[k].power_dev, sizeof(out[k].power_dev), "%s", in->power_dev);
             out[k].power_dir = in->power_dir;
+            out[k].power_toggle = in->power_toggle;
             out[k].ready_ms = in->power_dir == ORCH_DIR_ON ? rest : 0;
         }
     }
@@ -614,9 +635,10 @@ static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *b
 static int step_is_power(const struct ir_inventory *inv, const orch_step_t *s, int on);
 static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_t *s);
 
-static void set_power(orch_step_t *s, const char *dev_id, int dir, uint32_t ready_ms) {
+static void set_power(const struct ir_inventory *inv, orch_step_t *s, const char *dev_id, int dir, uint32_t ready_ms) {
     snprintf(s->power_dev, sizeof(s->power_dev), "%s", dev_id);
     s->power_dir = (uint8_t)dir;
+    s->power_toggle = (uint8_t)step_is_power_toggle(inv, s);
     s->ready_ms = ready_ms;
 }
 
@@ -637,7 +659,7 @@ static void mark_device_power(const struct ir_inventory *inv, orch_step_t *steps
     if (hit == to) return;
     uint32_t ready = on && dev->power_on_delay > 0 ? (uint32_t)dev->power_on_delay : 0;
     for (size_t i = hit; on && i < to; i++) ready += steps[i].delay_ms + steps[i].hold_ms;
-    set_power(&steps[hit], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, ready);
+    set_power(inv, &steps[hit], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, ready);
 }
 
 /* A power command in an activity's own sequence, a stop's (on = 0) or a start's (a toggle: that
@@ -647,8 +669,53 @@ static void mark_sequence_step(const struct ir_inventory *inv, orch_step_t *s, i
     int dir = step_is_power(inv, s, on) ? on : step_is_power(inv, s, !on) ? !on : -1;
     const struct ir_device *dev = dir >= 0 ? inv_device(inv, s->device_id) : NULL;
     if (!dev || (!dir && !dev_on(dev->id, current))) return;
-    set_power(s, dev->id, dir ? ORCH_DIR_ON : ORCH_DIR_OFF,
+    set_power(inv, s, dev->id, dir ? ORCH_DIR_ON : ORCH_DIR_OFF,
               dir ? s->delay_ms + s->hold_ms + (dev->power_on_delay > 0 ? (uint32_t)dev->power_on_delay : 0) : 0);
+}
+
+/* The device powers on with a command its power-on sequence knows no class for: a key that wakes it
+ * ("Home", "Wake"), the only kind of command that sequence has for the power */
+static int is_wake_key(const struct ir_inventory *inv, const struct ir_device *dev, const char *command) {
+    if (!in_power_seq(dev, command, 1)) return 0;
+    for (int k = 0; k < dev->power_on_count; k++) {
+        if (dev->power_on_steps[k].command[0] && cmd_is_power(inv, dev->id, dev->power_on_steps[k].command, 1)) return 0;
+    }
+    return 1;
+}
+
+/* 1 when the device's inputs list (docs/API.md 3.7) names the command */
+static int is_input_command(const char *dev_id, const char *command) {
+    config_store_lock();
+    unsigned revision = 0;
+    int pos = 0, hit = 0;
+    const cJSON *inputs = NULL, *e = NULL;
+    (void)config_input_profile(dev_id, &revision, &pos, &inputs);
+    cJSON_ArrayForEach(e, inputs) {
+        const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "command"));
+        hit = hit || (c && strcasecmp(c, command) == 0);
+    }
+    config_store_unlock();
+    return hit;
+}
+
+/* Whether the step's command may be sent again after it failed, by its class (design section 6) */
+static int retry_rule(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return ORCH_RETRY_NO;
+    int kind_on = step_is_power(inv, s, 1), kind_off = step_is_power(inv, s, 0);
+    if (kind_on || kind_off) return kind_on && kind_off ? ORCH_RETRY_STATE : ORCH_RETRY_YES;
+    const struct ir_device *dev = inv_device(inv, s->device_id);
+    const struct ir_command *c = dev_command(dev, s->command_name);
+    char cls[16];
+    if (c) snprintf(cls, sizeof(cls), "%s", c->cls);
+    else ha_command_class(NULL, s->command_name, cls, sizeof(cls));
+    if (strcmp(cls, "input") == 0 || strcmp(cls, "wake") == 0) return ORCH_RETRY_YES;
+    if (strcmp(cls, "action") != 0 || (c && c->cls_set)) return ORCH_RETRY_NO;
+    return is_input_command(s->device_id, s->command_name) || (dev && is_wake_key(inv, dev, s->command_name))
+               ? ORCH_RETRY_YES : ORCH_RETRY_NO;
+}
+
+static void set_retry_rule(const struct ir_inventory *inv, orch_step_t *s) {
+    if (s->on_fail == STEP_ON_FAIL_RETRY) s->retry = (uint8_t)retry_rule(inv, s);
 }
 
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -1012,6 +1079,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
     /* the macros of the sequences go out inline; the Switched points move by their steps */
     main_count = expand_main_macros(has_ir ? ir_inv : NULL, main_steps, main_count, max_with_marker);
     if (bg_steps) bg_count = expand_bg_macros(has_ir ? ir_inv : NULL, bg_steps, bg_count, max_bg);
+    for (size_t i = 0; i < main_count; i++) set_retry_rule(has_ir ? ir_inv : NULL, &main_steps[i]);
+    for (size_t b = 0; bg_steps && b < bg_count; b++) set_retry_rule(has_ir ? ir_inv : NULL, &bg_steps[b].step);
     t_sim = 0;
     for (size_t i = 0; i < main_count; i++) {
         if (main_steps[i].type == STEP_ACT_STOP_SWITCHED) t_sw1 = t_sim;
@@ -1133,13 +1202,14 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
             /* which failed step uncounts the device (orch_tick): a power command of this direction */
             steps[i].power_cmd = (uint8_t)step_is_power(ir_inv, &steps[i], on);
-            if (steps[i].power_cmd) set_power(&steps[i], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, 0);
+            if (steps[i].power_cmd) set_power(ir_inv, &steps[i], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, 0);
             if (w != i) steps[w] = steps[i];
             w++;
         }
         count = w;
         /* a power command that is a macro: its steps go out inline, the warm-up after them */
         count = expand_main_macros(ir_inv, steps, count, max_cmds);
+        for (size_t i = 0; i < count; i++) set_retry_rule(ir_inv, &steps[i]);
         info->power_steps = count;
         /* a sequence left with delays only (or none at all) sends nothing */
         if (cmds == 0) {

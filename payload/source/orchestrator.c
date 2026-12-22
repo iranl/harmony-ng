@@ -5,6 +5,8 @@
 #include "hw_action.h"
 #include "ha_command.h"
 #include "step_value.h"
+#include "step_contract.h"
+#include "device_state.h"
 #include "cJSON.h"
 #include "config_store.h"
 #include "atomic_file.h"
@@ -79,6 +81,10 @@ static void queue_lock(void) {
 }
 static void queue_unlock(void) {
     pthread_mutex_unlock(&g_queue_lock);
+}
+/* g_wake_cond exists, for a thread that signals it without the queue lock */
+static void queue_lock_ready(void) {
+    pthread_once(&g_queue_lock_once, queue_lock_init);
 }
 static void orch_wake(void) {
     pthread_mutex_lock(&g_wake_lock);
@@ -181,15 +187,17 @@ static struct {
     char id[32];
     uint64_t ms;
     int on;
+    unsigned fixed; /* the step token of the last discrete one, or of what else said how the device is
+                     * (power_known()): the failure of an older command changes nothing (power_undo()) */
 } g_power_cmd[ORCH_WARM_MAX];
 static size_t g_power_cmd_n;
 /* How many steps of the current activity's stop sequence the running transition, and those it took
  * over, sent (ORCH_STOP_ALL: its Switched marker was reached, the rest is the tail) */
 static int g_stop_done;
-/* The last transition ended on the way, by a cancel: where it went, "" when none did. What it
- * switched stays known (g_warm, g_stop_done), and the next request is built as a takeover from it:
- * no power toggle twice, and a power off reaches what is on. g_left_tail: it was only its tail, or
- * Help: the Hub is in that activity, and asking for it again has nothing to do. Queue lock. */
+/* The last transition ended on the way, by a failed step or a cancel: where it went, "" when none did.
+ * What it switched stays known (g_warm, g_stop_done), and the next request is built as a takeover
+ * from it: no power toggle twice, and a power off reaches what is on. g_left_tail: it was only its
+ * tail, or Help: the Hub is in that activity, and asking for it again has nothing to do. Queue lock. */
 static char g_left_act[32];
 static int g_left_tail;
 static void left_set(const char *activity_id, int tail) {
@@ -208,8 +216,10 @@ static int warm_set(const char *id, int on, uint64_t ready_ms);
 static void warm_remove(const char *id);
 static size_t warm_hint(orch_warm_t *hint);
 static void job_hand_over(const char *activity_id);
-static void step_power_sent(const orch_step_t *step, uint32_t job);
+static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t job);
+static void power_known(const char *dev);
 static void warm_end(void);
+static int state_fresh(const char *device_id, int on, long long read_ms, int link);
 
 /*
  * The activity transition as a state machine (docs/ACTIVITY_FSM_DESIGN.md 3). The activity's
@@ -217,19 +227,26 @@ static void warm_end(void);
  * while one runs. A transition runs on two tracks, each one step at a time, both driven by the
  * passes of orch_tick_locked() on the machine's thread (orch_thread()):
  *
- *   main track (g_queue, step i = g_current_step):
+ *   main track (g_queue, step i). Once step i went out, g_current_step is already the next one, past
+ *   the steps that go with it (the rest of a macro that stopped, or of an input menu walk that
+ *   failed); WaitAck and Repair keep i in g_wait.i:
  *     None ──orch_enqueue_steps()──> Due(0)
- *     Due(i), command or delay ──sent──> Timed(i+1) ──hold and delay of step i over──> Due(i+1)
- *       (i moves on when the step goes out, past the steps that go with it: the rest of a macro
- *       that stopped, or of an input menu walk that failed)
+ *     Due(i), command or delay ──sent──> Timed(i) ──hold and delay over──> Due(i+1)
+ *     Due(i), "acked" step ──sent──> WaitAck(i) ──acknowledged, or no answer──> Timed(i)
+ *     Due(i), WaitAck(i) ──failed, on_fail retry or ask──> Repair(i) ──again──> Due(i)
+ *                                                               ──goes on──> Timed(i)
+ *     Due(i), WaitAck(i), Repair(i) ──failed, on_fail abort──> None, the transition has failed
  *     Due(i), Switched marker ──anchors its tail──> Due(i+1) at the next pass
  *       (the start's marker also changes the activity; the stop's only anchors its tail)
  *     Due(past the last step) ──the transition ends (Running or Idle)──> None
- *     Due(i), Timed(i) ──a new transition takes over──> Due(0) of its own steps
+ *     Due(i), Timed(i), WaitAck(i), Repair(i) ──a new transition takes over──> Due(0) of its own
+ *                                                               steps
  *     any ──cancel──> None
  *
  *   tail track (g_bg_queue, the steps after the two Switched markers, each on its own):
  *     Anchor ──its marker is reached──> Timed ──its time──> Due ──sent──> Sent
+ *     Sent, an "acked" step: the later steps of the same tail wait for its answer (g_tail_wait);
+ *       failed with on_fail retry ──> Timed once more
  *     Anchor, Timed ──Help takes it (orch_take_pending_tail)──> Sent
  *     any ──a new transition──> dropped
  *
@@ -237,13 +254,19 @@ static void warm_end(void);
  * the command that goes out is the last one, and every wait ends at once. Its steps are built from
  * the devices that are on (g_warm, orch_build_set_takeover()).
  *
- * Part 2 of roadmap 3.2 adds WaitAck after a send, Repair and Failed; roadmap 3.6 adds WaitState.
+ * A transition that failed leaves the Hub in the activity it was in (g_problem, FAILED), and so does
+ * a cancel. What it switched stays known (g_left_act, g_warm), so the next request is built as a
+ * takeover: a retry sends what is missing, a stop switches off what is on.
+ *
+ * Roadmap 3.6 adds WaitState.
  */
 typedef enum {
     ORCH_STEP_NONE,  /* no sequence (g_queue_len 0) */
     ORCH_STEP_DUE,   /* step g_current_step goes out at the next pass; past the last step: the end */
     ORCH_STEP_TIMED, /* a step went out: its hold and delay run to g_next_deadline_ms, then step
                       * g_current_step, already the next one, is Due */
+    ORCH_STEP_ACK,   /* WaitAck: a step went out and its acknowledgement is awaited (g_wait) */
+    ORCH_STEP_REPAIR /* a step failed: it is sent again at g_wait.until, or the user is asked until then */
 } orch_step_state_t;
 
 typedef enum {
@@ -259,6 +282,79 @@ static size_t g_current_step = 0;
 static orch_step_state_t g_step_state = ORCH_STEP_NONE;
 static uint64_t g_next_deadline_ms = 0;
 
+/* The step contract (design 4). An acknowledgement is waited for at most ORCH_ACK_MAX_MS: every
+ * transport answers earlier or gives up itself (hub_btstack within 13 s, for a host that wakes up).
+ * No answer means unknown, not failed: the command may have arrived. */
+#ifndef ORCH_ACK_MAX_MS /* (tests/test_orch_contract.c has shorter ones) */
+#define ORCH_ACK_MAX_MS 20000
+#define ORCH_RETRY_PAUSE_MS 1000 /* before a step is sent again */
+#define ORCH_ASK_MAX_MS 60000    /* a question without an answer: the sequence goes on */
+#endif
+#define ORCH_REASON_MAX 96
+
+/* What came of a step's command */
+typedef enum { RES_NONE = 0, RES_SENT, RES_ACKED, RES_SKIPPED, RES_FAILED } step_res_t;
+
+/* The results the transports report (orch_step_result(), any thread), until the machine takes them
+ * (results_take()). Under g_wake_lock, which is taken last. */
+#define ORCH_RESULTS_MAX 32
+static struct {
+    unsigned token;
+    step_res_t res;
+    char reason[ORCH_REASON_MAX];
+} g_results[ORCH_RESULTS_MAX];
+static size_t g_nresults;
+
+/* The steps whose command went out and whose result is not known yet: one that is waited for, or
+ * one that is only looked at if it fails (step_late_failure()). token 0: free. Queue lock. */
+#define ORCH_FLIGHT_MAX 24
+typedef struct {
+    unsigned token;
+    int waited;
+    step_res_t res; /* of a waited one */
+    char reason[ORCH_REASON_MAX];
+    unsigned gen;
+    uint32_t job;      /* the device-power job it belongs to, 0 none */
+    uint8_t power_cmd; /* a power command of that job */
+    char power_dev[32];
+    uint8_t power_dir;
+    uint8_t power_toggle;
+    /* it changed what is known of power_dev (step_power_sent()), which was: -1 nothing, 0 off, 1 on */
+    uint8_t power_noted;
+    int8_t power_was;
+    uint64_t was_ready_ms;
+    int tail;
+    char description[128];
+} orch_flight_t;
+static orch_flight_t g_flight[ORCH_FLIGHT_MAX];
+static unsigned g_step_token;
+
+/* How a step ended */
+typedef struct {
+    step_res_t res;
+    int rc;         /* the send's result, 0 or negative */
+    unsigned token; /* its place in g_flight while res is RES_NONE */
+    char reason[ORCH_REASON_MAX];
+} step_end_t;
+
+/* The main track's step in WaitAck or Repair. Queue lock. */
+static struct {
+    size_t i;       /* its index; g_current_step is past it */
+    uint64_t until; /* the wait ends */
+    int ask;        /* Repair: the user is asked; else the step is sent again */
+    step_end_t end; /* WaitAck: its token; Repair: how it failed */
+} g_wait;
+static uint64_t g_step_began_ms; /* the main step's command began to go out (first send) */
+
+/* The two tails' steps (0 the stop's, 1 the start's) that wait for their acknowledgement: the later
+ * steps of the same tail wait too. Queue lock. */
+static struct {
+    unsigned token; /* 0: none */
+    size_t pos;
+    uint64_t until;
+} g_tail_wait[2];
+#define TAIL_OF(anchor) ((anchor) == 1 ? 0 : 1)
+
 static orch_bg_step_t g_bg_queue[ORCH_MAX_STEPS];
 /* The key a step holds (see hold_press() below) */
 static void hold_release(void);
@@ -269,17 +365,47 @@ static size_t g_bg_len = 0;
  * queue (orch_take_pending_tail), and no step may go out twice */
 static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* Nobody waits for the steps of the main track (tail 0) or of the tails (1) any more; one that turns
+ * out as failed is still looked at (step_late_failure()) */
+static void flight_abandon(int tail) {
+    for (int i = 0; i < ORCH_FLIGHT_MAX; i++) {
+        orch_flight_t *f = &g_flight[i];
+        if (!f->token || !f->waited || f->tail != tail) continue;
+        if (f->res) memset(f, 0, sizeof(*f));
+        else f->waited = 0;
+    }
+}
+
+/* The step that waits for an answer, or that ended the last transition: written with both the queue
+ * lock and g_act_lock held, read with either. g_problem_seq: the state event has to say it. */
+static orch_problem_t g_problem;
+static unsigned g_problem_seq;
+
+static void problem_clear(int kind) {
+    if (g_problem.kind != ORCH_PROBLEM_NONE && (int)g_problem.kind == kind) {
+        pthread_mutex_lock(&g_act_lock);
+        memset(&g_problem, 0, sizeof(g_problem));
+        g_problem_seq++;
+        pthread_mutex_unlock(&g_act_lock);
+    }
+}
+
 /* The main track's moves (queue lock held): a new sequence, its end or cancel, the next step due
- * (after a Switched marker), the wait after a step that went out. orch_tick_locked() itself makes
- * the other changes: it moves g_current_step on after a send, and Timed to Due when the wait is over. */
+ * (after a Switched marker), the wait after a step that went out. The other changes are made where
+ * they happen: a send moves g_current_step on, its result or the answer to a question may move it
+ * back for a repeat, and orch_tick_locked() makes Timed Due when the wait is over. */
 static void main_track_start(size_t count) {
     g_gen++;
+    flight_abandon(0);
+    problem_clear(ORCH_PROBLEM_ASK);
     AT_SET(g_queue_len, count);
     g_current_step = 0;
     g_step_state = count ? ORCH_STEP_DUE : ORCH_STEP_NONE;
 }
 
 static void main_track_clear(void) {
+    flight_abandon(0);
+    problem_clear(ORCH_PROBLEM_ASK);
     AT_SET(g_queue_len, 0);
     g_current_step = 0;
     g_step_state = ORCH_STEP_NONE;
@@ -410,6 +536,7 @@ static int g_last_emitted_state = -1;
 static char g_last_emitted_act[32] = "";
 static char g_last_emitted_queued[32] = "";
 static int g_last_emitted_sending = -1;
+static unsigned g_last_emitted_problem;
 
 static const char *orch_state_name(orch_state_t st) {
     switch (st) {
@@ -418,6 +545,17 @@ static const char *orch_state_name(orch_state_t st) {
         case ORCH_STATE_STOPPING: return "stopping";
         default: return "idle";
     }
+}
+
+void orch_problem_json(const orch_problem_t *pr, cJSON *to) {
+    if (pr->kind == ORCH_PROBLEM_NONE) return;
+    cJSON *o = cJSON_AddObjectToObject(to, pr->kind == ORCH_PROBLEM_ASK ? "ask" : "failed");
+    if (!o) return;
+    cJSON_AddStringToObject(o, "activity", pr->activity);
+    cJSON_AddNumberToObject(o, "step", pr->step);
+    cJSON_AddStringToObject(o, "device", pr->device);
+    cJSON_AddStringToObject(o, "command", pr->command);
+    cJSON_AddStringToObject(o, "reason", pr->reason);
 }
 
 /* emit 0: the state changes without an event, for a transition whose steps are not queued yet
@@ -430,7 +568,9 @@ static void set_state_ex(orch_state_t st, int emit) {
     if (!emit) return;
     int sending = orch_is_sending(); /* a held key too, as GET /api/activity */
     if ((int)st == g_last_emitted_state && strcmp(g_current_act, g_last_emitted_act) == 0 &&
-        strcmp(g_queued_act, g_last_emitted_queued) == 0 && sending == g_last_emitted_sending) return;
+        strcmp(g_queued_act, g_last_emitted_queued) == 0 && sending == g_last_emitted_sending &&
+        g_problem_seq == g_last_emitted_problem) return;
+    g_last_emitted_problem = g_problem_seq;
     g_last_emitted_state = (int)st;
     g_last_emitted_sending = sending;
     strncpy(g_last_emitted_act, g_current_act, sizeof(g_last_emitted_act) - 1);
@@ -447,6 +587,7 @@ static void set_state_ex(orch_state_t st, int emit) {
     /* the request queued behind the running transition, null when none (spec 3.2, #105) */
     if (g_queued_act[0]) cJSON_AddStringToObject(p, "queued", g_queued_act);
     else cJSON_AddNullToObject(p, "queued");
+    orch_problem_json(&g_problem, p);
     hub_events_emit(HUB_EV_ACTIVITY_STATE, p);
 }
 
@@ -493,8 +634,11 @@ static void orch_config_sink(const hub_event_t *ev, void *user) {
 
 int orch_init(void) {
     main_track_clear();
+    problem_clear(ORCH_PROBLEM_FAILED);
     left_set("", 0);
     g_warm_n = 0;
+    memset(g_flight, 0, sizeof(g_flight));
+    memset(g_tail_wait, 0, sizeof(g_tail_wait));
     g_next_deadline_ms = 0;
     g_bg_len = 0;
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -545,6 +689,7 @@ void orch_get_status(orch_status_t *st) {
     else st->state = (strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING;
     st->sending = orch_is_sending();
     snprintf(st->queued, sizeof(st->queued), "%s", g_queued_act);
+    st->problem = g_problem;
     pthread_mutex_unlock(&g_act_lock);
 }
 
@@ -694,6 +839,9 @@ void orch_cancel(void) {
     /* empty the queues first, so the state event below says nothing is being sent */
     main_track_clear();
     g_device_job[0] = '\0';
+    problem_clear(ORCH_PROBLEM_FAILED);
+    flight_abandon(1);
+    memset(g_tail_wait, 0, sizeof(g_tail_wait));
     pthread_mutex_lock(&g_bg_lock);
     AT_SET(g_bg_len, 0);
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -747,6 +895,8 @@ int orch_enqueue_steps(const orch_step_t *steps, size_t count) {
 }
 
 static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) {
+    memset(g_tail_wait, 0, sizeof(g_tail_wait));
+    flight_abandon(1);
     if (count > ORCH_MAX_STEPS) count = ORCH_MAX_STEPS;
     pthread_mutex_lock(&g_bg_lock);
     if (bg_steps && count > 0) {
@@ -1021,18 +1171,21 @@ typedef struct {
     char act[sizeof(g_current_act)];
     int nr;
     char request_id[ORCH_REQUEST_ID_SIZE];
+    unsigned token; /* what its result comes back with (orch_step_result()) */
 } step_from_t;
 
 /* Sends one step, on the thread that sends, without the queue lock; returns 0, or the negative
- * result of the send (the command did not go out). A Home Assistant step without a bridge is 503
+ * result of the send (the command did not go out). *begun: its result comes with its token. A Home Assistant step without a bridge is 503
  * (12.4: the frame's "error": 503). */
-static int execute_step(const orch_step_t *step, const step_from_t *from) {
+static int execute_step(const orch_step_t *step, const step_from_t *from, int *begun) {
     int rc = 0;
     ha_send_ctx_t hctx;
     step_ctx_init(&hctx, step->repair, &step->caller, from->act, from->nr, from->request_id);
     /* the step's fixed value of a Home Assistant slider or select (12.4) */
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
+    hctx.step_token = from->token;
+    hctx.want_reply = step->complete == STEP_COMPLETE_ACKED;
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     /* a step of a macro sent inline goes out as the macro runner sends its steps (hw_action.h) */
     g_macro_step = step->macro_group ? 1 : 0;
@@ -1067,6 +1220,7 @@ static int execute_step(const orch_step_t *step, const step_from_t *from) {
                                             step->transport[0] ? step->transport : NULL,
                                             step->plugin[0] ? step->plugin : NULL)) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);
+                if (rc == 0) hctx.step_begun = 0; /* the failed lookup's result is not the step's */
                 /* a name that is no code after all: the step keeps "no code" (409), not -2 */
                 if (rc != 0 && sent_rc == HW_ERR_NO_CODE) rc = sent_rc;
             }
@@ -1128,6 +1282,7 @@ static int execute_step(const orch_step_t *step, const step_from_t *from) {
         int http = hw_send_result_http(rc, NULL);
         if (http) rc = http;
     }
+    *begun = hctx.step_begun;
     ha_ctx_pop(hprev);
     cJSON_Delete(step_val);
     return rc;
@@ -1136,18 +1291,71 @@ static int execute_step(const orch_step_t *step, const step_from_t *from) {
 /* A main step as it goes out: execute_step(), with the checks of a generated input step. A partial
  * menu operation (including cancel) has no known destination, and a rejected arrow must never be
  * followed by a blind OK press. */
-static int send_main_step(const orch_step_t *step, const step_from_t *from) {
+static int send_main_step(const orch_step_t *step, const step_from_t *from, int *begun) {
     if (step->type == STEP_ACT_INPUT_UNAVAILABLE) return -1;
-    if (!step->input_revision || g_dry_run) return execute_step(step, from);
+    if (!step->input_revision || g_dry_run) return execute_step(step, from, begun);
     if (!config_input_position(step->device_id, step->input_revision, -1) ||
         hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL) ||
-        execute_step(step, from) != 0)
+        execute_step(step, from, begun) != 0)
         return -1;
     if (step->input_end && !config_input_position(step->device_id, step->input_revision, step->input_end - 1)) return -1;
     return 0;
 }
 
-/* A power command of the running device-power job could not be sent: its device is not counted as
+/* ---- what came of the steps' commands ------------------------------------------------------- */
+
+void orch_step_result(unsigned token, const char *result, const char *reason) {
+    step_res_t res = !result                         ? RES_SENT /* no result will come */
+                     : strcmp(result, "acked") == 0   ? RES_ACKED
+                     : strcmp(result, "skipped") == 0 ? RES_SKIPPED
+                     : strcmp(result, "failed") == 0  ? RES_FAILED
+                                                      : RES_SENT;
+    queue_lock_ready();
+    pthread_mutex_lock(&g_wake_lock);
+    if (g_nresults == ORCH_RESULTS_MAX) { /* the oldest one's step ends as without an answer */
+        memmove(&g_results[0], &g_results[1], (ORCH_RESULTS_MAX - 1) * sizeof(g_results[0]));
+        g_nresults--;
+    }
+    g_results[g_nresults].token = token;
+    g_results[g_nresults].res = res;
+    utf8_copy(g_results[g_nresults].reason, ORCH_REASON_MAX, reason);
+    g_nresults++;
+    g_wake_seq++;
+    pthread_cond_signal(&g_wake_cond);
+    pthread_mutex_unlock(&g_wake_lock);
+}
+
+static orch_flight_t *flight_find(unsigned token) {
+    for (int i = 0; token && i < ORCH_FLIGHT_MAX; i++)
+        if (g_flight[i].token == token) return &g_flight[i];
+    return NULL;
+}
+
+/* A place for the step that went out (gen, job: those it was sent in): a free one, else that of the
+ * oldest nobody waits for */
+static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int tail, unsigned gen, uint32_t job) {
+    orch_flight_t *f = NULL;
+    for (int i = 0; i < ORCH_FLIGHT_MAX; i++) {
+        orch_flight_t *c = &g_flight[i];
+        if (c->token && c->waited) continue;
+        if (!f || (f->token && (!c->token || (int)(c->token - f->token) < 0))) f = c;
+    }
+    if (!f) return NULL; /* cannot be: at most three steps are waited for */
+    memset(f, 0, sizeof(*f));
+    f->token = token;
+    f->waited = 1;
+    f->gen = gen;
+    f->job = job;
+    f->power_cmd = step->power_cmd && !tail;
+    memcpy(f->power_dev, step->power_dev, sizeof(f->power_dev));
+    f->power_dir = step->power_dir;
+    f->power_toggle = step->power_toggle;
+    f->tail = tail;
+    memcpy(f->description, step->description, sizeof(f->description));
+    return f;
+}
+
+/* A power command of the running device-power job did not reach its device: it is not counted as
  * powered (a retry is not answered "running", a switch sends its power on). Only a power command
  * counts (power_cmd, set by orch_build_device_power(): by class): a failed input after the toggle
  * leaves the device counted (the toggle went out, sending it again would switch the device back).
@@ -1160,12 +1368,124 @@ static void job_power_failed(void) {
     g_job_warm_idx = SIZE_MAX;
 }
 
+/* The place of the Hub's last power command to the device, g_power_cmd_n when there is none */
+static size_t power_cmd_find(const char *dev) {
+    size_t i = 0;
+    while (i < g_power_cmd_n && strcmp(g_power_cmd[i].id, dev) != 0) i++;
+    return i;
+}
+
+/* How the device is now is known from something newer than the commands sent so far */
+static void power_known(const char *dev) {
+    size_t i = power_cmd_find(dev);
+    if (i < g_power_cmd_n) g_power_cmd[i].fixed = g_step_token + 1;
+}
+
+/* A power command that went out did not reach its device after all: what is known of the device is
+ * put right. A discrete command sent since (or what power_known() was told) decided how it is: then
+ * nothing changes. A toggle that did nothing leaves it the other way round than it was counted, also
+ * when more toggles went out since. Queue lock held. */
+static void power_undo(const orch_flight_t *f) {
+    int i = f->power_noted ? warm_find(f->power_dev) : -1;
+    if (i < 0) return;
+    size_t p = power_cmd_find(f->power_dev);
+    if (p < g_power_cmd_n && (int)(g_power_cmd[p].fixed - f->token) > 0) return;
+    int on = f->power_dir == ORCH_DIR_ON;
+    if (f->power_was < 0) { /* the activity says it, as before the command */
+        if (g_warm[i].on == on) warm_remove(f->power_dev);
+        else if (f->power_toggle) warm_set(f->power_dev, on, 0);
+    } else if (f->power_toggle || f->power_was != on) {
+        warm_set(f->power_dev, !g_warm[i].on, f->was_ready_ms);
+    }
+}
+
+static int job_runs(uint32_t job) {
+    return job && g_device_job[0] && job == g_job_id;
+}
+
+/* A step the machine did not wait for turns out as failed: reported, and the sequence goes on. A
+ * skipped one (a Bluetooth host without a link) is no failure for a step that is only "sent". */
+static void step_late_failure(const orch_flight_t *f, step_res_t res, const char *reason) {
+    if (job_runs(f->job) && f->power_cmd) job_power_failed();
+    if (res != RES_FAILED) return;
+    HUB_LOG_WARN("Orch: step '%s' failed after it was sent: %s", f->description, reason[0] ? reason : "no reason given");
+    if (f->gen == g_gen && !f->tail) g_failed_steps++;
+}
+
+/* Gives the results that came in to their steps. Queue lock held. */
+static void results_take(void) {
+    for (;;) {
+        unsigned token = 0;
+        step_res_t res = RES_NONE;
+        char reason[ORCH_REASON_MAX];
+        pthread_mutex_lock(&g_wake_lock);
+        if (g_nresults) {
+            token = g_results[0].token;
+            res = g_results[0].res;
+            memcpy(reason, g_results[0].reason, sizeof(reason));
+            memmove(&g_results[0], &g_results[1], (--g_nresults) * sizeof(g_results[0]));
+        }
+        pthread_mutex_unlock(&g_wake_lock);
+        if (!token) return;
+        orch_flight_t *f = flight_find(token);
+        if (!f) continue; /* its place was taken */
+        /* its device did not get the power command, also when it was skipped; the running job puts its
+         * device right when it does not send it again (main_step_end()) */
+        int bad = res == RES_FAILED || res == RES_SKIPPED;
+        if (bad && !job_runs(f->job)) {
+            power_undo(f);
+            f->power_noted = 0;
+        }
+        if (f->waited) {
+            f->res = res;
+            memcpy(f->reason, reason, sizeof(f->reason));
+            continue;
+        }
+        orch_flight_t late = *f;
+        memset(f, 0, sizeof(*f));
+        if (bad) step_late_failure(&late, res, reason);
+    }
+}
+
+/* The waited step's end, once it is known or its time is over: 1, and it leaves the table */
+static int flight_end(step_end_t *end, uint64_t until, uint64_t now) {
+    orch_flight_t *f = flight_find(end->token);
+    if (f && !f->res && now < until) return 0;
+    end->res = f && f->res ? f->res : RES_SENT;
+    if (f && f->res) memcpy(end->reason, f->reason, sizeof(end->reason));
+    else snprintf(end->reason, sizeof(end->reason), "no acknowledgement");
+    end->token = 0;
+    if (f) memset(f, 0, sizeof(*f));
+    return 1;
+}
+
+/* A step that must be acknowledged has failed also when its command was left out for its host
+ * (hub_btstack: no link) */
+static int step_has_failed(const orch_step_t *step, const step_end_t *end) {
+    return end->res == RES_FAILED || (end->res == RES_SKIPPED && step->complete == STEP_COMPLETE_ACKED);
+}
+
+/* Whether the step may be sent again: its command's class allows it, and a power toggle only when a
+ * device state newer than it says that it did not switch */
+static int retry_allowed(const orch_step_t *step) {
+    if (step->retry != ORCH_RETRY_STATE) return step->retry == ORCH_RETRY_YES;
+    if (!step->power_dev[0] || step->power_dir == ORCH_DIR_LINK) return 0;
+    long long read_ms = 0;
+    int link = 0;
+    int on = device_state_power(step->power_dev, &read_ms, &link);
+    return on >= 0 && on != (step->power_dir == ORCH_DIR_ON) && state_fresh(step->power_dev, on, read_ms, link);
+}
+
 /* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
  * nr: the number of its frame, 0 for a tail step. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
- * result is nobody's, and the keys held are released. *rc: the result of the send. */
-static int send_step(const orch_step_t *step, int nr, int *rc) {
+ * result is nobody's, and the keys held are released. *end: what came of it; res RES_NONE only for
+ * a step that waits for its acknowledgement (its token is in g_flight). */
+static int send_step(const orch_step_t *step, int nr, step_end_t *end) {
+    memset(end, 0, sizeof(*end));
+    int begun = 0;
     step_from_t from;
+    from.token = ++g_step_token ? g_step_token : ++g_step_token;
     if (step->repair) current_act_copy(from.act, sizeof(from.act));
     else snprintf(from.act, sizeof(from.act), "%s", g_target_act);
     from.nr = nr;
@@ -1173,11 +1493,27 @@ static int send_step(const orch_step_t *step, int nr, int *rc) {
     unsigned gen = g_gen;
     uint32_t job = g_device_job[0] ? g_job_id : 0;
     send_begin(SENDER_MACHINE);
-    *rc = nr ? send_main_step(step, &from) : execute_step(step, &from);
+    end->rc = nr ? send_main_step(step, &from, &begun) : execute_step(step, &from, &begun);
     send_end();
-    if (*rc == 0) {
+    /* most results are known by now; the listener has given them */
+    orch_flight_t *f = begun ? flight_add(step, from.token, !nr, gen, job) : NULL;
+    results_take();
+    if (f && (f->res || end->rc)) {
+        end->res = f->res;
+        memcpy(end->reason, f->reason, sizeof(end->reason));
+        memset(f, 0, sizeof(*f));
+    } else if (f && step->complete == STEP_COMPLETE_ACKED && gen == g_gen) {
+        end->token = from.token;
+    } else {
+        /* looked at only if it fails: nobody waits for a step that is not "acked", nor for one whose
+         * queues were replaced or emptied while it went out */
+        if (f) f->waited = 0;
+        end->res = RES_SENT;
+    }
+    if (end->rc) end->res = RES_FAILED;
+    if (end->res != RES_FAILED && end->res != RES_SKIPPED) {
         if (job && step->type != STEP_ACT_DELAY) g_job_sent = 1;
-        step_power_sent(step, job);
+        step_power_sent(step, from.token, job);
     }
     if (gen == g_gen) return 1;
     warm_end();
@@ -1216,6 +1552,20 @@ static void bg_shift_after(size_t pos, uint32_t ms) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+/* The steps after step pos of its tail go out at not_before at the earliest: the next one then, the
+ * later ones after it with their gaps */
+static void bg_not_before(size_t pos, uint64_t not_before) {
+    uint64_t next = 0;
+    pthread_mutex_lock(&g_bg_lock);
+    int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
+    for (size_t b = pos + 1; b < g_bg_len; b++) {
+        uint64_t t = g_bg_queue[b].target_time_ms;
+        if (!g_bg_queue[b].executed && g_bg_queue[b].anchor_step == anchor && t && (!next || t < next)) next = t;
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+    if (next && next < not_before) bg_shift_after(pos, (uint32_t)(not_before - next));
+}
+
 /* A stopOnError step of a macro sent inline could not be sent: the rest of its macro is not sent,
  * as the macro runner stops (hw_macro.c) */
 static void bg_end_macro(uint16_t group) {
@@ -1229,11 +1579,66 @@ static void bg_end_macro(uint16_t group) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+/* The tail step (g_bg_lock held) switches a device's power, or belongs to a macro that does */
+static int bg_powers(size_t b) {
+    uint16_t group = g_bg_queue[b].step.macro_group;
+    int powers = g_bg_queue[b].step.power_dev[0] != 0;
+    for (size_t k = 0; group && k < g_bg_len && !powers; k++)
+        powers = g_bg_queue[k].step.macro_group == group && g_bg_queue[k].step.power_dev[0];
+    return powers;
+}
+
+/* on_fail abort on a tail: the rest of that tail is not sent, but for the steps that switch a
+ * device: nothing else would power off what the activity left does not leave on. The activity has
+ * changed already (or the main steps go on), so the transition does not fail. */
+static void bg_end_tail(size_t pos) {
+    pthread_mutex_lock(&g_bg_lock);
+    int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
+    for (size_t b = pos + 1; b < g_bg_len; b++) {
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_powers(b)) continue;
+        g_bg_queue[b].executed = 1;
+        HUB_LOG_WARN("Orch: step '%s' not sent: a step before it failed", g_bg_queue[b].step.description);
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
+
+/* The tail step pos has ended. Failed: once more after a pause (on_fail retry), or reported; ask is
+ * for the steps the user waits for, so on a tail the sequence goes on. The later steps of its tail
+ * keep their times, or move when it took longer than planned. */
+static void tail_step_end(size_t pos, const step_end_t *end) {
+    orch_step_t *step = &g_bg_queue[pos].step;
+    uint64_t now = get_now_ms();
+    if (!step_has_failed(step, end)) {
+        bg_not_before(pos, now);
+        return;
+    }
+    HUB_LOG_WARN("Orch: tail step '%s' failed: %s", step->description, end->reason[0] ? end->reason : "not sent");
+    if (step->on_fail == STEP_ON_FAIL_RETRY && !step->retried && retry_allowed(step)) {
+        pthread_mutex_lock(&g_bg_lock);
+        step->retried = 1;
+        g_bg_queue[pos].target_time_ms = now + ORCH_RETRY_PAUSE_MS;
+        g_bg_queue[pos].executed = 0;
+        pthread_mutex_unlock(&g_bg_lock);
+        bg_not_before(pos, now + ORCH_RETRY_PAUSE_MS + step->delay_ms + hw_hold_clamp_ms((long)step->hold_ms));
+        return;
+    }
+    if (step->macro_stop && step->macro_group) bg_end_macro(step->macro_group);
+    if (step->on_fail == STEP_ON_FAIL_ABORT) bg_end_tail(pos);
+    bg_not_before(pos, now);
+}
+
 /* The tail track: the tail steps that are due (at most ORCH_BG_STEPS_PER_PASS, the rest at the
- * next pass) are claimed under g_bg_lock, then sent, in queue order. When none is left the track
+ * next pass) are claimed under g_bg_lock, then sent, in queue order. A step that must be
+ * acknowledged holds up the later ones of its own tail. When none is left the track
  * ends (sending false, if the main track has ended too). */
 static void tail_track_run(uint64_t now) {
     if (g_bg_len > 0) {
+        for (int a = 0; a < 2; a++) {
+            step_end_t end = {.token = g_tail_wait[a].token};
+            if (!end.token || !flight_end(&end, g_tail_wait[a].until, now)) continue;
+            g_tail_wait[a].token = 0;
+            tail_step_end(g_tail_wait[a].pos, &end);
+        }
         /* static: one pass at a time, and the steps stay off the thread's stack */
         static orch_step_t due;
         int any_pending = 0;
@@ -1248,7 +1653,8 @@ static void tail_track_run(uint64_t now) {
             for (size_t b = 0; b < g_bg_len; b++) {
                 orch_tail_state_t ts = tail_state(&g_bg_queue[b], now);
                 if (ts == ORCH_TAIL_SENT) continue;
-                if (!found && sent < ORCH_BG_STEPS_PER_PASS && ts == ORCH_TAIL_DUE) {
+                if (!found && sent < ORCH_BG_STEPS_PER_PASS && ts == ORCH_TAIL_DUE &&
+                    !g_tail_wait[TAIL_OF(g_bg_queue[b].anchor_step)].token) {
                     due = g_bg_queue[b].step;
                     due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
@@ -1262,20 +1668,27 @@ static void tail_track_run(uint64_t now) {
             if (!found) break;
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
-            int due_rc = 0;
-            if (!send_step(&due, 0, &due_rc)) return; /* cancelled, or a new transition took over */
-            if (due_rc != 0 && due.macro_stop && due.macro_group) bg_end_macro(due.macro_group);
+            step_end_t end;
+            if (!send_step(&due, 0, &end)) return; /* cancelled, or a new transition took over */
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
              * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
              * the next one would go out before the release and end the held key (same transport). */
-            if (due_rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0) {
+            if (end.rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0) {
                 uint64_t late = start > due_target ? start - due_target : 0;
                 uint64_t shift = late + hw_last_send_wait_ms();
                 if (shift > 0) bg_shift_after(pos, shift > UINT32_MAX ? UINT32_MAX : (uint32_t)shift);
             }
+            if (end.token) {
+                int a = TAIL_OF(g_bg_queue[pos].anchor_step);
+                g_tail_wait[a].token = end.token;
+                g_tail_wait[a].pos = pos;
+                g_tail_wait[a].until = get_now_ms() + ORCH_ACK_MAX_MS;
+            } else if (step_has_failed(&due, &end)) {
+                tail_step_end(pos, &end);
+            }
         }
-        if (!any_pending) {
+        if (!any_pending && !g_tail_wait[0].token && !g_tail_wait[1].token) {
             pthread_mutex_lock(&g_bg_lock);
             AT_SET(g_bg_len, 0);
             pthread_mutex_unlock(&g_bg_lock);
@@ -1373,13 +1786,228 @@ static int sequence_end(void) {
     return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
 }
 
+static __thread const orch_frame_t *t_frame;
+
+const orch_frame_t *orch_progress_frame(void) {
+    return t_frame;
+}
+
+/* The frame of main step i, with the number nr: how it ended, or that it waits (RES_NONE: "waiting",
+ * ask_ms for a question). No frames for a device-power job. */
+static void step_frame(size_t i, int nr, const step_end_t *end, uint32_t ask_ms) {
+    static const char *const names[] = {"waiting", "sent", "acked", "skipped", "failed"};
+    if (!g_progress_cb || g_device_job[0]) return;
+    const orch_step_t *step = &g_queue[i];
+    int sends = step->type != STEP_ACT_DELAY;
+    orch_frame_t f = {.result = sends ? names[end->res] : NULL,
+                      .complete = step_complete_name(step->complete),
+                      .reason = end->reason,
+                      .elapsed_ms = (uint32_t)(get_now_ms() - g_step_began_ms),
+                      .ask_ms = ask_ms};
+    int err = !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1;
+    t_frame = &f;
+    g_progress_cb(g_target_act, g_state, nr, (int)g_queue_len, step->description, err, -1, g_cb_user_data);
+    t_frame = NULL;
+}
+
+/* The problem of main step i, for the state event that follows. Queue lock held. */
+static void problem_set(int kind, size_t i, const step_end_t *end) {
+    const orch_step_t *step = &g_queue[i];
+    pthread_mutex_lock(&g_act_lock);
+    memset(&g_problem, 0, sizeof(g_problem));
+    if (kind == ORCH_PROBLEM_ASK) g_problem.kind = ORCH_PROBLEM_ASK;
+    else g_problem.kind = ORCH_PROBLEM_FAILED;
+    snprintf(g_problem.activity, sizeof(g_problem.activity), "%s", g_target_act);
+    g_problem.step = (int)i + 1;
+    snprintf(g_problem.device, sizeof(g_problem.device), "%s", step->device_id);
+    snprintf(g_problem.command, sizeof(g_problem.command), "%s", step->command_name);
+    snprintf(g_problem.reason, sizeof(g_problem.reason), "%s", end->reason[0] ? end->reason : "not sent");
+    g_problem_seq++;
+    pthread_mutex_unlock(&g_act_lock);
+}
+
+/* on_fail abort: the transition ends in the activity the Hub is in, its tails with it. The devices
+ * it switched stay listed (g_warm), and so does how far the stop sequence got: the next request is
+ * a takeover, so a retry sends no power toggle twice and a stop switches off what is on. Help that
+ * fails just ends: its activity goes on running. */
+static void transition_fail(size_t i, const step_end_t *end) {
+    int help = help_runs();
+    HUB_LOG_WARN("Orch: %s to %s ends at step %zu '%s': %s", help ? "Help" : "the switch", g_target_act,
+                 i + 1, g_queue[i].description, end->reason[0] ? end->reason : "not sent");
+    if (!help) problem_set(ORCH_PROBLEM_FAILED, i, end);
+    if (!help || !g_left_act[0]) left_set(g_target_act, help);
+    int failed = g_failed_steps;
+    main_track_clear();
+    g_gen++;
+    if (hold_active()) g_release_held = 1;
+    orch_enqueue_bg_steps(NULL, 0);
+    clear_activity_target();
+    pthread_mutex_lock(&g_act_lock);
+    set_state(strcmp(g_current_act, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
+    write_activity_mirror(g_current_act);
+    char cur[sizeof(g_current_act)];
+    snprintf(cur, sizeof(cur), "%s", g_current_act);
+    orch_state_t st = g_state;
+    pthread_mutex_unlock(&g_act_lock);
+    if (g_progress_cb) g_progress_cb(cur, st, 0, 0, "Transition failed", 0, failed, g_cb_user_data);
+    if (g_recheck_current && !hold_active()) {
+        g_recheck_current = 0;
+        orch_check_current_known();
+    }
+}
+
+static void main_step_end(size_t i, const step_end_t *end);
+
+static void repair_start(size_t i, const step_end_t *end, int ask) {
+    g_wait.i = i;
+    g_wait.ask = ask;
+    g_wait.end = *end;
+    g_wait.until = get_now_ms() + (ask ? ORCH_ASK_MAX_MS : ORCH_RETRY_PAUSE_MS);
+    g_step_state = ORCH_STEP_REPAIR;
+    if (ask) {
+        problem_set(ORCH_PROBLEM_ASK, i, end);
+        pthread_mutex_lock(&g_act_lock);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+    }
+    step_end_t waiting = *end;
+    waiting.res = RES_NONE;
+    step_frame(i, (int)i + 1, &waiting, ask ? ORCH_ASK_MAX_MS : 0);
+}
+
+/* The question ends without a second send: the step has failed, and the sequence goes on (or fails,
+ * when the answer was to abort) */
+static void repair_go_on(void) {
+    step_end_t end = g_wait.end;
+    if (g_queue[g_wait.i].on_fail == STEP_ON_FAIL_ASK) g_queue[g_wait.i].on_fail = STEP_ON_FAIL_NONE;
+    problem_clear(ORCH_PROBLEM_ASK);
+    pthread_mutex_lock(&g_act_lock);
+    set_state(g_state);
+    pthread_mutex_unlock(&g_act_lock);
+    main_step_end(g_wait.i, &end);
+}
+
+int orch_step_answer(int step, orch_answer_t answer) {
+    queue_lock();
+    int rc = -3;
+    if (g_step_state == ORCH_STEP_REPAIR && g_wait.ask && (!step || step == (int)g_wait.i + 1)) {
+        rc = 0;
+        ORCH_LOG("Orch: step %zu '%s': %s", g_wait.i + 1, g_queue[g_wait.i].description,
+                 answer == ORCH_ANSWER_RETRY ? "sent again" : answer == ORCH_ANSWER_SKIP ? "goes on without it" : "stop");
+        if (answer == ORCH_ANSWER_RETRY) {
+            problem_clear(ORCH_PROBLEM_ASK);
+            pthread_mutex_lock(&g_act_lock);
+            set_state(g_state);
+            pthread_mutex_unlock(&g_act_lock);
+            g_current_step = g_wait.i;
+            g_step_state = ORCH_STEP_DUE;
+        } else {
+            if (answer == ORCH_ANSWER_ABORT) g_queue[g_wait.i].on_fail = STEP_ON_FAIL_ABORT;
+            repair_go_on();
+        }
+    }
+    queue_unlock_wake();
+    return rc;
+}
+
+/* Main step i has ended (end->res known): its failure is repaired (Repair), or it is over: counted,
+ * reported, and the next step is due after its delay */
+static void main_step_end(size_t i, const step_end_t *end) {
+    orch_step_t *step = &g_queue[i];
+    int failed = step_has_failed(step, end);
+    int job_power = g_device_job[0] && i < g_job_cmd_end && step->power_cmd;
+    /* a request that waits takes over: nothing is repaired for it */
+    if (failed && !(g_queued_act[0] && at_boundary())) {
+        if (step->on_fail == STEP_ON_FAIL_RETRY && !step->retried && retry_allowed(step)) {
+            step->retried = 1;
+            repair_start(i, end, 0);
+            return;
+        }
+        /* the user is not asked about a device-power job: its caller has the answer already */
+        if (step->on_fail == STEP_ON_FAIL_ASK && !g_device_job[0]) {
+            repair_start(i, end, 1);
+            return;
+        }
+    }
+    if (failed) g_failed_steps++;
+    if (step->stop_idx > g_stop_done) g_stop_done = step->stop_idx;
+    if (failed && job_power) job_power_failed();
+
+    /* a stopOnError step of a macro sent inline failed: the rest of the macro is not sent (the macro
+     * runner stops there too), and the gap after the macro follows */
+    if (failed && step->macro_stop && step->macro_group) {
+        size_t last = i;
+        while (last + 1 < g_queue_len && g_queue[last + 1].macro_group == step->macro_group) {
+            last++;
+            HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_queue[last].description);
+        }
+        if (last > i) {
+            g_next_deadline_ms = get_now_ms() + (g_queue[last].delay_ms ? g_queue[last].delay_ms : 50);
+            g_current_step = last + 1;
+        }
+    }
+    main_track_wait(g_next_deadline_ms);
+
+    step_frame(i, (int)g_current_step, end, 0); /* a macro that stopped: with its last step's number */
+    if (failed && step->input_revision) {
+        while (!g_queue[g_current_step - 1].input_end && g_current_step < g_queue_len &&
+               g_queue[g_current_step].input_revision == step->input_revision)
+            g_current_step++;
+    }
+    /* the step boundary: a request that waited for it takes over now, without the delay */
+    if (g_queued_act[0] && at_boundary()) {
+        orch_start_queued();
+        return;
+    }
+    if (!failed || step->on_fail != STEP_ON_FAIL_ABORT) return;
+    if (g_device_job[0]) {
+        HUB_LOG_WARN("Orch: the other steps of device %s are not sent: '%s' failed", g_device_job, step->description);
+        g_current_step = g_queue_len;
+        g_step_state = ORCH_STEP_DUE;
+    } else {
+        transition_fail(i, end);
+    }
+}
+
+/* Due(i): its command goes out. The delay runs from the end of the send, which blocks for the length
+ * of its signal (counted from before it, the gap to the next step got shorter), and for a held key
+ * from its release. A step that must be acknowledged is over when it is acknowledged and its delay
+ * has passed, whichever comes last. */
+static void main_step_send(size_t i) {
+    static orch_step_t out; /* one pass at a time (see tail_track_run()) */
+    out = g_queue[i];
+    if (!out.retried) g_step_began_ms = get_now_ms();
+    step_end_t end;
+    if (!send_step(&out, (int)i + 1, &end)) return; /* cancelled */
+    uint32_t delay = out.delay_ms ? out.delay_ms : 50;
+    if (end.rc == 0 && out.type == STEP_ACT_DEVICE_CMD && out.hold_ms > 0) delay += hw_hold_clamp_ms((long)out.hold_ms);
+    g_next_deadline_ms = get_now_ms() + delay;
+    g_current_step = i + 1;
+    /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
+     * before it may have taken longer than their gaps) */
+    if (g_device_job[0] && i == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
+    if (!end.token) {
+        main_step_end(i, &end);
+        return;
+    }
+    g_wait.i = i;
+    g_wait.ask = 0;
+    g_wait.end = end;
+    g_wait.until = get_now_ms() + ORCH_ACK_MAX_MS;
+    g_step_state = ORCH_STEP_ACK;
+    step_frame(i, (int)i + 1, &end, 0);
+    if (g_queued_act[0] && at_boundary()) orch_start_queued();
+}
+
 /* One pass of the machine (queue lock held once; released for each send): the held keys, then the
- * tail track, then the start of a queued request, or at most one move of the main track: at Due(i) a Switched marker, or a command or
- * a delay that goes out (then Timed for its hold and delay); at Due past the last step, the end.
+ * tail track, then the start of a queued request, or at most one move of the main track: at Due(i) a
+ * Switched marker, or a command or a delay that goes out (then WaitAck(i), Repair(i) or Timed(i) for
+ * its hold and delay); at WaitAck(i) its result; at Due past the last step, the end.
  * One caller at a time (the machine's thread, or a test). Returns 1 while something is still to be
  * sent. */
 static int orch_tick_locked(void) {
     if (g_sender != SENDER_NONE) return 1; /* a cancel releases the held keys: it wakes the machine */
+    results_take();
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
 
@@ -1392,6 +2020,31 @@ static int orch_tick_locked(void) {
     }
     if (g_step_state == ORCH_STEP_NONE) return (g_bg_len > 0 || holding) ? 1 : 0;
 
+    if (g_step_state == ORCH_STEP_ACK) {
+        /* a request behind a device-power job waits for its commands, not for their acknowledgements;
+         * a refusal still counts when it comes (step_late_failure()) */
+        orch_flight_t *f = g_device_job[0] && g_queued_act[0] ? flight_find(g_wait.end.token) : NULL;
+        if (f && !f->res) {
+            f->waited = 0;
+            step_end_t end = {.res = RES_SENT};
+            main_step_end(g_wait.i, &end);
+            return 1;
+        }
+        if (flight_end(&g_wait.end, g_wait.until, now)) {
+            step_end_t end = g_wait.end;
+            main_step_end(g_wait.i, &end);
+        }
+        return 1;
+    }
+    if (g_step_state == ORCH_STEP_REPAIR) {
+        if (now < g_wait.until) return 1;
+        if (g_wait.ask) { /* nobody answered */
+            repair_go_on();
+            return 1;
+        }
+        g_current_step = g_wait.i;
+        g_step_state = ORCH_STEP_DUE; /* once more */
+    }
     if (g_step_state == ORCH_STEP_TIMED) {
         if (now < g_next_deadline_ms) return 1;
         g_step_state = ORCH_STEP_DUE; /* the hold and delay are over */
@@ -1405,51 +2058,7 @@ static int orch_tick_locked(void) {
         }
         ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
-        static orch_step_t out; /* one pass at a time (see tail_track_run()) */
-        out = *step;
-        int step_rc = 0;
-        if (!send_step(&out, (int)g_current_step + 1, &step_rc)) return 1; /* cancelled */
-        if (step_rc != 0) g_failed_steps++;
-        if (step->stop_idx > g_stop_done) g_stop_done = step->stop_idx;
-        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && step->power_cmd) job_power_failed();
-
-        /* The delay runs from the end of the step: a send blocks for the length of its signal,
-         * and counting from before it shortened the gap to the next step (two equal commands
-         * then fell under the dispatcher's same-button filter and the second was dropped). */
-        uint32_t delay = step->delay_ms ? step->delay_ms : 50;
-        /* a stopOnError step of a macro sent inline could not be sent: the rest of the macro is
-         * not sent (the macro runner stops there too), and the gap after the macro follows */
-        if (step_rc != 0 && step->macro_stop && step->macro_group) {
-            size_t end = g_current_step + 1;
-            while (end < g_queue_len && g_queue[end].macro_group == step->macro_group) {
-                HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_queue[end].description);
-                end++;
-            }
-            if (end > g_current_step + 1) {
-                delay = g_queue[end - 1].delay_ms ? g_queue[end - 1].delay_ms : 50;
-                g_current_step = end - 1;
-            }
-        }
-        /* a held key: the delay runs from its release */
-        if (step_rc == 0 && step->type == STEP_ACT_DEVICE_CMD && step->hold_ms > 0)
-            delay += hw_hold_clamp_ms((long)step->hold_ms);
-        main_track_wait(get_now_ms() + delay);
-
-        if (g_progress_cb && !g_device_job[0]) {
-            g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
-                          (int)g_queue_len, step->description, step_rc, -1, g_cb_user_data);
-        }
-        /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
-         * before it may have taken longer than their gaps) */
-        if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
-        if (step_rc && step->input_revision) {
-            while (!g_queue[g_current_step].input_end && g_current_step + 1 < g_queue_len &&
-                   g_queue[g_current_step + 1].input_revision == step->input_revision)
-                g_current_step++;
-        }
-        g_current_step++;
-        /* the step boundary: a request that waited for it takes over now, without the delay */
-        if (g_queued_act[0] && at_boundary()) orch_start_queued();
+        main_step_send(g_current_step);
         return 1;
     }
     return sequence_end();
@@ -1485,8 +2094,7 @@ static int tail_waiting(void) {
  * 13.2), with a margin for a slower one. */
 #define ORCH_LINK_DROP_MS 30000
 static int state_fresh(const char *device_id, int on, long long read_ms, int link) {
-    size_t i = 0;
-    while (i < g_power_cmd_n && strcmp(g_power_cmd[i].id, device_id) != 0) i++;
+    size_t i = power_cmd_find(device_id);
     if (i == g_power_cmd_n || read_ms > (long long)g_power_cmd[i].ms) return 1;
     return link && on && (g_power_cmd[i].on || get_now_ms() - g_power_cmd[i].ms >= ORCH_LINK_DROP_MS);
 }
@@ -1531,6 +2139,7 @@ static void plan_note_power(const orch_step_t *s) {
         if (i >= 0) g_warm[i].link = 1;
     } else {
         int on = s->power_dir == ORCH_DIR_OFF;
+        if (i >= 0 && g_warm[i].on != on) power_known(s->power_dev); /* a newer device state says so */
         if (i < 0 || g_warm[i].on != on) i = warm_set(s->power_dev, on, 0);
     }
     if (i >= 0) g_warm[i].seq = 1;
@@ -1592,6 +2201,8 @@ static cJSON *step_json(const orch_step_t *step, int switched) {
         cJSON_AddStringToObject(st, "notSent", "transport off");
     else if (step_ha_unconnected(step))
         cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
+    if (step->complete) cJSON_AddStringToObject(st, "complete", step_complete_name(step->complete));
+    if (step->on_fail) cJSON_AddStringToObject(st, "on_fail", step_on_fail_name(step->on_fail));
     cJSON_AddNumberToObject(st, "delayMs", step->delay_ms);
     /* the key held before the delay runs; trueEndMs counts it */
     if (step->hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)step->hold_ms));
@@ -1764,6 +2375,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         hub_send_btstack_cmd("stop_reconnect\n");
     }
 
+    problem_clear(ORCH_PROBLEM_FAILED);
     left_set("", 0);
     plan_start(&plan);
     plan_free(&plan);
@@ -1864,13 +2476,12 @@ static void warm_end(void) {
 /* The step went out: what it changed at its device. A device-power job (job: its id) keeps its own
  * list (its device counts from the start of the job, a command that fails takes it off). Queue lock
  * held. */
-static void step_power_sent(const orch_step_t *step, uint32_t job) {
+static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t job) {
     if (!step->power_dev[0]) return;
     uint64_t now = get_now_ms();
     int on = step->power_dir == ORCH_DIR_ON;
     if (step->power_dir != ORCH_DIR_LINK) {
-        size_t i = 0;
-        while (i < g_power_cmd_n && strcmp(g_power_cmd[i].id, step->power_dev) != 0) i++;
+        size_t i = power_cmd_find(step->power_dev);
         if (i == g_power_cmd_n) { /* a device that is not listed takes a new place, or the oldest one's */
             if (g_power_cmd_n < ORCH_WARM_MAX) g_power_cmd_n++;
             else for (size_t k = i = 0; k < ORCH_WARM_MAX; k++) if (g_power_cmd[k].ms < g_power_cmd[i].ms) i = k;
@@ -1878,6 +2489,16 @@ static void step_power_sent(const orch_step_t *step, uint32_t job) {
         snprintf(g_power_cmd[i].id, sizeof(g_power_cmd[i].id), "%s", step->power_dev);
         g_power_cmd[i].ms = now;
         g_power_cmd[i].on = on;
+        if (!step->power_toggle) g_power_cmd[i].fixed = token;
+        int w = warm_find(step->power_dev);
+        orch_flight_t *f = flight_find(token);
+        if (f) { /* its result can still say that it did not arrive (power_undo()) */
+            f->power_noted = 1;
+            f->power_was = (int8_t)(job ? (g_job_prev_had ? g_job_prev_on : -1)
+                                    : w >= 0 ? g_warm[w].on
+                                    : step->repair && step->power_toggle ? !on /* Help sends one the state asks for */ : -1);
+            f->was_ready_ms = job ? g_job_prev_ready : w >= 0 ? g_warm[w].ready_ms : 0;
+        }
     }
     if (job) return;
     int i = step->power_dir == ORCH_DIR_LINK ? warm_find(step->power_dev)
@@ -1887,11 +2508,16 @@ static void step_power_sent(const orch_step_t *step, uint32_t job) {
     else g_warm[i].seq = 1;
 }
 
+/* The delay of the step before g_current_step runs (also while its acknowledgement is awaited) */
+static int delay_runs(void) {
+    return g_step_state == ORCH_STEP_TIMED || g_step_state == ORCH_STEP_ACK;
+}
+
 /* The time the running job still runs: what is left of the step that runs, and every step after
  * it. Queue lock held. */
 static uint32_t job_left_ms(void) {
     uint64_t left = 0, now = get_now_ms();
-    if (g_step_state == ORCH_STEP_TIMED && g_next_deadline_ms > now) left += g_next_deadline_ms - now;
+    if (delay_runs() && g_next_deadline_ms > now) left += g_next_deadline_ms - now;
     for (size_t i = g_current_step; i < g_queue_len; i++) {
         left += (g_queue[i].delay_ms ? g_queue[i].delay_ms : 50) + g_queue[i].hold_ms;
     }
@@ -1926,10 +2552,11 @@ static int job_commands_out(void) {
 }
 
 /* A new transition can take over now: no command is going out, and nothing runs that is never cut
- * (design 3): an input menu walk, or the commands of a device-power job. Queue lock held. */
+ * (design 3): an input menu walk, or the commands of a device-power job. A wait, for an
+ * acknowledgement too, ends at once. Queue lock held. */
 static int at_boundary(void) {
     if (g_sender != SENDER_NONE) return 0;
-    if (g_device_job[0]) return job_commands_out();
+    if (g_device_job[0]) return job_commands_out() && g_step_state != ORCH_STEP_REPAIR; /* it is sent again */
     if (g_current_step == 0 || g_current_step >= g_queue_len) return 1;
     const orch_step_t *last = &g_queue[g_current_step - 1];
     return !(last->input_revision && !last->input_end &&
@@ -1941,7 +2568,7 @@ static int at_boundary(void) {
 static void job_warm_exact(void) {
     if (!g_device_job[0] || g_job_failed || g_job_warm_idx == SIZE_MAX || g_current_step > g_job_warm_idx) return;
     uint64_t now = get_now_ms(), ready = now + g_job_warm_ms;
-    if (g_step_state == ORCH_STEP_TIMED && g_next_deadline_ms > now) ready += g_next_deadline_ms - now;
+    if (delay_runs() && g_next_deadline_ms > now) ready += g_next_deadline_ms - now;
     for (size_t i = g_current_step; i < g_job_warm_idx; i++) ready += g_queue[i].delay_ms ? g_queue[i].delay_ms : 50;
     warm_set(g_device_job, 1, ready);
 }
@@ -2137,6 +2764,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
              * and set again when its warm-up begins. Only when the job sends some of the device's
              * power steps: a job that only closes the Bluetooth link (an always-on device) does
              * not count it as off, and a switch still sends its power off. */
+            if (info->power_steps > 0) power_known(device_id); /* whatever becomes of the commands before it */
             if (info->power_steps > 0)
                 warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
             if (on && info->warmup_ms) {
@@ -2323,11 +2951,21 @@ static uint64_t next_move_ms(uint64_t now) {
     }
     pthread_mutex_lock(&g_bg_lock);
     for (size_t b = 0; b < g_bg_len; b++) {
-        if (!g_bg_queue[b].executed && g_bg_queue[b].target_time_ms) ORCH_SOONER(g_bg_queue[b].target_time_ms);
+        if (g_bg_queue[b].executed || !g_bg_queue[b].target_time_ms) continue;
+        if (g_tail_wait[TAIL_OF(g_bg_queue[b].anchor_step)].token) continue; /* behind the step its tail waits for */
+        ORCH_SOONER(g_bg_queue[b].target_time_ms);
     }
     pthread_mutex_unlock(&g_bg_lock);
     if (g_step_state == ORCH_STEP_DUE || (g_queued_act[0] && at_boundary())) ORCH_SOONER(now);
     if (g_step_state == ORCH_STEP_TIMED) ORCH_SOONER(g_next_deadline_ms);
+    if (g_step_state == ORCH_STEP_ACK || g_step_state == ORCH_STEP_REPAIR) ORCH_SOONER(g_wait.until);
+    if (g_step_state == ORCH_STEP_ACK && g_device_job[0] && g_queued_act[0]) ORCH_SOONER(now); /* nor that wait */
+    for (int a = 0; a < 2; a++) {
+        if (g_tail_wait[a].token) ORCH_SOONER(g_tail_wait[a].until);
+    }
+    for (int i = 0; i < ORCH_FLIGHT_MAX; i++) { /* a result came in during the pass */
+        if (g_flight[i].token && g_flight[i].waited && g_flight[i].res) ORCH_SOONER(now);
+    }
 #undef ORCH_SOONER
     return next;
 }
