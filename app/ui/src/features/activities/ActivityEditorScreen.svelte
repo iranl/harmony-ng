@@ -31,6 +31,7 @@
     proposeInputs,
     withoutProposed,
     type ActivityDraft,
+    type DraftProblem,
     type ProposedInputs,
   } from './draft';
   import { ActivityButtons } from './editor/activity-buttons.svelte';
@@ -154,7 +155,8 @@
 
   // The shell keeps this screen when only the address's activity changes (another edit, a
   // duplicate): each address opens afresh. Leaving unsaved changes was already confirmed.
-  $effect(() => {
+  // Before the page is drawn: Power Off has fewer steps than the one that may be open.
+  $effect.pre(() => {
     void [params.id, params.from];
     untrack(() => {
       opening += 1;
@@ -218,15 +220,21 @@
     else open(current + 1);
   }
 
+  /** The step that solves a problem which stops the save. Power Off has no name step. */
+  function stepOf(problem: DraftProblem): StepId {
+    return problem.code === 'name_missing' && !powerOff ? 'name' : 'sequences';
+  }
+
   /**
    * Save, on any step of an existing activity. What Review would have shown is not skipped: a
    * problem that stops the save opens its step, and a warning the changes brought opens Review.
    */
-  function saveNow(): void {
-    if (!draft || !saved || saving) return;
+  function saveNow(event: MouseEvent): void {
+    // The second click of a double click would save past the warning the first one opened.
+    if (!draft || !saved || saving || event.detail > 1) return;
+    saveError = null;
     if (blocking) {
-      saveError = null;
-      open(steps.indexOf(blocking.code === 'name_missing' ? 'name' : 'sequences'));
+      open(steps.indexOf(stepOf(blocking)));
       sequence = blocking.sequence ?? 'start';
       tried = true;
     } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
@@ -362,16 +370,6 @@
           action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
         />
       {/if}
-      {#if configChanges.changedElsewhere}
-        <Banner
-          tone="warning"
-          message={t('activity_editor.changed_elsewhere')}
-          action={{
-            label: t('activity_editor.reload'),
-            onclick: () => void configChanges.reload().catch(() => undefined),
-          }}
-        />
-      {/if}
     {/snippet}
 
     {#if proposed !== null && (step === 'inputs' || step === 'review')}
@@ -406,8 +404,18 @@
     </fieldset>
 
     {#snippet start()}
-      <!-- In the bar, in sight wherever a long step is scrolled to; Review lists the problems. -->
-      {#if editing && tried && blocking && step !== 'review'}
+      <!-- In the bar, in sight of Save wherever a long step is scrolled to. -->
+      {#if configChanges.changedElsewhere}
+        <Banner
+          tone="warning"
+          message={t('activity_editor.changed_elsewhere')}
+          action={{
+            label: t('activity_editor.reload'),
+            onclick: () => void configChanges.reload().catch(() => undefined),
+          }}
+        />
+      {/if}
+      {#if editing && tried && blocking && step === stepOf(blocking)}
         <Banner tone="error" message={problemText(blocking, powerOff)} />
       {:else if saveError}
         <Banner tone="error" message={saveError.say(saveError.reason)} />
@@ -435,6 +443,10 @@
           disabled={!changed || (step === 'review' && blocking !== undefined)}
           aria-label={t('activity_editor.save_changes')}
           onclick={saveNow}
+          onkeydown={(event) => {
+            // Enter held down is one press, as a double click is one click.
+            if (event.repeat) event.preventDefault();
+          }}
         >
           {@render label(t('actions.save'), t('activity_editor.save_changes'))}
         </Button>

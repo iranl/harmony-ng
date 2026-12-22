@@ -5,8 +5,8 @@
 
   /**
    * A wizard's page (docs/UI_DESIGN.md 10.2): its steps, the step's question (26 px asked, 24
-   * the nearest type size) and line of help, the step, and a bar at the bottom with Back and a
-   * Next that says where it goes, the app snackbar kept above it.
+   * the nearest type size) and line of help, the step, and a bar at the bottom with its
+   * messages and buttons (Back, Next, Save), the app snackbar kept above it.
    */
   interface Props {
     /** Accessible name of the list of steps. */
@@ -24,7 +24,7 @@
     children: Snippet;
     /** The bar's buttons, at its end. */
     actions: Snippet;
-    /** A button at the bar's start, away from Next (Delete). */
+    /** The bar's start, away from Next: messages to keep in sight, and Delete. */
     start?: Snippet;
   }
 

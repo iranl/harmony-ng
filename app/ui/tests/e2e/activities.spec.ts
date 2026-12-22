@@ -206,9 +206,7 @@ test('saves an activity of an older generation without losing a step', async ({ 
 
 test('changes one value of an activity and saves it from its step', async ({ page }) => {
   const hub = await fakeHub(page);
-  await page.goto('/#/activities');
-  await page.getByRole('button', { name: 'More for Music' }).click();
-  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.goto('/#/activities/2/edit');
 
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeDisabled();
@@ -242,13 +240,41 @@ test('reaches Save with the keyboard, and takes the user to what stops it', asyn
   expect(hub.posts).toEqual([]);
 });
 
+test('keeps a warning on screen after a double click on Save, or Enter held', async ({ page }) => {
+  const hub = await fakeHub(page);
+  // Without the Receiver, this step uses a device outside the activity.
+  hub.activities[0]!.stopSequence = [{ type: 'Command', deviceId: '1', command: 'Mute' }];
+  // A phone, where Save stays at the same place on Review.
+  await page.setViewportSize({ width: 360, height: 640 });
+  const save = page.getByRole('button', { name: 'Save changes' });
+  const removeReceiver = async () => {
+    await page.goto('/#/activities/2/edit');
+    await page.getByRole('button', { name: 'Devices and roles', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove Receiver' }).click();
+  };
+
+  await removeReceiver();
+  await save.dblclick();
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(save).toBeEnabled();
+
+  await page.reload();
+  await removeReceiver();
+  await save.focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(hub.posts).toEqual([]);
+});
+
 test('keeps Back, Next and Save on one line, in every language', async ({ page }) => {
   await fakeHub(page);
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto('/#/activities');
+  await page.goto('/#/activities/2/edit');
   for (const locale of ['de', 'en', 'es', 'fr', 'it', 'nb', 'nl', 'nn']) {
     await page.evaluate((code) => localStorage.setItem('harmony-ng.locale', code), locale);
-    await page.goto('/#/activities/2/edit');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     await page.locator('.wizard-steps button').nth(1).click();

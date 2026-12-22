@@ -1097,6 +1097,107 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
     expect(saves[0]).toMatchObject({ deviceIds: [] });
   });
 
+  it('stays on Review for a double click on Save that brought a warning', async () => {
+    const { saves } = open({ id: '2' });
+    await openStep('Devices and roles');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.dblClick(save());
+
+    expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+    expect(saves).toEqual([]);
+  });
+
+  it('says in the bar, beside Save, that the activities changed elsewhere', async () => {
+    const { store } = open({ id: '2' });
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    store.push('activities');
+
+    const notice = await screen.findByText(
+      'The activities changed on the Hub while you were editing.',
+    );
+    expect(save().closest('.bar')).toContainElement(notice);
+  });
+
+  it('says that a Power Off entry has no name, which no step can give', async () => {
+    const { saves } = open({ id: '-1' }, fakeHub([{ ...music, id: '-1', name: '' }]));
+    await screen.findByText('Step 1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(save());
+
+    expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument();
+    expect(saves).toEqual([]);
+  });
+
+  // A banner's text comes a frame after its alert: only the alert tells at once that none is shown.
+  const alert = () => screen.queryByRole('alert');
+
+  it('drops an old refusal when Save opens a new warning', async () => {
+    open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await openStep('Devices and roles');
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(save());
+    await waitFor(() => expect(alert()).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.click(save());
+    expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+    expect(alert()).toBeNull();
+  });
+
+  it('drops an old refusal when Save opens a problem, which is then solved', async () => {
+    open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await openStep('Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(save());
+    await waitFor(() => expect(alert()).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/choose a command\.$/)).toHaveAttribute('role', 'alert');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Delete step/ }).at(-1)!);
+    expect(alert()).toBeNull();
+  });
+
+  it('says a problem on its own step only, until another step is opened', async () => {
+    open({ id: '2' });
+    await openStep('Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await openStep('Name and icon');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await next('Next: Devices and roles');
+    expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'M');
+    expect(alert()).toBeNull();
+
+    await userEvent.click(save());
+    expect(await screen.findByText(/choose a command\.$/)).toBe(alert());
+    await openStep('Inputs');
+    await openStep('Steps');
+    expect(alert()).toBeNull();
+  });
+
+  it('opens the Steps step on its first tab, after another step or activity', async () => {
+    const { rerender } = open({ id: '2' }, fakeHub([music, { ...music, id: '4', name: 'Movie' }]));
+    const turnOn = () => screen.getByRole('tab', { name: 'Turn on' });
+    const openTurnOff = async () => {
+      await openStep('Steps');
+      await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+      expect(turnOn()).toHaveAttribute('aria-selected', 'false');
+    };
+
+    await openTurnOff();
+    await openStep('Inputs');
+    await openStep('Steps');
+    expect(turnOn()).toHaveAttribute('aria-selected', 'true');
+
+    // Power Off opens on its Steps step: nothing but the new address resets the tab.
+    await openTurnOff();
+    await rerender({ params: { id: '-1' } });
+    await screen.findByText('Step 1 of 2');
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('saves at once with a warning the activity already had', async () => {
     const outside = { ...music, deviceIds: [] };
     const { saves } = open({ id: '2' }, fakeHub([outside]));
