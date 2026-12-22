@@ -273,9 +273,9 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
 | `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
-| `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd): kind, format, size, CRC-32, config version. See "Blob transfer and infrared from the remote" below |
-| `0x41` | `RF_MSG_BLOB_CHUNK` | Both | Up to 20 bytes of a blob at an offset; ACK every 4th chunk and the last |
-| `0x42` | `RF_MSG_BLOB_END` | Both | End of a blob: CRC-32 again (ACK'd); the receiver checks and keeps it |
+| `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd): kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
+| `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
+| `0x42` | `RF_MSG_BLOB_END` | Both | End of a blob: the first 20 bytes of its SHA-256 (ACK'd); the receiver checks and installs it before the ACK |
 | `0x43` | `RF_MSG_IR_PLAY` | Hub -> Remote | Send one code of the IR config from the remote's own emitter (ACK'd); only to remotes that report `RF_CAP_IR_TX` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
@@ -336,14 +336,19 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 - `payload[7]`: Capabilities, third byte (bits 16 to 23 of `RF_CAP_*`), since `payload[5]` is
-  full and `payload[6]` is the library above. Not sent yet: today's remotes send 7 bytes, and the
-  frame is zero-filled, so they read as `0x00`; an older Hub does not read it.
-  - `0x01`, `0x02`: reserved for proposals not on main yet (patykolak's: the remote's IR emitter,
-    the state on the remote's screen); not to be used for anything else.
+  full and `payload[6]` is the library above. The remote sends 8 bytes since the IR bits; older
+  remotes send 7, and the frame is zero-filled, so they read as `0x00`; an older Hub does not
+  read it.
+  - `0x01` (`RF_CAP_IR_TX`, `0x010000`): sends IR from its own emitter: takes the IR blobs and
+    `RF_MSG_IR_PLAY` ("Blob transfer and infrared from the remote", issue #682).
+  - `0x02`: reserved for a proposal not on main yet (patykolak's: the state on the remote's
+    screen); not to be used for anything else.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
+  - `0x10` (`RF_CAP_IR_RX`, `0x100000`): learns IR with its own receiver and sends the code to
+    the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -1010,25 +1015,37 @@ change of a device's state is one `RF_MSG_HA_STATE` per remote.
 A Harmony Elite or Ultimate has its own IR emitter. A device or command whose IR port mask has
 bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the Hub.
 
-- **Capabilities.** `RF_MSG_VERSION_REPORT` is 10 bytes long; `payload[9]` is the third capability
-  byte (`payload[7]` and `payload[8]` stay free for a fork that uses them): `0x01`
-  (`RF_CAP_IR_TX`, `0x010000`) the remote sends IR, `0x02` (`RF_CAP_IR_RX`, `0x020000`) it learns
-  IR, `0x04` reserved for device-page icons (#741).
-- **Blobs.** Kinds: `1` the IR protocol table (`ir_tables.h`, format `HIRT` 1), `2` the remote's IR
-  config (`ir_remote_config.h`, format 1), `3` a learned code (raw text, remote to Hub).
-  - `RF_MSG_BLOB_START` (ACK'd): `[0]` kind, `[1]` format, `[2..5]` size (LE, at most 256 KB),
-    `[6..9]` CRC-32 of the blob, `[10]` config version (kind 2). ACK status: `0x00` send it,
-    `0x04` the receiver already holds this blob (same kind, size and CRC: nothing more is sent),
-    `0x05` refused (kind, format or size), `0x06` busy (an update, a learn).
-  - `RF_MSG_BLOB_CHUNK`: `[0]` kind, `[1..3]` offset (LE), `[4]` length 1..20, `[5..24]` data.
-    The sender asks for an ACK on every 4th chunk and on the last, 3 ms between chunks. Every ACK
-    carries in `payload[2..5]` the bytes the receiver holds in order; the sender goes on from there
-    (a lost chunk is sent again).
-  - `RF_MSG_BLOB_END` (ACK'd): `[0]` kind, `[1..4]` CRC-32. ACK status `0x00` kept, `0x03` size or
-    CRC wrong.
+- **Capabilities.** `payload[7]` of `RF_MSG_VERSION_REPORT` (the third capability byte, 4.x):
+  `0x01` (`RF_CAP_IR_TX`) the remote sends IR, `0x10` (`RF_CAP_IR_RX`) it learns IR. The remote now
+  sends 8 bytes. Both bits only on Linux 6.18 with the device open.
+- **Blobs.** One transfer for every large piece of data, shared with the remote plugin packages
+  (plan-remote-plugins.md): the remote has one receiver for all kinds (`remote_blob.c`), the Hub
+  one sender (`rf_blob.c`). Kinds (`RF_BLOB_KIND_*`): `0x01` a remote plugin package (`tar.gz`),
+  `0x02` the IR protocol table (`ir_tables.h`, `HIRT` 1), `0x03` the remote's IR config
+  (`ir_remote_config.h`, format 1, its own config version in byte 1), `0x04` a learned code (raw
+  timings as text, remote to Hub). Formats: `0x01` `tar.gz`, `0x02` raw (the IR kinds: the data
+  names its format; a wrong one fails at the install).
+  - `RF_MSG_BLOB_START` (ACK'd): `[0]` kind, `[1]` format, `[2..5]` size (LE, at most 1 MB),
+    `[6..9]` CRC-32 of the blob (LE); size and CRC name the transfer for a resume. ACK
+    `payload[1]` status (`RF_BLOB_*`): `0x00` send it, `0x01` busy (an update, another blob),
+    `0x03` no room, `0x04` too large, `0x05` kind or format not taken here (a stock kernel, no IR
+    emitter), `0x08` the receiver holds this blob already (same size and CRC: nothing follows; the
+    protocol table is sent once this way). With `0x00` a remote puts `0xF1` (`RF_OTA_WINDOWED`) in
+    `payload[4]` and the windowed chunk to resume from in `payload[6..7]`, the 22-byte chunk to
+    resume from in `payload[2..3]`.
+  - The data: the windowed OTA data frames (5.2: 26 bytes each, 3 ms apart, an ACK asked every 16th
+    chunk, go-back-N; the remote takes them while a blob is open), or `RF_MSG_BLOB_CHUNK` frames,
+    stop-and-wait: `[0..1]` chunk index (LE), `[2]` length 1..22, `[3..24]` the bytes; each ACKed
+    with the contiguous chunk count in `payload[2..3]` and `0xF1` in `payload[4]`.
+  - `RF_MSG_BLOB_END` (ACK'd): `[0]` `0x01` (SHA-256), `[1..20]` the first 20 bytes of the blob's
+    SHA-256. The receiver checks it has every chunk, the size, the CRC-32 and the digest (`0x06`
+    otherwise, a partial blob is kept for the resume), installs it, then ACKs: `0x00`, or `0x07`
+    with the reason in `payload[2]`. The Hub sends END up to 3 times, 8 s each; a repeat after the
+    install gets the same answer.
+  - Remote to Hub (kind `0x04` only, at most 16 KB): the same frames, stop-and-wait chunks only.
   - The Hub pushes the protocol table (only when the IR config has codes; about 65 KB once, then
-    `0x04`) and the IR config after every config push to a remote with `RF_CAP_IR_TX`, in power
-    mode `0x30`. The remote keeps both in `/data` outside the update.
+    `0x08`) and the IR config after every config push to a remote with `RF_CAP_IR_TX`, in power
+    mode `0x30`. The remote keeps both in `/data/ir` outside the update.
 - **IR config.** Every IR command bound to the remote, as the code the Hub would send (a Harmony
   keycode, Pronto or a learned raw code) with the device's `pressMinRepeats`, the header's
   repeat count and whether a hold repeats. Bindings say which code a key sends by itself: hard keys

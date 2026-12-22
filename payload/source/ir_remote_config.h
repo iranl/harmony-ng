@@ -2,7 +2,7 @@
 #define HARMONY_IR_REMOTE_CONFIG_H
 
 /*
- * The IR config a screen remote sends from (RF blob RF_BLOB_IR_CONFIG, plan-remote-ir.md): every
+ * The IR config a screen remote sends from (RF blob RF_BLOB_KIND_IR_CONFIG, plan-remote-ir.md): every
  * IR command bound to "RF remote" (IR_PORT_REMOTE) as a code, and the keys, screen buttons,
  * favorites and device page entries the remote may send on its own (one plain IR command each,
  * no long or double press, no layer that overrides the key). Built by hub_rf (rf_ir_push.c),
@@ -19,7 +19,7 @@
  *   B x     binding: kind u8 (IR_RBIND_*), context u8 (index), key u16 (the hard key's code,
  *           the button's index, or the device page entry's index), code u16 (index)
  *
- * A learned code (RF blob RF_BLOB_IR_LEARNED, remote to Hub) is the Harmony raw string of the
+ * A learned code (RF blob RF_BLOB_KIND_IR_LEARNED, remote to Hub) is the Harmony raw string of the
  * learned press, F<carrier hex>P<mark hex>S<space hex>... (ir_rx_decode.h), as text, no NUL.
  */
 
@@ -34,6 +34,7 @@
 #define IR_RCFG_MAX_BINDS   4096
 #define IR_RCFG_ID_MAX      63
 #define IR_RCFG_CODE_MAX    8192 /* the longest keycode string (a long learned code) */
+#define IR_RCFG_MAX_BYTES   (512u * 1024u) /* the largest IR config either side takes */
 
 #define IR_RCODE_FIRE_ONCE  0x01 /* the command class is fire_once: a held key sends one press */
 #define IR_RCODE_PER_HOLD   0x02 /* the device's repeatPerHold: a held key steps once per hold */

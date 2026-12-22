@@ -1,6 +1,7 @@
 /* Infrared from a screen remote's own emitter, hub_rf's side: rf_ir_push.h. */
 #define _GNU_SOURCE
 #include "rf_ir_push.h"
+#include "rf_blob.h"
 #include "rf_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
@@ -469,15 +470,7 @@ const uint8_t *rf_ir_protocols_blob(size_t *len) {
     return s_proto_blob;
 }
 
-/* ---- blob transfer, Hub to remote ---- */
-
-static void put32le(uint8_t *p, uint32_t v) {
-    for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
-}
-
-static uint32_t get32le(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
+/* ---- the blobs to a remote (rf_blob.h) ---- */
 
 static int send_acked_tries(rf_frame_t *f, int timeout_ms, int tries) {
     for (int i = 0; i < tries && g_running; i++) {
@@ -487,71 +480,13 @@ static int send_acked_tries(rf_frame_t *f, int timeout_ms, int tries) {
     return -1;
 }
 
-/* One blob to slot: 0 delivered (or the remote had it), 1 refused, -1 no answer */
-static int blob_send(uint8_t slot, uint8_t kind, uint8_t format, uint8_t cfg_ver, const uint8_t *data, size_t len) {
-    if (!data || !len || len > RF_BLOB_MAX_BYTES) return 1;
-    uint32_t crc = rf_crc32(data, len);
-    uint8_t p[25] = { 0 };
-    p[0] = kind;
-    p[1] = format;
-    put32le(p + 2, (uint32_t)len);
-    put32le(p + 6, crc);
-    p[10] = cfg_ver;
-    rf_frame_t f;
-    rf_build_frame(&f, slot, RF_MSG_BLOB_START, ++g_tx_seq, RF_FLAG_ACK_REQ, p, 11);
-    if (send_acked_tries(&f, 800, 3) != 0) {
-        printf("[-] IR blob %u to slot %u: no answer to START\n", (unsigned)kind, (unsigned)slot);
-        return -1;
-    }
-    if (g_ack_status == RF_BLOB_ST_HAVE) return 0;
-    if (g_ack_status != RF_BLOB_ST_OK) {
-        printf("[-] IR blob %u to slot %u refused (status 0x%02X)\n", (unsigned)kind, (unsigned)slot, g_ack_status);
-        return 1;
-    }
-    uint64_t t0 = get_monotonic_ms();
-    rf_set_power_mode(RF_PM_TRANSFER);
-    size_t off = 0;
-    unsigned n = 0;
-    int rc = 0;
-    while (off < len && g_running) {
-        size_t k = len - off < RF_BLOB_CHUNK_BYTES ? len - off : RF_BLOB_CHUNK_BYTES;
-        memset(p, 0, sizeof(p));
-        p[0] = kind;
-        p[1] = (uint8_t)off;
-        p[2] = (uint8_t)(off >> 8);
-        p[3] = (uint8_t)(off >> 16);
-        p[4] = (uint8_t)k;
-        memcpy(p + 5, data + off, k);
-        int want_ack = off + k >= len || (++n % RF_BLOB_ACK_EVERY) == 0;
-        rf_build_frame(&f, slot, RF_MSG_BLOB_CHUNK, ++g_tx_seq, want_ack ? RF_FLAG_ACK_REQ : 0, p, 5 + k);
-        if (!want_ack) {
-            rf_send_frame(&f);
-            off += k;
-            usleep(3000);
-            continue;
-        }
-        if (send_acked_tries(&f, 600, 4) != 0 || g_ack_status != RF_BLOB_ST_OK) {
-            printf("[-] IR blob %u to slot %u: no answer at byte %zu of %zu\n", (unsigned)kind, (unsigned)slot, off, len);
-            rc = -1;
-            break;
-        }
-        /* the remote's count of the bytes it has in order: a lost chunk before this one is sent again */
-        size_t have = get32le(g_ack_payload + 2);
-        off = have <= len ? have : off + k;
-    }
-    if (!is_ota_busy()) rf_set_power_mode(RF_PM_ACTIVE);
-    if (rc != 0) return rc;
-    memset(p, 0, sizeof(p));
-    p[0] = kind;
-    put32le(p + 1, crc);
-    rf_build_frame(&f, slot, RF_MSG_BLOB_END, ++g_tx_seq, RF_FLAG_ACK_REQ, p, 5);
-    if (send_acked_tries(&f, 2000, 3) != 0 || g_ack_status != RF_BLOB_ST_OK) {
-        printf("[-] IR blob %u to slot %u: END not taken (status 0x%02X)\n", (unsigned)kind, (unsigned)slot, g_ack_status);
-        return -1;
-    }
-    printf("[+] IR blob %u to slot %u: %zu bytes in %llu ms\n", (unsigned)kind, (unsigned)slot, len,
-           (unsigned long long)(get_monotonic_ms() - t0));
-    return 0;
+/* 0 delivered (or the remote had it), 1 refused, -1 no answer */
+static int blob_send(uint8_t slot, uint8_t kind, const char *label, const uint8_t *data, size_t len) {
+    uint8_t st = 0;
+    char err[128];
+    rf_blob_result_t r = rf_blob_send_buf(data, len, slot, kind, RF_BLOB_FMT_RAW, label, &st, err, sizeof(err));
+    if (r == RF_BLOB_SENT || r == RF_BLOB_HELD) return 0;
+    return r == RF_BLOB_REFUSED ? 1 : -1;
 }
 
 static int slot_can_ir(uint8_t slot) {
@@ -588,7 +523,9 @@ static void *recheck_thread(void *arg) {
 
 void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver) {
     slot_state_init();
-    if (!slot_can_ir(slot) || s_slot_cfg_ver[slot - 1] == cfg_ver || s_rechecking[slot - 1] || is_ota_busy()) return;
+    if (!slot_can_ir(slot) || s_slot_cfg_ver[slot - 1] == cfg_ver || s_rechecking[slot - 1] || is_ota_busy() ||
+        g_config_push_running || rf_blob_busy())
+        return;
     recheck_t *r = malloc(sizeof(*r));
     if (!r) return;
     r->slot = slot;
@@ -613,13 +550,13 @@ static int push_locked(uint8_t slot, uint8_t cfg_ver) {
     if (has_codes) {
         size_t plen = 0;
         const uint8_t *proto = rf_ir_protocols_blob(&plen);
-        if (proto) rc = blob_send(slot, RF_BLOB_IR_PROTOCOLS, IR_TABLES_FORMAT, 0, proto, plen);
+        if (proto) rc = blob_send(slot, RF_BLOB_KIND_IR_PROTOCOLS, "IR protocol table", proto, plen);
         if (rc < 0) {
             free(cfg);
             return -1;
         }
     }
-    rc = blob_send(slot, RF_BLOB_IR_CONFIG, IR_RCFG_FORMAT, cfg_ver, cfg, cfg_len);
+    rc = blob_send(slot, RF_BLOB_KIND_IR_CONFIG, "IR config", cfg, cfg_len);
     if (rc == 0) {
         s_slot_cfg_ver[slot - 1] = cfg_ver;
         s_slot_cfg_crc[slot - 1] = rf_crc32(cfg, cfg_len);
@@ -746,22 +683,8 @@ int rf_ir_play_api(const char *body, char **out) {
 
 /* ---- learned codes, remote to Hub ---- */
 
-#define LEARNED_MAX_BYTES 16384
-
-static struct {
-    uint8_t *buf;
-    uint32_t size, have, crc;
-} s_learn[MAX_PAIRED_REMOTES];
-
-static void send_blob_ack(uint8_t slot, uint8_t seq, uint8_t status, uint32_t have) {
-    rf_frame_t ack;
-    rf_build_ack(&ack, slot, seq, status);
-    put32le(ack.payload + 2, have);
-    rf_send_frame(&ack);
-}
-
 /* The learned code to hub_daemon, which keeps the inbox (POST /api/ir-learned, local) */
-static void learned_to_daemon(uint8_t slot, const uint8_t *code, size_t len) {
+void rf_ir_learned_received(uint8_t slot, const uint8_t *code, size_t len) {
     char *s = malloc(len + 1);
     if (!s) return;
     memcpy(s, code, len);
@@ -786,46 +709,6 @@ static void learned_to_daemon(uint8_t slot, const uint8_t *code, size_t len) {
         cJSON_Delete(o);
     }
     free(s);
-}
-
-void rf_ir_handle_blob_frame(uint8_t slot, uint8_t type, uint8_t seq, uint8_t flags, const uint8_t *p) {
-    if (slot < 1 || slot > MAX_PAIRED_REMOTES || !p) return;
-    int i = slot - 1;
-    int want_ack = (flags & RF_FLAG_ACK_REQ) != 0;
-    if (p[0] != RF_BLOB_IR_LEARNED) {
-        if (want_ack) send_blob_ack(slot, seq, RF_BLOB_ST_REFUSED, 0);
-        return;
-    }
-    if (type == RF_MSG_BLOB_START) {
-        uint32_t size = get32le(p + 2);
-        free(s_learn[i].buf);
-        s_learn[i].buf = NULL;
-        s_learn[i].have = 0;
-        if (size == 0 || size > LEARNED_MAX_BYTES || !(s_learn[i].buf = malloc(size))) {
-            if (want_ack) send_blob_ack(slot, seq, RF_BLOB_ST_REFUSED, 0);
-            return;
-        }
-        s_learn[i].size = size;
-        s_learn[i].crc = get32le(p + 6);
-        if (want_ack) send_blob_ack(slot, seq, RF_BLOB_ST_OK, 0);
-    } else if (type == RF_MSG_BLOB_CHUNK) {
-        uint32_t off = (uint32_t)p[1] | ((uint32_t)p[2] << 8) | ((uint32_t)p[3] << 16);
-        uint32_t k = p[4];
-        if (s_learn[i].buf && off == s_learn[i].have && k >= 1 && k <= RF_BLOB_CHUNK_BYTES &&
-            off + k <= s_learn[i].size) {
-            memcpy(s_learn[i].buf + off, p + 5, k);
-            s_learn[i].have += k;
-        }
-        if (want_ack) send_blob_ack(slot, seq, s_learn[i].buf ? RF_BLOB_ST_OK : RF_BLOB_ST_BAD, s_learn[i].have);
-    } else if (type == RF_MSG_BLOB_END) {
-        int ok = s_learn[i].buf && s_learn[i].have == s_learn[i].size &&
-                 rf_crc32(s_learn[i].buf, s_learn[i].size) == s_learn[i].crc && get32le(p + 1) == s_learn[i].crc;
-        if (want_ack) send_blob_ack(slot, seq, ok ? RF_BLOB_ST_OK : RF_BLOB_ST_BAD, s_learn[i].have);
-        if (ok) learned_to_daemon(slot, s_learn[i].buf, s_learn[i].size);
-        free(s_learn[i].buf);
-        s_learn[i].buf = NULL;
-        s_learn[i].have = 0;
-    }
 }
 
 void rf_ir_status_json(uint8_t slot, cJSON *obj) {

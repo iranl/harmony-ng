@@ -11,6 +11,7 @@
 #include "rf_sleep.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
+#include "rf_blob.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 
@@ -386,7 +387,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
             /* [5]: 0 from older remotes; [9] the third byte ([7] and [8] belong to a fork) */
-            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[9] << 16);
+            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[7] << 16); /* [5],[7]: 0 from older remotes */
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
@@ -442,8 +443,8 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_BLOB_START:
         case RF_MSG_BLOB_CHUNK:
         case RF_MSG_BLOB_END:
-            /* a code learned on the remote (rf_ir_push.h) */
-            rf_ir_handle_blob_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            /* a code learned on the remote (rf_blob.h, rf_ir_push.h) */
+            rf_blob_handle_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
             break;
 
         case RF_MSG_UNIT_ID: {

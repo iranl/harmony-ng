@@ -790,9 +790,9 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    /* payload[9]: the third capability byte (payload[7] and [8] are a fork's): IR sending and
-     * learning (remote_ir.h) */
-    payload[9] = (uint8_t)(remote_ir_caps() >> 16);
+    /* payload[7]: the third capability byte (bits 16 to 23): IR sending and learning
+     * (remote_ir.h) */
+    payload[7] = (uint8_t)(remote_ir_caps() >> 16);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, RF_VERSION_REPORT_LEN);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,

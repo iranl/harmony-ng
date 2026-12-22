@@ -1,4 +1,5 @@
 #include "remote_ir.h"
+#include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
 #include "remote_power.h"
@@ -831,6 +832,7 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        remote_blob_tick(now_ms);
         remote_ir_tick(now_ms);
         ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);

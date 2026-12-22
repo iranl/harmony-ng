@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "remote_ir.h"
 #include "remote_ir_tx.h"
+#include "remote_blob.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
 #include "remote_state.h"
@@ -19,7 +20,6 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-#define BLOB_QUIET_MS 5000 /* a transfer with no frame this long is dropped */
 
 /* ---- what the Hub sent ---- */
 
@@ -400,141 +400,69 @@ bool remote_ir_busy(void) {
 
 /* ---- frames from the Hub ---- */
 
-static struct {
-    uint8_t kind, format, cfg_ver;
-    uint8_t *buf;
-    uint32_t size, have, crc;
-    uint64_t last_ms;
-} s_rx;
-static int s_rx_pm; /* the radio was put in RF_PM_TRANSFER for a transfer */
-
-static void ack(const rf_frame_t *f, uint8_t status, uint32_t have) {
+static void ack(const rf_frame_t *f, uint8_t status, uint32_t unused) {
+    (void)unused;
     if (!(f->flags & RF_FLAG_ACK_REQ)) return;
     rf_frame_t a;
     rf_build_ack(&a, g_remote_slot, f->seq, status);
-    a.payload[2] = (uint8_t)have;
-    a.payload[3] = (uint8_t)(have >> 8);
-    a.payload[4] = (uint8_t)(have >> 16);
-    a.payload[5] = (uint8_t)(have >> 24);
     rf_send_frame(&a);
 }
 
-static uint32_t get32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+/* The two IR blobs (remote_blob.h): received in /tmp, checked, kept in REMOTE_IR_DIR */
+
+static uint8_t accept_common(uint8_t fmt, uint32_t size, uint32_t max) {
+    if (fmt != RF_BLOB_FMT_RAW || !remote_ir_tx_available()) return RF_BLOB_BAD_KIND;
+    if (size > max) return RF_BLOB_TOO_LARGE;
+    return RF_BLOB_OK;
 }
 
-static void rx_drop(void) {
-    free(s_rx.buf);
-    memset(&s_rx, 0, sizeof(s_rx));
-    if (s_rx_pm) {
-        s_rx_pm = 0;
-        if (!g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
-    }
+static uint8_t accept_tables(uint8_t fmt, uint32_t size, uint32_t crc) {
+    uint8_t st = accept_common(fmt, size, IR_TABLES_MAX_BYTES);
+    if (st != RF_BLOB_OK) return st;
+    pthread_mutex_lock(&s_codec_lock);
+    int have = s_tables && s_tables_len == size && s_tables_crc == crc;
+    pthread_mutex_unlock(&s_codec_lock);
+    return have ? RF_BLOB_HAVE : RF_BLOB_OK;
 }
 
-static void blob_start(const rf_frame_t *f) {
-    const uint8_t *p = f->payload;
-    uint8_t kind = p[0], format = p[1];
-    uint32_t size = get32(p + 2), crc = get32(p + 6);
-    if (g_is_ota_updating) {
-        ack(f, RF_BLOB_ST_BUSY, 0);
-        return;
-    }
-    int ok = (kind == RF_BLOB_IR_PROTOCOLS && format == IR_TABLES_FORMAT && size <= IR_TABLES_MAX_BYTES) ||
-             (kind == RF_BLOB_IR_CONFIG && format == IR_RCFG_FORMAT && size <= RF_BLOB_MAX_BYTES);
-    if (!ok || size == 0 || !remote_ir_tx_available()) {
-        ack(f, RF_BLOB_ST_REFUSED, 0);
-        return;
-    }
-    /* the same blob as the one held: nothing to send */
-    int have = 0;
-    if (kind == RF_BLOB_IR_PROTOCOLS) {
-        pthread_mutex_lock(&s_codec_lock);
-        have = s_tables && s_tables_len == size && s_tables_crc == crc;
-        pthread_mutex_unlock(&s_codec_lock);
-    } else {
-        pthread_mutex_lock(&s_cfg_lock);
-        have = s_cfg_ok && s_cfg_len == size && s_cfg_crc == crc;
-        pthread_mutex_unlock(&s_cfg_lock);
-    }
-    if (have) {
-        ack(f, RF_BLOB_ST_HAVE, size);
-        return;
-    }
-    /* a START again for the transfer that runs (its ACK was lost): go on from what is held */
-    if (s_rx.buf && s_rx.kind == kind && s_rx.size == size && s_rx.crc == crc) {
-        s_rx.last_ms = get_monotonic_ms();
-        ack(f, RF_BLOB_ST_OK, 0);
-        s_rx.have = 0;
-        return;
-    }
-    rx_drop();
-    s_rx.buf = malloc(size);
-    if (!s_rx.buf) {
-        ack(f, RF_BLOB_ST_REFUSED, 0);
-        return;
-    }
-    s_rx.kind = kind;
-    s_rx.format = format;
-    s_rx.cfg_ver = p[10];
-    s_rx.size = size;
-    s_rx.crc = crc;
-    s_rx.last_ms = get_monotonic_ms();
-    if (!s_rx_pm) {
-        s_rx_pm = 1;
-        remote_rf_set_power_mode(RF_PM_TRANSFER);
-    }
-    printf("[*] IR blob %u from the Hub: %u bytes\n", (unsigned)kind, size);
-    ack(f, RF_BLOB_ST_OK, 0);
+static uint8_t accept_config(uint8_t fmt, uint32_t size, uint32_t crc) {
+    uint8_t st = accept_common(fmt, size, IR_RCFG_MAX_BYTES);
+    if (st != RF_BLOB_OK) return st;
+    pthread_mutex_lock(&s_cfg_lock);
+    int have = s_cfg_ok && s_cfg_len == size && s_cfg_crc == crc;
+    pthread_mutex_unlock(&s_cfg_lock);
+    return have ? RF_BLOB_HAVE : RF_BLOB_OK;
 }
 
-static void blob_chunk(const rf_frame_t *f) {
-    const uint8_t *p = f->payload;
-    uint32_t off = (uint32_t)p[1] | ((uint32_t)p[2] << 8) | ((uint32_t)p[3] << 16);
-    uint32_t n = p[4];
-    if (!s_rx.buf || p[0] != s_rx.kind) {
-        ack(f, RF_BLOB_ST_BAD, 0);
-        return;
+static uint8_t install_blob(const char *path, const char *keep, size_t max, int (*take)(uint8_t *, size_t)) {
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    int ok = read_file(path, &buf, &len, max) == 0;
+    unlink(path);
+    if (!ok) return RF_BLOB_INSTALL_FAILED;
+    int kept = write_file(keep, buf, len) == 0;
+    if (take(buf, len) != 0) { /* takes buf */
+        unlink(keep);
+        return RF_BLOB_INSTALL_FAILED;
     }
-    s_rx.last_ms = get_monotonic_ms();
-    if (off == s_rx.have && n >= 1 && n <= RF_BLOB_CHUNK_BYTES && off + n <= s_rx.size) {
-        memcpy(s_rx.buf + off, p + 5, n);
-        s_rx.have += n;
-    }
-    ack(f, RF_BLOB_ST_OK, s_rx.have);
+    if (!kept) printf("[!] IR: %s not saved: kept until the next restart\n", keep);
+    return RF_BLOB_OK;
 }
 
-static void blob_end(const rf_frame_t *f) {
-    if (!s_rx.buf || f->payload[0] != s_rx.kind) {
-        /* the END again after its ACK was lost: the blob is held already */
-        int held = 0;
-        if (f->payload[0] == RF_BLOB_IR_CONFIG) {
-            pthread_mutex_lock(&s_cfg_lock);
-            held = s_cfg_ok && s_cfg_crc == get32(f->payload + 1);
-            pthread_mutex_unlock(&s_cfg_lock);
-        } else if (f->payload[0] == RF_BLOB_IR_PROTOCOLS) {
-            pthread_mutex_lock(&s_codec_lock);
-            held = s_tables && s_tables_crc == get32(f->payload + 1);
-            pthread_mutex_unlock(&s_codec_lock);
-        }
-        ack(f, held ? RF_BLOB_ST_OK : RF_BLOB_ST_BAD, 0);
-        return;
-    }
-    int ok = s_rx.have == s_rx.size && get32(f->payload + 1) == s_rx.crc && rf_crc32(s_rx.buf, s_rx.size) == s_rx.crc;
-    if (ok) {
-        const char *path = s_rx.kind == RF_BLOB_IR_PROTOCOLS ? REMOTE_IR_PROTO_FILE : REMOTE_IR_CFG_FILE;
-        uint8_t *buf = s_rx.buf;
-        size_t len = s_rx.size;
-        int kept = write_file(path, buf, len) == 0;
-        s_rx.buf = NULL;
-        ok = (s_rx.kind == RF_BLOB_IR_PROTOCOLS ? tables_take(buf, len) : config_take(buf, len)) == 0;
-        if (!ok) unlink(path);
-        else if (!kept) printf("[!] IR blob %u not saved in %s: kept until the next restart\n", (unsigned)s_rx.kind, REMOTE_IR_DIR);
-    }
-    ack(f, ok ? RF_BLOB_ST_OK : RF_BLOB_ST_BAD, s_rx.have);
-    printf("[%c] IR blob %u: %s\n", ok ? '+' : '-', (unsigned)s_rx.kind, ok ? "kept" : "size or CRC wrong");
-    rx_drop();
+static uint8_t install_tables(const char *path, uint8_t *detail) {
+    (void)detail;
+    return install_blob(path, REMOTE_IR_PROTO_FILE, IR_TABLES_MAX_BYTES, tables_take);
 }
+
+static uint8_t install_config(const char *path, uint8_t *detail) {
+    (void)detail;
+    return install_blob(path, REMOTE_IR_CFG_FILE, IR_RCFG_MAX_BYTES, config_take);
+}
+
+static const remote_blob_kind_t s_kind_tables = { RF_BLOB_KIND_IR_PROTOCOLS, "/tmp/ir_protocols.part", accept_tables,
+                                                  install_tables };
+static const remote_blob_kind_t s_kind_config = { RF_BLOB_KIND_IR_CONFIG, "/tmp/ir_config.part", accept_config,
+                                                  install_config };
 
 static void ir_play(const rf_frame_t *f) {
     const uint8_t *p = f->payload;
@@ -582,110 +510,22 @@ static void ir_play(const rf_frame_t *f) {
 }
 
 bool remote_ir_handle_frame(const rf_frame_t *f) {
-    switch (f->msg_type) {
-        case RF_MSG_BLOB_START: blob_start(f); return true;
-        case RF_MSG_BLOB_CHUNK: blob_chunk(f); return true;
-        case RF_MSG_BLOB_END: blob_end(f); return true;
-        case RF_MSG_IR_PLAY: ir_play(f); return true;
-        default: return false;
-    }
+    if (f->msg_type != RF_MSG_IR_PLAY) return false;
+    ir_play(f);
+    return true;
 }
 
 /* ---- a learned code to the Hub ---- */
 
-static pthread_mutex_t s_ack_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t s_ack_cv;
-static uint8_t s_ack_seq;
-static int s_ack_waiting, s_ack_got;
-static uint8_t s_ack_status;
-static uint32_t s_ack_have;
-
-void remote_ir_note_ack(const rf_frame_t *f) {
-    pthread_mutex_lock(&s_ack_lock);
-    if (s_ack_waiting && f->payload[0] == s_ack_seq) {
-        s_ack_got = 1;
-        s_ack_status = f->payload[1];
-        s_ack_have = get32(f->payload + 2);
-        pthread_cond_signal(&s_ack_cv);
-    }
-    pthread_mutex_unlock(&s_ack_lock);
-}
-
-/* Sends f and waits for the Hub's ACK: 0 with its status in *status */
-static int send_acked(rf_frame_t *f, int timeout_ms, int tries, uint8_t *status, uint32_t *have) {
-    for (int t = 0; t < tries && g_running; t++) {
-        pthread_mutex_lock(&s_ack_lock);
-        s_ack_seq = f->seq;
-        s_ack_got = 0;
-        s_ack_waiting = 1;
-        pthread_mutex_unlock(&s_ack_lock);
-        rf_send_frame(f);
-        pthread_mutex_lock(&s_ack_lock);
-        struct timespec dl = mono_deadline(timeout_ms);
-        while (!s_ack_got) {
-            if (pthread_cond_timedwait(&s_ack_cv, &s_ack_lock, &dl) == ETIMEDOUT) break;
-        }
-        int got = s_ack_got;
-        s_ack_waiting = 0;
-        if (got) {
-            if (status) *status = s_ack_status;
-            if (have) *have = s_ack_have;
-        }
-        pthread_mutex_unlock(&s_ack_lock);
-        if (got) return 0;
-    }
-    return -1;
-}
-
 int remote_ir_send_learned(const char *code) {
-    if (!code || g_rf_fd < 0) return -1;
+    if (!code) return -1;
     size_t len = strlen(code);
     if (len == 0 || len > 16384) return -1;
-    uint32_t crc = rf_crc32((const uint8_t *)code, len);
-    uint8_t p[25] = { 0 };
-    p[0] = RF_BLOB_IR_LEARNED;
-    p[1] = 1;
-    p[2] = (uint8_t)len;
-    p[3] = (uint8_t)(len >> 8);
-    p[6] = (uint8_t)crc;
-    p[7] = (uint8_t)(crc >> 8);
-    p[8] = (uint8_t)(crc >> 16);
-    p[9] = (uint8_t)(crc >> 24);
-    rf_frame_t f;
     uint8_t st = 0xFF;
-    uint32_t have = 0;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BLOB_START, ++g_tx_seq, RF_FLAG_ACK_REQ, p, 11);
-    if (send_acked(&f, 500, 4, &st, NULL) != 0 || st != RF_BLOB_ST_OK) return -1;
-    size_t off = 0;
-    unsigned n = 0;
-    while (off < len) {
-        size_t k = len - off < RF_BLOB_CHUNK_BYTES ? len - off : RF_BLOB_CHUNK_BYTES;
-        memset(p, 0, sizeof(p));
-        p[0] = RF_BLOB_IR_LEARNED;
-        p[1] = (uint8_t)off;
-        p[2] = (uint8_t)(off >> 8);
-        p[3] = (uint8_t)(off >> 16);
-        p[4] = (uint8_t)k;
-        memcpy(p + 5, code + off, k);
-        int want = off + k >= len || (++n % RF_BLOB_ACK_EVERY) == 0;
-        rf_build_frame(&f, g_remote_slot, RF_MSG_BLOB_CHUNK, ++g_tx_seq, want ? RF_FLAG_ACK_REQ : 0, p, 5 + k);
-        if (!want) {
-            rf_send_frame(&f);
-            off += k;
-            usleep(5000);
-            continue;
-        }
-        if (send_acked(&f, 500, 4, &st, &have) != 0 || st != RF_BLOB_ST_OK) return -1;
-        off = have <= len ? have : off + k;
+    if (remote_blob_send(RF_BLOB_KIND_IR_LEARNED, RF_BLOB_FMT_RAW, (const uint8_t *)code, len, &st) != 0) {
+        printf("[-] Learned code not sent to the Hub (status 0x%02X)\n", st);
+        return -1;
     }
-    memset(p, 0, sizeof(p));
-    p[0] = RF_BLOB_IR_LEARNED;
-    p[1] = (uint8_t)crc;
-    p[2] = (uint8_t)(crc >> 8);
-    p[3] = (uint8_t)(crc >> 16);
-    p[4] = (uint8_t)(crc >> 24);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BLOB_END, ++g_tx_seq, RF_FLAG_ACK_REQ, p, 5);
-    if (send_acked(&f, 1500, 3, &st, NULL) != 0 || st != RF_BLOB_ST_OK) return -1;
     printf("[+] Learned code (%zu bytes) sent to the Hub\n", len);
     return 0;
 }
@@ -704,13 +544,14 @@ uint32_t remote_ir_caps(void) {
 
 void remote_ir_init(void) {
     mono_cond_init(&s_job_cv);
-    mono_cond_init(&s_ack_cv);
+    remote_blob_register(&s_kind_tables);
+    remote_blob_register(&s_kind_config);
     uint8_t *b = NULL;
     size_t len = 0;
     if (read_file(REMOTE_IR_PROTO_FILE, &b, &len, IR_TABLES_MAX_BYTES) == 0 && tables_take(b, len) != 0)
         printf("[!] IR: %s is not a valid protocol table\n", REMOTE_IR_PROTO_FILE);
     b = NULL;
-    if (read_file(REMOTE_IR_CFG_FILE, &b, &len, RF_BLOB_MAX_BYTES) == 0 && config_take(b, len) != 0)
+    if (read_file(REMOTE_IR_CFG_FILE, &b, &len, IR_RCFG_MAX_BYTES) == 0 && config_take(b, len) != 0)
         printf("[!] IR: %s is not a valid IR config\n", REMOTE_IR_CFG_FILE);
     if (!s_worker_started) {
         pthread_t t;
@@ -722,10 +563,6 @@ void remote_ir_init(void) {
 }
 
 void remote_ir_tick(uint64_t now_ms) {
-    if (s_rx.buf && now_ms - s_rx.last_ms > BLOB_QUIET_MS) {
-        printf("[-] IR blob %u: the Hub went quiet at byte %u of %u\n", (unsigned)s_rx.kind, s_rx.have, s_rx.size);
-        rx_drop();
-    }
     /* while an activity switches, the Hub's IR_PLAY frames for its steps come at once only in
      * RF_PM_TRANSFER (in RF_PM_ACTIVE a frame waits for the remote's next own) */
     static int s_switch_pm;
@@ -735,7 +572,7 @@ void remote_ir_tick(uint64_t now_ms) {
         remote_rf_set_power_mode(RF_PM_TRANSFER);
     } else if (!want && s_switch_pm) {
         s_switch_pm = 0;
-        if (!s_rx_pm && !g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
+        if (!remote_blob_active() && !g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
     }
     if (g_is_ota_updating && remote_ir_busy()) remote_ir_stop();
 }

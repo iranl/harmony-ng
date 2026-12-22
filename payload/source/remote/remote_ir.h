@@ -31,11 +31,9 @@ void remote_ir_init(void);
  * (Linux 6.18 only: the stock kernel's capture device is not known to work) */
 uint32_t remote_ir_caps(void);
 
-/* A Hub frame of types RF_MSG_BLOB_START..RF_MSG_IR_PLAY: true when it was one (it is answered) */
+/* A Hub frame RF_MSG_IR_PLAY: true when it was one (it is answered). The IR blobs come through
+ * remote_blob.h (remote_ir_init() registers their kinds). */
 bool remote_ir_handle_frame(const rf_frame_t *f);
-
-/* An RF_MSG_ACK from the Hub, for a learned code's transfer */
-void remote_ir_note_ack(const rf_frame_t *f);
 
 /* value: 1 press, 2 hold, 0 release, -1 tap. Returns the frame flags to add (RF_FLAG_IR_SENT,
  * RF_FLAG_IR_TOGGLE) when the remote sends (or sent) the key's code, else 0. */
@@ -55,7 +53,7 @@ bool remote_ir_busy(void);
  * frames then come at once), a blob transfer that went quiet */
 void remote_ir_tick(uint64_t now_ms);
 
-/* Sends a learned code (raw text) to the Hub's inbox (RF_BLOB_IR_LEARNED). From a thread of the
+/* Sends a learned code (raw text) to the Hub's inbox (RF_BLOB_KIND_IR_LEARNED). From a thread of the
  * caller's (it waits for ACKs). 0 delivered. */
 int remote_ir_send_learned(const char *code);
 

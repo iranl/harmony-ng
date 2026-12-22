@@ -145,40 +145,42 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
-/* Blob transfer (plan-remote-ir.md; shared with the remote plugins of plan-remote-plugins.md,
- * 0x37..0x3B are taken by a fork): one file of up to RF_BLOB_MAX_BYTES in either direction,
- * stop-and-wait on every RF_BLOB_ACK_EVERY-th chunk and on START and END (RF_FLAG_ACK_REQ).
- *   START  [0] kind (RF_BLOB_*), [1] its format, [2..5] size, [6..9] CRC-32 (rf_crc32()) of the
- *          whole blob, [10] the config version it belongs to (RF_BLOB_IR_CONFIG, else 0); all
- *          little endian. ACK status RF_BLOB_ST_*: RF_BLOB_ST_HAVE when the receiver holds a blob
- *          of that kind with that CRC already (nothing follows).
- *   CHUNK  [0] kind, [1..3] offset, [4] bytes (1..RF_BLOB_CHUNK_BYTES), [5..] the bytes. A chunk
- *          that does not continue what the receiver has is dropped; an ACKed one answers
- *          RF_BLOB_ST_OK with payload[2..5] the bytes it has in order, from which the sender
- *          goes on (a lost unacknowledged chunk costs a rewind, not the transfer).
- *   END    [0] kind, [1..4] CRC-32. ACK RF_BLOB_ST_OK once stored, RF_BLOB_ST_BAD on a short or
- *          wrong blob (the receiver drops it). */
-#define RF_MSG_BLOB_START          0x40  /* either way: a blob follows (ACK'd) */
-#define RF_MSG_BLOB_CHUNK          0x41  /* either way: a piece of it (every 4th ACK'd) */
-#define RF_MSG_BLOB_END            0x42  /* either way: the blob is complete (ACK'd) */
+/* Blob transfer, for large data (remote plugin packages, plan-remote-plugins.md; the IR protocol
+ * table and IR config, plan-remote-ir.md). Hub -> Remote: RF_MSG_BLOB_START (ACK'd): payload[0] =
+ * RF_BLOB_KIND_*, [1] = RF_BLOB_FMT_*, [2..5] = size, [6..9] = CRC32 of the whole blob (both
+ * little endian; with the size it names the transfer for a resume). Its ACK: payload[1] =
+ * RF_BLOB_* status; a remote that takes the windowed data frames (RF_OTA_HDR_DATA, 26 bytes each,
+ * the OTA's) puts RF_OTA_WINDOWED in payload[4] and the chunk to resume from in payload[6..7]. The
+ * data then comes as RF_OTA_HDR_DATA frames exactly as in an OTA (the remote takes them while a
+ * blob is open), or as RF_MSG_BLOB_CHUNK frames (stop-and-wait, payload[0..1] = chunk index, [2] =
+ * length, [3..24] = up to 22 bytes). RF_MSG_BLOB_END (ACK'd): payload[0] = 1 (SHA-256), [1..20] =
+ * the first 20 bytes of the blob's SHA-256. The remote checks and installs it before it ACKs:
+ * payload[1] = RF_BLOB_* status, payload[2] = RF_PLUGIN_ERR_* when a plugin install failed.
+ * Remote -> Hub (RF_BLOB_KIND_IR_LEARNED only): the same frames, stop-and-wait chunks only. */
+#define RF_MSG_BLOB_START          0x40
+#define RF_MSG_BLOB_CHUNK          0x41
+#define RF_MSG_BLOB_END            0x42
+#define RF_BLOB_KIND_PLUGIN        0x01  /* a remote plugin package (an app or a theme) */
+#define RF_BLOB_KIND_IR_PROTOCOLS  0x02  /* Hub -> Remote: the IR protocol table (ir_tables.h, "HIRT" 1) */
+#define RF_BLOB_KIND_IR_CONFIG     0x03  /* Hub -> Remote: the codes and bindings the remote sends (ir_remote_config.h) */
+#define RF_BLOB_KIND_IR_LEARNED    0x04  /* Remote -> Hub: a code learned on the remote (raw timings, text) */
+#define RF_BLOB_FMT_TGZ            0x01  /* tar.gz */
+#define RF_BLOB_FMT_RAW            0x02  /* as it is (the IR kinds: the blob names its own format) */
+#define RF_BLOB_MAX_BYTES          (1024u * 1024u) /* the largest blob either side takes */
+#define RF_BLOB_CHUNK_BYTES        22    /* data bytes of one RF_MSG_BLOB_CHUNK */
+#define RF_BLOB_OK                 0x00
+#define RF_BLOB_BUSY               0x01  /* an update or another blob runs */
+#define RF_BLOB_NO_SPACE           0x03  /* not enough room in /tmp or on /data */
+#define RF_BLOB_TOO_LARGE          0x04
+#define RF_BLOB_BAD_KIND           0x05  /* kind or format not known, or not on this kernel */
+#define RF_BLOB_BAD_DIGEST         0x06  /* the same value as the OTA's SHA-256 failure */
+#define RF_BLOB_INSTALL_FAILED     0x07  /* payload[2] says why (RF_PLUGIN_ERR_*) */
+#define RF_BLOB_HAVE               0x08  /* START: the receiver holds this blob (size and CRC32) already: nothing follows */
 /* Hub -> Remote: send a code of the IR config from the remote's own emitter (ACK'd).
  *   [0] the IR config's version, [1..2] the code's index (little endian), [3] RF_IR_ACT_*,
  *   [4] the toggle bit to send (0/1, 0xFF: the remote's own)
  * ACK status RF_IR_ST_*. */
 #define RF_MSG_IR_PLAY             0x43
-#define RF_BLOB_CHUNK_BYTES        20
-#define RF_BLOB_ACK_EVERY          4
-#define RF_BLOB_MAX_BYTES          (256u * 1024u)
-/* blob kinds */
-#define RF_BLOB_IR_PROTOCOLS       0x01  /* Hub -> Remote: the IR protocol table (ir_tables.h) */
-#define RF_BLOB_IR_CONFIG          0x02  /* Hub -> Remote: codes and bindings the remote sends (rf_ir_push.h) */
-#define RF_BLOB_IR_LEARNED         0x03  /* Remote -> Hub: a code learned on the remote (rf_ir_push.h) */
-/* blob ACK status */
-#define RF_BLOB_ST_OK              0x00
-#define RF_BLOB_ST_BAD             0x03  /* END: short, or the CRC does not match */
-#define RF_BLOB_ST_HAVE            0x04  /* START: the same blob is there already */
-#define RF_BLOB_ST_REFUSED         0x05  /* START: an unknown kind or format, too big, or no room */
-#define RF_BLOB_ST_BUSY            0x06  /* START: an OTA, or another blob of the kind is coming in */
 /* RF_MSG_IR_PLAY actions */
 #define RF_IR_ACT_TAP              0x00  /* one press: start, the press's repeat parts, finish */
 #define RF_IR_ACT_PRESS            0x01  /* a held press: repeats until RF_IR_ACT_RELEASE (60 s at most) */
@@ -289,12 +291,13 @@
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
-/* VERSION_REPORT payload[9]: the third byte of the capabilities (payload[7] and [8] are used by
- * a fork; older remotes send 0). Set at run time: the Linux 6.18 kernel and its device opens. */
-#define RF_CAP_IR_TX               0x010000  /* sends IR from its own emitter (/dev/ir): RF_MSG_IR_PLAY, RF_BLOB_IR_* */
-#define RF_CAP_IR_RX               0x020000  /* learns IR (the ALSA capture): sends RF_BLOB_IR_LEARNED */
-#define RF_CAP_DEVICE_ICONS        0x040000  /* reserved: plan-remote-device-icons.md (#741), message 0x46 */
-#define RF_VERSION_REPORT_LEN      10
+/* VERSION_REPORT payload[7]: the third byte of the capabilities, bits 16 to 23 of caps
+ * (docs/HARMONY_RF_PROTOCOL.md; 0x02 is reserved for the screen state, 0x04 is
+ * RF_CAP_HA_DEVICES, 0x08 is reserved for Now Playing). Older remotes send 7 bytes: the frame is
+ * zero-filled. The IR bits are set at run time: the Linux 6.18 kernel and its device opens. */
+#define RF_CAP_IR_TX               0x010000  /* sends IR from its own emitter (/dev/ir): RF_MSG_IR_PLAY, the IR blobs */
+#define RF_CAP_IR_RX               0x100000  /* learns IR (the ALSA capture): sends RF_BLOB_KIND_IR_LEARNED */
+#define RF_VERSION_REPORT_LEN      8
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub

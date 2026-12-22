@@ -12,7 +12,7 @@ extern "C" {
  * The IR protocol table of the keycode encoder (ir_encoder.c): the record types of
  * ir_protocols_gen.h, and the whole table as one set of pointers. The Hub compiles the generated
  * table in (ir_protocols_gen.h); a screen remote gets the same table from the Hub as a file
- * (RF blob kind RF_BLOB_IR_PROTOCOLS, plan-remote-ir.md) and loads it with ir_tables_load(), so
+ * (RF blob kind RF_BLOB_KIND_IR_PROTOCOLS, plan-remote-ir.md) and loads it with ir_tables_load(), so
  * both encode a keycode the same way.
  */
 

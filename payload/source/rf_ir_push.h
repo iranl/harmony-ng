@@ -13,8 +13,8 @@ extern "C" {
 /*
  * Infrared from a screen remote's own emitter (plan-remote-ir.md, issue #682), hub_rf's side.
  *
- * A remote that reports RF_CAP_IR_TX gets, after its config push, two blobs (RF_MSG_BLOB_*):
- * the IR protocol table (ir_tables.h, once: it answers "have" while its CRC is the same) and its
+ * A remote that reports RF_CAP_IR_TX gets, after its config push, two blobs (rf_blob.h): the
+ * IR protocol table (ir_tables.h, once: it answers RF_BLOB_HAVE while its CRC is the same) and its
  * IR config (ir_remote_config.h): every IR command whose port has IR_PORT_REMOTE, and the keys,
  * screen buttons, favorites and device page entries it may send by itself. Commands the Hub
  * starts (activity steps, the web UI, MQTT, Home Assistant, and keys the remote did not send)
@@ -52,8 +52,9 @@ int rf_ir_play_api(const char *body, char **out);
  * the activity's IR steps */
 void rf_ir_note_activity_slot(uint8_t slot);
 
-/* RF_MSG_BLOB_* from a remote (a learned code); sends the ACK itself */
-void rf_ir_handle_blob_frame(uint8_t slot, uint8_t type, uint8_t seq, uint8_t flags, const uint8_t *payload);
+/* A complete RF_BLOB_KIND_IR_LEARNED blob from slot (rf_blob.c): to hub_daemon's inbox when it
+ * is a raw code. On the RF thread; one local HTTP call (2 s at most). */
+void rf_ir_learned_received(uint8_t slot, const uint8_t *code, size_t len);
 
 /* "irTx"/"irRx" and the IR config state of a slot, for GET /api/rf/status */
 void rf_ir_status_json(uint8_t slot, cJSON *obj);
