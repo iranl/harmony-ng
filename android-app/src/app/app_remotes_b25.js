@@ -53,7 +53,7 @@ import {
 } from './app_icons_ui.js';
 import { HarmonyAppHarmonySearch } from './app_harmony_search.js';
 import { keptValue } from './binding_value.js';
-import { b25TemplateById, b25TemplateIdForName, DEFAULT_B25_TEMPLATE } from './b25_templates.js';
+import { b25TemplateById, b25TemplateIdForName, b25TemplateKeyForSlot, DEFAULT_B25_TEMPLATE } from './b25_templates.js';
 
 export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   async loadRemotesView() {
@@ -196,16 +196,47 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
   }
 
-  // Shows the keys of a template: a hotspot of a key it does not have is hidden, and the mappings
-  // of those keys stay in the map. Draws only; the map is not changed.
+  // Shows the keys of a template: a hotspot of a slot the remote does not have is hidden, and a
+  // slot where the remote has another key is drawn and named as that key. The mappings of hidden
+  // keys stay in the map. Draws only; the map is not changed.
   showB25Template(id) {
     const tpl = b25TemplateById(id) || b25TemplateById(DEFAULT_B25_TEMPLATE);
-    const keys = new Set(tpl.keys);
     document.querySelectorAll('.b25-hotspot').forEach(b => {
-      b.style.display = keys.has(b.getAttribute('data-btn')) ? '' : 'none';
+      // the picture's slot is the B25 key drawn there; what the page drew is kept to draw it again
+      if (!b.getAttribute('data-slot')) {
+        b.setAttribute('data-slot', b.getAttribute('data-btn'));
+        b.dataset.origText = b.textContent;
+        b.dataset.origTitle = b.getAttribute('title') || '';
+        b.dataset.origTitleKey = b.getAttribute('data-i18n-title') || '';
+        b.dataset.origSize = b.style.fontSize || '';
+      }
+      const slot = b.getAttribute('data-slot');
+      const key = b25TemplateKeyForSlot(tpl, slot);
+      b.style.display = key ? '' : 'none';
+      b.setAttribute('data-btn', key?.id || slot);
+      b.textContent = b.dataset.origText;
+      b.style.fontSize = b.dataset.origSize;
+      if (b.dataset.origTitleKey) b.setAttribute('data-i18n-title', b.dataset.origTitleKey);
+      else b.removeAttribute('data-i18n-title');
+      b.setAttribute('title', b.dataset.origTitle);
+      if (!key) return;
+      if (key.label) b.textContent = key.label;
+      else if (key.icon) b.innerHTML = key.icon;
+      if (key.size) b.style.fontSize = key.size;
+      if (key.titleKey) {
+        b.setAttribute('data-i18n-title', key.titleKey);
+        b.setAttribute('title', t(key.titleKey) || key.title);
+      } else if (key.title) {
+        b.removeAttribute('data-i18n-title');
+        b.setAttribute('title', key.title);
+      }
     });
     const sel = document.getElementById('b25TemplateSelect');
     if (sel) sel.value = tpl.id;
+    // a selected key the remote does not have goes: the editor would name a key it cannot send
+    const shownIds = [...document.querySelectorAll('.b25-hotspot')].filter(b => b.style.display !== 'none').map(b => b.getAttribute('data-btn'));
+    if (this.b25SelectedBtn && shownIds.length && !shownIds.includes(this.b25SelectedBtn)) this.selectB25Button('power', false);
+    this.updateB25ButtonStates?.();
   }
 
   // Chooses a template: it is the map's remote.template, and the default (B25) leaves the field out

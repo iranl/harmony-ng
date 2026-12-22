@@ -1111,7 +1111,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "fr": [
     "setup_empty_map",
@@ -2221,7 +2224,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "nl": [
     "setup_empty_map",
@@ -3334,7 +3340,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "es": [
     "setup_empty_map",
@@ -4447,7 +4456,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "it": [
     "setup_empty_map",
@@ -5560,7 +5572,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "nb": [
     "setup_empty_map",
@@ -7916,7 +7931,10 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ],
   "nn": [
     "setup_empty_map",
@@ -10272,6 +10290,9 @@
     "b25_template_lbl",
     "b25_template_hint",
     "b25_template_b25",
-    "b25_template_b21"
+    "b25_template_b21",
+    "b25_template_onn",
+    "btn_star",
+    "btn_profile"
   ]
 }

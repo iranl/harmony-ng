@@ -9,6 +9,9 @@
 //   the default, leaves the field out so an existing map does not change
 // - a remote scanned as "B21" or "B25" picks its template, unless the map already names one
 // - Save All keeps the template although it takes the rest of `remote` from the Hub
+// - the Onn remote is the B21's layout with other keys in four slots (a star where the B21 has Input,
+//   a profile key where it has Watchlist) and other texts on two app keys: a template names, for a
+//   slot of the picture, the key it stands for and what is drawn on it
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
@@ -29,6 +32,11 @@ const B21_SEEN = ['power', 'input', 'watchlist', 'assistant', 'settings', 'up', 
   'back', 'home', 'live_tv', 'vol_up', 'vol_down', 'mute', 'ch_up', 'ch_down', 'youtube', 'netflix', 'prime_video',
   'google_play'];
 const PAGE_KEYS = [...B21_SEEN, 'guide', 'info', 'red', 'green', 'yellow', 'blue', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+// what the page's HTML draws on the slots a template may change
+const DRAWN = { input: ['IN', 'Input'], watchlist: ['☷', 'Watchlist'], settings: ['⚙', 'Settings'],
+  prime_video: ['prime', 'Prime Video'], google_play: ['Google Play', 'Google Play'] };
+// the Onn remote: its 22 keys by the names the Hub gives them (star and profile are not the B21's)
+const ONN_SEEN = B21_SEEN.map(k => ({ input: 'consumer_0x0186', watchlist: 'profile' }[k] || k));
 
 function el(tag, id) {
   const e = document.createElement(tag);
@@ -43,10 +51,11 @@ function page() {
     const b = el('button');
     b.classList.add('b25-hotspot');
     b.setAttribute('data-btn', k);
+    if (DRAWN[k]) { b.textContent = DRAWN[k][0]; b.setAttribute('title', DRAWN[k][1]); }
     return b;
   });
   const parts = { name: el('strong', 'b25PairedName'), addr: el('span', 'b25PairedAddr'), sel: el('select', 'b25TemplateSelect') };
-  for (const id of ['b25', 'b21']) {
+  for (const id of ['b25', 'b21', 'onn']) {
     const o = document.createElement('option');
     o.value = id;
     parts.sel.appendChild(o);
@@ -63,7 +72,7 @@ function app(map) {
 }
 
 await t.check('the templates are the B25 (default) and the B21, with the keys the remote sends', () => {
-  assert.deepEqual(tpl.B25_TEMPLATES.map(x => x.id), ['b25', 'b21']);
+  assert.deepEqual(tpl.B25_TEMPLATES.map(x => x.id), ['b25', 'b21', 'onn']);
   assert.deepEqual([...tpl.B25_TEMPLATES[1].keys].sort(), [...B21_SEEN].sort());
   assert.deepEqual([...tpl.B25_TEMPLATES[0].keys].sort(), [...PAGE_KEYS].sort());
 });
@@ -151,6 +160,77 @@ await t.check('Save All keeps the template, though the rest of remote comes from
   assert.equal(saved.remote.template, 'b21');
   assert.equal(saved.remote.bdaddr, '11:22:33:44:55:66');
   assert.deepEqual(saved.activities, { '-1': { power: { action: 'activity_stop' } } });
+  p.remove();
+});
+
+const drawn = (p, slot) => { const b = p.spots.find(x => x.getAttribute('data-slot') === slot); return { id: b.getAttribute('data-btn'), text: b.textContent, html: b.innerHTML, title: b.getAttribute('title') }; };
+
+await t.check('the Onn template shows 22 keys: the star and profile keys by their own names', () => {
+  const p = page();
+  const a = app();
+  a.applyB25Template('onn');
+  assert.deepEqual(shown(p), [...ONN_SEEN].sort());
+  assert.equal(a.b25MapData.remote.template, 'onn');
+  p.remove();
+});
+
+await t.check('the Onn template draws a star at the top right and a profile icon where Watchlist is', () => {
+  const p = page();
+  app().applyB25Template('onn');
+  const star = drawn(p, 'input');
+  assert.equal(star.id, 'consumer_0x0186');
+  assert.equal(star.text, '★');
+  assert.equal(star.title, 'Star');
+  const prof = drawn(p, 'watchlist');
+  assert.equal(prof.id, 'profile');
+  assert.match(prof.html, /<svg/);
+  assert.equal(prof.title, 'Profile');
+  p.remove();
+});
+
+await t.check('the Onn template names its two app keys as printed, keeping their key names', () => {
+  const p = page();
+  app().applyB25Template('onn');
+  assert.deepEqual([drawn(p, 'prime_video').id, drawn(p, 'prime_video').text], ['prime_video', 'Disney+']);
+  assert.deepEqual([drawn(p, 'google_play').id, drawn(p, 'google_play').text], ['google_play', 'Paramount+']);
+  assert.equal(drawn(p, 'settings').text, '⚙');
+  assert.equal(drawn(p, 'settings').id, 'settings');
+  p.remove();
+});
+
+await t.check('going back to the B21 or B25 draws and names every key as the page did', () => {
+  const p = page();
+  const a = app();
+  a.applyB25Template('onn');
+  a.applyB25Template('b21');
+  for (const slot of Object.keys(DRAWN)) {
+    const d = drawn(p, slot);
+    assert.deepEqual([d.id, d.text, d.title], [slot, DRAWN[slot][0], DRAWN[slot][1]], slot);
+  }
+  assert.deepEqual(shown(p), [...B21_SEEN].sort());
+  p.remove();
+});
+
+await t.check('a remote scanned as Onn-Remote picks the Onn template', () => {
+  const p = page();
+  const a = app();
+  const addr = 'AA:BB:CC:DD:EE:FF';
+  a.updateB25StatusUI({ bdaddr: addr, connected: true, devices: [{ bdaddr: addr, name: 'Onn-Remote' }] });
+  assert.equal(a.b25MapData.remote.template, 'onn');
+  assert.match(p.name.textContent, /Onn/);
+  assert.equal(tpl.b25TemplateIdForName('Onn-Remote'), 'onn');
+  assert.equal(tpl.b25TemplateIdForName('B21'), 'b21');
+  assert.equal(tpl.b25TemplateIdForName('some other remote'), null);
+  p.remove();
+});
+
+await t.check('mappings follow the key name: the star key keeps its map when the template changes', () => {
+  const p = page();
+  const keep = { '10': { consumer_0x0186: { action: 'activity_stop' }, input: { action: 'activity_stop' } } };
+  const a = app({ remote: { name: 'Homatics B25' }, activities: keep });
+  a.applyB25Template('onn');
+  a.applyB25Template('b21');
+  assert.deepEqual(a.b25MapData.activities, keep);
   p.remove();
 });
 
