@@ -140,6 +140,14 @@ if [ -f /tmp/harmony_supervisors.pid ]; then
   fi
 fi
 rm -f /tmp/harmony_supervisors.pid 2>/dev/null || true
+
+# An update cut while its new files took their place (update.sh switch_files) is finished before
+# anything starts, and the new files of one cut earlier go. This file may have been one of them:
+# the installed one starts over (once: the list is gone then).
+if [ -f /data/harmony/finish_install.sh ] && sh /data/harmony/finish_install.sh >> "$LOG" 2>&1; then
+  echo "$(date) the last update was cut while its files took their place: finished" >> "$LOG"
+  exec /bin/sh "$0" "$@"
+fi
 echo "$$" > /tmp/harmony_watchdog.pid
 
 # 5-minute stability timer in background
