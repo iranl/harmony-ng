@@ -66,13 +66,13 @@ describe('ThemeChoice', () => {
     expect(screen.getByRole('option', { name: 'Clair' })).toBeInTheDocument();
   });
 
-  it('is in the window’s header, whose mark follows the theme', async () => {
+  it('is in the window’s header, whose logo follows the theme', async () => {
     const { theme } = store('dark');
     render(App, { backend: fakeBackend(), theme });
-    const mark = document.querySelector('header img');
-    expect(mark?.getAttribute('src')).toMatch(/mark-dark/);
+    const logo = screen.getByRole('img', { name: 'Harmony-NG' });
+    expect(logo.getAttribute('src')).toMatch(/logo_dark/);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Theme' }), 'light');
-    expect(mark?.getAttribute('src')).not.toMatch(/mark-dark/);
+    expect(logo.getAttribute('src')).toMatch(/logo\.png/);
     // and on the remote screen too
     await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/remote/i);

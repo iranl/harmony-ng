@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
@@ -1151,9 +1151,9 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
     await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
-    const threshold = within(editor).getByLabelText('Long press threshold (ms)');
-    await userEvent.clear(threshold);
-    await userEvent.type(threshold, '900');
+    const threshold = within(editor).getByRole('spinbutton', { name: 'Long press threshold (ms)' });
+    fireEvent.input(threshold, { target: { value: '900' } });
+    fireEvent.blur(threshold);
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({
@@ -1259,6 +1259,32 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.getByRole('button', { name: 'Number keys from a device' })).toBeInTheDocument();
   });
 
+  it('opens a running activity on its number pad or its favourites', async () => {
+    const { posts } = setup({ map: { activities: { '-1': {}, '100': {} } } });
+    await ready();
+    await pickActivity('Watch TV');
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('commands');
+    await userEvent.selectOptions(opens, 'numpad');
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'favorites');
+    await userEvent.click(save());
+    expect(posts[0]).toMatchObject({ body: { activities: { '100': { startPage: 'favorites' } } } });
+  });
+
+  it('reads the numpadFirst of a map saved before startPage, and replaces it', async () => {
+    const { posts } = setup({ map: { activities: { '-1': {}, '100': { numpadFirst: true } } } });
+    await ready();
+    await pickActivity('Watch TV');
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'commands');
+    await userEvent.click(save());
+    const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
+    expect(body.activities['100']?.['numpadFirst']).toBeUndefined();
+    expect(body.activities['100']?.['startPage']).toBeUndefined();
+  });
+
   it('edits a running activity’s favourites, with their long press, and saves them', async () => {
     const fav = { label: 'Mute', deviceId: '2', command: 'Mute' };
     const { posts } = setup({
@@ -1289,7 +1315,9 @@ describe('RemoteButtonsScreen', () => {
   });
 
   it('loads the screen renderer only when the preview is opened', async () => {
-    const { loadRenderer } = setup();
+    const { loadRenderer } = setup({
+      config: { theme: 'colourful', layout: 'list', font_size: 1, language_id: 1 },
+    });
     const preview: RemotePreviewModule = {
       loadHubRenderer: vi.fn(),
       writeRemoteConfig: vi.fn(),
@@ -1308,7 +1336,14 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.any(HTMLCanvasElement),
-        expect.objectContaining({ view: 'activities', active: '' }),
+        expect.objectContaining({
+          view: 'activities',
+          active: '',
+          theme: 'colourful',
+          layout: 'list',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     // The screen follows the edited activity, until a view is picked in the bar.
@@ -1317,7 +1352,12 @@ describe('RemoteButtonsScreen', () => {
       expect(preview.render).toHaveBeenLastCalledWith(
         'wasm',
         expect.anything(),
-        expect.objectContaining({ view: 'commands', active: '100' }),
+        expect.objectContaining({
+          view: 'commands',
+          active: '100',
+          fontSize: 'large',
+          language: 'de',
+        }),
       ),
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Devices' }));
@@ -1372,5 +1412,108 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
     await userEvent.click(push);
     expect(posts.map((post) => post.path)).toEqual(['/api/rf/push-config']);
+  });
+
+  it("moves a device in this remote's own device list, saves it, and goes back to the Hub's order", async () => {
+    const { posts, hubMap } = setup({ map: { activities: {}, devices: {}, layers: {} } });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Device' }));
+    const list = () => within(screen.getByRole('list', { name: 'Device list on this remote' }));
+    const order = () =>
+      list()
+        .getAllByRole('listitem')
+        .map((row) => row.textContent?.trim());
+    expect(order()).toEqual(['TV', 'Amp', 'Projector']);
+    // The Hub's order: nothing to go back to yet.
+    expect(screen.queryByRole('button', { name: "Use the Devices tab's order" })).toBeNull();
+
+    await userEvent.click(list().getByRole('button', { name: 'More for Projector' }));
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    expect(order()).toEqual(['TV', 'Projector', 'Amp']);
+
+    hubMap.current = { activities: {}, devices: {}, layers: {}, deviceOrder: ['1', '3', '2'] };
+    await userEvent.click(save());
+    expect(posts[0]).toEqual({
+      path: '/api/rf-mapping-save?slot=1',
+      body: { activities: {}, devices: {}, layers: {}, deviceOrder: ['1', '3', '2'] },
+    });
+    await waitFor(() => expect(save()).toBeDisabled());
+
+    await userEvent.click(screen.getByRole('button', { name: "Use the Devices tab's order" }));
+    expect(order()).toEqual(['TV', 'Amp', 'Projector']);
+    await userEvent.click(save());
+    expect(posts[1]!.body).toEqual({ activities: {}, devices: {}, layers: {} });
+  });
+
+  it("orders a running activity's devices on its card, keeping its bindings and power order", async () => {
+    activities.push({
+      id: '101',
+      name: 'Movie',
+      deviceIds: ['1', '2', '3'],
+      startSequence: [],
+      stopSequence: [],
+    });
+    try {
+      const { posts } = setup({
+        map: { activities: { '101': { VolumeMute: ampMute } }, devices: {}, layers: {} },
+      });
+      await ready();
+      // Off has no card.
+      expect(screen.queryByRole('list', { name: 'Devices on the activity card' })).toBeNull();
+      await pickActivity('Movie');
+      const list = within(screen.getByRole('list', { name: 'Devices on the activity card' }));
+      const order = () => list.getAllByRole('listitem').map((row) => row.textContent?.trim());
+      expect(order()).toEqual(['TV', 'Amp', 'Projector']);
+
+      await userEvent.click(list.getByRole('button', { name: 'More for TV' }));
+      expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+      expect(order()).toEqual(['Amp', 'TV', 'Projector']);
+      await userEvent.click(save());
+      expect(posts[0]!.body).toEqual({
+        activities: { '101': { VolumeMute: ampMute, deviceOrder: ['2', '1', '3'] } },
+        devices: {},
+        layers: {},
+      });
+    } finally {
+      activities.pop();
+    }
+  });
+
+  it("draws the preview with this remote's device order and the activity's card order", async () => {
+    activities.push({
+      id: '101',
+      name: 'Movie',
+      deviceIds: ['1', '2', '3'],
+      startSequence: [],
+      stopSequence: [],
+    });
+    onTestFinished(() => void activities.pop());
+    const { loadRenderer } = setup({
+      map: {
+        deviceOrder: ['3', '1'],
+        activities: { '101': { deviceOrder: ['9', '3', '1'] } },
+        devices: {},
+        layers: {},
+      },
+    });
+    const preview: RemotePreviewModule = {
+      loadHubRenderer: vi.fn(),
+      writeRemoteConfig: vi.fn(),
+      loadTheme: vi.fn(async () => true),
+      remoteActivityId: (id) => id,
+      render: vi.fn(),
+    };
+    loadRenderer.mockResolvedValue({ preview, module: 'wasm' });
+    HTMLCanvasElement.prototype.getContext = vi.fn();
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show the screen' }));
+    await waitFor(() => expect(preview.writeRemoteConfig).toHaveBeenCalled());
+    const [, written] = vi.mocked(preview.writeRemoteConfig).mock.lastCall!;
+    expect(written.devices.map((d) => d.id)).toEqual(['3', '1', '2']);
+    // An id the activity does not use is skipped; the rest keep deviceIds' order.
+    expect(written.activities.map((a) => a.deviceIds)).toEqual([['1'], ['3', '1', '2']]);
   });
 });

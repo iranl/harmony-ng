@@ -4,13 +4,13 @@
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
-  import ListGroup from '../../lib/components/ListGroup.svelte';
-  import ListRow from '../../lib/components/ListRow.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { activityIconPaths } from '../../lib/icons/item-icons';
   import { fillPattern } from '../../lib/router/match';
-  import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
+  import EquipmentArt from '../devices/EquipmentArt.svelte';
+  import { equipmentKind } from '../devices/equipment-panel';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import {
     getActivityControl,
@@ -163,19 +163,21 @@
     {#if visible.length}
       <section>
         <SectionLabel label={t('nav.devices')} id={`${uid}-devices`} />
-        <ListGroup labelledby={`${uid}-devices`}>
+        <ul class="equipment" aria-labelledby={`${uid}-devices`}>
           {#each visible as device (device.id)}
-            <ListRow
-              title={device.name}
-              href={'#' + fillPattern('/devices/:id', { id: device.id })}
-              chevron
-            >
-              {#snippet leading()}<IconTile>
-                  {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
-                </IconTile>{/snippet}
-            </ListRow>
+            <li>
+              <a href={'#' + fillPattern('/devices/:id', { id: device.id })}>
+                <div class="mini"><EquipmentArt kind={equipmentKind(device)} /></div>
+                <div>
+                  <strong>{device.name}</strong>
+                  {#if device.manufacturer || device.model}
+                    <small>{[device.manufacturer, device.model].filter(Boolean).join(' ')}</small>
+                  {/if}
+                </div>
+              </a>
+            </li>
           {/each}
-        </ListGroup>
+        </ul>
       </section>
     {/if}
   </div>
@@ -201,6 +203,79 @@
 {/snippet}
 
 <style>
+  .equipment {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 12px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .equipment a {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    border: 1px solid var(--divider);
+    text-decoration: none;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .equipment a:hover {
+    border-color: var(--primary);
+  }
+  .equipment a:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  .equipment strong {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .equipment small {
+    display: block;
+    margin-top: 3px;
+    color: var(--text-variant);
+    font-size: var(--size-label);
+  }
+  .mini {
+    width: 30%;
+    max-width: 104px;
+    min-width: 64px;
+    min-height: 56px;
+    flex: none;
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    border-radius: 12px;
+    padding: 5px;
+    background: linear-gradient(140deg, var(--equipment-bg-start), var(--equipment-bg-end));
+  }
+  @media (min-width: 980px) {
+    .equipment a {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+      padding: 12px 12px 16px;
+    }
+    .equipment a > div:last-child {
+      padding-inline: 5px;
+    }
+    .mini {
+      max-width: none;
+      width: 100%;
+      height: 108px;
+      background:
+        radial-gradient(ellipse at 80% -30%, var(--equipment-bg-glow), transparent 68%),
+        linear-gradient(135deg, var(--equipment-bg-start), var(--equipment-bg-end));
+    }
+    .mini :global(svg) {
+      max-width: 205px;
+    }
+  }
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));

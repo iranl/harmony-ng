@@ -28,7 +28,8 @@
     "device_power",
     "activity_keys",
     "favorites",
-    "ha_bridge"
+    "ha_bridge",
+    "sleep_timer_actions"
   ],
   "legacy_enabled": false,
   "mdns_enabled": true,

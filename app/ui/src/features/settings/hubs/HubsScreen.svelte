@@ -16,7 +16,7 @@
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import { HubScan, type FoundHub } from '../../../lib/services/hub-scan.svelte';
   import { canChooseHub, type HubsStore, type SavedHub } from '../../../lib/services/hubs.svelte';
-  import { servedByHub } from '../../../lib/services/platform';
+  import { canSearchHubs, servedByHub } from '../../../lib/services/platform';
   import type { HubFormDeps, SavedHubResult } from './saved-hub-form';
   import HubSheet from './HubSheet.svelte';
   import ScanSection from './ScanSection.svelte';
@@ -130,10 +130,10 @@
   {/if}
 </ListGroup>
 
-{#if canChoose}
-  <ScanSection saved={hubs.hubs} {scan} onadd={(hubFound) => openSheet(null, hubFound)} />
-{:else}
+{#if !canChoose}
   <p class="note">{t('hubs.web_only')}</p>
+{:else if canSearchHubs()}
+  <ScanSection saved={hubs.hubs} {scan} onadd={(hubFound) => openSheet(null, hubFound)} />
 {/if}
 
 <HubSheet

@@ -28,6 +28,10 @@ const he = {
     searching: 'מחפש רכזות ברשת שלך...',
     none_found: 'אין תשובה ל-Hub ברשת שלך.',
     search_again: 'חפש שוב',
+    address: 'ה־Hub לא ברשימה? כתובת ה־IP שלו',
+    address_hint: 'עבור Hub ברשת אחרת או ב־VLAN שהחיפוש אינו מגיע אליו.',
+    address_use: 'שימוש בכתובת זו',
+    address_invalid: 'יש להזין כתובת IP כמו 192.168.1.20 או שם מארח.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'קושחה מקורית · {address}',
@@ -68,6 +72,13 @@ const he = {
     skipped: 'דילג',
     failed: 'נכשל',
   },
+  progress: {
+    amount: '{done} מתוך {total}',
+    stalled: 'אין נתונים במשך {time}',
+    left: 'נותרו כ־{time}',
+    left_soon: 'נותרה פחות מדקה',
+    waited: 'חלפו {elapsed} מתוך {limit} לכל היותר',
+  },
   run: {
     title: 'התקנת Harmony-NG',
     writing: 'ה-Hub נכתב: השאר אותו מחובר לחשמל.',
@@ -79,13 +90,13 @@ const he = {
     stopping_quit_kill:
       'מפסיק, ואז האפליקציה נסגרת. ב-Windows שלב הריצה מסתיים בבת אחת, ללא ניקוי; כתיבת מערכת Linux 6.18 לעולם אינה קצרה.',
     writing_remote: 'השלט נכתב: שמור אותו על כבל ה-USB שלו.',
+    uncut:
+      'מערכת Linux 6.18 נכתבת כעת. יש להשאיר את ה־Hub מחובר עד לסיום השלב. אי אפשר להפסיק שלב זה.',
+    uncut_remote:
+      'מערכת Linux 6.18 נכתבת כעת. יש להשאיר את השלט מחובר בכבל USB עד לסיום השלב. אי אפשר להפסיק שלב זה.',
+    stopping_uncut: 'ההתקנה תיעצר בסיום כתיבת Linux 6.18. יש להשאיר את המכשיר מחובר עד אז.',
   },
-  prompt: {
-    submit: 'המשך',
-    yes: 'כן',
-    no: 'לא',
-    choose: 'בחר אפשרות.',
-  },
+  prompt: { submit: 'המשך', yes: 'כן', no: 'לא', choose: 'בחר אפשרות.' },
   stop: {
     title: 'לעצור את ההתקנה?',
     message:
@@ -98,6 +109,11 @@ const he = {
       'השלט נכתב. עצירה עכשיו יכולה להשאיר אותו חצי מותקן: התחל שוב כדי לסיים. הגיבוי של הקבצים המקוריים שלו נשמר.',
     message_kill_remote:
       'השלט נכתב. ב-Windows, עצירה מסיימת את שלב הריצה בבת אחת, מבלי לנקות: ניתן להשאיר את השלט מותקן למחצה עד שתתחיל מחדש. כתיבת מערכת Linux 6.18 לעולם אינה קצרה. הגיבוי של הקבצים המקוריים שלו נשמר.',
+    message_uncut:
+      'הפסקת כתיבת Linux 6.18 עלולה למנוע את הפעלת ה־Hub. ההתקנה תיעצר בסיום הכתיבה בעוד כמה דקות. יש להשאיר את ה־Hub מחובר עד אז.',
+    message_uncut_remote:
+      'הפסקת כתיבת Linux 6.18 עלולה למנוע את הפעלת השלט. ההתקנה תיעצר בסיום הכתיבה בעוד כמה דקות. יש להשאיר את השלט מחובר בכבל USB עד אז.',
+    confirm_uncut: 'עצירה בסיום השלב',
   },
   done: {
     title: 'Harmony-NG הותקן',
@@ -205,6 +221,7 @@ const he = {
       remote_up: 'השלט עונה ב-{ip}',
       remote_waiting: 'ממתין לרשת USB של השלט',
       remote_driver: 'Windows זקוק למנהל התקן הרשת USB של השלט',
+      remote_address: 'הקצאת כתובת למתאם רשת ה־USB של השלט (Windows יבקש הרשאות מנהל)',
     },
     wifi: {
       rooted: 'ה-Hub כבר פתוח',
@@ -232,6 +249,7 @@ const he = {
     },
     kernel6: {
       kept: 'ה-Hub שומר על מערכת Linux 6.18 שלו',
+      moved: 'ה־Hub מריץ Linux 6.18 ועבר מ־{old} ל־{new}',
       switching: 'מעבר למערכת Linux 6.18',
       updating: 'עדכון מערכת Linux 6.18',
       unchanged: 'ל-Hub כבר יש את הליבה ואת מערכת הקבצים הבסיסית הזו',
@@ -239,14 +257,18 @@ const he = {
       remote_kept: 'השלט שומר על מערכת Linux 6.18 שלו',
       remote_preparing: 'התקנה של מה שהמתג צריך על הקרנל המקורי',
       remote_done: 'השלט מריץ את מערכת Linux 6.18',
+      remote_unchanged: 'הליבה ומערכת קובצי השורש האלה כבר מותקנות בשלט',
     },
-    deploy: {
-      deploying: 'התקנת Harmony-NG',
-      done: 'Harmony-NG מותקן',
-    },
+    deploy: { deploying: 'התקנת Harmony-NG', done: 'Harmony-NG מותקן' },
     verify: {
       checking: 'בדיקת השירותים וממשק המשתמש באינטרנט',
+      moved: 'לאחר ההתקנה ה־Hub עבר מ־{old} ל־{new}',
       done: 'השירותים פועלים וממשק המשתמש של האינטרנט עונה',
+      plugins: 'עדכון תוספים למערכת זו ({count})',
+      done_plugins:
+        'השירותים פועלים וממשק האינטרנט מגיב. יש לעדכן את התוספים הבאים בהגדרות תחת תוספים – {names}',
+      done_plugins_unchecked:
+        'השירותים פועלים וממשק האינטרנט מגיב. בדיקת התוספים נכשלה. יש לבדוק בהגדרות תחת תוספים.',
       remote_checking: 'בודקים שהממשק של השלט פועל',
       remote_paired: 'ממשק השלט {version} פועל; השלט משויך ל-Hub',
       remote_unpaired: 'ממשק השלט {version} פועל; השלט עדיין לא משויך ל-Hub',
@@ -317,6 +339,8 @@ const he = {
       remote_tool_missing: '{tool} לא נמצא ליד המתקין.',
       remote_driver: 'לרשת USB של השלט אין דרייבר במחשב זה.',
       remote_no_ssh: 'השלט עונה ב-SSH, אבל ה-root לא מתחבר עם המפתח של המחשב הזה.',
+      remote_address: 'למתאם רשת ה־USB של השלט אין כתובת ברשת השלט.',
+      remote_ssh_silent: 'השלט זמין ב־{ip}, אבל שירות SSH אינו מגיב.',
       remote_no_answer: 'רשת ה-USB של השלט נמצאת שם, אך השלט אינו עונה ב-{ip}.',
       remote_usb_access: '{details}',
       remote_none: 'לא נמצא שלט ב-USB.',
@@ -364,6 +388,11 @@ const he = {
       remote_resume: 'הפעל את ההתקנה שוב: הוא בודק את השלט ומדלג על השלבים שכבר בוצעו.',
       remote_driver: 'התקן את מנהל ההתקן (Windows מבקש זכויות מנהל), ולאחר מכן הפעל את ההתקנה שוב.',
       remote_no_ssh: 'הפעל את ההתקנה במחשב שפתח את השלט הזה: יש לו את מפתח ה-SSH של השלט.',
+      remote_address_windows:
+        'יש להפעיל שוב את ההתקנה ולאשר את השינוי כש־Windows מבקש הרשאות מנהל. רק מתאם זה יקבל כתובת.',
+      remote_address_command: 'יש להקצות כתובת במסוף באמצעות {command} ולהפעיל שוב את ההתקנה.',
+      remote_ssh_silent:
+        'יש להפעיל מחדש את השלט כשכבל ה־USB מחובר ואז לחזור על ההתקנה. בליבה המקורית SSH דרך USB מופעל רק כשהכבל מחובר בעת האתחול.',
       remote_no_answer:
         'הפעל מחדש את השלט עם כבל USB מחובר (שלט שהוגדר עם מהדורה ישנה יותר עשוי לתת למחשב זה שום כתובת עד אז), ואז הפעל את ההתקנה שוב.',
       remote_no_answer_windows:
@@ -387,6 +416,8 @@ const he = {
       remote_timeout:
         '{tool} לא סיים את השלב שלו בתוך {seconds} s והסתיים: השלט עשוי להיות מותקן למחצה',
       remote_killed_half: '{tool} הסתיים באמצע השלב שלו: השלט עשוי להיות מותקן למחצה',
+      uncut: 'אין לנתק את המכשיר. בקשת עצירה תמתין לסיום השלב שאי אפשר להפסיק.',
+      uncut_ended: 'השלב שאי אפשר להפסיק הסתיים',
     },
   },
 } satisfies InstallerCatalog;

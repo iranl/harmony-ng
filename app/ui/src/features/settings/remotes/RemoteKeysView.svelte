@@ -5,8 +5,13 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { loadRemoteRenderer, RemoteScreenView } from '../../../lib/services/remote-renderer';
-  import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
-  import { OFF_ID } from './binding-source';
+  import type {
+    Activity,
+    Device,
+    RemoteSlotConfig,
+    RemoteSlotMap,
+  } from '../../../lib/services/types';
+  import { OFF_ID, type StartPage } from './binding-source';
   import type { MapContext } from './button-map';
   import RemotePicture, { type KeyState } from './RemotePicture.svelte';
   import PadSection from './PadSection.svelte';
@@ -37,12 +42,14 @@
     numpadDisabled: boolean;
     numpadDevice: string;
     onnumpad: (option: 'numpadDisabled' | 'numpadDevice', value: boolean | string) => void;
+    /** The page the activity opens on (startPage): its commands, number pad or favourites. */
+    startPage: StartPage;
+    onstartpage: (page: StartPage) => void;
     http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
     activities: readonly Activity[];
     devices: readonly Device[];
     remoteMap: RemoteSlotMap;
-    theme: string;
-    layout: string;
+    config: RemoteSlotConfig;
     loadRenderer?: typeof loadRemoteRenderer;
   }
 
@@ -59,12 +66,13 @@
     numpadDisabled,
     numpadDevice,
     onnumpad,
+    startPage,
+    onstartpage,
     http,
     activities,
     devices,
     remoteMap,
-    theme,
-    layout,
+    config,
     loadRenderer,
   }: Props = $props();
 
@@ -107,8 +115,7 @@
           {remoteMap}
           activityId={at.scope === 'activity' ? at.activityId : OFF_ID}
           deviceId={at.scope === 'device' ? at.deviceId : null}
-          {theme}
-          {layout}
+          {config}
           load={loadRenderer}
         />
       {:else}
@@ -143,6 +150,17 @@
           checked={numpadEnabled && !numpadDisabled}
           disabled={!numpadEnabled}
           onchange={(on) => onnumpad('numpadDisabled', !on)}
+        />
+        <SelectField
+          label={t('remote_map.start_page')}
+          hint={t('remote_map.start_page_hint')}
+          value={startPage}
+          options={[
+            { value: 'commands', label: t('remote_map.start_page_commands') },
+            { value: 'numpad', label: t('remote_map.start_page_numpad') },
+            { value: 'favorites', label: t('remote_map.start_page_favorites') },
+          ]}
+          onchange={(value) => onstartpage(value as StartPage)}
         />
         <SelectField
           label={t('remote_map.numpad_device')}

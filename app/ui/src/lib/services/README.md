@@ -103,8 +103,8 @@ store. Feature-specific logic stays in `src/features/`.
   the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
   (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
   legacy `android-app/src/device_templates.js`.
-- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
-  (docs/API.md 12.6).
+- `ha-bridge.ts` — `getHaBridge()` and `forgetHaBridge()`: the Home Assistant bridge status and
+  forgetting its stored instance (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
@@ -142,6 +142,12 @@ store. Feature-specific logic stays in `src/features/`.
   shows in the activity banner over every view. A refused request lands in `error` until the
   activity banner reports it.
 - `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
+  `nativeShell()`: what a wrapped app provides as `window.__HARMONY_NG_SHELL__`, set before this app
+  starts. Its `allowHub(url)` is called with the address typed in the Hub form before the first
+  request there, for an app that reaches only the Hubs the user chose. The subnet scan is then
+  left out: `HubScan` lists the Hubs of its `findHubs(signal)` instead, if it has one, and
+  `canSearchHubs()` says whether there is a search at all. Null in a browser, where nothing
+  changes.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 
@@ -221,6 +227,6 @@ Native HTTP requests and WebSocket upgrades must omit `Origin`: forwarding the T
 origin is still rejected by the Hub. Validate this on the wire when integrating the adapters;
 a transport being native alone does not guarantee that it omits that header.
 
-Hubs with [firmware PR #414](https://github.com/iranl/harmony-ng/pull/414) close sockets whose
+Hubs with [firmware PR #414](https://github.com/Harmony-NG/harmony-ng/pull/414) close sockets whose
 session or token ended themselves. This app still closes its own socket on logout and account
 switches, so older Hubs behave the same; no firmware changes are included here.

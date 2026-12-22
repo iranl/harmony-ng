@@ -5,10 +5,10 @@
   </picture>
 </p>
 
-[![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
-[![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
-[![GitHub Discussions](https://img.shields.io/github/discussions/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/discussions)
+[![GitHub Release](https://img.shields.io/github/v/release/Harmony-NG/harmony-ng?style=for-the-badge)](https://github.com/Harmony-NG/harmony-ng/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Harmony-NG/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Harmony-NG/harmony-ng/actions/workflows/ci.yml)
+[![GitHub Downloads](https://img.shields.io/github/downloads/Harmony-NG/harmony-ng/total?style=for-the-badge)](https://github.com/Harmony-NG/harmony-ng/releases)
+[![GitHub Discussions](https://img.shields.io/github/discussions/Harmony-NG/harmony-ng?style=for-the-badge)](https://github.com/Harmony-NG/harmony-ng/discussions)
 [![Discord](https://img.shields.io/discord/1577466025832742963?style=for-the-badge&logo=discord&logoColor=white&label=Discord&color=5865F2)](https://discord.gg/jRBYkZa4sG)
 
 Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores the core universal remote and smart home functions locally, with zero cloud dependency, after Logitech's end-of-life (EOL).
@@ -36,16 +36,16 @@ Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wire
 
 ## 🚀 Quick Start & Installation
 
-Setting up Harmony-NG takes just a few minutes. Pre-built release bundles containing all binaries, kernel images, scripts, and deployment tools are ready on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) — **no compilation required**.
+Setting up Harmony-NG takes just a few minutes. Pre-built release bundles containing all binaries, kernel images, scripts, and deployment tools are ready on the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases) — **no compilation required**.
 
-**Install**: download the installer app of your system from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) (`harmony-ng-installer-v<version>-windows-x64.zip`, `-macos-arm64.zip`, `-macos-x64.zip` or `-linux-x64.tar.gz`), unpack it and open the app. It brings its own Python: nothing to install. It is not signed: [how to open it the first time](docs/FIRST_INSTALL_HUB.md#the-installer-app). The command-line tools below do the same and stay the reference.
+**Install**: download the installer app of your system from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases) (`harmony-ng-installer-v<version>-windows-x64.zip`, `-macos-arm64.zip`, `-macos-x64.zip` or `-linux-x64.tar.gz`), unpack it and open the app. It brings its own Python: nothing to install. It is not signed: [how to open it the first time](docs/FIRST_INSTALL_HUB.md#the-installer-app). The command-line tools below do the same and stay the reference.
 
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
 | **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux); the command-line tools need Python 3.13 or newer, the installer app brings its own |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
-| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); still has the legacy web UI, and the web app also works in the phone's browser; with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-app--android-app)) |
+| **Android Companion App** | [Download APK from Releases](https://github.com/Harmony-NG/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); still has the legacy web UI, and the web app also works in the phone's browser; with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-app--android-app)) |
 | **Web App** | Pre-installed on Hub at `http://<hub-ip>:8089` ([tour](#-web-app)); the legacy web UI stays at `/index.html` | Chrome or Edge 111, Firefox 114, Safari or iOS 16.4, or newer |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
@@ -313,7 +313,43 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
+4. **Bluetooth keyboards and BLE remotes as inputs**:
+   - The Hub has one BLE input slot, the Bluetooth remote slot. Put the BLE remote or keyboard in pairing mode, open **Settings → Bluetooth → Bluetooth remote**, choose **Scan for remotes**, pick the device and pair it. Its buttons are mapped per activity under **Key mapping**.
+   - Consumer Control usages (page `0x0C`) that the Hub has no name for are kept as `consumer_0x00ab` (four lower-case hex digits). Map one to a command like any other button, or receive it from Home Assistant or a plugin. Known usages keep their usual names (`home`, `back`, `select`, `play_pause`, `vol_up`, ...).
+   - A BLE keyboard paired in this slot sends key reports; only the keys the Hub maps are acted on (text forwarding to a Bluetooth host is not part of this input mode). A keyboard that needs a passkey, Classic Bluetooth input and USB receivers are not supported in this slot.
+   - The reverse direction, the Hub typing into a Bluetooth host, is under **Device settings → Bluetooth → Advertised identity**: a host may receive its own Bluetooth name and SDP Device ID (vendor and product id). A host usually keeps what it read while pairing, so pair it again after changing them.
+
 ---
+
+### Type with a BLE keyboard
+
+The Hub has one BLE input slot. A keyboard uses the same slot as the Bluetooth remote.
+Keep your remote mappings and layers saved while using the keyboard.
+
+1. In **Settings → Bluetooth**, pair the Hub as a keyboard with each receiving host.
+   Enable the keyboard page, link each host to a Bluetooth device and include that
+   device in the activity that uses it. A paired host can be selected while
+   disconnected. Connect it before typing.
+2. Open **Bluetooth remote**, put the BLE keyboard into pairing mode, choose
+   **Scan for remotes**, select the keyboard and pair it.
+3. Under **Key mapping**, choose an activity, then its **BLE keyboard target**.
+   Repeat for each activity and choose **Save mappings**. The choices survive restart.
+   Choosing **Off** for every target and saving restores normal button mapping.
+4. Start an activity, focus a search field and type. The host controls layout and
+   key repeat. Release all keys after changing activity or reconnecting. If the
+   keyboard disconnected during a hold, tap and release Shift before typing again.
+
+Use a BLE HID keyboard with a stable address and a standard eight-byte report
+(modifiers, reserved byte, six key slots, HIDS report ID 0 or 1). The bonded
+notification path expects the eight bytes without an ID. Composite devices with
+other eight-byte notifications, custom layouts, NKRO, media keys, keyboards requiring
+passkey entry, Classic Bluetooth input and USB receivers are outside this mode.
+Typing bypasses mapped buttons, key layers and button events for this input.
+Only a running activity with a selected, connected keyboard host receives typing.
+While a key is held, the Hub ignores other keyboard commands for that host.
+The optional Bluetooth packet dump omits ACL data in both directions, including
+when forwarding is off, so it cannot capture typing during a settings change.
+A busy controller can drop a keystroke. The Hub never queues typing for reconnect.
 
 ## Repository Structure
 
@@ -357,6 +393,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Hub recovery: emergency boot, factory reset, serial console
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
+│   ├── APP_RELEASES.md     # Releases of the web app and of hng-core, for the apps built on them
 │   ├── UI_DESIGN.md        # Design of the app (web app built; Android and desktop shells open)
 │   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
 │   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
@@ -396,7 +433,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── migrate_hub_configs.py # Migrate stock configurations to current devices/activities
     ├── ota_sign.c          # Ed25519 key and signature tool for OTA manifests
     ├── remote_render/      # Draws remote screens on a PC with firmware code (PNG)
-    ├── remote_simulator/   # Runs the remote firmware's screens on a PC, in a browser or over MCP
+    ├── remote_simulator/   # Runs the remote firmware's screens on a PC, in a browser or over MCP (see docs/FIRMWARE_UI_ITERATION_LOOP.md)
     ├── restore_stock.py    # All-in-one stock restore and configuration recovery tool
     ├── rf_debug/           # rf_query and rf_sniff: CC2544 radio debug tools
     ├── root_hub_usb.py     # USB HID root unlock tool with auto stock backup (.tar)
@@ -413,11 +450,11 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 Building requires Linux (or WSL2) and the Bootlin toolchains below, extracted into `build/toolchains/`. The build scripts take only the folder of the version they are set to (`TOOLCHAIN_VER`, default `2026.08-1`; `2017.05` extracts to the unversioned `mips32--uclibc--stable`) and stop when it is missing: no other folder and no glibc compiler is used instead. CI and the release use exactly these files and check them:
 
-| Toolchain | URL | SHA-256 |
+| Toolchain | File ([toolchains.bootlin.com](https://toolchains.bootlin.com/): architecture, uclibc, stable) | SHA-256 |
 |---|---|---|
-| Hub, MIPS32 big-endian | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
-| Remote, ARMv5 EABI | `https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
-| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
+| Hub, MIPS32 big-endian | `mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
+| Remote, ARMv5 EABI | `armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
+| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
 
 Both are Bootlin 2026.08-1 with gcc 15.3.0, Linux 5.10.269 headers, and uClibc-ng 1.0.59 (with 64-bit `time_t`). Hub binaries link dynamically against the Linux 6.18 rootfs's shared `uClibc-ng 1.0.59`, and so do the remote's root file system (BusyBox, dropbear: `LINK=shared build/build_busybox.sh arm`, `build/build_minimal_dropbear.sh arm`, then `build/build_rootfs6_remote.sh`) and the shared-library `remote_ui` of the RF update; the static `remote_ui` stays for remotes without that library (with `hub_util` linked statically so pre-reboot OTA works on older `1.0.24` rootfs images). For static tools targeting stock Linux 2.6.31 Hubs (`TOOLCHAIN_VER=2017.05`), the legacy Bootlin 2017.05 MIPS toolchain of the table is used. `build/compile_all.sh` writes the platform of what it built (`build/output/platform`, `v4-time64` for uClibc-ng 1.0.59) from the toolchain's C library; the publish scripts put it in the signed manifest, where every Hub of the other platform refuses it. The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
 
@@ -520,12 +557,13 @@ The switch to Linux 6.18 (`tools/install_kernel6.py`) saves the flash partitions
 
 Harmony-NG exposes an extensive local REST and WebSocket API running on port `8089`.
 
-- **Interactive Swagger UI (GitHub Pages)**: [https://iranl.github.io/harmony-ng/](https://iranl.github.io/harmony-ng/)
+- **Interactive Swagger UI (GitHub Pages)**: [https://harmony-ng.github.io/harmony-ng/](https://harmony-ng.github.io/harmony-ng/)
   - Features real-time **"Try it out"** testing against your local Harmony Hub (e.g. `http://<hub-ip>:8089` or `http://harmony-ng-<hub_id>.local:8089`).
 - **OpenAPI 3.1 Spec**: [`docs/openapi.yaml`](docs/openapi.yaml)
 - **HTTP & WebSocket API Specification**: [`docs/API.md`](docs/API.md)
 - **Home Assistant Integration Guide**: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)
 - **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
+- **Releases of the web app and of `hng-core`, for apps built on them**: [`docs/APP_RELEASES.md`](docs/APP_RELEASES.md)
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
 - **Hub logs and log levels (set in the web app under Settings, System, or with `POST /system`)**: [`docs/API.md`, section 1.7](docs/API.md#17-hub-logs)
@@ -538,6 +576,25 @@ Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) 
 
 ---
 
+## Organization & Maintainers
+
+Harmony-NG is created by [@iranl](https://github.com/iranl) and maintained under the [Harmony-NG](https://github.com/Harmony-NG) GitHub organization.
+
+- **Creator**: [@iranl](https://github.com/iranl)
+- **Organization Admins**: [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete)
+
+| Repository | Scope | Maintainers |
+|---|---|---|
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Hub & remote firmware (`C`, Linux 6.18) | [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Install & device tools (`hng-core`, `hng`, Rust) | [@alexdelprete](https://github.com/alexdelprete), [@Triskae](https://github.com/Triskae), [@iranl](https://github.com/iranl) |
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Hub WebUI (`app/ui`, Svelte 5) | [@Triskae](https://github.com/Triskae), [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng-plugins`](https://github.com/Harmony-NG/harmony-ng-plugins) | Community plugins & device templates | [@iranl](https://github.com/iranl) |
+| [`Harmony-NG/ha-harmony-ng`](https://github.com/Harmony-NG/ha-harmony-ng) | Home Assistant integration (Python) | [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng-tauri`](https://github.com/Harmony-NG/harmony-ng-tauri) | App for Android, Windows, Linux & macOS (Svelte 5 + Tauri 2) | [@alexdelprete](https://github.com/alexdelprete), [@iranl](https://github.com/iranl), [@Triskae](https://github.com/Triskae) |
+| [`Harmony-NG/harmony-ng-apps`](https://github.com/Harmony-NG/harmony-ng-apps) | Client apps for Apple platforms, desktop, Android & Pebble (GPUI / SwiftUI) | [@avias8](https://github.com/avias8), [@Triskae](https://github.com/Triskae) |
+
+---
+
 ## License & Legal Information
 
 This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for complete terms.
@@ -545,6 +602,7 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 ### Attribution & Acknowledgments
 This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
 
+- **Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control): the app's design ([`docs/UI_DESIGN.md`](docs/UI_DESIGN.md)) follows the Melodious design system by Matthew Gibbons (MIT License).
 - The Harmony-NG icon and logo are by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components

@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <utime.h>
 #include "cJSON.h"
+#include "bt_identity.h"
 
 /* ---- paths ---- */
 #ifndef TEST_DIR
@@ -329,6 +330,27 @@ void bt_set_pairing_profile(uint8_t profile) { s_pairing_profile_calls++; g_pair
 static int s_serve_sdp_calls;
 static uint8_t s_serve_sdp_profile, s_serve_sdp_pages;
 void bt_serve_sdp(uint8_t profile, uint8_t pages) { s_serve_sdp_calls++; s_serve_sdp_profile = profile; s_serve_sdp_pages = pages; }
+static char s_serve_sdp_host[18];
+void bt_serve_sdp_for_host(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
+    s_serve_sdp_calls++;
+    s_serve_sdp_profile = profile;
+    s_serve_sdp_pages = pages;
+    snprintf(s_serve_sdp_host, sizeof(s_serve_sdp_host), "%s", bd_addr_to_str(addr));
+}
+/* bt_identity.c is the real one in test_bt_identity.c; here a host has the caller's identity */
+void bt_identity_load(const char *path) { UNUSED(path); }
+void bt_identity_clear(void) {}
+bool bt_identity_for(const char *addr, const bt_identity_t *in, bt_identity_t *out) {
+    UNUSED(addr);
+    if (in) *out = *in;
+    else {
+        memset(out, 0, sizeof(*out));
+        out->vendor_id = 0x046D;
+        out->product_id = 0xC52B;
+        snprintf(out->name, sizeof(out->name), "%s", "Harmony Keyboard");
+    }
+    return false;
+}
 /* The controller's PIN replies. BTstack keeps the pointer and copies the digits later: the test
  * reads s_pin_reply_ptr after the command buffer is gone. s_pin_reply_rc is what it returns. */
 static const char *s_pin_reply_ptr;

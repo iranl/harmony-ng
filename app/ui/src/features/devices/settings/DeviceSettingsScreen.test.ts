@@ -1,6 +1,8 @@
+import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { phosphorPaths } from '../../../lib/icons/phosphor';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
@@ -38,8 +40,9 @@ function setup(
   id: string,
   post: (path: string, body: never) => Promise<unknown> = async () => ({ ok: true }),
   edit: (device: Device) => Device = (device) => device,
+  extra: Device[] = [],
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plugged].map((device) =>
+  const devices: Device[] = [...inventoryFixture.devices, plugged, ...extra].map((device) =>
     device.id === id ? edit({ ...device }) : { ...device },
   );
   const tab = devicesTab(devices);
@@ -288,6 +291,44 @@ describe('DeviceSettingsScreen', () => {
     });
   });
 
+  it('sets the value of a Combined device’s Home Assistant power step', async () => {
+    // The step's command points at a select of another device (docs/API.md 3.10, 12.4).
+    const lounge: Device = {
+      id: '2007',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+      ],
+    };
+    const step = { type: 'Command', deviceId: '2008', command: 'Input', commandId: 'c_ha' };
+    const room: Device = {
+      id: '2008',
+      name: 'Room',
+      type: 'Combined',
+      transports: ['ir', 'ha'],
+      commands: [
+        { id: 'c_ir', name: 'PowerToggle', transport: 'ir', keyCode: '0000 006D ...' },
+        { id: 'c_ha', name: 'Input', transport: 'ha', ha: { device: '2007', key: 'input' } },
+      ],
+      powerOnSequence: [{ ...step, value: 'TV' }],
+      powerOffSequence: [],
+    };
+    const { http } = setup('2008', undefined, undefined, [lounge, room]);
+
+    expect(await screen.findByRole('radio', { name: /Custom steps/ })).toBeChecked();
+    const steps = screen.getByRole('list', { name: 'Turn on' });
+    const field = within(steps).getByRole('combobox', { name: 'Value' });
+    expect(field).toHaveValue('TV');
+    await userEvent.selectOptions(field, 'HDMI 2');
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/device-save',
+      expect.objectContaining({ powerOnSequence: [{ ...step, value: 'HDMI 2' }] }),
+    );
+  });
+
   it('shows power steps stored without a device as steps of the device', async () => {
     setup('2001', undefined, (device) => ({
       ...device,
@@ -415,6 +456,18 @@ describe('DeviceSettingsScreen', () => {
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Convert to combined device' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Between repeats (ms)' })).toBeNull();
+  });
+
+  it('draws a Home Assistant device without an icon from its group', async () => {
+    setup('2005', undefined, (device) => ({
+      ...device,
+      icon: undefined,
+      name: 'Scenes Living room',
+      group: 'scene',
+    }));
+
+    const row = await screen.findByRole('button', { name: /^Icon/ });
+    expect(row.querySelector('svg path')?.getAttribute('d')).toBe(phosphorPaths(magicWand)[0]);
   });
 
   describe('inputs', () => {
@@ -775,7 +828,7 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     const link = await screen.findByRole('link', { name: /Bluetooth HID codes/ });
     expect(link).toHaveAttribute(
       'href',
-      'https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md',
+      'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md',
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));

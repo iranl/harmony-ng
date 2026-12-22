@@ -32,7 +32,7 @@ def get_repo_slug():
     m = re.search(r"github\.com[:/]([^/]+/[^/\.]+?)(?:\.git)?$", remote_url)
     if m:
         return m.group(1)
-    return "iranl/harmony-ng"
+    return "Harmony-NG/harmony-ng"
 
 
 def get_tags():

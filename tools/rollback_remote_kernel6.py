@@ -87,7 +87,7 @@ def backup_kernel(bk: pathlib.Path) -> bytes:
 # /data/mknod are the same static builds on both). Those of a v4-time64 build need the 64-bit time
 # system calls the stock kernel lacks: init.sh then keeps the stock UI, and /data/busybox fails.
 RUNTIME_FILES = ("remote_ui", "remote_sync", "busybox")
-RELEASES = "https://github.com/iranl/harmony-ng/releases/download"
+RELEASES = "https://github.com/Harmony-NG/harmony-ng/releases/download"
 # The release that keeps the remote bundle of the last v4 release (4.0.0 beta3): the releases from
 # the final 4.0.0 on are v4-time64, and a final under the same tag replaces the beta's files. Its
 # sha256sums.txt lists the one bundle (harmony-remote-v4.x.y.tar.gz), so a newer v4 bundle needs

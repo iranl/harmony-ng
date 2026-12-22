@@ -33,7 +33,7 @@ int g_log_level = 3;
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
-int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) {
+int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace;
     (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key;
     return 0;
 }
@@ -88,6 +88,7 @@ struct ir_i2s_part { int part; };
 struct ir_i2s_tx { int dummy; };
 int ir_i2s_part_encode(const uint8_t *b, size_t l, int p, ir_i2s_part_t **o) { (void)b; (void)l; (void)p; (void)o; return -ENOENT; }
 void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
 int ir_i2s_tx_begin(ir_i2s_tx_t **o, uint8_t m) { (void)m; *o = NULL; return -2; }
 int ir_i2s_tx_queue(ir_i2s_tx_t *t, const ir_i2s_part_t *p) { (void)t; (void)p; return -1; }
 int ir_i2s_tx_drain(ir_i2s_tx_t *t) { (void)t; return 0; }

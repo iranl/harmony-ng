@@ -126,6 +126,7 @@ class DeployRemoteArchives(unittest.TestCase):
         output = io.StringIO()
 
         with mock.patch.object(self.mod.ssh_hostkeys, "require_known_hosts"), \
+             mock.patch.object(self.mod.ssh_hostkeys, "scp_legacy_options", return_value=("-O",)), \
              mock.patch.object(self.mod.subprocess, "run", side_effect=self.remote_probe), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
              contextlib.redirect_stdout(output):
@@ -158,6 +159,7 @@ class DeployRemoteArchives(unittest.TestCase):
         output = io.StringIO()
 
         with mock.patch.object(self.mod.ssh_hostkeys, "require_known_hosts"), \
+             mock.patch.object(self.mod.ssh_hostkeys, "scp_legacy_options", return_value=("-O",)), \
              mock.patch.object(self.mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
              contextlib.redirect_stdout(output):
@@ -201,6 +203,7 @@ class DeployRemoteArchives(unittest.TestCase):
 
         output = io.StringIO()
         with mock.patch.object(self.mod.ssh_hostkeys, "require_known_hosts"), \
+             mock.patch.object(self.mod.ssh_hostkeys, "scp_legacy_options", return_value=("-O",)), \
              mock.patch.object(self.mod.subprocess, "run", side_effect=fake_subprocess_run), \
              mock.patch.object(self.mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \

@@ -8,6 +8,7 @@
 #include "bt_ps3.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
+#include "bt_identity.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
 
@@ -1010,10 +1011,18 @@ static bool json_id_str(const cJSON *j, char *out, size_t out_len) {
 }
 
 bool get_activity_host_target(const char *act_id, bd_addr_t out) {
+    return activity_device_host(act_id, NULL, out);
+}
+
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
+#endif
+
+bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
-    cJSON *acts = load_json_file("/data/harmony/config/activities.json", 1000000);
-    cJSON *devs = load_json_file("/data/harmony/config/devices.json", 1000000);
+    cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
+    cJSON *devs = load_json_file(DEVICES_FILE, 1000000);
     cJSON *alist = acts ? cJSON_GetObjectItemCaseSensitive(acts, "activities") : NULL;
     cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
     cJSON *act = NULL;
@@ -1027,6 +1036,7 @@ bool get_activity_host_target(const char *act_id, bd_addr_t out) {
                 cJSON_ArrayForEach(did, ids) {
                     char want[64];
                     if (!json_id_str(did, want, sizeof(want))) continue;
+                    if (device_id && strcmp(want, device_id)) continue;
                     cJSON *dev = NULL;
                     cJSON_ArrayForEach(dev, dlist) {
                         char have[64];
@@ -1054,6 +1064,9 @@ bool get_activity_host_target(const char *act_id, bd_addr_t out) {
 }
 
 void init_known_hosts(void) {
+    /* btVendorId, btProductId and btName of each host (bt_identity.c): loaded now, and read again
+     * when config_store saves a new devices.json */
+    bt_identity_load(DEVICES_FILE);
     /* An empty default host file (cut by a power loss while it was written) would never be
      * rewritten: it is only written when missing or at a new pairing */
     struct stat hst;
@@ -1114,7 +1127,7 @@ static bool s_sdp_host_set;
 static void serve_host_sdp(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
     memcpy(s_sdp_host, addr, sizeof(bd_addr_t));
     s_sdp_host_set = true;
-    bt_serve_sdp(profile, pages);
+    bt_serve_sdp_for_host(addr, profile, pages);
 }
 
 void bt_host_sdp_done(const bd_addr_t addr) {
@@ -1301,16 +1314,18 @@ static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
 }
 
-void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, bool allow_poweroff) {
     (void)max_attempts;
-    char cur_act[64] = "-1";
-    read_current_activity(cur_act, sizeof(cur_act));
-    if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
-        log_msg("Host reconnect: Suppressed while Activity is PowerOff");
-        /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
-         * that came after the link closed) went out at the next start in place of its own key */
-        wake_key_drop(NULL);
-        return;
+    if (!allow_poweroff) {
+        char cur_act[64] = "-1";
+        read_current_activity(cur_act, sizeof(cur_act));
+        if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
+            log_msg("Host reconnect: Suppressed while Activity is PowerOff");
+            /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
+             * that came after the link closed) went out at the next start in place of its own key */
+            wake_key_drop(NULL);
+            return;
+        }
     }
 
     set_host_manual_disconnect(target, false);
@@ -1373,6 +1388,14 @@ void start_host_reconnect(const bd_addr_t target, int max_attempts) {
     btstack_run_loop_set_timer(&g_host_reconnect_timer, 1000);
     btstack_run_loop_set_timer_handler(&g_host_reconnect_timer, host_reconnect_timer_handler);
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
+}
+
+void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, false);
+}
+
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, true);
 }
 
 void stop_host_reconnect(void) {

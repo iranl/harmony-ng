@@ -55,14 +55,14 @@ await check.check('a release for the bundle only opens its page instead', async 
   const prevOpen = globalThis.window.open;
   globalThis.window.open = (url) => { opened.push(url); };
   try {
-    btn.app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v4.0.0';
+    btn.app.bannerReleaseUrl = 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0';
     await btn.fire('click');
     await tick(5);
   } finally {
     globalThis.window.open = prevOpen;
   }
   assert.equal(calls.install, 0, 'no install');
-  assert.deepEqual(opened, ['https://github.com/iranl/harmony-ng/releases/tag/v4.0.0'], 'release page opened');
+  assert.deepEqual(opened, ['https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0'], 'release page opened');
 });
 
 const { HarmonyAppHubsNetwork } = await import('../android-app/src/app/app_hubs_network.js');
@@ -72,7 +72,7 @@ await check.check('online version: beta takes the newer branch, VERSION_V4, page
   const files = {};
   const prevFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    const path = new URL(String(url)).pathname.replace('/iranl/harmony-ng/', '');
+    const path = new URL(String(url)).pathname.replace('/Harmony-NG/harmony-ng/', '');
     return path in files ? new Response(files[path], { status: 200 }) : new Response('', { status: 404 });
   };
   try {
@@ -89,8 +89,8 @@ await check.check('online version: beta takes the newer branch, VERSION_V4, page
     files['ota-beta/VERSION'] = '4.6.0\n';
     files['ota-beta/release.json'] = JSON.stringify({ version: '4.6.0', ota_installable: false, release_url: 'https://example.org/x.zip' });
     assert.equal(await app.fetchOnlineHubVersion(), '4.6.0');
-    assert.equal(app.bundleOnlyUrl('4.5.1', '4.6.0'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.6.0');
-    assert.equal(app.bundleOnlyUrl('3.9.0', '4.5.1'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.5.1');
+    assert.equal(app.bundleOnlyUrl('4.5.1', '4.6.0'), 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.6.0');
+    assert.equal(app.bundleOnlyUrl('3.9.0', '4.5.1'), 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.5.1');
     files['ota-beta/VERSION'] = '5.0.0\n';
     assert.equal(await app.fetchOnlineHubVersion(), '4.5.1', 'a pre-release of another major version is not followed');
     // before the first v4 full release (no ota4): a v4 pre-release is followed on beta, a v3 one
@@ -120,7 +120,7 @@ await check.check('a mirror installs instead of opening the release page', async
   globalThis.window.open = (url) => { opened.push(url); };
   try {
     const app = Object.create(HarmonyAppHubsNetwork.prototype);
-    app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v4.0.0';
+    app.bannerReleaseUrl = 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0';
     app.client = { getUpdateStatus: async () => ({}), applyUpdate: async () => ({}) };
     await Promise.race([app.installSoftwareUpdate().catch(() => {}), tick(5)]);
   } finally {
@@ -128,17 +128,17 @@ await check.check('a mirror installs instead of opening the release page', async
   }
   assert.deepEqual(opened, [], 'no release page for a mirror');
   // the official v4 branch the field shows by default is no mirror
-  repo.value = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+  repo.value = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
   globalThis.window.open = (url) => { opened.push(url); };
   try {
     const app = Object.create(HarmonyAppHubsNetwork.prototype);
-    app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v5.0.0';
+    app.bannerReleaseUrl = 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0';
     app.client = { getUpdateStatus: async () => ({}), applyUpdate: async () => ({}) };
     await Promise.race([app.installSoftwareUpdate().catch(() => {}), tick(5)]);
   } finally {
     globalThis.window.open = prevOpen;
   }
-  assert.deepEqual(opened, ['https://github.com/iranl/harmony-ng/releases/tag/v5.0.0'], 'ota4: the release page');
+  assert.deepEqual(opened, ['https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0'], 'ota4: the release page');
 });
 
 await check.check('the next major version: banner once per version, dismissable, no beta select on v3', async () => {
@@ -165,7 +165,7 @@ await check.check('the next major version: banner once per version, dismissable,
   await own.checkBanners.call(app);
   const banner = document.getElementById('hubUpdateBanner');
   assert.equal(banner.style.display, 'flex', 'v4 shown on an up-to-date v3 Hub');
-  assert.equal(own.bannerReleaseUrl, 'https://github.com/iranl/harmony-ng/releases/tag/v4.0.0');
+  assert.equal(own.bannerReleaseUrl, 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0');
   assert.equal(document.getElementById('btnHubUpdateDismiss').style.display, '', 'dismiss offered');
   assert.equal(document.getElementById('updateChannelRow').style.display, 'none', 'no beta select on v3');
   own.bindIrAndSettingsEvents.call(app);
@@ -238,7 +238,7 @@ await check.check('the official source is the Hub platform branch, and update.sh
   const reads = [];
   const prevFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    const path = new URL(String(url)).pathname.replace('/iranl/harmony-ng/', '');
+    const path = new URL(String(url)).pathname.replace('/Harmony-NG/harmony-ng/', '');
     reads.push(path);
     return path in files ? new Response(files[path], { status: 200 }) : new Response('', { status: 404 });
   };
@@ -248,18 +248,18 @@ await check.check('the official source is the Hub platform branch, and update.sh
     files['ota-beta/VERSION'] = '4.0.3\n';
     files['ota4-time64/VERSION'] = '4.2.0\n';
     files['ota-beta-time64/VERSION'] = '4.3.0\n';
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64/');
-    assert.equal(otaSource(), 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64/');
+    assert.equal(otaSource(), 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64');
     app.updateChannel = 'stable';
     assert.equal(await app.fetchOnlineHubVersion(), '4.2.0', 'time64 stable branch');
     app.updateChannel = 'beta';
     assert.equal(await app.fetchOnlineHubVersion(), '4.3.0', 'time64 beta branch');
     assert.ok(!reads.some((r) => r === 'ota4/VERSION' || r === 'ota-beta/VERSION'), `never a v4 branch: ${reads}`);
-    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64'), '', 'official: no repo');
-    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/iranl/harmony-ng/ota4'), '', 'either platform: no repo');
+    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64'), '', 'official: no repo');
+    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4'), '', 'either platform: no repo');
 
     // a v4 Hub: ota4 again (the default is the Hub's, not kept from the last Hub)
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
     app.updateChannel = 'stable';
     assert.equal(await app.fetchOnlineHubVersion(), '4.0.2');
 
@@ -282,17 +282,17 @@ await check.check('the official source is the Hub platform branch, and update.sh
       getUpdateStatus: async () => status, saveSettings: async () => ({}), getSettings: async () => ({}),
     };
     const papp = new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}) });
-    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
     await own.checkSoftwareUpdate.call(papp);
     assert.deepEqual(sent.pop(), { repo: '', ver: '' }, 'official: no repo, no version');
     assert.match(document.getElementById('updateLog').textContent, /4\.2\.0/, 'the crossing is offered');
     assert.doesNotMatch(document.getElementById('updateLog').textContent, /up to date/i);
     // a mirror: the browser's version goes along (the Hub stores it)
     files['mirror/VERSION'] = '4.1.0\n';
-    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/iranl/harmony-ng/mirror';
+    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/mirror';
     await own.checkSoftwareUpdate.call(papp);
-    assert.deepEqual(sent.pop(), { repo: 'https://raw.githubusercontent.com/iranl/harmony-ng/mirror', ver: '4.1.0' });
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    assert.deepEqual(sent.pop(), { repo: 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/mirror', ver: '4.1.0' });
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
 
     // the banner: an update the Hub found itself (the crossing) beats the older branch version
     for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
@@ -327,12 +327,12 @@ await check.check('the official source is the Hub platform branch, and update.sh
 await check.check('the settings readers set the Hub platform branch, and a Hub without one resets it', async () => {
   const { setOtaSource, otaSource } = await import('../android-app/src/update_source.js');
   const { HarmonyAppSettingsSystem } = await import('../android-app/src/app/app_settings_system.js');
-  const T64 = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64';
-  const V4 = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+  const T64 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64';
+  const V4 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
   const files = { 'ota4/VERSION': '4.0.2\n', 'ota4-time64/VERSION': '4.2.0\n' };
   const prevFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    const path = new URL(String(url)).pathname.replace('/iranl/harmony-ng/', '');
+    const path = new URL(String(url)).pathname.replace('/Harmony-NG/harmony-ng/', '');
     return path in files ? new Response(files[path], { status: 200 }) : new Response('', { status: 404 });
   };
   try {
@@ -373,7 +373,7 @@ await check.check('the settings readers set the Hub platform branch, and a Hub w
     assert.equal(otaSource(), V4, 'System page: a Hub without update_repo_default resets it');
   } finally {
     globalThis.fetch = prevFetch;
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
   }
 });
 
@@ -381,11 +381,11 @@ await check.check('Check: a failed check on the Hub does not hide the version th
   const { setOtaSource } = await import('../android-app/src/update_source.js');
   const prevFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
-    const path = new URL(String(url)).pathname.replace('/iranl/harmony-ng/', '');
+    const path = new URL(String(url)).pathname.replace('/Harmony-NG/harmony-ng/', '');
     return path === 'ota4/VERSION' ? new Response('4.1.0\n', { status: 200 }) : new Response('', { status: 404 });
   };
   try {
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
     for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
     for (const id of ['updateLog', 'updateRepo', 'updateToken']) {
       const el = document.createElement(id === 'updateLog' ? 'div' : 'input');
@@ -432,11 +432,11 @@ await check.check('banner: a mirror takes the version the browser read, not the 
     setOtaSource('https://mirror.example/hng');
     await b.checkBanners.call(bapp);
     assert.equal(document.getElementById('hubUpdateBanner').style.display, 'none', 'the mirror holds 4.0.2: no banner');
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
     await b.checkBanners.call(bapp);
     assert.equal(document.getElementById('hubUpdateBanner').style.display, 'flex', 'official: the Hub found 4.2.0');
   } finally {
-    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    setOtaSource('', 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4');
   }
 });
 
@@ -445,20 +445,20 @@ await check.check('a release for the bundle only: the time64 branches count as o
     setup();
     const repo = document.createElement('input');
     repo.id = 'updateRepo';
-    repo.value = `https://raw.githubusercontent.com/iranl/harmony-ng/${branch}`;
+    repo.value = `https://raw.githubusercontent.com/Harmony-NG/harmony-ng/${branch}`;
     body.appendChild(repo);
     const opened = [];
     const prevOpen = globalThis.window.open;
     globalThis.window.open = (url) => { opened.push(url); };
     try {
       const app = Object.create(HarmonyAppHubsNetwork.prototype);
-      app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v5.0.0';
+      app.bannerReleaseUrl = 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0';
       app.client = { getUpdateStatus: async () => ({}), applyUpdate: async () => ({}) };
       await Promise.race([app.installSoftwareUpdate().catch(() => {}), tick(5)]);
     } finally {
       globalThis.window.open = prevOpen;
     }
-    assert.deepEqual(opened, ['https://github.com/iranl/harmony-ng/releases/tag/v5.0.0'], `${branch}: the release page`);
+    assert.deepEqual(opened, ['https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0'], `${branch}: the release page`);
   }
 });
 
@@ -466,8 +466,8 @@ await check.check('new UI: the System view sets the Hub platform branch, and a H
   const { api } = await import('../frontend/src/api/index.js');
   const { createView } = await import('../frontend/src/views/setup/system.js');
   const { setOtaSource, officialSource } = await import('../frontend/src/utils/update_source.js');
-  const T64 = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64';
-  const V4 = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+  const T64 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4-time64';
+  const V4 = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
   const prev = api.getSettings;
   try {
     setOtaSource('', V4);

@@ -21,9 +21,11 @@
 #include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
+#include "orchestrator.h"
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
+#include "bt_identity_fields.h"
 #include "bt_ack.h"
 #include "state_watch.h"
 #include "remote_slots.h"
@@ -62,9 +64,9 @@ static int repeats_from_text(const char *s) {
     return v > 1000 ? 1000 : (int)v;
 }
 
-/* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
+/* The IR port mask of a device (its controlPort, 0..0x7f), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
-    uint8_t ports = 7;
+    uint8_t ports = IR_PORT_ALL;
     if (!dev_id || !dev_id[0]) return ports;
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
@@ -78,7 +80,7 @@ static uint8_t device_ir_ports(const char *dev_id) {
         else if (jid && cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
         if (strcmp(id, dev_id) != 0) continue;
         cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= 7) ports = (uint8_t)cp->valueint;
+        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_ALL) ports = (uint8_t)cp->valueint;
         break;
     }
     config_store_release(&snap);
@@ -236,9 +238,10 @@ static int device_key_reserved(const char *key) {
     static const char *const reserved_dev_keys[] = {
         "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config",
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
-        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
+        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
-        "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
+        "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName",
+        "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
         "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
     };
@@ -284,6 +287,17 @@ static int device_plugin_field_valid(const cJSON *p) {
     const cJSON *j_type = cJSON_GetObjectItemCaseSensitive(p, "type");
     if (cJSON_IsString(j_type) && strncasecmp(j_type->valuestring, "plugin:", 7) == 0 &&
         !plugin_mgr_is_safe_id(j_type->valuestring + 7)) return 0;
+    return 1;
+}
+
+/* The Bluetooth identity fields present in the body (bt_identity_fields.h): usable values only,
+ * refused (400) instead of being dropped by the sanitizer */
+static int device_bt_identity_fields_valid(const cJSON *p) {
+    uint16_t id = 0;
+    char name[HUB_BT_IDENTITY_NAME_MAX];
+    if (hub_bt_identity_json_id(cJSON_GetObjectItemCaseSensitive(p, "btVendorId"), &id) < 0) return 0;
+    if (hub_bt_identity_json_id(cJSON_GetObjectItemCaseSensitive(p, "btProductId"), &id) < 0) return 0;
+    if (hub_bt_identity_json_name(cJSON_GetObjectItemCaseSensitive(p, "btName"), name, sizeof(name)) < 0) return 0;
     return 1;
 }
 
@@ -899,6 +913,24 @@ int remote_maps_drop_section(const char *section, const char *id) {
                     }
                 }
             }
+            /* Activity ids and device ids can both be reused. */
+            int bluetooth = strcmp(files[i], "bt_remote_map.json") == 0;
+            cJSON *keyboard = bluetooth ? cJSON_GetObjectItemCaseSensitive(map, "keyboard") : NULL;
+            cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+            if (cJSON_IsObject(targets)) {
+                for (cJSON *c = targets->child, *next; c; c = next) {
+                    next = c->next;
+                    const char *ref = strcmp(section, "activities") == 0 ? c->string : c->valuestring;
+                    if (ref && strcmp(ref, id) == 0) {
+                        cJSON_Delete(cJSON_DetachItemViaPointer(targets, c));
+                        removed++;
+                    }
+                }
+                if (!targets->child) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(map, "keyboard");
+                    removed++;
+                }
+            }
             if (!removed) {
                 cJSON_Delete(map);
                 break;
@@ -937,7 +969,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 printf("[-] Could not remove %s/%s from %s\n", section, id, files[i]);
             } else {
                 printf("[*] Removed %d %s section(s) from %s\n", removed, section, files[i]);
-                if (i == 2) hub_send_btstack_cmd("reload_map");
+                if (bluetooth) hub_send_btstack_cmd("reload_map");
             }
             break;
         }
@@ -978,6 +1010,22 @@ static void send_devices_masked(int client_fd, const cJSON *root) {
     config_devices_add_input_views(copy);
     send_cjson_resp(client_fd, 200, copy);
     cJSON_Delete(copy);
+}
+
+/* A device id as text: a JSON string as is, a number as its whole number. Stored ids may be
+ * either, and a request may give either, so both sides are compared as text. 0 when neither,
+ * or when the string is empty. */
+static int device_id_text(const cJSON *j, char *out, size_t out_len) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring && j->valuestring[0]) {
+        snprintf(out, out_len, "%s", j->valuestring);
+        return 1;
+    }
+    if (cJSON_IsNumber(j)) {
+        snprintf(out, out_len, "%ld", (long)j->valuedouble);
+        return out[0] != '\0';
+    }
+    return 0;
 }
 
 int http_api_devices_handle(int client_fd, const char *method, const char *clean_path,
@@ -1050,6 +1098,28 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Read or correct an estimate without sending a button or rewriting flash. */
+    if (!strcmp(clean_path, "/api/input-position") && !strcmp(method, "POST")) {
+        cJSON *req = body ? cJSON_Parse(body) : NULL;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "deviceId"));
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(req, "input");
+        char current[64];
+        int code = id && (!value || cJSON_IsString(value))
+                   ? orch_input_position(id, cJSON_GetStringValue(value), current) : 400;
+        cJSON_Delete(req);
+        if (code == 200) {
+            cJSON *answer = cJSON_CreateObject();
+            cJSON_AddTrueToObject(answer, "ok");
+            cJSON_AddStringToObject(answer, "input", current);
+            send_cjson_resp(client_fd, 200, answer);
+            cJSON_Delete(answer);
+        } else {
+            send_json_error(client_fd, code, code == 409 ? "Wait for the activity to finish" : "Unknown device or input");
+        }
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/devices */
     if (strcmp(clean_path, "/api/devices") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;
@@ -1099,6 +1169,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         free(pronto);
         if (rc == 0) {
             cJSON *suc = cJSON_CreateObject();
+            cJSON_AddBoolToObject(suc, "ok", 1);
             cJSON_AddBoolToObject(suc, "success", 1);
             send_cjson_resp(client_fd, 200, suc);
             cJSON_Delete(suc);
@@ -1268,7 +1339,18 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
 
+        /* a code that is neither Pronto nor a Harmony code is the caller's error, not a failed
+         * send: 400, nothing goes out */
+        if (pronto_buf && !hw_ir_code_encodes(pronto_buf)) {
+            free(pronto_buf);
+            cJSON_Delete(raw_value);
+            send_json_error(client_fd, 400, "Code not understood by the IR encoder");
+            close(client_fd);
+            return 1;
+        }
+
         int rc = -1;
+        int by_code = pronto_buf != NULL; /* a code given as it is: no device or command to look up */
         const char *bt_result = NULL; /* "wait": acked, nacked, pending, unknown, untracked */
         bt_ack_result_t bt_res;
         memset(&bt_res, 0, sizeof(bt_res));
@@ -1443,11 +1525,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON_AddItemToObject(resp, "reply", jrep);
             }
         } else if (rc != 0) {
-            /* the Home Assistant refusals were answered above (hw_send_result_http) */
+            /* the Home Assistant refusals were answered above (hw_send_result_http). An unknown
+             * device (-5) or command (-6) is the caller's error, not a failed send: 404 with the
+             * text of the WebSocket's send_command ack (hub_cmd.c) */
             http_code = rc == HW_ERR_QUEUE_FULL ? 503 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500;
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 :
+                        (!by_code && (rc == -5 || rc == -6)) ? 404 : 500;
             cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
-                                                              rc == -6 ? "The device has no command of that name" :
+                                                              !by_code && rc == -5 ? "Device not found" :
+                                                              !by_code && rc == -6 ? "Command not found" :
                                                               rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                               rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
                                                               "IR transmit failed");
@@ -1771,6 +1857,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
+        if (p && !device_bt_identity_fields_valid(p)) {
+            /* a Bluetooth identity that cannot be advertised (400) */
+            cJSON_Delete(p);
+            p = NULL;
+        }
         char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
@@ -1818,9 +1909,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             char vwhy[256];
             const char *vprob = NULL;
             if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
-                                     "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                                     "powerOnSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
-                                     "powerOffSequence", vwhy, sizeof(vwhy)) != 0)
+                                     "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used: a power step on a command that takes none
              * drops it (a command this save adds is not found and keeps it) */
@@ -1958,7 +2049,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddStringToObject(found_dev, "model", (j_model && cJSON_IsString(j_model)) ? j_model->valuestring : "");
                     int init_is_plugin = plugin_mgr_device_plugin_id(p, NULL, 0);
                     if (!init_is_plugin && !net_device_kind(p)) {
-                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 ? cp_val : 7);
+                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_ALL ? cp_val : IR_PORT_ALL);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     /* before the Home Assistant devices, which stay last (API.md 12.3) */
@@ -2056,6 +2147,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (press_min_repeats_value(j_pmr, &val) == 1) cJSON_AddNumberToObject(found_dev, "pressMinRepeats", val);
                 }
 
+                /* true (1, "true"): a held infrared key steps once per hold; anything else removes it */
+                cJSON *j_rph = cJSON_GetObjectItemCaseSensitive(p, "repeatPerHold");
+                if (j_rph) {
+                    int val = cJSON_IsTrue(j_rph) || (cJSON_IsNumber(j_rph) && j_rph->valuedouble > 0) || (cJSON_IsString(j_rph) && (strcmp(j_rph->valuestring, "1") == 0 || strcasecmp(j_rph->valuestring, "true") == 0));
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "repeatPerHold");
+                    if (val) cJSON_AddTrueToObject(found_dev, "repeatPerHold");
+                }
+
                 cJSON *j_pao = cJSON_GetObjectItemCaseSensitive(p, "isPowerAlwaysOn");
                 if (j_pao) {
                     int val = cJSON_IsTrue(j_pao) || (cJSON_IsNumber(j_pao) && j_pao->valuedouble > 0) || (cJSON_IsString(j_pao) && (strcmp(j_pao->valuestring, "1") == 0 || strcasecmp(j_pao->valuestring, "true") == 0));
@@ -2125,6 +2224,30 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (j_trig_cmd->valuestring[0]) {
                         cJSON_AddStringToObject(found_dev, "btTriggerCommandName", j_trig_cmd->valuestring);
                     }
+                }
+
+                /* Identity advertised to the host (docs/API.md 3.2): a field left out keeps its
+                 * stored value (partial save); null or "" removes it, so the default applies again */
+                cJSON *j_btvid = cJSON_GetObjectItemCaseSensitive(p, "btVendorId");
+                if (j_btvid) {
+                    uint16_t val = 0;
+                    int rc = hub_bt_identity_json_id(j_btvid, &val);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btVendorId");
+                    if (rc > 0) cJSON_AddNumberToObject(found_dev, "btVendorId", val);
+                }
+                cJSON *j_btpid = cJSON_GetObjectItemCaseSensitive(p, "btProductId");
+                if (j_btpid) {
+                    uint16_t val = 0;
+                    int rc = hub_bt_identity_json_id(j_btpid, &val);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btProductId");
+                    if (rc > 0) cJSON_AddNumberToObject(found_dev, "btProductId", val);
+                }
+                cJSON *j_btname = cJSON_GetObjectItemCaseSensitive(p, "btName");
+                if (j_btname) {
+                    char name[HUB_BT_IDENTITY_NAME_MAX] = "";
+                    int rc = hub_bt_identity_json_name(j_btname, name, sizeof(name));
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btName");
+                    if (rc > 0) cJSON_AddStringToObject(found_dev, "btName", name);
                 }
 
                 cJSON *j_po = cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence");
@@ -2465,11 +2588,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
+                /* inputSwitching must be updated before inputs so entries without a command can validate against it */
+                const cJSON *profile = cJSON_GetObjectItemCaseSensitive(p, "inputSwitching");
+                if (profile && !cJSON_IsNull(profile) && !input_profile_valid(profile)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Invalid inputSwitching mode, commands or delays");
+                } else if (profile && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputSwitching");
+                    if (!cJSON_IsNull(profile))
+                        cJSON_AddItemToObject(found_dev, "inputSwitching", cJSON_Duplicate(profile, 1));
+                }
                 /* Inputs (3.2, design 5): a list in this save replaces the stored one, checked against
                  * the commands the device has after this save (400 naming the entry); null, "" or []
                  * removes it; left out, the stored list is kept and an entry follows its command
-                 * when this save renamed it (by command id). An entry whose command this save
-                 * removed is left out by the sanitizer, with a log line. */
+                 * when this save renamed it (by command id). An entry without a command requires
+                 * inputSwitching on the device. */
                 cJSON *in_list = NULL;
                 int in_given = save_inputs_param(p, &in_list);
                 if (!in_given && j_cmds) device_inputs_follow_renames(found_dev, stored_cmds);
@@ -2482,6 +2614,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputs");
                         if (canon && cJSON_GetArraySize(canon) > 0) cJSON_AddItemToObject(found_dev, "inputs", canon);
                         else cJSON_Delete(canon);
+                    }
+                } else if (!in_given && profile && cJSON_IsNull(profile) && !bad_msg[0]) {
+                    const cJSON *cur_in = cJSON_GetObjectItemCaseSensitive(found_dev, "inputs");
+                    if (cur_in) {
+                        cJSON *canon = NULL;
+                        device_inputs_check(cur_in, found_dev, &canon, bad_msg, sizeof(bad_msg));
+                        cJSON_Delete(canon);
                     }
                 }
                 cJSON_Delete(in_list);
@@ -2561,6 +2700,110 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "deviceId", dev_id_out);
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/devices-reorder: put the devices array in the order given, admin only
+     * (not in the user role's list, http_auth.c). The order is the array position: the remotes
+     * are pushed the devices in array order, with no sorting. */
+    if (strcmp(clean_path, "/api/devices-reorder") == 0 && strcmp(method, "POST") == 0) {
+        int success = 0;
+        int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
+        char bad_msg[256] = "";
+        cJSON *p = parse_request_params(body);
+        cJSON *order = p ? cJSON_GetObjectItemCaseSensitive(p, "order") : NULL;
+        int want_count = 0;
+        char (*want)[64] = NULL; /* the ids of "order", as text, in the given order */
+        if (!cJSON_IsArray(order)) {
+            snprintf(bad_msg, sizeof(bad_msg), "order is required and must be an array of device ids");
+        } else if ((want_count = cJSON_GetArraySize(order)) <= 0) {
+            snprintf(bad_msg, sizeof(bad_msg), "order must not be empty");
+        } else {
+            want = calloc((size_t)want_count, sizeof(*want));
+            if (!want) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 500, "Out of memory");
+                close(client_fd);
+                return 1;
+            }
+            for (int i = 0; i < want_count && !bad_msg[0]; i++) {
+                if (!device_id_text(cJSON_GetArrayItem(order, i), want[i], sizeof(want[i]))) {
+                    snprintf(bad_msg, sizeof(bad_msg), "each entry in order must be a device id");
+                    break;
+                }
+                for (int j = 0; j < i; j++) {
+                    if (strcmp(want[i], want[j]) == 0) {
+                        snprintf(bad_msg, sizeof(bad_msg), "order contains a duplicate device id");
+                        break;
+                    }
+                }
+            }
+        }
+        if (!bad_msg[0]) {
+            /* held until the new list is saved: another save cannot slip in between. Refused at
+             * once while a Home Assistant catalog is applied (API.md 12.1) */
+            if (config_store_lock_for_write() != 0) {
+                free(want);
+                cJSON_Delete(p);
+                send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                close(client_fd);
+                return 1;
+            }
+            cJSON *root = config_store_devices_copy(); /* NULL only when out of memory: nothing saved */
+            cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+            if (!root) {
+                save_failed = -1;
+            } else if (!cJSON_IsArray(devs) || cJSON_GetArraySize(devs) != want_count) {
+                snprintf(bad_msg, sizeof(bad_msg),
+                         "order must list every device exactly once: the device list has changed, reload and try again");
+            } else {
+                /* Detach each device in the wanted order, leaving the copy behind when an id is
+                 * not there (nothing is saved then). The check above keeps the counts equal, so
+                 * an empty remainder also proves every stored device was listed. */
+                cJSON *new_devs = cJSON_CreateArray();
+                if (!new_devs) {
+                    save_failed = -1;
+                } else {
+                    int found_all = 1;
+                    for (int i = 0; i < want_count && found_all; i++) {
+                        int idx = -1;
+                        for (int j = 0; j < cJSON_GetArraySize(devs); j++) {
+                            char cur_id[64] = {0};
+                            if (device_id_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(devs, j), "id"),
+                                               cur_id, sizeof(cur_id)) && strcmp(cur_id, want[i]) == 0) {
+                                idx = j;
+                                break;
+                            }
+                        }
+                        if (idx < 0) found_all = 0;
+                        else cJSON_AddItemToArray(new_devs, cJSON_DetachItemFromArray(devs, idx));
+                    }
+                    if (!found_all || cJSON_GetArraySize(devs) != 0) {
+                        snprintf(bad_msg, sizeof(bad_msg),
+                                 "order must list every device exactly once: the device list has changed, reload and try again");
+                        cJSON_Delete(new_devs);
+                    } else {
+                        cJSON_DeleteItemFromObjectCaseSensitive(root, "devices");
+                        cJSON_AddItemToObject(root, "devices", new_devs);
+                        if ((save_failed = config_store_save_devices(root)) == 0) {
+                            root = NULL;
+                            success = 1;
+                        }
+                    }
+                }
+            }
+            cJSON_Delete(root); /* NULL once the store took it */
+            config_store_unlock();
+        }
+        free(want);
+        cJSON_Delete(p);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
         send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);

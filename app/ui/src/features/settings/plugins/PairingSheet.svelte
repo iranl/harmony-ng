@@ -24,6 +24,10 @@
     onclose: () => void;
     /** The address the host field opens with, such as the one typed in the device's settings. */
     initialHost?: string;
+    /** The port the pairing request sends, such as the one typed in the device's settings. */
+    initialPort?: string | number;
+    /** Label of the optional port field, when the plugin declares a `port` config field. */
+    portLabel?: string;
     /** Gets what the plugin learned (an address, a key) for the device's settings. */
     onpaired?: (config: Record<string, string | number | boolean>) => void;
     /** The wait between two status reads of a `confirm` or `listen` pairing. */
@@ -38,6 +42,8 @@
     pairing,
     onclose,
     initialHost = '',
+    initialPort,
+    portLabel,
     onpaired,
     pollMs = 1000,
   }: Props = $props();
@@ -45,6 +51,7 @@
   type Step = 'start' | 'pin' | 'waiting' | 'done';
   let step = $state<Step>('start');
   let host = $state('');
+  let port = $state('');
   let pin = $state('');
   let busy = $state(false);
   let error = $state('');
@@ -63,6 +70,8 @@
     // The address typed in the device's settings, when there is one; else the last one typed.
     const typed = untrack(() => initialHost);
     if (typed) host = typed;
+    const typedPort = untrack(() => initialPort);
+    if (typedPort !== undefined) port = String(typedPort).trim();
     pin = '';
     error = '';
     status = null;
@@ -88,13 +97,29 @@
     }
   }
 
+  function parsePort(raw: string): number | undefined {
+    const text = raw.trim();
+    if (!/^\d+$/.test(text)) return undefined;
+    const value = Number(text);
+    return Number.isInteger(value) && value >= 1 && value <= 65535 ? value : undefined;
+  }
+
   async function start(): Promise<void> {
     if (needsHost && !host.trim()) {
       error = t('plugins.pair_host_needed');
       return;
     }
+    const portNumber = parsePort(port);
+    if (portLabel && port.trim() && portNumber === undefined) {
+      error = t('plugins.pair_port_invalid');
+      return;
+    }
     const current = ++run;
-    const reply = await ask({ action: 'start', host: needsHost ? host.trim() : undefined });
+    const reply = await ask({
+      action: 'start',
+      ...(needsHost ? { host: host.trim() } : {}),
+      ...(portNumber !== undefined ? { port: portNumber } : {}),
+    });
     if (!reply || failed(reply) || current !== run) return;
     if (reply.stage === 'done') finish(reply);
     else if (kind === 'pin_display') step = 'pin';
@@ -106,7 +131,13 @@
       error = t('plugins.pair_pin_length', { count: pinLength });
       return;
     }
-    const reply = await ask({ action: 'pin', host: host.trim(), pin: pin.trim().toUpperCase() });
+    const portNumber = parsePort(port);
+    const reply = await ask({
+      action: 'pin',
+      host: host.trim(),
+      pin: pin.trim().toUpperCase(),
+      ...(portNumber !== undefined ? { port: portNumber } : {}),
+    });
     if (reply && !failed(reply)) finish(reply);
   }
 
@@ -163,6 +194,9 @@
           inputmode="url"
           autocomplete="off"
         />
+      {/if}
+      {#if portLabel}
+        <TextField label={portLabel} bind:value={port} inputmode="numeric" autocomplete="off" />
       {/if}
     {:else if step === 'pin'}
       <p class="text">{pairing.prompt || t('plugins.pair_prompt')}</p>

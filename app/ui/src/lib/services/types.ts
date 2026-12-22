@@ -7,6 +7,8 @@
  * declared here.
  */
 
+import type { HaBridgeStatus } from './ha-bridge';
+
 /** docs/API.md 4.2: 0 idle, 1 starting, 2 running, 3 stopping. */
 export type ActivityStateCode = 0 | 1 | 2 | 3;
 
@@ -219,17 +221,27 @@ export interface BtKeyBinding {
   targetActivity?: string;
   /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
   value?: number | string;
+  /** The layer a `layer_toggle` turns over; none for the activity's own. */
+  layer?: string;
+  /** The command a `layer_toggle` sends when its layer comes on, and when it goes off. */
+  on?: BtKeyBinding;
+  off?: BtKeyBinding;
   [key: string]: unknown;
 }
 
 /**
  * `GET /api/remote-mapping` (docs/API.md 6.7): each activity's keys by activity id, `-1` for no
- * activity running (the default of every activity). `POST /api/remote-mapping-save` stores the
- * object as it is, so fields this app does not edit are sent back unchanged.
+ * activity running (the default of every activity). `layers` are its key layers, by name or by
+ * activity id for an activity's own; `layerSlot` the RF slot whose layer it shares instead of
+ * keeping its own. `POST /api/remote-mapping-save` stores the object as it is, so fields this app
+ * does not edit are sent back unchanged.
  */
 export interface BtRemoteMap {
+  keyboard?: { source: string; targets: Record<string, string> };
   remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
   activities?: Record<string, Record<string, BtKeyBinding>>;
+  layers?: Record<string, Record<string, BtKeyBinding | null>>;
+  layerSlot?: number;
   [key: string]: unknown;
 }
 
@@ -358,6 +370,11 @@ export interface MqttStatusEvent extends MqttStatus, HubEventEnvelope {
   type: 'mqtt_status';
 }
 
+/** docs/API.md 12.6. */
+export interface HaBridgeEvent extends HaBridgeStatus, HubEventEnvelope {
+  type: 'ha_bridge';
+}
+
 /** docs/API.md 10.13b. `timings` are signed microseconds of one frame. */
 export interface IrReceivedEvent extends HubEventEnvelope {
   type: 'ir_received';
@@ -402,6 +419,16 @@ export interface DeviceStateEntry {
   app?: string | null;
   /** 0 to 1: brightness, position or speed. */
   level?: number | null;
+  /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  /** Playback position in seconds as of `elapsedAt`. */
+  elapsed?: number | null;
+  /** Hub wall clock in ms when `elapsed` was reported; null when `elapsed` is null or clock unset. */
+  elapsedAt?: number | null;
+  /** Total media duration in seconds, or null for live streams/radio. */
+  duration?: number | null;
   /** Hub clock, seconds; null while the clock is not set. */
   since: number | null;
   age: number | null;
@@ -430,6 +457,7 @@ export interface HubEventMap {
   bt_status: BtStatusEvent;
   rf_status: RfStatusEvent;
   mqtt_status: MqttStatusEvent;
+  ha_bridge: HaBridgeEvent;
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
   device_state: DeviceStateEvent;
@@ -445,6 +473,7 @@ export const HUB_EVENT_NAMES = [
   'bt_status',
   'rf_status',
   'mqtt_status',
+  'ha_bridge',
   'ir_received',
   'ir_capture',
   'device_state',
@@ -461,6 +490,8 @@ export interface SnapshotHub {
   version: string;
   api_version: number;
   capabilities: string[];
+  /** The Hub's IR outputs: 3, or 7 on a Hub Pro 2400 (docs/API.md 1.2); left out by older firmware. */
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   /** `null` while the Hub clock is not set yet. */
@@ -501,6 +532,8 @@ export interface HubSnapshot extends HubEventEnvelope {
   bt_status: BtStatusEvent | null;
   rf_status: RfStatusEvent | null;
   mqtt_status: MqttStatusEvent | null;
+  /** The Home Assistant bridge status (docs/API.md 12.6, 10.14); left out by older firmware. */
+  ha_bridge?: HaBridgeStatus | null;
   config: { files: Partial<Record<ConfigFileName, number>> };
   sleep_timer?: SleepTimerState | null;
   /** Every device state entry; left out by a Hub without the `device_state` capability. */
@@ -519,6 +552,7 @@ export interface HealthResponse {
 
 /** docs/API.md 1.2. Only the fields the UI reads are declared; the Hub also sends more. */
 export interface HubStatus {
+  mem_total_kb?: number;
   ok: boolean;
   hub_name: string;
   hub_id: string;
@@ -527,6 +561,7 @@ export interface HubStatus {
   commit?: string;
   api_version: number;
   capabilities: string[];
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   boot_time: number | null;
@@ -562,6 +597,7 @@ export interface HubSettings {
   ntp_server: string;
   timezone: string;
   led_mode: string;
+  led_ack?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;
@@ -627,9 +663,10 @@ export interface RemoteBindingAction {
   off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
   /**
-   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
-   * yet; an edit keeps it while the binding names the same command (on a combined device, the
-   * same one of a name on two transports).
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4), set by the editors'
+   * value field (`HaValueField`). It is its command's only: a binding to another command takes
+   * the field's value, never this one (on a combined device, the same one of a name on two
+   * transports is the same command).
    */
   value?: number | string;
 }
@@ -750,6 +787,8 @@ export interface Device {
   defaultInterDeviceDelay?: number;
   powerOnDelay?: number;
   pressMinRepeats?: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming (docs/API.md 3.2). */
+  repeatPerHold?: boolean;
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
@@ -764,6 +803,10 @@ export interface Device {
   btReconnectDelaySec?: number;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
+  /** Identity the Hub advertises to this host: Device ID SDP record and Bluetooth name (docs/API.md 3.2). */
+  btVendorId?: number;
+  btProductId?: number;
+  btName?: string;
   mqttEnabled?: boolean;
   mqttTopic?: string;
   mqttPulseMs?: number;
@@ -787,6 +830,8 @@ export interface Device {
   plugins?: Record<string, Record<string, unknown>>;
   stateSource?: StateSource;
   stateProbe?: StateProbe;
+  /** A Home Assistant device's group, such as `light` or `cover` (docs/API.md 12.3). */
+  group?: string;
   [key: string]: unknown;
 }
 
@@ -1499,4 +1544,49 @@ export interface SignInSwitchReply {
   auth_enabled: boolean;
   /** Only when the request turned sign-in from off to on. */
   to_check?: AccessToCheck;
+}
+
+/** Limits for uploaded custom icons (flash defaults or USB-mode overrides). */
+export interface CustomIconLimits {
+  max_icon_bytes: number;
+  max_count: number;
+  max_total_bytes: number;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`: one uploaded icon entry. */
+export interface CustomIconEntry {
+  filename: string;
+  url: string;
+  size: number;
+  type?: 'activity' | 'device' | string;
+  id?: string;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`. `limits` is included by Hubs that expose configurable USB limits. */
+export interface CustomIconsResponse {
+  ok: boolean;
+  icons: CustomIconEntry[];
+  limits?: CustomIconLimits;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons`. */
+export interface UploadCustomIconRequest {
+  type?: 'activity' | 'device' | 'custom' | string;
+  id?: string;
+  name?: string;
+  image_base64: string;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons` response. */
+export interface UploadCustomIconResponse {
+  ok: boolean;
+  filename: string;
+  url: string;
+  size: number;
+}
+
+/** docs/API.md 1.8 `DELETE /api/custom-icons` response. */
+export interface DeleteCustomIconResponse {
+  ok: boolean;
+  deleted: string;
 }

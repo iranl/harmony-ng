@@ -144,7 +144,7 @@ with its own `platform`; a Hub lists only the builds of its platform), `nightly/
 branch builds; closed pull requests and deleted branches go; 250 MB in all. Retention runs at
 every publish and, when the nightly is skipped because `main` did not move, in the sweep job;
 not when the nightly is skipped for another reason (no development key yet, `VERSION` 3.x). To keep a clone small:
-`git clone --single-branch --branch main https://github.com/iranl/harmony-ng.git`.
+`git clone --single-branch --branch main https://github.com/Harmony-NG/harmony-ng.git`.
 
 ### 2.3 One-time setup (repository admin)
 

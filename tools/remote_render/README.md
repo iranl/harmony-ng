@@ -2,6 +2,8 @@
 
 Draws the Harmony remote's screens on a computer with the firmware's own drawing code (`payload/source/remote`), and writes PNGs.
 
+For a runnable example using sample activities and a receiver with a long command list, see [Designing for the Harmony touchscreen](../../docs/REMOTE_TOUCH_UI.md#reproduce-the-screen-review).
+
 ## Build
 
 ```sh
@@ -25,6 +27,17 @@ The WebAssembly build is the same code with `remote_render_wasm.c` as its entry 
 (cd ROOT && tar --format ustar -cf ../build/tmp/remote-render/web/root.tar .)
 (cd build/tmp/remote-render/web && python3 -m http.server 8765)    # open http://localhost:8765
 ```
+
+The button editor passes the selected remote's text size and language to the preview along with its layout and theme. In `render(module, canvas, state)`, `state.fontSize` takes `normal`, `large` or `xlarge`. `state.language` takes the two-letter remote language code. Omitting both keeps Normal and English.
+
+To check hit targets, text size and language in the compiled preview, use the default WebAssembly build and Node.js. The test supplies a sample configuration and a canvas stub. It runs the actual preview module offline.
+
+```sh
+tools/remote_render/build.sh --wasm
+node tools/remote_render/test_preview.mjs
+```
+
+If the module was written to a different directory, pass that directory to the test as its first argument.
 
 ## Filesystem root
 
@@ -55,7 +68,7 @@ $R font --ttf Inter-Medium.ttf --px 12 --height 15 --baseline 12 -o main.faa
 
 `rasterize` also takes `--pad F`: the share of the size left empty on each side (default 0).
 
-`render` options: `--theme NAME`, `--layout list|grid|carousel` (the home layout; the theme's when unset), `--view` (`activities`, `menu` (the status bar menu open over the activities), `hint` (the one-time key hint), `link` (the RF link panel), `charging` (the page shown after docking), `commands`, `numpad` (the running activity's number pad, the key at `--select` selected when the bottom keys drive the screen), `gestures` (the running activity's gesture screen), `devices`, `device` (the device at `--select`), `settings`, `pairing`, `not-paired`, `sync`, the activity Help pages `help-wait`, `help-question` and `help-done`, and the Sleep Timer screen `sleep` (no timer) and `sleep-on` (28 minutes left, with the status bar icon; `--select` 0..7 a duration, 8 Cancel), which need `--active`), `--scroll PX` (the home pages or a list dragged PX pixels, as in the middle of a drag; negative towards the next page or rows), `--select N`, `--active ID`, `--icons DIR`, `--time HH:MM`, `--battery PCT`, `--usb`, `--charging`, `--no-hub`, `--link-loss PCT` (share of link reports and Hub replies lost), `--hub-silent` (link up, Hub not answering), `--scale N`.
+`render` options: `--theme NAME`, `--language CODE`, `--font-size normal|large|xlarge`, `--layout list|grid|carousel` (the home layout; the theme's when unset), `--view` (`activities`, `menu` (the status bar menu open over the activities), `hint` (the one-time key hint), `link` (the RF link panel), `charging` (the page shown after docking), `commands`, `numpad` (the running activity's number pad, the key at `--select` selected when the bottom keys drive the screen), `gestures` (the running activity's gesture screen), `devices`, `device` (the device at `--select`), `settings` (use `--settings-page 0..11` with 2 for Display, 10 for the theme schedule and 11 for the colour picker), `pairing`, `unpair`, `not-paired`, `switching` (target activity at `--select`), `power-off`, `ota` (example transfer), `sync`, the activity Help pages `help-wait`, `help-question` and `help-done`, and the Sleep Timer screen `sleep` (no timer) and `sleep-on` (28 minutes left, with the status bar icon; `--select` 0..7 a duration, 8 Cancel), which need `--active`), `--scroll PX` (the home pages or a list dragged PX pixels, as in the middle of a drag; negative towards the next page or rows), `--select N`, `--active ID`, `--icons DIR`, `--time HH:MM`, `--battery PCT`, `--usb`, `--charging`, `--no-hub`, `--link-loss PCT` (share of link reports and Hub replies lost), `--hub-silent` (link up, Hub not answering), `--scale N`.
 
 ## Themes
 
@@ -67,6 +80,34 @@ python3 tools/remote_render/build_theme.py dark --tar frontend/public/assets/the
 Builds the theme packages the remote reads from `/data/themes/<name>/` from `remote/themes/<name>/theme.json` and `sources.json`. The sources name icons and fonts in `icon_sets.json`; the script reads them, at pinned versions, from `build/vendor/theme-sources` (never downloads; `THEME_FETCH=1` downloads a file that is not there yet, see `build/vendor/README.md`), rasterises the icons, converts the fonts and adds their licences. `build/compile_all.sh remote` builds the themes into the remote package and OTA package; `--tar` writes the copies the web UI's screen preview loads.
 
 Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remote-themes`), `--work DIR` (build directory with the host renderer and the download cache, default `build/tmp/remote-render`), `--themes DIR` (theme sources, default `remote/themes`), `--tar DIR` (also writes `<name>.tar` for each theme and the theme list `index.json` there). A run without theme names also removes packages in the output directory whose theme no longer exists.
+
+In `sources.json`, `glyphs.controls` and `glyphs.settings` opt in to the local control and settings SVGs. The builder applies the theme's glyph color and outputs `controls/*.png` (40 px) and `settings/*.png` (20 px). The optional `display` face in the font map serves Extra large activity names.
+
+Light also opts into `glyphs.categories` for multi-colour 28 px symbols, and `keywords.colors` for icon-specific colours. Its `glass_controls` setting applies to the controls on a flat field with `wallpaper` set to `none`.
+
+Custom theme packages can add `"grid_style": "textured"` to `theme.json`. The remote draws
+`grid/tile.png` over the current wallpaper or background in the activity grid, then composites
+`grid/tile_active_overlay.png`, if present, for the running activity. Both images may use PNG
+alpha. The native tile is 112 × 86 pixels. Above [Original](../../docs/ORIGINAL_INTERFACE.md)'s
+footer the tiles are 112 × 82, so three whole rows fit, and the same images are scaled to that
+size. A missing base image falls back to the regular grid.
+
+| Optional field | Effect |
+|---|---|
+| `grid_icon_offset_y` | Moves the logo down by 0–12 pixels, default 0. The renderer reserves space for the label. |
+| `grid_wide_icons` | Activity IDs whose artwork fits a wider box with its aspect ratio preserved. |
+| `grid_labels` | Maps activity IDs to display labels on the textured grid. |
+| `grid_uppercase` | Uppercases ASCII letters in grid labels. |
+| `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
+| `footer_opacity` | 0–100, default 100. How solidly Original's footer is drawn in the theme's header colour. Below 100, the theme's wallpaper shows through the footer; scrolled content never does. Under a day/night schedule, the displayed theme's value applies. |
+| `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. The listed views use those fonts whatever the Font Size setting; the other views use the theme's base fonts at the user's Font Size. |
+
+Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. The
+[Icon priority](../../docs/REMOTE_THEMES.md#icon-priority) setting decides which artwork wins
+when a synced custom icon also exists. Theme packages can provide a filename-based override
+in `custom/` for users who select **Theme**.
+
+To add a colour variant, see `remote/themes/original-aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme, and supply only `name` and the `palette` roles that change in `theme.json` (plus an optional `wallpaper.png` of its own). The builder merges the variant manifest with the parent theme. Building both together sets `"assets"` to the parent so fonts, icons, and stock glyphs are shared instead of duplicated (while a variant's own `wallpaper.png` is preserved and preferred at runtime); the web preview fetches the shared package once. Building only the variant (for example `python3 tools/remote_render/build_theme.py original-aurora`) omits `"assets"` and bundles all fonts, icons, stock glyphs, and licences for a standalone export.
 
 The icon sets and fonts the themes use:
 

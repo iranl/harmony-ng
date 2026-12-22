@@ -1,7 +1,6 @@
 # Remote power, watchdog and shell scripts; remote UI screens and state
 
-REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
-    "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c)
+. "$SCRIPT_DIR/remote_test_srcs.sh"
 
 # Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
 # SIGUSR2 and a clock step (power thread on the mock; no helper, exec or clock change on the host)
@@ -55,6 +54,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$SCRIPT_DIR/test_remote_theme_font.c" "${THEME_FONT_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_theme_font"
 
+# Textured activities use synthetic PNGs to check alpha blending, state and icon placement.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_textured_grid" \
+    "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+"$BUILD_DIR/test_remote_textured_grid"
+
 # The Vibration setting: a pulse on the capacitive keys and command buttons, none on menus, swipes and hard keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_haptic" \
     "$SCRIPT_DIR/test_remote_haptic.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
@@ -63,10 +67,10 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item
+# leaving the Suspend page returns to its own Power item, turning Physical Button Nav on names its keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"
@@ -137,9 +141,43 @@ rm -rf "$THEME_SCHEDULE_DIR"
 # Battery icon or percentage in the same slot, including each theme/font/language.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_battery_header" \
     "$SCRIPT_DIR/test_remote_battery_header.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=ui_sleep_timer_running,--wrap=blit_png_file,--wrap=fb_draw_text_aa,--wrap=fb_draw_text,--wrap=fb_draw_rect,--wrap=fb_fill_rect,--wrap=ui_wall_time -lpthread -lm
+    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=ui_sleep_timer_running,--wrap=blit_png_file,--wrap=fb_draw_text_aa,--wrap=ui_wall_time -lpthread -lm
 BATTERY_HEADER_DIR="$(mktemp -d /tmp/hng_battery_header.XXXXXX)"
 mkdir -p "$BATTERY_HEADER_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
+
+# The send indicator: the signal bars light while a command waits for the Hub's ACK, turn red
+# without one, and are redrawn on their own in every theme.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_send_indicator" \
+    "$SCRIPT_DIR/test_remote_send_indicator.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=get_monotonic_ms,--wrap=link_quality,--wrap=read_remote_battery,--wrap=ui_wall_time,--wrap=blit_png_file,--wrap=fb_present_rect,--wrap=fb_draw_text_aa -lpthread -lm
+SEND_INDICATOR_DIR="$(mktemp -d /tmp/hng_send_indicator.XXXXXX)"
+mkdir -p "$SEND_INDICATOR_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$SEND_INDICATOR_DIR/data/themes/"
+HARMONY_THEMES_SRC="$REPO_ROOT/remote/themes" HARMONY_MOCK_DIR="$SEND_INDICATOR_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" \
+    "$BUILD_DIR/test_remote_send_indicator"
+rm -rf "$SEND_INDICATOR_DIR"
+
+# The framebuffer driver can offer just one page or lose panning on wake.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_present" "$SCRIPT_DIR/test_remote_present.c" \
+    "$REPO_ROOT/payload/source/remote/remote_present.c" -Wl,--wrap=ioctl,--wrap=usleep -lpthread
+"$BUILD_DIR/test_remote_present"
+
+# Drive complete and interrupted page transitions without waiting on a real LCD.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_motion" "$SCRIPT_DIR/test_remote_motion.c" \
+    "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=get_monotonic_ms,--wrap=fb_can_animate,--wrap=fb_present -lpthread -lm
+"$BUILD_DIR/test_remote_motion"
+
+# 12- or 24-hour clock: status bar (every minute, each theme/font, inside the 00:00 slot), System row, night hours, persistence.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_clock_format" \
+    "$SCRIPT_DIR/test_remote_clock_format.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=fb_draw_text_aa,--wrap=ui_wall_time -lpthread -lm
+CLOCK_FORMAT_DIR="$(mktemp -d /tmp/hng_clock_format.XXXXXX)"
+mkdir -p "$CLOCK_FORMAT_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$CLOCK_FORMAT_DIR/data/themes/"
+HARMONY_MOCK_DIR="$CLOCK_FORMAT_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_clock_format"
+rm -rf "$CLOCK_FORMAT_DIR"

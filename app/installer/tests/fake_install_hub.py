@@ -58,8 +58,8 @@ DISCOVERIES = {
     "bad_lines": [LIVING_ROOM],   # after lines that are not hub events
     "hang": [LIVING_ROOM],        # then never ends
 }
-# How long a stopped tool takes to end its step: install_kernel6.py past the tests' grace period,
-# deploy_hub.py within it.
+# How long a stopped tool takes to end its step: install_kernel6.py's kernel write past the tests'
+# grace period, deploy_hub.py within it.
 KERNEL_STOP_SECONDS = 4
 DEPLOY_STOP_SECONDS = 1
 # What the script keeps of a long Hub reply, then " … (+N bytes)".
@@ -225,8 +225,11 @@ def root_and_backup():
     debug("ssh", "$ cat /proc/mtd")
     # A long reply, which the script cuts.
     reply("\n".join(f'mtd{n}: 00800000 00020000 "part{n}"' for n in range(120)))
+    # the counts of a transfer, as install_core.py sends a tool's [progress] lines
+    total = 8 * 1024 * 1024
     for percent in (25, 50, 75, 100):
-        step("backup", "progress", "Stock backup of /cache and /data", "backup.saving", percent=percent)
+        step("backup", "progress", "Stock backup of /cache and /data", "backup.saving", percent=percent,
+             done_bytes=total * percent // 100, total_bytes=total)
     step("backup", "done", f"Saved and checked: {BACKUP}", "backup.saved", {"path": BACKUP})
 
 
@@ -246,6 +249,9 @@ def kernel6_deploy_verify():
     step("kernel6", "start", "Switching to the Linux 6.18 system", "kernel6.switching")
     debug("tool", "install_kernel6.py --no-deploy --yes")
     step("kernel6", "progress", "Switching to the Linux 6.18 system", "kernel6.switching", percent=40)
+    # the first boot: its time against its limit
+    step("kernel6", "progress", "Switching to the Linux 6.18 system", "kernel6.switching", elapsed_s=42,
+         limit_s=600)
     step("kernel6", "done", "The Hub runs the Linux 6.18 system", "kernel6.done")
     step("deploy", "start", "Deploying Harmony-NG", "deploy.deploying")
     step("deploy", "progress", "Deploying Harmony-NG", "deploy.deploying", percent=60)
@@ -368,13 +374,17 @@ def play(scenario, hub_ip):
         step("kernel6", "start", "Switching to the Linux 6.18 system")
         idle(60)
     elif scenario == "kernel6_slow_stop":
-        # As install_hub.py: install_kernel6.py gets no SIGINT and is waited for until it ends its
-        # step, however long that takes.
+        # As install_hub.py while install_kernel6.py writes the kernel (a part a stop must not cut):
+        # the part ends however long it takes, then the stop ends the run (on Windows, the kill).
         stop = catch_sigint()
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
-        step("kernel6", "progress", "Switching to the Linux 6.18 system", percent=40)
-        slow_stop(stop, "install_kernel6.py: finishing the kernel write", KERNEL_STOP_SECONDS, "done")
+        step("kernel6", "progress", "Do not unplug: this part is never cut short, a stop waits for its end",
+             "stop.uncut", uncut=True)
+        idle(KERNEL_STOP_SECONDS)
+        debug("tool", "install_kernel6.py: kernel written")
+        step("kernel6", "progress", "Switching to the Linux 6.18 system")
+        slow_stop(stop, "install_kernel6.py: ending its step", 0, "done")
     elif scenario == "deploy_slow_stop":
         # As install_hub.py: the deploy gets one SIGINT and a moment to start the services again.
         stop = catch_sigint()

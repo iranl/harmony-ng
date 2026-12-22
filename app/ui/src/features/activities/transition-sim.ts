@@ -1,13 +1,7 @@
 import { POWER_OFF_ID } from '../../lib/services/activities';
-import { POWER_NAMES, powerCommands } from '../../lib/services/devices';
+import { powerCommands } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
-import {
-  activityDeviceIds,
-  MAX_HOLD_MS,
-  readSequence,
-  stepKind,
-  stepUsesCommand,
-} from './sequence';
+import { activityDeviceIds, isPowerStep, MAX_HOLD_MS, readSequence, stepKind } from './sequence';
 
 /**
  * The transition preview (docs/UI_INVENTORY.md 6.16): the steps a switch from one activity to
@@ -89,13 +83,6 @@ function splitAtSwitched(steps: ActivityStep[]): [ActivityStep[], ActivityStep[]
   return at < 0 ? [steps, null] : [steps.slice(0, at), steps.slice(at + 1)];
 }
 
-const OFF_NAMES = [...POWER_NAMES.off, ...POWER_NAMES.toggle];
-const ON_NAMES = [...POWER_NAMES.on, ...POWER_NAMES.toggle];
-
-/** A power-on (`on`) or power-off step of that device (`cmd_is_power()`). */
-const isPower = (step: ActivityStep, deviceId: string, on: boolean): boolean =>
-  stepUsesCommand(step, deviceId, on ? ON_NAMES : OFF_NAMES);
-
 /**
  * The devices the Hub switches for an activity: those it lists, then those its start sequence
  * names. Power off has none, even when it is configured with devices of its own.
@@ -134,7 +121,7 @@ export function simulateTransition(
   /** `shared_device_power_step()`: a power step for a device both activities switch. */
   const shared = (step: ActivityStep, on: boolean): boolean => {
     const id = String(step.deviceId ?? '');
-    return id !== '' && fromIds.includes(id) && toIds.includes(id) && isPower(step, id, on);
+    return id !== '' && fromIds.includes(id) && toIds.includes(id) && isPowerStep(step, id, on);
   };
 
   const timeline: SimEntry[] = [];
@@ -200,7 +187,7 @@ export function simulateTransition(
   for (const id of fromIds) {
     const leaving = device(id);
     if (!leaving || leaving.isPowerAlwaysOn || toIds.includes(id)) continue;
-    if (stop.some((step) => isPower(step, id, false))) continue;
+    if (stop.some((step) => isPowerStep(step, id, false))) continue;
     power(leaving, false);
   }
 
@@ -208,7 +195,7 @@ export function simulateTransition(
   for (const id of toIds) {
     const entering = device(id);
     if (!entering || entering.isPowerAlwaysOn || fromIds.includes(id)) continue;
-    if (start.some((step) => isPower(step, id, true))) continue;
+    if (start.some((step) => isPowerStep(step, id, true))) continue;
     power(entering, true);
     warmup = Math.max(warmup, entering.powerOnDelay ?? POWER_ON_DELAY_MS);
   }

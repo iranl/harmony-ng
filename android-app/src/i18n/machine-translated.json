@@ -1100,7 +1100,14 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "fr": [
     "setup_empty_map",
@@ -2199,7 +2206,14 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "nl": [
     "setup_empty_map",
@@ -3301,7 +3315,14 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "es": [
     "setup_empty_map",
@@ -4403,7 +4424,14 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "it": [
     "setup_empty_map",
@@ -5505,7 +5533,14 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "nb": [
     "setup_empty_map",
@@ -7804,6 +7839,11 @@
     "font_size_xlarge",
     "numpad_controls_device_lbl",
     "numpad_disabled_hint",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint",
     "numpad_device_auto_opt",
     "favorites_section_title",
     "favorites_section_help",
@@ -7850,7 +7890,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "nn": [
     "setup_empty_map",
@@ -10149,6 +10191,11 @@
     "font_size_xlarge",
     "numpad_controls_device_lbl",
     "numpad_disabled_hint",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint",
     "numpad_device_auto_opt",
     "favorites_section_title",
     "favorites_section_help",
@@ -10195,6 +10242,8 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ]
 }

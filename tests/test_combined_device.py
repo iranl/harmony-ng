@@ -344,7 +344,7 @@ def main():
             st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
             check(st == 200, "tcp ticked again: the command is sent again", (st, r))
             st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "Nope"}, timeout=5)
-            check(r.get("error") == "The device has no command of that name", "a missing command says so", (st, r))
+            check(st == 404 and r.get("error") == "Command not found", "a missing command says so (404)", (st, r))
 
             # two commands of one name on different transports are allowed (issue #382), each with a unique id
             st, r = hub.http_post("/api/device-save", {

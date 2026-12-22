@@ -565,8 +565,9 @@ class HubBusyboxStagingTests(unittest.TestCase):
         hub = mod.Hub("hub.invalid", None)
         calls = []
 
-        def fake_run_with_input(cmd, data, timeout=120):
+        def fake_run_with_input(cmd, data, timeout=120, sent=None):
             calls.append((cmd, data, timeout))
+            sent(len(data))   # the upload's count (tools/progress.py)
             return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
         payload = b"kernel-image-bytes"

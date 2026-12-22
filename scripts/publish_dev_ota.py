@@ -467,7 +467,7 @@ def main() -> int:
     ap.add_argument("--sha")
     ap.add_argument("--run", type=int)
     ap.add_argument("--title", default=os.environ.get("DEV_TITLE", ""))
-    ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "iranl/harmony-ng"))
+    ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "Harmony-NG/harmony-ng"))
     ap.add_argument("--open-prs", help="JSON list of the open pull request numbers (builds of others go)")
     ap.add_argument("--branches", help="JSON list of the branch names of the repository (builds of others go)")
     ap.add_argument("--built-at", type=int, default=0, help=argparse.SUPPRESS)

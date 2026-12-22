@@ -12,6 +12,7 @@
   import { appHubs, selectAppHub } from '../../../lib/services/app-hub';
   import { HubScan, type FoundHub } from '../../../lib/services/hub-scan.svelte';
   import type { HubsStore } from '../../../lib/services/hubs.svelte';
+  import { canSearchHubs } from '../../../lib/services/platform';
   import type { HubFormDeps } from './saved-hub-form';
   import HubSheet from './HubSheet.svelte';
   import ScanSection from './ScanSection.svelte';
@@ -30,6 +31,7 @@
   let { hubs = appHubs(), select = selectAppHub, scan = new HubScan() }: Props = $props();
 
   const hubPaths = phosphorPaths(hubIcon);
+  const scans = canSearchHubs();
   let sheetOpen = $state(false);
   let found = $state<{ name: string; address: string } | undefined>(undefined);
 
@@ -39,7 +41,7 @@
   }
 </script>
 
-<ScreenTitle title={t('connect.title')} subtitle={t('connect.subtitle')} />
+<ScreenTitle title={t('connect.title')} subtitle={scans ? t('connect.subtitle') : undefined} />
 
 {#if hubs.hubs.length}
   <SectionLabel label={t('connect.saved')} id="connect-saved-label" />
@@ -61,7 +63,9 @@
   </ListGroup>
 {/if}
 
-<ScanSection saved={hubs.hubs} {scan} auto={hubs.hubs.length === 0} onadd={openSheet} />
+{#if scans}
+  <ScanSection saved={hubs.hubs} {scan} auto={hubs.hubs.length === 0} onadd={openSheet} />
+{/if}
 
 <div class="manual">
   <Button variant="outlined" onclick={() => openSheet()}>{t('connect.enter_address')}</Button>

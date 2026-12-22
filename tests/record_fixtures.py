@@ -341,9 +341,9 @@ def main():
             frames = []
             steps = (
                 ("running", {"flag": "", "state": "state=running\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1000\n",
-                             "log": "[*] Starting software update from iranl/harmony-ng...\n"}),
+                             "log": "[*] Starting software update from Harmony-NG/harmony-ng...\n"}),
                 ("failed", {"state": "state=failed\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1010\n",
-                            "log": "[*] Starting software update from iranl/harmony-ng...\n"
+                            "log": "[*] Starting software update from Harmony-NG/harmony-ng...\n"
                                    "[-] Update refused: no valid release signature. Nothing was changed.\n"
                                    "[-] The software update ended with exit code 1.\n"}),
             )

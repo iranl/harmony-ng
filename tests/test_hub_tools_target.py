@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -136,9 +137,14 @@ class BackupHubTarget(unittest.TestCase):
             other.append(f)
         legacy = self.backups / "hub_backup_20260101_120000.tar"
         legacy.write_bytes(self.tar.read_bytes())
-        for _ in range(7):
-            self.assertTrue(self.run_backup())
-            time.sleep(1.05)  # one file name per second
+        # a Wednesday, one name per second: seven backups of one week whatever the day of the run
+        wednesday = datetime.datetime(2026, 1, 7, 12, 0, 0)
+        names = (wednesday + datetime.timedelta(seconds=i) for i in range(7))
+        clock = types.SimpleNamespace(datetime=types.SimpleNamespace(now=lambda: next(names)),
+                                      date=types.SimpleNamespace(fromtimestamp=lambda _ts: wednesday.date()))
+        with mock.patch.object(backup_hub, "datetime", clock):
+            for _ in range(7):
+                self.assertTrue(self.run_backup())
         mine = list(self.backups.glob("hub_backup_001122334455_*.tar"))
         self.assertEqual(len(mine), backup_hub.KEEP_RECENT)  # all in this week: the 5 newest only
         self.assertTrue(all(f.exists() for f in other), "backups of another Hub were deleted")

@@ -41,6 +41,15 @@ export default defineConfig({
     // under 1 KiB): gzip does better on one file than on many small ones, and the Hub's update
     // package holds each file in whole 4 KB pages of /tmp. The page loads it with index.html.
     cssCodeSplit: false,
+    // Keep settings lazy and compress their shared UI together with all nine languages installed.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [{ name: 'settings-views', test: /features\/settings\// }],
+        },
+      },
+    },
   },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {

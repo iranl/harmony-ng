@@ -23,11 +23,23 @@ describe('hub form', () => {
     expect(normalizeSource('https://example.com/ota4/', saved.update_repo_default)).toBe('');
   });
 
-  it('takes the source of the v3 releases for the official one, as the Hub does', () => {
+  it('takes the source of the v3 releases and former org URLs for the official one, as the Hub does', () => {
+    expect(
+      normalizeSource(
+        'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota/',
+        saved.update_repo_default,
+      ),
+    ).toBe('');
     expect(
       normalizeSource(
         'https://raw.githubusercontent.com/iranl/harmony-ng/ota/',
         saved.update_repo_default,
+      ),
+    ).toBe('');
+    expect(
+      normalizeSource(
+        'https://raw.githubusercontent.com/iranl/harmony-ng/ota4/',
+        'https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4',
       ),
     ).toBe('');
   });
@@ -48,11 +60,17 @@ describe('hub form', () => {
           hub_name: '  Living room  ',
           ntp_server: ' time.example ',
           led_mode: 'off',
+          led_ack: true,
           update_repo: 'https://example.com/ota4',
         },
         saved,
       ),
-    ).toEqual({ hub_name: 'Living room', ntp_server: 'time.example', led_mode: 'off' });
+    ).toEqual({
+      hub_name: 'Living room',
+      ntp_server: 'time.example',
+      led_mode: 'off',
+      led_ack: true,
+    });
   });
 
   it('keeps a stored legacy front light value unchanged until it is picked', () => {

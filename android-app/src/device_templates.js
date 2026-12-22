@@ -172,6 +172,21 @@ export function uniqueDeviceName(name, taken) {
   }
 }
 
+/* A template's Bluetooth vendor or product id as the Hub stores it (0 to 0xFFFF): a number, a
+   "0x000D" hex string or decimal digits. Undefined when the template's value cannot be used. */
+function btSettingId(value) {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 && value <= 0xffff ? value : undefined;
+  }
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  const hex = /^0x([0-9a-f]{1,4})$/i.exec(trimmed);
+  if (hex) return parseInt(hex[1], 16);
+  if (!/^[0-9]{1,5}$/.test(trimmed)) return undefined;
+  const decimal = parseInt(trimmed, 10);
+  return decimal <= 0xffff ? decimal : undefined;
+}
+
 /* The combined device for the ticked transports (picked), in the template's order. Commands
    are taken transport by transport in that order, and of two with one name (case ignored: the
    Hub keeps one command per name) the earlier transport's is kept (harmony-ng-plugins
@@ -199,6 +214,18 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     const slug = dev.name.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'device';
     dev.mqttTopic = `{base_topic}/button/${slug}/{command}`;
     dev.mqttPulseMs = 1000;
+  }
+  if (order.includes('bt')) {
+    const settings = t.transports.bt?.settings;
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      const filled = fillPlaceholders(settings, values);
+      const vendorId = btSettingId(filled.vendor_id);
+      if (vendorId !== undefined) dev.btVendorId = vendorId;
+      const productId = btSettingId(filled.product_id);
+      if (productId !== undefined) dev.btProductId = productId;
+      const name = typeof filled.name === 'string' ? filled.name.trim() : '';
+      if (name) dev.btName = name;
+    }
   }
   const names = new Set();
   const commands = [];

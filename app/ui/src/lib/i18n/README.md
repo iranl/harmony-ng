@@ -93,7 +93,7 @@ and the wording stays the same across the app.
 
 ## Lazy loading
 
-English is imported statically because it is the fallback. The seven other catalogues are
+English is imported statically because it is the fallback. The eight other catalogues are
 `import()`ed by `index.svelte.ts`; Vite emits one chunk per language and only the selected one is
 fetched: `de-*.js`, `es-*.js`, `fr-*.js`, `it-*.js`, `nl-*.js`, `nb-*.js` and `nn-*.js`.
 
@@ -142,7 +142,7 @@ exist. It prints how many machine translations each language still has.
 
 1. Add the text to `locales/en.ts` first. Other catalogues then fail to type-check until they
    have it too. Until then, `npm run build` and `npm run dev` warn about it and show it in English.
-2. Translate it in the seven other catalogues; keep the placeholders and plural categories.
+2. Translate it in the eight other catalogues; keep the placeholders and plural categories.
 3. If you translated it without a fluent speaker checking it, add the key to the language's list
    in `machine-translated.json`, then run the checker.
 4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `index.svelte.ts`, create

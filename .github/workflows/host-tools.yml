@@ -38,6 +38,12 @@ on:
       - 'README.md'
       - 'docs/**'
 
+# A new push to a pull request cancels the run of its older head; runs on main are never
+# cancelled (each push to main keeps its own group, its commit). Same rule as ci.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-host-tools:
     name: Host Tools Tests (Python 3.13)

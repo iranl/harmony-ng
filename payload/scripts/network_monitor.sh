@@ -2,6 +2,21 @@
 # Hub Network Monitor - Link supervisor & failover watchdog
 # Sourced or executed by network_manager.sh
 
+# run_monitor calls this at each poll that finds no carrier on Ethernet while Ethernet holds the
+# address ($1: the interface). Returns 0 when the address should move to Wi-Fi now. A single
+# reading of 0 can be a blip of about 1 s (the Hub Pro 2400's switch, issue #863), so it waits for
+# a second poll in a row. With ETH_FALLBACK_WIFI=0, or no Wi-Fi network stored (an Ethernet-only
+# Hub Pro 2400), there is nothing to move to: the address and the DHCP client stay on Ethernet.
+eth_down_should_fail_over() {
+  eth_down_polls=$(( ${eth_down_polls:-0} + 1 ))
+  [ "$eth_down_polls" -ge 2 ] || return 1
+  if [ "$ETH_FALLBACK_WIFI" != "1" ] || ! grep -q '^[[:space:]]*ssid=' "$WPA_CONF" 2>/dev/null; then
+    [ "$eth_down_polls" -eq 2 ] && log "Ethernet ($1) has no link, and the Wi-Fi fallback is off or no Wi-Fi network is stored: the address stays on $1"
+    return 1
+  fi
+  return 0
+}
+
 # Background watchdog: monitors Ethernet link, Wi-Fi failover, Wi-Fi health & DHCP
 run_monitor() {
   wifi_disc_count=0
@@ -10,6 +25,7 @@ run_monitor() {
   no_gw_count=0
   ping_check_cycle=0
   gw_seen=0
+  eth_down_polls=0
   _conf_mtime=""
 
   # Cache initial working gateway on startup
@@ -46,6 +62,7 @@ run_monitor() {
       cur_state=$(cat "$STATE_FILE" 2>/dev/null)
 
       if [ "$carrier" = "1" ]; then
+        eth_down_polls=0
         echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
         case "$cur_state" in
           "$cur_eth:ethernet:"*)
@@ -88,18 +105,22 @@ run_monitor() {
         esac
       else
         # Carrier == 0 (Cable disconnected or switch powered down)
-        echo 0 > /tmp/eth_conn_pipe 2>/dev/null || true
         case "$cur_state" in
           "$cur_eth:ethernet:"*)
-            target_ip="${ETH_IP:-$canonical_ip}"
-            if [ -n "$target_ip" ]; then
-              migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
-            else
-              ensure_wifi
-              echo "ath0:wifi-fallback:" > "$STATE_FILE"
+            if eth_down_should_fail_over "$cur_eth"; then
+              target_ip="${ETH_IP:-$canonical_ip}"
+              if [ -n "$target_ip" ]; then
+                migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
+              else
+                ensure_wifi
+                echo "ath0:wifi-fallback:" > "$STATE_FILE"
+              fi
             fi
+            # a single poll without carrier is no lost link: not even the pipe hears of it
+            [ "$eth_down_polls" -lt 2 ] || echo 0 > /tmp/eth_conn_pipe 2>/dev/null || true
             ;;
           *)
+            echo 0 > /tmp/eth_conn_pipe 2>/dev/null || true
             # If ETH_FALLBACK_WIFI=1 and static IP configured, ensure ath0 has the fallback IP
             target_ip="${ETH_IP:-$canonical_ip}"
             if [ "$ETH_FALLBACK_WIFI" = "1" ] && [ -n "$target_ip" ]; then
@@ -121,6 +142,7 @@ run_monitor() {
       fi
     else
       # cur_eth not detected on bus
+      eth_down_polls=0
       cur_state=$(cat "$STATE_FILE" 2>/dev/null)
       case "$cur_state" in
         *:ethernet:*)

@@ -43,7 +43,7 @@ function tooLong<K extends string>(key: K, text: string, max: number) {
   return bytes(text) > max ? ({ [key]: { maxBytes: max } } as Record<K, NetProblem>) : {};
 }
 export const NET_TIMEOUT_DEFAULT = 3000;
-export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
 export const TLS_CHECKS = ['verify', 'pin', 'insecure'] as const;
 export const HTTP_AUTHS = ['none', 'basic', 'bearer'] as const;
 

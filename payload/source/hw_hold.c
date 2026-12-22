@@ -23,6 +23,18 @@ uint32_t hw_hold_clamp_ms(long ms) {
     return ms > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (uint32_t)ms;
 }
 
+/* a beat or the release of the held key */
+static void hold_send(const hw_hold_t *h, int action) {
+    g_timed_hold = !h->by_class;
+    hw_device_command_send_ref(h->target, h->match_mode,
+                               h->command_id[0] ? h->command_id : NULL,
+                               h->command[0] ? h->command : NULL,
+                               h->transport[0] ? h->transport : NULL,
+                               h->plugin[0] ? h->plugin : NULL,
+                               action, HW_VALUE_NONE);
+    g_timed_hold = 0;
+}
+
 int hw_hold_press_ref(hw_hold_t *h, const char *target, int match_mode,
                       const char *command_id, const char *command, const char *transport,
                       const char *plugin_id, uint32_t hold_ms, uint64_t now_ms) {
@@ -30,8 +42,10 @@ int hw_hold_press_ref(hw_hold_t *h, const char *target, int match_mode,
     hw_hold_release(h);
     hold_ms = hw_hold_clamp_ms((long)hold_ms);
     hw_ir_hold_next_press_for(hold_ms); /* a held infrared key plays to its end */
+    g_timed_hold = !h->by_class;
     int rc = hw_device_command_send_ref(target, match_mode, command_id, command, transport, plugin_id,
                                         HW_BTN_ACTION_PRESS, HW_VALUE_NONE);
+    g_timed_hold = 0;
     hw_ir_hold_next_press_for(0);
     if (rc != 0) return rc;
     /* the press waited the device's gap first: the time of the hold starts when the key went down */
@@ -56,12 +70,7 @@ int hw_hold_press(hw_hold_t *h, const char *target, int match_mode, const char *
 void hw_hold_release(hw_hold_t *h) {
     if (!h || !h->active) return;
     h->active = 0;
-    hw_device_command_send_ref(h->target, h->match_mode,
-                               h->command_id[0] ? h->command_id : NULL,
-                               h->command[0] ? h->command : NULL,
-                               h->transport[0] ? h->transport : NULL,
-                               h->plugin[0] ? h->plugin : NULL,
-                               HW_BTN_ACTION_RELEASE, HW_VALUE_NONE);
+    hold_send(h, HW_BTN_ACTION_RELEASE);
 }
 
 int hw_hold_tick(hw_hold_t *h, uint64_t now_ms) {
@@ -71,12 +80,7 @@ int hw_hold_tick(hw_hold_t *h, uint64_t now_ms) {
         return 0;
     }
     if (now_ms >= h->next_beat_ms) {
-        hw_device_command_send_ref(h->target, h->match_mode,
-                                   h->command_id[0] ? h->command_id : NULL,
-                                   h->command[0] ? h->command : NULL,
-                                   h->transport[0] ? h->transport : NULL,
-                                   h->plugin[0] ? h->plugin : NULL,
-                                   HW_BTN_ACTION_REPEAT, HW_VALUE_NONE);
+        hold_send(h, HW_BTN_ACTION_REPEAT);
         h->next_beat_ms = now_ms + HW_HOLD_BEAT_MS;
     }
     return 1;

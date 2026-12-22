@@ -75,14 +75,15 @@ void favorites_press(int n) {
 }
 
 void render_favorites_screen(void) {
-    fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_FAVORITES), RGB_CYAN, &g_font_title);
+    ui_label(14, UI_CONTENT_Y, 212, 28, tr(STR_FAVORITES), &g_font_title, RGB_TEAL, false);
     int total = get_active_btn_count(RF_CTYPE_FAVORITE);
     if (total <= 0) {
         fb_draw_text_aa(14, FAV_Y + 20, tr(STR_NO_COMMANDS), RGB_WHITE, &g_font_title);
         return;
     }
 
-    int scroll = list_scroll_offset();
+    list_geom_t g;
+    int scroll = list_render_offset(VIEW_FAVORITES, &g);
     bool show_sel = g_physical_nav_enabled || !g_touch_enabled;
     bool page_icon_only = activity_favorites_icon_only();
     uint64_t now = get_monotonic_ms();
@@ -105,11 +106,13 @@ void render_favorites_screen(void) {
                            g_confirm_pending_btn_idx == i &&
                            now < g_confirm_pending_btn_deadline_ms);
         bool sel = (i == g_fav_sel && show_sel);
-        uint16_t bg = confirming ? g_theme.pal.warning_bg : (sel ? RGB_CARD_SEL : RGB_CARD);
-        uint16_t border = confirming ? RGB_YELLOW : (sel ? RGB_TEAL : g_theme.pal.outline);
-
-        fb_fill_rect(cx, y, cw, ch, bg);
-        fb_draw_rect(cx, y, cw, ch, border);
+        unsigned hold_pulse = 0;
+        bool is_held = !confirming && screen_btn_is_held(RF_CTYPE_FAVORITE, i, false, &hold_pulse);
+        if (confirming) ui_confirm_key(cx, y, cw, ch);
+        else {
+            ui_cell(cx, y, cw, ch, sel || is_held, is_held || ui_pressed(cx, y, cw, ch));
+            if (is_held) ui_draw_hold_feedback(cx, y, cw, ch, hold_pulse);
+        }
 
         char icon_path[128] = {0};
         bool has_icon = resolve_button_icon_id(icon_id, icon_path, sizeof(icon_path)) ||
@@ -141,9 +144,8 @@ void render_favorites_screen(void) {
             }
         }
 
-        fb_draw_text_aa(cx + (cw - tw) / 2, y + (ch - f->height) / 2, fit,
-                        confirming ? RGB_YELLOW : (sel ? RGB_WHITE : RGB_WHITE), f);
+        ui_label(cx + 4, y, cw - 8, ch, disp, f, confirming ? RGB_YELLOW : RGB_WHITE, true);
     }
     fb_clip_reset();
-    render_list_scrollbar();
+    render_scroll_thumb(&g, scroll);
 }

@@ -7,9 +7,9 @@ body:
       value: |
         Thanks for taking the time to report this. Please fill in every field: without the version, the steps and the logs we usually cannot find the cause.
 
-        - Questions and help with a setup: [Discussions, Q&A](https://github.com/iranl/harmony-ng/discussions/categories/q-a) or [Discord](https://discord.gg/jRBYkZa4sG).
-        - Security problems: [report them privately](https://github.com/iranl/harmony-ng/security/advisories/new), not here.
-        - Please check that it is not [already reported](https://github.com/iranl/harmony-ng/issues?q=is%3Aissue).
+        - Questions and help with a setup: [Discussions, Q&A](https://github.com/Harmony-NG/harmony-ng/discussions/categories/q-a) or [Discord](https://discord.gg/jRBYkZa4sG).
+        - Security problems: [report them privately](https://github.com/Harmony-NG/harmony-ng/security/advisories/new), not here.
+        - Please check that it is not [already reported](https://github.com/Harmony-NG/harmony-ng/issues?q=is%3Aissue).
 
   - type: input
     id: version

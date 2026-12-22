@@ -136,7 +136,7 @@ char *hub_ssdp_description_xml(void) {
              "    <deviceType>%s</deviceType>\n"
              "    <friendlyName>%s</friendlyName>\n"
              "    <manufacturer>Logitech</manufacturer>\n"
-             "    <manufacturerURL>https://github.com/iranl/harmony-ng</manufacturerURL>\n"
+             "    <manufacturerURL>https://github.com/Harmony-NG/harmony-ng</manufacturerURL>\n"
              "    <modelDescription>Harmony Hub running harmony-ng</modelDescription>\n"
              "    <modelName>Harmony Hub</modelName>\n"
              "    <modelNumber>%s</modelNumber>\n"

@@ -240,6 +240,24 @@ int main(void) {
            strcmp(cJSON_GetArrayItem(keys, 4)->valuestring, "ZoomToTheWidestPictureModeOfTheScreenNow") == 0,
            "key-list: activity, layer null, the 5 keys sorted (PowerOffActivity, Red, VolumeUp, Yellow, Zoom...)", raw);
     cJSON_Delete(o);
+    o = post("/api/rf/key-list", "{\"slot\":1,\"detail\":true}", &st, raw, sizeof(raw));
+    cJSON *bnd = o ? cJSON_GetObjectItemCaseSensitive(o, "bindings") : NULL;
+    cJSON *bv = cJSON_GetObjectItemCaseSensitive(bnd, "VolumeUp");
+    v = cJSON_GetObjectItemCaseSensitive(bv, "value");
+    expect(st == 200 && o && is_ok(o) && cJSON_GetArraySize(bnd) == 5 && strcmp(str(bv, "kind"), "command") == 0 &&
+           strcmp(str(bv, "deviceId"), "1") == 0 && strcmp(str(bv, "commandId"), "c1") == 0 && cJSON_IsNumber(v) &&
+           strcmp(str(cJSON_GetObjectItemCaseSensitive(bnd, "Red"), "activity"), "20") == 0 &&
+           strcmp(str(cJSON_GetObjectItemCaseSensitive(bnd, "PowerOffActivity"), "kind"), "activity_stop") == 0 &&
+           s_posts == 0,
+           "key-list with detail: a binding for each of the 5 keys, as key-run answers them", raw);
+    cJSON_Delete(o);
+    o = post("/api/rf/key-list", "{\"slot\":1,\"activity\":\"20\",\"detail\":true}", &st, raw, sizeof(raw));
+    keys = o ? cJSON_GetObjectItemCaseSensitive(o, "keys") : NULL;
+    bnd = o ? cJSON_GetObjectItemCaseSensitive(o, "bindings") : NULL;
+    expect(st == 200 && o && is_ok(o) && strcmp(str(o, "activity"), "20") == 0 && cJSON_GetArraySize(keys) == 1 &&
+           strcmp(cJSON_GetArrayItem(keys, 0)->valuestring, "PowerOffActivity") == 0 && cJSON_GetArraySize(bnd) == 1,
+           "key-list of activity 20 (not running): its keys (Off only)", raw);
+    cJSON_Delete(o);
     o = post("/api/rf/key-list", "{\"slot\":9}", &st, raw, sizeof(raw));
     expect(st == 400, "key-list of slot 9: 400", raw);
     cJSON_Delete(o);

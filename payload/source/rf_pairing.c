@@ -44,11 +44,22 @@ static void led_restore_locked(void) {
         cJSON_Delete(root);
     }
     hub_led_write(hub_led_mode_value(mode));
+    unlink(HUB_LED_BUSY_FILE);
+}
+
+/* Marks the LED busy and refreshes st_mtime even if a stale flag file already exists. */
+static void touch_led_busy_file(void) {
+    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        if (write(fd, "1\n", 2) < 0) {}
+        close(fd);
+    }
 }
 
 void hub_led_show(int value) {
     pthread_mutex_lock(&s_led_lock);
     ++s_led_changes;
+    touch_led_busy_file();
     hub_led_write(value);
     pthread_mutex_unlock(&s_led_lock);
 }
@@ -76,6 +87,7 @@ static void *failure_restore_worker(void *arg) {
 void hub_led_show_failure(void) {
     pthread_mutex_lock(&s_led_lock);
     unsigned shown = ++s_led_changes;
+    touch_led_busy_file();
     hub_led_write(HUB_LED_RED_SLOW);
     pthread_mutex_unlock(&s_led_lock);
     pthread_t th;
@@ -156,12 +168,20 @@ void stop_pairing_after_success(void) {
 
 void *hub_button_worker(void *arg) {
     (void)arg;
-    int btn_fd = open("/dev/input/event0", O_RDONLY);
-    if (btn_fd < 0) {
-        printf("[-] Warning: cannot open /dev/input/event0 for Hub Pair button: %s\n", strerror(errno));
+    /* The Hub's Pair button is event0. On another Linux system event0 may be a keyboard, whose
+     * every key would start pairing: RF_PAIR_BUTTON_DEV names the button's node, "none" none. */
+    const char *dev = getenv("RF_PAIR_BUTTON_DEV");
+    if (!dev || !dev[0]) dev = "/dev/input/event0";
+    if (strcmp(dev, "none") == 0) {
+        printf("[*] No Pair button (RF_PAIR_BUTTON_DEV=none)\n");
         return NULL;
     }
-    printf("[+] Hub Pair button listener started on /dev/input/event0\n");
+    int btn_fd = open(dev, O_RDONLY);
+    if (btn_fd < 0) {
+        printf("[-] Warning: cannot open %s for Hub Pair button: %s\n", dev, strerror(errno));
+        return NULL;
+    }
+    printf("[+] Hub Pair button listener started on %s\n", dev);
 
     struct input_event ev;
     while (g_running) {

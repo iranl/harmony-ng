@@ -23,6 +23,7 @@ import {
   type StepId,
   isCommandError,
 } from './backend';
+import { nextMeasure, type Measure } from './progress';
 
 /** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
 export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
@@ -35,6 +36,10 @@ export interface StepView {
   text: ScriptText | null;
   /** 0 to 100 while the installer reports it. */
   percent: number | null;
+  /** A transfer's bytes or a wait's seconds while the installer counts them. */
+  measure: Measure | null;
+  /** A part a stop must not cut runs: a stop waits for its end (see {@link Install.uncut}). */
+  uncut: boolean;
 }
 
 /** Why the last run failed: a step the installer reports, or the runner itself. */
@@ -61,7 +66,7 @@ const HUB_USB_NETWORK = '192.168.7.1';
 
 /** The remote guide, for what the window does not say. */
 export const REMOTE_GUIDE =
-  'https://github.com/iranl/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
+  'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
 
 /**
  * The steps that write to the device: stopping during one asks first. `root` writes the root access
@@ -81,7 +86,14 @@ const STEP_STATES: Record<StepEvent['status'], StepState> = {
 };
 
 function waitingSteps(device: Device): StepView[] {
-  return DEVICE_STEPS[device].map((id) => ({ id, state: 'waiting', text: null, percent: null }));
+  return DEVICE_STEPS[device].map((id) => ({
+    id,
+    state: 'waiting',
+    text: null,
+    percent: null,
+    measure: null,
+    uncut: false,
+  }));
 }
 
 /** A backend call's failure as a {@link CommandError}; anything else becomes `unknown`. */
@@ -158,6 +170,11 @@ export class Install {
       this.steps.some((step) => WRITE_STEPS.includes(step.id) && step.state === 'running'),
   );
   /**
+   * A tool runs a part a stop must not cut (a kernel write): neither the installer nor the backend
+   * ends it, so a stop asked now takes effect once that part has ended.
+   */
+  readonly uncut = $derived(this.running && this.steps.some((step) => step.uncut));
+  /**
    * A stop now ends the running step at once, without cleanup: on Windows, unless it cancels the
    * open prompt, which lets the installer end on its own.
    */
@@ -181,6 +198,11 @@ export class Install {
   constructor(backend: Backend, now: () => number = Date.now) {
     this.#backend = backend;
     this.#now = now;
+  }
+
+  /** The window's clock, in milliseconds: when the installer's outputs arrive. */
+  now(): number {
+    return this.#now();
   }
 
   async load(): Promise<void> {
@@ -311,8 +333,10 @@ export class Install {
                 id: step.id,
                 state: STEP_STATES[event.status],
                 text: { message: event.message, key: event.key, params: event.params },
-                // The backend refuses a percentage on any status but progress.
+                // The backend refuses a percentage, and uncut, on any status but progress.
                 percent: event.percent ?? null,
+                measure: nextMeasure(step.measure, event, this.#now()),
+                uncut: event.uncut ?? false,
               }
             : step,
         );

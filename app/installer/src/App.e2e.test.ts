@@ -566,6 +566,29 @@ describe('the installer window', () => {
     expect(commands(ipc, 'cancel')).toHaveLength(1);
   });
 
+  it('stops only after the system is written, and says so before', async () => {
+    const ipc = mockBackend([
+      [
+        stepOut('detect', 'done', 'Harmony Hub found (LAN)'),
+        ev({
+          type: 'step',
+          id: 'kernel6',
+          status: 'progress',
+          message: 'Do not unplug',
+          uncut: true,
+        }),
+      ],
+    ]);
+    ipc.setup = { ...READY, stop_mode: 'kill' };
+    await startInstall();
+    await screen.findByText(/This part is never cut short/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    expect(dialog).toHaveTextContent(/stops only once this part has ended/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop after this part' }));
+    expect(commands(ipc, 'cancel')).toHaveLength(1);
+  });
+
   it('stops from a prompt sheet without asking', async () => {
     const ipc = mockBackend(OK);
     await startInstall();
