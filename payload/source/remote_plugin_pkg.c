@@ -58,14 +58,26 @@ int rpkg_rel_path_ok(const char *p) {
 }
 
 int rpkg_theme_reserved(const char *id) {
-    /* remote/themes in the firmware, "classic" (drawn without files) and the shared folders */
+    /* The firmware's own themes, "classic" (drawn without files) and the shared folders. The
+     * firmware's bundled themes (aurora, dusk, tide and the original-* variants, a manifest.json
+     * with "bundled": true) are plugin themes: a package of the same id updates or replaces
+     * them, and they can be removed. "original" stays: the original-* variants take its assets. */
     static const char *const names[] = {
-        "classic", "colourful", "dark", "light", "aurora", "dusk", "tide", "original",
-        "original-aurora", "original-dusk", "original-tide", "icons", "custom", "default",
+        "classic", "colourful", "dark", "light", "original", "icons", "custom", "default",
         "harmony", "logitech", NULL
     };
     if (!id) return 1;
     for (int i = 0; names[i]; i++) {
+        if (strcmp(id, names[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+int rpkg_theme_bundled_id(const char *id) {
+    static const char *const names[] = {
+        "aurora", "dusk", "tide", "original-aurora", "original-dusk", "original-tide", NULL
+    };
+    for (int i = 0; id && names[i]; i++) {
         if (strcmp(id, names[i]) == 0) return 1;
     }
     return 0;
@@ -183,6 +195,9 @@ int rpkg_parse_manifest(const char *json, rpkg_manifest_t *m, char *err, size_t 
         if (rpkg_parse_version(minv, tmp) != 0) { SET_ERR("manifest.json: \"min_harmony_version\" must be x.y.z"); goto out; }
         snprintf(m->min_harmony_version, sizeof(m->min_harmony_version), "%s", minv);
     }
+
+    m->bundled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "bundled"));
+    if (m->bundled && m->type != RF_PLUGIN_TYPE_THEME) { SET_ERR("manifest.json: only a theme can be bundled"); goto out; }
 
     if (m->type == RF_PLUGIN_TYPE_THEME) {
         const cJSON *ta = cJSON_GetObjectItemCaseSensitive(root, "theme_api");
@@ -475,6 +490,11 @@ out:
 }
 
 int rpkg_check_tree(const char *dir, const rpkg_manifest_t *m, uint64_t *total, char *err, size_t err_sz) {
+    if (m->bundled) {
+        /* only the firmware ships "bundled": a firmware update replaces such a folder */
+        SET_ERR("manifest.json: \"bundled\" is for the firmware's own themes");
+        return RF_PLUGIN_ERR_MANIFEST;
+    }
     walk_t w = { 0, 0, err, err_sz };
     if (total) *total = 0;
     int rc = walk(dir, "", 0, &w);

@@ -78,11 +78,21 @@ installed into `/data/themes/<id>/`, so day/night switching, font sizes and the 
 work. The folder's `manifest.json` is what marks it as a plugin theme: the remote never installs
 over, or removes, a theme folder without one (a built-in one).
 
-- **Reserved names.** `classic` and every built-in theme (`colourful`, `dark`, `light`, `aurora`,
-  `dusk`, `tide`, `original`, `original-*`) and the shared folders (`icons`, `custom`) are refused
-  as ids: a remote firmware update replaces the built-in folders.
-- **`assets`.** A variant may take the fonts and icons of a built-in theme (`"assets": "original"`)
-  or its own; never those of another plugin theme, which could be removed under it.
+- **Reserved names.** `classic`, the firmware's own themes (`colourful`, `dark`, `light`,
+  `original`) and the shared folders (`icons`, `custom`) are refused as ids: a remote firmware
+  update replaces those folders.
+- **Bundled themes.** `aurora`, `dusk`, `tide`, `original-aurora`, `original-dusk` and
+  `original-tide` come with the firmware and are also packages in the official repository. The
+  firmware's copy has a `manifest.json` with `"bundled": true`, so the remote lists it as a plugin
+  theme: a package of the same id (any version) replaces it, and it can be removed like any plugin
+  theme. A firmware update (RF or `remote/deploy_remote.py`) replaces only a copy that is still
+  bundled: it keeps a theme installed from a package, and does not bring back a removed one (the
+  remote leaves `/data/themes/.<id>.removed`; installing it again, or a factory reset, clears it).
+  A package never carries `bundled` (both sides refuse it). Firmware from before the bundled
+  manifests shipped these folders without one; a package replaces those too.
+- **`assets`.** A variant may take the fonts and icons of a built-in theme (`"assets": "original"`,
+  `"assets": "colourful"`) or its own; never those of another plugin theme, which could be removed
+  under it (so not those of a bundled theme either).
 - **`needs`.** `theme.json` may list features it needs (`"needs": ["rows.flat", "layout.grid"]`).
   A remote that lacks one refuses the theme at install (`RF_PLUGIN_ERR_NEEDS`) instead of drawing
   it wrong. Known features: `rows.flat`, `rows.glass`, `navigation.footer`, `footer.help`,

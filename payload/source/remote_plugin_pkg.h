@@ -48,6 +48,7 @@ typedef struct {
     char version[16];
     uint8_t ver[3];
     char min_harmony_version[16];
+    int bundled;                           /* "bundled": true: a firmware copy (never in a package) */
     /* theme */
     int theme_api;
     /* app */
@@ -68,9 +69,15 @@ int rpkg_parse_manifest(const char *json, rpkg_manifest_t *m, char *err, size_t 
 /* The manifest of an unpacked package (dir/manifest.json) */
 int rpkg_read_manifest(const char *dir, rpkg_manifest_t *m, char *err, size_t err_sz);
 
-/* A name a plugin theme may not take: the built-in themes of the firmware and the folders beside
- * them. The remote also refuses any theme folder without a manifest.json (a built-in one). */
+/* A name a plugin theme may not take: the firmware's own themes and the folders beside them (not
+ * its bundled themes, which are plugin themes). The remote also refuses any theme folder without
+ * a manifest.json (a built-in one). */
 int rpkg_theme_reserved(const char *id);
+
+/* One of the firmware's bundled themes (rpkg_theme_reserved() says no to it). Firmware before
+ * they had a manifest.json shipped the same folders without one: a package replaces them all the
+ * same. */
+int rpkg_theme_bundled_id(const char *id);
 
 /* Checks every file of an unpacked package: plain files and folders only, safe names, the counts
  * and sizes above, PNG dimensions, .faa fonts, JSON that parses, and for a theme the files its

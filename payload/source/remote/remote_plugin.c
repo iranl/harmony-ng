@@ -295,12 +295,15 @@ int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
         char final_path[128];
         snprintf(final_path, sizeof(final_path), RPLUGIN_THEME_DIR "/%s", m.id);
         struct stat st;
-        if (lstat(final_path, &st) == 0 && !remote_plugin_theme_installed(m.id)) {
+        if (lstat(final_path, &st) == 0 && !remote_plugin_theme_installed(m.id) && !rpkg_theme_bundled_id(m.id)) {
             snprintf(err, err_sz, "%s is a built-in theme", m.id);
             return RF_PLUGIN_ERR_RESERVED; /* a folder without manifest.json: the firmware's own */
         }
         rc = swap_in(dir, RPLUGIN_THEME_DIR, m.id);
         if (rc) return rc;
+        char removed[128];
+        snprintf(removed, sizeof(removed), RPLUGIN_THEME_DIR "/.%s.removed", m.id);
+        unlink(removed); /* installed again: firmware updates may bring it back */
         printf("[+] Remote plugin: theme %s %s installed (%llu KB)\n", m.id, m.version, (unsigned long long)(total / 1024));
         if (theme_in_use(m.id)) theme_reload(m.id);
         g_screen_dirty = true;
@@ -334,7 +337,10 @@ int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
 int remote_plugin_remove(const char *id) {
     if (!rf_plugin_id_valid(id)) return RF_PLUGIN_ERR_BAD_ID;
     char path[128];
-    if (remote_plugin_theme_installed(id)) {
+    if (remote_plugin_theme_installed(id) || rpkg_theme_bundled_id(id)) {
+        snprintf(path, sizeof(path), RPLUGIN_THEME_DIR "/%s", id);
+        struct stat tst;
+        if (lstat(path, &tst) != 0) return RF_PLUGIN_ERR_NOT_FOUND;
         bool changed = false;
         if (strcmp(g_theme_day, id) == 0) { snprintf(g_theme_day, sizeof(g_theme_day), "classic"); changed = true; }
         if (strcmp(g_theme_night, id) == 0) { snprintf(g_theme_night, sizeof(g_theme_night), "classic"); changed = true; }
@@ -343,8 +349,12 @@ int remote_plugin_remove(const char *id) {
             changed = true;
         }
         if (changed) save_settings_conf();
-        snprintf(path, sizeof(path), RPLUGIN_THEME_DIR "/%s", id);
         if (rplugin_remove_tree(path) != 0) return RF_PLUGIN_ERR_IO;
+        /* a firmware update (RF or deploy_remote.py) brings back no theme the user removed */
+        char removed[128];
+        snprintf(removed, sizeof(removed), RPLUGIN_THEME_DIR "/.%s.removed", id);
+        int fd = open(removed, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+        if (fd >= 0) close(fd);
         sync();
         printf("[*] Remote plugin: theme %s removed\n", id);
         g_screen_dirty = true;

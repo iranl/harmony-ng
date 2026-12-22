@@ -1,0 +1,10 @@
+{
+  "target": "remote",
+  "type": "theme",
+  "api": 1,
+  "id": "original-aurora",
+  "name": "Original Aurora",
+  "version": "1.0.0",
+  "theme_api": 1,
+  "bundled": true
+}

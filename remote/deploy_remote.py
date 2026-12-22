@@ -533,9 +533,13 @@ def main() -> None:
         try:
             res = ssh_hostkeys.run_with_input(
                 ["ssh", *ssh_opts, target,
+                 # a bundled theme the user removed, or replaced with a package (a manifest.json
+                 # without "bundled"), stays as it is (docs/REMOTE_PLUGINS.md 2)
+                 f"if [ -e /data/themes/.{theme.name}.removed ] || {{ [ -f {d}/manifest.json ] && "
+                 f"! grep -q '\"bundled\": *true' {d}/manifest.json; }}; then cat >/dev/null; echo KEPT; else "
                  f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
                  f"/data/busybox tar -xf - -C {tmp} && "
-                 f"rm -rf {d} && mv {tmp} {d}"],
+                 f"rm -rf {d} && mv {tmp} {d}; fi"],
                 archive,
                 timeout=300,
             )
@@ -546,6 +550,8 @@ def main() -> None:
         if res.returncode != 0:
             print(f"[-] Failed syncing theme {theme.name}: {res.stderr.decode(errors='replace').strip()}")
             failed.append(f"theme {theme.name}")
+        elif b"KEPT" in (res.stdout or b""):
+            print(f"    -> kept: removed on the remote, or replaced with a theme package")
 
     # 4. Upload recovery boot script (only when MD5 differs)
     if RCS_LOCAL_FILE.is_file():

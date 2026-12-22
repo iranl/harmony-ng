@@ -86,9 +86,24 @@ int main(void) {
     CHECK(!rf_plugin_id_valid(NULL));
 
     /* reserved theme names and versions, paths */
-    CHECK(rpkg_theme_reserved("classic") && rpkg_theme_reserved("aurora") && rpkg_theme_reserved("original-tide"));
+    CHECK(rpkg_theme_reserved("classic") && rpkg_theme_reserved("colourful") && rpkg_theme_reserved("original"));
     CHECK(rpkg_theme_reserved("icons") && rpkg_theme_reserved("custom"));
     CHECK(!rpkg_theme_reserved("neon"));
+    /* the bundled themes are plugin themes: their ids are free for a package */
+    CHECK(!rpkg_theme_reserved("aurora") && !rpkg_theme_reserved("original-tide"));
+    CHECK(rpkg_theme_bundled_id("aurora") && rpkg_theme_bundled_id("original-tide"));
+    CHECK(!rpkg_theme_bundled_id("original") && !rpkg_theme_bundled_id("neon"));
+    {
+        /* the firmware's copy parses (listed on the remote), a package with "bundled" is refused */
+        rpkg_manifest_t bm;
+        CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"aurora\","
+                                  "\"name\":\"Aurora\",\"version\":\"1.0.0\",\"bundled\":true}", &bm, err, sizeof(err)) == 0);
+        CHECK(bm.bundled == 1);
+        uint64_t total = 0;
+        CHECK(rpkg_check_tree(root, &bm, &total, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
+        CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"x\",\"name\":\"X\","
+                                  "\"version\":\"1.0.0\",\"bundled\":true}", &bm, err, sizeof(err)) != 0);
+    }
     uint8_t v[3];
     CHECK(rpkg_parse_version("1.2.3", v) == 0 && v[0] == 1 && v[1] == 2 && v[2] == 3);
     CHECK(rpkg_parse_version("1.2", v) != 0);

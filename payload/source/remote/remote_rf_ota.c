@@ -913,8 +913,15 @@ bool handle_ota_frame(const rf_frame_t *f) {
                     /* Built-in themes replace their older versions; other themes stay.
                        No basename: the stock BusyBox has none, and an empty name made
                        older builds wipe /data/themes and leave the last theme's files
-                       at its top level; those stray files are removed here. */
-                    system("mkdir -p /data/themes && rm -f /data/themes/* 2>/dev/null; for t in /tmp/remote_ota_pkg/themes/*; do [ -d \"$t\" ] && rm -rf \"/data/themes/${t##*/}\" && cp -r \"$t\" /data/themes/; done 2>/dev/null || true");
+                       at its top level; those stray files are removed here. A bundled
+                       theme the user removed (/data/themes/.<name>.removed), or replaced
+                       with a package (a manifest.json without "bundled"), stays as it is
+                       (docs/REMOTE_PLUGINS.md 2). */
+                    system("mkdir -p /data/themes && rm -f /data/themes/* 2>/dev/null; for t in /tmp/remote_ota_pkg/themes/*; do "
+                           "n=\"${t##*/}\"; d=\"/data/themes/$n\"; [ -d \"$t\" ] || continue; "
+                           "[ -e \"/data/themes/.$n.removed\" ] && continue; "
+                           "[ -f \"$d/manifest.json\" ] && ! grep -q '\"bundled\": *true' \"$d/manifest.json\" && continue; "
+                           "rm -rf \"$d\" && cp -r \"$t\" /data/themes/; done 2>/dev/null || true");
                 }
                 /* One rename per file, the previous version kept as <target>.bak. A script that
                  * is running (init.sh) keeps reading its old copy. */
