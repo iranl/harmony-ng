@@ -33,6 +33,7 @@
     changedSettings,
     FONT_SIZES,
     HOME_LAYOUTS,
+    navKeysActive,
     readRemoteSettings,
     REMOTE_LANGUAGES,
     REMOTE_THEMES,
@@ -240,10 +241,10 @@
     };
   });
 
-  // The remote shows a list while its buttons navigate, and the Hub stores one (rf_api.c); the
-  // chosen layout stays, for when they stop.
-  const shown = (name: ChoiceName) =>
-    name === 'layout' && edited?.physicalNavEnabled ? 'list' : edited?.[name];
+  // The remote shows a list while the button map has navigation keys, and the Hub sends and stores
+  // `list` then (rf_api.c): the layout chosen before is not kept, pick it again when they go.
+  const navLocked = $derived(config !== null && navKeysActive(config));
+  const shown = (name: ChoiceName) => (name === 'layout' && navLocked ? 'list' : edited?.[name]);
   function choiceLabel(name: ChoiceName): string {
     const value = shown(name);
     if (name === 'theme' && value === '') return t('remote_settings.theme_on_remote');
@@ -344,8 +345,8 @@
         {@render choice('theme')}
         {@render choice(
           'layout',
-          edited.physicalNavEnabled,
-          edited.physicalNavEnabled ? t('remote_settings.layout_locked') : undefined,
+          navLocked,
+          navLocked ? t('remote_settings.layout_locked') : undefined,
         )}
         {@render choice('fontSize')}
       </ListGroup>
@@ -369,13 +370,6 @@
           />
         </li>
         {@render choice('touchSensitivity')}
-        <li>
-          <SwitchRow
-            label={t('remote_settings.physical_nav')}
-            description={t('remote_settings.physical_nav_detail')}
-            bind:checked={edited.physicalNavEnabled}
-          />
-        </li>
       </ListGroup>
     </section>
 

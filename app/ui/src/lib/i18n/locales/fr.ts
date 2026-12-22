@@ -1031,13 +1031,32 @@ const fr: Catalog = {
     source_fixed: 'Fixe',
     source_none: 'Non affecté',
     source_reserved: 'Réservé à la navigation',
+    nav_keys: 'Touches de navigation',
+    nav_keys_hint:
+      "Les touches qui parcourent l'écran pendant que cette activité tourne. Une touche choisie ici pilote l'écran et n'est pas envoyée au Hub.",
+    nav_keys_hint_off:
+      "Les touches qui parcourent l'écran quand aucune activité ne tourne. Une touche choisie ici pilote l'écran et n'est pas envoyée au Hub.",
+    nav_role_up: 'Haut',
+    nav_role_down: 'Bas',
+    nav_role_left: 'Gauche (page précédente)',
+    nav_role_right: 'Droite (page suivante)',
+    nav_role_select: 'Sélectionner',
+    nav_role_back: 'Retour',
+    nav_key_none: 'Aucune',
+    nav_key_needed: "Nécessaire quand l'écran tactile est éteint",
+    nav_keys_defaults: 'Utiliser les touches par défaut',
+    nav_keys_defaults_all: 'Utiliser les touches par défaut',
+    nav_keys_off: 'Arrêt',
+    nav_keys_required:
+      "L'écran tactile est éteint : Arrêt et chaque activité ont besoin des six touches de navigation. Manquantes dans : {contexts}",
+    nav_keys_problem: "Choisissez d'abord les six touches de navigation",
     hint_default:
       'Vient des affectations Arrêt / Veille, dont hérite chaque activité. Affectez la touche pour la remplacer ici.',
     hint_name: "Rien n'est affecté : le Hub envoie la commande du même nom de l'appareil.",
     hint_fixed: "Le Hub arrête toujours l'activité avec cette touche.",
     hint_layer: "Absente de cette couche : l'affectation de l'activité s'applique.",
     hint_reserved:
-      'La navigation physique de la télécommande utilise cette touche (activée dans ses réglages) : elle ne peut pas être affectée.',
+      "Une touche de navigation de cette activité : elle pilote l'écran et n'est pas envoyée au Hub.",
     turns_off: "Arrête l'activité",
     hint_fixed_presses:
       "Un appui arrête toujours l'activité ; un appui long ou double fait ce que lui donne cette carte.",
@@ -1627,7 +1646,7 @@ const fr: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Grille',
     layout_carousel: 'Carrousel',
-    layout_locked: 'Une liste tant que les boutons physiques naviguent',
+    layout_locked: 'Une liste tant que les affectations ont des touches de navigation',
     font_size: 'Taille du texte',
     font_normal: 'Normale',
     font_large: 'Grande',
@@ -1641,9 +1660,6 @@ const fr: Catalog = {
     sensitivity_low: 'Faible',
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Élevée',
-    physical_nav: 'Navigation par boutons physiques',
-    physical_nav_detail:
-      'Le variateur +/− déplace, la touche ampoule du haut sélectionne, la touche prise du bas ouvre l’onglet suivant, les deux autres reviennent en arrière ; le pavé directionnel pilote toujours l’activité ; l’accueil est une liste',
     power: 'Alimentation',
     gyro: 'Réveil au mouvement',
     gyro_detail: 'Désactivé, il économise la batterie',

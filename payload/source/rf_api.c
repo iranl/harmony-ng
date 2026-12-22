@@ -789,9 +789,20 @@ void *api_server_worker(void *arg) {
                         fclose(f);
                     } else {
                         snprintf(res_body, sizeof(res_body),
-                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
+                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
+                    /* navKeysActive: the slot's map has navigation keys (navKeys), so the remote's
+                     * home layout is the list */
+                    cJSON *cj = cJSON_Parse(res_body);
+                    if (cJSON_IsObject(cj)) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(cj, "navKeysActive");
+                        cJSON_AddBoolToObject(cj, "navKeysActive", rf_remote_nav_mode(slot) != RF_NAV_KEYS_NONE);
+                        char *out = cJSON_PrintUnformatted(cj);
+                        if (out && strlen(out) < sizeof(res_body)) snprintf(res_body, sizeof(res_body), "%s", out);
+                        free(out);
+                    }
+                    cJSON_Delete(cj);
                 }
                 char header[256];
                 int hlen = snprintf(header, sizeof(header),
@@ -856,10 +867,17 @@ void *api_server_worker(void *arg) {
                             int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                             cJSON *jlayout = cJSON_GetObjectItem(root, "layout");
                             int layout = cJSON_IsString(jlayout) ? rf_layout_id(jlayout->valuestring) : 0;
+                            /* The old Physical Button Nav switch, from an older client: turned on, it gives
+                             * every activity its keys when the map has no navigation keys yet. It is not
+                             * stored: the navigation keys are the map's (navKeys) */
                             cJSON *jpn = cJSON_GetObjectItem(root, "physicalNavEnabled");
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "physical_nav");
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
-                            int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
+                            int legacy_rc = 0;
+                            if (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0)))
+                                legacy_rc = rf_nav_keys_apply_legacy(slot);
+                            if (legacy_rc > 0) rf_config_version_bump();
+                            int physical_nav = rf_remote_nav_mode(slot);
                             if (physical_nav) layout = rf_layout_id("list");
                             cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
                             if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");
@@ -963,14 +981,17 @@ void *api_server_worker(void *arg) {
                             cJSON_AddNumberToObject(norm, "language_id", lang_id);
                             if (theme) cJSON_AddStringToObject(norm, "theme", rf_theme_name((uint8_t)theme));
                             if (layout) cJSON_AddStringToObject(norm, "layout", rf_layout_name((uint8_t)layout));
-                            cJSON_AddBoolToObject(norm, "physicalNavEnabled", physical_nav != 0);
-                            cJSON_AddNumberToObject(norm, "physical_nav", physical_nav);
                             cJSON_AddStringToObject(norm, "fontSize", font_str);
                             cJSON_AddNumberToObject(norm, "font_size", font_size);
                             cJSON_AddBoolToObject(norm, "numpadEnabled", numpad_enabled != 0);
                             cJSON_AddBoolToObject(norm, "keyAckEnabled", key_ack != 0);
                             cJSON_AddNumberToObject(norm, "longPressMs", (double)long_press_ms);
                             cJSON_AddNumberToObject(norm, "doublePressMs", (double)double_press_ms);
+                            /* the old switch stays stored while its keys are not in the map: one the
+                             * start's migration kept, or one posted now whose map could not be saved */
+                            if (legacy_rc < 0) cJSON_AddBoolToObject(norm, "physicalNavEnabled", 1);
+                            /* a request that names the switch decided it: false turns a kept one off */
+                            if (!jpn) rf_nav_keep_legacy_switch(slot, norm);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);

@@ -567,6 +567,8 @@ void save_rf_config(void) {
     if (!root) return;
     cJSON_AddNumberToObject(root, "version", g_config_version);
     cJSON_AddNumberToObject(root, "slot", g_remote_slot);
+    cJSON *jon = cJSON_AddArrayToObject(root, "off_nav_keys"); /* context "-1": no activity running */
+    for (int k = 0; jon && k < RF_NAV_ROLE_COUNT; k++) cJSON_AddItemToArray(jon, cJSON_CreateNumber(g_off_nav_keys[k]));
 
     cJSON *acts = cJSON_AddArrayToObject(root, "activities");
     for (int i = 0; i < g_rf_activity_count; i++) {
@@ -587,6 +589,13 @@ void save_rf_config(void) {
         }
         if (g_rf_activities[i].ui_flags) {
             cJSON_AddNumberToObject(a, "ui_flags", g_rf_activities[i].ui_flags);
+        }
+        for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+            if (!g_rf_activities[i].nav_keys[r]) continue;
+            cJSON *jn = cJSON_AddArrayToObject(a, "nav_keys");
+            for (int k = 0; jn && k < RF_NAV_ROLE_COUNT; k++)
+                cJSON_AddItemToArray(jn, cJSON_CreateNumber(g_rf_activities[i].nav_keys[k]));
+            break;
         }
         cJSON_AddItemToArray(acts, a);
     }
@@ -737,6 +746,11 @@ void load_rf_config(void) {
     if (j_slot && cJSON_IsNumber(j_slot) && j_slot->valueint >= 1 && j_slot->valueint <= 15) {
         g_remote_slot = (uint8_t)j_slot->valueint;
     }
+    cJSON *jon = cJSON_GetObjectItem(root, "off_nav_keys");
+    for (int k = 0; k < RF_NAV_ROLE_COUNT; k++) {
+        cJSON *jk = cJSON_IsArray(jon) ? cJSON_GetArrayItem(jon, k) : NULL;
+        g_off_nav_keys[k] = cJSON_IsNumber(jk) ? (uint16_t)jk->valueint : 0;
+    }
 
     cJSON *acts = cJSON_GetObjectItem(root, "activities");
     g_rf_activity_count = 0;
@@ -773,6 +787,12 @@ void load_rf_config(void) {
                 }
                 cJSON *juif = cJSON_GetObjectItem(a, "ui_flags");
                 ra->ui_flags = (juif && cJSON_IsNumber(juif)) ? (uint8_t)juif->valueint : 0;
+                memset(ra->nav_keys, 0, sizeof(ra->nav_keys));
+                cJSON *jnk = cJSON_GetObjectItem(a, "nav_keys");
+                for (int k = 0; k < RF_NAV_ROLE_COUNT && cJSON_IsArray(jnk); k++) {
+                    cJSON *jk = cJSON_GetArrayItem(jnk, k);
+                    if (cJSON_IsNumber(jk)) ra->nav_keys[k] = (uint16_t)jk->valueint;
+                }
                 g_rf_activity_count++;
             }
         }
@@ -1156,7 +1176,11 @@ void load_settings_conf(void) {
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
             else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
-            else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
+            else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) {
+                /* RF_NAV_KEYS_*: an older file has 1 for the old switch on */
+                g_physical_nav_enabled = (val == RF_NAV_KEYS_LEGACY);
+                g_nav_keys_per_activity = (val == RF_NAV_KEYS_PER_ACTIVITY);
+            }
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
             else if (strcmp(key, "haptic") == 0) g_haptic_ms = (val == 20 || val == 40 || val == 80) ? val : 0;
             else if (strcmp(key, "touch_sens") == 0) g_touch_sensitivity = (val >= 1 && val <= 3) ? val : 2;
@@ -1290,7 +1314,7 @@ void save_settings_conf(void) {
         "key_ack_enabled=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
-        g_physical_nav_enabled ? 1 : 0,
+        g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE,
         g_cap_buttons_enabled ? 1 : 0,
         g_original_home_activities ? 1 : 0,
         g_home_key_activities ? 1 : 0,

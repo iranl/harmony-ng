@@ -1036,13 +1036,32 @@ const de: Catalog = {
     source_fixed: 'Fest',
     source_none: 'Nicht belegt',
     source_reserved: 'Für die Navigation reserviert',
+    nav_keys: 'Navigationstasten',
+    nav_keys_hint:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange diese Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_keys_hint_off:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange keine Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_role_up: 'Nach oben',
+    nav_role_down: 'Nach unten',
+    nav_role_left: 'Links (vorherige Seite)',
+    nav_role_right: 'Rechts (nächste Seite)',
+    nav_role_select: 'Auswählen',
+    nav_role_back: 'Zurück',
+    nav_key_none: 'Keine',
+    nav_key_needed: 'Bei ausgeschaltetem Touchscreen nötig',
+    nav_keys_defaults: 'Standardtasten verwenden',
+    nav_keys_defaults_all: 'Standardtasten verwenden',
+    nav_keys_off: 'Aus',
+    nav_keys_required:
+      'Der Touchscreen ist aus: Aus und jede Aktivität brauchen alle sechs Navigationstasten. Fehlt bei: {contexts}',
+    nav_keys_problem: 'Legen Sie zuerst alle sechs Navigationstasten fest',
     hint_default:
       'Aus der Belegung für Aus / Leerlauf, die jede Aktivität erbt. Legen Sie eine Belegung fest, um sie hier zu ersetzen.',
     hint_name: 'Nichts ist belegt: Der Hub sendet den gleichnamigen Befehl des Geräts.',
     hint_fixed: 'Der Hub beendet mit dieser Taste immer die Aktivität.',
     hint_layer: 'Nicht in dieser Ebene: Die Belegung der Aktivität gilt.',
     hint_reserved:
-      'Die physische Navigation der Fernbedienung nutzt diese Taste (in ihren Einstellungen aktiviert): Sie kann nicht belegt werden.',
+      'Eine Navigationstaste dieser Aktivität: Sie steuert den Bildschirm und wird nicht an den Hub gesendet.',
     turns_off: 'Beendet die Aktivität',
     hint_fixed_presses:
       'Ein Drücken beendet immer die Aktivität; langes oder doppeltes Drücken tut, was diese Belegung vorgibt.',
@@ -1641,7 +1660,7 @@ const de: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Raster',
     layout_carousel: 'Karussell',
-    layout_locked: 'Eine Liste, solange die physischen Tasten navigieren',
+    layout_locked: 'Eine Liste, solange die Tastenbelegung Navigationstasten hat',
     font_size: 'Textgröße',
     font_normal: 'Normal',
     font_large: 'Groß',
@@ -1655,9 +1674,6 @@ const de: Catalog = {
     sensitivity_low: 'Niedrig',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Hoch',
-    physical_nav: 'Navigation mit physischen Tasten',
-    physical_nav_detail:
-      'Dimmer +/− bewegt, die obere Lampentaste wählt aus, die untere Steckdosentaste öffnet den nächsten Tab, die anderen zwei gehen zurück; das Steuerkreuz steuert weiter die Aktivität; der Startbildschirm ist eine Liste',
     power: 'Energie',
     gyro: 'Aufwecken bei Bewegung',
     gyro_detail: 'Aus spart Akku',

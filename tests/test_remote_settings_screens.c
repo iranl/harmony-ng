@@ -7,8 +7,8 @@
  *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
  *     and tapping a gap must never activate a neighbouring item.
  *  3. Back and Cancel return focus to the row that opened the child page.
- *  4. Turning Physical Button Nav on shows a notice with the keys that drive the screen, which fits
- *     on the notice's one line in every language; turning it off shows none.
+ *  4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
+ *     and the prompt that names the Select key fits on the notice's one line in every language.
  *
  * Linked with --wrap for text, row and key drawing and settings actions.
  */
@@ -317,30 +317,26 @@ int main(void) {
     }
     if (!s_fail) printf("[+] Settings pages: Cancel and Back restore focus and clear pending actions\n");
 
-    /* 4. Turning Physical Button Nav on names the keys that drive the screen; turning it off does not */
+    /* 4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
+     * and the prompt that names the Select key fits on one line in every language */
     bool keys_fit = true;
     for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
-        const char *keys = tr_lang(STR_NOTICE_PHYSICAL_NAV_KEYS, (remote_lang_t)lang);
-        int w = fb_text_width_aa(keys, &g_font_main);
-        if (w > FB_WIDTH - 8 || strlen(keys) >= sizeof(g_notice_msg)) {
-            printf("[-] %s: the Physical Button Nav notice is %d px, %zu bytes (%d px, %zu bytes fit)\n",
-                   remote_lang_code((remote_lang_t)lang), w, strlen(keys), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
+        char prompt[96];
+        snprintf(prompt, sizeof(prompt), tr_lang(STR_PRESS_KEY_TO_CONFIRM, (remote_lang_t)lang), nav_key_label(0x0FF3));
+        int w = fb_text_width_aa(prompt, &g_font_main);
+        if (w > FB_WIDTH - 8 || strlen(prompt) >= sizeof(g_notice_msg)) {
+            printf("[-] %s: \"%s\" is %d px, %zu bytes (%d px, %zu bytes fit)\n", remote_lang_code((remote_lang_t)lang),
+                   prompt, w, strlen(prompt), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
             keys_fit = false;
         }
     }
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    g_physical_nav_enabled = false;
-    show_notice(NULL, 0);
-    __real_execute_settings_action(3);
-    bool on_ok = g_physical_nav_enabled && g_notice_until_ms > 0 && strcmp(g_notice_msg, tr(STR_NOTICE_PHYSICAL_NAV_KEYS)) == 0;
-    show_notice(NULL, 0);
-    __real_execute_settings_action(3);
-    bool off_ok = !g_physical_nav_enabled && g_notice_until_ms == 0;
-    if (keys_fit && on_ok && off_ok) {
-        printf("[+] Physical Button Nav: turning it on shows the keys that drive the screen, on one line in every language\n");
+    bool rows_ok = get_settings_sub_count() == 5;
+    if (keys_fit && rows_ok) {
+        printf("[+] Navigation keys: no switch on the TOUCH page, the Select key prompt fits in every language\n");
     } else {
-        printf("[-] Physical Button Nav notice: fits %d, shown when turned on %d, none when turned off %d\n", keys_fit, on_ok, off_ok);
+        printf("[-] Navigation keys: prompt fits %d, TOUCH page rows %d\n", keys_fit, get_settings_sub_count());
         s_fail = 1;
     }
 

@@ -371,7 +371,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            uint16_t caps = (uint16_t)(f->payload[4] | (f->payload[5] << 8)); /* [5]: 0 from older remotes */
+            /* [5] and [7]: 0 from older remotes ([6] is the C library, not a capability) */
+            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[7] << 16);
             uint8_t caps9 = f->payload[9]; /* [9]: RF_CAP9_*, 0 from older remotes */
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
@@ -404,8 +405,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X, caps9 0x%02X, libc %u\n", slot,
-                   g_remote_versions[idx].sw_version, cfg_ver, caps, caps9, g_remote_versions[idx].libc);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06X, caps9 0x%02X, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, caps9, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
@@ -569,6 +570,10 @@ int main(int argc, char **argv) {
     /* Files of builds before the elite -> remote rename: per-slot version and config, and an
      * update image staged under the old names (an older deploy tool or update.sh) */
     rf_migrate_legacy_names();
+
+    /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
+     * activity in the remote map; a new config version gives the remotes the keys */
+    rf_nav_migrate_at_start();
 
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {

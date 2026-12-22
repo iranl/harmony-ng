@@ -25,7 +25,7 @@ static ui_view_t s_press_view;
 static bool s_local_keys;
 
 bool ui_key_focus(void) {
-    return g_physical_nav_enabled || !g_touch_enabled;
+    return nav_keys_active() || !g_touch_enabled;
 }
 
 /* Settings and the menu also accept the rocker with physical nav off.

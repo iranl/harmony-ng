@@ -47,6 +47,10 @@ void rf_send_hub_time_sync_slot_if_due(uint8_t slot);
 void rf_sync_cache_invalidate(void);
 /* A new config version: every remote that reports another one asks for the push */
 void rf_config_version_bump(void);
+/* At hub_rf's start: the old Physical Button Nav switch of the remote settings becomes navigation
+ * keys in the remote maps (rf_migrate_physical_nav()); a slot that changed raises the config
+ * version so the remotes get the keys. Returns how many slots changed. */
+int rf_nav_migrate_at_start(void);
 int rf_push_custom_icon(int target_slot, const char *type_str, const char *id_str);
 int rf_push_custom_icon_file(int target_slot, const char *file_path, const char *id_str);
 void *activity_sync_worker(void *arg);

@@ -1023,13 +1023,32 @@ const nn: Catalog = {
     source_fixed: 'Fast',
     source_none: 'Ikkje tilordna',
     source_reserved: 'Reservert for navigasjon',
+    nav_keys: 'Navigasjonstastar',
+    nav_keys_hint:
+      'Tastane som flyttar gjennom skjermen medan denne aktiviteten køyrer. Ein tast som er sett her, styrer skjermen og vert ikkje send til huben.',
+    nav_keys_hint_off:
+      'Tastane som flyttar gjennom skjermen medan ingen aktivitet køyrer. Ein tast som er sett her, styrer skjermen og vert ikkje send til huben.',
+    nav_role_up: 'Opp',
+    nav_role_down: 'Ned',
+    nav_role_left: 'Venstre (førre side)',
+    nav_role_right: 'Høgre (neste side)',
+    nav_role_select: 'Vel',
+    nav_role_back: 'Tilbake',
+    nav_key_none: 'Ingen',
+    nav_key_needed: 'Trengst når berøringsskjermen er av',
+    nav_keys_defaults: 'Bruk standardtastane',
+    nav_keys_defaults_all: 'Bruk standardtastane',
+    nav_keys_off: 'Av',
+    nav_keys_required:
+      'Berøringsskjermen er av: Av og kvar aktivitet treng alle seks navigasjonstastane. Manglar i: {contexts}',
+    nav_keys_problem: 'Set alle seks navigasjonstastane først',
     hint_default:
       'Frå tilordningane for Av / inaktiv, som alle aktivitetar arvar. Set ei tilordning for å overstyre henne her.',
     hint_name: 'Ingenting er tilordna: huben sender kommandoen til eininga med same namn.',
     hint_fixed: 'Huben avsluttar alltid aktiviteten med denne tasten.',
     hint_layer: 'Ikkje i dette laget: tilordninga til aktiviteten gjeld.',
     hint_reserved:
-      'Den fysiske navigasjonen på fjernkontrollen brukar denne tasten (innstillingane slår han på): han kan ikkje tilordnast.',
+      'Ein navigasjonstast for denne aktiviteten: han styrer skjermen og vert ikkje send til huben.',
     turns_off: 'Avsluttar aktiviteten',
     hint_fixed_presses:
       'Eit trykk avsluttar alltid aktiviteten; eit langt trykk eller dobbelttrykk gjer det denne tilordninga set.',
@@ -1608,7 +1627,7 @@ const nn: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Rutenett',
     layout_carousel: 'Karusell',
-    layout_locked: 'Ei liste når dei fysiske knappane navigerer',
+    layout_locked: 'Ei liste så lenge tastetilordninga har navigasjonstastar',
     font_size: 'Tekststorleik',
     font_normal: 'Normal',
     font_large: 'Stor',
@@ -1622,9 +1641,6 @@ const nn: Catalog = {
     sensitivity_low: 'Låg',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Høg',
-    physical_nav: 'Navigering med fysiske knappar',
-    physical_nav_detail:
-      'Dimmar +/− flyttar, den øvste lyspæreknappen vel, den nedste stikkontaktknappen opnar neste fane, dei to andre går tilbake; styrekrossen styrer framleis aktiviteten; oppsettet for startskjermen er ei liste',
     power: 'Power',
     gyro: 'Vekk ved rørsle',
     gyro_detail: 'Av sparar batteri',

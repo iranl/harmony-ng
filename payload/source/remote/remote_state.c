@@ -106,6 +106,10 @@ uint64_t g_suspend_countdown_start_ms = 0;
 int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
 bool g_physical_nav_enabled = false;
+bool g_nav_keys_per_activity = false;
+bool g_nav_key_input = false;
+bool g_confirm_by_key = false;
+uint16_t g_off_nav_keys[RF_NAV_ROLE_COUNT];
 bool g_cap_buttons_enabled = true;
 bool g_original_home_activities = true;
 bool g_home_key_activities = false;
@@ -355,6 +359,96 @@ bool activity_numpad_enabled(void) {
     if (!g_numpad_enabled || !remote_activity_running()) return false;
     const rf_activity_t *a = active_rf_act();
     return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
+}
+
+/* The context's own navigation keys: NULL when the old switch or nothing gives the keys */
+static const uint16_t *context_nav_keys(void) {
+    if (!g_nav_keys_per_activity) return NULL;
+    if (!remote_activity_running()) return g_off_nav_keys;
+    const rf_activity_t *a = active_rf_act();
+    return a ? a->nav_keys : NULL;
+}
+
+static uint16_t context_nav_key(int role) {
+    if (g_physical_nav_enabled) return rf_nav_legacy_key(role);
+    const uint16_t *keys = context_nav_keys();
+    return keys ? keys[role] : 0;
+}
+
+/* The views where the keys always drive the screen: without touch nothing else can */
+static bool nav_keys_fall_back(void) {
+    return !g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING;
+}
+
+uint16_t nav_role_key(int role) {
+    if (role < 0 || role >= RF_NAV_ROLE_COUNT) return 0;
+    uint16_t code = context_nav_key(role);
+    if (code || !nav_keys_fall_back()) return code;
+    code = rf_nav_legacy_key(role);
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (r != role && context_nav_key(r) == code) return 0;
+    }
+    return code;
+}
+
+int nav_role_of_key(uint16_t rf_code) {
+    if (!rf_code) return -1;
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (nav_role_key(r) == rf_code) return r;
+    }
+    /* no role has the Back key (one that had it returned above) */
+    if (rf_code == 0x0225 && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
+    return -1;
+}
+
+bool nav_keys_active(void) {
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        if (context_nav_key(r)) return true;
+    }
+    return false;
+}
+
+bool nav_keys_lock_list(void) {
+    return g_physical_nav_enabled || g_nav_keys_per_activity;
+}
+
+const char *nav_key_label(uint16_t rf_code) {
+    switch (rf_code) {
+        case 0x0052: return "Up";
+        case 0x0051: return "Down";
+        case 0x0050: return "Left";
+        case 0x004F: return "Right";
+        case 0x0058: return "OK";
+        case 0x0225: return "Back";
+        case 0x0224: return "Prev";
+        case 0x0065: return "Menu";
+        case 0x0094: return "Exit";
+        case 0x01FF: return "Info";
+        case 0x008D: return "Guide";
+        case 0x009A: return "DVR";
+        case 0x00E9: return "Vol +";
+        case 0x00EA: return "Vol -";
+        case 0x00E2: return "Mute";
+        case 0x009C: return "Ch +";
+        case 0x009D: return "Ch -";
+        case 0x00B0: return "Play";
+        case 0x00B1: return "Pause";
+        case 0x00B2: return "Rec";
+        case 0x00B3: return "FFwd";
+        case 0x00B4: return "Rew";
+        case 0x00B7: return "Stop";
+        case 0x01F7: return "Red";
+        case 0x01F6: return "Green";
+        case 0x01F5: return "Yellow";
+        case 0x01F4: return "Blue";
+        case 0x0FF2: return "Light On";
+        case 0x0FF3: return "Light Off";
+        case 0x0FF4: return "Plug On";
+        case 0x0FF5: return "Plug Off";
+        case 0x0FF0: return "Dimmer +";
+        case 0x0FF1: return "Dimmer -";
+        default: return rf_short_button_name(rf_code);
+    }
 }
 
 uint8_t activity_start_page(void) {

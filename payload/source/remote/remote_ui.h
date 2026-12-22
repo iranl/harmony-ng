@@ -285,6 +285,9 @@ void render_pairing_screen(void);
 void render_not_paired_screen(void);
 
 int activity_list_count(void);
+/* The pending switch's or power off's prompt: "Press <the Select key> to confirm" when a key armed
+ * it, else "Tap again to confirm" */
+const char *activity_confirm_prompt(void);
 int browser_item_count(void);
 const rf_dev_cmd_t *browser_cmd(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */

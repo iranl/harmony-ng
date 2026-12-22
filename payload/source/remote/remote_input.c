@@ -383,7 +383,8 @@ static void tile_off(bool from_ok) {
         !remote_activity_running() || (from_ok && !pending)) return;
     if (!pending && rf_activity_key_requires_confirm(linux_to_harmony_rf_key(116))) {
         power_tile_arm(now + 4000);
-        show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 4000);
+        g_confirm_by_key = false; /* only a tap arms it */
+        show_notice(tr(STR_TAP_AGAIN_TO_CONFIRM), 4000);
         render_screen();
         return;
     }
@@ -684,6 +685,8 @@ void handle_screen_touch_tap(int x, int y) {
     }
 }
 
+static void nav_step(int code);
+
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
     if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
@@ -766,11 +769,19 @@ void handle_navigation_key(int code, int value) {
 
     if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) return;
 
-    if (!g_physical_nav_enabled && g_touch_enabled && g_current_view != VIEW_SETTINGS && g_current_view != VIEW_PAIRING) {
+    if (!nav_keys_active() && g_touch_enabled && g_current_view != VIEW_SETTINGS && g_current_view != VIEW_PAIRING) {
         return;
     }
 
     ui_local_key_used();
+    g_nav_key_input = true;
+    nav_step(code);
+    g_nav_key_input = false;
+}
+
+/* One step of the screen's key navigation (the old Physical Button Nav codes: 78 up, 74 down,
+ * 149 and 202 the previous tab, 203 the next, 148 select, 158 back) */
+static void nav_step(int code) {
     switch (code) {
         case 78:  /* KEY_KPPLUS (RockerUp) */
             if (g_current_view == VIEW_DEVICES) {

@@ -4641,9 +4641,11 @@ paths:
         Returns the stored remote_slot<N>_config.json as it is (written by the last POST, or
         from the settings the remote reported), else the defaults shown here. Every setting is
         there twice: under the name shown and under an older snake_case name with a number
-        value (touch, physical_nav, cap_buttons, gyro, btn_backlight, night_start,
+        value (touch, cap_buttons, gyro, btn_backlight, night_start,
         night_end, nav_key, nav_mode, usbeth, confirm_act, touch_sensitivity, remote_mode,
         no_screen, debug_logging, power_debug). theme and layout are present only when set.
+        navKeysActive is added: true while the slot's button map gives a navigation key
+        (navKeys, the home layout is then a list) and its remote reports that it takes them.
         For a Companion slot the reply is
         {"slot": N, "model": "companion", "has_screen": false, "supports_ota": false, "in_sync": true}.
       parameters:
@@ -4664,7 +4666,7 @@ paths:
                 brightness: 2
                 timeout: 10
                 touchEnabled: true
-                physicalNavEnabled: false
+                navKeysActive: false
                 capButtonsEnabled: true
                 gyroEnabled: true
                 btnBacklight: 2
@@ -4722,7 +4724,7 @@ paths:
                 touchSensitivity: {type: integer, default: 2, minimum: 1, maximum: 3}
                 remoteMode: {type: integer, description: "Ignored: always saved and sent as 0"}
                 usbEth: {type: boolean, default: false}
-                physicalNavEnabled: {type: boolean, default: false, description: "Navigation with the keys; sets layout to list"}
+                physicalNavEnabled: {type: boolean, deprecated: true, description: "Not stored, except while its keys cannot be written (the map cannot be read or saved): then kept for the next start of hub_rf, until a POST of false or until the map has navigation keys. true gives the default navigation keys (navKeys) to every activity of a map without any"}
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
                 language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}

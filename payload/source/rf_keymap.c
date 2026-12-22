@@ -1055,7 +1055,10 @@ static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_
     if (!btn_cfg && act_obj) btn_cfg = cJSON_GetObjectItemCaseSensitive(act_obj, button_name);
 
     if (!btn_cfg && is_numpad_key_name(button_name)) {
-        cJSON *nd_src = act_obj ? act_obj : fallback_activity_obj(acts, map);
+        /* the activity's number pad, or the fallback's when the activity has no entry, or one that
+         * holds only its navigation keys (rf_map_entry_nav_only()): such an entry binds nothing of
+         * its own, so a map keeps the number pad it had before the keys were added */
+        cJSON *nd_src = (act_obj && !rf_map_entry_nav_only(act_obj)) ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
         if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) &&

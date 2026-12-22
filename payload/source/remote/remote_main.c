@@ -208,21 +208,48 @@ static void key_set_swallowed(int code, bool on) {
 static int s_touch_max_x = 0;
 static int s_touch_max_y = 0;
 
-/* The rocker (78 up, 74 down) held while it drives the screen: the main loop moves the
- * selection again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
- * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled. */
+/* The key held that moves the selection up or down (the Up and Down navigation roles): the main
+ * loop moves it again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
+ * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled.
+ * s_nav_hold_code is the key's own code, s_nav_hold_step the step it repeats. */
 static int s_nav_hold_code = 0;
+static int s_nav_hold_step = 0;
 static uint64_t s_nav_hold_next_ms = 0;
 
-static void nav_key_event(int code, int value) {
-    if (code == 78 || code == 74) {
+/* The step handle_navigation_key() takes for a navigation role: the codes of the old Physical
+ * Button Nav keys, whose actions the roles are (Left the previous tab, Right the next, Back the
+ * Back key's) */
+static int nav_role_step(int role) {
+    switch (role) {
+        case RF_NAV_ROLE_UP:     return 78;
+        case RF_NAV_ROLE_DOWN:   return 74;
+        case RF_NAV_ROLE_LEFT:   return 149;
+        case RF_NAV_ROLE_RIGHT:  return 203;
+        case RF_NAV_ROLE_SELECT: return 148;
+        case RF_NAV_ROLE_BACK:   return 158;
+        default:                 return 0;
+    }
+}
+
+/* The code the overlays (menu, Help, Sleep Timer) take for a navigation role: the D-pad's for
+ * Left and Right (they move between columns there), the step code for the others */
+static int nav_role_overlay_code(int role) {
+    if (role == RF_NAV_ROLE_LEFT) return 105;  /* KEY_LEFT */
+    if (role == RF_NAV_ROLE_RIGHT) return 106; /* KEY_RIGHT */
+    return nav_role_step(role);
+}
+
+static void nav_key_event(int code, int role, int value) {
+    int step = nav_role_step(role);
+    if (step == 78 || step == 74) {
         if (value == 2) return;
         if (value == 1) {
             s_nav_hold_code = code;
+            s_nav_hold_step = step;
             s_nav_hold_next_ms = get_monotonic_ms() + KEY_HOLD_INTERVAL_MS;
         }
     }
-    handle_navigation_key(code, value);
+    handle_navigation_key(step, value);
 }
 
 static void touch_probe_range(int fd) {
@@ -757,7 +784,7 @@ int main(int argc, char **argv) {
                 s_nav_hold_code = 0; /* the release can come while the screen is dark or the menu open */
             } else if (!g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating) {
                 /* the gates a key event passes: an overlay pauses the steps */
-                handle_navigation_key(s_nav_hold_code, 2);
+                handle_navigation_key(s_nav_hold_step, 2);
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
             } else {
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
@@ -1076,19 +1103,27 @@ int main(int argc, char **argv) {
                         continue;
                     }
                     if (ev.value == 1) ui_link_panel_dismiss(); /* the key still acts */
-                    /* The open menu takes the D-pad, OK and Back; releases pass through */
-                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
-                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
-                    /* The Sleep Timer screen too */
-                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
+                    /* A key with a navigation role (below) is that role's step for the overlays too:
+                     * with Select on Play, Play is OK in the open menu, not a key for the page behind */
+                    int nav_role = nav_role_of_key(rf_code);
+                    int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    /* The open menu takes the D-pad, OK and Back; releases pass through. Left and
+                     * Right as navigation keys do nothing there, not a step of the page behind */
+                    if (g_menu_open && ev.value != 0 &&
+                        (ui_menu_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
+                        continue;
+                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
+                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
+                    /* The Sleep Timer screen too */
+                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
 
-                    /* OK (KEY_PROG1, the D-pad OK, Enter) sends a device-page entry waiting for its
-                       confirm before the key can reach the Hub, on every Physical Nav and touch
-                       setting; the rest of that press (repeat, release) goes nowhere */
-                    if ((ev.code == 148 || ev.code == 352 || ev.code == 28) && ev.value == 1 &&
+                    /* OK (KEY_PROG1, the D-pad OK, Enter), or the activity's Select navigation key,
+                       sends a device-page entry waiting for its confirm before the key can reach
+                       the Hub, whatever the navigation keys and touch; the rest of that press
+                       (repeat, release) goes nowhere. A key with another role does that role. */
+                    if ((ov_code == 148 || ov_code == 352 || ov_code == 28) && ev.value == 1 &&
                         device_browser_ok_confirm()) {
                         key_set_swallowed(ev.code, true);
                         render_screen();
@@ -1103,22 +1138,13 @@ int main(int argc, char **argv) {
                         continue;
                     }
 
-                    /* With physical navigation enabled, the bottom keys drive the screen on all views (KEY_BACK passes through to RF) */
-                    if (g_physical_nav_enabled) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
-                    }
-
-                    /* Without touch, and in Settings and Pairing, the bottom keys and Back drive the screen */
-                    if (!g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 158 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
+                    /* A key with a navigation role here drives the screen and never reaches the Hub: the
+                     * running activity's navigation keys (none running: the no-activity keys), and
+                     * without touch, and in Settings and Pairing, the old keys for the roles left
+                     * without one (nav_role_of_key()) */
+                    if (nav_role >= 0) {
+                        nav_key_event(ev.code, nav_role, ev.value);
+                        continue;
                     }
 
                     if (rf_code != 0) {

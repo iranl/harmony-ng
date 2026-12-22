@@ -1017,13 +1017,32 @@ const es: Catalog = {
     source_fixed: 'Fijo',
     source_none: 'Sin asignar',
     source_reserved: 'Reservado para la navegación',
+    nav_keys: 'Teclas de navegación',
+    nav_keys_hint:
+      'Las teclas que recorren la pantalla mientras esta actividad está en marcha. Una tecla asignada aquí controla la pantalla y no se envía al Hub.',
+    nav_keys_hint_off:
+      'Las teclas que recorren la pantalla mientras no hay ninguna actividad en marcha. Una tecla asignada aquí controla la pantalla y no se envía al Hub.',
+    nav_role_up: 'Arriba',
+    nav_role_down: 'Abajo',
+    nav_role_left: 'Izquierda (página anterior)',
+    nav_role_right: 'Derecha (página siguiente)',
+    nav_role_select: 'Seleccionar',
+    nav_role_back: 'Atrás',
+    nav_key_none: 'Ninguna',
+    nav_key_needed: 'Necesaria con la pantalla táctil apagada',
+    nav_keys_defaults: 'Usar las teclas predeterminadas',
+    nav_keys_defaults_all: 'Usar las teclas predeterminadas',
+    nav_keys_off: 'Apagado',
+    nav_keys_required:
+      'La pantalla táctil está apagada: Apagado y cada actividad necesitan las seis teclas de navegación. Faltan en: {contexts}',
+    nav_keys_problem: 'Asigne primero las seis teclas de navegación',
     hint_default:
       'De las asignaciones de Apagado / Reposo, que hereda cada actividad. Asigne la tecla para sustituirla aquí.',
     hint_name: 'No hay nada asignado: el Hub envía el comando del mismo nombre del dispositivo.',
     hint_fixed: 'El Hub siempre termina la actividad con esta tecla.',
     hint_layer: 'No está en esta capa: se aplica la asignación de la actividad.',
     hint_reserved:
-      'La navegación física del mando usa esta tecla (activada en sus ajustes): no se puede asignar.',
+      'Una tecla de navegación de esta actividad: controla la pantalla y no se envía al Hub.',
     turns_off: 'Termina la actividad',
     hint_fixed_presses:
       'Una pulsación siempre termina la actividad; una pulsación larga o doble hace lo que le da este mapa.',
@@ -1606,7 +1625,7 @@ const es: Catalog = {
     layout_list: 'Lista',
     layout_grid: 'Cuadrícula',
     layout_carousel: 'Carrusel',
-    layout_locked: 'Una lista mientras los botones físicos navegan',
+    layout_locked: 'Una lista mientras la asignación de teclas tenga teclas de navegación',
     font_size: 'Tamaño del texto',
     font_normal: 'Normal',
     font_large: 'Grande',
@@ -1620,9 +1639,6 @@ const es: Catalog = {
     sensitivity_low: 'Baja',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Alta',
-    physical_nav: 'Navegación con botones físicos',
-    physical_nav_detail:
-      'El regulador +/− mueve, la tecla de bombilla superior selecciona, la tecla de enchufe inferior abre la pestaña siguiente y las otras dos vuelven atrás; la cruceta sigue controlando la actividad; el inicio es una lista',
     power: 'Energía',
     gyro: 'Despertar con el movimiento',
     gyro_detail: 'Desactivado ahorra batería',

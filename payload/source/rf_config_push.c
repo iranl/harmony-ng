@@ -909,6 +909,8 @@ static void *config_push_once(void *arg) {
                 if (act_ui_opts && map_acts && cJSON_IsObject(map_acts)) {
                     for (int ci = 0; ci < nctx; ci++) {
                         cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
+                        /* the no-activity context: "-1", else the "default" entry the key lookup also takes */
+                        if (ci == 0 && !aobj) aobj = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
                         if (!aobj || !cJSON_IsObject(aobj)) continue;
                         uint8_t aflags = 0;
                         cJSON *jnd = cJSON_GetObjectItemCaseSensitive(aobj, "numpadDisabled");
@@ -919,11 +921,21 @@ static void *config_push_once(void *arg) {
                         aflags |= act_start_page_flags(aobj);
                         if (jfe && cJSON_IsTrue(jfe)) aflags |= RF_ACT_FLAG_FAVORITES_ENABLED;
                         if (jfi && cJSON_IsTrue(jfi)) aflags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
+                        uint16_t nav[RF_NAV_ROLE_COUNT];
+                        if (rf_map_entry_nav_keys(aobj, nav) > 0) aflags |= RF_ACT_FLAG_NAV_KEYS;
                         if (aflags) {
                             uint8_t ap[25] = {0};
                             strncpy((char *)&ap[0], ctxs[ci], 11);
                             ap[12] = aflags;
-                            rf_build_frame(&f, target_slot, RF_MSG_ACT_FLAGS, ++g_tx_seq, RF_FLAG_ACK_REQ, ap, 13);
+                            size_t alen = 13;
+                            if (aflags & RF_ACT_FLAG_NAV_KEYS) {
+                                for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+                                    ap[13 + 2 * r] = (uint8_t)(nav[r] >> 8);
+                                    ap[14 + 2 * r] = (uint8_t)(nav[r] & 0xFF);
+                                }
+                                alen = 13 + 2 * RF_NAV_ROLE_COUNT;
+                            }
+                            rf_build_frame(&f, target_slot, RF_MSG_ACT_FLAGS, ++g_tx_seq, RF_FLAG_ACK_REQ, ap, alen);
                             push_queue_add(&queue[t], &f);
                         }
                     }
@@ -1438,10 +1450,9 @@ static void *config_push_once(void *arg) {
                 int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                 cJSON *jlayout = cJSON_GetObjectItem(sroot, "layout");
                 int layout = cJSON_IsString(jlayout) ? rf_layout_id(jlayout->valuestring) : 0;
-                cJSON *jpn = cJSON_GetObjectItem(sroot, "physicalNavEnabled");
-                if (!jpn) jpn = cJSON_GetObjectItem(sroot, "physical_nav");
-                if (!jpn) jpn = cJSON_GetObjectItem(sroot, "screen_nav_mode");
-                int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
+                /* the navigation keys are the map's (navKeys); with any, the home layout is the list (only for
+                 * a remote that reports RF_CAP_NAV_KEYS: rf_remote_nav_mode()) */
+                int physical_nav = rf_remote_nav_mode(target_slot);
                 if (physical_nav) layout = rf_layout_id("list");
                 int font_size = RF_FONT_NORMAL;
                 cJSON *jfs = cJSON_GetObjectItem(sroot, "fontSize");

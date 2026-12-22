@@ -146,6 +146,7 @@ typedef struct {
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
     uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
+    uint16_t nav_keys[RF_NAV_ROLE_COUNT]; /* its physical navigation keys (RF_ACT_FLAG_NAV_KEYS), 0 none */
 } rf_activity_t;
 
 typedef struct {
@@ -314,7 +315,19 @@ extern int g_factory_reset_stage;
 extern uint64_t g_suspend_countdown_start_ms;
 extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
+/* The old Physical Button Nav switch (RF_NAV_KEYS_LEGACY): the rocker and home control keys
+ * (rf_nav_legacy_key()) drive the screen in every context. Set by an older Hub, or by a config.ini
+ * written before the keys were per activity. */
 extern bool g_physical_nav_enabled;
+/* RF_NAV_KEYS_PER_ACTIVITY: each activity's own navigation keys (rf_activity_t.nav_keys), and
+ * g_off_nav_keys with no activity running */
+extern bool g_nav_keys_per_activity;
+/* true while handle_navigation_key() acts: a confirmation armed then was armed by a key */
+extern bool g_nav_key_input;
+/* the pending activity switch or power off was armed by a key, not a tap: its prompt names the
+ * key that selects (activity_confirm_prompt()) */
+extern bool g_confirm_by_key;
+extern uint16_t g_off_nav_keys[RF_NAV_ROLE_COUNT];
 extern bool g_cap_buttons_enabled;
 /* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
@@ -475,6 +488,20 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
+/* The key (RF code) that does a navigation role (RF_NAV_ROLE_*) now: the running activity's, or
+ * the no-activity keys. With the touch screen off, and in Settings and Pairing, a role without a key
+ * falls back to its old Physical Button Nav key (rf_nav_legacy_key()) when no other role has it. */
+uint16_t nav_role_key(int role);
+/* The role the key (RF code) does now, -1 for none: then it goes to the Hub. With the touch screen off,
+ * and in Settings and Pairing, the Back key goes back when no role has it. */
+int nav_role_of_key(uint16_t rf_code);
+/* whether the context has navigation keys of its own (the old switch counts): the screen then
+ * shows a selection the keys move */
+bool nav_keys_active(void);
+/* whether any context has navigation keys: the home layout is then the list */
+bool nav_keys_lock_list(void);
+/* The name of a physical key (RF code) as the remote shows it in "Press ... to confirm" */
+const char *nav_key_label(uint16_t rf_code);
 /* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
    caller falls back to the commands when that page is off */
 uint8_t activity_start_page(void);

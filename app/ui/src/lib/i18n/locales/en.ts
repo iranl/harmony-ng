@@ -1013,13 +1013,32 @@ const en = {
     source_fixed: 'Fixed',
     source_none: 'Unbound',
     source_reserved: 'Reserved for navigation',
+    nav_keys: 'Navigation keys',
+    nav_keys_hint:
+      'The keys that move through the screen while this activity runs. A key set here drives the screen and is not sent to the Hub.',
+    nav_keys_hint_off:
+      'The keys that move through the screen while no activity runs. A key set here drives the screen and is not sent to the Hub.',
+    nav_role_up: 'Up',
+    nav_role_down: 'Down',
+    nav_role_left: 'Left (previous page)',
+    nav_role_right: 'Right (next page)',
+    nav_role_select: 'Select',
+    nav_role_back: 'Back',
+    nav_key_none: 'None',
+    nav_key_needed: 'Needed with the touchscreen off',
+    nav_keys_defaults: 'Use the default keys',
+    nav_keys_defaults_all: 'Use the default keys',
+    nav_keys_off: 'Off',
+    nav_keys_required:
+      'The touchscreen is off: Off and every activity need all six navigation keys. Missing in: {contexts}',
+    nav_keys_problem: 'Set all six navigation keys first',
     hint_default:
       'From the Off / Idle bindings, which every activity inherits. Set a binding to override it here.',
     hint_name: "Nothing is bound: the Hub sends the device's command of the same name.",
     hint_fixed: 'The Hub always ends the activity on this key.',
     hint_layer: "Not in this layer: the activity's binding applies.",
     hint_reserved:
-      "The remote's physical navigation uses this key (its settings turn it on): it cannot be bound.",
+      'A navigation key of this activity: it drives the screen and is not sent to the Hub.',
     turns_off: 'Ends the activity',
     hint_fixed_presses:
       'A press always ends the activity; a long or double press does what this map gives it.',
@@ -1588,7 +1607,7 @@ const en = {
     layout_list: 'List',
     layout_grid: 'Grid',
     layout_carousel: 'Carousel',
-    layout_locked: 'A list while the physical buttons navigate',
+    layout_locked: 'A list while the button map has navigation keys',
     font_size: 'Text size',
     font_normal: 'Normal',
     font_large: 'Large',
@@ -1602,9 +1621,6 @@ const en = {
     sensitivity_low: 'Low',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'High',
-    physical_nav: 'Physical button navigation',
-    physical_nav_detail:
-      'Dimmer +/− moves, the top bulb key selects, the bottom plug key opens the next tab, the other two go back; the D-pad still drives the activity; the home layout is a list',
     power: 'Power',
     gyro: 'Wake on motion',
     gyro_detail: 'Off saves battery',

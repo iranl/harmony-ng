@@ -66,14 +66,9 @@
   import ScreenButtonList from './ScreenButtonList.svelte';
   import { shownPictures } from './shown-pictures';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
-  import {
-    isHeadless,
-    KEYBOARD,
-    keyName,
-    PHYSICAL_NAV_KEYS,
-    physicalNavOn,
-    remoteModel,
-  } from './remote-drawings';
+  import { isHeadless, KEYBOARD, keyName, remoteModel } from './remote-drawings';
+  import { navKeysOf, navRoleOf, withDefaultNavKeys, withNavKey } from './nav-keys';
+  import NavKeysPanel from './NavKeysPanel.svelte';
 
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
@@ -127,7 +122,10 @@
   const at = $derived<MapContext>({ scope, activityId, deviceId, layer });
   const names = $derived<Names>({ activities, devices });
   const layerNames = $derived(Object.keys(map.layers ?? {}));
-  const reserving = $derived(physicalNavOn(config));
+  /** The touchscreen is off: the remote moves through the screen with its keys only. */
+  const touchOff = $derived(config['touchEnabled'] === false || config['touch'] === 0);
+  /** An activity (or Off) of a remote with a screen: its navigation keys can be set. */
+  const navEditable = $derived(!screenless && scope === 'activity');
   const noLayer = $derived(scope === 'layer' && !layer);
   /** Whose on-screen buttons the page edits: an activity's (Off has none) or a device page's. */
   const screenAt = $derived.by((): ScreenButtonsAt | null => {
@@ -177,7 +175,8 @@
     if (!layerNames.includes(layer)) layer = layerNames[0] ?? '';
   });
 
-  const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
+  /** A navigation key of the activity shown: it drives the screen there and is never sent. */
+  const reserved = (id: string) => navEditable && navRoleOf(map, activityId, id) !== null;
   const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
   /** Off's press ends the activity: with none bound, or bound to a long or double press only. */
   function fixedTap(id: string): string | null {
@@ -378,6 +377,15 @@
       {names}
       onedit={() => (editing = { key: selected })}
     />
+    {#if navEditable}
+      <NavKeysPanel
+        keys={navKeysOf(map, activityId)}
+        required={touchOff}
+        off={activityId === OFF_ID}
+        onchange={(role, key) => (map = withNavKey(map, activityId, role, key))}
+        ondefaults={() => (map = withDefaultNavKeys(map, activityId))}
+      />
+    {/if}
     {#if screenAt}
       <ScreenButtonList
         bind:map

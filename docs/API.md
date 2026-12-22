@@ -3900,8 +3900,14 @@ every setting each time.
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
-    `colourful`, `aurora`, `dusk`, `tide`), `layout` (`theme`, `list`, `grid`, `carousel`) and
-    `physicalNavEnabled` (true forces `layout` `list`). All false, `en` and not set when left out.
+    `colourful`, `aurora`, `dusk`, `tide`), and `layout` (`theme`, `list`, `grid`, `carousel`;
+    stored as `list` while the slot's map has `navKeys` and its remote reports `RF_CAP_NAV_KEYS`). All false, `en` and not set when left out.
+    The GET adds `navKeysActive` (true while the slot's map gives a navigation key and its remote
+    reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
+    ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
+    navigation keys to a map without any (7.6). Only while those keys cannot be written yet (the
+    map cannot be read or saved) is it kept, for the next start of `hub_rf`; a POST of false
+    turns a kept one off, and it goes once the map has navigation keys.
     Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
@@ -3913,7 +3919,7 @@ every setting each time.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
-    `usbeth`, `cap_buttons`, `no_screen`, `debug_logging`, `language_id`, `physical_nav`).
+    `usbeth`, `cap_buttons`, `no_screen`, `debug_logging`, `language_id`).
 - **Response `200 OK`**: `{"status": "saved_and_pushed", "ok": true}`. The answer is the same when
   the remote did not acknowledge the push (asleep or out of range): the settings are stored, the
   change is recorded as pending (`sync_pending` in the status, 7.1) and reaches the remote with
@@ -4020,8 +4026,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity without an entry of its own or with no activity running, the
-  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
+  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
+  `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4040,6 +4047,27 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
   remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
   own `confirm`.
+- **Navigation keys (`navKeys`)**, touchscreen remotes only: an activity's entry, or the `"-1"`
+  entry for Off (no activity running; `"default"` when the map has no `"-1"`), may give the six
+  screen actions a hard key each, by its key name:
+  `"navKeys": {"up": "RockerUp", "down": "RockerDown", "left": "Ha2", "right": "Ha4", "select": "Ha1", "back": "Ha3"}`
+  (`left` is the previous page, `right` the next one). Any role may be left out; a key does one
+  role. A key with a role drives the remote's screen while that activity runs and is not sent to
+  the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
+  one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
+  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
+  docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
+  remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
+  the remote uses the keys above for a role left without a key, unless another role has that key.
+  These replace the remote setting `physicalNavEnabled`: at its start the Hub gives the keys above
+  to every activity and to Off of a slot that had it on, and removes the setting; a POST of the
+  remote settings with `physicalNavEnabled: true` does the same for a map without `navKeys`. A map
+  or an `activities.json` that cannot be read, or a map that cannot be saved, is left as it is: the
+  setting then stays (also through the remote's settings backup and a save of the remote settings)
+  until a later start can give the keys, and no new config version is made. An older map with its
+  activities at the top level gets an `"activities"` object first.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
@@ -4155,7 +4183,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
   entry has `has_screen` false, a Companion or Smart Control, has none).
 - To a destination without a screen, the mappings lose what only a screen remote uses (each
-  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, `deviceOrder`,
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, `navKeys`, `deviceOrder`,
   the gesture keys `SwipeUp`..`Tap` and `icon`, the `devices` pages and the top-level
   `deviceOrder`), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).

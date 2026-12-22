@@ -84,7 +84,7 @@ void render_favorites_screen(void) {
 
     list_geom_t g;
     int scroll = list_render_offset(VIEW_FAVORITES, &g);
-    bool show_sel = g_physical_nav_enabled || !g_touch_enabled;
+    bool show_sel = ui_key_focus();
     bool page_icon_only = activity_favorites_icon_only();
     uint64_t now = get_monotonic_ms();
 

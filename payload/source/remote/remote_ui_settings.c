@@ -50,7 +50,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
         case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
         case SETTINGS_VIEW_THEME_PICKER: return s_preview_count;
-        case SETTINGS_VIEW_TOUCH:      return 6;
+        case SETTINGS_VIEW_TOUCH:      return 5;
         case SETTINGS_VIEW_POWER:      return SETTINGS_POWER_COUNT;
         case SETTINGS_VIEW_SYSTEM:     return SETTINGS_SYSTEM_COUNT;
         case SETTINGS_VIEW_UPDATE:     return 2;
@@ -550,7 +550,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
                      tr(STR_DETAIL_OFF) : (g_btn_backlight_mode == 1 ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_NIGHT)));
             snprintf(values[SETTINGS_DISPLAY_FONT], sizeof(values[0]), "%s", font_val);
             snprintf(values[SETTINGS_DISPLAY_LAYOUT], sizeof(values[0]), "%s",
-                     g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
+                     nav_keys_lock_list() ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
             snprintf(values[SETTINGS_DISPLAY_THEME], sizeof(values[0]), "%s", g_theme.label);
             snprintf(values[SETTINGS_DISPLAY_SNAP_ROWS], sizeof(values[0]), "%s",
                      g_snap_rows ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
@@ -577,37 +577,35 @@ static void render_settings_view(settings_subview_t page, int selected) {
             break;
         }
         case SETTINGS_VIEW_TOUCH: {
-            const char *labels[6] = { tr(STR_TOUCHSCREEN), tr(STR_CAP_BUTTONS), tr(STR_TOUCH_SENSITIVITY), tr(STR_PHYSICAL_NAV),
+            /* The navigation keys are set per activity in the Hub's remote map, not here */
+            const char *labels[5] = { tr(STR_TOUCHSCREEN), tr(STR_CAP_BUTTONS), tr(STR_TOUCH_SENSITIVITY),
                                       tr(STR_HAPTIC_FEEDBACK), tr(STR_HOME_KEY) };
-            char values[6][32];
+            char values[5][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_touch_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[1], sizeof(values[1]), "%s", g_cap_buttons_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             const char *sens_names[] = { "", tr(STR_DETAIL_LOW), tr(STR_DETAIL_NORMAL), tr(STR_DETAIL_HIGH) };
             int s_idx = (g_touch_sensitivity >= 1 && g_touch_sensitivity <= 3) ? g_touch_sensitivity : 2;
             snprintf(values[2], sizeof(values[2]), "%s", sens_names[s_idx]);
-            snprintf(values[3], sizeof(values[3]), "%s", g_physical_nav_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
-            if (g_haptic_ms > 0) snprintf(values[4], sizeof(values[4]), "%d ms", g_haptic_ms);
-            else snprintf(values[4], sizeof(values[4]), "%s", tr(STR_DETAIL_FORMAT_OFF));
-            snprintf(values[5], sizeof(values[5]), "%s", tr(home_opens_activities() ? STR_ACTIVITIES : STR_DEVICES));
-            uint16_t cols[6] = {
+            if (g_haptic_ms > 0) snprintf(values[3], sizeof(values[3]), "%d ms", g_haptic_ms);
+            else snprintf(values[3], sizeof(values[3]), "%s", tr(STR_DETAIL_FORMAT_OFF));
+            snprintf(values[4], sizeof(values[4]), "%s", tr(home_opens_activities() ? STR_ACTIVITIES : STR_DEVICES));
+            uint16_t cols[5] = {
                 g_touch_enabled ? RGB_GREEN : RGB_RED,
                 g_cap_buttons_enabled ? RGB_GREEN : RGB_RED,
                 RGB_TEAL,
-                g_physical_nav_enabled ? RGB_GREEN : RGB_RED,
                 g_haptic_ms > 0 ? RGB_GREEN : RGB_RED, RGB_TEAL
             };
-            static const setting_icon_t icons[6] = {
+            static const setting_icon_t icons[5] = {
                 { NULL, "gesture/hint" },
                 { "settings/softkeys", "footer/devices" },
                 { NULL, "gesture/gesturehand" },
-                { "settings/dpad", "edit/arrow" },
                 { "settings/vibration", "footer/gesture_cue" },
                 { "controls/home", "footer/wiihome" },
             };
-            const setting_control_t controls[6] = {
-                [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled), [3] = toggle(g_physical_nav_enabled)
+            const setting_control_t controls[5] = {
+                [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled)
             };
-            render_settings_items(page, selected, tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_TOUCH), 5, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_POWER: {

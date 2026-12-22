@@ -107,6 +107,279 @@ void rf_migrate_legacy_names(void) {
     rf_migrate_legacy_names_in("/data/harmony", "/cache");
 }
 
+/* A key that can have a navigation role (docs/API.md 7.6): not Off, which always ends the
+ * activity on the remote and the Hub, and not a gesture of the touch screen, which is no key */
+static int nav_key_allowed(uint16_t code) {
+    if (code == 0x01EC) return 0; /* PowerOffActivity, PwrOff */
+    if (code >= RF_KEY_SWIPE_UP && code <= RF_KEY_TAP) return 0;
+    return code != 0;
+}
+
+int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]) {
+    int n = 0;
+    const cJSON *nav = aobj ? cJSON_GetObjectItemCaseSensitive(aobj, "navKeys") : NULL;
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+        const cJSON *k = cJSON_IsObject(nav) ? cJSON_GetObjectItemCaseSensitive(nav, rf_nav_role_name(r)) : NULL;
+        uint16_t code = cJSON_IsString(k) ? rf_button_name_to_code(k->valuestring) : 0;
+        if (!nav_key_allowed(code)) code = 0;
+        /* a key does one role: the first role (in RF_NAV_ROLE_* order) that names it keeps it */
+        for (int q = 0; code && q < r; q++) {
+            if (out[q] == code) code = 0;
+        }
+        out[r] = code;
+        if (out[r]) n++;
+    }
+    return n;
+}
+
+int rf_map_has_nav_keys(const cJSON *map) {
+    const cJSON *acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
+    const cJSON *a = NULL;
+    uint16_t keys[RF_NAV_ROLE_COUNT];
+    if (!cJSON_IsObject(acts)) return 0;
+    cJSON_ArrayForEach(a, acts) {
+        if (cJSON_IsObject(a) && rf_map_entry_nav_keys(a, keys) > 0) return 1;
+    }
+    return 0;
+}
+
+/* A JSON file of at most 2 MB, parsed; NULL when missing or not JSON. *missing (may be NULL) is
+ * 1 only when the file does not exist: a file that cannot be read or parsed (too large, not JSON,
+ * no memory) is not "no file", and nothing may be written over it */
+static cJSON *nav_read_json_ex(const char *path, int *missing) {
+    if (missing) *missing = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        if (missing && errno == ENOENT) *missing = 1;
+        return NULL;
+    }
+    cJSON *j = NULL;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long sz = ftell(f);
+        if (sz == 0 && missing) *missing = 1; /* an empty file holds nothing to keep */
+        if (sz > 0 && sz < 2000000 && fseek(f, 0, SEEK_SET) == 0) {
+            char *buf = malloc((size_t)sz + 1);
+            if (buf) {
+                size_t n = fread(buf, 1, (size_t)sz, f);
+                buf[n] = '\0';
+                j = cJSON_Parse(buf);
+                free(buf);
+            }
+        }
+    }
+    fclose(f);
+    return j;
+}
+
+static cJSON *nav_read_json(const char *path) {
+    return nav_read_json_ex(path, NULL);
+}
+
+static int nav_write_json(const char *path, const cJSON *j, int pretty) {
+    char *txt = pretty ? cJSON_Print(j) : cJSON_PrintUnformatted(j);
+    if (!txt) return -1;
+    int rc = atomic_file_write_str(path, txt);
+    free(txt);
+    return rc;
+}
+
+int rf_slot_nav_mode_in(const char *harmony_dir, int slot) {
+    char path[192];
+    snprintf(path, sizeof(path), "%s/remote_slot%d_map.json", harmony_dir, slot);
+    cJSON *map = nav_read_json(path);
+    int on = rf_map_has_nav_keys(map);
+    cJSON_Delete(map);
+    return on ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE;
+}
+
+int rf_slot_nav_mode(int slot) {
+    return rf_slot_nav_mode_in("/data/harmony", slot);
+}
+
+int rf_remote_nav_mode(int slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return RF_NAV_KEYS_NONE;
+    if (!(g_remote_versions[slot - 1].caps & RF_CAP_NAV_KEYS)) return RF_NAV_KEYS_NONE;
+    return rf_slot_nav_mode(slot);
+}
+
+/* The entry of the no-activity context, as the Hub's key lookup falls back to it: "-1", else
+ * "default". With neither, "-1" is made, from the map's only activity when it is the fallback
+ * (a copy of its keys without its own lists and options), so every key resolves as before. */
+static const char *nav_off_entry(cJSON *acts) {
+    if (cJSON_GetObjectItemCaseSensitive(acts, "-1")) return "-1";
+    if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(acts, "default"))) return "default";
+    const cJSON *only = NULL, *a = NULL;
+    int filled = 0;
+    cJSON_ArrayForEach(a, acts) {
+        if (cJSON_IsObject(a) && a->child) { only = a; filled++; }
+    }
+    cJSON *off = (filled == 1) ? cJSON_Duplicate(only, 1) : cJSON_CreateObject();
+    static const char *const own[] = { "screen_buttons", "favorites", "favoritesEnabled", "favorites_enabled",
+                                       "favoritesIconOnly", "favorites_icon_only", "startPage", "numpadFirst",
+                                       "navKeys", NULL };
+    for (int k = 0; off && own[k]; k++) cJSON_DeleteItemFromObjectCaseSensitive(off, own[k]);
+    if (off) cJSON_AddItemToObject(acts, "-1", off);
+    return "-1";
+}
+
+static void nav_set_legacy(cJSON *acts, const char *id) {
+    cJSON *a = cJSON_GetObjectItemCaseSensitive(acts, id);
+    if (!cJSON_IsObject(a)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(acts, id);
+        a = cJSON_AddObjectToObject(acts, id);
+        if (!a) return;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(a, "navKeys");
+    cJSON *nav = cJSON_AddObjectToObject(a, "navKeys");
+    for (int r = 0; nav && r < RF_NAV_ROLE_COUNT; r++)
+        cJSON_AddStringToObject(nav, rf_nav_role_name(r), rf_nav_legacy_key_name(r));
+}
+
+/* An older map keeps its activities at the top level, next to "devices" and "layers"
+ * (fallback_activity_obj() in rf_keymap.c reads them there while there is no "activities"
+ * object). They move into a new "activities" object, so the lookups read them as before. */
+static cJSON *nav_activities_of(cJSON *map) {
+    cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    if (cJSON_IsObject(acts)) return acts;
+    cJSON_DeleteItemFromObjectCaseSensitive(map, "activities");
+    acts = cJSON_CreateObject();
+    if (!acts) return NULL;
+    cJSON *c = map->child;
+    while (c) {
+        cJSON *next = c->next;
+        if (cJSON_IsObject(c) && c->string && strcmp(c->string, "devices") != 0 && strcmp(c->string, "layers") != 0)
+            cJSON_AddItemToObject(acts, c->string, cJSON_DetachItemViaPointer(map, c));
+        c = next;
+    }
+    cJSON_AddItemToObject(map, "activities", acts);
+    return acts;
+}
+
+int rf_nav_keys_apply_legacy_in(const char *harmony_dir, int slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return -1;
+    char path[192];
+    snprintf(path, sizeof(path), "%s/remote_slot%d_map.json", harmony_dir, slot);
+    int missing = 0;
+    cJSON *map = nav_read_json_ex(path, &missing);
+    if (!map && missing) map = cJSON_CreateObject();
+    if (!cJSON_IsObject(map)) {
+        /* a map that cannot be read stays as it is: an empty one written over it would lose
+         * every binding */
+        fprintf(stderr, "[-] %s cannot be read: the navigation keys are not added\n", path);
+        cJSON_Delete(map);
+        return -1;
+    }
+    if (rf_map_has_nav_keys(map)) {
+        cJSON_Delete(map);
+        return 0;
+    }
+    cJSON *acts = nav_activities_of(map);
+    if (!acts) {
+        cJSON_Delete(map);
+        return -1;
+    }
+    nav_set_legacy(acts, nav_off_entry(acts));
+    char apath[192];
+    snprintf(apath, sizeof(apath), "%s/config/activities.json", harmony_dir);
+    int amissing = 0;
+    cJSON *aroot = nav_read_json_ex(apath, &amissing);
+    if (!aroot && !amissing) {
+        /* the activities are there but cannot be read: only Off would get its keys, and the switch
+         * would go; try again at the next start */
+        fprintf(stderr, "[-] %s cannot be read: the navigation keys wait for the next start\n", apath);
+        cJSON_Delete(map);
+        return -1;
+    }
+    const cJSON *list = aroot ? cJSON_GetObjectItemCaseSensitive(aroot, "activities") : NULL;
+    if (!cJSON_IsArray(list)) list = NULL;
+    const cJSON *act = NULL;
+    cJSON_ArrayForEach(act, list) {
+        const cJSON *jid = cJSON_GetObjectItemCaseSensitive(act, "id");
+        char id[32] = {0};
+        if (cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%d", jid->valueint);
+        else if (cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
+        if (id[0] && strcmp(id, "-1") != 0) nav_set_legacy(acts, id);
+    }
+    cJSON_Delete(aroot);
+    int rc = nav_write_json(path, map, 0);
+    cJSON_Delete(map);
+    if (rc != 0) {
+        fprintf(stderr, "[-] Could not save %s with the navigation keys\n", path);
+        return -1;
+    }
+    printf("[*] Slot %d: the Physical Button Nav keys are now the navigation keys of every activity\n", slot);
+    return 1;
+}
+
+int rf_nav_keys_apply_legacy(int slot) {
+    return rf_nav_keys_apply_legacy_in("/data/harmony", slot);
+}
+
+int rf_migrate_physical_nav_in(const char *harmony_dir) {
+    static const char *const fields[] = { "physicalNavEnabled", "physical_nav", "screen_nav_mode", NULL };
+    int changed = 0;
+    for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
+        char path[192];
+        snprintf(path, sizeof(path), "%s/remote_slot%d_config.json", harmony_dir, slot);
+        cJSON *cfg = nav_read_json(path);
+        if (!cJSON_IsObject(cfg)) {
+            cJSON_Delete(cfg);
+            continue;
+        }
+        int on = 0, present = 0;
+        for (int k = 0; fields[k]; k++) {
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(cfg, fields[k]);
+            if (!v) continue;
+            present = 1;
+            if (cJSON_IsTrue(v) || (cJSON_IsNumber(v) && v->valueint != 0)) on = 1;
+        }
+        /* the switch leaves the settings only once its keys are in the map: a map that cannot
+         * be read or saved now keeps it for the next start */
+        if (present && on && rf_nav_keys_apply_legacy_in(harmony_dir, slot) < 0) {
+            fprintf(stderr, "[-] Slot %d: Physical Button Nav kept in %s until the map can be saved\n", slot, path);
+            cJSON_Delete(cfg);
+            continue;
+        }
+        if (present) {
+            for (int k = 0; fields[k]; k++) cJSON_DeleteItemFromObjectCaseSensitive(cfg, fields[k]);
+            if (nav_write_json(path, cfg, 1) != 0) fprintf(stderr, "[-] Could not save %s\n", path);
+            changed += on;
+        }
+        cJSON_Delete(cfg);
+    }
+    return changed;
+}
+
+void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg) {
+    static const char *const fields[] = { "physicalNavEnabled", "physical_nav", "screen_nav_mode", NULL };
+    if (!cJSON_IsObject(cfg) || slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    char path[192];
+    /* the switch has done its work once the map has navigation keys (given since, by a POST of
+     * the switch, the remote's backup or the button map): it goes now, not at the next start,
+     * which would put the old keys back after the user removed them */
+    snprintf(path, sizeof(path), "%s/remote_slot%d_map.json", harmony_dir, slot);
+    cJSON *map = nav_read_json(path);
+    int has_keys = cJSON_IsObject(map) && rf_map_has_nav_keys(map);
+    cJSON_Delete(map);
+    if (has_keys) return;
+    snprintf(path, sizeof(path), "%s/remote_slot%d_config.json", harmony_dir, slot);
+    cJSON *old = nav_read_json(path);
+    for (int k = 0; cJSON_IsObject(old) && fields[k]; k++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(old, fields[k]);
+        if (v && !cJSON_GetObjectItemCaseSensitive(cfg, fields[k]))
+            cJSON_AddItemToObject(cfg, fields[k], cJSON_Duplicate(v, 1));
+    }
+    cJSON_Delete(old);
+}
+
+void rf_nav_keep_legacy_switch(int slot, cJSON *cfg) {
+    rf_nav_keep_legacy_switch_in("/data/harmony", slot, cfg);
+}
+
+int rf_migrate_physical_nav(void) {
+    return rf_migrate_physical_nav_in("/data/harmony");
+}
+
 uint64_t get_monotonic_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -346,7 +619,7 @@ void rf_slot_map_load(void) {
         if (pipes[s - 1] != s) printf("[*] Slot %d is CC2544 pipe %d\n", s, pipes[s - 1]);
 }
 
-bool rf_image_runs_on(const char *platform, uint16_t caps) {
+bool rf_image_runs_on(const char *platform, uint32_t caps) {
     return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
 }
 
@@ -359,7 +632,7 @@ bool rf_remote_can_run_image(uint8_t slot) {
 
 uint8_t g_rf_image_libc = HARMONY_REMOTE_LIBC_ID;
 
-bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc) {
+bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint32_t caps, uint8_t libc) {
     return strcmp(platform, "v4-time64") == 0 && (caps & RF_CAP_TIME64_KERNEL) && image_libc != RF_LIBC_NONE &&
            libc == image_libc;
 }
@@ -1031,8 +1304,8 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s%s,\"timestamp\":%ld}\n",
-                 slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld}\n",
+                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
@@ -1118,7 +1391,7 @@ void rf_state_load_version_file(int slot) {
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
-            if (cJSON_IsNumber(jcaps)) v->caps = (uint16_t)jcaps->valueint;
+            if (cJSON_IsNumber(jcaps) && jcaps->valuedouble >= 0 && jcaps->valuedouble <= 0xFFFFFF) v->caps = (uint32_t)jcaps->valuedouble;
             if (cJSON_IsNumber(jcaps9) && jcaps9->valueint >= 0 && jcaps9->valueint < 256) v->caps9 = (uint8_t)jcaps9->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;

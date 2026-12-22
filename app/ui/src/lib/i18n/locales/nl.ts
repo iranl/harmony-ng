@@ -1023,13 +1023,32 @@ const nl: Catalog = {
     source_fixed: 'Vast',
     source_none: 'Niet toegewezen',
     source_reserved: 'Gereserveerd voor navigatie',
+    nav_keys: 'Navigatietoetsen',
+    nav_keys_hint:
+      'De toetsen die door het scherm bewegen terwijl deze activiteit loopt. Een toets die hier is ingesteld, bedient het scherm en gaat niet naar de Hub.',
+    nav_keys_hint_off:
+      'De toetsen die door het scherm bewegen terwijl er geen activiteit loopt. Een toets die hier is ingesteld, bedient het scherm en gaat niet naar de Hub.',
+    nav_role_up: 'Omhoog',
+    nav_role_down: 'Omlaag',
+    nav_role_left: 'Links (vorige pagina)',
+    nav_role_right: 'Rechts (volgende pagina)',
+    nav_role_select: 'Kiezen',
+    nav_role_back: 'Terug',
+    nav_key_none: 'Geen',
+    nav_key_needed: 'Nodig met het aanraakscherm uit',
+    nav_keys_defaults: 'Standaardtoetsen gebruiken',
+    nav_keys_defaults_all: 'Standaardtoetsen gebruiken',
+    nav_keys_off: 'Uit',
+    nav_keys_required:
+      'Het aanraakscherm staat uit: Uit en elke activiteit hebben alle zes navigatietoetsen nodig. Ontbreekt bij: {contexts}',
+    nav_keys_problem: 'Stel eerst alle zes navigatietoetsen in',
     hint_default:
       'Uit de toewijzingen van Uit / Rust, die elke activiteit overneemt. Stel hier een toewijzing in om die te vervangen.',
     hint_name: 'Er is niets toegewezen: de Hub stuurt het gelijknamige commando van het apparaat.',
     hint_fixed: 'De Hub beëindigt met deze toets altijd de activiteit.',
     hint_layer: 'Niet in deze laag: de toewijzing van de activiteit geldt.',
     hint_reserved:
-      'De fysieke navigatie van de afstandsbediening gebruikt deze toets (aangezet in haar instellingen): hij kan niet worden toegewezen.',
+      'Een navigatietoets van deze activiteit: hij bedient het scherm en gaat niet naar de Hub.',
     turns_off: 'Beëindigt de activiteit',
     hint_fixed_presses:
       'Een druk beëindigt altijd de activiteit; lang of dubbel drukken doet wat deze toewijzing aangeeft.',
@@ -1620,7 +1639,7 @@ const nl: Catalog = {
     layout_list: 'Lijst',
     layout_grid: 'Raster',
     layout_carousel: 'Carrousel',
-    layout_locked: 'Een lijst zolang de fysieke knoppen navigeren',
+    layout_locked: 'Een lijst zolang de toetstoewijzing navigatietoetsen heeft',
     font_size: 'Tekstgrootte',
     font_normal: 'Normaal',
     font_large: 'Groot',
@@ -1634,9 +1653,6 @@ const nl: Catalog = {
     sensitivity_low: 'Laag',
     sensitivity_normal: 'Normaal',
     sensitivity_high: 'Hoog',
-    physical_nav: 'Navigatie met fysieke knoppen',
-    physical_nav_detail:
-      'Dimmer +/− beweegt, de bovenste lamptoets kiest, de onderste stekkertoets opent het volgende tabblad, de andere twee gaan terug; de pijltoetsen bedienen nog steeds de activiteit; het beginscherm is een lijst',
     power: 'Energie',
     gyro: 'Wekken bij beweging',
     gyro_detail: 'Uit bespaart batterij',

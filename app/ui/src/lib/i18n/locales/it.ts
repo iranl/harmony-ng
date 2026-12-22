@@ -1019,6 +1019,25 @@ const it: Catalog = {
     source_fixed: 'Fisso',
     source_none: 'Non assegnato',
     source_reserved: 'Riservato alla navigazione',
+    nav_keys: 'Tasti di navigazione',
+    nav_keys_hint:
+      "I tasti che si muovono nello schermo mentre questa attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_keys_hint_off:
+      "I tasti che si muovono nello schermo quando nessuna attività è in corso. Un tasto scelto qui comanda lo schermo e non viene inviato all'Hub.",
+    nav_role_up: 'Su',
+    nav_role_down: 'Giù',
+    nav_role_left: 'Sinistra (pagina precedente)',
+    nav_role_right: 'Destra (pagina successiva)',
+    nav_role_select: 'Seleziona',
+    nav_role_back: 'Indietro',
+    nav_key_none: 'Nessuno',
+    nav_key_needed: 'Necessario con il touchscreen spento',
+    nav_keys_defaults: 'Usa i tasti predefiniti',
+    nav_keys_defaults_all: 'Usa i tasti predefiniti',
+    nav_keys_off: 'Spento',
+    nav_keys_required:
+      'Il touchscreen è spento: Spento e ogni attività hanno bisogno di tutti e sei i tasti di navigazione. Mancano in: {contexts}',
+    nav_keys_problem: 'Scegli prima tutti e sei i tasti di navigazione',
     hint_default:
       'Dalle assegnazioni di Spento / Inattivo, che ogni attività eredita. Assegna il tasto per sostituirla qui.',
     hint_name:
@@ -1026,7 +1045,7 @@ const it: Catalog = {
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
     hint_reserved:
-      'La navigazione fisica del telecomando usa questo tasto (attivata nelle sue impostazioni): non può essere assegnato.',
+      "Un tasto di navigazione di questa attività: comanda lo schermo e non viene inviato all'Hub.",
     turns_off: "Termina l'attività",
     hint_fixed_presses:
       "Una pressione termina sempre l'attività; una pressione lunga o doppia fa ciò che le assegna questa mappa.",
@@ -1609,7 +1628,7 @@ const it: Catalog = {
     layout_list: 'Elenco',
     layout_grid: 'Griglia',
     layout_carousel: 'Carosello',
-    layout_locked: 'Un elenco finché i tasti fisici navigano',
+    layout_locked: 'Un elenco finché le assegnazioni hanno tasti di navigazione',
     font_size: 'Dimensione del testo',
     font_normal: 'Normale',
     font_large: 'Grande',
@@ -1623,9 +1642,6 @@ const it: Catalog = {
     sensitivity_low: 'Bassa',
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Alta',
-    physical_nav: 'Navigazione con i tasti fisici',
-    physical_nav_detail:
-      'Il dimmer +/− sposta, il tasto lampadina in alto seleziona, il tasto presa in basso apre la scheda successiva, gli altri due tornano indietro; il pad direzionale comanda ancora l’attività; la home è un elenco',
     power: 'Alimentazione',
     gyro: 'Riattivazione al movimento',
     gyro_detail: 'Disattivata risparmia batteria',

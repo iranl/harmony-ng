@@ -1842,7 +1842,7 @@ int main(void) {
         assert(g_current_view == VIEW_ACTIVITIES && list_scroll_offset() == 0);
         g_settings_subview = SETTINGS_VIEW_TOUCH;
         g_home_key_activities = true;
-        execute_settings_action(5);
+        execute_settings_action(4);
         assert(!home_opens_activities() && g_home_key_activities);
         g_theme.footer_navigation = false;
         g_original_home_activities = true;
@@ -1853,7 +1853,7 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         tap(180, FB_HEIGHT + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER);
-        execute_settings_action(5);
+        execute_settings_action(4);
         assert(home_opens_activities());
         g_activity_count = 0;
         g_current_view = VIEW_ACTIVITIES;
@@ -1914,7 +1914,7 @@ int main(void) {
     load_settings_conf();
     assert(g_home_key_activities);
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    execute_settings_action(5);
+    execute_settings_action(4);
     assert(!g_home_key_activities);
     g_home_key_activities = true;
     load_settings_conf(); /* The row itself must have saved the explicit zero. */
