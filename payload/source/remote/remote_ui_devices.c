@@ -690,12 +690,12 @@ void render_device_browser_view(void) {
                           g_confirm_pending_btn_ctype == 0xFE &&
                           g_confirm_pending_btn_idx == ((g_browse_dev << 8) | idx) &&
                           now < g_confirm_pending_btn_deadline_ms;
-        char command_label[23] = {0};
-        char label[RF_NAME_SIZE + 16] = {0};
+        char command_label[RF_CMD_LABEL_SIZE] = {0};
+        char label[2 * RF_CMD_LABEL_SIZE] = {0};
         if (confirming) {
             snprintf(label, sizeof(label), "%s", tr(STR_CONFIRM_QUESTION));
         } else if (c) {
-            remote_command_display_copy(command_label, sizeof(command_label), c->name);
+            remote_command_display_copy(command_label, sizeof(command_label), cmd_display_name(c));
             browser_label(command_label, label, sizeof(label));
         }
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;

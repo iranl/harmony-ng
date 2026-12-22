@@ -114,7 +114,7 @@ static bool is_config_chunk(uint8_t msg_type) {
    drop them, so they are skipped if it never ACKs the first one.
    Returns the number of device commands delivered, or -1 if the push failed. */
 int push_queue_send(uint8_t slot, uint8_t config_ver, push_queue_t *q) {
-    if (q->oom) return -1;
+    if (q->oom || q->count > UINT16_MAX) return -1; /* streamed ACK counter */
     int total = 0;
     for (int i = 0; i < q->count; i++) {
         if (is_config_chunk(q->frames[i].msg_type)) total++;

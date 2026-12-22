@@ -352,6 +352,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
     `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
     `GET /api/rf/status`.
+  - `0x02` (`RF_CAP9_CMD_LABELS`): accepts kind 3 of `RF_MSG_NAME_TAIL_CHUNK` for device
+    command display names beyond the original 22-byte prefix, up to 127 UTF-8 bytes.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps` or `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -454,6 +456,22 @@ advance by 22. Hard-key labels and fragments leaving a gap are rejected. Labels 
 to 64 UTF-8 bytes; activity/device names to 39. Final truncation keeps whole code points,
 while fragments can split a code point and are reassembled before display. Older remotes
 receive only the original base label.
+
+Kind 3 requires `RF_CAP9_CMD_LABELS` in version-report `payload[9]` and has a different layout:
+- `payload[0]`: `3`
+- `payload[1]`: Device index, in this remote's device order
+- `payload[2]`: Command index, matching the preceding `RF_MSG_DEVICE_CMD_CHUNK`
+- `payload[3]`: Byte offset, starting at 22 and advancing by 21
+- `payload[4..24]`: Up to 21 continuation bytes, NUL-padded
+
+The Hub preserves the original prefix and index, then sends these continuations only to a
+capable remote. They extend the display name, not the command identity. Retries do not append
+twice; gaps and fragments for unknown commands are ignored. The assembled name is bounded to
+127 bytes, with the Hub cutting only at a complete UTF-8 character. Older peers keep the
+prefix-only behavior. Command presses retain the existing index and raw 20-byte prefix.
+The remote saves the full display name in its configuration and preserves command icons/flags.
+Long labels use lazily allocated 2 KiB slabs (16 labels each), reused between configuration
+syncs; bookkeeping costs about 18 KiB, with at most 1 MiB of label storage.
 
 #### Help: `RF_MSG_HELP_REQUEST` (`0x2D`), `RF_MSG_HELP_STATUS` (`0x2E`), `RF_MSG_HELP_ANSWER` (`0x2F`)
 Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle and whose power state the Hub does not know (`docs/API.md` 4.11; the frames are unchanged). The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.

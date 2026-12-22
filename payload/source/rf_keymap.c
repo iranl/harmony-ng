@@ -1861,7 +1861,7 @@ typedef struct {
     rf_ev_kind_t kind;
     uint8_t slot;
     char param1[64];
-    char param2[64];
+    char param2[RF_CMD_LABEL_SIZE];
     char param3[32];
     char tr[16];
     char plug[64];
@@ -2333,7 +2333,7 @@ void *dispatch_worker(void *arg) {
             const char *dev_act = ev.action[0] ? ev.action : "tap";
             if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
                                ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
-            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
+            char body[1344], e_dev[192], e_cmd[2 * RF_CMD_LABEL_SIZE], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
                      "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
