@@ -1373,6 +1373,23 @@ const nn: Catalog = {
     download_note: 'Last ned eit gjenopprettingspunkt før store endringar.',
     bundle_hint: 'Alt, inkludert hub-ID-en. Inneheld passord og nøklar: hald han privat.',
     secret_hint: 'Inneheld passord: hald han privat.',
+    bundle_hint_no_secrets: 'Alt unnateke passord og nøklar, inkludert hub-ID-en.',
+    secrets: 'Ta med passord og nøklar',
+    secrets_hint:
+      'Av: ei gjenoppretting på denne huben beheld sine eigne, på ein annan hub skriv du dei inn på nytt.',
+    secrets_warning:
+      'Filene inneheld då Wi-Fi-passordet, passordhashane til kontoane, MQTT-passordet, passord og token for einingar og plugins, og Bluetooth-nøklane. Alle som har ei fil, kan bruke dei: del ho aldri.',
+    secrets_old_firmware:
+      'Fastvara på denne huben kan ikkje utelate passord og nøklar: nedlastingane inneheld dei. Del dei aldri.',
+    secrets_typed:
+      'Ein nøkkel du har skrive i adressa, teksten eller dataa til ein HTTP- eller TCP-kommando, blir verande i fila: sjekk før du deler ho.',
+    left_out:
+      'Ikkje i fila: passord eller nøklar for {parts}. Huben beheld sine eigne der han har dei.',
+    left_out_old_firmware:
+      'Denne fila har ingen passord eller nøklar for {parts}, og fastvara på denne huben ville sletta dei for MQTT og einingar. Oppdater huben først.',
+    secrets_kept: 'Huben beheldt sine eigne passord og nøklar: {parts}',
+    secrets_missing: 'Skriv inn desse passorda på nytt, eller par på nytt: {parts}',
+    secrets_removed: 'Desse passorda eller nøklane vart fjerna, fila har dei ikkje: {parts}',
     download_failed: 'Nedlastinga mislukkast: {error}',
     restore: 'Gjenopprett',
     type: 'Type tryggingskopi',
@@ -2562,7 +2579,7 @@ const nn: Catalog = {
     start: 'Gå tilbake',
     warn_title: 'Gå tilbake til den originale fastvara?',
     warn_message:
-      'Einingar, aktivitetar, knappeoppsett, kontoar, MQTT-innstillingar, Bluetooth-paringar, Wi-Fi-oppsettet og SSH-tilgang blir sletta. Lagre ein tryggingskopi først.',
+      'Einingar, aktivitetar, knappeoppsett, kontoar, MQTT-innstillingar, Bluetooth-paringar, Wi-Fi-oppsettet og SSH-tilgang blir sletta. Lagre ein tryggingskopi først, med passorda om du treng dei.',
     continue: 'Hald fram',
     confirm_title: 'Skriv {word} for å gå tilbake',
     confirm_message: 'Dette kan ikkje angrast frå appen. Skriv {word} for å stadfeste.',

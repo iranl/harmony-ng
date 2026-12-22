@@ -272,6 +272,7 @@ build_daemon() {
         payload/source/http_api_remotes.c \
         payload/source/http_api_ota.c \
         payload/source/http_api_backup.c \
+        payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
         payload/source/http_api_remote_plugins.c \
@@ -297,6 +298,7 @@ build_daemon() {
         payload/source/ir_encoder.c \
         $IR_SRC \
         payload/source/hw_action.c \
+        payload/source/device_command.c \
         payload/source/hub_led_ack.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \

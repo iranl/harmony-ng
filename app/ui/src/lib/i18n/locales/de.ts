@@ -1392,6 +1392,25 @@ const de: Catalog = {
     bundle_hint:
       'Alles, einschließlich der Hub-ID. Enthält Passwörter und Schlüssel: Geben Sie sie nicht weiter.',
     secret_hint: 'Enthält Passwörter: Geben Sie sie nicht weiter.',
+    bundle_hint_no_secrets:
+      'Alles außer den Passwörtern und Schlüsseln, einschließlich der Hub-ID.',
+    secrets: 'Passwörter und Schlüssel einschließen',
+    secrets_hint:
+      'Aus: Eine Wiederherstellung auf diesem Hub behält seine eigenen, auf einem anderen Hub geben Sie sie erneut ein.',
+    secrets_warning:
+      'Die Dateien enthalten dann das WLAN-Passwort, die Passwort-Hashes der Konten, das MQTT-Passwort, die Passwörter und Token von Geräten und Plugins sowie die Bluetooth-Schlüssel. Wer eine Datei hat, kann sie verwenden: Geben Sie sie nie weiter.',
+    secrets_old_firmware:
+      'Die Firmware dieses Hubs kann die Passwörter und Schlüssel nicht weglassen: Die Downloads enthalten sie. Geben Sie sie nie weiter.',
+    secrets_typed:
+      'Ein Schlüssel, den Sie in die Adresse, den Text oder die Daten eines HTTP- oder TCP-Befehls eingegeben haben, bleibt in der Datei: Prüfen Sie sie, bevor Sie sie weitergeben.',
+    left_out:
+      'Nicht in der Datei: Passwörter oder Schlüssel von {parts}. Der Hub behält seine eigenen, soweit vorhanden.',
+    left_out_old_firmware:
+      'Diese Datei enthält keine Passwörter oder Schlüssel für {parts}, und die Firmware dieses Hubs würde die von MQTT und von Geräten löschen. Aktualisieren Sie zuerst den Hub.',
+    secrets_kept: 'Der Hub hat seine eigenen Passwörter und Schlüssel behalten: {parts}',
+    secrets_missing: 'Geben Sie diese Passwörter erneut ein oder koppeln Sie erneut: {parts}',
+    secrets_removed:
+      'Diese Passwörter oder Schlüssel wurden entfernt, die Datei enthält sie nicht: {parts}',
     download_failed: 'Download fehlgeschlagen: {error}',
     restore: 'Wiederherstellen',
     type: 'Sicherungstyp',
@@ -2612,7 +2631,7 @@ const de: Catalog = {
     start: 'Zurückkehren',
     warn_title: 'Zur Originalfirmware zurückkehren?',
     warn_message:
-      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup.',
+      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup, mit den Passwörtern, falls Sie sie brauchen.',
     continue: 'Weiter',
     confirm_title: 'Geben Sie {word} ein, um zurückzukehren',
     confirm_message:

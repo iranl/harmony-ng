@@ -238,7 +238,7 @@ The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha
 | :--- | :--- | :--- |
 | `"string"` | Text value (e.g. IP address, host, MAC) | `<input type="text">` |
 | `"number"` | Numeric integer value (e.g. port, timeout) | `<input type="number">` |
-| `"password"` | Sensitive string (e.g. auth token, PIN) | `<input type="password">` |
+| `"password"` | Sensitive string (e.g. auth token, PIN); a backup leaves its value out unless asked for it (`docs/API.md` 9.1) | `<input type="password">` |
 | `"boolean"` | True / false toggle, saved as a JSON `true` / `false` (a new device gets `false` unless the field has a `default`) | `<input type="checkbox">` |
 
 ---

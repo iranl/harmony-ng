@@ -1369,6 +1369,23 @@ const it: Catalog = {
     download_note: 'Scarica un punto di ripristino prima di grandi modifiche.',
     bundle_hint: 'Tutto, ID dell’Hub compreso. Contiene password e chiavi: non condividerlo.',
     secret_hint: 'Contiene password: non condividerlo.',
+    bundle_hint_no_secrets: 'Tutto tranne le password e le chiavi, ID dell’Hub compreso.',
+    secrets: 'Includi password e chiavi',
+    secrets_hint:
+      'Disattivato: un ripristino su questo Hub mantiene le sue; su un altro Hub le inserisci di nuovo.',
+    secrets_warning:
+      'I file contengono allora la password Wi-Fi, gli hash delle password degli account, la password MQTT, le password e i token di dispositivi e plugin e le chiavi Bluetooth. Chi ne ha uno può usarle: non condividerlo mai.',
+    secrets_old_firmware:
+      'Il firmware di questo Hub non può escludere le password e le chiavi: i download le contengono. Non condividerli mai.',
+    secrets_typed:
+      'Una chiave digitata nell’indirizzo, nel testo o nei dati di un comando HTTP o TCP resta nel file: controlla prima di condividerlo.',
+    left_out: 'Non nel file: password o chiavi di {parts}. L’Hub mantiene le sue se le ha.',
+    left_out_old_firmware:
+      'Questo file non ha password o chiavi per {parts}, e il firmware di questo Hub cancellerebbe quelle di MQTT e dei dispositivi. Aggiorna prima l’Hub.',
+    secrets_kept: 'L’Hub ha mantenuto le proprie password e chiavi: {parts}',
+    secrets_missing: 'Inserisci di nuovo queste password o ripeti l’abbinamento: {parts}',
+    secrets_removed:
+      'Queste password o chiavi sono state rimosse, il file non le contiene: {parts}',
     download_failed: 'Download non riuscito: {error}',
     restore: 'Ripristina',
     type: 'Tipo di backup',
@@ -2570,7 +2587,7 @@ const it: Catalog = {
     start: 'Torna indietro',
     warn_title: 'Tornare al firmware originale?',
     warn_message:
-      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup.',
+      'Dispositivi, attività, mappature dei tasti, account, impostazioni MQTT, abbinamenti Bluetooth, la configurazione Wi-Fi e l’accesso SSH vengono eliminati. Fai prima un backup, con le password se ti serviranno.',
     continue: 'Continua',
     confirm_title: 'Digita {word} per tornare indietro',
     confirm_message: 'L’app non potrà annullarlo. Digita {word} per confermare.',
