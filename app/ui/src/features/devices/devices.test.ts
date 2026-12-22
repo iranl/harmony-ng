@@ -7,6 +7,7 @@ import {
   commandBadge,
   commandDetails,
   commandKey,
+  commandNetTransport,
   commandPlugin,
   commandsEditable,
   commandTransport,
@@ -246,6 +247,26 @@ describe('command rules', () => {
       expect(commandTransport(irTv, { name: 'Beacon', raw: 'BLEADV:0201' })).toBe('bluetooth');
       expect(commandTransport(irTv, { name: 'Mute', raw: PRONTO })).toBe('ir');
       expect(commandTransport(combined, { name: 'OK', raw: 'HID:07:0052' })).toBe('network');
+    });
+  });
+
+  describe('commandNetTransport', () => {
+    const httpDev: Device = { id: '4', name: 'AVR HTTP', type: 'HTTP', commands: [] };
+    const tcpDev: Device = { id: '5', name: 'AVR TCP', type: 'TCP', commands: [] };
+
+    it('resolves http and tcp on standalone and combined devices', () => {
+      expect(commandNetTransport(httpDev, { name: 'PowerOn' })).toBe('http');
+      expect(commandNetTransport(tcpDev, { name: 'PowerOn' })).toBe('tcp');
+      expect(commandNetTransport(combined, { name: 'Get', transport: 'http' })).toBe('http');
+      expect(commandNetTransport(combined, { name: 'Send', transport: 'tcp' })).toBe('tcp');
+      expect(commandNetTransport(combined, { name: 'Default' })).toBe('tcp');
+      expect(commandNetTransport(combined, { name: 'Odd', transport: 'zigbee' })).toBe('tcp');
+    });
+
+    it('returns null for non-network commands', () => {
+      expect(commandNetTransport(irTv, { name: 'Mute', raw: PRONTO })).toBeNull();
+      expect(commandNetTransport(stick, { name: 'Home' })).toBeNull();
+      expect(commandNetTransport(combined, { name: 'Home', transport: 'bt' })).toBeNull();
     });
   });
 

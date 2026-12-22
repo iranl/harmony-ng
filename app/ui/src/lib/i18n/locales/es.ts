@@ -2058,6 +2058,18 @@ const es: Catalog = {
     bt_reconnect: 'Reconexión',
     bt_auto_reconnect: 'Reconectar solo',
     bt_auto_reconnect_detail: 'El Hub vuelve a conectarse al host cuando un comando lo despierta.',
+    bt_identity: 'Identidad anunciada',
+    bt_identity_help:
+      'Lo que el Hub presenta al host cuando se conecta como teclado: su nombre Bluetooth y los identificadores de fabricante y producto de su registro SDP Device ID. Deje un campo vacío para el valor predeterminado del Hub. Cámbielos antes de emparejar o conectar un host al dispositivo.',
+    bt_name: 'Nombre Bluetooth',
+    bt_name_hint: 'Predeterminado: Harmony Keyboard',
+    bt_vendor_id: 'ID de fabricante',
+    bt_product_id: 'ID de producto',
+    bt_id_hint: 'Hexadecimal, de 0x0000 a 0xFFFF',
+    bt_name_invalid:
+      'El nombre Bluetooth debe tener de 1 a 63 caracteres, sin caracteres de control.',
+    bt_id_invalid:
+      'Un ID de fabricante o producto tiene de 1 a 4 dígitos hexadecimales, por ejemplo 0x000D.',
     bt_trigger: 'Reconectar tras',
     bt_trigger_hint:
       'El comando que despierta al host, como el PowerOn del enchufe inteligente al que está conectado.',
@@ -2790,6 +2802,35 @@ const es: Catalog = {
     rediscover_action: 'Publicar',
     rediscover_sent: 'Se pidió al Hub que vuelva a publicar sus entidades.',
     rediscover_failed: 'No enviado: {error}',
+  },
+  ha_bridge: {
+    title: 'Puente de Home Assistant',
+    state: 'Puente',
+    connected: 'Conectado',
+    disconnected: 'No conectado',
+    connected_since: 'Conectado desde {time}',
+    left_at: 'Desconectado en {time}',
+    instance: 'Instancia',
+    none_linked: 'Ninguna vinculada',
+    link_hint:
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+    copy_id: 'Copiar ID de instancia',
+    devices: 'Dispositivos',
+    devices_count: {
+      one: '{count} dispositivo',
+      other: '{count} dispositivos',
+    },
+    not_exported: {
+      one: '{count} ya no se exporta',
+      other: '{count} ya no se exportan',
+    },
+    load_failed: 'El Hub no envió el estado del puente: {error}',
+    forget: 'Olvidar instancia',
+    forget_title: '¿Olvidar la instancia de Home Assistant?',
+    forget_message:
+      'Se olvida la instancia guardada y se desconecta el puente. Los dispositivos sin referencias se eliminan; los demás siguen como ya no exportados hasta que desaparezcan sus referencias.',
+    forgotten: 'Instancia olvidada. Eliminados: {removed}, conservados: {kept}.',
+    forget_failed: 'No se olvidó: {error}',
   },
   logitech: {
     title: 'Modo compatible con Logitech',

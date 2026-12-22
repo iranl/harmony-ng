@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include "hw_action.h"
 #include "bt_common.h"
+#include "bt_identity_fields.h"
 #include "json_number.h"
 #include "plugin_mgr.h"
 #include "cmd_range.h"
@@ -1530,6 +1531,25 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             if (j_btc && cJSON_IsString(j_btc) && j_btc->valuestring) {
                 cJSON_AddStringToObject(cdev, "btTriggerCommandName", j_btc->valuestring);
             }
+
+            /* Identity advertised to this host (bt_identity.c): the default Logitech ids and
+             * "Harmony Keyboard" when missing; a value that cannot be used is left out with a
+             * note, so the default applies instead */
+            const cJSON *j_bvid = cJSON_GetObjectItemCaseSensitive(src_d, "btVendorId");
+            uint16_t bvid = 0;
+            int bvid_rc = hub_bt_identity_json_id(j_bvid, &bvid);
+            if (bvid_rc > 0) cJSON_AddNumberToObject(cdev, "btVendorId", bvid);
+            else if (bvid_rc < 0) fprintf(stderr, "[!] Config: device %s: btVendorId is not a number 0 to 65535 or a 0x... string, left out\n", id_str);
+            const cJSON *j_bpid = cJSON_GetObjectItemCaseSensitive(src_d, "btProductId");
+            uint16_t bpid = 0;
+            int bpid_rc = hub_bt_identity_json_id(j_bpid, &bpid);
+            if (bpid_rc > 0) cJSON_AddNumberToObject(cdev, "btProductId", bpid);
+            else if (bpid_rc < 0) fprintf(stderr, "[!] Config: device %s: btProductId is not a number 0 to 65535 or a 0x... string, left out\n", id_str);
+            const cJSON *j_bname = cJSON_GetObjectItemCaseSensitive(src_d, "btName");
+            char bname[HUB_BT_IDENTITY_NAME_MAX] = "";
+            int bname_rc = hub_bt_identity_json_name(j_bname, bname, sizeof(bname));
+            if (bname_rc > 0) cJSON_AddStringToObject(cdev, "btName", bname);
+            else if (bname_rc < 0) fprintf(stderr, "[!] Config: device %s: btName is not 1 to 63 printable characters, left out\n", id_str);
         }
 
         /* MQTT */

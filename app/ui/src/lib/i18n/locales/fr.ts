@@ -2082,6 +2082,16 @@ const fr: Catalog = {
     bt_reconnect: 'Reconnexion',
     bt_auto_reconnect: 'Se reconnecter seul',
     bt_auto_reconnect_detail: 'Le Hub se reconnecte à l’hôte quand une commande le réveille.',
+    bt_identity: 'Identité annoncée',
+    bt_identity_help:
+      'Ce que le Hub présente à l’hôte quand il se connecte en clavier : son nom Bluetooth et les identifiants vendeur et produit de son enregistrement SDP Device ID. Laissez un champ vide pour la valeur par défaut du Hub. Modifiez-les avant d’appairer ou de connecter un hôte à l’appareil.',
+    bt_name: 'Nom Bluetooth',
+    bt_name_hint: 'Défaut : Harmony Keyboard',
+    bt_vendor_id: 'ID vendeur',
+    bt_product_id: 'ID produit',
+    bt_id_hint: 'Hexadécimal, de 0x0000 à 0xFFFF',
+    bt_name_invalid: 'Le nom Bluetooth doit faire 1 à 63 caractères, sans caractère de contrôle.',
+    bt_id_invalid: 'Un ID vendeur ou produit fait 1 à 4 chiffres hexadécimaux, par exemple 0x000D.',
     bt_trigger: 'Se reconnecter après',
     bt_trigger_hint:
       'La commande qui réveille l’hôte, comme le PowerOn de la prise connectée qui l’alimente.',
@@ -2816,6 +2826,35 @@ const fr: Catalog = {
     rediscover_action: 'Publier',
     rediscover_sent: 'Le Hub va publier à nouveau ses entités.',
     rediscover_failed: 'Non envoyé : {error}',
+  },
+  ha_bridge: {
+    title: 'Pont Home Assistant',
+    state: 'Pont',
+    connected: 'Connecté',
+    disconnected: 'Non connecté',
+    connected_since: 'Connecté depuis {time}',
+    left_at: 'Parti le {time}',
+    instance: 'Instance',
+    none_linked: 'Aucune liée',
+    link_hint:
+      'Aucune instance Home Assistant n’est liée. Pour en lier une, activez la connexion, créez un jeton d’accès avec le rôle Administrateur dans Utilisateurs et accès et ajoutez l’intégration Harmony-NG dans Home Assistant.',
+    copy_id: 'Copier l’ID d’instance',
+    devices: 'Appareils',
+    devices_count: {
+      one: '{count} appareil',
+      other: '{count} appareils',
+    },
+    not_exported: {
+      one: '{count} n’est plus exporté',
+      other: '{count} ne sont plus exportés',
+    },
+    load_failed: 'Le Hub n’a pas envoyé l’état du pont : {error}',
+    forget: 'Oublier l’instance',
+    forget_title: 'Oublier l’instance Home Assistant ?',
+    forget_message:
+      'L’instance enregistrée est oubliée et le pont déconnecté. Les appareils sans référence sont supprimés ; les autres restent indiqués comme n’étant plus exportés tant que leurs références existent.',
+    forgotten: 'Instance oubliée. Supprimés : {removed}, conservés : {kept}.',
+    forget_failed: 'Non oubliée : {error}',
   },
   logitech: {
     title: 'Mode compatible Logitech',

@@ -313,6 +313,12 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
+4. **Bluetooth keyboards and BLE remotes as inputs**:
+   - The Hub has one BLE input slot, the Bluetooth remote slot. Put the BLE remote or keyboard in pairing mode, open **Settings → Bluetooth → Bluetooth remote**, choose **Scan for remotes**, pick the device and pair it. Its buttons are mapped per activity under **Key mapping**.
+   - Consumer Control usages (page `0x0C`) that the Hub has no name for are kept as `consumer_0x00ab` (four lower-case hex digits). Map one to a command like any other button, or receive it from Home Assistant or a plugin. Known usages keep their usual names (`home`, `back`, `select`, `play_pause`, `vol_up`, ...).
+   - A BLE keyboard paired in this slot sends key reports; only the keys the Hub maps are acted on (text forwarding to a Bluetooth host is not part of this input mode). A keyboard that needs a passkey, Classic Bluetooth input and USB receivers are not supported in this slot.
+   - The reverse direction, the Hub typing into a Bluetooth host, is under **Device settings → Bluetooth → Advertised identity**: a host may receive its own Bluetooth name and SDP Device ID (vendor and product id). A host usually keeps what it read while pairing, so pair it again after changing them.
+
 ---
 
 ### Type with a BLE keyboard

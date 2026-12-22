@@ -168,12 +168,20 @@ void stop_pairing_after_success(void) {
 
 void *hub_button_worker(void *arg) {
     (void)arg;
-    int btn_fd = open("/dev/input/event0", O_RDONLY);
-    if (btn_fd < 0) {
-        printf("[-] Warning: cannot open /dev/input/event0 for Hub Pair button: %s\n", strerror(errno));
+    /* The Hub's Pair button is event0. On another Linux system event0 may be a keyboard, whose
+     * every key would start pairing: RF_PAIR_BUTTON_DEV names the button's node, "none" none. */
+    const char *dev = getenv("RF_PAIR_BUTTON_DEV");
+    if (!dev || !dev[0]) dev = "/dev/input/event0";
+    if (strcmp(dev, "none") == 0) {
+        printf("[*] No Pair button (RF_PAIR_BUTTON_DEV=none)\n");
         return NULL;
     }
-    printf("[+] Hub Pair button listener started on /dev/input/event0\n");
+    int btn_fd = open(dev, O_RDONLY);
+    if (btn_fd < 0) {
+        printf("[-] Warning: cannot open %s for Hub Pair button: %s\n", dev, strerror(errno));
+        return NULL;
+    }
+    printf("[+] Hub Pair button listener started on %s\n", dev);
 
     struct input_event ev;
     while (g_running) {

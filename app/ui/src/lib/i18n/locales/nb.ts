@@ -2054,6 +2054,17 @@ const nb: Catalog = {
     bt_reconnect: 'Koble til igjen',
     bt_auto_reconnect: 'Koble til igjen automatisk',
     bt_auto_reconnect_detail: 'Huben kobler seg til verten igjen når en kommando vekker den.',
+    bt_identity: 'Annonsert identitet',
+    bt_identity_help:
+      'Det Huben viser verten når den kobler til som tastatur: Bluetooth-navnet og leverandør- og produkt-ID-en i SDP Device ID-oppføringen. La et felt stå tomt for Hubens standardverdi. Endre dem før du parer eller kobler en vert til enheten.',
+    bt_name: 'Bluetooth-navn',
+    bt_name_hint: 'Standard: Harmony Keyboard',
+    bt_vendor_id: 'Leverandør-ID',
+    bt_product_id: 'Produkt-ID',
+    bt_id_hint: 'Heksadesimalt, 0x0000 til 0xFFFF',
+    bt_name_invalid: 'Bluetooth-navnet må være 1 til 63 tegn, uten kontrolltegn.',
+    bt_id_invalid:
+      'En leverandør- eller produkt-ID har 1 til 4 heksadesimale sifre, for eksempel 0x000D.',
     bt_trigger: 'Koble til igjen etter',
     bt_trigger_hint:
       'Kommandoen som vekker verten, for eksempel PowerOn for smartpluggen den står i.',
@@ -2777,6 +2788,35 @@ const nb: Catalog = {
     rediscover_action: 'Publiser',
     rediscover_sent: 'Ba huben publisere entitetene sine på nytt.',
     rediscover_failed: 'Ikke sendt: {error}',
+  },
+  ha_bridge: {
+    title: 'Home Assistant-bro',
+    state: 'Bro',
+    connected: 'Tilkoblet',
+    disconnected: 'Ikke tilkoblet',
+    connected_since: 'Tilkoblet siden {time}',
+    left_at: 'Koblet fra {time}',
+    instance: 'Instans',
+    none_linked: 'Ingen koblet til',
+    link_hint:
+      'Ingen Home Assistant-instans er koblet til. Slå på innlogging, lag et tilgangstoken med rollen Administrator under Brukere og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+    copy_id: 'Kopier instans-ID',
+    devices: 'Enheter',
+    devices_count: {
+      one: '{count} enhet',
+      other: '{count} enheter',
+    },
+    not_exported: {
+      one: '{count} ikke lenger eksportert',
+      other: '{count} ikke lenger eksportert',
+    },
+    load_failed: 'Huben sendte ikke brostatusen: {error}',
+    forget: 'Glem instans',
+    forget_title: 'Glemme Home Assistant-instansen?',
+    forget_message:
+      'Den lagrede instansen blir glemt og broen koblet fra. Enheter uten referanser fjernes; de andre blir stående som ikke lenger eksportert til referansene er borte.',
+    forgotten: 'Instans glemt: {removed} fjernet, {kept} beholdt.',
+    forget_failed: 'Ikke glemt: {error}',
   },
   logitech: {
     title: 'Logitech-kompatibel modus',
