@@ -264,7 +264,8 @@ export async function fakeHub(
     push(next) {
       status = next;
       seq += 1;
-      socket!.send(JSON.stringify({ type: 'rf_status', seq, ts: seq, ...next }));
+      // Before the app opened its socket, the snapshot brings it.
+      socket?.send(JSON.stringify({ type: 'rf_status', seq, ts: seq, ...next }));
     },
   };
 }

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Gzips every file in dist/ and checks two budgets (docs/UI_DESIGN.md section 16):
 // - the first load: index.html, what it loads (scripts, preloads, stylesheets) and the largest
-//   translation, the most a browser fetches before the Remote tab works;
+//   language, the most a browser fetches before the Remote tab works;
 // - the whole app, every file the Hub's update package carries: the app is stored gzipped on the
 //   Hub's flash (/cache/www/app, build/build_webui.py), so this sum is the room it takes there.
 //   RAM: while the Hub serves the app, hub_daemon's static cache bounds it (at most 256 KB on a
 //   32 MB Hub, the rest streamed from flash, http_server.c). An online update holds the package,
 //   the app included, in /tmp (update.sh), where each file takes whole 4 KB pages: about 1 MB for
 //   the 186 files of main, so there the number of files counts more than this sum.
-import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, relative, sep } from 'node:path';
+// With `--json <file>`, writes the sizes to that file instead of checking the budgets: each
+// firmware release records them (scripts/app_size.py).
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
@@ -47,17 +50,30 @@ async function firstLoadFiles() {
   return new Set(['index.html', ...references.filter((path) => !/^[a-z]+:/i.test(path))]);
 }
 
+/** `file` of dist/ and the chunks it imports statically, theirs included. */
+async function withImports(file, found = new Set()) {
+  if (found.has(file)) return found;
+  found.add(file);
+  const code = await readFile(join(DIST_DIR, file), 'utf8');
+  for (const [, chunk] of code.matchAll(/\b(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g)) {
+    await withImports(`${dirname(file)}/${chunk}`, found);
+  }
+  return found;
+}
+
 /**
- * The translations loaded on demand: Vite names a dynamic import's chunk after its module
- * (`assets/fr-<hash>.js` for `locales/fr.ts`). English is in the first load already.
+ * The languages, of which a visit loads one: Vite names a dynamic import's chunk after its module
+ * (`assets/fr-<hash>.js` for `locales/fr.ts`).
  */
-async function translationFiles(rows) {
+async function languageFiles(rows) {
   const codes = (await readdir(LOCALES_DIR))
-    .filter((name) => name.endsWith('.ts') && name !== 'en.ts')
+    .filter((name) => name.endsWith('.ts'))
     .map((name) => name.slice(0, -'.ts'.length));
-  return rows.filter((row) =>
-    codes.some((code) => new RegExp(`^${code}-[\\w-]+\\.js$`).test(basename(row.file))),
-  );
+  return codes.map((code) => {
+    const row = rows.find(({ file }) => new RegExp(`^${code}-[\\w-]+\\.js$`).test(basename(file)));
+    if (!row) throw new Error(`No chunk of the language "${code}" found in dist/assets.`);
+    return row.file;
+  });
 }
 
 function check(name, bytes, budget) {
@@ -71,6 +87,7 @@ function check(name, bytes, budget) {
 }
 
 async function main() {
+  const { json } = parseArgs({ options: { json: { type: 'string' } } }).values;
   let paths;
   try {
     paths = await collectFiles(DIST_DIR);
@@ -97,13 +114,7 @@ async function main() {
   }
 
   const first = await firstLoadFiles();
-  const translations = await translationFiles(rows);
-  if (translations.length === 0) {
-    // Without them the first load would be measured without a translation: say so, not pass.
-    console.error('No translation chunk found in dist/assets: the first load cannot be measured.');
-    process.exitCode = 1;
-    return;
-  }
+  const languages = await languageFiles(rows);
 
   const totalRaw = rows.reduce((sum, row) => sum + row.raw, 0);
   const totalGzip = rows.reduce((sum, row) => sum + row.gzip, 0);
@@ -115,7 +126,7 @@ async function main() {
     `${'File'.padEnd(fileWidth)}  ${'Raw'.padStart(rawWidth)}  ${'Gzip'.padStart(gzipWidth)}  First load`,
   );
   for (const row of rows) {
-    const mark = first.has(row.file) ? 'yes' : translations.includes(row) ? 'one of' : '';
+    const mark = first.has(row.file) ? 'yes' : languages.includes(row.file) ? 'one of' : '';
     console.log(
       `${row.file.padEnd(fileWidth)}  ${kibibytes(row.raw).padStart(rawWidth)}  ${kibibytes(row.gzip).padStart(gzipWidth)}  ${mark}`,
     );
@@ -124,9 +135,20 @@ async function main() {
     `${'Total'.padEnd(fileWidth)}  ${kibibytes(totalRaw).padStart(rawWidth)}  ${kibibytes(totalGzip).padStart(gzipWidth)}`,
   );
 
-  const firstGzip =
-    rows.filter((row) => first.has(row.file)).reduce((sum, row) => sum + row.gzip, 0) +
-    Math.max(...translations.map((row) => row.gzip));
+  // Each language with the chunks only it needs: what the page loads already counts once.
+  const gzipOf = (files) =>
+    rows.filter((row) => files.has(row.file)).reduce((sum, row) => sum + row.gzip, 0);
+  const firstLoads = await Promise.all(
+    languages.map(async (file) => gzipOf(new Set([...first, ...(await withImports(file))]))),
+  );
+  const firstGzip = Math.max(...firstLoads);
+
+  if (json !== undefined) {
+    const sizes = { first_load: firstGzip, whole_app: totalGzip, files: rows.length };
+    await writeFile(json, `${JSON.stringify(sizes)}\n`);
+    return;
+  }
+
   const firstOk = check('first load', firstGzip, FIRST_LOAD_BUDGET_BYTES);
   const wholeOk = check('whole app', totalGzip, WHOLE_APP_BUDGET_BYTES);
   if (!firstOk || !wholeOk) process.exitCode = 1;
