@@ -34,6 +34,7 @@
 #include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
+#include "remote/remote_input.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -411,6 +412,27 @@ int main(void) {
             g_browse_dev = 0;
             CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
                   "OK after Back and the same page again does not send the entry that asked");
+            {
+                /* the Devices key under the screen, reported as a touch: the list, then the same
+                 * device again */
+                bool cap = g_cap_buttons_enabled, hint = g_key_hint_pending;
+                g_cap_buttons_enabled = true;
+                bool syncing = g_is_syncing_config;
+                g_key_hint_pending = false; /* the key hint takes the touch first */
+                g_is_syncing_config = false; /* the chunks above mark a sync, which ignores touches */
+                device_browser_activate(2);
+                handle_screen_touch_tap(FB_WIDTH - 10, FB_HEIGHT + 10);
+                bool to_list = g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1;
+                device_browser_activate(0);
+                CHECK(to_list && g_browse_dev == 0 && !device_browser_ok_confirm() &&
+                          !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                      "OK after a touch of the Devices key and the same device again does not send the entry that asked");
+                g_cap_buttons_enabled = cap;
+                g_key_hint_pending = hint;
+                g_is_syncing_config = syncing;
+                g_current_view = VIEW_DEVICE_BROWSER;
+                g_browse_dev = 0;
+            }
 
             /* a held Confirm entry does not send without asking; a held plain one does */
             {

@@ -515,24 +515,6 @@ ui_view_t device_browser_parent(void) {
     return s_card_view >= 0 ? (ui_view_t)s_card_view : VIEW_DEVICE_BROWSER;
 }
 
-void open_device_browser(void) {
-    ui_clear_activity_confirm();
-    g_current_view = VIEW_DEVICE_BROWSER;
-    g_browse_dev = -1;
-    g_browse_sel = 0;
-    s_card_view = -1;
-    s_parent_scroll = 0;
-}
-
-void open_device_from_card(int dev) {
-    if (dev < 0 || dev >= g_rf_device_count) return;
-    s_card_view = (int)g_current_view;
-    g_current_view = VIEW_DEVICE_BROWSER;
-    g_browse_dev = dev;
-    g_browse_sel = 0;
-}
-
-/* From a device back to the card it was opened from, or to the device list */
 /* A pending "Press again to confirm" belongs to the entry that asked: once the selection moves,
  * another entry is sent, or the page is left, OK no longer sends it */
 static void device_confirm_drop(void) {
@@ -543,6 +525,26 @@ static void device_confirm_drop(void) {
     show_notice(NULL, 0);
 }
 
+void open_device_browser(void) {
+    ui_clear_activity_confirm();
+    device_confirm_drop(); /* every way back to a device page comes through here or below */
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    g_browse_sel = 0;
+    s_card_view = -1;
+    s_parent_scroll = 0;
+}
+
+void open_device_from_card(int dev) {
+    if (dev < 0 || dev >= g_rf_device_count) return;
+    device_confirm_drop();
+    s_card_view = (int)g_current_view;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = dev;
+    g_browse_sel = 0;
+}
+
+/* From a device back to the card it was opened from, or to the device list */
 void device_browser_back(void) {
     device_confirm_drop();
     if (g_browse_dev >= 0 && s_card_view >= 0) {
