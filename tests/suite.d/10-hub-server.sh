@@ -15,6 +15,7 @@ echo "[-] Hub server: route checks (map saves, custom icons, query parameters, l
 python3 "$SCRIPT_DIR/test_hub_route_checks.py"
 # backup bundle with every section (six slot maps, slot table, keys) under AddressSanitizer
 python3 "$SCRIPT_DIR/test_backup_bundle_all.py"
+python3 "$SCRIPT_DIR/test_backup_secrets.py"
 build_test -Wall -O2 -fsanitize=float-cast-overflow -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" \
     -o "$BUILD_DIR/test_config_values" "$SCRIPT_DIR/test_config_values.c" "$REPO_ROOT/payload/source/config_sanitize.c" \
     "$REPO_ROOT/payload/source/timezone_db.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_config_values"

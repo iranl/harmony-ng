@@ -2308,6 +2308,10 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
                              "mqtt": False, "settings": False, "bt_keys": False, "warnings": []}
     warnings: List[str] = stats["warnings"]
 
+    if bundle.get("secrets_left_out"):
+        warnings.append("This bundle was downloaded without its passwords and keys: enter them again, or download "
+                        "it with them (/export/bundle?secrets=1)")
+
     dev_obj = None
     dev_data = bundle.get("devices")
     if dev_data:

@@ -342,14 +342,14 @@ static int device_net_fields_valid(const cJSON *p) {
     return 1;
 }
 
-/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
 /* The port used: 0 or none means the default of the scheme (443 with TLS, else 80) */
 static int net_effective_port(const cJSON *port, int tls) {
     int v = cJSON_IsNumber(port) ? port->valueint : 0;
     return v > 0 ? v : (tls ? 443 : 80);
 }
 
-static int net_address_changes(const cJSON *p, const cJSON *dev) {
+/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
+int net_address_changes(const cJSON *p, const cJSON *dev) {
     const cJSON *nt = cJSON_GetObjectItemCaseSensitive(p, "netTls");
     int old_tls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "netTls"));
     int new_tls = nt ? cJSON_IsTrue(nt) : old_tls;

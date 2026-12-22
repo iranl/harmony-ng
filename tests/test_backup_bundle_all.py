@@ -106,7 +106,7 @@ def main():
             f.write(b"\x01\x02\x03keys")
         write(os.path.join(d, "bt_host_profiles"), "00:11:22:33:44:03 ps3\n")
 
-        st, bundle = hub.http_get("/export/bundle")
+        st, bundle = hub.http_get("/export/bundle?secrets=1")
         check(st == 200 and isinstance(bundle, dict), "bundle exported", str(st))
         bundle = bundle if isinstance(bundle, dict) else {}
         for n in range(1, 7):

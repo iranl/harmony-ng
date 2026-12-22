@@ -10,6 +10,7 @@ Features:
 - Creates an initial GOLDEN backup per Hub (never overwritten)
 - Creates timestamped rolling backups of /data/harmony, configs, and system files
 - File names carry the Hub's id (its Wi-Fi MAC), so several Hubs can share one folder
+- Leaves nothing out, unlike the web app's backup: the archives hold the passwords and keys too
 - Rotates each Hub's rolling backups: the newest 5, plus the newest of each of the
   8 weeks before them
 """
@@ -385,6 +386,8 @@ def backup_hub(
             else:
                 print("[!] Rolling backup failed; older backups were kept.")
                 return False
+        print("[i] This is a full copy, passwords and keys included (Wi-Fi, accounts, MQTT, devices, Bluetooth): "
+              "keep it private.")
 
         # 3. Rotate this Hub's rolling backups (only archives that passed the check exist)
         stale = backups_to_remove(list(backup_dir.glob(f"hub_backup_{tag}_*.tar")))
