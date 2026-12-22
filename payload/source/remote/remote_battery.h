@@ -31,9 +31,9 @@
  *   - while charging it rises with the corrected reading and never falls (the charge only goes
  *     up on the cradle);
  *   - the first reading sets it, unless remote_ui restarted without a reboot: then the filter goes
- *     on from the percentage of the run before (remote_battery_state_load()); a change of the charging state keeps the last value (the
- *     reading right after it is taken under the load or the charge current) until a rested or
- *     charging reading moves it.
+ *     on from the percentage of the run before (remote_battery_state_load());
+ *   - a change of the charging state keeps the last value (the reading right after it is taken
+ *     under the load or the charge current) until a rested or charging reading moves it.
  *
  * The charging state itself is debounced: lifting the remote off the cradle or setting it down
  * flips it several times within seconds, so a change counts only after it held for

@@ -52,6 +52,7 @@ bool is_usb_hardware_connected(void);
 void read_remote_battery(void);
 /* At the start, before the first reading: go on from the percentage of the run before */
 void restore_remote_battery(void);
+extern const char *g_batt_state_file; /* REMOTE_BATT_STATE_FILE; a test sets its own */
 time_t ui_wall_time(void);
 void stop_usbeth_and_dropbear(void);
 void start_usbeth_and_dropbear(void);

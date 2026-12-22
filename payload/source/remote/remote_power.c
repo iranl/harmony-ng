@@ -471,6 +471,7 @@ static pthread_mutex_t s_batt_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The state for the next run (remote_battery.h); only once restore_remote_battery() ran */
 static bool s_batt_state_kept = false;
+const char *g_batt_state_file = REMOTE_BATT_STATE_FILE;
 
 static void keep_batt_state(void) {
     static uint8_t s_pct = 0xFF;
@@ -483,7 +484,7 @@ static void keep_batt_state(void) {
     s_pct = s_batt_filter.pct;
     s_offset_mv = s_batt_filter.chg_offset_mv;
     s_saved_ms = now_ms;
-    remote_battery_state_save(&s_batt_filter, REMOTE_BATT_STATE_FILE, now_ms);
+    remote_battery_state_save(&s_batt_filter, g_batt_state_file, now_ms);
 }
 
 static void read_remote_battery_locked(void) {
@@ -571,7 +572,7 @@ static void read_remote_battery_locked(void) {
 void restore_remote_battery(void) {
     pthread_mutex_lock(&s_batt_lock);
     remote_battery_filter_init(&s_batt_filter);
-    if (remote_battery_state_load(&s_batt_filter, REMOTE_BATT_STATE_FILE, get_monotonic_ms())) {
+    if (remote_battery_state_load(&s_batt_filter, g_batt_state_file, get_monotonic_ms())) {
         s_batt_filter.last_drop_ms = get_boot_ms(); /* the slow drop counts from here */
         s_filtered_pct = s_batt_filter.pct;
         printf("[+] Battery: going on from %u%% of the run before\n", (unsigned)s_filtered_pct);

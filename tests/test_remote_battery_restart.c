@@ -40,17 +40,24 @@ static int run(const char *vbat, bool rested) {
 }
 
 int main(void) {
-    /* the real path in /tmp; a test that runs the whole remote_ui may have left one */
-    remove(REMOTE_BATT_STATE_FILE);
+    /* a file of its own, not the real path in /tmp: another run on this machine may use that one */
+    const char *dir = getenv("HARMONY_MOCK_DIR");
+    char state[256];
+    if (!dir || snprintf(state, sizeof(state), "%s/battery_state", dir) >= (int)sizeof(state)) {
+        printf("[-] HARMONY_MOCK_DIR is not set, or too long\n");
+        return 1;
+    }
+    g_batt_state_file = state;
+    remove(state);
     put(PMIC "powersource", "battery\n");
     put(PMIC "charger", "0\n");
     CHECK(run("3.840\n", false) == 72, "the first run after a boot takes its first reading");
     CHECK(run("3.950\n", true) == 100, "rested: 100 %");
     CHECK(run("3.840\n", false) == 100, "restarted under load: still 100 %");
     CHECK(run("3.840\n", true) == 72, "a rested reading sets it");
-    remove(REMOTE_BATT_STATE_FILE);
+    remove(state);
     CHECK(run("3.871\n", false) == 81, "a reboot (/tmp empty): the first reading again");
-    remove(REMOTE_BATT_STATE_FILE);
+    remove(state);
     if (g_failures) { printf("[-] %d battery restart checks failed\n", g_failures); return 1; }
     printf("[+] All battery restart checks passed\n");
     return 0;
