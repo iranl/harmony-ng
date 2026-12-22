@@ -1,0 +1,57 @@
+name: C Checks
+
+# Memory errors and undefined behaviour in the C code: the C tests of the firmware suite under
+# AddressSanitizer and UndefinedBehaviorSanitizer (tests/sanitize.sh), and cppcheck
+# (tests/run_cppcheck.sh). tests/suite.d/README.md says how to run them locally. Runs only when
+# C code, the C tests or these scripts change.
+on:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - '**.c'
+      - '**.h'
+      - 'build/compile_all.sh'
+      - 'tests/run_mock_suite.sh'
+      - 'tests/run_cppcheck.sh'
+      - 'tests/sanitize.sh'
+      - 'tests/suite.d/**'
+      - '!tests/suite.d/*host-tools*'
+      - '.github/workflows/c-checks.yml'
+  pull_request:
+    branches: [ '**' ]
+    paths: *paths
+
+# A new push to a pull request cancels the run of its older head; runs on main are never
+# cancelled (each push to main keeps its own group, its commit). Same rule as ci.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  sanitizers:
+    name: C Tests (ASan, UBSan)
+    # Same pinned image as the firmware tests: the same gcc builds the tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the C tests under the sanitizers
+        run: SUITE_SANITIZE=1 bash tests/run_mock_suite.sh
+
+  cppcheck:
+    name: Static Analysis (cppcheck)
+    # The image pins the cppcheck version, so a new one does not bring new findings by itself
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install cppcheck
+        run: |
+          # as in ci.yml: a failing source of the runner image does not stop the step
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y cppcheck
+      - name: Run cppcheck
+        run: tests/run_cppcheck.sh
