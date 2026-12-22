@@ -10,6 +10,7 @@
 #include "atomic_file.h"
 #include "resource_cache.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "hub_log.h"
 
 #define ORCH_LOG(fmt, ...) do { \
@@ -831,13 +832,16 @@ static int execute_step(const orch_step_t *step, int nr) {
                 /* hub_btstack's commands are connect_host / disconnect_host [<bdaddr>]; it has no
                    CONNECT or DISCONNECT and dropped them */
                 char addr[32];
+                bt_inst_id_t inst;
                 if (step->device_id[0] && strncmp(step->device_id, "bt_", 3) != 0 &&
-                    hw_device_bt_host(step->device_id, addr, sizeof(addr))) {
+                    hw_device_bt_host_inst(step->device_id, addr, sizeof(addr), inst)) {
                     char cmd[64];
                     snprintf(cmd, sizeof(cmd), "connect_host %s", addr);
-                    rc = hub_send_btstack_cmd(cmd);
+                    rc = hub_send_btstack_cmd_to(inst, cmd);
                 } else {
-                    rc = hub_send_btstack_cmd("connect_host");
+                    /* no device: the default host of the adapter with the HID host role */
+                    bt_route_role(BT_ROLE_HID_HOST, inst);
+                    rc = hub_send_btstack_cmd_to(inst, "connect_host");
                 }
             } else if (strcasecmp(step->command_name, "DISCONNECT") == 0) {
                 /* With a device: close that device's host link (power off, see orchestrator_queue.c) */
@@ -846,7 +850,8 @@ static int execute_step(const orch_step_t *step, int nr) {
                     hw_device_bt_host(step->device_id, addr, sizeof(addr))) {
                     rc = hw_device_bt_disconnect(step->device_id);
                 } else {
-                    rc = hub_send_btstack_cmd("disconnect_host");
+                    /* no device: every host of every adapter */
+                    rc = bt_route_send_all("disconnect_host") > 0 ? 0 : -1;
                 }
             } else {
                 /* To the host of the step's device. Without it the key went to whichever host
@@ -1437,7 +1442,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
     write_activity_target(target_activity_id);
     note_activity_switch();
     if (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0) {
-        hub_send_btstack_cmd("stop_reconnect\n");
+        bt_route_send_all("stop_reconnect\n"); /* every adapter's hub_btstack */
     }
 
     orch_build_set_warm(hint, hint_n);

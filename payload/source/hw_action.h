@@ -388,9 +388,10 @@ void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
 void hw_set_macro_handler(hw_macro_handler_t handler);
 
-/* Runs a saved Bluetooth script (bt_script.h) on the host bdaddr; hub_daemon registers
- * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
-typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
+/* Runs a saved Bluetooth script (bt_script.h) on the host bdaddr through hub_btstack instance inst
+ * (bt_route.h); hub_daemon registers bt_script_start_to(). Without a handler (the unit tests) such
+ * a command answers -1. */
+typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *inst, const char *bdaddr, const char *script);
 void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
 
 /*
@@ -402,6 +403,9 @@ int hw_bt_release_all(void);
 /* The Bluetooth host a device's keys go to: its bdaddr in config/devices.json; for a device of
  * type BT without one, the default host. 1 and the address in out, 0 when the device has none. */
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen);
+/* The same, and the device's hub_btstack instance (bt_route.h) in inst (BT_ADAPTER_ID_MAX + 1
+ * bytes; may be NULL): "default" when the device is not found */
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst);
 /* Closes the Bluetooth link of a device's host (disconnect_host <addr> to hub_btstack), as the
  * stock firmware does after a Bluetooth device's power-off command. 0 when sent, -1 without a host. */
 int hw_device_bt_disconnect(const char *device_id);

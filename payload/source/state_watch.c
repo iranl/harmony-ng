@@ -30,6 +30,7 @@
 #include "config_store.h"
 #include "http_api_ota.h"
 #include "device_state.h"
+#include "bt_route.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -50,30 +51,10 @@
 
 #define BT_STATUS_DIR "/tmp"
 #define BT_STATUS_NAME "hub_btstack_status.json"
-#define BT_STATUS_FILE BT_STATUS_DIR "/" BT_STATUS_NAME
 #define RF_API_PORT 8092
 #define WATCH_INTERVAL_US 1000000   /* without inotify: everything once a second */
 #define BT_RECHECK_MS 5000          /* with inotify: the status file again at least this often */
 #define UPDATE_RECHECK_MS 1000      /* the update state at least this often */
-
-/* NULL when the file cannot be read; *missing then says whether it does not exist (ENOENT) */
-static char *read_small_file(const char *path, size_t max_len, int *missing) {
-    *missing = 0;
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        *missing = errno == ENOENT;
-        return NULL;
-    }
-    char *buf = (char *)malloc(max_len + 1);
-    if (!buf) {
-        fclose(f);
-        return NULL;
-    }
-    size_t n = fread(buf, 1, max_len, f);
-    fclose(f);
-    buf[n] = '\0';
-    return buf;
-}
 
 static int rf_api_port(void) {
 #ifdef TEST_HARNESS
@@ -344,7 +325,10 @@ static void *state_watch_thread(void *arg) {
                     const struct inotify_event *ev = (const struct inotify_event *)ptr;
                     if (ev->len > 0) {
                         const char *name = NULL;
-                        if (strcmp(ev->name, BT_STATUS_NAME) == 0) bt_due = 1;
+                        /* hub_btstack_status.json, or hub_btstack_status-<id>.json of another
+                         * adapter's instance (bt_route.h) */
+                        if (strcmp(ev->name, BT_STATUS_NAME) == 0 ||
+                            (strncmp(ev->name, "hub_btstack_status-", 19) == 0 && strstr(ev->name, ".json"))) bt_due = 1;
                         else if (strcmp(ev->name, "devices.json") == 0) name = "devices";
                         else if (strcmp(ev->name, "activities.json") == 0) name = "activities";
                         else if (strcmp(ev->name, "settings.json") == 0) name = "settings";
@@ -369,16 +353,15 @@ static void *state_watch_thread(void *arg) {
             bt_due = 0;
             bt_last = now_ms();
             int missing = 0;
-            char *raw = read_small_file(BT_STATUS_FILE, 16384, &missing);
+            /* every adapter's hub_btstack in one object (bt_route_status_merged) */
+            cJSON *bt = bt_route_status_merged(&missing);
             /* no file at all: hub_btstack has not written one, or it is gone; the bt_link
              * devices are then not seen (13.2). A file that is there but could not be read
              * (open error, no memory) feeds nothing, as a file that does not parse */
             /* while hub_btstack pushes its link events (bt_ack.c) they drive the bt_link
              * state and device_state ignores this feed; it counts for a hub_btstack that
              * sends none (an older one) */
-            if (!raw && missing) device_state_feed_bt_status(NULL);
-            cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
-            free(raw);
+            if (!bt && missing) device_state_feed_bt_status(NULL);
             if (bt) {
                 /* the bt_link device state, also without a WebSocket or MQTT client (13.2) */
                 device_state_feed_bt_status(bt);

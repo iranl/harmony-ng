@@ -5,6 +5,7 @@
 #include "ha_bridge.h"
 #include "config_store.h"
 #include "bt_common.h"
+#include "bt_route.h"
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
@@ -58,6 +59,8 @@ static const char *map_body_problem(const char *body, int *code) {
     return problem;
 }
 #include <sys/un.h>
+#include <signal.h>
+#include <errno.h>
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "utf8_cut.h"
@@ -75,35 +78,62 @@ static void mark_rf_sync_pending(int slot, const char *diff) {
     }
 }
 
-/* hub_btstack's status file as a whole (a fixed buffer cut a long one, and a cut file does not
- * parse); same size limit as GET /api/bt-status. NULL: no file, empty, too big or not JSON */
-#define BT_STATUS_FILE_MAX 32768
-static cJSON *read_bt_status_json(void) {
-    FILE *f = fopen("/tmp/hub_btstack_status.json", "r");
-    if (!f) return NULL;
-    cJSON *j = NULL;
-    long sz = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
-    if (sz > 0 && sz < BT_STATUS_FILE_MAX && fseek(f, 0, SEEK_SET) == 0) {
-        char *buf = (char *)malloc((size_t)sz + 1);
-        if (buf) {
-            size_t n = fread(buf, 1, (size_t)sz, f);
-            buf[n] = '\0';
-            j = cJSON_Parse(buf);
-            free(buf);
+/* The hub_btstack instance (bt_route.h) of the device with id dev_id: its "btAdapter", else the
+ * role's */
+static void device_bt_inst(const char *dev_id, bt_role_t role, bt_inst_id_t out) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *dev = NULL, *found = NULL;
+    const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    cJSON_ArrayForEach(dev, list) {
+        const cJSON *jid = cJSON_GetObjectItemCaseSensitive(dev, "id");
+        char id[32];
+        if (cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
+        else if (cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
+        else continue;
+        if (dev_id && dev_id[0] && strcmp(id, dev_id) == 0) {
+            found = dev;
+            break;
         }
     }
-    fclose(f);
-    return j;
+    bt_route_device(found, role, out);
+    config_store_release(&snap);
 }
 
-/* hub_btstack's pin.state (bt-status) compared with state: 1 equal, 0 different, -1 unknown (no
- * status file, or a hub_btstack without PIN support) */
-static int bt_pin_state_is(const char *state) {
-    cJSON *j = read_bt_status_json();
-    cJSON *ps = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "pin"), "state");
-    int r = cJSON_IsString(ps) ? strcmp(ps->valuestring, state) == 0 : -1;
-    cJSON_Delete(j);
-    return r;
+/* The hub_btstack instance of a Bluetooth host: the device with that "bdaddr" decides, else the
+ * HID host role (bt_route_addr) */
+static void host_bt_inst(const char *bdaddr, bt_inst_id_t out) {
+    cfg_snap_t *snap = NULL;
+    bt_route_addr(config_store_devices_acquire(&snap), bdaddr, BT_ROLE_HID_HOST, out);
+    config_store_release(&snap);
+}
+
+/* The status file of the instance with the Bluetooth LE remote (a fixed buffer cut a long one,
+ * and a cut file does not parse). NULL: no file, empty, too big or not JSON */
+static cJSON *read_bt_status_json(void) {
+    bt_inst_id_t inst;
+    bt_route_role(BT_ROLE_BLE_REMOTE, inst);
+    return bt_route_status_of(inst, NULL);
+}
+
+/* The instance whose pin.state is "waiting" in inst: 1 found, 0 none waits, -1 unknown (no status
+ * file, or a hub_btstack without PIN support; inst is then the HID host role's) */
+static int bt_pin_waiting_inst(bt_inst_id_t inst) {
+    bt_inst_id_t ids[BT_ADAPTERS_MAX];
+    int n = bt_route_instances(ids), known = 0;
+    for (int i = 0; i < n; i++) {
+        cJSON *j = bt_route_status_of(ids[i], NULL);
+        cJSON *ps = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "pin"), "state");
+        int waiting = cJSON_IsString(ps) && strcmp(ps->valuestring, "waiting") == 0;
+        known |= cJSON_IsString(ps);
+        cJSON_Delete(j);
+        if (waiting) {
+            snprintf(inst, sizeof(bt_inst_id_t), "%s", ids[i]);
+            return 1;
+        }
+    }
+    bt_route_role(BT_ROLE_HID_HOST, inst);
+    return known ? 0 : -1;
 }
 
 /* "pages": ["keyboard", "media", "mouse"] (the HID pages a keyboard-profile Bluetooth host
@@ -215,14 +245,22 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
     if (enable && !target_dev[0]) {
         return bt_err(out, 400, "Target device is required for Bluetooth pairing");
     }
+    /* the hub_btstack of the device's adapter pairs it (its "btAdapter", else the HID host role) */
+    bt_inst_id_t inst;
+    device_bt_inst(target_dev, BT_ROLE_HID_HOST, inst);
+    char pend[108];
     if (enable && target_dev[0]) {
-        FILE *pf = fopen("/tmp/bt_pending_pair_device", "w");
+        FILE *pf = bt_instance_path(pend, sizeof(pend), inst, "/tmp/bt_pending_pair_device") == 0 ? fopen(pend, "w") : NULL;
         if (pf) {
             fprintf(pf, "%s\n", target_dev);
             fclose(pf);
         }
     } else if (!enable) {
-        unlink("/tmp/bt_pending_pair_device");
+        bt_inst_id_t ids[BT_ADAPTERS_MAX];
+        int n = bt_route_instances(ids);
+        for (int i = 0; i < n; i++) {
+            if (bt_instance_path(pend, sizeof(pend), ids[i], "/tmp/bt_pending_pair_device") == 0) unlink(pend);
+        }
     }
     char pipe_cmd[160];
     /* hub_btstack reads each option once before the name: a name that starts like one
@@ -235,11 +273,14 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
     else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
     else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
     else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
-    hub_send_btstack_cmd(pipe_cmd);
+    /* off: every adapter's, as any may pair */
+    if (enable) hub_send_btstack_cmd_to(inst, pipe_cmd);
+    else bt_route_send_all(pipe_cmd);
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
     cJSON_AddBoolToObject(st, "pairing", enable);
     if (enable) cJSON_AddStringToObject(st, "profile", profile);
+    if (enable && bt_route_multi()) cJSON_AddStringToObject(st, "adapter", inst);
     if (enable && strcmp(profile, "ps3") != 0) {
         /* the shape of /api/bt-status hosts[].pages and of the request */
         cJSON *pa = cJSON_AddArrayToObject(st, "pages");
@@ -274,14 +315,15 @@ int bt_pairing_pin_request(const cJSON *in, cJSON **out) {
     if (!is_proc_running("hub_btstack")) {
         return bt_err(out, 503, "Bluetooth is off");
     }
-    if (!cancel && bt_pin_state_is("waiting") == 0) {
+    bt_inst_id_t inst;
+    if (bt_pin_waiting_inst(inst) == 0 && !cancel) {
         /* hub_btstack would ignore it: no host waits for a code (any more) */
         return bt_err(out, 409, "No PIN request is waiting");
     }
     char pipe_cmd[48];
     if (cancel) snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_cancel\n");
     else snprintf(pipe_cmd, sizeof(pipe_cmd), "pin_reply %s\n", pin);
-    if (hub_send_btstack_cmd_live(pipe_cmd) != 0) {
+    if (hub_send_btstack_cmd_live_to(inst, pipe_cmd) != 0) {
         return bt_err(out, 500, "Could not reach hub_btstack");
     }
     cJSON *st = cJSON_CreateObject();
@@ -440,7 +482,11 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         int running = is_proc_running("hub_btstack"); /* the pid file stays after a kill -9 */
         cJSON_AddBoolToObject(st, "running", running);
 
-        FILE *sf = fopen("/tmp/hub_btstack_scan.json", "r");
+        bt_inst_id_t scan_inst;
+        char scan_path[108];
+        bt_route_role(BT_ROLE_BLE_REMOTE, scan_inst);
+        FILE *sf = bt_instance_path(scan_path, sizeof(scan_path), scan_inst, "/tmp/hub_btstack_scan.json") == 0
+                       ? fopen(scan_path, "r") : NULL;
         if (sf) {
             char sbuf[4096] = {0};
             size_t srn = fread(sbuf, 1, sizeof(sbuf) - 1, sf);
@@ -492,7 +538,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
 
     /* Route: POST /api/remote-scan */
     if (strcmp(clean_path, "/api/remote-scan") == 0 && strcmp(method, "POST") == 0) {
-        hub_send_btstack_cmd("SCAN");
+        bt_inst_id_t inst;
+        bt_route_role(BT_ROLE_BLE_REMOTE, inst); /* the adapter with the Bluetooth LE remote */
+        hub_send_btstack_cmd_to(inst, "SCAN");
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         cJSON_AddStringToObject(resp, "state", "scanning");
@@ -505,7 +553,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
 
     /* Route: POST /api/remote-scan-stop */
     if (strcmp(clean_path, "/api/remote-scan-stop") == 0 && strcmp(method, "POST") == 0) {
-        hub_send_btstack_cmd("stop_scan");
+        bt_inst_id_t inst;
+        bt_route_role(BT_ROLE_BLE_REMOTE, inst);
+        hub_send_btstack_cmd_to(inst, "stop_scan");
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         cJSON_AddStringToObject(resp, "state", "idle");
@@ -534,7 +584,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         if (bdaddr[0]) {
             char pair_cmd[48];
             snprintf(pair_cmd, sizeof(pair_cmd), "PAIR %s", bdaddr);
-            hub_send_btstack_cmd(pair_cmd);
+            bt_inst_id_t inst;
+            bt_route_role(BT_ROLE_BLE_REMOTE, inst);
+            hub_send_btstack_cmd_to(inst, pair_cmd);
             FILE *mf = fopen(config_store_path("bt_remote_map.json"), "r");
             if (mf) {
                 fseek(mf, 0, SEEK_END);
@@ -617,7 +669,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             }
             cJSON_Delete(mj);
         }
-        hub_send_btstack_cmd("FORGET");
+        bt_inst_id_t inst;
+        bt_route_role(BT_ROLE_BLE_REMOTE, inst);
+        hub_send_btstack_cmd_to(inst, "FORGET");
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         cJSON_AddStringToObject(resp, "state", "standby");
@@ -891,7 +945,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                 close(client_fd);
                 return 1;
             }
-            hub_send_btstack_cmd("reload_map");
+            bt_route_send_all("reload_map");
         }
         /* the removals of 12.3 before the answer: a client that reads the devices next sees them */
         map_save_end(1);
@@ -1187,32 +1241,14 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
 
     /* Route: GET /api/bt-status */
     if (strcmp(clean_path, "/api/bt-status") == 0 && strcmp(method, "GET") == 0) {
-        FILE *bf = fopen("/tmp/hub_btstack_status.json", "r");
-        if (bf) {
-            fseek(bf, 0, SEEK_END);
-            long sz = ftell(bf);
-            fseek(bf, 0, SEEK_SET);
-            if (sz > 0 && sz < 32768) {
-                char *buf = (char *)malloc((size_t)sz + 1);
-                if (buf) {
-                    size_t rd = fread(buf, 1, (size_t)sz, bf);
-                    buf[rd] = '\0';
-                    fclose(bf);
-                    cJSON *bj = cJSON_Parse(buf);
-                    free(buf);
-                    if (bj) {
-                        bt_status_normalize(bj);
-                        send_cjson_resp(client_fd, 200, bj);
-                        cJSON_Delete(bj);
-                        close(client_fd);
-                        return 1;
-                    }
-                } else {
-                    fclose(bf);
-                }
-            } else {
-                fclose(bf);
-            }
+        /* every adapter's hub_btstack in one object (bt_route_status_merged, docs/API.md 6.10) */
+        cJSON *bj = bt_route_status_merged(NULL);
+        if (bj) {
+            bt_status_normalize(bj);
+            send_cjson_resp(client_fd, 200, bj);
+            cJSON_Delete(bj);
+            close(client_fd);
+            return 1;
         }
         int bt_running = is_proc_running("hub_btstack"); /* the pid file stays after a kill -9 */
         cJSON *st = cJSON_CreateObject();
@@ -1224,6 +1260,106 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddItemToObject(st, "hosts", cJSON_CreateArray());
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/bt/adapters (docs/API.md 6.10): the configured Bluetooth adapters with their
+     * roles and the state of their hub_btstack, and the hciN the kernel has */
+    if (strcmp(clean_path, "/api/bt/adapters") == 0 && strcmp(method, "GET") == 0) {
+        bt_adapters_t cfg;
+        bt_route_get(&cfg);
+        cJSON *st = bt_adapters_to_json(&cfg);
+        if (!st) {
+            send_json_error(client_fd, 500, "out of memory");
+            close(client_fd);
+            return 1;
+        }
+        cJSON_AddBoolToObject(st, "ok", 1);
+        cJSON_AddBoolToObject(st, "multi", bt_adapters_multi(&cfg));
+        cJSON_AddBoolToObject(st, "configured", access(bt_route_file(), F_OK) == 0);
+        cJSON *a = NULL;
+        int i = 0;
+        cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(st, "adapters")) {
+            if (i >= cfg.n) break;
+            cJSON *roles = cJSON_AddArrayToObject(a, "roles");
+            for (int r = 0; r < BT_ROLE_COUNT; r++) {
+                if (strcmp(bt_adapters_role_id(&cfg, (bt_role_t)r), cfg.a[i].id) == 0)
+                    cJSON_AddItemToArray(roles, cJSON_CreateString(bt_role_name((bt_role_t)r)));
+            }
+            cJSON *bs = bt_route_status_of(cfg.a[i].id, NULL);
+            const cJSON *pid = cJSON_GetObjectItemCaseSensitive(bs, "pid");
+            int running = cJSON_IsNumber(pid) && pid->valueint > 0 && (kill((pid_t)pid->valueint, 0) == 0 || errno == EPERM);
+            cJSON_AddBoolToObject(a, "running", running);
+            static const char *const live[] = { "state", "manufacturer", NULL };
+            for (int k = 0; live[k]; k++) {
+                const cJSON *v = cJSON_GetObjectItemCaseSensitive(bs, live[k]);
+                if (v) cJSON_AddItemToObject(a, live[k], cJSON_Duplicate(v, 1));
+            }
+            /* the controller's own address: "addr" of the status file, the configured one here */
+            const cJSON *la = cJSON_GetObjectItemCaseSensitive(bs, "addr");
+            if (la) cJSON_AddItemToObject(a, "local_addr", cJSON_Duplicate(la, 1));
+            const cJSON *hci = cJSON_GetObjectItemCaseSensitive(bs, "hci");
+            if (hci) cJSON_AddItemToObject(a, "hci_in_use", cJSON_Duplicate(hci, 1));
+            cJSON_Delete(bs);
+            i++;
+        }
+        /* what the kernel has: every hciN, with the adapter it is (by address, else by hciN) */
+        cJSON *present = cJSON_AddArrayToObject(st, "present");
+        for (int dev = 0; dev < BT_HCI_DEV_MAX; dev++) {
+            char addr[18];
+            int bus = 0, up = 0;
+            if (bt_adapters_hci_info(dev, addr, &bus, &up) != 0) continue;
+            cJSON *h = cJSON_CreateObject();
+            char name[8];
+            snprintf(name, sizeof(name), "hci%d", dev);
+            cJSON_AddStringToObject(h, "hci", name);
+            cJSON_AddStringToObject(h, "addr", addr);
+            cJSON_AddStringToObject(h, "bus", bt_adapters_bus_name(bus));
+            cJSON_AddBoolToObject(h, "up", up);
+            const char *owner = NULL;
+            for (int k = 0; k < cfg.n && !owner; k++) {
+                if (cfg.a[k].addr[0] ? strcmp(cfg.a[k].addr, addr) == 0 : cfg.a[k].hci == dev) owner = cfg.a[k].id;
+            }
+            if (owner) cJSON_AddStringToObject(h, "adapter", owner);
+            else cJSON_AddNullToObject(h, "adapter");
+            cJSON_AddItemToArray(present, h);
+        }
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/bt/adapters (docs/API.md 6.10, admin): saves bt_adapters.json. The
+     * supervisor starts and stops each adapter's hub_btstack on the change; hub_daemon routes
+     * by the new file at once. */
+    if (strcmp(clean_path, "/api/bt/adapters") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        bt_adapters_t cfg;
+        char err[160] = "";
+        int bad = !cJSON_IsObject(params) || bt_adapters_parse(params, &cfg, err, sizeof(err)) != 0;
+        cJSON_Delete(params);
+        if (bad) {
+            send_json_error(client_fd, 400, err[0] ? err : "the body must be the object of bt_adapters.json");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *o = bt_adapters_to_json(&cfg);
+        char *txt = o ? cJSON_Print(o) : NULL;
+        int rc = txt ? write_file_atomic(bt_route_file(), txt) : -1;
+        free(txt);
+        if (rc != 0) {
+            cJSON_Delete(o);
+            send_json_error(client_fd, 500, "Could not save bt_adapters.json (flash full?)");
+            close(client_fd);
+            return 1;
+        }
+        printf("[*] Bluetooth adapters saved: %d adapter(s)\n", cfg.n);
+        bt_route_reload();
+        cJSON_AddBoolToObject(o, "ok", 1);
+        send_cjson_resp(client_fd, 200, o);
+        cJSON_Delete(o);
         close(client_fd);
         return 1;
     }
@@ -1378,7 +1514,13 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         if (bdaddr[0] && pages_rc > 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "connect_host %s pages=%s\n", bdaddr, pages);
         else if (bdaddr[0]) snprintf(pipe_cmd, sizeof(pipe_cmd), "connect_host %s\n", bdaddr);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "connect_host\n");
-        hub_send_btstack_cmd(pipe_cmd);
+        if (bdaddr[0]) {
+            bt_inst_id_t inst;
+            host_bt_inst(bdaddr, inst);
+            hub_send_btstack_cmd_to(inst, pipe_cmd);
+        } else {
+            bt_route_send_all(pipe_cmd); /* every host of every adapter */
+        }
         cJSON *st = cJSON_CreateObject();
         cJSON_AddBoolToObject(st, "ok", 1);
         send_cjson_resp(client_fd, 200, st);
@@ -1405,7 +1547,13 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         char pipe_cmd[128];
         if (bdaddr[0]) snprintf(pipe_cmd, sizeof(pipe_cmd), "disconnect_host %s\n", bdaddr);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "disconnect_host\n");
-        hub_send_btstack_cmd(pipe_cmd);
+        if (bdaddr[0]) {
+            bt_inst_id_t inst;
+            host_bt_inst(bdaddr, inst);
+            hub_send_btstack_cmd_to(inst, pipe_cmd);
+        } else {
+            bt_route_send_all(pipe_cmd);
+        }
         cJSON *st = cJSON_CreateObject();
         cJSON_AddBoolToObject(st, "ok", 1);
         send_cjson_resp(client_fd, 200, st);
@@ -1479,11 +1627,16 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
         /* bthid_host_target: "bdaddr=XX:..." (hub_btstack's), the default host of devices
          * without their own */
+        /* one per adapter (bt_route.h): the host may be paired with any of them */
+        bt_inst_id_t ids[BT_ADAPTERS_MAX];
+        int n_inst = bt_route_instances(ids);
         int default_cleared = 0;
-        char host_path[256];
-        snprintf(host_path, sizeof(host_path), "%s", config_store_path("bthid_host_target"));
-        FILE *hf = fopen(host_path, "r");
-        if (hf) {
+        for (int i = 0; i < n_inst; i++) {
+            char host_path[256];
+            if (bt_instance_is_default(ids[i])) snprintf(host_path, sizeof(host_path), "%s", config_store_path("bthid_host_target"));
+            else if (bt_instance_path(host_path, sizeof(host_path), ids[i], "/data/harmony/bthid_host_target") != 0) continue;
+            FILE *hf = fopen(host_path, "r");
+            if (!hf) continue;
             char line[128];
             int match = 0;
             while (fgets(line, sizeof(line), hf)) {
@@ -1493,11 +1646,13 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             fclose(hf);
             if (match && unlink(host_path) == 0) default_cleared = 1;
         }
-        /* Straight to the running hub_btstack: the file fallback of hub_send_btstack_cmd() is
+        /* Straight to each running hub_btstack: the file fallback of hub_send_btstack_cmd() is
          * dropped when hub_btstack starts more than 10 s later, and the key would stay. */
         char pipe_cmd[64];
         snprintf(pipe_cmd, sizeof(pipe_cmd), "host_forget %s\n", addr);
-        if (hub_send_btstack_cmd_live(pipe_cmd) != 0) {
+        int took = 0;
+        for (int i = 0; i < n_inst; i++) took += hub_send_btstack_cmd_live_to(ids[i], pipe_cmd) == 0;
+        if (!took) {
             send_json_error(client_fd, 500, "hub_btstack did not take the command: the link key is kept, try again");
             close(client_fd);
             return 1;
@@ -1645,7 +1800,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         } else {
             snprintf(pipe_cmd, sizeof(pipe_cmd), "MOUSE %d %d %d %d\n", buttons, dx, dy, wheel);
         }
-        int ok = hub_bt_pipe_send(target, pipe_cmd);
+        bt_inst_id_t inst;
+        host_bt_inst(target, inst);
+        int ok = hub_bt_pipe_send_to(inst, target, pipe_cmd);
         cJSON *st = cJSON_CreateObject();
         cJSON_AddBoolToObject(st, "ok", ok);
         send_cjson_resp(client_fd, 200, st);
@@ -1682,20 +1839,24 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
         if (dur > 3600) dur = 3600;
         if (dly > 3600) dly = 3600;
+        /* the hub_btstack of the host's adapter; no target: the HID host role's default host */
+        bt_inst_id_t inst;
+        if (tgt[0]) host_bt_inst(tgt, inst);
+        else bt_route_role(BT_ROLE_HID_HOST, inst);
         char sh_cmd[256];
         if (tgt[0]) {
-            snprintf(sh_cmd, sizeof(sh_cmd), "/data/harmony/bt_reconnect.sh %s %d %d >/dev/null 2>&1 &",
-                     tgt, dur, dly);
+            snprintf(sh_cmd, sizeof(sh_cmd), "/data/harmony/bt_reconnect.sh %s %d %d %s >/dev/null 2>&1 &",
+                     tgt, dur, dly, inst);
         } else {
-            snprintf(sh_cmd, sizeof(sh_cmd), "/data/harmony/bt_reconnect.sh \"\" %d %d >/dev/null 2>&1 &",
-                     dur, dly);
+            snprintf(sh_cmd, sizeof(sh_cmd), "/data/harmony/bt_reconnect.sh \"\" %d %d %s >/dev/null 2>&1 &",
+                     dur, dly, inst);
         }
         system(sh_cmd);
         if (dly == 0) {
             char cmd[128];
             if (tgt[0]) snprintf(cmd, sizeof(cmd), "connect_host %s %d\n", tgt, dur);
             else snprintf(cmd, sizeof(cmd), "connect_host %d\n", dur);
-            hub_send_btstack_cmd(cmd);
+            hub_send_btstack_cmd_to(inst, cmd);
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);

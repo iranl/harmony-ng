@@ -114,6 +114,11 @@ int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     return addr != NULL;
 }
 
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
+    if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
+    return hw_device_bt_host(device_id, out, outlen);
+}
+
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     char addr[32];
     (void)match_mode; (void)command;

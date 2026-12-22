@@ -19,30 +19,6 @@
 #define BT_INSTANCE_MAP_FILE "/data/harmony/bt_remote_map.json"
 #endif
 
-#ifndef AF_BLUETOOTH
-#define AF_BLUETOOTH 31
-#endif
-#define BT_I_BTPROTO_HCI 1
-#define BT_I_HCIGETDEVINFO _IOR('H', 211, int)
-
-/* struct hci_dev_info of the kernel (include/net/bluetooth/hci_sock.h), natural alignment */
-struct bt_i_hci_dev_info {
-    uint16_t dev_id;
-    char name[8];
-    uint8_t bdaddr[6]; /* little endian: the last byte is printed first */
-    uint32_t flags;
-    uint8_t type; /* bus in the low four bits */
-    uint8_t features[8];
-    uint32_t pkt_type;
-    uint32_t link_policy;
-    uint32_t link_mode;
-    uint16_t acl_mtu;
-    uint16_t acl_pkts;
-    uint16_t sco_mtu;
-    uint16_t sco_pkts;
-    uint32_t stat[10];
-};
-
 static bt_adapters_t s_bti_cfg;
 static int s_bti_idx; /* this instance in s_bti_cfg */
 static bool s_bti_ready;
@@ -96,21 +72,7 @@ const bt_adapters_t *bt_instance_config(void) {
 }
 
 int bt_instance_hci_info(int dev, char addr[18], int *bus) {
-    if (dev < 0 || dev > 15) return -1;
-    int s = socket(AF_BLUETOOTH, SOCK_RAW, BT_I_BTPROTO_HCI);
-    if (s < 0) return -1;
-    struct bt_i_hci_dev_info di;
-    memset(&di, 0, sizeof(di));
-    di.dev_id = (uint16_t)dev;
-    int rc = ioctl(s, BT_I_HCIGETDEVINFO, &di);
-    close(s);
-    if (rc != 0) return -1;
-    if (addr) {
-        snprintf(addr, 18, "%02X:%02X:%02X:%02X:%02X:%02X", di.bdaddr[5], di.bdaddr[4], di.bdaddr[3],
-                 di.bdaddr[2], di.bdaddr[1], di.bdaddr[0]);
-    }
-    if (bus) *bus = di.type & 0x0f;
-    return 0;
+    return bt_adapters_hci_info(dev, addr, bus, NULL);
 }
 
 int bt_instance_hci(void) {
@@ -139,7 +101,7 @@ static int bti_resolve_hci(char *why, size_t why_len) {
         if (why) snprintf(why, why_len, "Invalid BT_HCI_DEV='%.16s', not used", env);
     }
     if (a->addr[0]) {
-        for (int dev = 0; dev <= 15; dev++) {
+        for (int dev = 0; dev < BT_HCI_DEV_MAX; dev++) {
             char have[18];
             if (bt_instance_hci_info(dev, have, NULL) == 0 && strcmp(have, a->addr) == 0) {
                 if (why) snprintf(why, why_len, "HCI device selected: hci%d (adapter %s, %s)", dev, a->id, a->addr);

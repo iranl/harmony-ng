@@ -30,6 +30,20 @@ build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/paylo
     -o "$BUILD_DIR/test_bt_adapters" "$SCRIPT_DIR/test_bt_adapters.c" "$REPO_ROOT/payload/source/cJSON.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" "$REPO_ROOT/payload/source/hub_btstack/bt_pages.c" -lm \
     && "$BUILD_DIR/test_bt_adapters"
+# one hub_btstack per adapter, hub_daemon's side: each instance's HELLO, link events and requests,
+# link_sync to each instance's socket, one instance dying while the other goes on
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -pthread -DTEST_HARNESS=1 \
+    "-DBT_REPLY_SOCK=\"/tmp/hng_bt_ack_multi.sock\"" -I"$REPO_ROOT/payload/source" -I"$SCRIPT_DIR" \
+    -o "$BUILD_DIR/test_bt_ack_multi" "$SCRIPT_DIR/test_bt_ack_multi.c" "$REPO_ROOT/payload/source/bt_ack.c" \
+    && HARMONY_TEST_BT_SYNC_MS=1000 timeout 60 "$BUILD_DIR/test_bt_ack_multi"
+# which adapter's hub_btstack a job goes to (bt_route.c): roles, a device's btAdapter, a host
+# address, the file followed when it changes, every instance's status file as one object
+mkdir -p "$BUILD_DIR/bt_route"
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -pthread -DTEST_HARNESS=1 \
+    "-DBT_ROUTE_STATUS_FILE=\"$BUILD_DIR/bt_route/hub_btstack_status.json\"" -I"$REPO_ROOT/payload/source" \
+    -o "$BUILD_DIR/test_bt_route" "$SCRIPT_DIR/test_bt_route.c" "$REPO_ROOT/payload/source/bt_route.c" \
+    "$REPO_ROOT/payload/source/bt_adapters.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && HARMONY_TEST_BT_ADAPTERS="$BUILD_DIR/bt_route/bt_adapters.json" timeout 60 "$BUILD_DIR/test_bt_route"
 # HID pages per keyboard host: names, descriptor parts, class of device, key translation
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_pages" "$SCRIPT_DIR/test_bt_pages.c" && "$BUILD_DIR/test_bt_pages"
@@ -48,3 +62,5 @@ python3 "$SCRIPT_DIR/test_bt_ack.py"
 python3 "$SCRIPT_DIR/test_bt_script_hub.py"
 # a host's advertised identity (btVendorId, btProductId, btName): device-save, the sanitizer, read back
 python3 "$SCRIPT_DIR/test_bt_identity_api.py"
+# more than one Bluetooth adapter: GET/POST /api/bt/adapters, a device's btAdapter and its repair flag
+python3 "$SCRIPT_DIR/test_bt_adapters_api.py"

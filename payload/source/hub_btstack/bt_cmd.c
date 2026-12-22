@@ -702,6 +702,8 @@ void poll_bthid_fifo(void) {
     }
 }
 
+int (*bt_cmd_forward)(const char *cmd, const char *verb);
+
 void execute_btstack_cmd(const char *cmd_in) {
     if (!cmd_in) return;
     char cmd[128] = "";
@@ -709,6 +711,12 @@ void execute_btstack_cmd(const char *cmd_in) {
     char *p = cmd + strlen(cmd) - 1;
     while (p >= cmd && (*p == '\r' || *p == '\n' || *p == ' ')) *p-- = 0;
     if (!cmd[0]) return;
+    if (bt_cmd_forward) {
+        const char *verb = strncasecmp(cmd, "adv_listen ", 11) == 0 ? "adv_listen"
+                         : strncasecmp(cmd, "adv ", 4) == 0       ? "adv"
+                         : strncasecmp(cmd, "bt_page", 7) == 0    ? "bt_page" : NULL;
+        if (verb && bt_cmd_forward(cmd, verb)) return;
+    }
 
     if (strcasecmp(cmd, "link_sync") == 0) {
         /* hub_daemon (re)started, or lost a link event: every host's link again (bt_reply.h) */

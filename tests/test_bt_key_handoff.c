@@ -167,7 +167,8 @@ static int take_writes(char out[4][256]) {
 static char s_script[128];
 static int s_scripts;
 static int s_script_rc;
-static int take_script(const char *device_id, const char *bdaddr, const char *script) {
+static int take_script(const char *device_id, const char *inst, const char *bdaddr, const char *script) {
+    (void)inst;
     s_scripts++;
     snprintf(s_script, sizeof(s_script), "%s %s %s", device_id, bdaddr, script);
     return s_script_rc;
