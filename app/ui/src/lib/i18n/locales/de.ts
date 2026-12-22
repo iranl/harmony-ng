@@ -2285,7 +2285,9 @@ const de: Catalog = {
     power_off_help:
       'Schritte, die der Hub ausführt, wenn alles ausgeschaltet wird und wenn eine Aktivität aus Power Off startet.',
     next: 'Weiter: {step}',
+    next_short: 'Weiter',
     save: 'Aktion speichern',
+    save_changes: 'Änderungen speichern',
     name: 'Name',
     name_required: 'Gib der Aktion einen Namen.',
     order: 'Anzeigereihenfolge',

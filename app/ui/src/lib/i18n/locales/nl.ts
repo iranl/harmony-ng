@@ -2267,7 +2267,9 @@ const nl: Catalog = {
     power_off_help:
       'Stappen die de Hub uitvoert als alles uitgaat, en als een activiteit vanuit Power Off start.',
     next: 'Volgende: {step}',
+    next_short: 'Volgende',
     save: 'Activiteit opslaan',
+    save_changes: 'Wijzigingen opslaan',
     name: 'Naam',
     name_required: 'Geef de activiteit een naam.',
     order: 'Weergavevolgorde',

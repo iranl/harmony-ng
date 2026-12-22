@@ -2218,7 +2218,9 @@ const en = {
     power_off_help:
       'Steps the Hub runs when everything turns off, and when an activity starts from Power Off.',
     next: 'Next: {step}',
+    next_short: 'Next',
     save: 'Save activity',
+    save_changes: 'Save changes',
     name: 'Name',
     name_required: 'Give the activity a name.',
     order: 'Display order',

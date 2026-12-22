@@ -2247,7 +2247,9 @@ const nn: Catalog = {
     power_off_help:
       'Steg huben køyrer når alt blir slått av, og når ein aktivitet blir starta frå «Slå av».',
     next: 'Neste: {step}',
+    next_short: 'Neste',
     save: 'Lagre aktivitet',
+    save_changes: 'Lagre endringar',
     name: 'Namn',
     name_required: 'Gi aktiviteten eit namn.',
     order: 'Visingsrekkjefølgje',

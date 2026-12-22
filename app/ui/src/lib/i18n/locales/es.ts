@@ -2248,7 +2248,9 @@ const es: Catalog = {
     power_off_help:
       'Pasos que el Hub ejecuta cuando todo se apaga y cuando una actividad empieza desde Power Off.',
     next: 'Siguiente: {step}',
+    next_short: 'Siguiente',
     save: 'Guardar actividad',
+    save_changes: 'Guardar cambios',
     name: 'Nombre',
     name_required: 'Pon un nombre a la actividad.',
     order: 'Orden de visualización',
