@@ -397,7 +397,7 @@ void update_status(const char *state_str) {
         bt_instance_roles(roles, sizeof(roles));
         v.roles = roles;
         v.manufacturer = -1;
-        if (hci_get_state() == HCI_STATE_WORKING) {
+        if (g_hci_inited && hci_get_state() == HCI_STATE_WORKING) {
             bd_addr_t la;
             gap_local_bd_addr(la);
             snprintf(v.local_addr, sizeof(v.local_addr), "%s", bd_addr_to_str(la));
