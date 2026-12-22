@@ -2320,8 +2320,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     or `PowerOff` on a power off; for a `HomeAssistant` device a command of class `power_toggle`,
     and `power_on` or `power_off` (by class, never by name). Another step that could not be sent (an
     input after the toggle) leaves the device counted: the toggle went out, and sending it again
-    would switch the device back. A power sequence without such a step (a Bluetooth `Home` key)
-    counts its device as powered when it goes out, whatever fails;
+    would switch the device back. In a power sequence without such a step (a Bluetooth `Home` key)
+    the first command of a power on, or the last one of a power off, takes its place;
   - while the job's commands go out (the commands and their gaps), any other request for a
     device, the job's own device asked the other way included, is refused with `409` (the
     latest request does not replace the job, as it does for activities: a power off left half

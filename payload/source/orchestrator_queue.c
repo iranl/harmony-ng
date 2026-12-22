@@ -1207,6 +1207,15 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             w++;
         }
         count = w;
+        /* a sequence without a command known as one (a "Home" key that wakes the device): its first, or
+         * last, command switches the device, as in an activity; not when the state left the power
+         * command out */
+        size_t p = 0;
+        while (p < count && !steps[p].power_cmd) p++;
+        if (p == count && !info->reason[0]) {
+            mark_device_power(ir_inv, steps, 0, count, dev, on);
+            for (size_t i = 0; i < count; i++) steps[i].power_cmd = steps[i].power_dev[0] != 0;
+        }
         /* a power command that is a macro: its steps go out inline, the warm-up after them */
         count = expand_main_macros(ir_inv, steps, count, max_cmds);
         for (size_t i = 0; i < count; i++) set_retry_rule(ir_inv, &steps[i]);

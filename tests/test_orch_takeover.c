@@ -727,6 +727,19 @@ static void t_job(void) {
     late(s_late_token, "failed");
     run_out();
     check(count("send amp/PowerToggle") == 2, "a job that has ended does not count, nor does its refusal: A powers the amp on");
+    for (int k = 0; k < 2; k++) { /* the box has no power command: Home wakes it, Sleep ends its sequence */
+        from("-1");
+        orch_power_device("box", 1, 0, &info, NULL);
+        if (!k) s_fail_cmd = "box/Home";
+        s_late = k;
+        run_to("send box/Home");
+        s_late = 0;
+        s_fail_cmd = "";
+        if (k) late(s_late_token, "failed");
+        go("B");
+        run_out();
+        check(count("send box/Home") == 2, k ? "also one refused later" : "the key that wakes the box is not sent: B sends it");
+    }
 }
 
 static void t_rest(void) {
