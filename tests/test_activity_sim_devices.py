@@ -19,7 +19,8 @@ them, not at the log. A room with one device per transport and state source:
     a failed step is shown with a repair: a step that could not be sent, and a step that was
     lost in a device with a state source
 - a start does not hang on devices that answer late or never, nor on a state source that stops
-- a state that stays old after a command, and a Hub that restarts between a start and its repair
+- a state that stays old after a command or from before it, and a Hub that restarts in the middle
+  of a start, or between a start and its repair
 
 What only the state machine can pass is named by waits_for() with its roadmap task, and not
 checked: turn each into a check() with that task.
@@ -32,7 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sim_devices import NEVER, SimDevice, SimRoom, done  # noqa: E402
-from wait_helpers import wait_for  # noqa: E402
+from wait_helpers import wait_for, wait_stable  # noqa: E402
 
 PORT = 9700
 WATCH, LISTEN, OFF = "30", "31", "-1"
@@ -249,6 +250,7 @@ def test_slow_devices(room):
           "once the TV is warm, the list says its input", room.needed(room.tv))
     check(room.fix(room.tv, "input") is True and wait_for(lambda: room.tv.input == "HDMI 2"), "one fix repairs it",
           room.tv.input)
+    room.tv.warm_up_s = 0.6
     room.amp.silent = False
     room.box.answer_delay_s = 0.0
     check_watching(room, "everything is as it should be")
@@ -257,9 +259,26 @@ def test_slow_devices(room):
     check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
 
 
+def test_state_from_before(room):
+    print("[-] a state from before a command is no answer to it")
+    amp, reporter = room.amp, room.plugin.reporter
+    room.go(WATCH)
+    check(room.wait_state(amp, "on", "TV"), "the Amp shows that it is on", room.hub_state(amp))
+    reporter.quiet = True   # its last report is from before the power off
+    time.sleep(0.3)         # one being sent has arrived
+    room.go(OFF)
+    check(amp.power == "off" and room.hub_state(amp) == ("on", "TV"), "a power off: it is off, its state still says on",
+          (amp.power, room.hub_state(amp)))
+    room.go(WATCH)
+    check((amp.power, amp.input) == ("on", "TV"), "a start switches it on all the same", amp.received)
+    reporter.quiet = False
+    check_watching(room, "its state is back")
+    room.go(OFF)
+
+
 def test_old_state(room):
     print("[-] a state that stays old after a command")
-    tv, amp, player = room.tv, room.amp, room.player
+    tv, amp, box, player = room.devices
     for d, command, before, after in ((amp, "PowerOn", ("off", None), ("on", "CD")),
                                       (amp, "InputTv", ("on", "CD"), ("on", "TV")),
                                       (amp, "PowerOff", ("on", "TV"), ("off", None)),
@@ -278,16 +297,30 @@ def test_old_state(room):
     asked = time.monotonic()
     room.send(amp, "InputCd")   # off: ignored, nothing changes
     room.send(amp, "PowerOn")
-    check(room.wait_state(amp, "on", "TV") and time.monotonic() - asked >= 0.5, "a state shown 0.5 s late",
-          room.hub_state(amp))
+    check(room.wait_state(amp, "on", "TV") and time.monotonic() - asked >= amp.warm_up_s + 0.5,
+          "a state shown 0.5 s late", (room.hub_state(amp), time.monotonic() - asked))
+    amp.show_delay_s = 1.0
+    room.send(amp, "InputCd")
     amp.show_delay_s = 0.0
+    room.send(amp, "InputTv")
+    check(room.wait_state(amp, "on", "TV") and not wait_for(lambda: room.hub_state(amp) != ("on", "TV"), 1.3),
+          "a late state does not replace a newer one", room.hub_state(amp))
     amp.by_hand("off")
+
+    box.show_delay_s = 0.5
+    room.send(box, "PowerOn")
+    box.show_delay_s = NEVER
+    box.by_hand("off")
+    check(room.wait_state(box, "on") and box.power == "off", "Box: its link comes up late, when it is off again",
+          (box.power, room.hub_state(box)))
+    box.show_delay_s = 0.0
+    box.show_state()
+    check(room.wait_state(box, "off"), "until it shows", room.hub_state(box))
 
     tv.show_delay_s = NEVER
     room.go(WATCH)
     check((tv.power, tv.input) == ("on", "HDMI 2") and room.hub_state(tv) == ("off", None),
           "after a start the TV is on, and its state still says off", (tv.power, tv.input, room.hub_state(tv)))
-    waits_for("3.6", "a state from before the command does not count as an answer to it")
     tv.show_delay_s = 0.0
     tv.show_state()
     check_watching(room, "then it shows")
@@ -297,6 +330,10 @@ def test_old_state(room):
 def test_quiet_source(room):
     print("[-] a state source that stops")
     ha, plugin = room.reporters["ha"], room.plugin.reporter
+
+    def on():
+        return (room.tv.power, room.tv.input, room.amp.power, room.amp.input) == ("on", "HDMI 2", "on", "TV")
+
     ha.quiet = True
     check(room.wait_state(room.tv, "unknown"), "\"ha\" stops: the TV is unknown", room.hub_state(room.tv))
     check(room.hub_state(room.amp) == ("on", "TV"), "the Amp, of another source, is not", room.hub_state(room.amp))
@@ -307,8 +344,20 @@ def test_quiet_source(room):
     check(st == 200 and "reply" in r, "and still acknowledges a command", (st, r))
     room.go(OFF)
     room.go(WATCH)
-    check((room.tv.power, room.tv.input, room.amp.power, room.amp.input) == ("on", "HDMI 2", "on", "TV"),
-          "a power off and a start end without them", [(d.name, d.power, d.input) for d in room.devices])
+    check(on(), "a power off and a start end without them", [(d.name, d.power, d.input) for d in room.devices])
+    ha.quiet = plugin.quiet = False
+    check_watching(room, "the sources are back")
+    room.go(OFF)
+
+    room.forget()
+    room.request(WATCH)
+    check(wait_for(lambda: room.tv.received), "the TV got its power command")
+    ha.quiet = plugin.quiet = True
+    check(room.wait_activity(WATCH) and on(), "both stop while a start waits for the TV: it ends all the same",
+          [(d.name, d.power, d.input) for d in room.devices])
+    check(room.wait_state(room.tv, "unknown") and room.wait_state(room.amp, "unknown") and
+          room.needed(room.tv) == room.needed(room.amp) == {"power": None, "input": None},
+          "then both are unknown, and the repair list does not guess", (room.needed(room.tv), room.needed(room.amp)))
     ha.quiet = plugin.quiet = False
     check_watching(room, "the sources are back")
     room.go(OFF)
@@ -337,12 +386,35 @@ def test_restart(room):
     check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
 
 
+def test_restart_in_a_start(room):
+    print("[-] the Hub restarts in the middle of a start")
+    room.tv.by_hand("HDMI 2")
+    room.forget()
+    frames = room.air.tx.lines
+    room.request(WATCH)
+    wait_for(lambda: room.air.tx.lines > frames)
+    whole = []
+    room.restart(while_down=lambda: whole.extend(room.tv.received))
+    check(whole == done("PowerToggle"), "the TV gets the frame that was on the air", whole)
+    check(room.wait_activity(OFF), "the Hub is in no activity: the switch had not ended", room.hub.http_get("/api/activity"))
+    check(room.wait_state(room.tv, "on", "HDMI 2"), "but it learns that the TV is on", room.hub_state(room.tv))
+    got = wait_stable(lambda: [c for d in room.devices for c, _ in d.received], quiet=1.0)
+    check(set(got) <= {"PowerToggle", "PowerOn"}, "and does not go on with the start: no input is sent", got)
+    waits_for("3.6", "a new start then leaves the TV on; today it sends the toggle again, which switches it off")
+    room.tv.by_hand("off")
+    room.go(WATCH)
+    check_watching(room, "with the TV off, a new start switches everything on")
+    room.go(OFF)
+    check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="act_sim_") as tmp:
         log = os.path.join(tmp, "hub.log")
         for tests, options in (
-                ((test_devices, test_start_switch_stop, test_switched_off_by_hand, test_failed_steps, test_slow_devices), {}),
-                ((test_old_state, test_quiet_source, test_restart), {"report_stale_ms": 3000})):
+                ((test_devices, test_start_switch_stop, test_switched_off_by_hand, test_failed_steps, test_slow_devices,
+                  test_state_from_before), {}),
+                ((test_old_state, test_quiet_source, test_restart, test_restart_in_a_start), {"report_stale_ms": 3000})):
             with Room(log, **options) as room:
                 for test in tests:
                     test(room)
