@@ -11,6 +11,9 @@ How a sequence step completes and what its failure does (docs/API.md 4.2, docs/A
   - acked: the next step waits for the web server's, the plugin's or the Bluetooth host's answer
   - retry: a refused command goes out once more, only when its class allows it; no answer is not a
     refusal
+  - events (10.8, 10.9, 14.2): each step's frame with its result, the steps after Switched too, with
+    the number their device_command event has; the question of "ask" and its answer over REST and
+    WebSocket; a failed transition in activity_state, GET /api/activity and get_state
 """
 
 import json
@@ -135,6 +138,11 @@ def config_dir():
     act("26", [cmd("62", "Bad", complete="acked"), cmd("61", "Ok")])
     act("27", [cmd("62", "Bad"), cmd("61", "Ok")])
     act("28", [cmd("63", "Home", complete="acked", on_fail="retry"), cmd("61", "Ok")])
+    act("34", [cmd("61", "Slow", complete="acked"), cmd("61", "Ok")])
+    act("31", [cmd("61", "Bad", complete="acked", on_fail="ask"), cmd("61", "Ok")])
+    act("32", [cmd("61", "Ok"), cmd("61", "Bad", complete="acked", on_fail="abort"), {"type": "Switched"},
+               cmd("61", "Slow")])
+    act("33", [cmd("61", "Ok"), {"type": "Switched"}, cmd("61", "Slow", complete="acked"), cmd("61", "Bad")])
     act("30", [cmd("61", "Ok", complete="verified", delay=700, on_fail="ask",
                    verify={"condition": "device.61.power == 'on'", "source": "http", "timeout_ms": 5000}),
                cmd("61", "Slow")])
@@ -293,6 +301,104 @@ def runs(hub, cfg, plugin, fake):
           "the save of another activity keeps its fields", now["startSequence"][0])
 
 
+def events(hub):
+    print("[-] events")
+    st, s = hub.http_get("/api/status")
+    check("fsm" in s.get("capabilities", []), "capability fsm")
+    ws = hub.ws()
+    ws.recv_json(5)  # snapshot
+
+    def state():
+        return hub.http_get("/api/activity")[1]
+
+    def off():
+        hub.http_post("/api/poweroff", {})
+        ws.wait_for("activity_progress", 5, lambda m: m.get("desc") == "Transition completed")
+        end = time.monotonic() + 5
+        while time.monotonic() < end and (state().get("sending") or state().get("busy")):
+            time.sleep(0.03)
+        ws.drain()
+
+    def start(act, last, timeout=8):
+        ws.drain()
+        hub.http_post("/api/activity", {"activity": act})
+        m, frames = ws.wait_for("activity_progress", timeout, last)
+        return m, frames
+
+    def steps(frames):
+        return [(f.get("step"), f.get("result"), f.get("reason")) for f in frames
+                if f.get("type") == "activity_progress" and f.get("elapsedMs") is not None]
+
+    def done(m):
+        return m.get("desc") == "Transition completed"
+
+    # acknowledged, then only sent
+    m, frames = start("34", done)
+    first = [f for f in frames if f.get("type") == "activity_progress" and f.get("step") == 1]
+    check(steps(frames)[-2:] == [(1, "acked", None), (2, "sent", None)], "a frame says what came of each step", steps(frames))
+    check(first and first[-1].get("complete") == "acked" and first[-1].get("elapsedMs", 0) >= 600 and
+          "error" not in first[-1] and "tail" not in first[-1], "its criterion and the time it took", first)
+    off()
+
+    # the steps after Switched
+    m, frames = start("33", lambda m: m.get("tail") is True and m.get("step") == 4 and m.get("result") != "waiting")
+    tail = [f for f in frames if f.get("tail")]
+    check(m and m.get("total") == 4 and tail[-2].get("step") == 3 and tail[-2].get("result") == "acked" and
+          all(f.get("total") == 2 for f in frames if f.get("type") == "activity_progress" and f.get("step") and not f.get("tail")),
+          "the steps after Switched have frames, numbered after the others", frames)
+    ev, more = ws.wait_for("device_command", 5, lambda m: m.get("command") == "Bad")
+    got = {f.get("command"): (f.get("step"), f.get("result"))
+           for f in frames + more + [ev or {}] if f.get("type") == "device_command"}
+    check(got == {"Ok": (1, "acked"), "Slow": (3, "acked"), "Bad": (4, "failed")},
+          "and their device_command events have the same number", got)
+    off()
+
+    # the question
+    def asked(m):
+        return m.get("askMs")
+
+    m, frames = start("31", asked)
+    check(m and m.get("result") == "waiting" and m.get("reason") == "HTTP 500" and m.get("askMs") == 60000,
+          "a step that asks: a waiting frame with the reason and the time left", m)
+    want = {"activity": "31", "step": 1, "device": "61", "command": "Bad", "reason": "HTTP 500"}
+    s = state()
+    check(s.get("ask") == want and s.get("state") == 1, "GET /api/activity shows the question", s)
+    ws.send_json({"action": "get_state", "msgId": 7})
+    r, more = ws.wait_for("activity_state", 3, lambda m: m.get("msgId") == 7)
+    check(r and r.get("ask") == want, "so does get_state", r)
+    check(any(f.get("type") == "activity_state" and f.get("ask") == want for f in frames + more), "and the event", frames)
+    for body, code in (({}, 400), ({"answer": "maybe"}, 400), ({"answer": "skip", "step": "1"}, 400),
+                       ({"answer": "skip", "step": 2}, 409), ({"answer": "skip", "activity": ["31"]}, 400),
+                       ({"answer": "skip", "activity": "32", "step": 1}, 409)):
+        st, r = hub.http_post("/api/activity/step-answer", body)
+        check(st == code and r.get("ok") is False and r.get("error"), "refused with %d: %s" % (code, body), (st, r))
+    st, r = hub.http_post("/api/activity/step-answer", {"answer": "retry", "activity": "31", "step": 1})
+    check(st == 200 and r == {"ok": True}, "the answer is taken", (st, r))
+    m, frames = ws.wait_for("activity_progress", 5, asked)
+    check(m is not None, "sent again, refused again: asked again", frames)
+    ws.send_json({"action": "activity_step_answer", "answer": "skip", "activity": 31, "msgId": 8})
+    r, frames = ws.wait_for("ack", 3, lambda m: m.get("msgId") == 8)
+    check(r and r.get("ok") is True, "answered over the WebSocket", r)
+    m = next((f for f in frames if done(f)), None) or ws.wait_for("activity_progress", 5, done)[0]
+    check(m and m.get("failedSteps") == 1 and "ask" not in state() and state().get("activity") == "31",
+          "the start goes on and reports the step", (m, state()))
+    st, r = hub.http_post("/api/activity/step-answer", {"answer": "skip"})
+    check(st == 409, "nothing waits any more", (st, r))
+    off()
+
+    # a failed transition
+    m, frames = start("32", lambda m: m.get("desc") == "Transition failed")
+    s = state()
+    check(m and m.get("failedSteps") == 1 and m.get("activity") == "-1" and m.get("state") == "idle",
+          "a step that ends the start: Transition failed", (m, frames))
+    check(s.get("failed") == dict(want, activity="32", step=2) and s.get("activity") == "-1" and s.get("state") == 0 and
+          s.get("busy") is False, "GET /api/activity says which step", s)
+    check(not any(f.get("tail") for f in frames), "the steps after Switched are dropped", frames)
+    hub.http_post("/api/activity-cancel", {})
+    check("failed" not in state(), "a cancel clears it", state())
+    ws.close()
+
+
 def main():
     web = ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Web)
     threading.Thread(target=web.serve_forever, daemon=True).start()
@@ -310,6 +416,7 @@ def main():
             hub.http_post("/api/settings", {"dry_run": False})
             stored_in = os.path.join(hub.data_dir, "config")
             runs(hub, stored_in, plugin, fake)
+            events(hub)
             saves(hub, stored_in)
     finally:
         fake.close()

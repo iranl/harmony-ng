@@ -354,6 +354,9 @@ static struct {
     uint64_t until;
 } g_tail_wait[2];
 #define TAIL_OF(anchor) ((anchor) == 1 ? 0 : 1)
+/* The number of tail step pos in its frames and events: after the main steps of its transition */
+static size_t g_tail_first;
+#define TAIL_NR(pos) ((int)(g_tail_first + (pos)) + 1)
 
 static orch_bg_step_t g_bg_queue[ORCH_MAX_STEPS];
 /* The key a step holds (see hold_press() below) */
@@ -894,7 +897,9 @@ int orch_enqueue_steps(const orch_step_t *steps, size_t count) {
     return 0;
 }
 
-static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) {
+/* first: the main steps before them (TAIL_NR) */
+static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count, size_t first) {
+    g_tail_first = first;
     memset(g_tail_wait, 0, sizeof(g_tail_wait));
     flight_abandon(1);
     if (count > ORCH_MAX_STEPS) count = ORCH_MAX_STEPS;
@@ -1477,11 +1482,11 @@ static int retry_allowed(const orch_step_t *step) {
 }
 
 /* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
- * nr: the number of its frame, 0 for a tail step. Queue lock held once. Returns 1 when the queues
+ * nr: the number of its frame. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
  * result is nobody's, and the keys held are released. *end: what came of it; res RES_NONE only for
  * a step that waits for its acknowledgement (its token is in g_flight). */
-static int send_step(const orch_step_t *step, int nr, step_end_t *end) {
+static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end) {
     memset(end, 0, sizeof(*end));
     int begun = 0;
     step_from_t from;
@@ -1493,10 +1498,10 @@ static int send_step(const orch_step_t *step, int nr, step_end_t *end) {
     unsigned gen = g_gen;
     uint32_t job = g_device_job[0] ? g_job_id : 0;
     send_begin(SENDER_MACHINE);
-    end->rc = nr ? send_main_step(step, &from, &begun) : execute_step(step, &from, &begun);
+    end->rc = tail ? execute_step(step, &from, &begun) : send_main_step(step, &from, &begun);
     send_end();
     /* most results are known by now; the listener has given them */
-    orch_flight_t *f = begun ? flight_add(step, from.token, !nr, gen, job) : NULL;
+    orch_flight_t *f = begun ? flight_add(step, from.token, tail, gen, job) : NULL;
     results_take();
     if (f && (f->res || end->rc)) {
         end->res = f->res;
@@ -1602,6 +1607,35 @@ static void bg_end_tail(size_t pos) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+static __thread const orch_frame_t *t_frame;
+
+const orch_frame_t *orch_progress_frame(void) {
+    return t_frame;
+}
+
+/* The frame of step number nr of total: how it ended, or that it waits (RES_NONE: "waiting", ask_ms
+ * for a question) */
+static void frame_send(const orch_step_t *step, int nr, int total, int tail, const step_end_t *end, uint64_t began,
+                       uint32_t ask_ms) {
+    static const char *const names[] = {"waiting", "sent", "acked", "skipped", "failed"};
+    if (!g_progress_cb) return;
+    int sends = step->type != STEP_ACT_DELAY;
+    orch_frame_t f = {.result = sends ? names[end->res] : NULL,
+                      .complete = step_complete_name(step->complete),
+                      .reason = end->reason,
+                      .elapsed_ms = (uint32_t)(get_now_ms() - began),
+                      .ask_ms = ask_ms,
+                      .tail = tail};
+    int err = !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1;
+    t_frame = &f;
+    g_progress_cb(g_target_act, g_state, nr, total, step->description, err, -1, g_cb_user_data);
+    t_frame = NULL;
+}
+
+static void tail_frame(size_t pos, const step_end_t *end) {
+    frame_send(&g_bg_queue[pos].step, TAIL_NR(pos), TAIL_NR(g_bg_len) - 1, 1, end, g_bg_queue[pos].began_ms, 0);
+}
+
 /* The tail step pos has ended. Failed: once more after a pause (on_fail retry), or reported; ask is
  * for the steps the user waits for, so on a tail the sequence goes on. The later steps of its tail
  * keep their times, or move when it took longer than planned. */
@@ -1609,6 +1643,7 @@ static void tail_step_end(size_t pos, const step_end_t *end) {
     orch_step_t *step = &g_bg_queue[pos].step;
     uint64_t now = get_now_ms();
     if (!step_has_failed(step, end)) {
+        tail_frame(pos, end);
         bg_not_before(pos, now);
         return;
     }
@@ -1620,8 +1655,12 @@ static void tail_step_end(size_t pos, const step_end_t *end) {
         g_bg_queue[pos].executed = 0;
         pthread_mutex_unlock(&g_bg_lock);
         bg_not_before(pos, now + ORCH_RETRY_PAUSE_MS + step->delay_ms + hw_hold_clamp_ms((long)step->hold_ms));
+        step_end_t waiting = *end;
+        waiting.res = RES_NONE;
+        tail_frame(pos, &waiting);
         return;
     }
+    tail_frame(pos, end);
     if (step->macro_stop && step->macro_group) bg_end_macro(step->macro_group);
     if (step->on_fail == STEP_ON_FAIL_ABORT) bg_end_tail(pos);
     bg_not_before(pos, now);
@@ -1658,6 +1697,7 @@ static void tail_track_run(uint64_t now) {
                     due = g_bg_queue[b].step;
                     due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
+                    if (!due.retried) g_bg_queue[b].began_ms = get_now_ms();
                     pos = b;
                     found = 1;
                 } else {
@@ -1669,7 +1709,7 @@ static void tail_track_run(uint64_t now) {
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             step_end_t end;
-            if (!send_step(&due, 0, &end)) return; /* cancelled, or a new transition took over */
+            if (!send_step(&due, TAIL_NR(pos), 1, &end)) return; /* cancelled, or a new transition took over */
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
              * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
@@ -1684,8 +1724,11 @@ static void tail_track_run(uint64_t now) {
                 g_tail_wait[a].token = end.token;
                 g_tail_wait[a].pos = pos;
                 g_tail_wait[a].until = get_now_ms() + ORCH_ACK_MAX_MS;
+                tail_frame(pos, &end);
             } else if (step_has_failed(&due, &end)) {
                 tail_step_end(pos, &end);
+            } else {
+                tail_frame(pos, &end); /* the later ones keep their times */
             }
         }
         if (!any_pending && !g_tail_wait[0].token && !g_tail_wait[1].token) {
@@ -1786,28 +1829,9 @@ static int sequence_end(void) {
     return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
 }
 
-static __thread const orch_frame_t *t_frame;
-
-const orch_frame_t *orch_progress_frame(void) {
-    return t_frame;
-}
-
-/* The frame of main step i, with the number nr: how it ended, or that it waits (RES_NONE: "waiting",
- * ask_ms for a question). No frames for a device-power job. */
+/* The frame of main step i, with the number nr (frame_send()). None for a device-power job. */
 static void step_frame(size_t i, int nr, const step_end_t *end, uint32_t ask_ms) {
-    static const char *const names[] = {"waiting", "sent", "acked", "skipped", "failed"};
-    if (!g_progress_cb || g_device_job[0]) return;
-    const orch_step_t *step = &g_queue[i];
-    int sends = step->type != STEP_ACT_DELAY;
-    orch_frame_t f = {.result = sends ? names[end->res] : NULL,
-                      .complete = step_complete_name(step->complete),
-                      .reason = end->reason,
-                      .elapsed_ms = (uint32_t)(get_now_ms() - g_step_began_ms),
-                      .ask_ms = ask_ms};
-    int err = !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1;
-    t_frame = &f;
-    g_progress_cb(g_target_act, g_state, nr, (int)g_queue_len, step->description, err, -1, g_cb_user_data);
-    t_frame = NULL;
+    if (!g_device_job[0]) frame_send(&g_queue[i], nr, (int)g_queue_len, 0, end, g_step_began_ms, ask_ms);
 }
 
 /* The problem of main step i, for the state event that follows. Queue lock held. */
@@ -1840,7 +1864,7 @@ static void transition_fail(size_t i, const step_end_t *end) {
     main_track_clear();
     g_gen++;
     if (hold_active()) g_release_held = 1;
-    orch_enqueue_bg_steps(NULL, 0);
+    orch_enqueue_bg_steps(NULL, 0, 0);
     clear_activity_target();
     pthread_mutex_lock(&g_act_lock);
     set_state(strcmp(g_current_act, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
@@ -1887,10 +1911,11 @@ static void repair_go_on(void) {
     main_step_end(g_wait.i, &end);
 }
 
-int orch_step_answer(int step, orch_answer_t answer) {
+int orch_step_answer(const char *activity, int step, orch_answer_t answer) {
     queue_lock();
     int rc = -3;
-    if (g_step_state == ORCH_STEP_REPAIR && g_wait.ask && (!step || step == (int)g_wait.i + 1)) {
+    if (g_step_state == ORCH_STEP_REPAIR && g_wait.ask && (!step || step == (int)g_wait.i + 1) &&
+        (!activity || strcmp(activity, g_target_act) == 0)) {
         rc = 0;
         ORCH_LOG("Orch: step %zu '%s': %s", g_wait.i + 1, g_queue[g_wait.i].description,
                  answer == ORCH_ANSWER_RETRY ? "sent again" : answer == ORCH_ANSWER_SKIP ? "goes on without it" : "stop");
@@ -1899,6 +1924,7 @@ int orch_step_answer(int step, orch_answer_t answer) {
             pthread_mutex_lock(&g_act_lock);
             set_state(g_state);
             pthread_mutex_unlock(&g_act_lock);
+            g_queue[g_wait.i].retried = 1; /* elapsedMs goes on from the first send */
             g_current_step = g_wait.i;
             g_step_state = ORCH_STEP_DUE;
         } else {
@@ -1978,7 +2004,7 @@ static void main_step_send(size_t i) {
     out = g_queue[i];
     if (!out.retried) g_step_began_ms = get_now_ms();
     step_end_t end;
-    if (!send_step(&out, (int)i + 1, &end)) return; /* cancelled */
+    if (!send_step(&out, (int)i + 1, 0, &end)) return; /* cancelled */
     uint32_t delay = out.delay_ms ? out.delay_ms : 50;
     if (end.rc == 0 && out.type == STEP_ACT_DEVICE_CMD && out.hold_ms > 0) delay += hw_hold_clamp_ms((long)out.hold_ms);
     g_next_deadline_ms = get_now_ms() + delay;
@@ -2153,7 +2179,7 @@ static int plan_start(const orch_plan_t *p) {
     for (size_t i = 0; i < p->nbg; i++) plan_note_power(&p->bg[i].step);
     g_failed_steps = 0;
     if (orch_enqueue_steps(p->main, p->nmain) != 0) return -1;
-    orch_enqueue_bg_steps(p->bg, p->nbg);
+    orch_enqueue_bg_steps(p->bg, p->nbg, p->nmain);
     return 0;
 }
 
@@ -2910,7 +2936,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
         g_failed_steps = 0;
         g_stop_done = 0;
         orch_enqueue_steps(all ? all : main_steps, m);
-        orch_enqueue_bg_steps(bg_steps, b);
+        orch_enqueue_bg_steps(bg_steps, b, m);
         free(all);
         /* The queue returns to RUNNING after its last main step; with none, stay RUNNING. Set
          * after the steps are queued, so the event carries sending true. */
@@ -2929,10 +2955,11 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
 /* The deepest paths take about 60 KB: the build of a queued switch (its step lists are on the heap)
  * and the encoder of an infrared command */
 #define ORCH_THREAD_STACK (128 * 1024)
-/* The events of a pass (at most ORCH_BG_STEPS_PER_PASS tail steps and one main step) must fit in
+/* The events of a pass (at most ORCH_BG_STEPS_PER_PASS tail steps and one main step, each with up to
+ * three: the command, the frame, the "button" of an MQTT-type device) must fit in
  * the bus' ring with what waits there: with more than this waiting, the machine lets the main loop
  * empty it first (docs/API.md 14.6) */
-#define ORCH_BUS_WAITING_MAX 16
+#define ORCH_BUS_WAITING_MAX 8
 #define ORCH_BUS_WAIT_MS 10
 
 static pthread_t g_thread;

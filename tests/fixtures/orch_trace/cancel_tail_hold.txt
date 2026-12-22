@@ -30,9 +30,10 @@
    5602 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    5602 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
    5642 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6202 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
+   6202 send amp VolumeUp press origin=activity activity=movie step=9 hold rc=0
+   6287 progress movie state=2 9/11 error=0 failed=-1 "Start tail: VolumeUp"
    6407 > cancel 
-   6407 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
+   6407 send amp VolumeUp release origin=activity activity=movie step=9 hold rc=0
    6407 ir cancel ports=127
    6407 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    6407 progress movie state=2 0/0 error=0 failed=-1 "Sequence cancelled"
@@ -70,9 +71,10 @@
    5492 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    5492 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
    5493 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6092 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
+   6092 send amp VolumeUp press origin=activity activity=movie step=9 hold rc=0
+   6177 progress movie state=2 9/11 error=0 failed=-1 "Start tail: VolumeUp"
    6400 > cancel 
-   6400 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
+   6400 send amp VolumeUp release origin=activity activity=movie step=9 hold rc=0
    6400 ir cancel ports=127
    6400 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    6400 progress movie state=2 0/0 error=0 failed=-1 "Sequence cancelled"

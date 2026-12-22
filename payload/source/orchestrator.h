@@ -77,7 +77,7 @@ typedef struct {
     uint8_t complete;
     uint8_t on_fail;
     uint8_t retry;   /* ORCH_RETRY_*: whether the command's class allows a second send */
-    uint8_t retried; /* it was sent again: not a third time */
+    uint8_t retried; /* it was sent again: on_fail retry does not send it a third time */
 } orch_step_t;
 
 /* orch_step_t.retry, from the class of the step's command (design section 6) */
@@ -93,6 +93,7 @@ typedef struct {
     uint32_t relative_offset_ms;
     int anchor_step; /* 1 = Step 1 stop switched, 4 = Step 4 start switched */
     int executed;
+    uint64_t began_ms; /* its command first began to go out */
 } orch_bg_step_t;
 
 /* A device whose power control is a toggle, which Help asks about instead of sending */
@@ -159,13 +160,14 @@ typedef void (*orch_progress_cb)(const char *activity_id, orch_state_t state,
                                  const char *step_desc, int step_error, int failed_steps,
                                  void *user_data);
 
-/* What a step's frame says besides the callback's arguments (docs/API.md 14.2) */
+/* What a step's frame says besides the callback's arguments (docs/API.md 10.9) */
 typedef struct {
     const char *result;   /* "sent", "acked", "skipped", "failed", "waiting"; NULL: the step sends nothing */
     const char *complete; /* the step's criterion, "" none */
     const char *reason;   /* "" none */
     uint32_t elapsed_ms;  /* since the step's command began to go out */
     uint32_t ask_ms;      /* the step waits this long at most for orch_step_answer(), 0: no question */
+    int tail;             /* a step after a Switched marker: numbered after the main steps */
 } orch_frame_t;
 
 #ifdef __cplusplus
@@ -179,10 +181,10 @@ const orch_frame_t *orch_progress_frame(void);
 void orch_step_result(unsigned token, const char *result, const char *reason);
 
 /* The user's answer to a failed step with "on_fail": "ask": send it again, go on without it, or
- * end the transition. step: the number of the step asked about, 0 for whatever waits. 0, -3 when
- * no such step waits for an answer. */
+ * end the transition. activity: where the transition asked about goes, NULL for whichever runs;
+ * step: the number of the step, 0 for whatever waits. 0, -3 when no such step waits for an answer. */
 typedef enum { ORCH_ANSWER_RETRY, ORCH_ANSWER_SKIP, ORCH_ANSWER_ABORT } orch_answer_t;
-int orch_step_answer(int step, orch_answer_t answer);
+int orch_step_answer(const char *activity, int step, orch_answer_t answer);
 
 /* Initialize the orchestrator */
 int orch_init(void);
@@ -248,7 +250,7 @@ typedef struct {
     orch_problem_t problem;
 } orch_status_t;
 void orch_get_status(orch_status_t *st);
-/* Adds the problem as "ask" or "failed" to the activity's state (docs/API.md 4.1, 14.2) */
+/* Adds the problem as "ask" or "failed" to the activity's state (docs/API.md 4.3a) */
 void orch_problem_json(const orch_problem_t *pr, cJSON *to);
 
 /*

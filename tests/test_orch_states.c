@@ -186,7 +186,7 @@ static void begin(const char *current, const char *target, const orch_step_t *st
     set_state(strcmp(target, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING);
     pthread_mutex_unlock(&g_act_lock);
     g_failed_steps = 0;
-    orch_enqueue_bg_steps(tails, nt);
+    orch_enqueue_bg_steps(tails, nt, n);
     orch_enqueue_steps(steps, n);
     sends_clear();
     s_progress[0] = '\0';

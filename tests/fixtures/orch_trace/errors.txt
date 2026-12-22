@@ -38,7 +38,8 @@
    5322 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
    5322 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
    5362 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   5642 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   5642 send tv VolumeDown tap origin=activity activity=-1 step=5 rc=0
+   5702 progress -1 state=0 5/5 error=0 failed=-1 "Start tail: VolumeDown"
    5702 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
    5702 end in -1
 # main loop every 1 ms
@@ -81,6 +82,7 @@
    5272 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
    5272 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
    5273 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   5572 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   5572 send tv VolumeDown tap origin=activity activity=-1 step=5 rc=0
+   5632 progress -1 state=0 5/5 error=0 failed=-1 "Start tail: VolumeDown"
    5632 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
    5632 end in -1

@@ -45,14 +45,20 @@
    3149 file /tmp/activity_state: running
    3149 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    3149 progress radio state=2 9/9 error=0 failed=-1 "Activity switched"
-   3189 send amp InputTuner1 tap origin=activity activity=radio step=0 macro rc=0
+   3189 send amp InputTuner1 tap origin=activity activity=radio step=10 macro rc=0
+   3249 progress radio state=2 10/16 error=0 failed=-1 "Start tail: InputTuner: InputTuner1"
    3249 progress radio state=2 0/0 error=0 failed=1 "Transition completed"
-   3969 send amp InputFM press origin=activity activity=radio step=0 macro hold rc=0
-   4294 send amp InputFM repeat origin=activity activity=radio step=0 hold rc=0
-   4414 send amp InputFM release origin=activity activity=radio step=0 hold rc=0
-   4694 send amp InputCD tap origin=activity activity=radio step=0 macro rc=0
-   4834 send amp Refused tap origin=activity activity=radio step=0 macro rc=-1009
-   5154 send amp VolumeUp tap origin=activity activity=radio step=0 rc=0
+   3289 progress radio state=2 11/16 error=0 failed=-1 "Start tail: InputTuner: Delay 700ms"
+   3969 send amp InputFM press origin=activity activity=radio step=12 macro hold rc=0
+   4054 progress radio state=2 12/16 error=0 failed=-1 "Start tail: InputTuner: InputFM"
+   4294 send amp InputFM repeat origin=activity activity=radio step=12 hold rc=0
+   4414 send amp InputFM release origin=activity activity=radio step=12 hold rc=0
+   4694 send amp InputCD tap origin=activity activity=radio step=13 macro rc=0
+   4754 progress radio state=2 13/16 error=0 failed=-1 "Start tail: BrokenMacro: InputCD"
+   4834 send amp Refused tap origin=activity activity=radio step=14 macro rc=-1009
+   4834 progress radio state=2 14/16 error=-1009 failed=-1 "Start tail: BrokenMacro: Refused"
+   5154 send amp VolumeUp tap origin=activity activity=radio step=16 rc=0
+   5214 progress radio state=2 16/16 error=0 failed=-1 "Start tail: VolumeUp"
    5214 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    5214 end in radio
 # main loop every 1 ms
@@ -102,13 +108,19 @@
    3055 file /tmp/activity_state: running
    3055 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    3055 progress radio state=2 9/9 error=0 failed=-1 "Activity switched"
-   3056 send amp InputTuner1 tap origin=activity activity=radio step=0 macro rc=0
+   3056 send amp InputTuner1 tap origin=activity activity=radio step=10 macro rc=0
+   3116 progress radio state=2 10/16 error=0 failed=-1 "Start tail: InputTuner: InputTuner1"
    3116 progress radio state=2 0/0 error=0 failed=1 "Transition completed"
-   3875 send amp InputFM press origin=activity activity=radio step=0 macro hold rc=0
-   4200 send amp InputFM repeat origin=activity activity=radio step=0 hold rc=0
-   4300 send amp InputFM release origin=activity activity=radio step=0 hold rc=0
-   4600 send amp InputCD tap origin=activity activity=radio step=0 macro rc=0
-   4720 send amp Refused tap origin=activity activity=radio step=0 macro rc=-1009
-   5040 send amp VolumeUp tap origin=activity activity=radio step=0 rc=0
+   3175 progress radio state=2 11/16 error=0 failed=-1 "Start tail: InputTuner: Delay 700ms"
+   3875 send amp InputFM press origin=activity activity=radio step=12 macro hold rc=0
+   3960 progress radio state=2 12/16 error=0 failed=-1 "Start tail: InputTuner: InputFM"
+   4200 send amp InputFM repeat origin=activity activity=radio step=12 hold rc=0
+   4300 send amp InputFM release origin=activity activity=radio step=12 hold rc=0
+   4600 send amp InputCD tap origin=activity activity=radio step=13 macro rc=0
+   4660 progress radio state=2 13/16 error=0 failed=-1 "Start tail: BrokenMacro: InputCD"
+   4720 send amp Refused tap origin=activity activity=radio step=14 macro rc=-1009
+   4720 progress radio state=2 14/16 error=-1009 failed=-1 "Start tail: BrokenMacro: Refused"
+   5040 send amp VolumeUp tap origin=activity activity=radio step=16 rc=0
+   5100 progress radio state=2 16/16 error=0 failed=-1 "Start tail: VolumeUp"
    5100 event activity_state {"activity":"radio","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    5100 end in radio

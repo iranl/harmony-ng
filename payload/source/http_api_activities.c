@@ -248,6 +248,34 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     return 200;
 }
 
+int activity_step_answer(const cJSON *req, cJSON **out) {
+    static const char *const names[] = {"retry", "skip", "abort"};
+    static const orch_answer_t answers[] = {ORCH_ANSWER_RETRY, ORCH_ANSWER_SKIP, ORCH_ANSWER_ABORT};
+    const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "answer"));
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(req, "step");
+    const cJSON *jact = cJSON_GetObjectItemCaseSensitive(req, "activity");
+    char act[32] = "";
+    if (cJSON_IsString(jact)) snprintf(act, sizeof(act), "%s", jact->valuestring);
+    else if (cJSON_IsNumber(jact) && jact->valuedouble == jact->valueint) snprintf(act, sizeof(act), "%d", jact->valueint);
+    int which = 0;
+    while (which < 3 && !(a && strcmp(a, names[which]) == 0)) which++;
+    const char *why = NULL;
+    int code = 400;
+    if (which == 3) why = "answer must be retry, skip or abort";
+    else if (js && !cJSON_IsNull(js) && !(cJSON_IsNumber(js) && js->valuedouble == js->valueint && js->valueint > 0))
+        why = "step must be a step number";
+    else if (jact && !cJSON_IsNull(jact) && !act[0]) why = "activity must be an activity id";
+    else if (orch_step_answer(act[0] ? act : NULL, js ? js->valueint : 0, answers[which]) != 0) {
+        why = "No step waits for an answer";
+        code = 409;
+    }
+    *out = cJSON_CreateObject();
+    cJSON_AddBoolToObject(*out, "ok", !why);
+    if (!why) return 200;
+    cJSON_AddStringToObject(*out, "error", why);
+    return code;
+}
+
 int activity_help_answer(const cJSON *req, cJSON **out) {
     char dev_id[32] = {0};
     int on = 1;
@@ -772,6 +800,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (os.queued[0]) cJSON_AddStringToObject(aj, "queued", os.queued);
         else cJSON_AddNullToObject(aj, "queued");
         cJSON_AddBoolToObject(aj, "sending", os.sending ? 1 : 0);
+        orch_problem_json(&os.problem, aj);
         send_cjson_resp(client_fd, 200, aj);
         cJSON_Delete(aj);
         close(client_fd);
@@ -868,6 +897,20 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 send_json_error(client_fd, 500, "Could not build the transition");
             }
         }
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/activity/step-answer: {"answer": "retry"|"skip"|"abort", "step"} for a step
+       that asks (docs/API.md 4.3a) */
+    if (strcmp(clean_path, "/api/activity/step-answer") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        int code = activity_step_answer(req_j, &resp);
+        cJSON_Delete(req_j);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
         close(client_fd);
         return 1;
     }

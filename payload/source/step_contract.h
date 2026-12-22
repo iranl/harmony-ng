@@ -3,7 +3,7 @@
 
 /*
  * How a stored step completes and what its failure does (docs/ACTIVITY_FSM_DESIGN.md 4, docs/API.md
- * 4.2): the fields "complete" and "on_fail" of a command step in an activity's start or stop
+ * 4.6): the fields "complete" and "on_fail" of a command step in an activity's start or stop
  * sequence or in a device's power sequence. A step without them is as it always was: sent, then its
  * delay; a failure is reported and the sequence goes on.
  */

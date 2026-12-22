@@ -446,8 +446,11 @@ static void scenario_start(void) {
               "progress A starting 4/6 'tv InputHdmi1' error=0 failed=-1 | "
               "progress A starting 5/6 'tv Missing' error=-6 failed=-1 | "
               "progress A running 6/6 'Activity switched' error=0 failed=-1 | "
-              "progress A running 0/0 'Transition completed' error=0 failed=1",
-              "activity_progress: one frame per step, the failed step's error, failedSteps at the end");
+              "progress A running 7/8 'av Input' error=0 failed=-1 | "
+              "progress A running 0/0 'Transition completed' error=0 failed=1 | "
+              "progress A running 8/8 'tv Menu' error=0 failed=-1",
+              "activity_progress: one frame per step, the tail's after the main ones, the failed step's error, "
+              "failedSteps at the end");
     /* the delays: each from the end of the step before (sends are instant here) */
     check_at("send tv/PowerOn", 0);
     check_at("send av/PowerOn", 100);

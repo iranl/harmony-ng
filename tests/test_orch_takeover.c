@@ -1009,7 +1009,7 @@ static void t_tail_abort(void) {
     snprintf(extra[2].step.command_name, sizeof(extra[2].step.command_name), "Off");
     snprintf(extra[2].step.power_dev, sizeof(extra[2].step.power_dev), "tv");
     extra[2].step.power_dir = ORCH_DIR_OFF;
-    orch_enqueue_bg_steps(extra, 3);
+    orch_enqueue_bg_steps(extra, 3, 1);
     s_fail_cmd = "tv/Hdmi2";
     rec_clear();
     run_out();

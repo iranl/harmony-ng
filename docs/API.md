@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -156,7 +156,10 @@ use it to decide whether an install or update fits.
     flag answers both `400` "unknown action"), `device_command` (the event of every command sent to
     a device, WebSocket and MQTT `<base>/device_command`, section 14), `device_state_media` (optional media metadata fields
     `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
-    passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2).
+    passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2),
+    `fsm` (the steps of a sequence take `complete` and `on_fail`, 4.6, and a command `class`, 3.5;
+    `ask` and `failed` in the activity state and `POST /api/activity/step-answer`, 4.3a; `result`
+    and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1652,6 +1655,15 @@ Adds or updates a single command for a device.
     `400`. Used on device pages (when the entry has no icon of its own) and as the fallback for
     activity on-screen buttons and favourites with no icon of their own. Also accepted on
     `commands-batch` and preserved by `device-save` when omitted from a command entry.
+  - `class`: optional, what the command does to its device: `power_on`, `power_off`, `power_toggle`,
+    `input`, `wake`, `toggle`, `step` or `action`. Without it the class follows from the name
+    (`PowerOn`, `PowerOff`, `PowerToggle` and `Power`, a name that starts with `Input`), and a command
+    that the device's `inputs` name (3.2) counts as an input. It decides
+    which command the Hub powers the device with (4.4b), and whether a step may send it again when it
+    failed (4.6 `on_fail`). `null`, `""` or an absent class in `device-save` removes it; an unknown one
+    is refused here (`400`) and left out by `device-save`. Not to be confused with `commandClass`,
+    which is about a held key. The commands of a `HomeAssistant` device have their class from the
+    catalog (12.2).
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -1993,6 +2005,8 @@ Returns active activity and orchestration status.
     the command that goes out or of an input menu walk, or of the commands of a device power
     request (then `busy` is `false` and `sending` `true`; it starts when the request's warm-up
     begins, 4.4b).
+  - `ask`, `failed`: only while there is something to say: the step that waits for an answer, and the
+    step that ended the last transition (4.3a).
 
 ### 4.3 Start Activity
 #### `POST /api/activity` or `POST /api/activity-start`
@@ -2027,7 +2041,8 @@ Switches to or starts the target activity sequence.
     sends them first.
 
   A request for the running transition's own target changes nothing, and one for the activity the
-  Hub is in (no transition running) sends nothing and drops nothing.
+  Hub is in (no transition running) sends nothing and drops nothing, unless the last transition
+  failed or was cancelled on the way (4.3a, 4.5): then it switches back what that one had switched.
 - When the boundary is not reached yet, the request is queued: the reply is
   `{"ok": true, "success": true, "state": "queued"}`. That is while a command goes out (up to a few
   hundred ms), during an input menu walk (3.2 `inputSwitching`), and while the commands of a device power
@@ -2082,6 +2097,48 @@ Switches to or starts the target activity sequence.
   `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
   4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
   clients.
+
+### 4.3a A step that failed
+#### `POST /api/activity/step-answer`
+A step that fails is reported and the sequence goes on with the next one, unless the step says
+otherwise with `on_fail` (4.6). Capability `fsm`.
+- **`"on_fail": "ask"`**: the transition waits at that step, for 60 s at most, and the activity state
+  (4.2, 10.8) says what about:
+  ```json
+  {"activity": "-1", "state": 1, "busy": true, "sending": true, "queued": null,
+   "ask": {"activity": "123456", "step": 2, "device": "70321456", "command": "InputHdmi2",
+           "reason": "host not connected"}}
+  ```
+  `activity` is where the transition goes, `step` the number of the step's `activity_progress` frame
+  (10.9), `reason` a text for people. The answer:
+  ```json
+  {"answer": "retry", "activity": "123456", "step": 2}
+  ```
+  `retry` sends the command again whatever its class (when it fails again, the Hub asks again), `skip`
+  goes on with the next step, `abort` ends the transition as below. Without an answer in time the
+  sequence goes on, as with `skip`. `step` and `activity`, the values of the question, are optional:
+  with both, an answer that comes too late cannot reach the question about another step, nor the one
+  of the next transition. Another request (a start, a power off, a cancel) ends the question, as it
+  ends every wait.
+- **`"on_fail": "abort"`**, or the answer `abort`: the transition ends there. The Hub stays in the
+  activity it was in (`state` running, or idle in PowerOff), the steps left are not sent, and the
+  activity state has the step, with the same fields, as `failed`, until the next start, power off or
+  cancel. The Hub remembers which devices the transition switched: the next start or power off is
+  built from the devices that are on, as when it takes over from a running one (4.3), so starting the
+  activity again sends no power toggle a second time.
+- Two places where nobody is asked: a step after a `Switched` marker (the activity is already in use) and
+  a device power request (4.4b). `ask` is reported there and the sequence goes on. `abort` drops
+  the other steps of the same tail, but not those that switch a device on or off (a macro that does
+  goes out whole): a TV that refuses its power off does not leave the amplifier on. In a device power
+  request it drops the other steps. The activity does not change.
+- In Help (4.11) `ask` works as in a start; `abort` ends Help, and its activity goes on running,
+  without `failed`.
+- **Response `200 OK`**: `{"ok": true}`
+- **Error `400`**: `answer` is not `retry`, `skip` or `abort`, `step` is not a step number, or
+  `activity` is not an activity id.
+- **Error `409`**: `{"ok": false, "error": "No step waits for an answer"}`: the question was answered
+  or is over, or it is about another step or another transition.
+- WebSocket and MQTT: the `activity_step_answer` action (10.6f, 8.1). Open to the `user` role.
 
 ### 4.4 Stop Activity / Power Off
 #### `POST /api/poweroff` or `POST /api/activity-stop`
@@ -2276,7 +2333,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   - an activity start or power off (4.3, 4.4) asked while the job's commands go out waits
     behind them (`queued` in 4.2, in the reply and in the `activity_state` event) and starts as
     soon as the job's warm-up begins, or when the job ends if it has none (or its power command
-    could not be sent); one asked during the
+    could not be sent); it waits for the commands and their gaps, not for their acknowledgements
+    (`"complete": "acked"`, 4.6). One asked during the
     warm-up starts at once. Either way the switch takes the job over (4.3: a new
     transition takes over at the next step boundary): the devices the job (and the jobs it took
     over) powered count as on or off, so their power commands are not sent again (a second
@@ -2334,8 +2392,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   Bluetooth keys (a streamer paired as a Bluetooth host) cannot be powered on or off from
   PowerOff: `hub_btstack` does not connect to hosts while no activity runs (13.2), and a key for
   a host that is not connected is dropped. The answer is still `200` with `state` `started`: it
-  comes before the key goes out, and the job's steps do not wait for `hub_btstack`'s reply (6.9),
-  so the dropped key shows only in the log. In an activity it works as the activity's keys do.
+  comes before the key goes out, and the job's steps do not wait for `hub_btstack`'s reply (6.9)
+  unless they are `"complete": "acked"` (4.6), so the dropped key shows only in the log and in its
+  `device_command` event (14). In an activity it works as the activity's keys do.
 - **A power command that is a macro** (a command with `"transport": "macro"`, 3.2) goes out as
   the macro's steps, as in an activity (4.3): they are the job's steps (named
   `"Power on <device>: <command>"`), `durationMs`, `sending` and the `409` rules cover them, and
@@ -2350,7 +2409,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
 Forcibly clears stuck orchestrator step queues: the steps not sent yet and the queued request (4.3)
 are dropped, and an infrared send in progress is stopped. An input menu walk (3.2 `inputSwitching`)
-is cut too: the input of its device is then unknown. The Hub stays in
+is cut too: the input of its device is then unknown, as after a Hub restart (4.6a). The Hub stays in
 the activity it was in: a cancelled start goes back to the activity before it (running, or idle when
 there was none); only a cancelled power off ends as PowerOff (`-1`, idle).
 
@@ -2436,6 +2495,37 @@ Saves activity configuration with start and stop sequence steps.
     timing is the one of MQTT `send_command` with `hold_secs`. A `BTCommand` step (a raw `HID:` or `BT:` code) keeps no `hold`: hold the
     device's command instead (a `Command` step of a Bluetooth device). The steps of a device's
     `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
+  - A command step may say when it is complete and what its failure does (capability `fsm`), here and
+    in a device's `powerOnSequence` and `powerOffSequence` (3.2). A step without these two fields runs
+    as it always did: sent, then its `delay`; a failure is reported and the sequence goes on.
+    ```json
+    {"type": "Command", "deviceId": "5", "command": "Home", "complete": "acked", "on_fail": "retry"}
+    ```
+    - `complete`: `sent` (the command left the Hub), `timed` (the same; it marks the `delay` as a wait
+      the user chose, and is the only value a `Delay` step takes) or `acked`: the step is over when the
+      device or the integration confirmed the command and its `delay` has passed, whichever comes last.
+      A Bluetooth command is confirmed when its key went out on the host's link (6.9), an HTTP one by an
+      answer from 200 to 299, a Home Assistant one by the integration (12.4), a plugin's by its reply
+      datagram (`docs/PLUGINS.md`; waited for up to 5 s). No answer is not a failure: the
+      result is then `sent`, and the sequence goes on, after 20 s at the latest. A command that was `skipped`
+      (a Bluetooth host that is not connected) has failed for an `acked` step.
+    - `on_fail`: `retry`, `ask` or `abort` (4.3a). `retry` sends the command once more, a second after
+      it failed, and only when a second send does no harm: a command of class `power_on`,
+      `power_off`, `input` or `wake`
+      (3.5), or a key such as `Home` that is the only thing a `powerOnSequence` powers its device on
+      with. A `power_toggle` is sent again only when the device state (13), read after the command,
+      says that the device did not switch. Any other failure is reported, as without the field.
+    - A failure is acted on when it is known at the end of the step. A Bluetooth or HTTP
+      command that is refused later than that needs `acked`; without it nothing waits, and the refusal
+      still counts in `failedSteps` when it comes before the transition ends. A power command that
+      was refused does not count its device as switched.
+    - Of a device macro (4.3), every command has the two fields of the step.
+    - Refused with `400`, naming the step (`"startSequence[1]: complete must be sent, acked or
+      timed"`): an unknown value; `acked` for a command whose transport confirms nothing (infrared, TCP,
+      MQTT, a Bluetooth broadcast, a `BTCommand`); either field on a `Switched` step; `on_fail` on a
+      `Delay`. `"complete": "verified"` and `verify` are reserved (roadmap 3.6) and refused as well.
+      A configuration that has them (restored from a later version) loads: the step runs as `sent`
+      with its `delay`, and the file keeps the fields.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
 - **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and
@@ -4540,7 +4630,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
 `activity_help_list` (`activity`) and `activity_help_fix` (`device`, `fix`, `dry_run`; 4.11, 10.6b),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
-replies carry the key's fields and `reason`).
+replies carry the key's fields and `reason`), `activity_step_answer` (`answer`, `activity`, `step`; 4.3a, 10.6f).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -5207,6 +5297,14 @@ a firmware without it answers both actions `400` "unknown action".
 string, with the texts of 4.4a; `409` as in 4.4a. A change is also pushed as the `sleep_timer` event
 (10.13e), to every client.
 
+#### 10.6f Answer About a Failed Step
+`activity_step_answer` is `POST /api/activity/step-answer` (4.3a): `answer` (`retry`, `skip` or
+`abort`) and, optional, `activity` and `step`. Open to a `user` token.
+```json
+{"action": "activity_step_answer", "answer": "retry", "activity": "123456", "step": 2, "msgId": 81}
+```
+**Response**: an `ack`; `409` when no step waits for an answer.
+
 #### 10.7 Bluetooth HID Key Simulation
 ```json
 {
@@ -5338,22 +5436,27 @@ or `stopping`) or is dropped.
 ```
 - `state`: `0` idle, `1` starting, `2` running, `3` stopping; `stateName` is the same as a word.
 - `activity` is `"-1"` when idle; while starting it is still the previous activity.
+- `ask` and `failed` (4.3a), only while there is something to say: the event is sent when a step
+  begins to wait for an answer, when that ends, and when a step ended the transition.
 
 #### 10.9 Activity Progress
-One frame per executed step of an activity switch (unchanged shape, now carrying `seq` and `ts`).
-A step whose command could not be sent (unknown device -5, unknown command -6, IR or Bluetooth
-send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
-Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
-required or out of range, as for an option a later catalog dropped; `400` for a plugin command
-with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
-code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
-as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
-the number of such steps. A transition that is taken over (4.3) sends no `Transition completed`
-frame: the frames of the new one follow, with its own `activity`, `step` and `total`. The commands
-that follow the Switched marker of the last transition and have not gone out yet are dropped by a new
-one; Help sends them first, as steps named `Tail of the last switch:`.
-The commands after the Switched marker give no frame; when many are due together, at most 16 go out
-at once and the rest when the bus has room (14.6).
+One frame per executed step of an activity switch, when the step's command is out. A step that then
+waits for its confirmation, its second send or an answer (4.6, 4.3a) gives a frame with `result`
+`waiting` first, and its last one when it is over. A step whose command could not be sent (unknown
+device -5, unknown command -6, IR or Bluetooth send failed; for a `HomeAssistant` command the code
+its REST send answers, 12.4: `503` while no Home Assistant bridge is connected, `409` not exported,
+`403` authentication off, `400` value required or out of range, as for an option a later catalog
+dropped; `400` for a plugin command with a `range`, which needs a value no step gives, 5.1; `409`
+for an infrared command without a code, 5.1, unless its name is itself a code: a name that starts
+with `F` or `0000 ` then goes out as that code, as a step naming no stored command does) carries
+`"error": <code>`; the `Transition completed` frame carries `failedSteps`, the number of such steps.
+A transition that a step ended (4.3a) sends `Transition failed` in its place, also with
+`failedSteps`, and with the activity the Hub stayed in as `activity`. A transition that is taken
+over (4.3) sends neither frame: the frames of the new one follow, with its own `activity`, `step`
+and `total`. The commands that follow the Switched marker of the last transition and have not gone
+out yet are dropped by a new one; Help sends them first, as steps named `Tail of the last switch:`.
+The commands after the Switched marker have a frame each, with `"tail": true` (below); when many are
+due together, at most 16 go out at once and the rest when the bus has room (14.6).
 ```json
 {
   "type": "activity_progress",
@@ -5368,9 +5471,28 @@ at once and the rest when the bus has room (14.6).
   "total": 6,
   "totalSteps": 6,
   "desc": "TV PowerOn",
-  "stepDesc": "TV PowerOn"
+  "stepDesc": "TV PowerOn",
+  "result": "sent",
+  "elapsedMs": 41
 }
 ```
+With the capability `fsm` a step's frame says more. All of these fields are optional; the frames
+`Transition completed`, `Transition failed` and `Sequence cancelled` have none of them.
+- `result`: what is known of the step's command when the frame is sent: `sent`, `acked`, `skipped` or
+  `failed`, as in `device_command` (14.3); absent for a delay. A step that does not wait says `sent` also
+  when its `device_command` event says `acked` or `failed` a moment later. `waiting`: the step is not over: it waits
+  for its confirmation (`complete` `acked`), before it is sent again (`on_fail` `retry`), or for an
+  answer (`ask`, with `askMs`); its last frame, with the same `step`, follows. A client takes a value
+  it does not know like `sent`.
+- `complete`: the step's own criterion (4.6), when it has one.
+- `reason`: why it was skipped or failed, or what is known beyond the result; a text for people.
+- `elapsedMs`: from the first send of the step's command to this frame, without the delay after it; also
+  when the step was sent again, by `retry` or by an answer.
+- `askMs`: with `waiting`, how long the Hub waits for the answer (4.3a) at most.
+- `tail`: `true` on the frame of a step after a `Switched` marker. Such steps are numbered after the
+  others, up to a `total` that counts them (the other frames' `total` does not). They come while the main
+  steps run, and also after `Transition completed`, when `state` is `running`: a client that shows the
+  progress of the switch leaves them out. They can carry `error`, but do not count in `failedSteps`.
 
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
@@ -5543,7 +5665,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -5812,7 +5934,7 @@ With authentication on, each request is checked before its route runs:
   | Method | Paths |
   | --- | --- |
   | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/activity/step-answer` (4.3a), `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -5823,7 +5945,7 @@ With authentication on, each request is checked before its route runs:
   REST twin is in the `POST` row: `send_command`/`ir_send`/`cancel_commands` (`/api/ir-send`), `start_activity`
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
-  (`/api/device-power`), `activity_help_fix` (`/api/activity/help/fix`), `activity_help_list`
+  (`/api/device-power`), `activity_step_answer` (`/api/activity/step-answer`), `activity_help_fix` (`/api/activity/help/fix`), `activity_help_list`
   (twin `GET /api/activity/help`, in the `GET` row), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
   (`/api/activity-key`), `favorite` (`/api/favorite`), and `get_sleep_timer` and `sleep_timer`
   (`GET` and `POST /api/sleep-timer`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`, `update_channel`,
@@ -7036,7 +7158,7 @@ both with one list.
 |---|---|---|
 | `remote` | a key, screen button or device page of an RF remote (section 7) | `slot` (1 to 6); `button`: the key name as the remote's key map knows it (10.13), or the screen button's command |
 | `bt_remote` | the Bluetooth remote (6.6) | `button` |
-| `activity` | a step of an activity switch or power off, its tail (10.9), the power off of the sleep timer (4.4a) | `activity`: where the transition goes, as in `activity_progress` (10.9; `"-1"` for a power off); `step`: the step number of the step's `activity_progress` frame, absent for a step sent after the activity is running (the steps after its Switched marker), which has no frame |
+| `activity` | a step of an activity switch or power off, its tail (10.9), the power off of the sleep timer (4.4a) | `activity`: where the transition goes, as in `activity_progress` (10.9; `"-1"` for a power off); `step`: the step number of the step's `activity_progress` frame, for the steps after a Switched marker too |
 | `repair` | Help (4.11): the re-sent commands and the toggle sent for a "No" answer; later the single repairs of design section 10 (roadmap 3.8) | `activity`: the running activity; `step` for a re-sent step, as for `activity` |
 | `api` | REST and WebSocket clients: both web UIs, test sequences and Test Live (4.8), the integration, scripts | `requestId`: the `id` of a WebSocket request that had one (a text, cut to 64 bytes), as its `ack` carries it. Never its `msgId` (below) |
 | `mqtt` | the command channel `<base>/cmd` and the inbound topics of 8.1 | `requestId`: the `id` of a `<base>/cmd` request that had one |
@@ -7109,7 +7231,7 @@ What `sent` and `acked` mean per transport, and when the event comes:
 | `ir` | `sent`: the frames went to the infrared driver. A `press` starts the held key (5.1), a `release` ends it after the frame on air | when the send returns |
 | `bt` | `hub_btstack`'s reply (6.9): `ACK` gives `acked` (the key's reports went to the controller on the host's open link; for a tap, its press). `NACK` `no_link` (the link is down and the key was not kept, or a kept key was dropped) gives `skipped` "host not connected", as for a key of the Bluetooth remote. `NACK` `no_host`, `link_closed`, `queue_full`, `refused` and `not_sent` give `failed`, with the text and reason word of 6.9's log line, for example "the host's link closed before it went out (link_closed)". `NACK` `timeout` and `too_many` give `sent`, with the text and reason word of 6.9's log line as `reason`: 6.9 says the key may still go out. A `release` answered `no_link` or `link_closed` gives `sent` with the text and reason word as `reason`: the host released the key itself when its link closed (6.9). No reply gives `sent` "no reply from hub_btstack". The keys the Bluetooth remote sends to a host inside `hub_btstack` (14.2) follow the same rules: `acked` when their reports went to the controller on the host's open link, `skipped` "host not connected" when the link is down. `sent` without waiting: a command that gets no request id (before `hub_btstack`'s first `HELLO`, or an older `hub_btstack`), and `Connect` and `Disconnect`, which go to its command socket | when the reply comes: at once on an open link, up to 5 s for reports that wait in a full queue (`timeout`), up to 12.5 s for a key kept for a sleeping host (it goes out 1.5 s after the link opens, else `no_link` 12.5 s after the command, 6.9). With no reply 13 s after the send (the 12.5 s plus a margin), or at once when `hub_btstack` stopped or restarted (a `HELLO` with another process id, or its process gone, 6.9): `sent` with "no reply from hub_btstack". Without a request id: when the send returns |
 | `ble` | `sent`: `hub_btstack` took the broadcast | when the send returns |
-| `plugin` | `sent`: the plugin's socket took the datagram. A plugin may answer with a reply datagram (capability `plugin_reply`, 5.1, `docs/PLUGINS.md`), but it need not, and the Hub cannot tell which plugins do, so the event does not wait for one | when the send returns |
+| `plugin` | `sent`: the plugin's socket took the datagram. A plugin may answer with a reply datagram (capability `plugin_reply`, 5.1, `docs/PLUGINS.md`), but it need not, and the Hub cannot tell which plugins do, so the event does not wait for one. Except for a step with `"complete": "acked"` (4.6): its plugin's reply gives `acked`, or `failed` with the reply's reason; none within 5 s gives `sent` "no reply from the plugin" | when the send returns; for such a step when the reply comes, at most 5 s later |
 | `mqtt` | `sent`: the pulse went to the broker; `failed` "MQTT broker not connected" while it is down (the sender is still answered `ok`) | when the send returns |
 | `tcp` | `sent`: the payload was written | when the send worker is done: at most 2 s in the queue plus `netTimeoutMs` (3.9, at most 15 s) |
 | `http` | `acked` for a status from 200 to 299; `failed` "HTTP <status>" for any other, or the error (timed out, refused) | as `tcp` |
@@ -7226,9 +7348,9 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
   empties once per pass (every 40 ms when it is idle); when it is full, the oldest event is
   dropped and counted in the log. An activity's steps are sent by a thread of their own, so the
   ring is emptied while a step goes out. The background steps that are due together (the steps
-  after the Switched marker, up to 128) go out at most 16 at once, and with more than 16 events
-  waiting in the ring the next step waits until the main loop has taken them: each send gives an
-  event (two with the `button` of an MQTT-type device). A client that sees a gap in `seq`
+  after the Switched marker, up to 128) go out at most 16 at once, and with more than 8 events
+  waiting in the ring the next step waits until the main loop has taken them: each step gives two
+  events, this one and its `activity_progress` frame (three with the `button` of an MQTT-type device). A client that sees a gap in `seq`
   lost events: it reloads the state it keeps (the snapshot, 10.14).
 
 ### 14.7 Relation to the other events

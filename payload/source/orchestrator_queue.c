@@ -683,7 +683,7 @@ static int is_wake_key(const struct ir_inventory *inv, const struct ir_device *d
     return 1;
 }
 
-/* 1 when the device's inputs list (docs/API.md 3.7) names the command */
+/* 1 when the device's inputs list (docs/API.md 3.2) names the command */
 static int is_input_command(const char *dev_id, const char *command) {
     config_store_lock();
     unsigned revision = 0;

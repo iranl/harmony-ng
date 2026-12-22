@@ -52,12 +52,15 @@
    5726 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    5726 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
    5766 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6326 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
-   6651 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   6971 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   7251 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
-   7451 send box Up tap origin=activity activity=movie step=0 rc=0
-   7613 send tv VolumeDown tap origin=activity activity=movie step=0 rc=0
+   6326 send amp VolumeUp press origin=activity activity=movie step=9 hold rc=0
+   6411 progress movie state=2 9/11 error=0 failed=-1 "Start tail: VolumeUp"
+   6651 send amp VolumeUp repeat origin=activity activity=movie step=9 hold rc=0
+   6971 send amp VolumeUp repeat origin=activity activity=movie step=9 hold rc=0
+   7251 send amp VolumeUp release origin=activity activity=movie step=9 hold rc=0
+   7451 send box Up tap origin=activity activity=movie step=10 rc=0
+   7453 progress movie state=2 10/11 error=0 failed=-1 "Start tail: Up"
+   7613 send tv VolumeDown tap origin=activity activity=movie step=11 rc=0
+   7673 progress movie state=2 11/11 error=0 failed=-1 "Start tail: VolumeDown"
    7673 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    7673 end in movie
 # main loop every 1 ms
@@ -114,11 +117,14 @@
    5592 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
    5592 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
    5593 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6192 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
-   6517 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   6817 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   7117 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
-   7317 send box Up tap origin=activity activity=movie step=0 rc=0
-   7467 send tv VolumeDown tap origin=activity activity=movie step=0 rc=0
+   6192 send amp VolumeUp press origin=activity activity=movie step=9 hold rc=0
+   6277 progress movie state=2 9/11 error=0 failed=-1 "Start tail: VolumeUp"
+   6517 send amp VolumeUp repeat origin=activity activity=movie step=9 hold rc=0
+   6817 send amp VolumeUp repeat origin=activity activity=movie step=9 hold rc=0
+   7117 send amp VolumeUp release origin=activity activity=movie step=9 hold rc=0
+   7317 send box Up tap origin=activity activity=movie step=10 rc=0
+   7319 progress movie state=2 10/11 error=0 failed=-1 "Start tail: Up"
+   7467 send tv VolumeDown tap origin=activity activity=movie step=11 rc=0
+   7527 progress movie state=2 11/11 error=0 failed=-1 "Start tail: VolumeDown"
    7527 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    7527 end in movie
