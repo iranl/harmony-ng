@@ -53,8 +53,6 @@ export interface RemoteSettings {
   touchEnabled: boolean;
   capButtonsEnabled: boolean;
   touchSensitivity: TouchSensitivity;
-  /** The physical buttons move through the screen; the home layout is then a list. */
-  physicalNavEnabled: boolean;
   gyroEnabled: boolean;
   debugLogging: boolean;
   /** Key press and release frames acknowledged, and sent again once when lost. */
@@ -84,7 +82,6 @@ export const DEFAULT_REMOTE_SETTINGS: RemoteSettings = {
   touchEnabled: true,
   capButtonsEnabled: true,
   touchSensitivity: 2,
-  physicalNavEnabled: false,
   gyroEnabled: true,
   debugLogging: false,
   keyAckEnabled: false,
@@ -143,7 +140,6 @@ const CODECS: { [K in RemoteSettingName]: Codec<RemoteSettings[K]> } = {
   touchEnabled: flag('touch'),
   capButtonsEnabled: flag('cap_buttons'),
   touchSensitivity: number(1, 3, 'touch_sensitivity') as Codec<TouchSensitivity>,
-  physicalNavEnabled: flag('physical_nav'),
   gyroEnabled: flag('gyro'),
   debugLogging: { ...flag('debug_logging', 'power_debug'), older: ['powerDebug'] },
   keyAckEnabled: flag('key_ack_enabled'),
@@ -164,6 +160,17 @@ function readSetting<K extends RemoteSettingName>(
   }
   return DEFAULT_REMOTE_SETTINGS[name];
 }
+
+/** The old Physical Button Nav switch under its names, and the Hub's navKeysActive. */
+const LEGACY_NAV_FIELDS = [
+  'physicalNavEnabled',
+  'physical_nav',
+  'screen_nav_mode',
+  'navKeysActive',
+];
+
+/** Whether the slot's map has navigation keys (`navKeysActive`): the home layout is a list. */
+export const navKeysActive = (config: RfRemoteConfig): boolean => config['navKeysActive'] === true;
 
 /** The settings in a stored file; a missing or unreadable one takes the Hub's default. */
 export function readRemoteSettings(config: RfRemoteConfig): RemoteSettings {
@@ -193,6 +200,9 @@ export function remoteConfigBody(
   slot: number,
 ): RfRemoteConfig {
   const body: RfRemoteConfig = { ...config, slot };
+  // The navigation keys are the button map's now (navKeys): the old switch, which turned on
+  // would give every activity the old keys, and the Hub's read-only state stay out.
+  for (const key of LEGACY_NAV_FIELDS) delete body[key];
   for (const name of SETTING_NAMES) {
     const codec = CODECS[name] as Codec<unknown>;
     const value = edited[name];

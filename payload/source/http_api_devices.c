@@ -17,6 +17,7 @@
 #include "utf8_cut.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_icon.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
 #include "net_device.h"
@@ -342,14 +343,14 @@ static int device_net_fields_valid(const cJSON *p) {
     return 1;
 }
 
-/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
 /* The port used: 0 or none means the default of the scheme (443 with TLS, else 80) */
 static int net_effective_port(const cJSON *port, int tls) {
     int v = cJSON_IsNumber(port) ? port->valueint : 0;
     return v > 0 ? v : (tls ? 443 : 80);
 }
 
-static int net_address_changes(const cJSON *p, const cJSON *dev) {
+/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
+int net_address_changes(const cJSON *p, const cJSON *dev) {
     const cJSON *nt = cJSON_GetObjectItemCaseSensitive(p, "netTls");
     int old_tls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "netTls"));
     int new_tls = nt ? cJSON_IsTrue(nt) : old_tls;
@@ -2442,9 +2443,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (arr) {
                         /* refused below, before the device is stored */
                         if (!bad_msg[0]) cmd_scripts_check(arr, stored_cmds, bad_msg, sizeof(bad_msg));
+                        if (!bad_msg[0]) {
+                            const cJSON *ci_chk = NULL;
+                            cJSON_ArrayForEach(ci_chk, arr) {
+                                if (cJSON_IsObject(ci_chk) && !cmd_icon_request_ok(ci_chk)) {
+                                    snprintf(bad_msg, sizeof(bad_msg), "icon must be a valid icon name (1-63 chars: letters, digits, _, -, .), or null / \"\" to remove it");
+                                    break;
+                                }
+                            }
+                        }
                         cmd_ids_keep_stored(found_dev, arr, stored_cmds);
                         cmd_ranges_keep_stored(arr, stored_cmds);
                         cmd_ir_alt_keep_stored(arr, stored_cmds);
+                        cmd_icons_keep_stored(arr, stored_cmds);
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
                         cJSON_AddItemToObject(found_dev, "commands", arr);
                     }

@@ -198,7 +198,7 @@ void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
         int idx = list_item_at(x, y);
         if (idx < 0) return;
         const rf_dev_cmd_t *c = browser_cmd(idx);
-        if (!c) return;
+        if (!c || (c->flags & RF_BTN_FLAG_CONFIRM)) return;
         s_touch_btn.pending = true;
         s_touch_btn.hold_sent = false;
         s_touch_btn.is_browser = true;
@@ -515,8 +515,19 @@ ui_view_t device_browser_parent(void) {
     return s_card_view >= 0 ? (ui_view_t)s_card_view : VIEW_DEVICE_BROWSER;
 }
 
+/* A pending "Press again to confirm" belongs to the entry that asked: once the selection moves,
+ * another entry is sent, or the page is left, OK no longer sends it */
+static void device_confirm_drop(void) {
+    if (g_confirm_pending_btn_ctype != 0xFE) return;
+    g_confirm_pending_btn_ctype = 0;
+    g_confirm_pending_btn_idx = -1;
+    g_confirm_pending_btn_deadline_ms = 0;
+    show_notice(NULL, 0);
+}
+
 void open_device_browser(void) {
     ui_clear_activity_confirm();
+    device_confirm_drop(); /* every way back to a device page comes through here or below */
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = -1;
     g_browse_sel = 0;
@@ -526,6 +537,7 @@ void open_device_browser(void) {
 
 void open_device_from_card(int dev) {
     if (dev < 0 || dev >= g_rf_device_count) return;
+    device_confirm_drop();
     s_card_view = (int)g_current_view;
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = dev;
@@ -534,6 +546,7 @@ void open_device_from_card(int dev) {
 
 /* From a device back to the card it was opened from, or to the device list */
 void device_browser_back(void) {
+    device_confirm_drop();
     if (g_browse_dev >= 0 && s_card_view >= 0) {
         g_current_view = (ui_view_t)s_card_view;
         g_browse_dev = -1;
@@ -548,12 +561,14 @@ void device_browser_back(void) {
 void device_browser_move(int delta) {
     int n = browser_item_count();
     if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
+    device_confirm_drop();
 }
 
 static void device_browser_send_cmd(int n, uint8_t dev_flags) {
     if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return;
     const rf_dev_cmd_t *c = browser_cmd(n);
     if (!c || g_rf_fd < 0) return;
+    device_confirm_drop(); /* a tap, hold or OK that sends: no earlier question stays open */
     uint8_t payload[25] = {0};
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;
@@ -575,7 +590,38 @@ void device_browser_activate(int n) {
         g_browse_sel = 0;
         return;
     }
+    const rf_dev_cmd_t *c = browser_cmd(n);
+    if (c && (c->flags & RF_BTN_FLAG_CONFIRM)) {
+        uint64_t now = get_monotonic_ms();
+        int key = (g_browse_dev << 8) | n;
+        if (g_confirm_pending_btn_ctype == 0xFE &&
+            g_confirm_pending_btn_idx == key &&
+            now < g_confirm_pending_btn_deadline_ms) {
+            g_confirm_pending_btn_ctype = 0;
+            g_confirm_pending_btn_idx = -1;
+            g_confirm_pending_btn_deadline_ms = 0;
+            show_notice(NULL, 0);
+        } else {
+            g_confirm_pending_btn_ctype = 0xFE;
+            g_confirm_pending_btn_idx = key;
+            g_confirm_pending_btn_deadline_ms = now + 4000;
+            show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 3000);
+            g_screen_dirty = true;
+            return;
+        }
+    }
     device_browser_send_cmd(n, 0);
+}
+
+/* OK confirms a device-page entry that asks "Press again to confirm": true when one was pending
+ * (and is now sent), whatever the Physical Nav and touch settings (docs/REMOTE.md, Confirm) */
+bool device_browser_ok_confirm(void) {
+    if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0) return false;
+    if (g_confirm_pending_btn_ctype != 0xFE || g_confirm_pending_btn_idx < 0) return false;
+    if (get_monotonic_ms() >= g_confirm_pending_btn_deadline_ms) return false;
+    if ((g_confirm_pending_btn_idx >> 8) != g_browse_dev) return false;
+    device_browser_activate(g_confirm_pending_btn_idx & 0xFF);
+    return true;
 }
 
 /* Both opening the browser and swiping towards it use this geometry.
@@ -639,26 +685,40 @@ void render_device_browser_view(void) {
         bool is_held = screen_btn_is_held(0, idx, true, &hold_pulse);
         bool pressed = is_held || ui_pressed(BROWSER_X, y, width, card_h);
         const rf_dev_cmd_t *c = browser_cmd(idx);
+        uint64_t now = get_monotonic_ms();
+        bool confirming = c && (c->flags & RF_BTN_FLAG_CONFIRM) &&
+                          g_confirm_pending_btn_ctype == 0xFE &&
+                          g_confirm_pending_btn_idx == ((g_browse_dev << 8) | idx) &&
+                          now < g_confirm_pending_btn_deadline_ms;
         char command_label[23] = {0};
         char label[RF_NAME_SIZE + 16] = {0};
-        if (c) {
+        if (confirming) {
+            snprintf(label, sizeof(label), "%s", tr(STR_CONFIRM_QUESTION));
+        } else if (c) {
             remote_command_display_copy(command_label, sizeof(command_label), c->name);
             browser_label(command_label, label, sizeof(label));
         }
+        uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
         char dev_icon_path[128] = {0};
-        ui_cell(BROWSER_X, y, width, card_h, is_sel || is_held, pressed);
+        ui_cell(BROWSER_X, y, width, card_h, is_sel || is_held || confirming, pressed);
         if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, card_h, hold_pulse);
-        /* An icon must never displace a command name. */
+        bool has_icon = c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
+                              resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
+        bool icon_only = !confirming && has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0;
         int icon_size = 20;
+        if (icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
+            continue;
+        }
+        /* An icon must never displace a command name. */
         int tw = fb_text_width_aa(label, &g_font_main);
         int block = tw + icon_size + 6;
         int bx = BROWSER_X + (width - block) / 2;
         bool rtl = label_is_rtl(label);
-        if (block <= width - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
+        if (!confirming && block <= width - 12 && has_icon &&
             blit_png_file(rtl ? bx + tw + 6 : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, text_col, &g_font_main);
         } else {
-            ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, RGB_WHITE, true);
+            ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, text_col, true);
         }
     }
     fb_clip_reset();

@@ -788,5 +788,283 @@ describe('CommandEditor', () => {
       );
       expect(second.post.mock.calls[0][1]).not.toHaveProperty('tcpFormat');
     });
+
+    it('duplicates a TCP command as a new one, with every field and no old name', async () => {
+      const { post, onclose } = renderEditor(tcpCmd, comboDev);
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Add a command' }));
+      const name = sheet.getByLabelText('Command name');
+
+      expect(name).toHaveValue('Mute (copy)');
+      expect(name).toHaveFocus();
+      expect(sheet.queryByRole('button', { name: 'Test' })).toBeNull();
+      expect(sheet.queryByRole('button', { name: 'Delete' })).toBeNull();
+
+      await userEvent.clear(name);
+      await userEvent.type(name, 'mute');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      expect(name).toHaveAttribute('aria-invalid', 'true');
+      expect(post).not.toHaveBeenCalled();
+
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Unmute');
+      await userEvent.clear(sheet.getByLabelText('Data to send'));
+      await userEvent.type(sheet.getByLabelText('Data to send'), 'MUOFF\\r');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '22',
+        name: 'Unmute',
+        transport: 'tcp',
+        tcpPayload: 'MUOFF\\r',
+        tcpFormat: 'text',
+        commandClass: 'auto',
+      });
+      expect(onclose).toHaveBeenCalled();
+    });
+
+    it('duplicates an HTTP command with its unchanged request', async () => {
+      const { post } = renderEditor(httpCmd, httpDev);
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '20',
+        name: 'PowerOn (copy)',
+        transport: 'http',
+        httpMethod: 'POST',
+        httpPath: '/api/power',
+        httpBody: '{"on":true}',
+        httpContentType: 'application/json',
+        httpHeaders: [{ name: 'X-Token', value: 'abc' }],
+        commandClass: 'auto',
+      });
+    });
+  });
+
+  describe('Duplicate', () => {
+    it('makes a new infrared command with the code, repeats and port', async () => {
+      const { post } = renderEditor();
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '10',
+        name: 'PowerOn (copy)',
+        transport: 'ir',
+        raw: PRONTO,
+        repeats: 3,
+        port: 0,
+        commandClass: 'auto',
+      });
+    });
+
+    it('keeps the range and infrared alternative of a plugin command for its own action only', async () => {
+      const volume: DeviceCommand = {
+        id: 'p_1',
+        name: 'Volume',
+        keyCode: 'PLUGIN:lgtv:volume',
+        raw: 'PLUGIN:lgtv:volume',
+        range: [0, 100],
+        irKeyCode: 'G:NEC1:(1)()():3',
+        irWhen: 'useIr',
+        port: 2,
+        repeats: 5,
+      };
+      const tv: Device = {
+        id: '30',
+        name: 'TV',
+        type: 'plugin:lgtv',
+        plugin: 'lgtv',
+        commands: [volume],
+      };
+      const same = renderEditor(volume, tv);
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(same.post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({
+          range: [0, 100],
+          irKeyCode: 'G:NEC1:(1)()():3',
+          irWhen: 'useIr',
+          port: 2,
+          repeats: 5,
+          plugin: 'lgtv',
+        }),
+      );
+      same.view.unmount();
+
+      const other = renderEditor(volume, tv);
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      const code = screen.getByLabelText('Plugin keycode');
+      await userEvent.clear(code);
+      await userEvent.type(code, 'PLUGIN:lgtv:files');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const body = other.post.mock.calls[0][1];
+      expect(body).toMatchObject({ raw: 'PLUGIN:lgtv:files', plugin: 'lgtv' });
+      expect(body).not.toHaveProperty('range');
+      expect(body).not.toHaveProperty('irKeyCode');
+      expect(body).not.toHaveProperty('port');
+    });
+
+    it('makes a new Bluetooth script with its script, which the Hub marks as one', async () => {
+      const login: DeviceCommand = {
+        id: 'c_7',
+        name: 'Login',
+        transport: 'bt',
+        raw: 'BT:SCRIPT:TEXT  me\nKEY enter',
+        isMacro: true,
+      };
+      const kept = renderEditor(login, { ...livingTv, commands: [login] });
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      // Unchanged, it goes out as stored, with its lines and spaces.
+      expect(kept.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '10',
+        name: 'Login (copy)',
+        transport: 'bt',
+        script: 'TEXT  me\nKEY enter',
+        commandClass: 'auto',
+      });
+      kept.view.unmount();
+
+      const keyboard: Device = { id: '12', name: 'PC', type: 'Bluetooth', commands: [login] };
+      const plain: DeviceCommand = { ...login, transport: undefined };
+      const changed = renderEditor(plain, { ...keyboard, commands: [plain] });
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      const code = screen.getByLabelText('Bluetooth HID code');
+      await userEvent.clear(code);
+      await userEvent.type(code, 'BT:SCRIPT:TEXT you');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(changed.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '12',
+        name: 'Login (copy)',
+        script: 'TEXT you',
+        commandClass: 'auto',
+      });
+    });
+
+    it('is an edit again once closed and opened again', async () => {
+      const { post, view } = renderEditor();
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await view.rerender({ command: null });
+      await view.rerender({ command: powerOn });
+      const sheet = within(dialog('PowerOn'));
+      expect(sheet.getByLabelText('Command name')).toHaveValue('PowerOn');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ name: 'PowerOn', oldName: 'PowerOn', commandId: 'c_1' }),
+      );
+    });
+
+    it('starts with the name and code typed so far', async () => {
+      const { post } = renderEditor();
+      const name = screen.getByLabelText('Command name');
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Power');
+      const code = screen.getByLabelText('Infrared code');
+      await userEvent.clear(code);
+      await userEvent.type(code, '0000 006D 0000 0002 0010 0030');
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      expect(screen.getByLabelText('Command name')).toHaveValue('Power (copy)');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ name: 'Power (copy)', raw: '0000 006D 0000 0002 0010 0030' }),
+      );
+    });
+
+    it('refuses a copy without a code, cleared or never there', async () => {
+      const refused = async (post: unknown) => {
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(screen.getByLabelText('Infrared code')).toHaveAccessibleDescription(
+          'Enter the command’s code.',
+        );
+        expect(post).not.toHaveBeenCalled();
+      };
+      const cleared = renderEditor();
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.clear(screen.getByLabelText('Infrared code'));
+      await refused(cleared.post);
+      cleared.view.unmount();
+
+      // An edit keeps a stored command without a code; a copy of one has nothing to send.
+      const empty: DeviceCommand = { id: 'c_8', name: 'Empty', transport: 'ir' };
+      const { post } = renderEditor(empty, { ...livingTv, commands: [empty] });
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await refused(post);
+    });
+
+    it('tests a copy of an infrared or a Bluetooth command', async () => {
+      const infrared = renderEditor();
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(infrared.post).toHaveBeenCalledWith(
+        '/api/ir-send',
+        expect.objectContaining({ pronto: PRONTO }),
+      );
+      infrared.view.unmount();
+
+      const { hub, post } = renderEditor(home);
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(post).toHaveBeenCalledWith(
+        '/api/ir-send',
+        expect.objectContaining({ commandId: 'c_2' }),
+      );
+      const code = screen.getByLabelText('Bluetooth HID code');
+      await userEvent.clear(code);
+      await userEvent.type(code, 'win+1');
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', { key: 'win+1', keyAction: 'tap' });
+    });
+
+    it('says nothing of a Test on a copy the Hub can only send once saved', async () => {
+      const commands: DeviceCommand[] = [
+        { id: 'n_1', name: 'Files', transport: 'plugin', plugin: 'lgtv', raw: 'PLUGIN:lgtv:files' },
+        { id: 'n_2', name: 'On', transport: 'http', httpMethod: 'GET', httpPath: '/on' },
+        { id: 'n_3', name: 'Off', transport: 'tcp', tcpPayload: 'OFF', tcpFormat: 'text' },
+      ];
+      const device: Device = {
+        id: '31',
+        name: 'Combo',
+        type: 'Combined',
+        transports: ['plugin', 'http', 'tcp'],
+        plugins: { lgtv: {} },
+        commands,
+      };
+      for (const command of commands) {
+        const { view } = renderEditor(command, device);
+        expect(screen.getByText('Test sends the command as it is saved.')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+        expect(screen.queryByText('Test sends the command as it is saved.')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('sends an unchanged code as it is stored, with its extra spaces', async () => {
+      const spaced: DeviceCommand = { ...powerOn, raw: PRONTO.replace(' ', '  ') };
+      const { post } = renderEditor(spaced, { ...livingTv, commands: [spaced] });
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ raw: '0000  006D 0000 0002 0010 0020' }),
+      );
+    });
+
+    it('is not offered for Connect of the Bluetooth link', () => {
+      renderEditor(connect);
+      expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    });
+
+    it('is not offered for a Home Assistant command', () => {
+      renderEditor(lights);
+      expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    });
   });
 });

@@ -1,0 +1,17 @@
+{
+  "title": "Bluetooth koppelen",
+  "pick": "Koppel de Hub als toetsenbord met:",
+  "none": "Geen Bluetooth-apparaat op deze Hub",
+  "keyboard": "Toetsenbord",
+  "ps3": "PlayStation 3-afstandsbediening",
+  "waiting": "Zoek nu op het apparaat naar de Hub",
+  "pin": "Typ de code die het apparaat toont",
+  "paired": "Gekoppeld",
+  "failed": "Koppelen mislukt",
+  "timeout": "Geen apparaat gekoppeld in 2 minuten",
+  "missing": "Deze Hub heeft geen dienst voor Bluetooth-koppelen",
+  "denied": "Accepteer eerst de rechten van deze app op de Hub",
+  "cancel": "Annuleren",
+  "again": "Opnieuw",
+  "done": "Klaar"
+}

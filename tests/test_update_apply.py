@@ -220,7 +220,12 @@ class UpdateApply(unittest.TestCase):
         return re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
 
     def restart_script(self, tag: str = "") -> str:
-        return f"#!/bin/sh\necho \"{tag}$0 $*\" > {self.root}/tmp/restarted\n"
+        return self.records_restart(f'echo "{tag}$0 $*"')
+
+    def records_restart(self, command: str) -> str:
+        """A script whose restart leaves the output of command in tmp/restarted, complete as soon as it exists"""
+        done = f"{self.root}/tmp/restarted"
+        return f"#!/bin/sh\n{{ {command}; }} > {done}.part\nmv {done}.part {done}\n"
 
     def restarted(self) -> str:
         """What ended the update (it runs in the background), or '' when nothing did"""

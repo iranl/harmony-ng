@@ -34,9 +34,9 @@ typedef enum {
     /* Activities screen */
     STR_NO_ACTIVITIES,
     STR_SYNCING_WITH_HUB,
-    STR_CONFIRM_PRESS_OK,
+    STR_TAP_AGAIN_TO_CONFIRM,
     STR_ACTIVE,
-    STR_PRESS_OK_TO_CONFIRM,
+    STR_PRESS_KEY_TO_CONFIRM,
 
     /* Switching overlay */
     STR_SWITCHING_ACTIVITY,
@@ -130,7 +130,6 @@ typedef enum {
     STR_TOUCHSCREEN,
     STR_CAP_BUTTONS,
     STR_TOUCH_SENSITIVITY,
-    STR_PHYSICAL_NAV,
     STR_HAPTIC_FEEDBACK,
 
     /* Settings POWER subview */
@@ -172,7 +171,6 @@ typedef enum {
     STR_NOTICE_RESTARTING,
     STR_NOTICE_RESTORING,
     STR_NOTICE_LANG_CHANGED,
-    STR_NOTICE_PHYSICAL_NAV_KEYS,
 
     /* One-time key hint after the dock was removed */
     STR_KEY_HINT_TITLE,
@@ -311,6 +309,10 @@ typedef enum {
     STR_NO_GESTURES,
     STR_ORIGINAL_GESTURE_PAGE,
     STR_SNAP_ROWS,
+    STR_APPS,
+    STR_APPS_NONE,
+    STR_APP_FAILED,
+    STR_CAT_APPS_DESC,
     STR_COUNT
 } remote_str_id_t;
 

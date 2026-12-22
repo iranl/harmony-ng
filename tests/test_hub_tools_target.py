@@ -224,6 +224,7 @@ class DeployHubTarget(unittest.TestCase):
         # no build/output/platform, and the deploy would stop at that check
         d.local_platform = lambda: "v4"
         d.deploy_file_if_changed = lambda *a, **k: True
+        d.install_programs = lambda files: True
         return d
 
     def deploy(self, d) -> bool:

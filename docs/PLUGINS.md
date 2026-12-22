@@ -238,7 +238,7 @@ The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha
 | :--- | :--- | :--- |
 | `"string"` | Text value (e.g. IP address, host, MAC) | `<input type="text">` |
 | `"number"` | Numeric integer value (e.g. port, timeout) | `<input type="number">` |
-| `"password"` | Sensitive string (e.g. auth token, PIN) | `<input type="password">` |
+| `"password"` | Sensitive string (e.g. auth token, PIN); a backup leaves its value out unless asked for it (`docs/API.md` 9.1) | `<input type="password">` |
 | `"boolean"` | True / false toggle, saved as a JSON `true` / `false` (a new device gets `false` unless the field has a `default`) | `<input type="checkbox">` |
 
 ---
@@ -669,6 +669,12 @@ stands in. Any other Hub keeps the top level. `gen_repository.py`
 in `harmony-ng-plugins` keeps the last release without the new minimum at the top level and
 writes the newer ones into `next`. Both UIs offer an update only for a newer release, never for
 an older one than the installed plugin.
+
+The marketplace lists an entry whose platform, after that, this box cannot run only when it is
+built for the same kind of box: a Hub lists a `v4-time64` entry as not installable, but leaves out
+a `linux-*` one, and a Linux box leaves out a `v4` one. A plugin with no Hub build (hdmi-cec) has
+its first platform's release at the top level, with a `min_harmony_version` of at least 4.0.0 so
+that older Hubs refuse it, and its other platforms in `next`.
 
 ---
 

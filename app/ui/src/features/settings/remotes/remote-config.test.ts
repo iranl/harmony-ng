@@ -3,6 +3,7 @@ import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
 import {
   changedSettings,
   DEFAULT_REMOTE_SETTINGS,
+  navKeysActive,
   readRemoteSettings,
   remoteConfigBody,
 } from './remote-config';
@@ -25,13 +26,27 @@ describe('remote-config', () => {
       touchEnabled: true,
       capButtonsEnabled: true,
       touchSensitivity: 2,
-      physicalNavEnabled: false,
       gyroEnabled: true,
       debugLogging: false,
       keyAckEnabled: true,
       longPressMs: 600,
       doublePressMs: 300,
     });
+  });
+
+  it('leaves the old Physical Button Nav switch and navKeysActive out of the body', () => {
+    const stored = {
+      ...remoteConfigFixture,
+      physicalNavEnabled: true,
+      physical_nav: 1,
+      navKeysActive: true,
+    };
+    const body = remoteConfigBody(stored, readRemoteSettings(stored), 1);
+    expect(body).not.toHaveProperty('physicalNavEnabled');
+    expect(body).not.toHaveProperty('physical_nav');
+    expect(body).not.toHaveProperty('navKeysActive');
+    expect(navKeysActive(stored)).toBe(true);
+    expect(navKeysActive(remoteConfigFixture)).toBe(false);
   });
 
   it.each(['aurora', 'dusk', 'tide'])('keeps %s when editing another setting', (theme) => {

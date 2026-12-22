@@ -7,6 +7,8 @@
     icon: Snippet;
     /** A ghost button sits on a bar or a card; a solid one stands on its own. */
     variant?: 'solid' | 'ghost';
+    /** A small button draws 40 px and keeps the 48 px hit area, for rows of actions. */
+    size?: 'default' | 'small';
     type?: 'button' | 'submit' | 'reset';
     disabled?: boolean;
     class?: string;
@@ -19,6 +21,7 @@
     'aria-label': ariaLabel,
     icon,
     variant = 'solid',
+    size = 'default',
     type = 'button',
     disabled = false,
     class: className = '',
@@ -34,6 +37,7 @@
   {type}
   class="icon-button {className}"
   data-variant={variant}
+  data-size={size}
   {disabled}
   aria-label={ariaLabel}
   {onclick}
@@ -56,6 +60,20 @@
     transition:
       background-color var(--dur-short) var(--ease-standard),
       opacity var(--dur-short) var(--ease-standard);
+  }
+
+  /* The margin and the transparent layer over it make the 48 px, so two of them never overlap. */
+  .icon-button[data-size='small'] {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    margin: calc((var(--touch-min) - 40px) / 2);
+  }
+
+  .icon-button[data-size='small']::before {
+    content: '';
+    position: absolute;
+    inset: calc((40px - var(--touch-min)) / 2);
   }
 
   .icon-button[data-variant='solid'] {

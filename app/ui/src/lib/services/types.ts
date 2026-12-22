@@ -299,6 +299,7 @@ export interface RfSlot {
   equad_id?: number | null;
   has_screen?: boolean;
   gestures?: boolean;
+  device_icons?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;
@@ -316,6 +317,11 @@ export interface RfSlot {
   /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
    *  switched over USB first, never offered an RF update. */
   needs_kernel6?: boolean;
+  /** The remote plugin (app) API the remote runs, 0 = none (docs/REMOTE_PLUGINS.md); left out by
+   *  older Hubs. */
+  plugin_api?: number;
+  /** The theme package API the remote runs, 0 = none: only Linux 6.18 remotes take themes. */
+  theme_api?: number;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -731,6 +737,7 @@ export interface DeviceCommand {
   raw?: string;
   port?: number;
   repeats?: number;
+  icon?: string;
   transport?: string;
   plugin?: string;
   commandClass?: CommandClass;
@@ -1090,9 +1097,18 @@ export interface DevBuildList {
   builds: DevBuild[];
 }
 
+export interface HubCapabilities {
+  ir_tx: boolean;
+  ir_rx: boolean;
+  rf: boolean;
+  bt: boolean;
+}
+
 /** docs/API.md 1.3 `GET /api/system-info`; only the fields the UI reads. */
 export interface SystemInfo {
   ok: boolean;
+  platform?: string;
+  capabilities?: HubCapabilities;
   /** Formatted by the Hub: `1d 4h 12m (101520s)`. */
   uptime: string;
   /** `/proc/loadavg` as it is. */
@@ -1534,11 +1550,33 @@ export interface PluginPairStatus {
   timeout_s?: number;
 }
 
+/** A password or key of a backup (docs/API.md 9.1): of a whole section, or of a field in one. */
+export interface BackupSecret {
+  section: string;
+  field?: string;
+  /** The device, and its command, the field belongs to. */
+  id?: string | number;
+  name?: string;
+  command?: string;
+}
+
+/** What a restore did with the passwords and keys of the file and of the Hub. */
+export interface RestoredSecrets {
+  /** Not in the file, and the Hub kept its own. */
+  kept: BackupSecret[];
+  /** Not in the file nor on the Hub: to be entered again. */
+  missing: BackupSecret[];
+  /** Stored before the restore, and gone with what it replaced. */
+  removed: BackupSecret[];
+}
+
 /** `POST /import` (docs/API.md 9.2). */
 export interface ImportResponse {
   ok: boolean;
   message?: string;
   warning?: string;
+  /** What the import did with the passwords and keys (docs/API.md 9.2), when it had any to settle. */
+  secrets?: RestoredSecrets;
   /** The import turned sign-in on: the accounts and tokens to check (docs/API.md 11.1). */
   auth_enabled?: boolean;
 }

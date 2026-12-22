@@ -6,12 +6,24 @@
 #include "cJSON.h"
 
 /* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
- * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones) */
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones). A host build may raise
+ * these with -D in its EXTRA_CFLAGS (harmony-ng-linux's build.sh does); a config with more, restored
+ * onto a Hub, keeps only the first ones. */
+#ifndef MAX_IR_DEVICES
 #define MAX_IR_DEVICES 96
+#endif
+#ifndef MAX_IR_COMMANDS
 #define MAX_IR_COMMANDS 512
+#endif
+#ifndef MAX_ACTIVITIES
 #define MAX_ACTIVITIES 24
+#endif
+#ifndef MAX_ACTIVITY_STEPS
 #define MAX_ACTIVITY_STEPS 64
+#endif
+#ifndef MAX_INPUT_TARGETS
 #define MAX_INPUT_TARGETS 8
+#endif
 
 #define BT_TEXT_FIFO "/tmp/bthid_input"
 

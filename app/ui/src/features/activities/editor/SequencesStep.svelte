@@ -24,13 +24,20 @@
     /** Power Off's sequences run when everything turns off, and when an activity starts. */
     powerOff: boolean;
     liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
+    /** The sequence shown. */
+    selected: SequenceId;
   }
 
-  let { draft = $bindable(), devices, powerOff, liveTest }: Props = $props();
+  let {
+    draft = $bindable(),
+    devices,
+    powerOff,
+    liveTest,
+    selected = $bindable(),
+  }: Props = $props();
 
   const tabsId = 'sequences';
   const panelId = `${tabsId}-panel`;
-  let selected = $state<SequenceId>('start');
   const texts = $derived(sequenceTexts(powerOff));
 
   const replaced = $derived(replacedPower(draft, selected, devices));

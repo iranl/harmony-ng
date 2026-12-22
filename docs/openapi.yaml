@@ -98,6 +98,8 @@ tags:
     description: Web and touch UI button mapping and custom layout configuration
   - name: Plugins
     description: Community plugin daemons, the plugin marketplace and plugin repositories (docs/PLUGINS.md)
+  - name: Remote Plugins
+    description: Themes and apps for the Linux 6.18 touchscreen remotes (docs/REMOTE_PLUGINS.md, docs/API.md 7.7)
 
 paths:
   /health:
@@ -1663,7 +1665,7 @@ paths:
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
                 stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
                 inputs: {oneOf: [{type: array, maxItems: 32, items: {type: object, properties: {name: {type: string, description: "1 to 63 bytes of UTF-8 text without control characters, not starting or ending with a space, unique without case"}, command: {type: string, description: "a command of the device (matched without case, stored as its saved name)"}}, required: [name, command]}}, {type: string, description: "the list as JSON text (a form post)"}, {type: "null"}], description: "The device's inputs (docs/API.md 3.2), checked against the device after the save: 400 naming the entry. null, an empty string or [] removes it; left out, the stored list is kept. A renamed command keeps its entries (they follow its id), a deleted one takes them. A HomeAssistant device's list is the options of its input select: a save may send it back unchanged, another one is 400"}
-                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
+                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out. Any command may carry icon (as in /api/command-save): left out, the stored command's icon (same id, else name) is kept; null or \"\" removes it; an invalid one is 400."}
             example:
               deviceId: "70321456"
               name: LG OLED TV
@@ -1682,7 +1684,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry). A command whose code starts with BT:SCRIPT: and is over 1013 bytes or has a line that is no step, unless the device already has it (ok false, with error). A btVendorId or btProductId outside 0..65535 or not a number or 0x string, or a btName not 1 to 63 printable characters (ok false).'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry). A command whose code starts with BT:SCRIPT: and is over 1013 bytes or has a line that is no step, unless the device already has it (ok false, with error). A btVendorId or btProductId outside 0..65535 or not a number or 0x string, or a btName not 1 to 63 printable characters (ok false). A command whose icon is not a valid icon name (ok false, with error).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1824,6 +1826,7 @@ paths:
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
                 commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name ([A-Za-z0-9._-], no leading '.' or '..'). null or empty removes it; left out, the stored one is kept"}
                 macroSteps:
                   type: array
                   maxItems: 32
@@ -1924,6 +1927,7 @@ paths:
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
                       transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                       commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
+                      icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name, as in /api/command-save"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -4027,6 +4031,7 @@ paths:
                     equad_id: 16422
                     has_screen: false
                     gestures: false
+                    device_icons: false
                     supports_ota: false
                     sw_version: "N/A"
                     ota_sent: null
@@ -4064,6 +4069,7 @@ paths:
                     equad_id: 16417
                     has_screen: true
                     gestures: true
+                    device_icons: true
                     supports_ota: true
                     sw_version: "4.0.2"
                     ota_sent: null
@@ -4637,9 +4643,11 @@ paths:
         Returns the stored remote_slot<N>_config.json as it is (written by the last POST, or
         from the settings the remote reported), else the defaults shown here. Every setting is
         there twice: under the name shown and under an older snake_case name with a number
-        value (touch, physical_nav, cap_buttons, gyro, btn_backlight, night_start,
+        value (touch, cap_buttons, gyro, btn_backlight, night_start,
         night_end, nav_key, nav_mode, usbeth, confirm_act, touch_sensitivity, remote_mode,
         no_screen, debug_logging, power_debug). theme and layout are present only when set.
+        navKeysActive is added: true while the slot's button map gives a navigation key
+        (navKeys, the home layout is then a list) and its remote reports that it takes them.
         For a Companion slot the reply is
         {"slot": N, "model": "companion", "has_screen": false, "supports_ota": false, "in_sync": true}.
       parameters:
@@ -4660,7 +4668,7 @@ paths:
                 brightness: 2
                 timeout: 10
                 touchEnabled: true
-                physicalNavEnabled: false
+                navKeysActive: false
                 capButtonsEnabled: true
                 gyroEnabled: true
                 btnBacklight: 2
@@ -4718,7 +4726,7 @@ paths:
                 touchSensitivity: {type: integer, default: 2, minimum: 1, maximum: 3}
                 remoteMode: {type: integer, description: "Ignored: always saved and sent as 0"}
                 usbEth: {type: boolean, default: false}
-                physicalNavEnabled: {type: boolean, default: false, description: "Navigation with the keys; sets layout to list"}
+                physicalNavEnabled: {type: boolean, deprecated: true, description: "Not stored, except while its keys cannot be written (the map cannot be read or saved): then kept for the next start of hub_rf, until a POST of false or until the map has navigation keys. true gives the default navigation keys (navKeys) to every activity of a map without any"}
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
                 language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}
@@ -5950,10 +5958,14 @@ paths:
         rf_slot_map, which are text/plain. bundle returns one JSON object with version, timestamp and a
         section per stored file: devices, activities, settings, mqtt, network, wifi, bluetooth,
         bt_remote_map, remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout, auth, users, hub_id,
-        plus btstack_keys (the Bluetooth key store, base64). The bundle holds secrets: the MQTT
-        broker password (mqtt), the Wi-Fi password (wifi), the account password hashes (users)
-        and the Bluetooth link keys (btstack_keys). Its reply carries the header
-        X-Checksum-CRC32.
+        bt_host_profiles, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
+        header X-Checksum-CRC32.
+
+        bundle, devices and mqtt leave the passwords and keys out unless secrets=1 asks for them:
+        a bundle then has no wifi, auth, users, bt_host_profiles and btstack_keys, the MQTT and
+        device passwords are blank, and secrets_left_out lists each of them. A key typed into free
+        text (an HTTP path or body, a TCP payload) stays in the file. The targets wifi, auth and
+        users are always complete. docs/API.md 9.1.
       parameters:
         - name: target
           in: path
@@ -5963,6 +5975,10 @@ paths:
             enum: [bundle, devices, activities, settings, mqtt, network, ethernet, wifi, bluetooth, bt_remote_map, remote-mapping, remote_slot1_map, remote_slot2_map, remote_slot3_map, remote_slot4_map, remote_slot5_map, remote_slot6_map, rf_slot_map, ui_remote_layout, ui-remote-layout, auth, users]
           description: Any other target answers 404. hub_id is only a section of bundle.
           example: bundle
+        - name: secrets
+          in: query
+          schema: {type: string, enum: ["1"]}
+          description: 1 includes the passwords and keys (capability backup_secrets; older firmware always includes them)
       responses:
         '200':
           description: Configuration snapshot
@@ -5974,10 +5990,15 @@ paths:
                 devices: {...}
                 activities: {...}
                 settings: {...}
+                secrets_left_out:
+                  - {section: wifi}
+                  - {section: devices, id: "50", name: Amplifier, field: httpPassword}
         '404':
           description: Unknown target (Export target not found)
         '409':
           description: Another import or export is still running after a wait of 1 s
+        '500':
+          description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
   /import:
     post:
@@ -5992,7 +6013,9 @@ paths:
         an import that changes it. For bundle the payload may be the bundle object, the bundle as a JSON string, or left
         out: the body itself is then taken as the bundle. A users section that turns authentication on
         needs an admin account that can sign in. Every section is checked first; when
-        one is not valid nothing is changed. The body may be up to 2 MB.
+        one is not valid nothing is changed. The body may be up to 2 MB. A file with
+        secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
+        whose address changed (docs/API.md 9.2).
       requestBody:
         required: true
         content:
@@ -6015,14 +6038,19 @@ paths:
           description: >-
             Configuration imported and applied. When an import of the accounts turns authentication
             on, the reply also carries auth_enabled and "to_check" (every account and access token,
-            as POST /api/users).
+            as POST /api/users). secrets, when there is anything to say, lists the passwords and
+            keys the Hub kept, those to be entered again (missing) and those that went away (removed).
           content:
             application/json:
               example:
                 ok: true
                 message: Restored successfully
+                secrets:
+                  kept: [{section: wifi}]
+                  missing: [{section: devices, id: "50", name: Amplifier, field: httpPassword}]
+                  removed: []
         '400':
-          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64)'
+          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64), or accounts that turn authentication on without an admin account that can sign in'
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
@@ -6134,7 +6162,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out, and so are entries for another kind of box (a linux-* platform on a Hub, a v4 one on a Linux box); an entry for another platform of the same kind is listed with compatible false and incompatible_reason. Cached 10 minutes; refresh=1 fetches the repositories again.
       parameters:
         - name: refresh
           in: query
@@ -6213,6 +6241,229 @@ paths:
         '403':
           description: Authentication is off
 
+  /api/remote-plugins:
+    get:
+      tags:
+        - Remote Plugins
+      summary: Remote plugins installed on one remote
+      description: |
+        Admin only. The Hub's record of the themes and apps it installed on the remote in `slot` (kept by the remote's unit id), and whether the remote takes plugins (`remote.theme_api`, `remote.plugin_api`: Linux 6.18 remotes only). `live=1` also asks the remote over the radio for its own list (`on_remote`, null when it does not answer) and its running app (`app`).
+      parameters:
+        - name: slot
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+        - name: live
+          in: query
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses:
+        '200':
+          description: The remote and its plugins
+          content:
+            application/json:
+              example:
+                ok: true
+                slot: 1
+                remote: {found: true, active: true, model: elite, remote_id: "", plugin_api: 1, theme_api: 1, themes: true, apps: true}
+                installed: [{id: neon, type: theme, name: Neon, version: 1.0.0, sha256: "", installed_at: 1766400000}]
+        '400':
+          description: Bad slot
+  /api/remote-plugins/install:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Install a theme or an app on a remote
+      description: |
+        Admin only; an app also needs authentication on. Give `archive_base64` (a .tar.gz of at most 1 MB) with `sha256` or `dev: true`, or `catalog_id` (checked against the signed catalog). The Hub checks the package as the remote will, stages it and hub_rf sends it over the radio; follow it with GET /api/remote-plugins/progress. An app that asks for permissions is refused with 409 `needs_acceptance` until `accept_permissions` is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot]
+              properties:
+                slot:
+                  type: integer
+                archive_base64:
+                  type: string
+                sha256:
+                  type: string
+                dev:
+                  type: boolean
+                catalog_id:
+                  type: string
+                accept_permissions:
+                  type: boolean
+      responses:
+        '202':
+          description: Transfer started
+          content:
+            application/json:
+              example: {ok: true, status: started, slot: 1, id: neon, name: Neon, type: theme, version: 1.0.0, size: 180000, unpacked: 390000, expected_seconds: 32}
+        '400':
+          description: The package failed a check; error says which
+        '403':
+          description: An app while authentication is off
+        '409':
+          description: The remote takes no such plugin, another transfer runs, or the permissions need acceptance (status needs_acceptance, permissions, sensitive)
+        '413':
+          description: Larger than 1 MB
+        '503':
+          description: hub_rf does not answer
+  /api/remote-plugins/progress:
+    get:
+      tags:
+        - Remote Plugins
+      summary: Progress of the remote plugin transfer
+      responses:
+        '200':
+          description: State idle, preparing, sending, installing, done or failed
+          content:
+            application/json:
+              example: {ok: true, state: sending, slot: 1, id: neon, total_bytes: 180000, sent_bytes: 52000, remote_status: 0, remote_error: 0, error: "", elapsed_ms: 8000}
+  /api/remote-plugins/remove:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Remove a theme or an app from a remote
+      description: A theme in use (now, by day or by night) becomes Classic first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Removed
+        '409':
+          description: The remote refused (remote_error 10 not installed, 4 a built-in theme)
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/theme:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Set a remote's theme by name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+                for:
+                  type: string
+                  enum: [now, day, night]
+      responses:
+        '200':
+          description: Theme set
+        '409':
+          description: The remote has no such theme
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/launch:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Start an app on a remote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Started
+        '409':
+          description: Not installed, or the remote cannot run it now
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/stop:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Stop the app running on a remote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Stopped
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/catalog:
+    get:
+      tags:
+        - Remote Plugins
+      summary: The signed remote plugin catalog
+      parameters:
+        - name: refresh
+          in: query
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses:
+        '200':
+          description: Catalog entries (plugins) and repositories; ok false with error when none could be read
+  /api/remote-plugins/repositories:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Add or remove a remote plugin repository
+      description: Authentication must be on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, url]
+              properties:
+                action:
+                  type: string
+                  enum: [add, remove]
+                url:
+                  type: string
+      responses:
+        '200':
+          description: The repositories
+        '400':
+          description: Bad URL or action
+        '403':
+          description: Authentication is off
   /api/plugins/install:
     post:
       tags:

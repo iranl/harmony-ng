@@ -1,0 +1,76 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: game
+      0 file /tmp/current_activity: game
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > off beam
+      0 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=1 running=0 busy=:
+      0   status game target=game state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+    220 > switch -1
+    220 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":"-1"}
+    220   -> 1
+    220   status game target=game state=2 busy=0 sending=1 queued=-1
+   1380 send beam PowerToggle tap origin=api rc=0
+   3760 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":"-1"}
+   3760 file /tmp/activity_state: stopping
+   3760 file /tmp/activity_target: -1
+   3760 file /tmp/activity_switches: 1
+   3760 btstack stop_reconnect
+   3760 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   3760 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
+   3800 send tv InputHdmi1 tap origin=activity activity=-1 step=1 rc=0
+   3860 progress -1 state=3 1/4 error=0 failed=-1 "Stop: InputHdmi1"
+   4140 send tv PowerOff tap origin=activity activity=-1 step=2 rc=0
+   4200 progress -1 state=3 2/4 error=0 failed=-1 "Power off TV"
+   4720 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   4722 progress -1 state=3 3/4 error=0 failed=-1 "PowerOff: Sleep"
+   5082 file /tmp/current_activity: -1
+   5082 file /data/harmony/current_activity: -1
+   5082 file /tmp/activity_target: (none)
+   5082 file /tmp/activity_state: idle
+   5082 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   5082 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
+   5122 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   5402 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   5462 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   5462 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: game
+      0 file /tmp/current_activity: game
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > off beam
+      0 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=1 running=0 busy=:
+      0   status game target=game state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+    200 > switch -1
+    200 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":true,"queued":"-1"}
+    200   -> 1
+    200   status game target=game state=2 busy=0 sending=1 queued=-1
+   1360 send beam PowerToggle tap origin=api rc=0
+   3720 event activity_state {"activity":"game","state":2,"stateName":"running","busy":false,"sending":false,"queued":"-1"}
+   3720 file /tmp/activity_state: stopping
+   3720 file /tmp/activity_target: -1
+   3720 file /tmp/activity_switches: 1
+   3720 btstack stop_reconnect
+   3720 event activity_state {"activity":"game","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+   3720 progress -1 state=3 0/4 error=0 failed=-1 "Starting switch..."
+   3721 send tv InputHdmi1 tap origin=activity activity=-1 step=1 rc=0
+   3781 progress -1 state=3 1/4 error=0 failed=-1 "Stop: InputHdmi1"
+   4031 send tv PowerOff tap origin=activity activity=-1 step=2 rc=0
+   4091 progress -1 state=3 2/4 error=0 failed=-1 "Power off TV"
+   4591 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   4593 progress -1 state=3 3/4 error=0 failed=-1 "PowerOff: Sleep"
+   4943 file /tmp/current_activity: -1
+   4943 file /data/harmony/current_activity: -1
+   4943 file /tmp/activity_target: (none)
+   4943 file /tmp/activity_state: idle
+   4943 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   4943 progress -1 state=0 4/4 error=0 failed=-1 "Activity switched"
+   4944 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   5243 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   5303 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   5303 end in -1
