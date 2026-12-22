@@ -1981,6 +1981,7 @@ const de: Catalog = {
     edit: 'Bearbeiten',
     edit_name: '{name} bearbeiten',
     buttons: 'Tasten',
+    buttons_name: 'Tasten von {name}',
     buttons_remote: 'Tasten von {name} auf welcher Fernbedienung?',
     change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',

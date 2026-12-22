@@ -1920,6 +1920,7 @@ const en = {
     edit: 'Edit',
     edit_name: 'Edit {name}',
     buttons: 'Buttons',
+    buttons_name: 'Buttons of {name}',
     buttons_remote: 'Keys of {name} on which remote?',
     change_icon: 'Change icon',
     duplicate: 'Duplicate',

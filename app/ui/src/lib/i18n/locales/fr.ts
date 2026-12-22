@@ -1963,6 +1963,7 @@ const fr: Catalog = {
     edit: 'Modifier',
     edit_name: 'Modifier {name}',
     buttons: 'Boutons',
+    buttons_name: 'Boutons de {name}',
     buttons_remote: 'Boutons de {name} sur quelle télécommande ?',
     change_icon: 'Changer l’icône',
     duplicate: 'Dupliquer',

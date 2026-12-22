@@ -1943,6 +1943,7 @@ const es: Catalog = {
     edit: 'Editar',
     edit_name: 'Editar {name}',
     buttons: 'Botones',
+    buttons_name: 'Botones de {name}',
     buttons_remote: '¿Botones de {name} en qué mando?',
     change_icon: 'Cambiar icono',
     duplicate: 'Duplicar',

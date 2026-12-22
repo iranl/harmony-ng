@@ -1938,6 +1938,7 @@ const nb: Catalog = {
     edit: 'Rediger',
     edit_name: 'Rediger {name}',
     buttons: 'Knapper',
+    buttons_name: 'Knapper for {name}',
     buttons_remote: 'Tastene til {name} på hvilken fjernkontroll?',
     change_icon: 'Endre ikon',
     duplicate: 'Dupliser',

@@ -1945,6 +1945,7 @@ const it: Catalog = {
     edit: 'Modifica',
     edit_name: 'Modifica {name}',
     buttons: 'Pulsanti',
+    buttons_name: 'Pulsanti di {name}',
     buttons_remote: 'Pulsanti di {name} su quale telecomando?',
     change_icon: 'Cambia icona',
     duplicate: 'Duplica',

@@ -411,12 +411,28 @@ describe('ActivitiesScreen', () => {
     expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
   });
 
+  it('opens the editor from the row itself, which never starts the activity', async () => {
+    const { control } = renderScreen();
+
+    const row = await screen.findByRole('link', { name: /^Music/ });
+    expect(row).toHaveAttribute('href', '#/activities/2/edit');
+    // The buttons are beside the link, not in it: a click on one never opens the editor.
+    expect(within(row).queryAllByRole('button')).toEqual([]);
+    expect(screen.getByRole('link', { name: /^Power Off/ })).toHaveAttribute(
+      'href',
+      '#/activities/-1/edit',
+    );
+    await userEvent.click(row);
+    expect(control.startActivity).not.toHaveBeenCalled();
+  });
+
   it('lets the user role run activities, and nothing more', async () => {
     renderScreen({ role: 'user' });
 
     expect(await screen.findByRole('button', { name: 'Start Music' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'New activity' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('says when the list cannot be read and reads it again on Retry', async () => {
@@ -503,6 +519,7 @@ describe('ActivitiesScreen', () => {
       expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
         'Start Music',
         'Edit Music',
+        'Buttons of Music',
         'Move Music up',
         'Move Music down',
         'Duplicate Music',
@@ -512,7 +529,6 @@ describe('ActivitiesScreen', () => {
       for (const button of buttons) expect(button.title).toBe(button.getAttribute('aria-label'));
       await userEvent.click(row.getByRole('button', { name: 'More for Music' }));
       expect(row.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
-        'Buttons',
         'Change icon',
       ]);
     });
@@ -533,13 +549,20 @@ describe('ActivitiesScreen', () => {
       expect(control.startActivity).not.toHaveBeenCalled();
     });
 
-    it('does nothing on a click on the row itself', async () => {
-      const { navigate, control } = await renderWide();
+    it('opens the keys of an activity from its row, on the remote picked among those paired', async () => {
+      const { navigate } = await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
 
-      await userEvent.click(rows().getByText('Music'));
+      await userEvent.click(screen.getByRole('button', { name: 'Buttons of Music' }));
+      const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
+      await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
 
-      expect(navigate).not.toHaveBeenCalled();
-      expect(control.startActivity).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/remotes/2/buttons/2');
+    });
+
+    it('offers no keys to edit without a remote', async () => {
+      await renderWide();
+
+      expect(screen.queryByRole('button', { name: 'Buttons of Music' })).toBeNull();
     });
 
     it('deletes only once confirmed', async () => {

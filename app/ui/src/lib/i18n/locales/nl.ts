@@ -1960,6 +1960,7 @@ const nl: Catalog = {
     edit: 'Bewerken',
     edit_name: '{name} bewerken',
     buttons: 'Knoppen',
+    buttons_name: 'Knoppen van {name}',
     buttons_remote: 'Knoppen van {name} op welke afstandsbediening?',
     change_icon: 'Pictogram wijzigen',
     duplicate: 'Dupliceren',
