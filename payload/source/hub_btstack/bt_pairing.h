@@ -39,7 +39,8 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
 bool is_any_host_connected(void);
 bool is_host_connected(const bd_addr_t addr);
 bool all_known_hosts_connected(void);
-/* The Bluetooth host of the activity with this id (its first BT device with a bdaddr) */
+/* Resolve only this activity member, or the first BT device when device_id is NULL. */
+bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out);
 bool get_activity_host_target(const char *act_id, bd_addr_t out);
 /* Per-host "disconnect requested" flag; a null address applies to every known host */
 bool host_manual_disconnect(const bd_addr_t addr);

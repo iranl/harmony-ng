@@ -15,6 +15,7 @@ extern bool g_has_wallpaper;
 void fb_clip_rows(int y0, int y1);
 void fb_clip_reset(void);
 void fb_fill_rect(int x, int y, int w, int h, uint16_t color);
+void fb_glass_card(int x, int y, int w, int h, uint16_t tint);
 void fb_draw_rect(int x, int y, int w, int h, uint16_t color);
 /* Small RGB565 drawing primitives. All respect the same row clip as text and icons. */
 /* amount in 32nds. The two packed fields can be mixed together on ARM. */

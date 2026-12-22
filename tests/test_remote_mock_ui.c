@@ -1390,6 +1390,28 @@ int main(void) {
         (void)rc;
     }
 
+    /* Glass rows tint only the clipped portion of a scrolling card. */
+    {
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/glass", 0755);
+        FILE *manifest = fopen("/data/themes/glass/theme.json", "w");
+        assert(manifest);
+        fputs("{\"rows\":\"glass\"}", manifest);
+        fclose(manifest);
+        apply_theme("glass");
+        assert(g_theme.glass_rows && !g_theme.flat_rows);
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(40, 50);
+        fb_glass_card(-4, 35, 48, 30, 0xffff);
+        fb_clip_reset();
+        assert(g_backbuffer[39 * FB_WIDTH] == 0);
+        assert(g_backbuffer[45 * FB_WIDTH] == fb_mix(0, 0xffff, 19));
+        assert(g_backbuffer[45 * FB_WIDTH + 44] == 0);
+        assert(g_backbuffer[50 * FB_WIDTH] == 0);
+        apply_theme("classic");
+        assert(!g_theme.glass_rows);
+    }
+
     /* Original interface: the same geometry drives rendering, hit testing and scrolling.
        No RF command is needed to navigate an already active activity. */
     {
@@ -1399,9 +1421,9 @@ int main(void) {
         const char *options[] = {
             "{\"navigation\":true,\"rows\":[],\"keypad\":\"unknown\"}",
             "{\"rows\":\"flat\"}",
-            "{\"keypad\":\"telephone\"}",
-            "{\"navigation\":\"footer\"}",
-            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\"}"
+            "{\"keypad\":\"telephone\",\"footer_center\":\"help\"}",
+            "{\"navigation\":\"footer\",\"footer_center\":\"unknown\"}",
+            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\",\"footer_center\":\"help\"}"
         };
         for (int i = 0; i < 5; ++i) {
             apply_theme("classic");
@@ -1410,6 +1432,7 @@ int main(void) {
             fputs(options[i], manifest);
             fclose(manifest);
             apply_theme("example");
+            assert(g_theme.footer_help == (i == 4));
             assert(g_theme.flat_rows == (i == 1 || i == 4));
             assert(g_theme.telephone_keypad == (i == 2 || i == 4));
             assert(g_theme.footer_navigation == (i >= 3));
@@ -1441,6 +1464,7 @@ int main(void) {
         assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
         assert(g_theme.layout == THEME_LAYOUT_LIST);
         assert(g_theme.footer_navigation && g_theme.telephone_keypad);
+        assert(g_theme.footer_help);
         assert(g_theme.textured_grid); /* the scheduled theme's tiles, with the manual footer */
         g_theme_auto = false;
         apply_theme("scheduled");
@@ -1458,6 +1482,27 @@ int main(void) {
         }
         snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
         g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
+        assert(!gestures_available() && !gestures_open());
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_move(120, 160));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        gestures_touch_woke();
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        assert(gestures_touch_down(120, 306));
+        strcpy(g_active_activity_id, "102");
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        strcpy(g_active_activity_id, "-1");
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        strcpy(g_active_activity_id, "101");
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && ui_help_active());
+        ui_help_close();
+        g_current_view = VIEW_ACTIVITIES;
+        g_theme.footer_help = false;
+        assert(gestures_available());
+        printf("[+] Footer Help tap, swipe cancellation, wake and activity guards passed\n");
         assert(home_layout()==HOME_LAYOUT_LIST);
         g_rf_link_connected = false;
         render_header();

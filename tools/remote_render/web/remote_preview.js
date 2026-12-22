@@ -60,7 +60,10 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
     // The devices the activity uses, as indexes into the device list, as the Hub pushes them
     const devs = (a.deviceIds || []).map((id) => deviceIds.indexOf(String(id))).filter((i) => i >= 0).slice(0, 32);
     const ma = mapActs[String(a.id)] || {};
-    const uiFlags = (ma.numpadDisabled ? 1 : 0) | (ma.favoritesEnabled ? 2 : 0) | (ma.favoritesIconOnly ? 4 : 0);
+    // The page it opens on: startPage, or numpadFirst in a map saved before it (rf_config_push.c)
+    const startPage = typeof ma.startPage === 'string' ? ma.startPage : (ma.numpadFirst === true ? 'numpad' : '');
+    const uiFlags = (ma.numpadDisabled ? 1 : 0) | (ma.favoritesEnabled ? 2 : 0) | (ma.favoritesIconOnly ? 4 : 0) |
+      ({ numpad: 0x08, favorites: 0x10 }[startPage] || 0); // rf_proto.h RF_ACT_FLAG_*, RF_ACT_START_*
     return {
       id: remoteActivityId(a.id),
       name: name.slice(0, 39),

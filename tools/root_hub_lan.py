@@ -60,6 +60,7 @@ try:
 except ImportError:
     ssh_hostkeys = None
 import backup_location  # noqa: E402  (next to this file, as ssh_hostkeys)
+import progress  # noqa: E402
 
 # Decided by where this file is, once: tests move REPO_DIR to a temporary folder
 RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
@@ -1044,9 +1045,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     tar_cmd = f"{bb_bin} tar -cf - /cache /data 2>/dev/null"
     try:
         t0 = time.time()
-        with open(backup_path, "wb") as f_out:
-            proc = subprocess.Popen(["ssh"] + ssh_opts + [target, tar_cmd], stdout=f_out, stderr=subprocess.PIPE)
-            proc.wait(timeout=180)
+        with open(backup_path, "wb") as f_out:   # a tar of files: its size is known once it ends
+            progress.stream(["ssh"] + ssh_opts + [target, tar_cmd], f_out, progress.Meter(None), timeout=180)
 
         if not backup_path.is_file() or backup_path.stat().st_size < 1000:
             print("[-] Backup file was not created or is empty.")

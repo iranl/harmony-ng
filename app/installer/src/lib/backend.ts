@@ -55,6 +55,14 @@ export interface StepEvent extends ScriptText {
   id: StepId;
   status: StepStatus;
   percent?: number;
+  /** Only with `progress`: the bytes a transfer (a backup, an upload, a flash write) has moved. */
+  done_bytes?: number;
+  /** With `done_bytes`, when the installer knows the transfer's total. */
+  total_bytes?: number;
+  /** Only with `progress`, never with `done_bytes`: the seconds a wait (the first boot) has run. */
+  elapsed_s?: number;
+  /** With `elapsed_s`: the seconds the installer waits at most. */
+  limit_s?: number;
   /** Only with `progress`: a part a stop must not cut (a kernel write) runs until the step's next event. */
   uncut?: boolean;
 }
@@ -104,6 +112,13 @@ export interface ResultError extends ScriptText {
   hint_params?: Params;
 }
 
+/** A USB link's measured speed, in KB/s each way; `slow` below 250 KB/s either way. */
+export interface LinkSpeed {
+  up_kbps: number;
+  down_kbps: number;
+  slow: boolean;
+}
+
 export interface ResultEvent {
   type: 'result';
   status: 'ok' | 'failed' | 'cancelled';
@@ -111,6 +126,10 @@ export interface ResultEvent {
   /** Only with `ok`, from install_remote.py: its remote_ui's version, and whether it is paired. */
   remote?: { address: string; version?: string; paired: boolean };
   backup?: string;
+  /** `none`: a backup that is the way back was skipped, and none is on the computer. */
+  rollback?: 'none';
+  /** From install_remote.py: the USB link, as the first tool that backed up measured it. */
+  speed?: LinkSpeed;
   error?: ResultError;
 }
 

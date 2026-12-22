@@ -96,6 +96,10 @@ bool fb_present(const uint16_t *frame, bool wait) {
     serial++;
     return flip;
 }
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h) {
+    for (int r = y; r < y + h; r++) memcpy(&panel[r * FB_WIDTH + x], &frame[r * FB_WIDTH + x], (size_t)w * 2);
+    serial++;
+}
 API uint16_t *pixels(void) { return panel; }
 void fb_set_blank(bool blank) { g_screen_on = !blank; }
 bool frame_timing_enabled(void) { return false; }
@@ -443,7 +447,12 @@ static int probe_pixel(int x, int y, const header_layout_t *hl, const rf_activit
             snprintf(label, lcap, "Menu"); return (RG_HEADER << 16) | 0;
         }
 #ifdef SIM_HDR_BADGE
-        if (x < hl->link_x + hl->link_w + 4 ||
+#ifdef SEND_DOT_RESERVE /* the send light right of the bars opens the panel too */
+        int link_end = hl->link_x + hl->link_w + (hl->badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4);
+#else
+        int link_end = hl->link_x + hl->link_w + 4;
+#endif
+        if (x < link_end ||
             (hl->badge_x >= 0 && y >= HDR_BADGE_Y && x < hl->badge_x + hl->badge_w + 3)) {
             *kind_out = "header"; *idx_out = 1; *disp_out = "open_link";
             snprintf(label, lcap, "RF Link"); return (RG_HEADER << 16) | 1;

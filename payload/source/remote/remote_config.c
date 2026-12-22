@@ -1039,12 +1039,14 @@ static void apply_theme_visual(const char *name, bool scheduled) {
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     theme_layout_t manual_layout = g_theme.layout;
     bool footer = g_theme.footer_navigation;
+    bool help = g_theme.footer_help;
     bool telephone = g_theme.telephone_keypad;
     theme_load(name);
     /* Day/night changes must never remap navigation during use. */
     if (scheduled) {
         g_theme.layout = manual_layout;
         g_theme.footer_navigation = footer;
+        g_theme.footer_help = help;
         g_theme.telephone_keypad = telephone;
     } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {
         home_scroll_cancel();

@@ -87,7 +87,9 @@ class PluginResponder:
                     "states": [{
                         "device": dev_id, "available": True, "power": "on",
                         "input": "HDMI 2", "volume": 0.45, "muted": False,
-                        "playing": "playing", "app": "YouTube"
+                        "playing": "playing", "app": "YouTube",
+                        "title": "Demo", "artist": "Channel", "album": "Mix",
+                        "elapsed": 18, "duration": 240
                     }]
                 }).encode("utf-8"), self.hub_sock)
                 if req_id:
@@ -203,7 +205,10 @@ def main():
             check(st == 200 and len(devs) == 1 and entry.get("source") == "plugin" and
                   entry.get("available") is True and entry.get("power") == "on" and
                   entry.get("input") == "HDMI 2" and entry.get("app") == "YouTube" and
-                  entry.get("volume") == 0.45,
+                  entry.get("volume") == 0.45 and entry.get("title") == "Demo" and
+                  entry.get("artist") == "Channel" and entry.get("album") == "Mix" and
+                  entry.get("elapsed") == 18 and isinstance(entry.get("elapsedAt"), int) and
+                  entry.get("duration") == 240,
                   "GET /api/device-state reflects plugin state report", str(ds))
 
             # "wait" is one field for plugin and Bluetooth replies (API.md 5.1, 6.9): a plugin

@@ -36,6 +36,10 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
 void *dispatch_worker(void *arg);
+/* Set by rx_worker() (rf_spi.c) while it handles a packet: CLOCK_MONOTONIC ms right after the
+ * read from /dev/rfspi, the time a key queued from that packet came in ("ts" on the key channel,
+ * GET /api/latency); 0 on other threads, which take the time of the enqueue */
+extern __thread uint64_t g_rf_key_rx_ms;
 void handle_companion_packet(const uint8_t *pkt, size_t len);
 const char *map_button_code(uint8_t k0, uint8_t k1);
 const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_code);
@@ -163,6 +167,11 @@ cJSON *rf_keymap_api_favorites(uint8_t slot, const char *activity, rf_api_reason
 /* {"activity", "layer", "keys": [names]}: the keys whose press does something now, after the
  * layer that is on and the fallback entries; NULL with *reason set */
 cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
+/* The same for activity (NULL or the running one: as rf_keymap_api_keys(); another one: its keys
+ * as they would be once it runs, with no layer on, and the slot's layer left as it is). detail:
+ * also "bindings": {name: what its press runs, in the fields of POST /api/activity-key's answer,
+ * with "longPress" and "doublePress" when the binding has them} (docs/API.md 4.12) */
+cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason);
 
 #ifdef __cplusplus
 }

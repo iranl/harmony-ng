@@ -20,24 +20,51 @@ bool remote_view_follows_hub(void) {
            g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
 }
 
+/* The activity whose first page the remote opened last: a later report of it (the first sync
+ * after a restart) leaves the user on the commands when they went back there from the first page */
+static char s_first_page_act[sizeof(g_active_activity_id)];
+
+/* The first page of the running activity act_id: the page the remote map asks for (startPage,
+ * RF_ACT_START_* of RF_MSG_ACT_FLAGS), its number pad or its favourites, when that page is shown
+ * (the pad on, favourites on and not empty), else its commands. The swipes between the pages stay
+ * as they are: a left-to-right swipe from the pad or the favourites goes back towards the commands.
+ * Only for the activity the remote holds as running: the page's keys act in that one (a switch the
+ * progress bar ended before the Hub reported it lands on the commands). */
+static void open_activity_first_page(const char *act_id) {
+    snprintf(s_first_page_act, sizeof(s_first_page_act), "%s", act_id ? act_id : "");
+    if (act_id && strcmp(act_id, g_active_activity_id) == 0) {
+        uint8_t page = activity_start_page();
+        if (page == RF_ACT_START_NUMPAD && numpad_open()) return;
+        if (page == RF_ACT_START_FAVORITES && favorites_open()) return;
+    }
+    g_current_view = VIEW_DEVICES;
+}
+
 /* The number pad, favorites grid and gesture screen stay up while their activity runs: a wake or
  * a query reply that reports the same activity must not close them. A switch to another activity
- * ends on that activity's screen, as a switch from any other view does. */
-static void show_activity_screen(const char *act_id) {
+ * ends on that activity's first page, as a switch from any other view does; switched: a switch
+ * just ended, which always opens the first page. */
+static void show_activity_screen(const char *act_id, bool switched) {
     bool running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
     if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id) && activity_numpad_enabled()) return;
     if (running && g_current_view == VIEW_FAVORITES && favorites_is_for(act_id) && activity_favorites_enabled()) return;
     if (running && g_current_view == VIEW_GESTURES && gestures_is_for(act_id)) return;
-    g_current_view = running ? VIEW_DEVICES : VIEW_ACTIVITIES;
+    if (running && !switched && g_current_view == VIEW_DEVICES && strcmp(act_id, s_first_page_act) == 0) return;
+    if (running) {
+        open_activity_first_page(act_id);
+    } else {
+        s_first_page_act[0] = '\0';
+        g_current_view = VIEW_ACTIVITIES;
+    }
 }
 
 void remote_show_switch_target(void) {
     if (s_switch_from_hub && !remote_view_follows_hub()) return;
-    show_activity_screen(g_switching_target_id);
+    show_activity_screen(g_switching_target_id, true);
 }
 
 void remote_follow_hub_activity(const char *act_id) {
-    if (remote_view_follows_hub()) show_activity_screen(act_id);
+    if (remote_view_follows_hub()) show_activity_screen(act_id, false);
 }
 
 void trigger_activity_switch(const char *id, const char *name) {
@@ -109,7 +136,8 @@ void request_activity_switch_with_confirm(int act_idx) {
     activity_item_t *sel = &g_activities[act_idx];
 
     if (strcmp(g_active_activity_id, sel->id) == 0 && ui_open_running_activity()) {
-        /* Already running: open its screen, as after a switch */
+        /* Already running: open its first page, as after a switch */
+        open_activity_first_page(sel->id);
         render_screen();
         return;
     }
@@ -525,12 +553,15 @@ void render_activities_screen(void) {
             bool active=!strcmp(g_activities[i].id,g_active_activity_id);
             bool confirm = g_confirm_pending_idx == i || (active && power_tile_pending(get_monotonic_ms()));
             if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
+            else if (g_theme.glass_rows)
+                fb_glass_card(6, y + 3, FB_WIDTH - 12, STOCK_ROW_PITCH - 6, active ? RGB_CARD_SEL : RGB_CARD);
             else if (!g_theme.flat_rows)
                 fb_fill_rect(4, y + 2, FB_WIDTH - 8, STOCK_ROW_PITCH - 4,
                              i == g_selected_activity ? RGB_CARD_SEL : RGB_CARD);
             if (i == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled))
                 fb_fill_rect(0, y, 4, STOCK_ROW_PITCH - 1, RGB_WHITE);
-            if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
+            if (active && g_theme.glass_rows) fb_glass_card(12, y + 15, 44, 42, g_theme.pal.icon_well_sel);
+            else if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
             if (active) {
                 if (!blit_png_file_tinted(19, y + 20, 32, 32, "/opt/luadraws/appscommon/asset/home/power_icon.png", g_theme.pal.accent)) {
                     /* Keep the off target recognizable even without stock assets. */
@@ -548,7 +579,7 @@ void render_activities_screen(void) {
                 fb_draw_rect(19, y + 25, 28, 18, RGB_WHITE);
                 fb_fill_rect(28, y + 45, 10, 2, RGB_WHITE);
             }
-            stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
+            stock_label(65,y,g_theme.glass_rows ? 154 : 166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
             if (g_theme.flat_rows) fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,RGB_DIVIDER);
         }
         fb_clip_reset(); return;

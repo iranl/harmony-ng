@@ -2,6 +2,8 @@
 #include "bt_pairing.h"
 #include "bt_hid.h"
 #include "bt_listen.h"
+#include "bt_listen_report.h"
+#include "bt_ps3.h"
 #include "../net_device.h"
 #include "../cmd_class.h"
 #include "../key_disambig.h"
@@ -11,6 +13,9 @@
 
 #ifndef DEVICES_FILE
 #define DEVICES_FILE "/data/harmony/config/devices.json"
+#endif
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
 #endif
 #ifndef ACTIVITY_TARGET_FILE
 #define ACTIVITY_TARGET_FILE "/tmp/activity_target"
@@ -106,6 +111,103 @@ static const char *keyboard_key_name(uint8_t k) {
     }
 }
 
+/* The Consumer usages parse_button() names. The names stay as they are; any other usage is
+ * forwarded as consumer_<four lowercase hex digits> (bt_remote_generic_name) so a mapping or Home
+ * Assistant can bind it instead of the report being dropped. A usage later given a name here keeps
+ * the maps saved with its generic name working: bt_resolve_btn_obj() tries the other name too. */
+static const struct { uint16_t usage; const char *name; } k_consumer_btns[] = {
+    {0x0042, "up"},
+    {0x0043, "down"},
+    {0x0044, "left"},
+    {0x0045, "right"},
+    {0x0041, "select"},
+    {0x0223, "home"},
+    {0x0224, "back"},
+    {0x0030, "power"},
+    {0x01BB, "input"},
+    {0x00E2, "mute"},
+    {0x00E9, "vol_up"},
+    {0x00EA, "vol_down"},
+    {0x0069, "red"},
+    {0x006A, "green"},
+    {0x006C, "yellow"},
+    {0x006B, "blue"},
+    {0x006D, "blue"},
+    {0x0061, "guide"},
+    {0x008D, "live_tv"},
+    {0x01BD, "info"},
+    {0x009C, "ch_up"},
+    {0x009D, "ch_down"},
+    {0x0077, "youtube"},
+    {0x0078, "netflix"},
+    {0x0079, "prime_video"},
+    {0x007A, "google_play"},
+    {0x0096, "settings"},
+    {0x0221, "assistant"},
+    {0x022A, "watchlist"},
+    {0x009F, "settings"}, /* the Homatics BIG's gear key */
+    {0x0187, "tv"},       /* the Homatics BIG's TV key */
+    {0x019C, "profile"},  /* the Homatics BIG's profile key */
+    /* the BuzzTV BT-350's: the Consumer Menu is the House menu key, as the BIG's gear; the
+     * magnifier, and its media keys */
+    {0x0040, "settings"},
+    {0x021F, "search"},   /* AC Find (the mic is AC Search, "assistant") */
+    {0x00B4, "rewind"},
+    {0x00CD, "play_pause"},
+    {0x00B3, "fast_forward"},
+    {0x00B2, "record"},
+    {0x00B7, "stop"},
+};
+
+static const char *consumer_btn_name(uint16_t cc) {
+    for (size_t i = 0; i < sizeof(k_consumer_btns) / sizeof(k_consumer_btns[0]); i++) {
+        if (k_consumer_btns[i].usage == cc) return k_consumer_btns[i].name;
+    }
+    return NULL;
+}
+
+/* "consumer_0x00ab" of a Consumer usage: four lowercase hex digits, as API.md 6.6 documents */
+static const char *bt_remote_generic_name(uint16_t cc) {
+    static char buf[16];
+    snprintf(buf, sizeof(buf), "consumer_0x%04x", (unsigned)cc);
+    return buf;
+}
+
+/* The other name a button may be saved under: a Consumer usage with a proper name also answers
+ * to consumer_0xXXXX, and a generic name to its proper name once one is given. out holds up to
+ * max names, returns how many were written. The names live in static buffers and are only valid
+ * until the next call: copy them before keeping them. */
+static int bt_btn_alt_names(const char *btn, const char **out, int max) {
+    int n = 0;
+    if (!btn || !btn[0] || max <= 0) return 0;
+    if (strncmp(btn, "consumer_0x", 11) == 0) {
+        char *end = NULL;
+        unsigned long v = strtoul(btn + 11, &end, 16);
+        if (end && *end == 0 && v <= 0xffff) {
+            const char *proper = consumer_btn_name((uint16_t)v);
+            if (proper) out[n++] = proper;
+        }
+        return n;
+    }
+    /* a named key: every usage of that name as its generic name (blue and settings send more
+     * than one) */
+    for (size_t i = 0; i < sizeof(k_consumer_btns) / sizeof(k_consumer_btns[0]) && n < max; i++) {
+        if (strcmp(k_consumer_btns[i].name, btn) != 0) continue;
+        const char *g = bt_remote_generic_name(k_consumer_btns[i].usage);
+        bool seen = false;
+        for (int k = 0; k < n; k++) if (strcmp(out[k], g) == 0) seen = true;
+        if (!seen) {
+            /* the buffer is static: keep a copy for each name */
+            static char generic_buf[8][16];
+            static int generic_next;
+            char *slot = generic_buf[generic_next++ % 8];
+            snprintf(slot, sizeof(generic_buf[0]), "%s", g);
+            out[n++] = slot;
+        }
+    }
+    return n;
+}
+
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
@@ -116,14 +218,17 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         return keyboard_key_name(k);
     }
 
-    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8) */
+    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8): a keyboard report,
+     * never a Consumer one. An unnamed key is left to the keyboard forwarding (and is no button
+     * when typing is off), not read as a Consumer usage from its first bytes. */
     if (len == 8) {
         uint8_t k = (data[1] == 0 && data[3] != 0) ? data[3] : data[2];
-        if (k != 0x00) {
-            const char *name = keyboard_key_name(k);
-            if (name) return name;
-        }
+        return k != 0x00 ? keyboard_key_name(k) : NULL;
     }
+
+    /* Report ID 0x03 is the composite descriptor's air mouse (buttons, dx, dy, wheel), not a
+     * Consumer report: its first two bytes read as usage 0x0003, which is no Consumer key */
+    if (data[0] == 0x03 && len == 5) return NULL;
 
     /* Report ID 0x02 or direct 16-bit Consumer Control */
     uint16_t cc = 0;
@@ -134,50 +239,8 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
     }
     if (cc == 0x0000) return NULL; // Release
 
-    switch (cc) {
-        case 0x0042: return "up";
-        case 0x0043: return "down";
-        case 0x0044: return "left";
-        case 0x0045: return "right";
-        case 0x0041: return "select";
-        case 0x0223: return "home";
-        case 0x0224: return "back";
-        case 0x0030: return "power";
-        case 0x01BB: return "input";
-        case 0x00E2: return "mute";
-        case 0x00E9: return "vol_up";
-        case 0x00EA: return "vol_down";
-        case 0x0069: return "red";
-        case 0x006A: return "green";
-        case 0x006C: return "yellow";
-        case 0x006B:
-        case 0x006D: return "blue";
-        case 0x0061: return "guide";
-        case 0x008D: return "live_tv";
-        case 0x01BD: return "info";
-        case 0x009C: return "ch_up";
-        case 0x009D: return "ch_down";
-        case 0x0077: return "youtube";
-        case 0x0078: return "netflix";
-        case 0x0079: return "prime_video";
-        case 0x007A: return "google_play";
-        case 0x0096: return "settings";
-        case 0x0221: return "assistant";
-        case 0x022A: return "watchlist";
-        case 0x009F: return "settings"; /* the Homatics BIG's gear key */
-        case 0x0187: return "tv";       /* the Homatics BIG's TV key */
-        case 0x019C: return "profile";  /* the Homatics BIG's profile key */
-        /* the BuzzTV BT-350's: ≡ (Consumer Menu) is the House menu key, as the BIG's gear; the
-         * magnifier, and its media keys */
-        case 0x0040: return "settings";
-        case 0x021F: return "search";   /* AC Find (the mic is AC Search, "assistant") */
-        case 0x00B4: return "rewind";
-        case 0x00CD: return "play_pause";
-        case 0x00B3: return "fast_forward";
-        case 0x00B2: return "record";
-        case 0x00B7: return "stop";
-        default: return NULL;
-    }
+    const char *named = consumer_btn_name(cc);
+    return named ? named : bt_remote_generic_name(cc);
 }
 
 void trigger_http_post(const char *endpoint, const char *json_body) {
@@ -226,7 +289,18 @@ char *read_entire_file(const char *path) {
     return buf;
 }
 
+static void keyboard_end(void);
+static struct stat map_identity;
+
+static bool keyboard_file_current(const char *path, const struct stat *saved) {
+    struct stat current;
+    return !stat(path, &current) && current.st_ino == saved->st_ino &&
+           current.st_mtime == saved->st_mtime && current.st_size == saved->st_size;
+}
+
 void bt_remote_invalidate_map(void) {
+    keyboard_end();
+    memset(&map_identity, 0, sizeof(map_identity));
     if (g_cached_map_json) {
         cJSON_Delete(g_cached_map_json);
         g_cached_map_json = NULL;
@@ -235,9 +309,14 @@ void bt_remote_invalidate_map(void) {
 
 cJSON *get_cached_map(void) {
     if (g_cached_map_json) return g_cached_map_json;
+    struct stat identity;
+    if (stat(MAP_FILE, &identity)) return NULL;
     char *buf = read_entire_file(MAP_FILE);
     if (buf) {
-        g_cached_map_json = cJSON_Parse(buf);
+        if (keyboard_file_current(MAP_FILE, &identity)) {
+            g_cached_map_json = cJSON_ParseWithOpts(buf, NULL, 1);
+            if (g_cached_map_json) map_identity = identity;
+        }
         free(buf);
     }
     return g_cached_map_json;
@@ -754,13 +833,29 @@ static void bt_ctx_activity(const char *ctx, char *out, size_t outlen) {
     snprintf(out, outlen, "%.*s", (int)strcspn(ctx ? ctx : "", "\n"), ctx ? ctx : "");
 }
 
+/* The binding of btn in obj (a layer, activity or default map), also under its other name: a map
+ * saved as consumer_0x00ab still resolves once the usage has a proper name, and one saved with
+ * the name resolves under its generic name. */
+static cJSON *map_btn_item(cJSON *obj, const char *btn) {
+    if (!obj || !cJSON_IsObject(obj)) return NULL;
+    cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, btn);
+    if (it) return it;
+    const char *alts[8];
+    int n = bt_btn_alt_names(btn, alts, 8);
+    for (int i = 0; i < n; i++) {
+        it = cJSON_GetObjectItemCaseSensitive(obj, alts[i]);
+        if (it) return it;
+    }
+    return NULL;
+}
+
 static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
     cJSON *map = get_cached_map();
     if (!map) return NULL;
     const char *lkey = ctx ? strchr(ctx, '\n') : NULL;
     if (lkey) {
         cJSON *layer = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), lkey + 1);
-        cJSON *lb = cJSON_IsObject(layer) ? cJSON_GetObjectItemCaseSensitive(layer, btn) : NULL;
+        cJSON *lb = cJSON_IsObject(layer) ? map_btn_item(layer, btn) : NULL;
         if (lb) return cJSON_IsObject(lb) ? lb : NULL; /* {} or null there: the key does nothing in the layer */
     }
     char act_id[32];
@@ -770,12 +865,12 @@ static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
     cJSON *btn_obj = NULL;
     if (act_id[0] && strcmp(act_id, "-1") != 0) {
         cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
+        if (act_obj && cJSON_IsObject(act_obj)) btn_obj = map_btn_item(act_obj, btn);
     }
     if (!btn_obj) {
         cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
         if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
-        if (def_obj && cJSON_IsObject(def_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
+        if (def_obj && cJSON_IsObject(def_obj)) btn_obj = map_btn_item(def_obj, btn);
     }
     return (btn_obj && cJSON_IsObject(btn_obj)) ? btn_obj : NULL;
 }
@@ -1251,6 +1346,160 @@ void dispatch_button(const char *btn) {
     dispatch_button_event(btn, 1);
 }
 
+/* The map opts a specific input into typing. Its keyboard reports never fall
+ * through to button mappings, even while off or with an unavailable host. */
+static btstack_timer_source_t keyboard_timer;
+static bool keyboard_wait_up;
+static uint16_t keyboard_cid;
+static unsigned long keyboard_switch;
+static char keyboard_activity[64];
+static bd_addr_t keyboard_host;
+static uint8_t keyboard_last[8];
+
+/* The two configs can be large. Resolve once per selection and notice atomic
+ * replacements even during a hold. Never cache a disconnected host channel. */
+static struct stat keyboard_devices, keyboard_activities;
+static char resolved_activity[64], resolved_device[64];
+
+static bool keyboard_config_current(void) {
+    return keyboard_file_current(MAP_FILE, &map_identity) &&
+           keyboard_file_current(DEVICES_FILE, &keyboard_devices) &&
+           keyboard_file_current(ACTIVITIES_FILE, &keyboard_activities);
+}
+
+static bool keyboard_resolve(const char *device) {
+    if (!device[0] || strlen(device) >= sizeof(resolved_device)) return false;
+    if (!strcmp(resolved_activity, keyboard_activity) && !strcmp(resolved_device, device) &&
+        keyboard_config_current()) return true;
+    resolved_activity[0] = 0;
+    if (stat(DEVICES_FILE, &keyboard_devices) || stat(ACTIVITIES_FILE, &keyboard_activities) ||
+        !activity_device_host(keyboard_activity, device, keyboard_host)) return false;
+    strcpy(resolved_activity, keyboard_activity);
+    strcpy(resolved_device, device);
+    return keyboard_config_current();
+}
+
+static void keyboard_end(void) {
+    if (!keyboard_cid) return;
+    btstack_run_loop_remove_timer(&keyboard_timer);
+    bt_hid_keyboard_end();
+    keyboard_cid = 0;
+    memset(keyboard_last, 0, sizeof(keyboard_last));
+    keyboard_wait_up = true;
+}
+
+static bool keyboard_running(char activity[64]) {
+    char state[16];
+    FILE *f = fopen(ACTIVITY_STATE_FILE, "r");
+    if (!f) return false;
+    bool running = fscanf(f, "%15s", state) == 1 && !strcmp(state, "running");
+    fclose(f);
+    if (!running) return false;
+    f = fopen(ACTIVITY_NOW_FILE, "r");
+    if (!f) return false;
+    running = fscanf(f, "%63s", activity) == 1 && strcmp(activity, "-1");
+    fclose(f);
+    return running;
+}
+
+static uint16_t keyboard_channel(void) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        const host_conn_t *h = &g_hosts[i];
+        if (h->connected && !memcmp(h->addr, keyboard_host, 6) &&
+            h->profile == BT_PROFILE_KEYBOARD && (host_pages_effective(h) & BT_PAGE_KBD))
+            return h->hid_cid;
+    }
+    return 0;
+}
+
+/* A held key may produce no further notifications. Watch the orchestrator,
+ * including a stop and restart of the same activity between timer ticks. */
+static bool keyboard_current(void) {
+    char activity[64];
+    return bt_hid_keyboard_active() && keyboard_config_current() && keyboard_channel() == keyboard_cid &&
+           keyboard_running(activity) && !strcmp(activity, keyboard_activity) &&
+           read_activity_switches() == keyboard_switch;
+}
+
+static void keyboard_watch(btstack_timer_source_t *ts) {
+    if (!keyboard_file_current(MAP_FILE, &map_identity)) {
+        bt_remote_invalidate_map();
+        return;
+    }
+    if (!keyboard_current()) {
+        keyboard_end();
+        return;
+    }
+    btstack_run_loop_set_timer(ts, 50);
+    btstack_run_loop_add_timer(ts);
+}
+
+static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
+    /* A reload command can be lost. Check before dispatch so a stale map
+     * cannot authorize a press or expose input to remote report logging. */
+    bool changed = map_identity.st_ino && !keyboard_file_current(MAP_FILE, &map_identity);
+    if (changed) bt_remote_invalidate_map();
+    cJSON *map = get_cached_map();
+    if (!map && (map_identity.st_ino || access(MAP_FILE, F_OK) == 0)) return true;
+    cJSON *keyboard = cJSON_GetObjectItemCaseSensitive(map, "keyboard");
+    cJSON *source = cJSON_GetObjectItemCaseSensitive(keyboard, "source");
+    bd_addr_t addr;
+    if (!cJSON_IsString(source) || !parse_bd_addr(source->valuestring, addr) ||
+        is_null_bd_addr(addr) || memcmp(remote_device.addr, addr, 6)) {
+        if (!keyboard_wait_up) return false;
+        const uint8_t *held = ble_keyboard_report(val, len, hids);
+        if (held && !memcmp(held, (uint8_t[8]){0}, 8)) keyboard_wait_up = false;
+        return held != NULL;
+    }
+
+    if (changed) keyboard_wait_up = true;
+    const uint8_t *keys = ble_keyboard_report(val, len, hids);
+    if (!keys) {
+        if (len == (hids ? 9 : 8) && (!hids || val[0] <= 1)) {
+            keyboard_end();
+            keyboard_wait_up = true;
+        }
+        return true;
+    }
+    static const uint8_t up[8] = {0};
+    if (!memcmp(keys, up, 8)) {
+        keyboard_end();
+        keyboard_wait_up = false;
+        return true;
+    }
+    if (keyboard_wait_up) return true;
+    if (keyboard_cid) {
+        if (!keyboard_current()) {
+            keyboard_end();
+            return true;
+        }
+        if (!memcmp(keys, keyboard_last, 8)) return true;
+    } else {
+        keyboard_switch = read_activity_switches();
+        keyboard_wait_up = true;
+        if (!keyboard_running(keyboard_activity)) return true;
+        cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(targets, keyboard_activity);
+        if (!cJSON_IsString(id) || !keyboard_resolve(id->valuestring))
+            return true;
+        keyboard_cid = keyboard_channel();
+        if (!keyboard_cid) return true;
+        char check[64];
+        if (!keyboard_running(check) || strcmp(check, keyboard_activity) ||
+            read_activity_switches() != keyboard_switch) {
+            keyboard_cid = 0;
+            return true;
+        }
+        keyboard_wait_up = false;
+        btstack_run_loop_set_timer_handler(&keyboard_timer, keyboard_watch);
+        btstack_run_loop_set_timer(&keyboard_timer, 50);
+        btstack_run_loop_add_timer(&keyboard_timer);
+    }
+    if (!keyboard_file_current(MAP_FILE, &map_identity) || !bt_hid_keyboard_live(keyboard_cid, keys)) keyboard_end();
+    else memcpy(keyboard_last, keys, 8);
+    return true;
+}
+
 /* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */
 static void remote_log_report(const char *what, const uint8_t *val, uint16_t len) {
     if (access(BT_DEBUG_FLAG, F_OK) != 0) return;
@@ -1324,6 +1573,7 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
     const uint8_t *val = gatt_event_notification_get_value(packet);
     if (!val || val_len == 0) return;
 
+    if (keyboard_input(val, val_len, false)) return;
     remote_log_report("GATT notify", val, val_len);
     remote_report(val, val_len);
 }
@@ -1360,11 +1610,12 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             break;
         }
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
+            keyboard_end();
             log_msg("HIDS client disconnected");
             g_remote_hids_connected = false;
             g_remote_wake_grace_active = true;
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            remote_key_up();
+            if (g_active_remote_btn[0]) remote_key_up();
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -1373,6 +1624,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_REPORT: {
             const uint8_t *report = gattservice_subevent_hid_report_get_report(packet);
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
+            if (keyboard_input(report, report_len, true)) break;
             remote_log_report("HID report", report, report_len);
             remote_report(report, report_len);
             break;
@@ -1383,8 +1635,9 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    keyboard_end();
     g_remote_hids_connected = false;
     g_remote_wake_grace_active = true;
     btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    remote_key_up();
+    if (g_active_remote_btn[0]) remote_key_up();
 }

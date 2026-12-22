@@ -163,6 +163,11 @@ const it: Catalog = {
       one: '{shown} di {count} comando',
       other: '{shown} di {count} comandi',
     },
+    hidden_on_remote: 'Nascosto sul telecomando',
+    more: 'Altro per {name}',
+    move_up: 'Sposta su',
+    move_down: 'Sposta giù',
+    move_failed: 'Impossibile spostare {name}: {error}',
   },
   ha_value: {
     level: 'Valore (%)',
@@ -909,6 +914,16 @@ const it: Catalog = {
     preview_show: 'Mostra lo schermo',
     preview_label: 'Lo schermo del telecomando, come lo disegna con questa mappa dei tasti',
     preview_unavailable: "Impossibile caricare dall'Hub l'anteprima dello schermo.",
+    device_order: 'Elenco dispositivi su questo telecomando',
+    device_order_help:
+      "L'ordine dei dispositivi su questo telecomando. Spostandone uno, questo telecomando ha un ordine proprio; l'app web e gli altri telecomandi mantengono l'ordine della scheda Dispositivi.",
+    device_order_reset: "Usa l'ordine della scheda Dispositivi",
+    device_order_none: 'Nessun dispositivo viene inviato a questo telecomando.',
+    activity_devices: "Dispositivi sulla scheda dell'attività",
+    activity_devices_help:
+      "L'ordine dei dispositivi di questa attività sulla scheda attività del telecomando. L'ordine in cui vengono accesi resta quello dell'attività.",
+    activity_devices_reset: "Usa l'ordine dell'attività",
+    activity_devices_none: 'Questa attività non usa alcun dispositivo mostrato sul telecomando.',
     view_bar: 'Schermata mostrata',
     view_activities: 'Attività',
     view_buttons: 'Pulsanti',
@@ -917,6 +932,12 @@ const it: Catalog = {
     numpad_hint: "Una pagina dello schermo dell'attività: sul telecomando, scorri verso sinistra.",
     numpad_on: 'Tastierino numerico in questa attività',
     numpad_off_remote: 'Disattivato nelle impostazioni del telecomando, per ogni attività.',
+    start_page: 'Si apre su',
+    start_page_hint:
+      "La pagina da cui parte l'attività. Gli scorrimenti mantengono l'ordine (comandi, tastierino numerico, preferiti); una pagina disattivata o vuota apre i comandi.",
+    start_page_commands: 'Comandi',
+    start_page_numpad: 'Tastierino numerico',
+    start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
       'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',
@@ -2002,6 +2023,17 @@ const it: Catalog = {
     bt_reconnect: 'Riconnessione',
     bt_auto_reconnect: 'Riconnetti da solo',
     bt_auto_reconnect_detail: 'L’Hub si riconnette all’host quando un comando lo risveglia.',
+    bt_identity: 'Identità annunciata',
+    bt_identity_help:
+      'Quello che l’Hub presenta all’host quando si connette come tastiera: il nome Bluetooth e gli ID produttore e prodotto del suo record SDP Device ID. Lasciare vuoto un campo per il valore predefinito dell’Hub. Modificarli prima di associare o connettere un host al dispositivo.',
+    bt_name: 'Nome Bluetooth',
+    bt_name_hint: 'Predefinito: Harmony Keyboard',
+    bt_vendor_id: 'ID produttore',
+    bt_product_id: 'ID prodotto',
+    bt_id_hint: 'Esadecimale, da 0x0000 a 0xFFFF',
+    bt_name_invalid:
+      'Il nome Bluetooth deve avere da 1 a 63 caratteri, senza caratteri di controllo.',
+    bt_id_invalid: 'Un ID produttore o prodotto ha da 1 a 4 cifre esadecimali, per esempio 0x000D.',
     bt_trigger: 'Riconnetti dopo',
     bt_trigger_hint:
       'Il comando che risveglia l’host, come il PowerOn della presa smart a cui è collegato.',
@@ -2734,6 +2766,35 @@ const it: Catalog = {
     rediscover_sent: 'Chiesto all’Hub di ripubblicare le sue entità.',
     rediscover_failed: 'Non inviato: {error}',
   },
+  ha_bridge: {
+    title: 'Bridge di Home Assistant',
+    state: 'Bridge',
+    connected: 'Connesso',
+    disconnected: 'Non connesso',
+    connected_since: 'Connesso dal {time}',
+    left_at: 'Disconnesso il {time}',
+    instance: 'Istanza',
+    none_linked: 'Nessuna collegata',
+    link_hint:
+      'Nessuna istanza di Home Assistant è collegata. Per collegarne una, attiva l’accesso, crea un token di accesso con il ruolo Amministratore in Utenti e accesso e aggiungi l’integrazione Harmony-NG in Home Assistant.',
+    copy_id: 'Copia ID istanza',
+    devices: 'Dispositivi',
+    devices_count: {
+      one: '{count} dispositivo',
+      other: '{count} dispositivi',
+    },
+    not_exported: {
+      one: '{count} non più esportato',
+      other: '{count} non più esportati',
+    },
+    load_failed: 'L’Hub non ha inviato lo stato del bridge: {error}',
+    forget: 'Dimentica istanza',
+    forget_title: 'Dimenticare l’istanza di Home Assistant?',
+    forget_message:
+      'L’istanza salvata viene dimenticata e il bridge disconnesso. I dispositivi senza riferimenti vengono rimossi; gli altri restano come non più esportati finché i riferimenti non vengono rimossi.',
+    forgotten: 'Istanza dimenticata. Rimossi: {removed}, mantenuti: {kept}.',
+    forget_failed: 'Non dimenticata: {error}',
+  },
   logitech: {
     title: 'Modalità compatibile Logitech',
     label: 'Rispondi come un Hub Logitech',
@@ -2803,7 +2864,6 @@ const it: Catalog = {
     link_pairing: 'Associazione',
     link_disconnected: 'Non connesso',
     ble_remote: 'Telecomando Bluetooth',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Aggiorna',
     disconnect_all: 'Disconnetti tutti',
     disconnected_all: 'Tutti gli host disconnessi.',
@@ -2887,6 +2947,10 @@ const it: Catalog = {
     log_remote_disconnected: 'Telecomando Bluetooth disconnesso',
   },
   b25: {
+    typing: 'Destinazione della tastiera BLE',
+    typing_off: 'Disattivato',
+    typing_hint:
+      'Associa qui una tastiera BLE al posto del telecomando. Scegliendo una destinazione si passa dai tasti assegnati alla digitazione. Solo le attività con una destinazione ricevono i tasti.',
     status: 'Telecomando',
     not_paired: 'Non associato',
     link_connected: 'Connesso',
@@ -2955,7 +3019,6 @@ const it: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Un livello attivato da uno dei due telecomandi, o da un’app, è attivo per entrambi, e ognuno vi mantiene i propri tasti.',
-    picture: 'Tasti dell’Homatics B25',
     legend_mapped: 'Assegnato',
     legend_inherited: 'Da «nessuna attività»',
     legend_unmapped: 'Non assegnato',
@@ -3006,8 +3069,9 @@ const it: Catalog = {
     key_vod: 'VOD',
     key_series: 'Serie TV',
     key_pvr: 'PVR',
+    colours: 'Colori',
+    apps: 'App',
     other_keys: 'Altri tasti',
-    other_keys_hint: "Tasti di altri telecomandi, come il BuzzTV BT-350 e l'Homatics BIG.",
     action_device: '{command} su {device}',
     action_start: 'Avvia {activity}',
     action_other: 'Altra azione ({action})',

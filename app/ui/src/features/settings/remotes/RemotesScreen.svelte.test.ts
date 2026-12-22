@@ -429,6 +429,28 @@ describe('RemotesScreen', () => {
     expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
   });
 
+  it('does not call an update stopped when the remote already reports the new version', async () => {
+    const { hub } = setup({ status: rf({}, { ota_available: true }) });
+    const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
+
+    hub.rfStatus = rf(
+      ota({ in_progress: true, slot: 1, status: 1, sent_chunks: 9000, total_chunks: 9736 }),
+      { ota_available: true },
+    );
+    expect(await first.findByText(/Sending the update/)).toBeTruthy();
+
+    // The next read already has the new version: no read saw "installing" in between, and the
+    // Hub's chunk count stays a little under the total after resends.
+    hub.rfStatus = rf(
+      ota({ in_progress: false, slot: 1, status: 2, sent_chunks: 9733, total_chunks: 9736 }),
+      { ota_available: false, sw_version: '4.0.1' },
+    );
+    await waitFor(() => expect(first.queryByText(/Sending the update/)).toBeNull());
+    expect(first.queryByText(/The update stopped/)).toBeNull();
+    expect(document.querySelector('[aria-live="polite"]')).not.toHaveTextContent(/stopped/);
+    expect(first.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
   it('keeps a pushed status over an older read that answers after it', async () => {
     const { http, hub } = setup({ status: rf({}, { ota_available: true }) });
     const first = within(await screen.findByRole('list', { name: 'Slot 1' }));

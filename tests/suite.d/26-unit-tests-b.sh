@@ -15,6 +15,10 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGINS_RUN_DIR="\"
 # A Home Assistant tap or press refused with 503 at the send does not count for the 90 ms duplicate filter (12.4)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_refused_press" "$SCRIPT_DIR/test_ha_refused_press.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/hub_led_ack.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_ha_refused_press"
 build_test -Wall -O2 -Wl,--wrap=fopen -Wl,--wrap=http_post_local -Wl,--wrap=get_monotonic_ms -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_long_double" "$SCRIPT_DIR/test_rf_keymap_long_double.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_keymap_long_double"
+# GET /api/latency, hub_rf's side: a key event carries ts (the RF read), dts (the hand-over) and kd/kts (long or double press)
+build_test -Wall -O2 -Wl,--wrap=fopen -Wl,--wrap=http_post_local -Wl,--wrap=get_monotonic_ms -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_key_latency_fields" "$SCRIPT_DIR/test_rf_key_latency_fields.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_key_latency_fields"
+# GET /api/latency, the statistics: phases, groups, p50/p95 over the window, reset
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_key_latency" "$SCRIPT_DIR/test_key_latency.c" "$REPO_ROOT/payload/source/key_latency.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_key_latency"
 # what hub_rf sends for a Home Assistant command (12.4): slot, origin and fixed values, key channel and fallback
 build_test -Wall -O2 -Wl,--wrap=fopen -Wl,--wrap=http_post_local -Wl,--wrap=get_monotonic_ms -I"$REPO_ROOT/payload/source" -DHUB_KEY_MAX_DGRAM=400 -o "$BUILD_DIR/test_rf_ha_values" "$SCRIPT_DIR/test_rf_ha_values.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_ha_values"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_current_activity" "$SCRIPT_DIR/test_orch_current_activity.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_current_activity"
@@ -70,6 +74,14 @@ mkdir -p "$PUSH_UI_DIR/data/harmony/config"
 HARMONY_MOCK_DIR="$PUSH_UI_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_ui_opts" \
     || { rm -rf "$PUSH_UI_DIR"; exit 1; }
 rm -rf "$PUSH_UI_DIR"
+# hub_rf config push: a remote's own device order and an activity's (deviceOrder in the slot map), new and older remote (own mock folder)
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_device_scopes" "$SCRIPT_DIR/test_rf_push_device_scopes.c" \
+    $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+PUSH_ORDER_DIR="$(mktemp -d /tmp/hng_push_order.XXXXXX)"
+mkdir -p "$PUSH_ORDER_DIR/data/harmony/config"
+HARMONY_MOCK_DIR="$PUSH_ORDER_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_device_scopes" \
+    || { rm -rf "$PUSH_ORDER_DIR"; exit 1; }
+rm -rf "$PUSH_ORDER_DIR"
 # hub_rf switch start notice only to remotes that report RF_CAP_SWITCH_START
 build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_switch_notice" "$SCRIPT_DIR/test_rf_switch_notice.c" \
     $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
@@ -122,6 +134,7 @@ build_test -Wall -O1 -g -fsanitize=address -pthread -I"$REPO_ROOT/payload/source
 # platform.h: the Hub's answers, and a header given with HARMONY_PLATFORM_OVERRIDE replacing them
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_platform_hub" "$SCRIPT_DIR/test_platform.c" && "$BUILD_DIR/test_platform_hub"
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined "-DHARMONY_PLATFORM_OVERRIDE=\"$SCRIPT_DIR/fixtures/platform/override.h\"" -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_platform_override" "$SCRIPT_DIR/test_platform.c" && "$BUILD_DIR/test_platform_override"
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined "-DHARMONY_PLATFORM_OVERRIDE=\"$SCRIPT_DIR/fixtures/platform/override_ota.h\"" -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_platform_override_ota" "$SCRIPT_DIR/test_platform.c" && "$BUILD_DIR/test_platform_override_ota"
 build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ir_tx_stall" "$SCRIPT_DIR/test_ir_tx_stall.c" "$REPO_ROOT/payload/source/ir_i2s.c" && HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_ir_tx_stall"
 build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ir_capture_mode_race" "$SCRIPT_DIR/test_ir_capture_mode_race.c" "$REPO_ROOT/payload/source/ir_i2s.c" && HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_ir_capture_mode_race"
 # Learning a press through the receiver thread, also while the capture mode is on

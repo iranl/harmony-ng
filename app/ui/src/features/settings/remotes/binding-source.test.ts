@@ -9,8 +9,10 @@ import {
   noneAction,
   resolveBinding,
   sameNameCommand,
+  startPageOf,
   withActivityKey,
   withBinding,
+  withStartPage,
 } from './binding-source';
 import { NOTHING, type MapContext } from './button-map';
 
@@ -202,6 +204,36 @@ describe('binding-source', () => {
     const fallback = map({ '-1': { Back: tv }, '10': { Menu: amp } });
     expect(withActivityKey(fallback, '10', 'Menu', null).activities).toEqual({
       '-1': { Back: tv },
+    });
+  });
+
+  it('reads and sets the page an activity opens on', () => {
+    expect(startPageOf(map({ '10': { Back: tv } }), '10')).toBe('commands');
+    expect(startPageOf(map({}), '10')).toBe('commands');
+    expect(startPageOf(map({ '10': { startPage: 'favorites' } }), '10')).toBe('favorites');
+    expect(startPageOf(map({ '10': { startPage: 'gestures' } }), '10')).toBe('commands');
+    // A map saved before startPage: numpadFirst; startPage wins when both are there.
+    expect(startPageOf(map({ '10': { numpadFirst: true } }), '10')).toBe('numpad');
+    expect(startPageOf(map({ '10': { numpadFirst: true, startPage: 'favorites' } }), '10')).toBe(
+      'favorites',
+    );
+    const old = map({ '-1': {}, '10': { Back: tv, numpadFirst: true } });
+    expect(withStartPage(old, '10', 'favorites').activities['10']).toEqual({
+      Back: tv,
+      startPage: 'favorites',
+    });
+    expect(withStartPage(old, '10', 'commands').activities['10']).toEqual({ Back: tv });
+    expect(withStartPage(map({ '-1': {} }), '10', 'numpad').activities).toEqual({
+      '-1': {},
+      '10': { startPage: 'numpad' },
+    });
+  });
+
+  it('keeps the page an activity opens on out of the fallback made explicit', () => {
+    const only = map({ '10': { Back: tv, startPage: 'numpad', numpadFirst: true } });
+    expect(withActivityKey(only, '-1', 'Menu', amp).activities['-1']).toEqual({
+      Back: tv,
+      Menu: amp,
     });
   });
 

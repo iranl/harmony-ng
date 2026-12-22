@@ -51,6 +51,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
 import backup_location  # noqa: E402
+import progress  # noqa: E402
 
 # Decided by where this file is, once: tests move REPO_DIR to a temporary folder
 RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
@@ -718,15 +719,10 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     tar_cmd = f"{bb_bin} tar -cf - /cache /data 2>/dev/null"
     try:
         t0 = time.time()
-        with open(backup_path, "wb") as f_out:
-            proc = subprocess.Popen(
-                ["ssh"] + ssh_opts + [target, tar_cmd],
-                stdout=f_out,
-                stderr=subprocess.PIPE,
-            )
-            proc.wait(timeout=180)
-            if proc.returncode not in (0, 1):
-                print(f"[-] Tar process exited with code {proc.returncode}")
+        with open(backup_path, "wb") as f_out:   # a tar of files: its size is known once it ends
+            res = progress.stream(["ssh"] + ssh_opts + [target, tar_cmd], f_out, progress.Meter(None), timeout=180)
+            if res.returncode not in (0, 1):
+                print(f"[-] Tar process exited with code {res.returncode}")
 
         if not backup_path.is_file() or backup_path.stat().st_size < 1000:
             print(f"[-] Backup file is empty or corrupted ({backup_path.stat().st_size if backup_path.is_file() else 0} bytes).")

@@ -50,6 +50,7 @@ static const char *const k_capabilities[] = {
     "bt_ack",
     "device_inputs",
     "device_power",
+    "activity_help_fix", /* GET /api/activity/help, POST /api/activity/help/fix (API.md 4.11) */
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
     "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
     /* API.md 12.1 to 12.6: the bridge, the catalog, the exported devices, the commands with the
@@ -58,6 +59,7 @@ static const char *const k_capabilities[] = {
      * no HomeAssistant devices in their lists. */
     "ha_bridge",
     "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
+    "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
     NULL
 };
 

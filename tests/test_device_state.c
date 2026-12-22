@@ -530,8 +530,11 @@ static void test_entries_and_events(void) {
     o = one("5", 300000, WALL);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
-          "ha entry: the five display fields as null; since in Hub clock seconds");
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
+          "ha entry: the ten display fields as null; since in Hub clock seconds");
     cJSON_Delete(o);
     unsigned g = ent("3")->gen;
     ds_probe_result_locked(g, 1, 300500);
@@ -1294,6 +1297,209 @@ static void test_input_dropped(void) {
     reset_reporter();
 }
 
+static void test_report_media(void) {
+    printf("[-] 13.4 media metadata fields (device_state_media)\n");
+    reset_reporter();
+    long long now = 97000000;
+    load(DEVS4, now);
+    take(now, WALL);
+    now += 1000;
+    char ok127[128], bad128[129];
+    memset(ok127, 't', 127); ok127[127] = '\0';
+    memset(bad128, 't', 128); bad128[128] = '\0';
+    char st[1024];
+    snprintf(st, sizeof(st),
+             "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+             " \"title\": \"%s\", \"artist\": \"Caf\\u00e9 Artist\", \"album\": \"Live\","
+             " \"elapsed\": 42, \"duration\": 2147483647}]", ok127);
+    int c = rep(500, 1, st, now);
+    CHECK(c == 200 && strcmp(s_ans, "{\"ok\":true,\"accepted\":1,\"rejected\":[]}") == 0,
+          "valid media fields including 127-byte title and INT32_MAX duration (%s)", s_ans);
+    ds_entry_t *e = ent("1");
+    CHECK(e && e->media && (e->rep.set & (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION)) ==
+          (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION) &&
+          strlen(e->media->title) == 127 && strcmp(e->media->artist, "Caf\xc3\xa9 Artist") == 0 &&
+          strcmp(e->media->album, "Live") == 0 && e->rep.elapsed == 42 && e->rep.duration == 2147483647,
+          "all five media fields stored");
+    cJSON *o = one("1", now, WALL);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsed")) == 42 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsedAt")) == (double)WALL * 1000.0 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "duration")) == 2147483647,
+          "entry_json emits elapsed, elapsedAt and duration");
+    cJSON_Delete(o);
+    o = one("1", now, 0);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "elapsedAt")), "elapsedAt is null when Hub clock unset");
+    cJSON_Delete(o);
+    const char *ev = take(now, WALL);
+    CHECK(strstr(ev, "\"duration\":2147483647") && strstr(ev, "\"album\":\"Live\"") &&
+          strstr(ev, "\"elapsedAt\":"),
+          "event prints duration as plain integer digits and elapsedAt (%s)", ev);
+    long long since0 = e->since_ms;
+
+    /* changing each media field emits an event without moving since (rule 8) */
+    now += 2000;
+    CHECK(rep(500, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Caf\\u00e9 Artist\", \"album\": \"Live\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "title change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Live\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "artist change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "album change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 5, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 99, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "elapsed jump > 2 s marks dirty without moving since");
+    take(now, WALL);
+
+    /* smooth elapsed progression while playing emits NO event, updates GET and elapsedAt */
+    now += 1000;
+    CHECK(rep(500, 6, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          !e->dirty && e->rep.elapsed == 100, "smooth elapsed +1s leaves entry clean");
+    CHECK(strcmp(take(now, WALL + 1), "") == 0, "smooth elapsed emits no event");
+    o = one("1", now, WALL + 1);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsed")) == 100 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsedAt")) == (double)(WALL + 1) * 1000.0,
+          "GET sees updated elapsed and elapsedAt");
+    cJSON_Delete(o);
+
+    /* reload keeps media ownership intact */
+    load(DEVS4, now);
+    e = ent("1");
+    CHECK(e && e->media && strcmp(e->media->title, "Song 2") == 0 && e->rep.elapsed == 100,
+          "reload preserves media pointer and elapsed");
+
+    /* stall correction (> 2 s drift from extrapolated playing position) emits event */
+    now += 5000;
+    CHECK(rep(500, 7, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty, "stall > 2 s behind extrapolated position marks dirty");
+    take(now, WALL + 6);
+
+    /* paused steady elapsed sends no event */
+    now += 2000;
+    CHECK(rep(500, 8, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"paused\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty, "playing -> paused marks dirty");
+    take(now, WALL + 8);
+    now += 5000;
+    CHECK(rep(500, 9, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"paused\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          !e->dirty, "paused steady elapsed leaves entry clean");
+
+    now += 2000;
+    CHECK(rep(500, 10, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 99, \"duration\": 120}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "duration change marks dirty without moving since");
+    take(now, WALL + 15);
+
+    /* -0.0 elapsed, elapsed with duration null, and elapsed > duration are allowed */
+    now += 2000;
+    CHECK(rep(500, 11, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\","
+                      " \"elapsed\": -0.0, \"duration\": null}]", now) == 200 &&
+          e->rep.elapsed == 0 && !(e->rep.set & DS_F_DURATION) && !(e->rep.set & DS_F_TITLE) && !e->media,
+          "elapsed -0.0 -> 0, null duration allowed, omitted title cleared and media freed");
+    now += 2000;
+    CHECK(rep(500, 12, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\","
+                      " \"elapsed\": 121, \"duration\": 120}]", now) == 200 &&
+          e->rep.elapsed == 121 && e->rep.duration == 120,
+          "elapsed > duration allowed");
+    /* rule 3 clears media fields */
+    ds_tick_locked(now + DS_REPORT_STALE_MS);
+    CHECK(is_unknown("1") && !(e->rep.set & (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION)) &&
+          !e->media && e->elapsed_ms == 0,
+          "90 s expiry clears all media fields, frees media and clears elapsed_ms");
+    o = one("1", now + DS_REPORT_STALE_MS, WALL + 20);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "elapsedAt")), "elapsedAt null after expiry");
+    cJSON_Delete(o);
+
+    /* rejections */
+    now += DS_REPORT_STALE_MS + 1000;
+    static const char *const bad_media[][2] = {
+        { "\"title\": \"Caf\xc3\"", "title must be UTF-8 text without control characters" },
+        { "\"artist\": \"\xc2\x85\"", "artist must be UTF-8 text without control characters" },
+        { "\"album\": \"a\\u0001b\"", "album must be UTF-8 text without control characters" },
+        { "\"title\": 5", "title must be a string of at most 127 bytes, or null" },
+        { "\"artist\": true", "artist must be a string of at most 127 bytes, or null" },
+        { "\"album\": []", "album must be a string of at most 127 bytes, or null" },
+        { "\"elapsed\": -1", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": 12.5", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": 2147483648", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": \"10\"", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": -1", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": 1.5", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": 2147483648", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": \"120\"", "duration must be an integer from 0 to 2147483647, or null" },
+    };
+    long long seq = 1;
+    for (size_t i = 0; i < sizeof(bad_media) / sizeof(bad_media[0]); i++) {
+        char buf[512];
+        snprintf(buf, sizeof(buf), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", %s}]", bad_media[i][0]);
+        c = rep(501, seq++, buf, now);
+        char want[200];
+        snprintf(want, sizeof(want), "\"rejected\":[{\"device\":\"1\",\"error\":\"%s\"}]", bad_media[i][1]);
+        CHECK(c == 200 && strstr(s_ans, want) && strstr(s_ans, "\"accepted\":0"),
+              "media reject %u (%s)", (unsigned)i, s_ans);
+        now += 1000;
+    }
+    char len_buf[512];
+    static const char *const len_fields[] = { "title", "artist", "album" };
+    for (int i = 0; i < 3; i++) {
+        snprintf(len_buf, sizeof(len_buf),
+                 "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"%s\": \"%s\"}]",
+                 len_fields[i], bad128);
+        c = rep(501, seq++, len_buf, now);
+        char want[200];
+        snprintf(want, sizeof(want), "\"error\":\"%s must be a string of at most 127 bytes, or null\"", len_fields[i]);
+        CHECK(c == 200 && strstr(s_ans, want), "128-byte %s rejected (%s)", len_fields[i], s_ans);
+        now += 1000;
+    }
+
+    /* probe entry never exposes media fields */
+    o = one("3", now, WALL);
+    CHECK(!cJSON_GetObjectItem(o, "title") && !cJSON_GetObjectItem(o, "artist") &&
+          !cJSON_GetObjectItem(o, "album") && !cJSON_GetObjectItem(o, "elapsed") &&
+          !cJSON_GetObjectItem(o, "duration"), "probe entry omits media fields");
+    cJSON_Delete(o);
+
+    /* plugin state datagram accepts media fields too */
+    cJSON *ans = NULL;
+    cJSON *pr = cJSON_Parse("{\"reporter\":\"roku\",\"session\":1,\"seq\":1,"
+                            "\"states\":[{\"device\":\"6\",\"available\":true,\"power\":\"on\","
+                            "\"playing\":\"playing\",\"title\":\"Ep 1\",\"artist\":\"Cast\","
+                            "\"album\":\"Season 1\",\"elapsed\":15,\"duration\":1800}]}");
+    CHECK(ds_report(pr, DEVICE_STATE_SENDER_PLUGIN, now, &ans) == 200 &&
+          cJSON_GetObjectItemCaseSensitive(ans, "accepted")->valueint == 1,
+          "plugin report accepts media fields");
+    cJSON_Delete(ans);
+    cJSON_Delete(pr);
+    CHECK(strcmp(field_str("6", "title"), "Ep 1") == 0 && strcmp(field_str("6", "artist"), "Cast") == 0 &&
+          strcmp(field_str("6", "album"), "Season 1") == 0 && strcmp(field_str("6", "elapsed"), "15") == 0 &&
+          strcmp(field_str("6", "duration"), "1800") == 0, "plugin media fields read back");
+    /* removing devices frees any heap media allocations */
+    load("{\"devices\":[]}", now + 1000);
+    reset_reporter();
+}
+
 static void test_plugin_reports(void) {
     printf("[-] 13.4 / 1.5 plugin state reports\n");
     long long now = 90000000;
@@ -1377,6 +1583,7 @@ int main(void) {
     test_report_text();
     test_report_order_and_bounds();
     test_plugin_reports();
+    test_report_media();
     test_input_follow_list();
     test_input_dropped();
     cJSON_Delete(s_root);

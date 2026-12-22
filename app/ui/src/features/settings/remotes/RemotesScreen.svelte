@@ -133,7 +133,11 @@
         sendingSlot = slot;
         stoppedSlot = 0;
       } else if (phase === 'idle' && sendingSlot) {
-        stoppedSlot = sendingSlot;
+        // Idle with the update still offered: the transfer stopped. A remote that already reports
+        // the new version is offered nothing: the update is done, even if no read caught the
+        // "installing" phase in between.
+        const offered = slots.find((s) => s.slot === sendingSlot)?.ota_available === true;
+        if (offered) stoppedSlot = sendingSlot;
       }
       if (phase !== 'sending') sendingSlot = 0;
     });

@@ -1,7 +1,16 @@
 import type { MessageKey } from '../../lib/i18n/index.svelte';
 import type { CommandFields } from '../../lib/services/commands';
 import type { CodePress, DeviceTransport } from '../../lib/services/devices';
+import type { NetTransport } from '../../lib/services/net-devices';
 import type { CommandClass, Device, DeviceCommand } from '../../lib/services/types';
+import {
+  HTTP_METHODS,
+  headerLines,
+  netCommandProblems,
+  netPath,
+  parseHeaders,
+  type NetProblem,
+} from './add/net';
 import {
   bluetoothCode,
   cleanCode,
@@ -34,6 +43,18 @@ export interface CommandForm {
   repeats: number;
   port: number;
   commandClass: CommandClass;
+  httpMethod: (typeof HTTP_METHODS)[number];
+  httpPath: string;
+  httpBody: string;
+  httpContentType: string;
+  httpHeaders: string;
+  tcpPayload: string;
+  tcpFormat: 'text' | 'hex';
+}
+
+function normalizeHttpMethod(method: string | undefined): (typeof HTTP_METHODS)[number] {
+  const upper = method?.toUpperCase() as (typeof HTTP_METHODS)[number] | undefined;
+  return upper && HTTP_METHODS.includes(upper) ? upper : 'GET';
 }
 
 /** Whether the editor shows the command's code. */
@@ -52,7 +73,33 @@ export function commandForm(command: DeviceCommand): CommandForm {
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
     port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
     commandClass: holdClassOf(command),
+    httpMethod: normalizeHttpMethod(command.httpMethod),
+    httpPath: command.httpPath ?? '',
+    httpBody: command.httpBody ?? '',
+    httpContentType: command.httpContentType ?? '',
+    httpHeaders: headerLines(command.httpHeaders),
+    tcpPayload: command.tcpPayload ?? '',
+    tcpFormat: command.tcpFormat === 'hex' ? 'hex' : 'text',
   };
+}
+
+/** Field-by-field HTTP/TCP validation problems; empty for non-network commands. */
+export function netProblems(
+  netTransport: NetTransport | null,
+  form: CommandForm,
+): Partial<Record<'path' | 'body' | 'contentType' | 'headers' | 'payload', NetProblem>> {
+  if (!netTransport) return {};
+  return netCommandProblems(netTransport, {
+    name: form.name,
+    method: form.httpMethod,
+    path: form.httpPath,
+    body: form.httpBody,
+    contentType: form.httpContentType,
+    headers: form.httpHeaders,
+    payload: form.tcpPayload,
+    format: form.tcpFormat,
+    commandClass: form.commandClass,
+  });
 }
 
 const NOT_OF_TRANSPORT: Readonly<Partial<Record<DeviceTransport, MessageKey>>> = {
@@ -122,7 +169,14 @@ export function formChanged(form: CommandForm, opened: CommandForm): boolean {
     cleanCode(form.code) !== cleanCode(opened.code) ||
     form.repeats !== opened.repeats ||
     form.port !== opened.port ||
-    form.commandClass !== opened.commandClass
+    form.commandClass !== opened.commandClass ||
+    form.httpMethod !== opened.httpMethod ||
+    form.httpPath !== opened.httpPath ||
+    form.httpBody !== opened.httpBody ||
+    form.httpContentType !== opened.httpContentType ||
+    form.httpHeaders !== opened.httpHeaders ||
+    form.tcpPayload !== opened.tcpPayload ||
+    form.tcpFormat !== opened.tcpFormat
   );
 }
 
@@ -168,13 +222,30 @@ export function commandFields(
   transport: DeviceTransport,
   form: CommandForm,
   opened: CommandForm,
+  netTransport: NetTransport | null = null,
 ): CommandFields {
   const code = cleanCode(form.code);
+  const parsedHeaders = netTransport === 'http' ? parseHeaders(form.httpHeaders) : null;
   return {
     name: form.name.trim(),
     // Left out, the Hub keeps the stored code (http_api_commands.c).
     ...(editsCode(transport) && code !== cleanCode(opened.code) && { raw: code }),
     ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
+    ...(netTransport === 'http' && {
+      ...(form.httpMethod !== opened.httpMethod && { httpMethod: form.httpMethod }),
+      ...(form.httpPath !== opened.httpPath && { httpPath: netPath(form.httpPath) }),
+      ...(form.httpBody !== opened.httpBody && { httpBody: form.httpBody }),
+      ...(form.httpContentType !== opened.httpContentType && {
+        httpContentType: form.httpContentType.trim(),
+      }),
+      ...(form.httpHeaders !== opened.httpHeaders && {
+        httpHeaders: parsedHeaders && 'headers' in parsedHeaders ? parsedHeaders.headers : [],
+      }),
+    }),
+    ...(netTransport === 'tcp' && {
+      ...(form.tcpPayload !== opened.tcpPayload && { tcpPayload: form.tcpPayload }),
+      ...(form.tcpFormat !== opened.tcpFormat && { tcpFormat: form.tcpFormat }),
+    }),
     // The Hub keeps only the name of a command that points at Home Assistant (12.3).
     ...(transport !== 'ha' && { commandClass: form.commandClass }),
   };

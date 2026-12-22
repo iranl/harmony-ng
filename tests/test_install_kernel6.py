@@ -29,10 +29,12 @@ class BackupTransfer(unittest.TestCase):
         data = b"a" * block + b"b" * 4096
         hub = ik.Hub("example", None)
         for failure in ("short", "timeout", "checksum", None):
+            def stream(cmd, dst, meter, timeout):
+                self.assertEqual((cmd, meter.total), ("cat '/dev/mtd4'", len(data)))
+                dst.write(b"partial")
+                raise subprocess.TimeoutExpired(cmd, timeout)
+
             def run(cmd, **kwargs):
-                if cmd.startswith("cat "):
-                    kwargs["stdout"].write(b"partial")
-                    raise subprocess.TimeoutExpired(cmd, ik.BACKUP_STREAM_TIMEOUT)
                 if cmd == f"dd if=/dev/mtd4 bs=4096 skip=0 count={block // 4096}":
                     return subprocess.CompletedProcess(cmd, 0, data[:block])
                 self.assertEqual(cmd, f"dd if=/dev/mtd4 bs=4096 skip={block // 4096} count=1")
@@ -43,7 +45,9 @@ class BackupTransfer(unittest.TestCase):
             digest = "wrong" if failure == "checksum" else hashlib.md5(data).hexdigest()
             buf = io.StringIO()
             with tempfile.TemporaryDirectory() as tmp, patch.object(hub, "_cmd", side_effect=lambda c: c), \
-                    patch.object(hub, "run", side_effect=[f"mtd4: {len(data):08x} 00010000", digest]), \
+                    patch.object(hub, "run", side_effect=[f"mtd4: {len(data):08x} 00010000"] * 2 + [digest]), \
+                    patch.object(ik.progress, "stream", side_effect=stream), \
+                    patch.object(ik.progress, "INTERVAL", 0), \
                     patch.object(ik.subprocess, "run", side_effect=run), \
                     redirect_stdout(buf):
                 path = pathlib.Path(tmp) / "data.bin"
@@ -56,7 +60,7 @@ class BackupTransfer(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), data)
                     out = buf.getvalue()
                     self.assertIn("1 MiB blocks", out)
-                    self.assertIn("MiB", out)
+                    self.assertEqual(out.splitlines()[-1], f"[progress] {len(data)} / {len(data)} bytes")
 
 
 class DetectMode(unittest.TestCase):

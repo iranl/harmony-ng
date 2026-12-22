@@ -20,8 +20,9 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
-    // Tauri serves the app from this dev server; the web app's sources live beside it.
-    fs: { allow: ['..'] },
+    // Tauri serves the app from this dev server; the web app's sources live beside it, the
+    // project's logo in docs/images.
+    fs: { allow: ['..', '../../docs/images'] },
   },
   // The WebViews Tauri 2 runs on: WebView2 (Chromium) on Windows, WebKit on macOS and Linux.
   build: { target: ['chrome111', 'safari16.4'] },

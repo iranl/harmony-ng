@@ -234,28 +234,85 @@ void rf_forget_unpaired_hub(void) {
     memset(s_unpaired_hub_addr, 0, sizeof(s_unpaired_hub_addr));
 }
 
+static void rf_write_logged(const uint8_t *pkt, size_t len, const char *what) {
+    if (write(g_rf_fd, pkt, len) < 0)
+        printf("[-] RF clear: %s write failed: %s\n", what, strerror(errno));
+}
+
+/* Clears still to check: set by cc2544_clear_bonding(), counted down by rf_note_pipe20_reply() */
+static int s_clear_checks;
+/* The Hub the clear takes out (0: not known); only that address in a reply means it did not take */
+static uint8_t s_clear_hub[4];
+
+/* The CC2544 has no unpair command (its 80 B2 takes only 01, start pairing). The pipes are NV
+ * records written in test mode (80 D0 01): 82 B5 20 / 82 B5 30 with zeros, then 80 D0 00 reloads
+ * them. The radio answers each write (10 FF 82 B5 2n 00 00). A write that did not reach it left
+ * the old Hub in place: the next pairing failed with 10 FF 8F 80 B2 04 for 30 s, and the old
+ * link came back after it. So pipe 0x20 is read back after each clear. */
+static void cc2544_clear_once(void) {
+    static const uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
+    static const uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
+    static const uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
+    static const uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
+    static const uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+
+    pthread_mutex_lock(&g_rf_write_mutex);
+    rf_write_logged(enter_test, sizeof(enter_test), "test mode on");
+    usleep(50000);
+    rf_write_logged(clr_pipe20, sizeof(clr_pipe20), "pipe 0x20");
+    usleep(50000);
+    rf_write_logged(clr_pipe30, sizeof(clr_pipe30), "pipe 0x30");
+    usleep(50000);
+    rf_write_logged(exit_test, sizeof(exit_test), "test mode off");
+    usleep(50000);
+    rf_write_logged(q_hub, sizeof(q_hub), "pipe 0x20 read");
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
-    pthread_mutex_lock(&g_rf_write_mutex);
+    memcpy(s_clear_hub, g_paired_hub_addr, sizeof(s_clear_hub));
+    __atomic_store_n(&s_clear_checks, 3, __ATOMIC_SEQ_CST);
+    cc2544_clear_once();
+}
 
-    uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
-    if (write(g_rf_fd, enter_test, sizeof(enter_test)) < 0) {}
-    usleep(50000);
+static void *clear_again_worker(void *arg) {
+    (void)arg;
+    cc2544_clear_once();
+    return NULL;
+}
 
-    uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
-    if (write(g_rf_fd, clr_pipe20, sizeof(clr_pipe20)) < 0) {}
-    usleep(50000);
-
-    uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
-    if (write(g_rf_fd, clr_pipe30, sizeof(clr_pipe30)) < 0) {}
-    usleep(50000);
-
-    uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
-    if (write(g_rf_fd, exit_test, sizeof(exit_test)) < 0) {}
-    usleep(50000);
-
-    pthread_mutex_unlock(&g_rf_write_mutex);
+void rf_note_pipe20_reply(const uint8_t addr[4]) {
+    int left = __atomic_load_n(&s_clear_checks, __ATOMIC_SEQ_CST);
+    if (left <= 0) return;
+    if (!(addr[0] | addr[1] | addr[2] | addr[3])) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        printf("[+] CC2544 stored pipes cleared (read back)\n");
+        return;
+    }
+    /* a pairing since, or another Hub: a new pairing, nothing to clear */
+    if (g_pairing_state == 1 || g_pairing_state == 2 || memcmp(addr, s_clear_hub, 4) != 0) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        return;
+    }
+    left = __atomic_sub_fetch(&s_clear_checks, 1, __ATOMIC_SEQ_CST);
+    if (left <= 0 || g_rf_fd < 0) {
+        printf("[-] CC2544 still holds Hub %02X%02X%02X%02X after 3 clears\n", addr[0], addr[1], addr[2], addr[3]);
+        return;
+    }
+    printf("[*] CC2544 still holds Hub %02X%02X%02X%02X after a clear: clearing again\n", addr[0], addr[1], addr[2], addr[3]);
+    /* not on the receive thread, which calls this: the clear takes 200 ms */
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    if (pthread_create(&th, &attr, clear_again_worker, NULL) != 0) {
+        printf("[-] CC2544 clear not repeated: no thread\n");
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+    }
+    pthread_attr_destroy(&attr);
 }
 
 void rf_perform_unpair_cleanup(bool notify_hub) {
@@ -316,14 +373,23 @@ static int s_key_ack_init = 0;
 static bool s_key_ack_waiting = false;
 static uint8_t s_key_ack_seq = 0;
 static bool s_key_ack_got = false;
+/* The retry of a key frame is not waited for: its acknowledgement only ends the send indicator */
+static bool s_key_ack_retry = false;
 
 void remote_rf_note_key_ack(uint8_t seq) {
+    bool retry_acked = false;
     pthread_mutex_lock(&s_key_ack_lock);
     if (s_key_ack_waiting && seq == s_key_ack_seq) {
         s_key_ack_got = true;
         pthread_cond_signal(&s_key_ack_cv);
+        if (s_key_ack_retry) {
+            retry_acked = true;
+            s_key_ack_retry = false;
+            s_key_ack_waiting = false;
+        }
     }
     pthread_mutex_unlock(&s_key_ack_lock);
+    if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
 void rf_send_button_event(uint16_t key_code, int value) {
@@ -366,21 +432,34 @@ void rf_send_button_event(uint16_t key_code, int value) {
         if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
         s_key_ack_seq = seq;
         s_key_ack_got = false;
+        s_key_ack_retry = false;
         s_key_ack_waiting = true;
         pthread_mutex_unlock(&s_key_ack_lock);
     }
+    /* The bars light now; the UI loop draws them, the frame doesn't wait for that */
+    link_tx_sent(value, want_ack, get_monotonic_ms());
     rf_send_frame(&f);
     if (want_ack) {
         pthread_mutex_lock(&s_key_ack_lock);
-        struct timespec dl = mono_deadline(45);
+        struct timespec dl = mono_deadline(LINK_TX_ACK_MS);
         while (!s_key_ack_got) {
             if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
         }
         bool got = s_key_ack_got;
-        s_key_ack_waiting = false;
+        /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
+           A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
+           resets it; harmless, as only an ACK with this frame's seq matches. */
+        s_key_ack_waiting = !got;
+        s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);
-        if (!got) {
+        if (got) {
+            link_tx_acked(get_monotonic_ms());
+        } else {
             rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+            /* the retry's wait starts once it is out: rf_send_frame() can wait for the write lock
+               (a sync or OTA chunk). An ACK that came during the send already ended the wait, and
+               this does nothing then. */
+            link_tx_ack_retry(get_monotonic_ms());
         }
     }
     pthread_mutex_unlock(&s_key_lock);
@@ -446,6 +525,10 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     strncpy((char *)&payload[11], label, 12);
     payload[23] = cmd_flags;
     rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, 0x01, payload, sizeof(payload));
+    /* Flag 0x01 here only says that payload[23] holds the command flags: the Hub sends no ACK */
+    int value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
+                (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
+    link_tx_sent(value, false, get_monotonic_ms());
     rf_send_frame(&f);
     printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
            (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);

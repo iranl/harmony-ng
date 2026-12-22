@@ -122,6 +122,7 @@ describe('Install', () => {
       state: 'running',
       text: message,
       percent: 40,
+      measure: null,
       uncut: false,
     });
     backend.emit(step('backup', 'done'));
@@ -130,6 +131,27 @@ describe('Install', () => {
     expect(states).toMatchObject({ backup: 'done', wifi: 'skipped', root: 'waiting' });
     expect(install.steps.find((s) => s.id === 'backup')?.percent).toBeNull();
     expect(install.finishedSteps).toBe(2);
+  });
+
+  it('keeps a step’s counts while it progresses, stamped with the window’s clock', async () => {
+    const backend = fakeBackend();
+    const install = new Install(backend, () => 5000);
+    await install.load();
+    await install.start();
+    const counts = { done_bytes: 10, total_bytes: 100, percent: 10 };
+    backend.emit({
+      kind: 'event',
+      event: { type: 'step', id: 'backup', status: 'progress', message: 'm', ...counts },
+    });
+    expect(install.steps.find((s) => s.id === 'backup')?.measure).toEqual({
+      kind: 'transfer',
+      done: 10,
+      total: 100,
+      samples: [{ time: 5000, done: 10 }],
+      movedAt: 5000,
+    });
+    backend.emit(step('backup', 'done'));
+    expect(install.steps.find((s) => s.id === 'backup')?.measure).toBeNull();
   });
 
   it('knows when the Hub is being written', async () => {
@@ -373,6 +395,26 @@ describe('Install', () => {
     expect(install.screen).toBe('done');
     await install.openWebUi();
     expect(backend.openUrl).toHaveBeenCalledWith('http://h/app/');
+  });
+
+  it('keeps a remote’s missing way back and its link speed for the done screen', async () => {
+    const backend = fakeBackend();
+    const install = new Install(backend);
+    await install.load();
+    await install.startRemote();
+    const speed = { up_kbps: 180, down_kbps: 900, slow: true };
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'result',
+        status: 'ok',
+        remote: { address: '192.168.2.1', paired: false },
+        rollback: 'none',
+        speed,
+      },
+    });
+    expect(install.screen).toBe('done');
+    expect(install.result).toMatchObject({ rollback: 'none', speed });
   });
 
   it('ends on the failed screen with the step error or the runner failure', async () => {

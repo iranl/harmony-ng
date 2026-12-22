@@ -148,6 +148,18 @@ cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
 
+# The send indicator: the signal bars light while a command waits for the Hub's ACK, turn red
+# without one, and are redrawn on their own in every theme.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_send_indicator" \
+    "$SCRIPT_DIR/test_remote_send_indicator.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=get_monotonic_ms,--wrap=link_quality,--wrap=read_remote_battery,--wrap=ui_wall_time,--wrap=blit_png_file,--wrap=fb_present_rect,--wrap=fb_draw_text_aa -lpthread -lm
+SEND_INDICATOR_DIR="$(mktemp -d /tmp/hng_send_indicator.XXXXXX)"
+mkdir -p "$SEND_INDICATOR_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$SEND_INDICATOR_DIR/data/themes/"
+HARMONY_THEMES_SRC="$REPO_ROOT/remote/themes" HARMONY_MOCK_DIR="$SEND_INDICATOR_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" \
+    "$BUILD_DIR/test_remote_send_indicator"
+rm -rf "$SEND_INDICATOR_DIR"
+
 # The framebuffer driver can offer just one page or lose panning on wake.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -o "$BUILD_DIR/test_remote_present" "$SCRIPT_DIR/test_remote_present.c" \

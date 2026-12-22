@@ -1004,6 +1004,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/sleep-timer") == 0 ||
             strcmp(clean_path, "/api/ha-bridge") == 0 || /* the Home Assistant bridge's status (API.md 12.6) */
             strcmp(clean_path, "/api/device-state") == 0 || /* device state (docs/API.md 13.5) */
+            strcmp(clean_path, "/api/activity/help") == 0 || /* Help's list of single fixes (4.11) */
             /* a remote's key layers: hub_rf routes GET only, so no HEAD */
             (strcmp(clean_path, "/api/rf/layer") == 0 && strcmp(method, "GET") == 0) ||
             /* the keys and favorites of the running activity (API.md 4.12, 4.13): routed for GET only */
@@ -1040,6 +1041,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/sleep-timer") == 0 || /* start or cancel the sleep timer */
             strcmp(clean_path, "/api/activity-cancel") == 0 ||
             strcmp(clean_path, "/api/device-power") == 0 || /* power one device (4.4b) */
+            strcmp(clean_path, "/api/activity/help/fix") == 0 || /* one device's Help fix (4.11) */
             strcmp(clean_path, "/api/ir-send") == 0 ||
             strcmp(clean_path, "/api/ir-raw") == 0 ||
             strcmp(clean_path, "/ir/send") == 0 ||
