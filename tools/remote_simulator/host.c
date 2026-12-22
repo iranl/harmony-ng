@@ -246,6 +246,19 @@ static void hard_key(int code,int down) {
     if(g_menu_open && down && ui_menu_handle_key(code)) return;
     if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
     if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
+    /* Physical OK confirms a pending touchscreen activity switch. */
+    if(down == 1 && (code == 28 || code == 352) &&
+       g_current_view == VIEW_ACTIVITIES &&
+       g_confirm_pending_idx >= 0 &&
+       g_confirm_pending_idx < g_activity_count &&
+       get_monotonic_ms() < g_confirm_pending_deadline_ms) {
+        int idx = g_confirm_pending_idx;
+        swallowed[code] = true;
+        ui_clear_activity_confirm();
+        trigger_activity_switch(g_activities[idx].id,
+                                g_activities[idx].name);
+        return;
+    }
     if((g_physical_nav_enabled && nav_key(code)) ||
        ((!g_touch_enabled || g_current_view==VIEW_SETTINGS || g_current_view==VIEW_PAIRING) &&
         (nav_key(code) || code==158))) {

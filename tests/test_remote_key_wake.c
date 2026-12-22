@@ -225,11 +225,15 @@ static void fill_event(struct input_event *ev, uint16_t type, uint16_t code, int
 }
 
 /* One key event and its EV_SYN, in one write */
-static void key_event(int32_t value) {
+static void key_event_code(uint16_t code, int32_t value) {
     struct input_event ev[2];
-    fill_event(&ev[0], EV_KEY, KEY_VOLUMEUP_CODE, value);
+    fill_event(&ev[0], EV_KEY, code, value);
     fill_event(&ev[1], EV_SYN, 0, 0);
     if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write key event");
+}
+
+static void key_event(int32_t value) {
+    key_event_code(KEY_VOLUMEUP_CODE, value);
 }
 
 static void touch_event(uint16_t type, uint16_t code, int32_t value) {
@@ -645,6 +649,110 @@ int main(void) {
     touch_event(EV_SYN, 0, 0);
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
+
+    /* Physical OK confirms a pending touchscreen activity switch. */
+    printf("[-] physical OK activity confirmation\n");
+
+    usleep(250000);
+    g_timeout_seconds = 0;
+    g_charging_page_until_ms = 0;
+    g_key_hint_pending = false;
+    g_touch_enabled = true;
+    g_rf_link_connected = true;
+    g_confirm_activity = true;
+    g_activity_count = 2;
+
+    snprintf(g_activities[0].id,
+             sizeof(g_activities[0].id), "40001");
+    snprintf(g_activities[0].name,
+             sizeof(g_activities[0].name), "Shield TV");
+    snprintf(g_activities[1].id,
+             sizeof(g_activities[1].id), "40002");
+    snprintf(g_activities[1].name,
+             sizeof(g_activities[1].name), "Watch TV");
+
+    const uint16_t ok_codes[] = {KEY_ENTER, KEY_OK};
+
+    for (int nav = 0; nav < 2; nav++) {
+        for (int k = 0; k < 2; k++) {
+            g_physical_nav_enabled = nav != 0;
+            g_current_view = VIEW_ACTIVITIES;
+            g_is_switching_activity = false;
+            snprintf(g_active_activity_id,
+                     sizeof(g_active_activity_id), "40001");
+
+            ui_clear_activity_confirm();
+            request_activity_switch_with_confirm(1);
+
+            CHECK(g_confirm_pending_idx == 1,
+                  "activity confirmation pending");
+
+            m = mark();
+            key_event_code(ok_codes[k], 1);
+            wait_for("activity", m, 1000);
+
+            /* Keep OK held until switching has completed, so
+             * the input lock cannot hide a leaked repeat or release. */
+            for (int i = 0; i < 300 &&
+                 g_is_switching_activity; i++) {
+                usleep(10000);
+            }
+
+            CHECK(!g_is_switching_activity,
+                  "activity switch completed while OK held");
+
+            key_event_code(ok_codes[k], 2);
+            usleep(50000);
+            key_event_code(ok_codes[k], 2);
+            usleep(50000);
+            key_event_code(ok_codes[k], 0);
+            usleep(250000);
+
+            CHECK(count("activity", m) == 1,
+                  "OK code %u nav=%d sends exactly one activity request",
+                  ok_codes[k], nav);
+
+            CHECK(strcmp(g_switching_target_id, "40002") == 0,
+                  "OK selects the requested activity");
+
+            CHECK(g_confirm_pending_idx == -1 &&
+                  g_confirm_pending_deadline_ms == 0,
+                  "confirmation state is cleared");
+
+            CHECK(count("other-key", m) == 0,
+                  "OK press, repeat and release do not reach the Hub");
+
+            g_is_switching_activity = false;
+            g_current_view = VIEW_ACTIVITIES;
+            ui_clear_activity_confirm();
+
+            m = mark();
+            key_event_code(ok_codes[k], 1);
+            key_event_code(ok_codes[k], 0);
+            usleep(250000);
+
+            CHECK(count("other-key", m) == 2 &&
+                  count("activity", m) == 0,
+                  "normal OK still sends press and release");
+        }
+    }
+
+    /* An expired confirmation must not start an activity. */
+    g_current_view = VIEW_ACTIVITIES;
+    g_physical_nav_enabled = false;
+    g_is_switching_activity = false;
+    g_confirm_pending_idx = 1;
+    g_confirm_pending_deadline_ms = get_monotonic_ms() - 1;
+
+    m = mark();
+    key_event_code(KEY_OK, 1);
+    key_event_code(KEY_OK, 0);
+    usleep(250000);
+
+    CHECK(count("activity", m) == 0 &&
+          count("other-key", m) == 2,
+          "expired confirmation preserves normal OK behavior");
 
     g_running = false;
     {
