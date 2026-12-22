@@ -3,7 +3,8 @@
 Design document, version 0.1 (2026-12-22). Status: **proposal, nothing here is built**. It covers
 two requests: change a button where it is, on the remote itself (discussion #997), and one place
 to edit the web remote and the physical ones (discussion #848). What the app and the Hub do today
-is always introduced by "today". The layout of the pages belongs to `UI_DESIGN.md`.
+is always introduced by "today". The layout of the pages belongs to `UI_DESIGN.md`, whose version
+0.3 is proposed in #1023; this document answers the open question on editing in place there.
 
 ## 1. Today
 
@@ -33,7 +34,9 @@ flow of section 2 with option A of section 3.
 
 **Edit** on the Remote screen (admins only, as today) turns the remote into its own editor.
 Nothing moves: the keypad and More keys keep their places, and a press selects a key instead of
-sending it. An edit bar says so and holds the actions of the whole session.
+sending it. An edit bar says so and holds the actions of the whole session. It takes the place of
+the activity bar, which #1023 keeps on the Remote tab only, so nothing is switched by accident
+while editing.
 
 ```
 Wide window                                      Phone
@@ -79,10 +82,11 @@ otherwise. It has, from top to bottom:
   them, or give their place another command and label.
 - Outside the editor, a hidden key is not drawn and does not answer the keyboard. The other keys
   do not move into its place. A row left empty goes away.
-- **Colours** are the choices of the current sheet (none, cyan, green, orange, red), drawn with
-  the app's blue, green, yellow and red key colours, as a tint of the key's surface, not a full fill. With 28% of the existing `--key-*` colours over
-  `--key`, the label keeps at least 7:1 in Dark, Light and Signature (computed). A colour is
-  decoration: it never says a state, and the label always stays.
+- **Colours** are the choices of the current sheet (none, cyan, green, orange, red), drawn with the
+  app's blue, green, yellow and red key colours, as a tint of the key's surface, not a full fill.
+  With 28% of the existing `--key-*` colours over `--key`, the label keeps at least 7:1 in Dark,
+  Light and Signature (computed). A colour is decoration: it never says a state, and the label
+  always stays.
 
 ### 2.3 Mouse, touch and keyboard
 
@@ -128,11 +132,18 @@ The picker is a row of chips when the names fit, a select otherwise (one more cl
 would also take one click, but leaves the bottom bar of a 360 px phone 72 px per item, too little for
 "Fernbedienung" or "Afstandsbediening".
 
-**Recommendation: A, with the shortcuts of C as other ways into the same editor**, opened on the
-right remote and activity. The current addresses (`#/settings/remotes/<slot>/buttons`) keep working.
+**Recommendation: in two steps.**
 
-**This part is open.** In #997, montezumeflex wrote that another "Remotes" menu would not work,
-and will come back with a proposal. B can be added to A later without redoing it.
+1. **First, the Buttons action on the activity's row**, on expanded windows, as Triskae chose in
+   the review of #1023 (`UI_DESIGN.md` 6.2 and 7.4). It is the first shortcut of C: two clicks from
+   the Remote tab to today's button map on that activity, three with several remotes. On smaller
+   windows, Buttons stays in the row's menu.
+2. **Then A.** The Buttons action stays, and opens the same editor on the right remote and
+   activity. The current addresses (`#/settings/remotes/<slot>/buttons`) keep working.
+
+**The rest is open.** A "Remotes" entry at the top level, as #848 asks, can come later; nothing here
+prevents it. In #997, montezumeflex wrote that another "Remotes" menu would not work, and will come
+back with a proposal. B can also be added to A later without redoing it.
 
 Bluetooth remotes have their own map and page. The picker lists the paired one and opens that
 page; merging the two is not part of this design.
@@ -205,8 +216,9 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 
 About 17 KiB in all. The app measures 690.3 KiB of its 700 KiB budget on `main` on 2026-12-22, so
 steps 1 to 4 fit and the next ones need the 750 KiB proposed in #980, or savings elsewhere; other
-open pull requests add to the app too. Each pull request states its measured size. #978 changes the button map too:
-step 7 comes after it.
+open pull requests add to the app too. Each pull request states its measured size. #978 changes the
+button map too: step 7 comes after it. The Buttons action on the activity's row is not in this list:
+it belongs to the row actions of #1023.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
@@ -216,7 +228,8 @@ keyboard alone, and with axe in the light and dark themes.
 These choices are Triskae's proposal. iranl and alexdelprete are asked to confirm:
 
 1. **The keypad keeps its shape.** Its keys can be changed or hidden, and only own buttons move.
-2. **Option A for the physical remotes** (section 3), left open until montezumeflex's proposal.
+2. **The physical remotes, in two steps** (section 3): the Buttons action on the activity's row
+   first, option A after it, left open until montezumeflex's proposal.
 3. **Save closes the editor.**
 4. **The data:** `hiddenKeys` in the layout, and `remote_layouts` in `config_changed`.
 5. **The size:** steps 5 to 8 need a larger budget for the app.
