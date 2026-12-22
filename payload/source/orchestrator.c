@@ -1360,6 +1360,12 @@ static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int ta
     return f;
 }
 
+/* The running device-power job's device as it was known before the job. Queue lock held. */
+static void job_unlist(void) {
+    if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
+    else warm_remove(g_device_job);
+}
+
 /* A power command of the running device-power job did not reach its device: it is not counted as
  * powered (a retry is not answered "running", a switch sends its power on). Only a power command
  * counts (power_cmd, set by orch_build_device_power(): by class): a failed input after the toggle
@@ -1368,8 +1374,7 @@ static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int ta
 static void job_power_failed(void) {
     if (g_job_failed) return;
     g_job_failed = 1;
-    if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
-    else warm_remove(g_device_job);
+    job_unlist();
     g_job_warm_idx = SIZE_MAX;
 }
 
@@ -2292,7 +2297,10 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         pthread_mutex_unlock(&g_act_lock);
         return -2;
     }
-    if (busy && strcmp(target_activity_id, g_target_act) == 0 && g_sender != SENDER_CANCEL) {
+    /* Help in the activity a switch from it did not get out of: asked again, that activity still has
+     * to put right what the switch changed */
+    int help_after_left = busy && transition_left() && help_runs();
+    if (busy && strcmp(target_activity_id, g_target_act) == 0 && g_sender != SENDER_CANCEL && !help_after_left) {
         g_queued_act[0] = '\0'; /* the running transition already goes there */
         set_state(g_state);     /* publishes the emptied queue (no event when it was empty) */
         pthread_mutex_unlock(&g_act_lock);
@@ -2347,10 +2355,13 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         if (preview_json && preview_len > 0) {
             /* The steps the switch would send now. A device-power job that still sends its
              * commands: as if it had not begun. */
+            static unsigned char warm[sizeof(g_warm)]; /* queue lock; not on a request thread's stack */
             size_t warm_n = g_warm_n;
-            if (g_device_job[0] && !job_commands_out()) g_warm_n = 0;
+            memcpy(warm, g_warm, sizeof(g_warm));
+            if (g_device_job[0] && !job_commands_out()) job_unlist();
             orch_plan_t plan;
             int built = plan_build(target_activity_id, &plan) == 0;
+            memcpy(g_warm, warm, sizeof(g_warm));
             g_warm_n = warm_n;
             char cur[sizeof(g_current_act)];
             current_act_copy(cur, sizeof(cur));

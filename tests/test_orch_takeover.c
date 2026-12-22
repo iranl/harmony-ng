@@ -697,6 +697,18 @@ static void t_rest(void) {
     check(orch_switch_activity("B", 1, js, sizeof(js)) == 0 && strstr(js, "\"steps\":[]"), "for the running activity: nothing");
     run_out();
     check(count("send amp/PowerToggle") == 1, "and touches nothing: the tail goes out");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    orch_cancel();
+    orch_tick();
+    orch_device_power_info_t info;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    check(orch_switch_activity("-1", 1, js, sizeof(js)) == 0 && strstr(js, "Power off tv") && !strstr(js, "Power off amp"),
+          "while a job sends its commands: without the job, but with what a cancelled start left on");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 2 && count("send tv/PowerOff") == 1, "the job itself still counts");
 }
 
 static void t_during_stop(void) {
@@ -862,6 +874,13 @@ static void t_cancel(void) {
     go("-1");
     run_out();
     check(count("send tv/PowerOff") == 1 && count("send amp/PowerToggle") == 1, "a power off after it: both go off");
+
+    cancel_after("A", "C", "send lamp/PowerToggle");
+    orch_repair_activity("A", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0);
+    run_to("send tv/PowerOn");
+    check(go("A") == 0, "A again while Help runs in it after a cancelled switch");
+    run_out();
+    check(count("send lamp/PowerToggle") == 2 && in("A"), "C's lamp goes off");
 
     from("-1");
     orch_power_device("amp", 1, 0, &info, NULL);
