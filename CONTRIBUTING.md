@@ -9,6 +9,22 @@ Thank you for helping. These rules keep reviews quick and Hubs working. For ques
   [`docs/ROADMAP.md`](docs/ROADMAP.md) shows what is planned and what is taken.
 - Report security problems privately through GitHub's security advisories, not in a public issue.
 
+## Core, plugins and device templates
+
+This repository is the core. It generally takes code that many kinds of devices can use. What one
+brand or model needs goes in [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins):
+
+- **Values** for one model (ports, payloads, IR codes, the Bluetooth identity a host expects) go in
+  a device template.
+- **Code** for one kind of device (a network protocol, pairing, state reports) goes in a plugin.
+
+When a template or plugin cannot do what a device needs, core gets the smallest generic hook that
+lets it, and Hubs that do not use it work as before. Open an issue first that says what the device
+needs and proposes the hook. The Hub's radios and standard inputs (IR, RF, the Bluetooth stack, HID
+keyboards and remotes) are core. The web app and the legacy web UI have no screen for one brand or
+model either. The rules and an example are in
+[`docs/PLUGINS.md`](docs/PLUGINS.md#where-a-change-belongs-core-template-or-plugin).
+
 ## Pull requests
 
 - **One topic per pull request.** Put unrelated changes in separate pull requests. Small ones are
