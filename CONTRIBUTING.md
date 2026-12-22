@@ -76,7 +76,8 @@ Maintainers set these to show who acts next:
 
 - **Documentation goes with the code**, in the same pull request:
   - a change to the HTTP, WebSocket or MQTT API updates [`docs/API.md`](docs/API.md), and the HTTP part
-    also [`docs/openapi.yaml`](docs/openapi.yaml);
+    also [`docs/openapi.yaml`](docs/openapi.yaml). A new numbered section of `API.md` needs a row in
+    [`docs/TEST_COVERAGE.md`](docs/TEST_COVERAGE.md), which CI checks (`none` is a valid proof);
   - a change to a function of the legacy web UI (`android-app/`) updates its row in
     [`docs/UI_INVENTORY.md`](docs/UI_INVENTORY.md), which CI checks. If no function changed, say so and
     a maintainer sets the label `no-inventory-change`.
