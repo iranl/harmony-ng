@@ -439,7 +439,7 @@ keep_previous() {
   [ -z "$STAGE" ] && [ -f "$TRIAL" ] || return 0
   [ ! -f "$PLUGIN_MARK" ] && sh "$TRIAL" keep "$NEW_VER" "$PENDING" 2>/dev/null && return 0
   rm -rf "$TRIAL_PREV" 2>/dev/null
-  echo "[!] The previous version is not kept (not enough room, or it did not work): the Hub cannot go back to it by itself if v${NEW_VER} does not work."
+  echo "[!] The previous version could not be kept (not enough room?): the Hub cannot go back to it by itself if v${NEW_VER} does not work."
 }
 
 # restart_services: the installed programs start; update_trial.sh watches them when they are new

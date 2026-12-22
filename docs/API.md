@@ -952,11 +952,12 @@ Returns running version, commit hash, build date, architecture, and whether an u
   Wi-Fi, plugins, and the Linux 6.18 kernel and root file system stay the new ones. During the
   trial the previous files are in `/data/harmony/update_prev` (hard links, so the programs need no
   room beyond the update's own), another version is refused (`failed`), and `update_state` is
-  `idle`. When going back fails (no room), the Hub tries again at each start, and takes any update.
-  The version that came back is not on trial, and the Hub installs nothing by itself, so it never
-  goes back and forth. An update cannot go back when it crosses to another platform, or when the
-  previous files or the settings could not be kept (no room): it is installed all the same, and its
-  output or `/tmp/harmony-init.log` says so.
+  `idle`. When there is no room to go back, the new version stays, `/tmp/harmony-init.log` says so,
+  and any update can be installed. The Hub does not try again later, as that would replace the
+  settings changed since. The version that came back is not on trial, and the Hub installs nothing
+  by itself, so it never goes back and forth. An update cannot go back when it crosses to another
+  platform, or when the previous files or the settings could not be kept (no room): it is installed
+  all the same, and its output or `/tmp/harmony-init.log` says so.
 
   `update_rolled_back` is there after the Hub went back, until an update succeeds:
   `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not

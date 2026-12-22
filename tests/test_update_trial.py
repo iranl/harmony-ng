@@ -241,7 +241,9 @@ class UpdateTrial(unittest.TestCase):
             for p in pathlib.Path("/proc").glob("[0-9]*"):
                 try:
                     words = (p / "cmdline").read_bytes().split(b"\0")
-                    if int(p.name) != os.getpid() and any(w.startswith(str(self.root).encode()) for w in words):
+                    if words == [b""]:   # it ended, or its program just starts: look again
+                        found = found or (p / "stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+                    elif int(p.name) != os.getpid() and any(w.startswith(str(self.root).encode()) for w in words):
                         found = True   # look again: it may have started another one meanwhile
                         os.kill(int(p.name), signal.SIGKILL)
                 except OSError:
@@ -461,6 +463,36 @@ class UpdateTrial(unittest.TestCase):
         lock.unlink()
         self.assert_is_going_back("hub_daemon")
 
+    def test_an_update_that_starts_while_the_watcher_looks(self):
+        """After its first look at the lock: it does not go back under the running update"""
+        self.service("hub_daemon", "new", "crash")
+        lock = self.root / "tmp/ota_update.lock/pid"
+        updates = self.root / "updates"
+        # each round of the watcher finds no update when it begins, and one after it looked for the
+        # services (before the update: a shell remembers where it found sleep)
+        self.fake("sleep", f'[ "$last" = 1 ] && [ -f {updates} ] && rm -f {lock}')
+        self.fake("pidof", f"[ -f {updates} ] && echo {os.getpid()} > {lock}")
+        self.updated()
+        lock.parent.mkdir()
+        updates.touch()
+        time.sleep(LIMIT + 4)
+        self.assertTrue((self.prev / "list").exists(), "still on trial")
+        self.assertEqual(self.program_set(), "new")
+        updates.unlink()
+        lock.unlink(missing_ok=True)
+        self.assert_is_going_back("hub_daemon")
+
+    def test_another_build_of_the_version_on_trial(self):
+        """Its kernel was not written: what is kept stays the version that worked"""
+        self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
+        self.u.write(self.data / "kernel_retry", tua.NEW_VER + "\n")
+        self.service("hub_daemon", "new", "crash")
+        self.u.new_files["scripts/network_manager.sh"] = "#!/bin/sh\n# another build\n"
+        r = self.update()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("cannot go back", r.stdout)
+        self.assert_is_going_back("hub_daemon")
+
     def test_one_watcher(self):
         self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
         for _ in range(2):
@@ -538,40 +570,52 @@ class UpdateTrial(unittest.TestCase):
 
     # --- a going back that does not finish ---
 
-    def without_room_to_go_back(self):
+    def test_no_room_to_go_back(self):
+        """The new version stays, for good: a later try would replace the settings changed since"""
         self.at_the_fourth_start()
         self.fake("ln", "exit 1")
         self.assertEqual(self.boot_trial(), 0)
         (self.root / "fakebin/ln").unlink()
-        self.assertEqual(self.program_set(), "new")
-        self.assertTrue((self.prev / "back").exists())
-        self.assertIn("not every previous file could be put in place", self.log())
-
-    def test_no_room_to_go_back_is_tried_again(self):
-        self.without_room_to_go_back()
-        self.assertEqual(self.boot_trial(), 0)
-        self.assert_old_is_back()
-
-    def test_no_room_to_go_back_lets_another_update_in(self):
-        self.without_room_to_go_back()
-        self.serve_version("2.9.10")
-        r = self.update()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("The previous version is not kept", r.stdout)
-        self.assertFalse(self.prev.exists())
+        self.assertIn("no room to put it back", self.log())
+        self.u.write(self.data / "mqtt.json", "changed later\n", 0o600)
         self.power_cut()
         self.assertEqual(self.boot_trial(), 0)
         self.assertEqual(self.program_set(), "new")
-        self.assertEqual(self.u.version(), "2.9.10")
+        self.assertEqual((self.data / "mqtt.json").read_text(), "changed later\n")
+        self.assertTrue((self.data / "config/tokens.json").exists())
+        self.assertEqual(self.u.leftovers(), [])
+        self.serve_version("2.9.10")
+        r = self.update()
+        self.assertEqual(r.returncode, 0, r.stdout)
 
-    def test_no_room_to_go_back_and_an_install_from_a_pc(self):
-        self.without_room_to_go_back()
+    def test_an_install_from_a_pc_before_going_back_ended(self):
+        self.at_the_fourth_start()
+        (self.prev / "back").write_text("starts\n")
         path = self.data / "bin/hub_rf"
         path.unlink()
         path.write_text("deployed\n")
         self.assertEqual(self.boot_trial(), 0)
         self.assertEqual(path.read_text(), "deployed\n")
         self.assertFalse(self.prev.exists())
+
+    def test_damaged_kept_settings_remove_none(self):
+        self.at_the_fourth_start()
+        (self.prev / "settings").write_text("")
+        self.assertEqual(self.boot_trial(), 0)
+        for rel in ("mqtt.json", "bthid_host_target", "config/devices.json", "config/tokens.json"):
+            self.assertTrue((self.data / rel).exists(), rel)
+        self.assertEqual(self.program_set(), "new")
+        self.assertFalse(self.prev.exists())
+
+    def test_a_rename_that_fails_once(self):
+        """The second try ends it before the old services start, the version and the notice too"""
+        self.at_the_fourth_start()
+        once = self.root / "failed"
+        self.fake("mv", f'case "$last" in */devices.json) [ -f {once} ] || {{ touch {once}; exit 1; }} ;; esac')
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertTrue(once.exists())
+        self.assert_old_is_back()
+        self.assertEqual(self.rolled_back()["reason"], "starts")
 
     def test_a_rename_that_fails_while_going_back(self):
         """init.sh finishes the switch; the settings changed since then stay at the next start"""
@@ -762,6 +806,9 @@ class UpdateTrial(unittest.TestCase):
         self.assertEqual((self.prev / "list").read_text(), before)
         # the same version goes on, and what is kept is still the old version
         self.serve_version(tua.NEW_VER)
+        (self.data / "kernel_retry").unlink()
+        self.assertIn(f"still checks that v{tua.NEW_VER} works", self.update().stdout, "its kernel is written")
+        (self.data / "kernel_retry").write_text(tua.NEW_VER + "\n")
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "list").read_text(), before)
@@ -775,10 +822,16 @@ class UpdateTrial(unittest.TestCase):
         r = self.update()
         self.assertEqual(r.returncode, 1)
         self.assertIn("restart the Hub to finish it", r.stdout)
-        # with half a kernel the Hub must not restart: any version may help
+        # with half a kernel the Hub must not restart: any version may help, and what is kept stays
         kept = self.save()
         (self.root / "tmp/harmony_kernel_incomplete").touch()
-        self.assertEqual(self.update().returncode, 0)
+        r = self.update()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((self.prev / "version").read_text().strip(), "2.9.10")
+        self.kill_all()
+        (self.prev / "boots").write_text("3\n")
+        self.assertEqual(self.boot_trial(), 0)
+        self.assert_old_is_back()
         self.restore(kept)
         self.u.write(self.data / "VERSION", tua.OLD_VER + "\n")
         self.serve_version(tua.NEW_VER)
