@@ -139,6 +139,7 @@ class Frame:
         self.start = start_us
         self.dur = dur_us
         self.end = start_us + dur_us
+        self.nbytes = len(data)
         # the stream as built: bytes of every 16-bit word swapped, a mark is 1 bits, MSB first
         raw = bytes(data[i ^ 1] for i in range(len(data)))
         bits = bin(int.from_bytes(raw, "big"))[2:].zfill(len(raw) * 8)
@@ -189,6 +190,13 @@ class Tx:
             start, nbytes, dur = int(ln[0]), int(ln[1]), int(ln[2])
             out.append(Frame(start, dur, data[off:off + nbytes]))
             off += nbytes
+        return out
+
+    def take(self):
+        """The frames since the last mark() or take(): the next take() starts after them"""
+        out = self.frames()
+        self.lines += len(out)
+        self.offset += sum(f.nbytes for f in out)
         return out
 
     def wait_quiet(self, quiet=0.45, timeout=8.0):

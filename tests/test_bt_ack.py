@@ -127,7 +127,12 @@ class FakeBtstack:
                     reply = self.answer(req, target, line)
                     if reply:
                         self.send(reply)
+                elif not req:
+                    self.untracked(line)
                 req = None
+
+    def untracked(self, line):
+        """A command line without a request id (RELEASE, disconnect_host): for a subclass"""
 
     def take_lines(self, wait_for=0):
         """The lines read so far; with wait_for, until that many TARGET lines came (1 s at most)"""

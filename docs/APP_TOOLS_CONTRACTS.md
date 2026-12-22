@@ -953,6 +953,7 @@ Kept locally in the run's journal folder, included in the report file (5.3):
 
 - `tests/mock_hardware/mock_hardware.c`: an `LD_PRELOAD` library that redirects the device files of `hub_daemon`, `hub_rf` and `remote_ui` (`/dev/*`, `/data`, `/tmp`) into a mock root (`HARMONY_MOCK_DIR`), with `tests/mock_hardware/mock_controller.py` to inject buttons, touches, battery and power state.
 - `tests/hub_harness.py`: builds `hub_daemon_test`, starts it in dry-run mode on a mock root with `tests/fixtures/ha/sample_config`, and gives tests WebSocket and HTTP clients.
+- `tests/sim_devices.py`: simulated devices around that daemon (infrared, Bluetooth, plugin, HTTP) that receive what it really sends, warm up, acknowledge or refuse a command and show their power and input through the device state sources.
 - `tests/test_usb_wifi.py`: the real `hub_util usbwifi` built for the host, fed with 64-byte frames through a socket, driven by `HarmonyHid` itself; `wpa_cli` and `wpa_supplicant` are scripts. This is already a fake Harmony-NG Hub HID service.
 - `tests/test_hid_usbfs.py`: fake sysfs, `/dev/bus/usb`, usbfs ioctls and waits (with the Hub's real descriptors).
 - `tests/test_install_kernel6.py` (`FakeHub`), `tests/test_deploy_remote_failures.py` (fake remote: uploads into a dict, `md5sum` from it, the restart recorded): per-tool fakes of the SSH side.
