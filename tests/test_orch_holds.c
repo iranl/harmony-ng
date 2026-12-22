@@ -278,6 +278,22 @@ int main(void) {
         g_bg_len = 0;
     }
 
+    /* background steps due together: 16 per pass, so their device_command events leave the bus'
+     * ring before the next ones (docs/API.md 14.6) */
+    memset(g_bg_queue, 0, sizeof(g_bg_queue));
+    for (int i = 0; i < 40; i++) {
+        g_bg_queue[i].step = held_step("7", "Ok", 0);
+        g_bg_queue[i].target_time_ms = get_now_ms() - 1;
+    }
+    g_bg_len = 40;
+    static const int per_pass[] = {16, 16, 8};
+    for (int p = 0; p < 3; p++) {
+        s_count = 0;
+        orch_tick_locked();
+        check(s_count == per_pass[p], "at most 16 background steps go out in one pass");
+    }
+    check(g_bg_len == 0, "and none is left behind");
+
     /* sending: the state event counts a held key like GET /api/activity, and the release of the
      * last key with nothing left to send publishes sending false */
     hold_release();

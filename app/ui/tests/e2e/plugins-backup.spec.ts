@@ -29,6 +29,14 @@ const plugin = (id: string, name: string, version = '1.0.0'): Plugin => ({
   pid: 100,
 });
 
+/** The Hub's full backup without its passwords and keys (docs/API.md 9.1). */
+function withoutSecrets(bundle: Record<string, unknown>) {
+  const { wifi, auth, ...rest } = bundle;
+  void wifi;
+  void auth;
+  return { ...rest, secrets_left_out: [{ section: 'wifi' }, { section: 'users' }] };
+}
+
 /**
  * A Hub with sign-in on and an admin signed in (the token is in the app storage), whose plugin
  * and backup routes keep their state as the Hub does. `vite preview` has no Hub, so these routes
@@ -160,22 +168,32 @@ async function fakeHub(page: Page) {
         );
         return answer({ ok: true, message: 'Plugin installed successfully' });
       case '/export/bundle':
-        return answer(hub.bundle);
+        return answer(
+          new URL(request.url()).searchParams.get('secrets') === '1'
+            ? hub.bundle
+            : withoutSecrets(hub.bundle),
+        );
       case '/export/auth':
         return route.fulfill({ body: hub.bundle.auth as string, contentType: 'text/plain' });
       case '/import': {
         hub.imports.push(body);
         if (body.target === 'bundle') {
           const payload = body.payload as Record<string, unknown>;
-          const { wifi, network, ...rest } = payload;
+          const { wifi, network, secrets_left_out, ...rest } = payload;
           hub.bundle = { ...hub.bundle, ...(body.restore_network ? payload : rest) };
           void wifi;
           void network;
+          void secrets_left_out;
         } else {
           hub.bundle[body.target] = body.payload;
         }
         if (body.target === 'bundle' || body.target === 'auth') hub.sessionValid = false;
-        return answer({ ok: true, message: 'Restored successfully' });
+        const leftOut = (body.payload as Record<string, unknown>).secrets_left_out;
+        return answer({
+          ok: true,
+          message: 'Restored successfully',
+          ...(leftOut ? { secrets: { kept: leftOut, missing: [], removed: [] } } : {}),
+        });
       }
       default:
         return answer({ ok: false, error: 'not found' }, 404);
@@ -273,10 +291,12 @@ test('downloads the full backup and restores it, the network only when asked', a
   const hub = await fakeHub(page);
   await page.goto('/#/settings/backup');
 
+  await page.getByRole('switch', { name: 'Include passwords and keys' }).click();
+  await expect(page.getByText(/never share it/)).toBeVisible();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: /Full backup/ }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe('harmony_backup_bundle.json');
+  expect(download.suggestedFilename()).toBe('harmony_backup_bundle_with_passwords.json');
   const file = await readFile(await download.path());
 
   hub.bundle.settings = { hub_name: 'Changed since' };
@@ -314,4 +334,31 @@ test('downloads the full backup and restores it, the network only when asked', a
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Restored: the Hub stores what the file holds.')).toBeVisible();
   expect(hub.imports[1]).toMatchObject({ target: 'bundle', restore_network: true });
+});
+
+test('downloads the full backup without its passwords, which a restore keeps', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/backup');
+
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Full backup/ }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('harmony_backup_bundle.json');
+  const file = await readFile(await download.path());
+  expect(JSON.parse(file.toString())).not.toHaveProperty('wifi');
+
+  await page.getByLabel('Choose a file').setInputFiles({
+    name: 'harmony_backup_bundle.json',
+    mimeType: 'application/json',
+    buffer: file,
+  });
+  await expect(page.getByText(/^Not in the file: .* Wi-Fi, /)).toBeVisible();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore' }).click();
+  await page.getByLabel('User name').fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('secret');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText(/^The Hub kept its own passwords and keys: Wi-Fi, /)).toBeVisible();
+  await expect(page.getByText('Restored: the Hub stores what the file holds.')).toBeVisible();
+  expect(hub.bundle.wifi).toContain('placeholder');
 });

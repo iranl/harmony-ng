@@ -106,6 +106,17 @@ static void hub(uint8_t type, uint8_t flags, const uint8_t *pl, size_t len) {
     handle_hub_frame_remote(&f);
 }
 
+/* The 100 bytes of an image, in chunks of 22 */
+static void send_image(const uint8_t *img) {
+    for (int i = 0; i < 5; i++) {
+        uint8_t ch[25] = {0};
+        ch[0] = (uint8_t)i;
+        ch[2] = (uint8_t)(i == 4 ? 12 : 22);
+        memcpy(&ch[3], img + i * 22, ch[2]);
+        hub(RF_MSG_OTA_CHUNK, i == 4 ? RF_FLAG_ACK_REQ : 0, ch, sizeof(ch));
+    }
+}
+
 int main(void) {
     snprintf(s_dir, sizeof(s_dir), "%s", getenv("RF_TEST_TMP") ? getenv("RF_TEST_TMP") : "/tmp/hng_remote_rf");
     mkdir(s_dir, 0755);
@@ -343,13 +354,7 @@ int main(void) {
 
     hub(RF_MSG_OTA_START, RF_FLAG_ACK_REQ, os, sizeof(os));
     last_ack(NULL);
-    for (int i = 0; i < 5; i++) {
-        uint8_t ch[25] = {0};
-        ch[0] = (uint8_t)i;
-        ch[2] = (uint8_t)(i == 4 ? 12 : 22);
-        memcpy(&ch[3], img + i * 22, ch[2]);
-        hub(RF_MSG_OTA_CHUNK, i == 4 ? RF_FLAG_ACK_REQ : 0, ch, sizeof(ch));
-    }
+    send_image(img);
     uint8_t far[25] = {0xE7, 0x03, 22}; /* chunk 999 */
     hub(RF_MSG_OTA_CHUNK, 0, far, sizeof(far));
     struct stat ost;
@@ -372,6 +377,20 @@ int main(void) {
     hub(RF_MSG_OTA_END, RF_FLAG_ACK_REQ, oe, sizeof(oe));
     st = last_ack(NULL);
     CHECK(st == 0x06 && s_system_calls <= 1, "OTA_END without a digest: status %d, %d shell commands", st, s_system_calls);
+
+    /* nor is an image that is not the one the Hub announced */
+    hub(RF_MSG_OTA_START, RF_FLAG_ACK_REQ, os, sizeof(os));
+    st = last_ack(NULL);
+    send_image(img);
+    last_ack(NULL);
+    oe[0] = 0x01;
+    memcpy(&oe[1], digest, 20);
+    oe[20] ^= 1;
+    s_system_calls = 0;
+    hub(RF_MSG_OTA_END, RF_FLAG_ACK_REQ, oe, sizeof(oe));
+    int end = last_ack(NULL);
+    CHECK(st == 0 && end == 0x06 && s_system_calls <= 1, "OTA_END with another digest: start %d, end %d, %d shell commands",
+          st, end, s_system_calls);
 
     /* 4. Screen timeout 0 from the Hub */
     uint8_t sp[25] = {0};

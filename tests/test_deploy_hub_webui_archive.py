@@ -23,6 +23,15 @@ sys.path.insert(0, str(REPO_DIR / "build"))
 
 import deploy_hub  # noqa: E402
 
+# An ssh that runs its command with the local sh, as the Hub's dropbear does, and writes it to FAKE_LOG;
+# with FAKE_DOWN set, a Hub that does not answer
+FAKE_SSH = """#!/bin/sh
+for last; do :; done
+printf '%s\\0' "$last" >> "$FAKE_LOG"
+[ -n "$FAKE_DOWN" ] && { echo "ssh: connect to host hub.invalid port 22: Connection refused" >&2; exit 255; }
+exec sh -c "$last"
+"""
+
 OLD_TIME = 1_000_000_000
 
 LOCAL_FILES = {
@@ -58,9 +67,13 @@ class WebuiArchive(unittest.TestCase):
             self.addCleanup(p.stop)
         self.deployer = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
         self.deployer.www_dir = self.www
-        self.commands: list[str] = []
+        self.log = root / "connections"
+        self.fake_ssh = root / "ssh"
+        self.fake_ssh.write_text(FAKE_SSH)
+        self.fake_ssh.chmod(0o755)
         self.env = dict(os.environ)
-        self.deployer.get_ssh_cmd = self.hub_shell
+        self.hub_down = False
+        self.deployer.ssh_base = self.ssh_base
         self.per_file: list[list[pathlib.Path]] = []
         self.deployer.deploy_webui_per_file = lambda files: self.per_file.append(files) or True
 
@@ -72,10 +85,18 @@ class WebuiArchive(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
+    def ssh_base(self) -> list[str]:
+        """The SSH command line up to the command: FAKE_SSH with the test's PATH"""
+        return ["env", f"PATH={self.env['PATH']}", f"FAKE_LOG={self.log}", *(["FAKE_DOWN=1"] if self.hub_down else []),
+                str(self.fake_ssh)]
+
     def hub_shell(self, cmd: str) -> list[str]:
-        """The SSH command line: a local sh running cmd with the test's PATH"""
-        self.commands.append(cmd)
-        return ["env", f"PATH={self.env['PATH']}", "sh", "-c", cmd]
+        return [*self.ssh_base(), cmd]
+
+    @property
+    def commands(self) -> list[str]:
+        """What each connection to the Hub was opened with (the run_ssh commands share one: tools/ssh_session.py)"""
+        return self.log.read_text().split("\0")[:-1] if self.log.exists() else []
 
     def stub(self, name: str, body: str) -> None:
         f = self.stubs / name
@@ -276,8 +297,7 @@ class WebuiArchive(unittest.TestCase):
         self.assertEqual(self.per_file, [], "a Hub that dropped the connection is not sent 3 connections a file")
 
     def test_hub_not_answering_sends_nothing_and_does_not_fall_back(self):
-        real = self.hub_shell
-        self.deployer.get_ssh_cmd = lambda cmd: real("exit 255")
+        self.hub_down = True
         self.assertFalse(self.deploy())
         self.assertEqual(len(self.commands), 1, "the room check only")
         self.assertEqual(self.deployer.deploy_failures, [f"{self.hub}/ (no answer)"])

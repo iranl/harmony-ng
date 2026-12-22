@@ -124,6 +124,8 @@ const es: Catalog = {
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',
+    over_remote_limit:
+      '{device} tiene {count} comandos. Su página en un mando con pantalla táctil solo muestra los primeros {max}, salvo que elija sus botones. Los demás siguen funcionando desde esta aplicación y desde las teclas y los botones en pantalla que les asigne.',
     not_found: 'Este dispositivo no está en el Hub.',
     load_failed: 'No se pudieron leer los dispositivos del Hub: {error}',
     refresh_failed: 'Puede que esta lista no esté al día: no se pudo volver a leer el Hub.',
@@ -361,9 +363,28 @@ const es: Catalog = {
       other: 'Demasiados intentos: vuelve a intentarlo en {count} segundos.',
     },
     unreachable: 'El Hub no respondió: comprueba la conexión y vuelve a intentarlo.',
+    or: 'o',
+    sso_default: 'Inicio de sesión único',
+    sso: {
+      state: 'El inicio de sesión tardó demasiado o se inició en otra página. Inténtalo de nuevo.',
+      denied: 'El inicio de sesión se canceló en el proveedor de identidad.',
+      provider:
+        'No se pudo contactar con el proveedor de identidad o rechazó el inicio de sesión. El registro del Hub tiene los detalles.',
+      id_token:
+        'La respuesta del proveedor de identidad no superó las comprobaciones. El registro del Hub tiene los detalles.',
+      clock: 'El reloj del Hub aún no está ajustado. Inténtalo de nuevo en un minuto.',
+      no_role: 'Tu cuenta no tiene ningún rol en este Hub.',
+      disabled:
+        'El inicio de sesión único está desactivado o se cambió durante el inicio de sesión.',
+      auth_off: 'El inicio de sesión único necesita que la autenticación esté activa.',
+      locked: 'Demasiados inicios de sesión fallidos. Inténtalo de nuevo en breve.',
+      handoff: 'No se pudo completar el inicio de sesión. Vuelve a iniciar sesión.',
+      internal: 'El inicio de sesión falló en el Hub. Inténtalo de nuevo.',
+    },
   },
   settings: {
     hub: 'Hub',
+    updates: 'Actualizaciones',
     remotes: 'Mandos',
     bluetooth: 'Bluetooth',
     integrations: 'Integraciones',
@@ -428,6 +449,29 @@ const es: Catalog = {
     name_taken: 'Ya hay una cuenta con este nombre.',
     password_required: 'Escriba una contraseña.',
     password_too_long: 'La contraseña es demasiado larga: 128 bytes como máximo.',
+    sso: 'Inicio de sesión único (OpenID Connect)',
+    sso_help:
+      'Permite iniciar sesión con una cuenta de tu proveedor de identidad (Keycloak, Authentik, ...). El inicio de sesión con contraseña sigue disponible.',
+    sso_needs_sign_in:
+      'Activa primero la autenticación: el inicio de sesión único solo se ofrece mientras está activa.',
+    sso_provider: 'Proveedor de identidad',
+    sso_offered: 'Ofrecido como «{label}»',
+    sso_not_offered: 'No ofrecido',
+    sso_load_failed: 'No se pudieron cargar los ajustes del inicio de sesión único.',
+    sso_enabled: 'Ofrecer inicio de sesión con OpenID Connect',
+    sso_issuer: 'URL del emisor (issuer)',
+    sso_client_id: 'ID de cliente',
+    sso_client_secret: 'Secreto de cliente (solo clientes confidenciales)',
+    sso_secret_kept: 'Guardado: déjalo vacío para conservarlo',
+    sso_redirect_uri: 'URI de redirección (la misma en el proveedor)',
+    sso_redirect_hint: 'Para esta dirección: {uri}',
+    sso_label: 'Texto del botón',
+    sso_role_claim: 'Claim de roles',
+    sso_admin_values: 'Valores para administrador (separados por comas)',
+    sso_user_values: 'Valores para operador (separados por comas)',
+    sso_username_claim: 'Claim del nombre de usuario',
+    sso_scopes: 'Scopes adicionales',
+    sso_saved: 'Ajustes de inicio de sesión único guardados',
   },
   tokens: {
     title: 'Tokens de acceso',
@@ -743,6 +787,18 @@ const es: Catalog = {
     paste_unreadable:
       'El Hub no puede enviar esto: pegue Pronto hex, un código en bruto, un keycode G: o tiempos.',
     paste_sent_as: 'Se envía como',
+    paste_what: 'Qué pegar',
+    paste_one: 'Un código',
+    paste_list: 'Una lista de comandos',
+    paste_list_text: 'Comandos, uno por línea',
+    paste_list_hint:
+      'En cada línea un nombre y después su código: Pronto hex, hexadecimal NEC o Samsung (0x20DF10EF), un código en bruto, un keycode G:, tiempos o Base64 de Broadlink. También valen las filas de un archivo CSV de irdb.',
+    paste_list_preview: 'Vista previa',
+    paste_list_commands: 'Comandos de la lista pegada',
+    paste_line: 'Línea {line}',
+    paste_why_no_code: 'Ningún código que la app pueda leer en esta línea.',
+    paste_why_no_name: 'Ningún nombre antes del código.',
+    paste_why_name_used: 'Nombre ya usado más arriba en la lista.',
     archive_tab: 'Archivo Harmony',
     archive_notice:
       'Busca en el archivo IR de Logitech Harmony en Internet (GitHub, a través de jsDelivr).',
@@ -763,7 +819,18 @@ const es: Catalog = {
       one: 'Reemplazó el código de un comando con el mismo nombre.',
       other: '{count} de ellos reemplazaron el código de un comando con el mismo nombre.',
     },
-    import_unsupported: 'No compatible',
+    import_skipped: 'Omitido',
+    import_readable: 'Se pueden importar {count} de estos {total} comandos.',
+    import_why_protocol:
+      'Protocolo desconocido: la app no puede convertirlo en un código para el Hub.',
+    import_why_malformed: 'Código mal formado: está cortado o no es válido.',
+    import_why_long: 'Demasiado largo: el Hub envía como máximo 2048 tiempos y 9,5 segundos.',
+    import_why_same: 'El mismo código que {command}, ya en esta lista.',
+    import_why_name_taken:
+      'El dispositivo tiene otro código con este nombre: márquelo para reemplazarlo.',
+    import_why_has_code: 'El dispositivo ya tiene este código, como {command}.',
+    import_why_full:
+      'Por encima del límite: un mando admite como máximo {max} comandos de un dispositivo.',
     community_tab: 'Bases comunitarias',
     community_notice:
       'Busca en bases de datos infrarrojas comunitarias en Internet (GitHub, a través de jsDelivr): Flipper-IRDB, probonopd/irdb, mandos LIRC y SmartIR.',
@@ -782,7 +849,6 @@ const es: Catalog = {
     community_other_files: 'Otros archivos',
     community_commands: 'Comandos de {file}',
     community_empty: '{file} no tiene ningún comando que la app pueda leer.',
-    community_readable: 'El Hub puede enviar {count} de estos {total} comandos.',
     community_kind_keycode: 'Keycode Harmony',
     community_kind_raw: 'Tiempos en bruto',
     community_kind_pronto: 'Pronto hex',
@@ -1268,7 +1334,7 @@ const es: Catalog = {
     supports: 'Compatible con {type}',
     unverified: 'De un repositorio de la comunidad sin firma',
     install: 'Instalar',
-    update_to: 'Actualizar a v{version}',
+    update_in_updates: 'Actualizar a v{version} en Actualizaciones',
     installed_badge: 'Instalado',
     needs_version: 'Requiere Harmony-NG {version}',
     fit_needs_space: 'Necesita más espacio',
@@ -1304,6 +1370,23 @@ const es: Catalog = {
     download_note: 'Descarga un punto de restauración antes de hacer cambios grandes.',
     bundle_hint: 'Todo, incluido el ID del Hub. Contiene contraseñas y claves: no la compartas.',
     secret_hint: 'Contiene contraseñas: no la compartas.',
+    bundle_hint_no_secrets: 'Todo menos las contraseñas y las claves, incluido el ID del Hub.',
+    secrets: 'Incluir contraseñas y claves',
+    secrets_hint:
+      'Desactivado: una restauración en este Hub conserva las suyas; en otro Hub las introduces de nuevo.',
+    secrets_warning:
+      'Los archivos contienen entonces la contraseña del Wi-Fi, los hashes de las contraseñas de las cuentas, la contraseña de MQTT, las contraseñas y los tokens de dispositivos y plugins, y las claves Bluetooth. Quien tenga uno puede usarlas: no lo compartas nunca.',
+    secrets_old_firmware:
+      'El firmware de este Hub no puede omitir las contraseñas y las claves: las descargas las contienen. No las compartas nunca.',
+    secrets_typed:
+      'Una clave que escribiste en la dirección, el texto o los datos de un comando HTTP o TCP queda en el archivo: revísalo antes de compartirlo.',
+    left_out:
+      'No están en el archivo: contraseñas o claves de {parts}. El Hub conserva las suyas si las tiene.',
+    left_out_old_firmware:
+      'Este archivo no tiene contraseñas ni claves de {parts}, y el firmware de este Hub borraría las de MQTT y de los dispositivos. Actualiza antes el Hub.',
+    secrets_kept: 'El Hub conservó sus propias contraseñas y claves: {parts}',
+    secrets_missing: 'Introduce de nuevo estas contraseñas o vuelve a emparejar: {parts}',
+    secrets_removed: 'Estas contraseñas o claves se eliminaron, el archivo no las tiene: {parts}',
     download_failed: 'La descarga ha fallado: {error}',
     restore: 'Restaurar',
     type: 'Tipo de copia de seguridad',
@@ -1440,10 +1523,9 @@ const es: Catalog = {
     unpaired: 'La ranura {slot} está libre.',
     failed: 'La acción ha fallado: {error}',
     locked: 'Bloqueado mientras se actualiza el mando de la ranura {slot}.',
-    update: 'Actualizar',
-    update_available: 'Hay una actualización disponible.',
     update_kernel6:
       'Este mando necesita primero su nuevo sistema Linux 6.18: conéctelo por USB a un ordenador y cámbielo con install_remote_kernel6.py. Si ya ejecuta Linux 6.18, instale una vez con deploy_remote.py. Después, las actualizaciones llegan por RF.',
+    update_available_version: 'Actualización disponible: {version}',
     update_usb:
       'Anterior a 2.4.0: instala una actualización por USB; las siguientes llegan por RF.',
     update_same_build:
@@ -1455,7 +1537,8 @@ const es: Catalog = {
     update_progress: 'Actualización de la ranura {slot}',
     ota_preparing: 'Descargando y comprobando la actualización…',
     ota_sending: 'Enviando la actualización: {percent} % ({sent} de {total} KB)',
-    ota_installing: 'Enviada: el mando instala la actualización y se reinicia.',
+    ota_installing:
+      'Enviada: el mando instala la actualización y se reinicia. Espera alrededor de un minuto.',
     ota_failed: 'La actualización ha fallado: {error}',
     ota_stopped: 'La actualización se detuvo antes del final. Vuelve a actualizar para reanudarla.',
     announce_sending: 'Enviando la actualización al mando de la ranura {slot}.',
@@ -2325,7 +2408,6 @@ const es: Catalog = {
   },
   update: {
     title: 'Actualización de software',
-    installed: 'Versión instalada',
     dev_installed: 'Build de desarrollo: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'rama {branch}',
@@ -2346,6 +2428,9 @@ const es: Catalog = {
     check: 'Comprobar',
     found: 'La versión {version} está disponible.',
     check_failed: 'El Hub no pudo buscar actualizaciones: {error}',
+    auto_check: 'Buscar actualizaciones cada día',
+    auto_check_hint:
+      'Una vez al día, y unos minutos después de arrancar, el Hub lee un pequeño archivo público de su fuente de actualizaciones para saber si hay una versión nueva. No envía nada sobre sí mismo y no instala nada por su cuenta.',
     token: 'Token de GitHub',
     token_hint: 'Solo para un origen privado: se envía con Comprobar e Instalar, nunca se guarda.',
     token_invalid: 'Un token solo tiene letras, cifras, - y _.',
@@ -2392,6 +2477,73 @@ const es: Catalog = {
     failed: 'La actualización falló: {error}',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
     no_restart: 'El Hub no inició la actualización.',
+  },
+  updates: {
+    done_at: 'Al día en {version} · {time}',
+    from_updates: 'Se instala desde Actualizaciones, después del Hub.',
+    current: 'Al día',
+    installed: '{version} instalada',
+    save_source: 'Guardar el origen',
+    status_count: {
+      one: '{count} actualización disponible',
+      other: '{count} actualizaciones disponibles',
+    },
+    status_current: 'Todo al día',
+    status_current_hub: 'Hub y mandos al día',
+    remote_name: '{name} · ranura {slot}',
+    installing: 'Instalando…',
+    waiting: 'En espera',
+    after_hub: 'después del Hub',
+    skipped_battery: 'Batería por debajo del 40 %: cárgalo antes',
+    skipped_usb: 'Necesita antes una actualización por USB',
+    skipped_kernel6: 'Necesita antes Linux 6.18 por USB',
+    skipped_bundle: 'Solo se instala con el paquete de la versión',
+    skipped_sign_in: 'Activa el inicio de sesión para instalar plugins',
+    rebuild: 'Recompilar para este Hub',
+    available: 'Actualización disponible',
+    update: 'Actualizar',
+    rebuild_action: 'Recompilar',
+    remote_asleep:
+      'El mando no respondió: está dormido o fuera de alcance. Pulsa una tecla, acércalo al Hub y vuelve a intentarlo.',
+    remote_battery:
+      'El mando rechazó la actualización: su batería está por debajo del 40 %. Cárgalo y vuelve a intentarlo.',
+    remote_stopped:
+      'La transferencia se detuvo antes del final. Vuelve a intentarlo para reanudarla.',
+    remote_lost: 'El mando no ha vuelto con su nueva versión: compruébalo y vuelve a intentarlo.',
+    part_hub: 'el Hub',
+    part_remotes: {
+      one: '{count} mando',
+      other: '{count} mandos',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugins',
+    },
+    summary: 'Por instalar: {list}, en este orden.',
+    running: 'Actualizando en orden',
+    step: 'Paso {index} de {count}.',
+    can_leave: 'Puedes salir de esta pantalla: continúa sola.',
+    stop_after: 'Parar tras este paso',
+    stopped: 'Detenido en {name}',
+    in_order: 'Actualizar todo en orden',
+    nothing: 'Todo está al día.',
+    carry_on: 'Continuar',
+    update_all: 'Actualizar todo',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Mandos',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Los mandos se actualizan cuando el Hub está al día: reciben el firmware de la versión del propio Hub.',
+    plugins_wait:
+      'Los plugins se actualizan cuando el Hub está al día: están compilados para la versión del Hub.',
+    remotes_current: 'Todos los mandos están al día.',
+    plugins_current: 'Todos los plugins están al día.',
+    more: 'Más',
+    confirm_all_title: '¿Actualizar todo?',
+    confirm_all_hub:
+      'Primero el Hub reinicia sus servicios: los mandos y las actividades se detienen unos minutos; después la app se recarga y continúa.',
+    confirm_all_remotes: 'Mantén los mandos cerca del Hub con más del 40 % de batería.',
+    see: 'Ver actualizaciones',
   },
   versions: {
     title: 'Versiones',
@@ -2501,7 +2653,7 @@ const es: Catalog = {
     start: 'Volver',
     warn_title: '¿Volver al firmware original?',
     warn_message:
-      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad.',
+      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad, con las contraseñas si vas a necesitarlas.',
     continue: 'Continuar',
     confirm_title: 'Escribe {word} para volver atrás',
     confirm_message: 'La aplicación no podrá deshacerlo. Escribe {word} para confirmar.',
@@ -3034,6 +3186,7 @@ const es: Catalog = {
     key_green: 'Verde',
     key_yellow: 'Amarillo',
     key_blue: 'Azul',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Lista de seguimiento',
     key_assistant: 'Asistente',
     key_settings: 'Ajustes',

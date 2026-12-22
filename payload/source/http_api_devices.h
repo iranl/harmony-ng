@@ -1,6 +1,8 @@
 #ifndef HTTP_API_DEVICES_H
 #define HTTP_API_DEVICES_H
 
+#include "cJSON.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -15,6 +17,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
  * save was refused), or when the configuration cannot be read.
  * Returns 1 when it looked at the maps. */
 int remote_maps_drop_section(const char *section, const char *id);
+
+/* 1 when a field of the connection p (netHost, netPort, netTls) differs from the stored one: a
+ * stored password or token must not follow a device to another address */
+int net_address_changes(const cJSON *p, const cJSON *dev);
 
 #ifdef __cplusplus
 }

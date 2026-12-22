@@ -461,6 +461,17 @@ export function deviceCommands(device: Device): CommandMatch[] {
   return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));
 }
 
+/**
+ * A remote's page of a device lists its first 255 commands (rf_config_push.c), or the buttons
+ * chosen for it, 255 too. The Hub itself keeps more, and sends them by name.
+ */
+export const REMOTE_COMMANDS_MAX = 255;
+
+/** Whether a remote's page of the device leaves commands out; one hidden on the remote has no page. */
+export function overRemoteLimit(device: Device): boolean {
+  return device.commands.length > REMOTE_COMMANDS_MAX && device.hideOnRemote !== true;
+}
+
 /** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);

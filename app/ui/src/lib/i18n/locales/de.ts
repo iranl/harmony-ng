@@ -125,6 +125,8 @@ const de: Catalog = {
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
+    over_remote_limit:
+      '{device} hat {count} Befehle. Die Seite des Geräts auf einer Fernbedienung mit Touchscreen zeigt nur die ersten {max}, solange Sie die Tasten nicht selbst auswählen. Die übrigen funktionieren weiter in dieser App und über die Tasten und Bildschirmtasten, denen Sie sie zuweisen.',
     not_found: 'Dieses Gerät ist nicht auf dem Hub.',
     load_failed: 'Die Geräte konnten nicht vom Hub gelesen werden: {error}',
     refresh_failed:
@@ -367,9 +369,29 @@ const de: Catalog = {
       other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
     },
     unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+    or: 'oder',
+    sso_default: 'Single Sign-on',
+    sso: {
+      state:
+        'Die Anmeldung hat zu lange gedauert oder wurde auf einer anderen Seite begonnen. Bitte noch einmal versuchen.',
+      denied: 'Die Anmeldung wurde beim Identity Provider abgebrochen.',
+      provider:
+        'Der Identity Provider war nicht erreichbar oder hat die Anmeldung abgelehnt. Einzelheiten stehen im Log des Hubs.',
+      id_token:
+        'Die Antwort des Identity Providers hat die Prüfung nicht bestanden. Einzelheiten stehen im Log des Hubs.',
+      clock:
+        'Die Uhr des Hubs ist noch nicht gestellt. Bitte in einer Minute noch einmal versuchen.',
+      no_role: 'Dein Konto hat auf diesem Hub keine Rolle.',
+      disabled: 'Single Sign-on ist ausgeschaltet oder wurde während der Anmeldung geändert.',
+      auth_off: 'Single Sign-on braucht eingeschaltete Authentifizierung.',
+      locked: 'Zu viele fehlgeschlagene Anmeldungen. Bitte gleich noch einmal versuchen.',
+      handoff: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte erneut anmelden.',
+      internal: 'Die Anmeldung ist auf dem Hub fehlgeschlagen. Bitte noch einmal versuchen.',
+    },
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aktualisierungen',
     remotes: 'Fernbedienungen',
     bluetooth: 'Bluetooth',
     integrations: 'Integrationen',
@@ -434,6 +456,29 @@ const de: Catalog = {
     name_taken: 'Ein Konto mit diesem Namen gibt es schon.',
     password_required: 'Geben Sie ein Passwort ein.',
     password_too_long: 'Das Passwort ist zu lang: höchstens 128 Byte.',
+    sso: 'Single Sign-on (OpenID Connect)',
+    sso_help:
+      'Anmeldung mit einem Konto deines Identity Providers (Keycloak, Authentik, ...). Die Anmeldung mit Passwort bleibt möglich.',
+    sso_needs_sign_in:
+      'Schalte zuerst die Authentifizierung ein: Single Sign-on wird nur angeboten, solange sie an ist.',
+    sso_provider: 'Identity Provider',
+    sso_offered: 'Angeboten als „{label}“',
+    sso_not_offered: 'Nicht angeboten',
+    sso_load_failed: 'Die Einstellungen für Single Sign-on konnten nicht geladen werden.',
+    sso_enabled: 'Anmeldung mit OpenID Connect anbieten',
+    sso_issuer: 'Issuer-URL',
+    sso_client_id: 'Client-ID',
+    sso_client_secret: 'Client-Secret (nur bei vertraulichen Clients)',
+    sso_secret_kept: 'Gespeichert: leer lassen, um es zu behalten',
+    sso_redirect_uri: 'Redirect-URI (beim Provider dieselbe)',
+    sso_redirect_hint: 'Für diese Adresse: {uri}',
+    sso_label: 'Text der Schaltfläche',
+    sso_role_claim: 'Claim mit den Rollen',
+    sso_admin_values: 'Werte für Admin (durch Komma getrennt)',
+    sso_user_values: 'Werte für Bediener (durch Komma getrennt)',
+    sso_username_claim: 'Claim mit dem Benutzernamen',
+    sso_scopes: 'Zusätzliche Scopes',
+    sso_saved: 'Einstellungen für Single Sign-on gespeichert',
   },
   tokens: {
     title: 'Zugriffstoken',
@@ -756,6 +801,18 @@ const de: Catalog = {
     paste_unreadable:
       'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
     paste_sent_as: 'Gesendet als',
+    paste_what: 'Was einfügen',
+    paste_one: 'Ein Code',
+    paste_list: 'Eine Liste von Befehlen',
+    paste_list_text: 'Befehle, einer pro Zeile',
+    paste_list_hint:
+      'In jeder Zeile ein Name, dann sein Code: Pronto-Hex, NEC- oder Samsung-Hex (0x20DF10EF), ein Rohcode, ein G:-Keycode, Zeiten oder Broadlink-Base64. Zeilen einer irdb-CSV-Datei gehen auch.',
+    paste_list_preview: 'Vorschau',
+    paste_list_commands: 'Befehle der eingefügten Liste',
+    paste_line: 'Zeile {line}',
+    paste_why_no_code: 'Kein für die App lesbarer Code in dieser Zeile.',
+    paste_why_no_name: 'Kein Name vor dem Code.',
+    paste_why_name_used: 'Name weiter oben in der Liste schon verwendet.',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
@@ -776,7 +833,18 @@ const de: Catalog = {
       one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
       other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
     },
-    import_unsupported: 'Nicht unterstützt',
+    import_skipped: 'Übersprungen',
+    import_readable: '{count} dieser {total} Befehle können importiert werden.',
+    import_why_protocol:
+      'Unbekanntes Protokoll: Die App kann daraus keinen Code für den Hub machen.',
+    import_why_malformed: 'Fehlerhafter Code: Er ist abgeschnitten oder ungültig.',
+    import_why_long: 'Zu lang: Der Hub sendet höchstens 2048 Zeiten und 9,5 Sekunden.',
+    import_why_same: 'Gleicher Code wie {command}, schon in dieser Liste.',
+    import_why_name_taken:
+      'Das Gerät hat unter diesem Namen einen anderen Code: Zum Ersetzen ankreuzen.',
+    import_why_has_code: 'Das Gerät hat diesen Code schon, als {command}.',
+    import_why_full:
+      'Über der Grenze: Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts.',
     community_tab: 'Community-Datenbanken',
     community_notice:
       'Durchsucht Infrarot-Datenbanken der Community im Internet (GitHub, über jsDelivr): Flipper-IRDB, probonopd/irdb, LIRC-Fernbedienungen und SmartIR.',
@@ -795,7 +863,6 @@ const de: Catalog = {
     community_other_files: 'Andere Dateien',
     community_commands: 'Befehle von {file}',
     community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
-    community_readable: 'Der Hub kann {count} dieser {total} Befehle senden.',
     community_kind_keycode: 'Harmony-Keycode',
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
@@ -1288,7 +1355,7 @@ const de: Catalog = {
     supports: 'Unterstützt {type}',
     unverified: 'Aus einem Community-Repository ohne Signatur',
     install: 'Installieren',
-    update_to: 'Auf v{version} aktualisieren',
+    update_in_updates: 'Auf v{version} aktualisieren unter Aktualisierungen',
     installed_badge: 'Installiert',
     needs_version: 'Benötigt Harmony-NG {version}',
     fit_needs_space: 'Mehr Speicher nötig',
@@ -1326,6 +1393,25 @@ const de: Catalog = {
     bundle_hint:
       'Alles, einschließlich der Hub-ID. Enthält Passwörter und Schlüssel: Geben Sie sie nicht weiter.',
     secret_hint: 'Enthält Passwörter: Geben Sie sie nicht weiter.',
+    bundle_hint_no_secrets:
+      'Alles außer den Passwörtern und Schlüsseln, einschließlich der Hub-ID.',
+    secrets: 'Passwörter und Schlüssel einschließen',
+    secrets_hint:
+      'Aus: Eine Wiederherstellung auf diesem Hub behält seine eigenen, auf einem anderen Hub geben Sie sie erneut ein.',
+    secrets_warning:
+      'Die Dateien enthalten dann das WLAN-Passwort, die Passwort-Hashes der Konten, das MQTT-Passwort, die Passwörter und Token von Geräten und Plugins sowie die Bluetooth-Schlüssel. Wer eine Datei hat, kann sie verwenden: Geben Sie sie nie weiter.',
+    secrets_old_firmware:
+      'Die Firmware dieses Hubs kann die Passwörter und Schlüssel nicht weglassen: Die Downloads enthalten sie. Geben Sie sie nie weiter.',
+    secrets_typed:
+      'Ein Schlüssel, den Sie in die Adresse, den Text oder die Daten eines HTTP- oder TCP-Befehls eingegeben haben, bleibt in der Datei: Prüfen Sie sie, bevor Sie sie weitergeben.',
+    left_out:
+      'Nicht in der Datei: Passwörter oder Schlüssel von {parts}. Der Hub behält seine eigenen, soweit vorhanden.',
+    left_out_old_firmware:
+      'Diese Datei enthält keine Passwörter oder Schlüssel für {parts}, und die Firmware dieses Hubs würde die von MQTT und von Geräten löschen. Aktualisieren Sie zuerst den Hub.',
+    secrets_kept: 'Der Hub hat seine eigenen Passwörter und Schlüssel behalten: {parts}',
+    secrets_missing: 'Geben Sie diese Passwörter erneut ein oder koppeln Sie erneut: {parts}',
+    secrets_removed:
+      'Diese Passwörter oder Schlüssel wurden entfernt, die Datei enthält sie nicht: {parts}',
     download_failed: 'Download fehlgeschlagen: {error}',
     restore: 'Wiederherstellen',
     type: 'Sicherungstyp',
@@ -1466,10 +1552,9 @@ const de: Catalog = {
     unpaired: 'Slot {slot} ist frei.',
     failed: 'Die Aktion ist fehlgeschlagen: {error}',
     locked: 'Gesperrt, solange die Fernbedienung in Slot {slot} aktualisiert wird.',
-    update: 'Aktualisieren',
-    update_available: 'Eine Aktualisierung ist verfügbar.',
     update_kernel6:
       'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit install_remote_kernel6.py umstellen. Läuft sie bereits mit Linux 6.18, einmal mit deploy_remote.py installieren. Danach kommen Aktualisierungen per RF.',
+    update_available_version: 'Aktualisierung verfügbar: {version}',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:
@@ -1481,7 +1566,8 @@ const de: Catalog = {
     update_progress: 'Aktualisierung von Slot {slot}',
     ota_preparing: 'Aktualisierung wird geladen und geprüft…',
     ota_sending: 'Aktualisierung wird gesendet: {percent} % ({sent} von {total} KB)',
-    ota_installing: 'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu.',
+    ota_installing:
+      'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu. Etwa eine Minute warten.',
     ota_failed: 'Die Aktualisierung ist fehlgeschlagen: {error}',
     ota_stopped:
       'Die Aktualisierung hat vor dem Ende aufgehört. Erneut aktualisieren, um sie fortzusetzen.',
@@ -2361,7 +2447,6 @@ const de: Catalog = {
   },
   update: {
     title: 'Software-Update',
-    installed: 'Installierte Version',
     dev_installed: 'Entwicklungs-Build: {build}, Commit {commit}',
     build_pr: 'Pull-Request #{pr}',
     build_branch: 'Branch {branch}',
@@ -2383,6 +2468,9 @@ const de: Catalog = {
     check: 'Prüfen',
     found: 'Version {version} ist verfügbar.',
     check_failed: 'Der Hub konnte nicht nach Updates suchen: {error}',
+    auto_check: 'Täglich nach Updates suchen',
+    auto_check_hint:
+      'Einmal am Tag und einige Minuten nach dem Start liest der Hub eine kleine öffentliche Datei von seiner Update-Quelle, um zu sehen, ob eine neue Version erschienen ist. Er sendet nichts über sich und installiert nichts von selbst.',
     token: 'GitHub-Token',
     token_hint:
       'Nur für eine private Update-Quelle: Wird mit Prüfen und Installieren gesendet, nie gespeichert.',
@@ -2433,6 +2521,74 @@ const de: Catalog = {
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
+  },
+  updates: {
+    done_at: 'Aktuell mit {version} · {time}',
+    from_updates: 'Wird unter Aktualisierungen installiert, nach dem Hub.',
+    current: 'Aktuell',
+    installed: '{version} installiert',
+    save_source: 'Quelle speichern',
+    status_count: {
+      one: '{count} Aktualisierung verfügbar',
+      other: '{count} Aktualisierungen verfügbar',
+    },
+    status_current: 'Alles aktuell',
+    status_current_hub: 'Hub und Fernbedienungen aktuell',
+    remote_name: '{name} · Platz {slot}',
+    installing: 'Wird installiert…',
+    waiting: 'Wartet',
+    after_hub: 'nach dem Hub',
+    skipped_battery: 'Akku unter 40 %: zuerst laden',
+    skipped_usb: 'Braucht zuerst eine Aktualisierung über USB',
+    skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
+    skipped_bundle: 'Nur mit dem Release-Paket installierbar',
+    skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    rebuild: 'Für diesen Hub neu bauen',
+    available: 'Aktualisierung verfügbar',
+    update: 'Aktualisieren',
+    rebuild_action: 'Neu bauen',
+    remote_asleep:
+      'Die Fernbedienung hat nicht geantwortet: Sie schläft oder ist außer Reichweite. Eine Taste drücken, sie in die Nähe des Hubs bringen und es erneut versuchen.',
+    remote_battery:
+      'Die Fernbedienung hat die Aktualisierung abgelehnt: Ihr Akku liegt unter 40 %. Laden und erneut versuchen.',
+    remote_stopped:
+      'Die Übertragung wurde vor dem Ende unterbrochen. Erneut versuchen, um sie fortzusetzen.',
+    remote_lost:
+      'Die Fernbedienung hat sich nicht mit ihrer neuen Version zurückgemeldet: prüfen und erneut versuchen.',
+    part_hub: 'der Hub',
+    part_remotes: {
+      one: '{count} Fernbedienung',
+      other: '{count} Fernbedienungen',
+    },
+    part_plugins: {
+      one: '{count} Plugin',
+      other: '{count} Plugins',
+    },
+    summary: 'Zu installieren: {list}, in dieser Reihenfolge.',
+    running: 'Aktualisierung der Reihe nach',
+    step: 'Schritt {index} von {count}.',
+    can_leave: 'Dieser Bildschirm kann verlassen werden: es geht weiter.',
+    stop_after: 'Nach diesem Schritt anhalten',
+    stopped: 'Angehalten bei {name}',
+    in_order: 'Alles der Reihe nach aktualisieren',
+    nothing: 'Alles ist aktuell.',
+    carry_on: 'Fortsetzen',
+    update_all: 'Alles aktualisieren',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Fernbedienungen',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Fernbedienungen werden aktualisiert, sobald der Hub aktuell ist: Sie erhalten die Firmware der Version des Hubs.',
+    plugins_wait:
+      'Plugins werden aktualisiert, sobald der Hub aktuell ist: Sie sind für die Version des Hubs gebaut.',
+    remotes_current: 'Alle Fernbedienungen sind aktuell.',
+    plugins_current: 'Alle Plugins sind aktuell.',
+    more: 'Mehr',
+    confirm_all_title: 'Alles aktualisieren?',
+    confirm_all_hub:
+      'Der Hub startet zuerst seine Dienste neu: Fernbedienungen und Aktivitäten stehen einige Minuten still, dann lädt die App neu und macht weiter.',
+    confirm_all_remotes: 'Die Fernbedienungen mit mehr als 40 % Akku in der Nähe des Hubs halten.',
+    see: 'Aktualisierungen ansehen',
   },
   versions: {
     title: 'Versionen',
@@ -2543,7 +2699,7 @@ const de: Catalog = {
     start: 'Zurückkehren',
     warn_title: 'Zur Originalfirmware zurückkehren?',
     warn_message:
-      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup.',
+      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup, mit den Passwörtern, falls Sie sie brauchen.',
     continue: 'Weiter',
     confirm_title: 'Geben Sie {word} ein, um zurückzukehren',
     confirm_message:
@@ -3078,6 +3234,7 @@ const de: Catalog = {
     key_green: 'Grün',
     key_yellow: 'Gelb',
     key_blue: 'Blau',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Merkliste',
     key_assistant: 'Assistent',
     key_settings: 'Einstellungen',

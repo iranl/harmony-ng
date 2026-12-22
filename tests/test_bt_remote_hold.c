@@ -19,6 +19,8 @@
 #define ACTIVITY_STATE_FILE TEST_DIR "/state"
 #define ACTIVITY_SWITCHES_FILE TEST_DIR "/switches"
 #define DAEMON_PORT 9691
+/* two inputs, though the Hub has one yet: their keys must not touch each other */
+#define BT_INPUT_MAX 2
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
@@ -272,37 +274,37 @@ int main(void) {
     /* a new pairing: the HIDS client connects, its wake grace ends */
     app_state = APP_W4_HIDS;
     hids_event(GATTSERVICE_SUBEVENT_HID_SERVICE_CONNECTED, 0, NULL, 0);
-    CHECK(app_state == APP_READY && g_remote_hids_connected, "the HIDS client connected: remote ready");
-    fire(&g_remote_wake_grace_timer);
+    CHECK(app_state == APP_READY && s_inputs[0].hids_connected, "the HIDS client connected: remote ready");
+    fire(&s_inputs[0].wake_grace_timer);
 
     printf("-- a Consumer key, read by the HIDS client and the listener\n");
     big_report(up_down, sizeof(up_down));
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:up") == 0, "one press and no hold: %s", ev);
-    CHECK(g_remote_hold_timer.armed && g_remote_hold_timer.timeout == REMOTE_HOLD_FIRST_MS,
+    CHECK(s_inputs[0].hold_timer.armed && s_inputs[0].hold_timer.timeout == REMOTE_HOLD_FIRST_MS,
           "the hold timer waits %d ms", REMOTE_HOLD_FIRST_MS);
     big_report(cc_up, sizeof(cc_up));
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:up") == 0, "one release: %s", ev);
-    CHECK(!g_remote_hold_timer.armed && !g_remote_hold_timer_active, "no hold timer after the release");
+    CHECK(!s_inputs[0].hold_timer.armed && !s_inputs[0].hold_timer_active, "no hold timer after the release");
 
     printf("-- a key held on a remote that sends only the press and the release\n");
     big_report(volup_down, sizeof(volup_down));
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:vol_up") == 0, "the press: %s", ev);
-    fire(&g_remote_hold_timer);
+    fire(&s_inputs[0].hold_timer);
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "hold:vol_up") == 0, "a hold when the timer fires: %s", ev);
-    CHECK(g_remote_hold_timer.armed && g_remote_hold_timer.timeout == REMOTE_HOLD_EVERY_MS,
+    CHECK(s_inputs[0].hold_timer.armed && s_inputs[0].hold_timer.timeout == REMOTE_HOLD_EVERY_MS,
           "the next hold in %d ms", REMOTE_HOLD_EVERY_MS);
-    fire(&g_remote_hold_timer);
-    fire(&g_remote_hold_timer);
+    fire(&s_inputs[0].hold_timer);
+    fire(&s_inputs[0].hold_timer);
     events(ev, sizeof(ev), 2);
     CHECK(strcmp(ev, "hold:vol_up hold:vol_up") == 0, "a hold each time: %s", ev);
     big_report(kb_up, sizeof(kb_up));
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:vol_up") == 0, "the release: %s", ev);
-    CHECK(!g_remote_hold_timer.armed, "no hold timer after the release");
+    CHECK(!s_inputs[0].hold_timer.armed, "no hold timer after the release");
 
     printf("-- a remote that repeats its report while the key is down\n");
     long long t0 = wait_until_now_ms();
@@ -313,7 +315,7 @@ int main(void) {
     events(ev, sizeof(ev), late ? 2 : 1);
     CHECK(strcmp(ev, "press:right") == 0 || (late && strcmp(ev, "press:right hold:right") == 0),
           "a repeat at once is no new press and no hold yet: %s%s", ev, late ? " (the repeat came late)" : "");
-    CHECK(!g_remote_hold_timer.armed && g_remote_btn_repeats, "its repeats give the holds: no hold timer");
+    CHECK(!s_inputs[0].hold_timer.armed && s_inputs[0].btn_repeats, "its repeats give the holds: no hold timer");
     usleep((REMOTE_HOLD_FIRST_MS + 50) * 1000);
     hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, right_down, sizeof(right_down));
     events(ev, sizeof(ev), 1);
@@ -325,19 +327,19 @@ int main(void) {
     printf("-- the remote went to sleep and reconnected with its bond: the listener reads it\n");
     bt_remote_on_disconnect();
     events(ev, sizeof(ev), 0);
-    CHECK(!g_remote_hids_connected && g_remote_wake_grace_active, "after the link is gone: no HIDS client, wake grace");
+    CHECK(!s_inputs[0].hids_connected && s_inputs[0].wake_grace_active, "after the link is gone: no HIDS client, wake grace");
     app_state = APP_READY; /* re-encryption complete */
     notify(volup_down + 1, 8, 8);
     events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:vol_up") == 0, "a keyboard report without its ID: %s", ev);
-    CHECK(!g_remote_hold_timer.armed, "a woken remote's first press is a tap: no hold timer");
+    CHECK(!s_inputs[0].hold_timer.armed, "a woken remote's first press is a tap: no hold timer");
     notify(kb_up + 1, 8, 8);
     events(ev, sizeof(ev), 1);
-    CHECK(strcmp(ev, "release:vol_up") == 0 && !g_remote_wake_grace_active, "its release ends the wake grace: %s", ev);
+    CHECK(strcmp(ev, "release:vol_up") == 0 && !s_inputs[0].wake_grace_active, "its release ends the wake grace: %s", ev);
     notify(up_down + 1, 4, 4);
     events(ev, sizeof(ev), 1);
-    CHECK(strcmp(ev, "press:up") == 0 && g_remote_hold_timer.armed, "a Consumer report: press, hold timer: %s", ev);
-    fire(&g_remote_hold_timer);
+    CHECK(strcmp(ev, "press:up") == 0 && s_inputs[0].hold_timer.armed, "a Consumer report: press, hold timer: %s", ev);
+    fire(&s_inputs[0].hold_timer);
     notify(cc_up + 1, 4, 4);
     events(ev, sizeof(ev), 2);
     CHECK(strcmp(ev, "hold:up release:up") == 0, "a hold, then the release: %s", ev);
@@ -346,8 +348,46 @@ int main(void) {
     notify(right_down + 1, 4, 4);
     bt_remote_on_disconnect();
     events(ev, sizeof(ev), 2);
-    CHECK(strcmp(ev, "press:right release:right") == 0 && !g_remote_hold_timer.armed && !g_remote_watchdog_active,
+    CHECK(strcmp(ev, "press:right release:right") == 0 && !s_inputs[0].hold_timer.armed && !s_inputs[0].watchdog_active,
           "released, no timers: %s", ev);
+
+    printf("-- a second input's key while one is held on the first\n");
+    s_inputs[0].wake_grace_active = s_inputs[1].wake_grace_active = false;
+    remote_report(&s_inputs[0], right_down, sizeof(right_down));
+    remote_report(&s_inputs[1], up_down, sizeof(up_down));
+    events(ev, sizeof(ev), 2);
+    CHECK(strcmp(ev, "press:right press:up") == 0, "both are down, neither released by the other: %s", ev);
+    fire(&s_inputs[1].hold_timer);
+    events(ev, sizeof(ev), 1);
+    CHECK(strcmp(ev, "hold:up") == 0 && s_inputs[0].hold_timer.armed, "its hold timer gives its own key: %s", ev);
+    remote_report(&s_inputs[1], cc_up, sizeof(cc_up));
+    events(ev, sizeof(ev), 1);
+    CHECK(strcmp(ev, "release:up") == 0 && s_inputs[0].hold_timer.armed && !strcmp(s_inputs[0].active_btn, "right"),
+          "its release leaves the first one's key down: %s", ev);
+    remote_report(&s_inputs[1], up_down, sizeof(up_down));
+    fire(&s_inputs[1].watchdog_timer);
+    events(ev, sizeof(ev), 2);
+    CHECK(strcmp(ev, "press:up release:up") == 0 && !strcmp(s_inputs[0].active_btn, "right"),
+          "the second one's watchdog releases its own key: %s", ev);
+    fire(&s_inputs[0].watchdog_timer);
+    events(ev, sizeof(ev), 1);
+    CHECK(strcmp(ev, "release:right") == 0 && !s_inputs[0].hold_timer.armed, "and the first one's its own: %s", ev);
+
+    printf("-- the second input wakes, the first has been awake\n");
+    s_inputs[1].wake_grace_active = true;
+    remote_report(&s_inputs[0], right_down, sizeof(right_down));
+    remote_report(&s_inputs[0], cc_up, sizeof(cc_up));
+    CHECK(s_inputs[1].wake_grace_active, "a release on the first leaves the second's wake grace");
+    s_inputs[0].wake_grace_active = true;
+    remote_report(&s_inputs[1], up_down, sizeof(up_down));
+    remote_report(&s_inputs[1], cc_up, sizeof(cc_up));
+    CHECK(!s_inputs[1].wake_grace_active && s_inputs[0].wake_grace_active, "a release on the second ends only its own");
+    s_inputs[1].wake_grace_active = true;
+    input_timer_start(&s_inputs[1], &s_inputs[1].wake_grace_timer, remote_wake_grace_timeout_handler, 2500);
+    fire(&s_inputs[1].wake_grace_timer);
+    CHECK(!s_inputs[1].wake_grace_active && s_inputs[0].wake_grace_active, "and so does its timer");
+    s_inputs[0].wake_grace_active = false;
+    events(ev, sizeof(ev), 4);
 
     printf("-- the Homatics BIG's keys\n");
     static const struct { uint8_t r[5]; const char *name; } keys[] = {
@@ -449,6 +489,22 @@ int main(void) {
     }
 
     test_keyboard();
+
+    printf("-- a release that names no key, with a Bluetooth host connected\n");
+    memset(s_inputs, 0, sizeof(s_inputs));
+    remote_report(&s_inputs[0], right_down, sizeof(right_down));
+    remote_report(&s_inputs[1], up_down, sizeof(up_down));
+    int before = s_reports[0] + s_reports[1];
+    remote_report(&s_inputs[1], cc_up, sizeof(cc_up));
+    CHECK(s_reports[0] + s_reports[1] == before, "not sent while the other input holds a key");
+    remote_report(&s_inputs[1], cc_up, sizeof(cc_up));
+    CHECK(s_reports[0] + s_reports[1] == before, "nor for an empty report with no key down");
+    kd_emit_t up_out = {.slot = 1, .key = "up", .action = KD_OUT_RELEASE};
+    bt_dispatch_stage(&up_out, NULL);
+    CHECK(s_reports[0] + s_reports[1] == before, "nor for a key whose press sent nothing");
+    remote_report(&s_inputs[0], cc_up, sizeof(cc_up));
+    CHECK(s_reports[0] + s_reports[1] > before, "sent with the last key");
+    events(ev, sizeof(ev), 4);
     CHECK(s_timer_double_adds == 0, "no timer was added while already in BTstack's list (%d)", s_timer_double_adds);
 
     shutdown(s_listen_fd, SHUT_RDWR);

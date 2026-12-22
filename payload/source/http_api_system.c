@@ -959,6 +959,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
         cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
                                 s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
         cJSON_AddNumberToObject(resp, "custom_icon_max_count",
@@ -1023,6 +1024,11 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (item) {
                 if (cJSON_IsBool(item)) s.legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
                 else if (cJSON_IsNumber(item)) s.legacy_enabled = item->valueint ? 1 : 0;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "auto_update_check");
+            if (item) {
+                if (cJSON_IsBool(item)) s.auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.auto_update_check = item->valueint ? 1 : 0;
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "update_repo");
             if (item && cJSON_IsString(item) && item->valuestring) {
@@ -1104,6 +1110,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
         cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
                                 s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
         cJSON_AddNumberToObject(resp, "custom_icon_max_count",

@@ -60,6 +60,17 @@ describe('DeviceScreen', () => {
     expect(navigate).toHaveBeenCalledWith('/devices/2004/commands', { keepFocus: true });
   });
 
+  it.each([255, 256])('says what a remote shows of a device of %i commands', async (count) => {
+    const commands = Array.from({ length: count }, (_, n) => ({ name: `C${n}`, keyCode: 'x' }));
+    renderDevice('#/devices/3096/commands', {
+      tab: devicesTab([{ id: '3096', name: 'Big', type: 'IR', commands }]),
+    });
+    await commandList();
+    const notice = /^Big has 256 commands\. .* shows only the first 255, unless you choose/;
+    if (count > 255) expect(await screen.findByText(notice)).toBeVisible();
+    else expect(document.querySelector('.banner')).toBeNull();
+  });
+
   it('lists a hidden device while it is the one shown', async () => {
     renderDevice('#/devices/2003');
     const select = await screen.findByRole('combobox', { name: 'Device' });

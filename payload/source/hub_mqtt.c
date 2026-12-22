@@ -682,6 +682,7 @@ typedef struct {
     uint64_t next_exec_ms;
     hw_hold_t hold; /* the held command (hold_ms > 0) until its release */
     int ha_origin;  /* who queued it (HA_ORIGIN_API for the WebSocket, HA_ORIGIN_MQTT): 12.4 */
+    char request_id[65]; /* its request's "id" (14.2) */
 } mqtt_cmd_seq_t;
 
 static mqtt_cmd_seq_t g_mqtt_queue[MQTT_SEQ_QUEUE_MAX];
@@ -708,6 +709,15 @@ static void seq_send(const mqtt_cmd_seq_t *q, const char *cmd, int action) {
                                action, HW_VALUE_NONE);
 }
 
+/* The job's sends carry its origin; over MQTT the broker login counts now, not when queued.
+ * Give the returned context back with ha_ctx_pop(). */
+static ha_send_ctx_t *seq_ctx_push(const mqtt_cmd_seq_t *q, ha_send_ctx_t *ctx) {
+    ha_ctx_init(ctx, q->ha_origin);
+    ctx->mqtt_login = q->ha_origin == HA_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+    ctx->request_id = q->request_id;
+    return ha_ctx_push(ctx);
+}
+
 static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now);
 
 static void seq_tick(void) {
@@ -715,11 +725,8 @@ static void seq_tick(void) {
     mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
     uint64_t now = mono_ms();
     if (now < q->next_exec_ms) return;
-    /* the job's sends carry its origin; over MQTT the broker login counts now, not when queued */
     ha_send_ctx_t hctx;
-    ha_ctx_init(&hctx, q->ha_origin);
-    hctx.mqtt_login = q->ha_origin == HA_ORIGIN_MQTT && hub_mqtt_broker_has_login();
-    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+    ha_send_ctx_t *hprev = seq_ctx_push(q, &hctx);
     seq_tick_job(q, now);
     ha_ctx_pop(hprev);
 }
@@ -790,7 +797,10 @@ int hub_mqtt_queue_clear(void) {
     if (dropped > 0) {
         mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
         /* a held command is released, so no key stays down */
+        ha_send_ctx_t hctx;
+        ha_send_ctx_t *hprev = seq_ctx_push(q, &hctx);
         hw_hold_release(&q->hold);
+        ha_ctx_pop(hprev);
         HUB_LOG_DEV("MQTT send_command: %d queued job(s) cancelled", dropped);
     }
     g_mqtt_q_head = 0;
@@ -901,6 +911,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
     q->delay_ms = (uint32_t)(delay_secs * 1000.0);
     q->next_exec_ms = 0;
     q->ha_origin = g_ha_ctx ? g_ha_ctx->origin : HA_ORIGIN_API;
+    utf8_copy(q->request_id, sizeof(q->request_id), g_ha_ctx ? g_ha_ctx->request_id : NULL);
 
     HUB_LOG_DEV("MQTT send_command (job %d/%d): dev='%s' (%s) cmds=%d repeats=%d action=%d delay=%.2fs hold=%.2fs",
            g_mqtt_q_count + 1, MQTT_SEQ_QUEUE_MAX, dev, is_id ? "by ID" : "by Name", cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
@@ -1475,6 +1486,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_SLEEP_TIMER: pub_json("sleep_timer", ev->payload, 1, 1); break;
         case HUB_EV_HA_BRIDGE: pub_json("ha_bridge", ev->payload, 1, 1); break;
         case HUB_EV_DEVICE_STATE: g_ds_dirty = 1; break; /* the list goes out from hub_mqtt_tick */
+        case HUB_EV_DEVICE_COMMAND: pub_json("device_command", ev->payload, 0, 1); break;
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */
         case HUB_EV_UPDATE_STATE: publish_hub_object(); break; /* and the update state */
