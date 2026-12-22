@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include "rf_api.h"
-#include "rf_ir_push.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -252,6 +251,12 @@ static void rf_api_write_json(int cli, cJSON *o) {
 }
 
 /* Routes for which slot 0 (or none) means every remote */
+static rf_api_ir_play_fn s_ir_play;
+
+void rf_api_set_ir_play(rf_api_ir_play_fn fn) {
+    s_ir_play = fn;
+}
+
 static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
@@ -560,11 +565,11 @@ void *api_server_worker(void *arg) {
                  * hub_daemon's send path. Waits for the remote's ACK (about 1 s at most). */
                 const char *b = strstr(buf, "\r\n\r\n");
                 char *out = NULL;
-                int st = rf_ir_play_api(b ? b + 4 : NULL, &out);
+                int st = s_ir_play ? s_ir_play(b ? b + 4 : NULL, &out) : 501;
                 char hdr[160];
                 const char *txt = st == 200 ? "OK" : st == 400 ? "Bad Request" : st == 404 ? "Not Found"
                                 : st == 409 ? "Conflict" : st == 502 ? "Bad Gateway" : st == 504 ? "Gateway Timeout"
-                                : "Internal Server Error";
+                                : st == 501 ? "Not Implemented" : "Internal Server Error";
                 int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
                                   st, txt);
                 write(cli, hdr, (size_t)hl);

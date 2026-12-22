@@ -9,6 +9,11 @@ extern "C" {
 
 void *api_server_worker(void *arg);
 
+/* POST /api/rf/ir-play's handler (rf_ir_play_api() in rf_ir_push.c), set by hub_rf's main before
+ * the API thread starts; unset (the tests that link the API alone) the route answers 501 */
+typedef int (*rf_api_ir_play_fn)(const char *body, char **out);
+void rf_api_set_ir_play(rf_api_ir_play_fn fn);
+
 /* The first n bytes of a request in a buffer of cap bytes: 0 when its body (Content-Length) is
  * complete or it has none, 413 when the body does not fit the buffer, 400 when it stopped early */
 int rf_api_body_status(const char *buf, size_t n, size_t cap);

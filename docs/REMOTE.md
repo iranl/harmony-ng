@@ -405,7 +405,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
   ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
-  ├── 5. System        --> Hub pairing, debug log, clock, restart, factory reset
+  ├── 5. System        --> Hub pairing, debug log, clock, learn infrared, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
 ```
 
@@ -508,6 +508,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
 - **`Clock`**: `24h` (default) or `12h`. With `12h` the status bar shows `9:30` or `11:59` (no leading zero and no AM/PM, so it fits the same slot as `00:00`), and Night starts / Night ends on the Theme page show `10 PM` / `7 AM`. A local key of the remote (`clock_format`, 0 or 1, in `/data/remote_settings.conf`): the Hub does not keep or push it, and the RF protocol is unchanged.
+- **Learn infrared** learns a code of another remote with the remote's IR receiver (Linux 6.18 remotes; elsewhere the row is muted and opens a notice). Press the key, then press it again: two presses with the same first frame are accepted. **Send** tries the code from the remote's emitter. **Save to Hub** puts it in the Hub's inbox (`GET /api/ir-learned`), and the web UI's Learn tab offers it for a command. Without a Hub link the code waits in `/data/ir/learned_pending.txt` and goes out when the Hub is back.
 - **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
@@ -521,6 +522,21 @@ The page shows the remote's version (`Remote SW`), whether the Hub offers a newe
 - **`Check for Updates`**: sends a version report and a sync query, so the Hub offers a waiting config or firmware.
 
 ---
+
+## Infrared From the Remote (issue #682)
+
+On Linux 6.18 the remote sends IR from its own emitter (`/dev/ir`) for commands whose IR output
+includes **RF remote** (port bit `0x80`). After each config push the Hub sends the IR protocol
+table (`/data/ir/protocols.bin`, about 65 KB, once) and the remote's IR config
+(`/data/ir/config.bin`): the codes, plus the keys, screen buttons, favourites and device page
+entries that send them. Both files stay outside the update. A bound key goes out at once from
+the remote, and its frame tells the Hub (`RF_FLAG_IR_SENT`). The Hub asks for the other sends
+(activity steps, the app) with `RF_MSG_IR_PLAY`. Protocol: `docs/HARMONY_RF_PROTOCOL.md`,
+"Blob transfer and infrared from the remote".
+
+The learn capture's rate, byte order and polarity are not verified on hardware yet.
+`/data/ir/rx_format` (`"<rate Hz> <swap16 0|1> <invert 0|1>"`, default `22050 1 1`) overrides
+them without a new build.
 
 ## Hub-to-Remote Settings Configuration & Sync
 

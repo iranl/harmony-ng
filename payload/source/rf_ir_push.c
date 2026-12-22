@@ -4,7 +4,6 @@
 #include "rf_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
-#include "rf_sync.h"
 #include "rf_proto.h"
 #include "ir_tables.h"
 #include "ir_remote_config.h"
@@ -560,9 +559,51 @@ static int slot_can_ir(uint8_t slot) {
            (g_remote_versions[slot - 1].caps & RF_CAP_IR_TX);
 }
 
+static pthread_mutex_t s_push_lock = PTHREAD_MUTEX_INITIALIZER; /* one IR push at a time */
+
+static int push_locked(uint8_t slot, uint8_t cfg_ver);
+
 int rf_ir_push_after_config(uint8_t slot, uint8_t cfg_ver) {
     slot_state_init();
     if (!slot_can_ir(slot)) return 0;
+    pthread_mutex_lock(&s_push_lock);
+    int rc = push_locked(slot, cfg_ver);
+    pthread_mutex_unlock(&s_push_lock);
+    return rc;
+}
+
+typedef struct {
+    uint8_t slot, cfg_ver;
+} recheck_t;
+
+static volatile int s_rechecking[MAX_PAIRED_REMOTES];
+
+static void *recheck_thread(void *arg) {
+    recheck_t r = *(recheck_t *)arg;
+    free(arg);
+    rf_ir_push_after_config(r.slot, r.cfg_ver);
+    s_rechecking[r.slot - 1] = 0;
+    return NULL;
+}
+
+void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver) {
+    slot_state_init();
+    if (!slot_can_ir(slot) || s_slot_cfg_ver[slot - 1] == cfg_ver || s_rechecking[slot - 1] || is_ota_busy()) return;
+    recheck_t *r = malloc(sizeof(*r));
+    if (!r) return;
+    r->slot = slot;
+    r->cfg_ver = cfg_ver;
+    s_rechecking[slot - 1] = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, recheck_thread, r) == 0) {
+        pthread_detach(t);
+    } else {
+        free(r);
+        s_rechecking[slot - 1] = 0;
+    }
+}
+
+static int push_locked(uint8_t slot, uint8_t cfg_ver) {
     uint8_t *cfg = NULL;
     size_t cfg_len = 0;
     if (rf_ir_build_config(slot, cfg_ver, &cfg, &cfg_len) != 0) return -1;
@@ -642,9 +683,11 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
     switch (g_ack_status) {
         case RF_IR_ST_PLAYING: return RF_IR_PLAY_OK;
         case RF_IR_ST_UNKNOWN:
-            /* it holds another IR config: the next push sends it */
+            /* it holds another IR config (or none): not asked again until the next config push
+             * sends it one. No version bump here: a remote that keeps refusing the IR config
+             * would otherwise start a full push at every send. */
             s_slot_cfg_ver[s - 1] = -1;
-            rf_config_version_bump();
+            printf("[-] IR play on slot %d: the remote does not hold IR config v%u\n", s, (unsigned)p[0]);
             return RF_IR_PLAY_NO_REMOTE;
         case RF_IR_ST_BUSY: return RF_IR_PLAY_BUSY;
         default: return RF_IR_PLAY_FAILED;

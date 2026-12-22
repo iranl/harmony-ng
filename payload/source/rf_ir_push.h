@@ -25,6 +25,11 @@ extern "C" {
  * the remote can send IR. 0 sent or nothing to send, -1 the remote stopped answering. */
 int rf_ir_push_after_config(uint8_t slot, uint8_t cfg_ver);
 
+/* A VERSION_REPORT from slot with its config version: when hub_rf does not know that the remote
+ * holds this version's IR config (it restarted), it checks from a thread of its own (the remote
+ * answers "have" to blobs it holds: a few frames). Called on the RF thread, never blocks. */
+void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver);
+
 /* Results of rf_ir_play() */
 #define RF_IR_PLAY_OK          0
 #define RF_IR_PLAY_NO_CODE     (-1) /* the command is not an IR command bound to "RF remote" */

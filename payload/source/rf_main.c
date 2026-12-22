@@ -427,6 +427,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);
             rf_send_frame(&ack);
+            /* a remote on the current config that sends IR: its IR config checked once after a
+             * hub_rf restart (rf_ir_push.h; a thread of its own) */
+            if (!caps_changed && cfg_ver == g_config_version) rf_ir_note_version_report(slot, cfg_ver);
 
             uint8_t uflags = rf_check_update_flags(slot);
             if (uflags) {
@@ -645,6 +648,7 @@ int main(int argc, char **argv) {
 
     /* Start local REST API thread and Hub button listener */
     pthread_t api_th;
+    rf_api_set_ir_play(rf_ir_play_api); /* POST /api/rf/ir-play (rf_ir_push.h) */
     if (rf_create_thread(&api_th, 64 * 1024, api_server_worker, NULL) != 0) {
         perror("pthread_create api_server_worker");
     } else {
