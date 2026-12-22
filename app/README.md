@@ -139,8 +139,8 @@ How the Hub is reached:
 it in `HNG_WIFI_PASSWORD` or pass `--password-stdin`. There is no option that
 takes the password itself (it would stay in the shell history and the process
 list), and it appears in no output, message or log. The settings are checked
-first (a name of 1 to 32 bytes, a WPA password of 8 to 63 characters or 64 hex
-digits, no password on an open network: exit code 2 otherwise). The Hub tests
+first (a name of 1 to 32 bytes, a WPA password of 8 to 63 printable ASCII
+bytes or 64 hex digits, no password on an open network: exit code 2 otherwise). The Hub tests
 the network before it switches and keeps its previous settings when the test
 fails; the tool then reads the status until the Hub has an address, reports a
 failure, or `--wait` seconds have passed:
@@ -151,10 +151,13 @@ Its web UI is at http://192.168.1.20:8089/
 ```
 
 A Hub that could not join, or has no address in time, exits with code 10 and
-says why (its previous settings are kept); a Hub that offers no Wi-Fi setup
-over USB (an older Harmony-NG, the setup turned off in its settings, or its USB
-port in host mode) exits with code 9. A progress line goes to stderr while the
-Hub tests the network; stdout carries only the result.
+says why (its previous settings are kept); with `--json`, stdout carries the
+`WifiChange` JSON object (`outcome`, `wifi.last_error`, `wifi.address`) while
+still exiting with code 10. A Harmony-NG Hub that rejects the values exits with
+code 2, and a Hub that offers no Wi-Fi setup over USB (an older Harmony-NG, the
+setup turned off in its settings, or its USB port in host mode) exits with code
+9. A progress line goes to stderr while the Hub tests the network; stdout
+carries only the result.
 
 `hng hub ssh-key <file.pub>` installs an Ed25519 public key on a Harmony-NG
 Hub over USB, as `tools/set_wifi_usb.py --ssh-key` does: the way into a Hub

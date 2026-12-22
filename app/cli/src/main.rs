@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use hng_core::error::Error;
+use hng_core::error::{Error, EXIT_VERIFICATION_FAILED};
 use hng_core::hub;
 use hng_core::hub::ssh_key::PublicKey;
 use hng_core::hub::wifi::{Credentials, Encryption};
@@ -181,7 +181,7 @@ fn main() -> ExitCode {
     };
 
     match run(&cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             print_error(&error, cli.json);
             ExitCode::from(error.exit_code())
@@ -224,17 +224,22 @@ fn first_error_line(error: &clap::Error) -> String {
     line.strip_prefix("error: ").unwrap_or(line).to_owned()
 }
 
-fn run(cli: &Cli) -> Result<(), Error> {
+fn run(cli: &Cli) -> Result<ExitCode, Error> {
     match &cli.command {
-        Command::Version => print_result(&VersionInfo::current(), cli.json),
+        Command::Version => {
+            print_result(&VersionInfo::current(), cli.json)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Hub { command } => match command {
             HubCommand::Status { usb, ip } => {
                 if *usb {
-                    return print_result(&hub::status::over_usb()?, cli.json);
+                    print_result(&hub::status::over_usb()?, cli.json)?;
+                    return Ok(ExitCode::SUCCESS);
                 }
                 if let Some(ip) = ip {
                     let host = hng_core::net::Host::parse(ip)?;
-                    return print_result(&hub::status::over_network(&host)?, cli.json);
+                    print_result(&hub::status::over_network(&host)?, cli.json)?;
+                    return Ok(ExitCode::SUCCESS);
                 }
                 Err(hub_status_not_implemented())
             }
@@ -252,10 +257,12 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 let key = PublicKey::parse(&text).map_err(|error| Error::InvalidArguments {
                     message: format!("{}: {error}", key.display()),
                 })?;
-                print_result(&hub::ssh_key::install_over_usb(&key)?, cli.json)
+                print_result(&hub::ssh_key::install_over_usb(&key)?, cli.json)?;
+                Ok(ExitCode::SUCCESS)
             }
             HubCommand::Discover { wait } => {
-                print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json)
+                print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json)?;
+                Ok(ExitCode::SUCCESS)
             }
         },
         Command::Release { command } => {
@@ -278,7 +285,8 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     verifier.download(&source, &work)?
                 }
             };
-            print_result(&verified, cli.json)
+            print_result(&verified, cli.json)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -289,7 +297,7 @@ fn hub_wifi(
     password_stdin: bool,
     wait: u64,
     json: bool,
-) -> Result<(), Error> {
+) -> Result<ExitCode, Error> {
     let encryption = Encryption::from(encryption);
     let password = if encryption == Encryption::Open {
         String::new()
@@ -311,8 +319,25 @@ fn hub_wifi(
             );
         }
     })?;
+    finish_wifi_change(&change, json, io::stdout().lock())
+}
+
+fn finish_wifi_change(
+    change: &hub::wifi::WifiChange,
+    json: bool,
+    mut out: impl Write,
+) -> Result<ExitCode, Error> {
     if change.succeeded() {
-        print_result(&change, json)
+        let format = if json {
+            OutputFormat::Json
+        } else {
+            OutputFormat::Text
+        };
+        write_line(&mut out, &change.render(format)?)?;
+        Ok(ExitCode::SUCCESS)
+    } else if json {
+        write_line(&mut out, &change.render(OutputFormat::Json)?)?;
+        Ok(ExitCode::from(EXIT_VERIFICATION_FAILED))
     } else {
         Err(Error::CheckFailed {
             message: change.render_text(),
@@ -358,15 +383,18 @@ fn print_result<T: Output>(value: &T, json: bool) -> Result<(), Error> {
     write_stdout(&value.render(format)?)
 }
 
-/// Writes one line to stdout. A broken pipe means the reader is gone, so the
+/// Writes one line to `out`. A broken pipe means the reader is gone, so the
 /// tool ends quietly; any other write error is an I/O failure.
-fn write_stdout(line: &str) -> Result<(), Error> {
-    let mut stdout = io::stdout().lock();
-    match writeln!(stdout, "{line}") {
+fn write_line(out: &mut impl Write, line: &str) -> Result<(), Error> {
+    match writeln!(out, "{line}") {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         Err(error) => Err(Error::Io(error)),
     }
+}
+
+fn write_stdout(line: &str) -> Result<(), Error> {
+    write_line(&mut io::stdout().lock(), line)
 }
 
 /// Reports a failed write on stdout, such as `hng version > /dev/full`.
@@ -391,4 +419,89 @@ fn print_error(error: &Error, json: bool) {
     .unwrap_or_else(|| format!("hng: {error}"));
 
     let _ = writeln!(io::stderr().lock(), "{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hng_core::hub::status::{System, Wifi};
+    use hng_core::hub::wifi::{Outcome, WifiChange};
+    use hng_core::usb::device::Model;
+
+    fn sample_change(outcome: Outcome, last_error: Option<&str>) -> WifiChange {
+        WifiChange {
+            model: Model::Hub,
+            system: System::HarmonyNg,
+            requested: "Home".to_owned(),
+            outcome,
+            wifi: Some(Wifi {
+                network: Some("Old".to_owned()),
+                state: "failed".to_owned(),
+                address: Some("192.168.1.5".to_owned()),
+                last_error: last_error.map(str::to_owned),
+            }),
+        }
+    }
+
+    #[test]
+    fn finish_wifi_change_prints_json_on_failed_and_no_address_with_exit_10() {
+        let failed = sample_change(Outcome::Failed, Some("wrong_password"));
+        let mut buf = Vec::new();
+        let code = finish_wifi_change(&failed, true, &mut buf).unwrap();
+        assert_eq!(code, ExitCode::from(EXIT_VERIFICATION_FAILED));
+        let value: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+        assert_eq!(value["outcome"], "failed");
+        assert_eq!(value["wifi"]["last_error"], "wrong_password");
+        assert_eq!(value["wifi"]["address"], "192.168.1.5");
+
+        let mut text_buf = Vec::new();
+        let err = finish_wifi_change(&failed, false, &mut text_buf).unwrap_err();
+        assert!(text_buf.is_empty());
+        assert_eq!(err.exit_code(), EXIT_VERIFICATION_FAILED);
+        assert!(err.to_string().contains("wrong_password"));
+
+        let no_addr = sample_change(Outcome::NoAddress, None);
+        let mut buf = Vec::new();
+        let code = finish_wifi_change(&no_addr, true, &mut buf).unwrap();
+        assert_eq!(code, ExitCode::from(EXIT_VERIFICATION_FAILED));
+        let value: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+        assert_eq!(value["outcome"], "no_address");
+
+        let mut text_buf = Vec::new();
+        let err = finish_wifi_change(&no_addr, false, &mut text_buf).unwrap_err();
+        assert!(text_buf.is_empty());
+        assert_eq!(err.exit_code(), EXIT_VERIFICATION_FAILED);
+    }
+
+    #[test]
+    fn finish_wifi_change_prints_success_with_exit_0() {
+        let connected = WifiChange {
+            model: Model::Hub,
+            system: System::HarmonyNg,
+            requested: "Home".to_owned(),
+            outcome: Outcome::Connected,
+            wifi: Some(Wifi {
+                network: Some("Home".to_owned()),
+                state: "connected".to_owned(),
+                address: Some("192.168.1.20".to_owned()),
+                last_error: None,
+            }),
+        };
+        let mut buf = Vec::new();
+        assert_eq!(
+            finish_wifi_change(&connected, true, &mut buf).unwrap(),
+            ExitCode::SUCCESS
+        );
+        let value: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+        assert_eq!(value["outcome"], "connected");
+
+        let mut text_buf = Vec::new();
+        assert_eq!(
+            finish_wifi_change(&connected, false, &mut text_buf).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert!(String::from_utf8(text_buf)
+            .unwrap()
+            .contains("192.168.1.20"));
+    }
 }

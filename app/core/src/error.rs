@@ -56,6 +56,9 @@ use crate::steps::Message;
 /// The exit code of a successful command.
 pub const EXIT_SUCCESS: u8 = 0;
 
+/// The exit code when a check or verification fails.
+pub const EXIT_VERIFICATION_FAILED: u8 = 10;
+
 /// An error returned by `hng-core` or by the `hng` command-line tool.
 #[derive(Debug, Error)]
 pub enum Error {
@@ -308,7 +311,7 @@ impl Error {
             Self::UsbPermission { .. } => 7,
             Self::DeviceBusy { .. } => 8,
             Self::PreconditionFailed { .. } | Self::NotReady { .. } => 9,
-            Self::VerificationFailed { .. } | Self::CheckFailed { .. } => 10,
+            Self::VerificationFailed { .. } | Self::CheckFailed { .. } => EXIT_VERIFICATION_FAILED,
             Self::Interrupted { .. } => 11,
             Self::SshAuthentication { .. } => 14,
             Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
@@ -429,7 +432,10 @@ impl From<crate::hub::wifi::WifiError> for Error {
     fn from(error: crate::hub::wifi::WifiError) -> Self {
         use crate::hub::wifi::WifiError;
         match error {
-            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::NotReady {
+            WifiError::NotOffered(_) => Self::NotReady {
+                message: error.to_string(),
+            },
+            WifiError::Rejected(_) => Self::InvalidArguments {
                 message: error.to_string(),
             },
             WifiError::NotJoined { .. } => Self::CheckFailed {
@@ -703,5 +709,41 @@ mod tests {
 
         assert_eq!(error.to_string(), "not implemented yet: hub status");
         assert_eq!(error.message(), "hub status");
+    }
+
+    #[test]
+    fn wifi_errors_map_to_expected_kinds_and_codes() {
+        use crate::hub::wifi::WifiError;
+        use crate::usb::UsbError;
+
+        let refusal = || UsbError::Refused {
+            what: "write /sys/wifi/connect".to_owned(),
+            command: 0x03,
+            code: 0x0B,
+        };
+        let cases = [
+            (
+                Error::from(WifiError::NotOffered(refusal())),
+                "precondition_failed",
+                9,
+            ),
+            (
+                Error::from(WifiError::Rejected(refusal())),
+                "invalid_arguments",
+                2,
+            ),
+            (
+                Error::from(WifiError::NotJoined {
+                    ssid: "Home".to_owned(),
+                    refusal: refusal(),
+                }),
+                "verification_failed",
+                10,
+            ),
+        ];
+        for (error, kind, code) in cases {
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.exit_code(), code, "{kind}");
+        }
     }
 }

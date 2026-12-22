@@ -63,14 +63,24 @@ impl PublicKey {
         if line.len() + 1 >= MAX_LINE {
             return Err(InvalidKey::TooLong);
         }
-        let mut parts = line.split_whitespace();
-        if parts.next() != Some("ssh-ed25519") {
+        let rest = if let Some(rest) = line.strip_prefix("ssh-ed25519 ") {
+            if rest.starts_with(char::is_whitespace) {
+                return Err(InvalidKey::Malformed);
+            }
+            rest
+        } else if line == "ssh-ed25519"
+            || line
+                .strip_prefix("ssh-ed25519")
+                .is_some_and(|r| r.starts_with(char::is_whitespace))
+        {
+            return Err(InvalidKey::Malformed);
+        } else {
             return Err(InvalidKey::NotEd25519);
-        }
-        let blob = parts
-            .next()
-            .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok())
-            .ok_or(InvalidKey::Malformed)?;
+        };
+        let b64 = rest.split([' ', '\t']).next().unwrap_or("");
+        let blob = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|_| InvalidKey::Malformed)?;
         if blob.len() != 51 || !blob.starts_with(ED25519_HEADER) {
             return Err(InvalidKey::Malformed);
         }
@@ -84,7 +94,10 @@ impl PublicKey {
 
     /// The comment after the key, usually `user@computer`, if any.
     pub fn comment(&self) -> Option<&str> {
-        self.0.splitn(3, char::is_whitespace).nth(2).map(str::trim)
+        let after_type = self.0.strip_prefix("ssh-ed25519")?.trim_start();
+        let (_, comment) = after_type.split_once(char::is_whitespace)?;
+        let comment = comment.trim();
+        (!comment.is_empty()).then_some(comment)
     }
 }
 
@@ -222,12 +235,22 @@ mod tests {
     fn a_valid_key_is_accepted_with_its_comment() {
         let key = PublicKey::parse(&format!("{}\n", key_line("me@laptop"))).unwrap();
         assert_eq!(key.comment(), Some("me@laptop"));
+        let key_with_spaces =
+            PublicKey::parse(&format!("{}   me@laptop  extra", key_line("").trim_end())).unwrap();
+        assert_eq!(key_with_spaces.comment(), Some("me@laptop  extra"));
         assert_eq!(PublicKey::parse(&key_line("")).unwrap().comment(), None);
+
+        let b64 = key_line("").split_whitespace().nth(1).unwrap().to_owned();
+        assert_eq!(
+            PublicKey(format!("ssh-ed25519  {b64} me")).comment(),
+            Some("me")
+        );
     }
 
     #[test]
     fn wrong_key_files_are_refused_before_usb() {
         use InvalidKey::*;
+        let b64 = key_line("").split_whitespace().nth(1).unwrap().to_owned();
         assert_eq!(PublicKey::parse(""), Err(NotOneLine));
         assert_eq!(
             PublicKey::parse(&format!("{}\n{}", key_line("a"), key_line("b"))),
@@ -237,6 +260,19 @@ mod tests {
             PublicKey::parse("ssh-rsa AAAAB3NzaC1yc2E= me"),
             Err(NotEd25519)
         );
+        assert_eq!(
+            PublicKey::parse(&format!("ssh-ed25519-cert-v01@openssh.com {b64}")),
+            Err(NotEd25519)
+        );
+        assert_eq!(
+            PublicKey::parse(&format!("ssh-ed25519\t{b64} me")),
+            Err(Malformed)
+        );
+        assert_eq!(
+            PublicKey::parse(&format!("ssh-ed25519  {b64} me")),
+            Err(Malformed)
+        );
+        assert_eq!(PublicKey::parse("ssh-ed25519"), Err(Malformed));
         assert_eq!(PublicKey::parse("ssh-ed25519 !!!notbase64"), Err(Malformed));
         assert_eq!(PublicKey::parse("ssh-ed25519 AAAA"), Err(Malformed));
         assert_eq!(

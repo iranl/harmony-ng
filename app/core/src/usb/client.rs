@@ -440,6 +440,10 @@ pub(crate) mod fake {
         /// files (to change what a later read sees).
         #[allow(clippy::type_complexity)]
         pub on_written: Option<Box<dyn FnMut(&str, &[u8], &mut BTreeMap<String, Vec<u8>>)>>,
+        /// Called when a file is opened for reading: path, the readable files
+        /// (to let successive reads return different contents).
+        #[allow(clippy::type_complexity)]
+        pub on_read: Option<Box<dyn FnMut(&str, &mut BTreeMap<String, Vec<u8>>)>>,
         /// Bursts acknowledged before the fake stops acknowledging.
         pub ack_bursts: Option<usize>,
         open: Option<(u8, Vec<u8>, usize)>,
@@ -502,6 +506,10 @@ pub(crate) mod fake {
                 }
                 0x01 => {
                     let strings = Self::strings(&request[4..]);
+                    if let Some(mut hook) = self.on_read.take() {
+                        hook(&strings[0], &mut self.files);
+                        self.on_read = Some(hook);
+                    }
                     let Some(content) = self.files.get(&strings[0]).cloned() else {
                         return self.reply(&[0xFF, id, 0xFF, 0x01, 0x01, 0x0B]);
                     };
