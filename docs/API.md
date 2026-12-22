@@ -4590,7 +4590,8 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `bundle` (Full JSON snapshot of devices, activities, settings, MQTT, network, mappings, keys:
     one object with `version` (1), `timestamp`, one member per target below whose file exists,
     under the target's name (`devices`, `activities`, `settings` and `mqtt` are always there, empty
-    when the file is missing) and `hub_id` when the Hub has that file. The passwords and keys are
+    when the file is missing), `hub_id` when the Hub has that file and `ha_icons` (the icons chosen
+    for the Home Assistant levels, 12.6) when there are some. The passwords and keys are
     left out unless the request asks for them ("Secrets" below); with them it also has `wifi`,
     `auth`, `users`, `bt_host_profiles` (what each Bluetooth host paired the Hub as, text) when
     they exist, and `btstack_keys`, the Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
@@ -4719,7 +4720,7 @@ file, give the device another id in the file (and in the sections that name it),
   refuse refuses the import (`400`, `"Import refused, nothing was changed: device 3: inputs[1]
   \"X\": command \"Nope\" is not a command of the device"`); a valid list is stored in its checked
   form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
-  `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout` and `users` JSON objects
+  `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout`, `users` and `ha_icons` JSON objects
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
   different numbers from 1 to 6 (written as `a b c d e f`). A `users` section that turns
   authentication on (`auth_enabled` true or missing) must hold an admin account with a password or
@@ -5692,7 +5693,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/ha-bridge/icons`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
@@ -5836,10 +5837,10 @@ the frame size, the ping, the gate for the other writers, and who may send to th
 catalog (12.2), the exported devices with the rules for the other writers and the removals
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
-`HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none announces the
-capability yet), and a change of them alone starts no remote sync. The fixed `value` of 4.6 and
-the key maps (12.4 "Fixed values in bindings") is implemented too. Not yet: the remote capability
-filter (12.3 "Remotes"), which follows in step 2 of #351. The capability `ha_bridge`
+`HomeAssistant` devices are kept off port 8088 (1.12) and off every remote that does not report
+`RF_CAP_HA_DEVICES` (12.3 "Remotes"; `remote_ui` follows in its own change), and a change of
+them alone asks for a sync only when a remote takes them. The fixed `value` of 4.6 and
+the key maps (12.4 "Fixed values in bindings") is implemented too. The capability `ha_bridge`
 (`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work
 (discussion #461); only firmware 4.x (Linux 6.18) has it. The rules are stated here in full; #351
 holds the reasons, and `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes
@@ -6016,9 +6017,8 @@ always the whole catalog: what it does not list is no longer exported.
     standard name where one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
     `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
-    from step 2 of the roadmap on: the RF config push sends it to a remote that reports
-    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today these
-    devices are not sent to the remotes at all.
+    too: the RF config push sends it to a remote that reports `RF_CAP_HA_DEVICES`
+    (docs/HARMONY_RF_PROTOCOL.md 5.3).
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
     (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
@@ -6207,8 +6207,8 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   the export; it is one of the references that keep it (above). `command-delete` removes it.
   It is sent through that device, with its rules.
 - **Remotes.** A remote without the Home Assistant capability (`RF_CAP_HA_DEVICES`, bit `0x04`
-  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3, not
-  implemented yet) gets no `HomeAssistant` devices in its Devices list and in activity device
+  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3)
+  gets no `HomeAssistant` devices in its Devices list and in activity device
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
   command. A change that touches only `HomeAssistant` devices starts no sync for those remotes.
 - `config_changed` (10.10) is emitted after a catalog that changed something.
@@ -6475,6 +6475,23 @@ removed at once, the others stay with `exported: false` until their references a
 none is kept, it also clears `haRetiredIds` (12.2); `haNextId` stays. The next instance to send
 a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
+
+`GET /api/ha-bridge/icons` (every role) and `POST /api/ha-bridge/icons` (admin): the icons the
+touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant:
+
+```json
+{"icons": {"homeassistant": "home.png", "ha_light": "bulb_on.png", "ha_cover": null}}
+```
+
+- The keys: `homeassistant` (the "Home Assistant" row), then the groups
+  `ha_light`, `ha_switch`, `ha_input_boolean`, `ha_cover`, `ha_fan`, `ha_media_player`, `ha_scene`.
+- A value is the file name of an icon of the Hub's lists (`GET /api/icons`, a custom icon), 5 to 63
+  characters ending in `.png`; `null` or `""` goes back to the remote's own icon. A key not named
+  stays as it is.
+- Answer, for both: `{"ok": true, "icons": {...}}` with the icons chosen. `400` for another key, a
+  name that is not one, or a body without `icons`; `500` when the file cannot be written.
+- The Hub keeps them in `/data/harmony/config/ha_icons.json` and sends them to the remotes at once
+  (`RF_MSG_HA_BRIDGE`, docs/HARMONY_RF_PROTOCOL.md 5.3).
 
 An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that
 the place is free from the `ha_bridge` event the forget sends, whose `instance` is `null`; the

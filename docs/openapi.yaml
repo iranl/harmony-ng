@@ -2576,6 +2576,40 @@ paths:
                   value: {ok: true, connected: true, instance: "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", name: "Home", since: 1764769000, devices: 12, notExported: 1}
                 none:
                   value: {ok: true, connected: false, instance: null, name: null, since: null, devices: 0, notExported: 0}
+  /api/ha-bridge/icons:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Icons of Home Assistant on the remotes
+      description: |
+        The icons the touchscreen remotes draw for the "Home Assistant" row and its groups (docs/API.md 12.6), open to every role. Only the chosen ones are listed; the others are the remote's own.
+      responses:
+        '200':
+          description: The icons chosen
+          content:
+            application/json:
+              example: {ok: true, icons: {ha_light: bulb_on.png}}
+    post:
+      tags:
+        - Devices & Commands
+      summary: Choose the icons of Home Assistant on the remotes
+      description: |
+        Admin only (docs/API.md 12.6). Sets the named icons, `null` or an empty string for the remote's own; a key not named stays as it is. Sent to the remotes at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {icons: {ha_light: bulb_on.png, ha_cover: null}}
+      responses:
+        '200':
+          description: The icons chosen now
+          content:
+            application/json:
+              example: {ok: true, icons: {ha_light: bulb_on.png}}
+        '400':
+          description: Another key, a name that is not an icon file's, or no `icons`
+        '500':
+          description: ha_icons.json could not be written
   /api/ha-bridge/forget:
     post:
       tags:
@@ -5946,7 +5980,7 @@ paths:
         rf_slot_map, which are text/plain. bundle returns one JSON object with version, timestamp and a
         section per stored file: devices, activities, settings, mqtt, network, wifi, bluetooth,
         bt_remote_map, remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout, auth, users, hub_id,
-        bt_host_profiles, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
+        bt_host_profiles, ha_icons, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
         header X-Checksum-CRC32.
 
         bundle, devices and mqtt leave the passwords and keys out unless secrets=1 asks for them:

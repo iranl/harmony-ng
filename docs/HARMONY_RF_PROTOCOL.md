@@ -267,11 +267,11 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussions #351 and #682: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
-| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
+| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 | `0x40`-`0x42`, `0x44`-`0x45` | (reserved) | | Taken by remote plugins, not on main yet (package transfer, plugin control and data; the catalog is Harmony-NG/harmony-ng-remote-plugins); not to be used for anything else. `0x43` is free |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
@@ -773,11 +773,10 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: not implemented yet.** This is the format the Hub and the touchscreen remotes take for
-`HomeAssistant` devices (docs/API.md 12.2, 12.3); the Hub and `remote_ui` follow in their own
-changes. Until then no remote reports `RF_CAP_HA_DEVICES` and no remote gets these devices
-(docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on every remote, because
-the Hub sends the command.
+**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
+`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
+that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
+buttons bound to them work on every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -885,7 +884,7 @@ Hub -> remote, outside the config push (ACK'd):
 - `payload[0]`: `0x01` the bridge is connected, `0x00` it is not (`connected` of
   `GET /api/ha-bridge`, docs/API.md 12.6).
 - `payload[1..16]`: The icons chosen on the Hub for Home Assistant (a setting of the Hub's web
-  app; its route comes with the Hub's change, in docs/API.md 12.6), 8 icon ids, 16-bit
+  app, `/api/ha-bridge/icons`, docs/API.md 12.6), 8 icon ids, 16-bit
   little-endian: the "Home Assistant" row, then the groups `light`, `switch`, `input_boolean`,
   `cover`, `fan`, `media_player`, `scene`. An id is a stock icon's, or a custom icon's (`0x8000`
   set) whose image the Hub sends before, as for any custom icon; `0` keeps the remote's own icon.

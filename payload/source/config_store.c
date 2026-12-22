@@ -37,7 +37,7 @@ static size_t g_devices_bytes = 0; /* devices.json as last read or written (conf
 static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
-#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
+#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, a sync only for remotes that take them */
 
 /* The id is local to this Hub. Device ids can be reused after deletion, so forget a
  * position when the device disappears, its menu changes, or a backup is restored.
@@ -309,6 +309,7 @@ void config_store_unlock(void) {
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
+    else if (changed & CFG_CHANGED_DEVICES_HA) notify_rf_push_config_ha();
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) {
         state_watch_notify_config_changed("devices");
         void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
@@ -538,6 +539,19 @@ const char *config_store_save_error(int rc, const char *what) {
 void notify_rf_push_config(void) {
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
                       "{\"slot\":0,\"diff\":\"Devices and activities updated. Push settings to sync remotes.\"}\n");
+    char ts[32];
+    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
+    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
+}
+
+/* Only HomeAssistant devices changed: a sync pending only for the remotes that take them
+ * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice already
+ * pending covers this change and is kept. */
+void notify_rf_push_config_ha(void) {
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) return;
+    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
+                      "{\"slot\":0,\"ha_only\":true,"
+                      "\"diff\":\"Home Assistant devices updated. Push settings to sync remotes.\"}\n");
     char ts[32];
     snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
     write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);

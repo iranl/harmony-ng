@@ -11,11 +11,15 @@
 #include "hub_events.h"
 #include "hub_log.h"
 #include "http_api_devices.h" /* remote_maps_drop_section */
+#include "hub_cmd.h"          /* hub_rf_request */
+#include "device_state.h"
 #include "cJSON.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int hab_send(int fd, unsigned int gen, const char *text) {
@@ -105,7 +109,30 @@ static cJSON *hab_refs(const cJSON *devices_root) {
     return refs;
 }
 
+/* hub_rf tells the remotes with Home Assistant devices about the bridge and the devices' states
+ * (docs/HARMONY_RF_PROTOCOL.md 5.3): it gets each change of "connected" and of a device's state,
+ * and all of them once when hub_daemon starts or after a post that failed (ha_bridge_daemon_tick()).
+ * A hub_rf that starts reads them itself. */
+#define HAB_RF_RETRY_S 5
+static int s_rf_connected = -1; /* the "connected" hub_rf was told last */
+static int s_rf_resync = 1;     /* everything is due */
+/* "connected" is read and posted under this lock, not taken from an event's status: two threads may
+ * emit in another order than the changes came. ha_bridge.c's own lock is taken inside it, never
+ * around it. */
+static pthread_mutex_t s_rf_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void hab_tell_rf_locked(void) {
+    int connected = ha_bridge_current(NULL, NULL);
+    if (connected == s_rf_connected) return;
+    int st = hub_rf_request("POST", "/api/rf/ha-bridge", connected ? "{\"connected\":true}" : "{\"connected\":false}");
+    s_rf_connected = st == 200 ? connected : -1;
+    if (st != 200) s_rf_resync = 1;
+}
+
 static void hab_emit(cJSON *status) {
+    pthread_mutex_lock(&s_rf_lock);
+    hab_tell_rf_locked();
+    pthread_mutex_unlock(&s_rf_lock);
     hub_events_emit(HUB_EV_HA_BRIDGE, status);
 }
 
@@ -113,7 +140,79 @@ static int hab_auth_enabled(void) {
     return http_auth_is_enabled();
 }
 
+/* One post of POST /api/rf/ha-state: under hub_rf's 4 KB request buffer, with the headers */
+#define HAB_RF_BODY_MAX 3600
+typedef struct {
+    char body[HAB_RF_BODY_MAX];
+    size_t len;
+    int failed;
+} hab_rf_post_t;
+
+static void hab_rf_flush(hab_rf_post_t *p) {
+    if (!p->len) return;
+    snprintf(p->body + p->len, sizeof(p->body) - p->len, "]}");
+    if (hub_rf_request("POST", "/api/rf/ha-state", p->body) != 200) p->failed = 1;
+    p->len = 0;
+}
+
+/* A device of GET /api/device-state's list, or of a device_state event, with the fields of
+ * RF_MSG_HA_STATE. gone: a device that left the list, in the removed form (13.5). */
+static void hab_rf_add(hab_rf_post_t *p, const cJSON *it) {
+    static const char *const fields[] = { "device", "available", "power", "level", "volume", "muted", "input", "removed" };
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(it, "source");
+    int gone = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "removed"));
+    if (!gone && (!cJSON_IsString(js) || strcmp(js->valuestring, "ha") != 0)) return;
+    cJSON *o = cJSON_CreateObject();
+    for (size_t i = 0; o && i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(it, fields[i]);
+        if (v) cJSON_AddItemToObject(o, fields[i], cJSON_Duplicate(v, 1));
+    }
+    char *txt = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    size_t n = txt ? strlen(txt) : 0;
+    if (p->len + n + 4 > sizeof(p->body)) hab_rf_flush(p); /* "," before it, "]}" and NUL after */
+    if (n && n + sizeof("{\"devices\":[") + 3 <= sizeof(p->body)) {
+        p->len += (size_t)snprintf(p->body + p->len, sizeof(p->body) - p->len, "%s%s",
+                                   p->len ? "," : "{\"devices\":[", txt);
+    }
+    free(txt);
+}
+
+static int hab_rf_post_devices(const cJSON *devices) {
+    static hab_rf_post_t p; /* the main loop only */
+    memset(&p, 0, sizeof(p));
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, devices) hab_rf_add(&p, it);
+    hab_rf_flush(&p);
+    return !p.failed;
+}
+
+/* device_state.c: the payload of each device_state event */
+static void hab_tell_rf_states(const cJSON *payload) {
+    if (!hab_rf_post_devices(cJSON_GetObjectItemCaseSensitive(payload, "devices"))) s_rf_resync = 1;
+}
+
+void ha_bridge_daemon_tick(void) {
+    static time_t s_next;
+    if (!s_rf_resync) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (s_next && ts.tv_sec < s_next) return;
+    s_next = ts.tv_sec + HAB_RF_RETRY_S;
+    pthread_mutex_lock(&s_rf_lock);
+    s_rf_resync = 0;
+    s_rf_connected = -1;
+    hab_tell_rf_locked();
+    int failed = s_rf_resync;
+    pthread_mutex_unlock(&s_rf_lock);
+    if (failed) return; /* hub_rf is not up: the states would fail too */
+    cJSON *devices = device_state_entries(NULL);
+    if (!hab_rf_post_devices(devices)) s_rf_resync = 1;
+    cJSON_Delete(devices);
+}
+
 void ha_bridge_daemon_init(void) {
+    device_state_set_listener(hab_tell_rf_states);
     ha_bridge_hooks_t h;
     memset(&h, 0, sizeof(h));
     h.send = hab_send;
