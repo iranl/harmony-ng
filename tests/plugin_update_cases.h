@@ -375,7 +375,7 @@ static void test_update_rules(void) {
     assert(!plugin_mgr_init());
     check_installed_version("3");
     no_leftovers();
-    if (pid_of_update() <= 1) assert(!plugin_mgr_start(UPDATE_ID));
+    assert(pid_of_update() > 1);
 
     /* The reserve is checked again once the copy is written: it costs more than its bytes. */
     pid = pid_of_update();
