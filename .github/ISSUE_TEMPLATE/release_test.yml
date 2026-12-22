@@ -1,0 +1,157 @@
+name: Release test
+description: Your results of the hardware test list, for a release candidate.
+title: "Release test: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [release tests on hardware](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/RELEASE_TESTS.md) and report here, one report per Hub. Skipped checks are fine.
+
+        **Do not post** backup files, serial numbers, IP, MAC or RF addresses, network names, passwords or tokens.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version tested
+      description: Settings, Hub, Versions. Name the commit too.
+      placeholder: "4.0.2 (commit abc1234)"
+    validations:
+      required: true
+
+  - type: input
+    id: previous
+    attributes:
+      label: Version before, and how you updated
+      placeholder: "4.0.1, online update from the web app"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hub
+    attributes:
+      label: Hub
+      description: Settings, System, Memory shows about 60 MB or about 30 MB in total.
+      options:
+        - Harmony Hub, 64 MB
+        - Harmony Hub, 32 MB
+        - Harmony Pro 2400
+    validations:
+      required: true
+
+  - type: dropdown
+    id: remotes
+    attributes:
+      label: Remotes
+      multiple: true
+      options:
+        - Elite or 950
+        - Ultimate, Ultimate Home or Touch
+        - Pro 2400 remote
+        - Companion
+        - Smart Control
+        - Bluetooth remote or keyboard
+        - None
+    validations:
+      required: true
+
+  - type: textarea
+    id: devices
+    attributes:
+      label: Devices and network
+      description: Make and model of the infrared and Bluetooth devices, the protocol of the infrared codes if you know it, and Wi-Fi or Ethernet.
+      placeholder: |
+        Infrared: Philips TV (RC6)
+        Bluetooth: NVIDIA Shield
+        Wi-Fi
+    validations:
+      required: true
+
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Write ok, fail or skip after each id. Remove the optional parts (I to N) you did not do.
+      render: text
+      value: |
+        A1
+        A2
+        A3
+        A4
+        A5
+        B1
+        B2
+        B3
+        C1
+        C2
+        C3
+        C4
+        C5
+        C6
+        C7
+        C8
+        D1
+        D2
+        D3
+        D4
+        E1
+        E2
+        E3
+        E4
+        F1
+        F2
+        F3
+        F4
+        G1
+        G2
+        H1
+        H2
+        H3
+        H4
+        H5
+        I1
+        I2
+        I3
+        I4
+        J1
+        J2
+        K1
+        K2
+        K3
+        L1
+        L2
+        L3
+        M1
+        M2
+        N1
+        N2
+    validations:
+      required: true
+
+  - type: textarea
+    id: fails
+    attributes:
+      label: What failed
+      description: "For each fail: what you saw, whether it worked in the version before, and the number of its bug report."
+      placeholder: |
+        C3: the volume stops after 2 s. Worked in 4.0.1. Bug report: #1234
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs of the failed checks
+      description: |
+        Settings, System, Logs: the lines from just before the problem to just after it. For an update or a tool: its whole output.
+        Replace addresses, network names, passwords and tokens with <removed>.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I removed addresses, serial numbers, network names, passwords and tokens from the text, the logs and the screenshots.
+          required: true

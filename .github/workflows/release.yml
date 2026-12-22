@@ -151,6 +151,19 @@ jobs:
           python build/gzip_assets.py payload/www
       - name: Build the new app (served at /app/)
         run: python build/build_webui.py --app-only
+      # Recorded with the release (scripts/app_size.py); its budgets are checked by app-ui.yml.
+      # A size that cannot be measured does not stop a release
+      - name: Measure the new app
+        id: app-size
+        continue-on-error: true
+        working-directory: app/ui
+        run: npm run size -- --json size.json
+      - name: Archive the new app's size
+        if: steps.app-size.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-size
+          path: app/ui/size.json
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:
@@ -653,6 +666,8 @@ jobs:
         with:
           path: artifacts/
       - name: Collect Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p release_assets
           cp -f artifacts/release-assets/* release_assets/
@@ -662,6 +677,9 @@ jobs:
           if [ "${{ needs.build-installer.result }}" != success ]; then
             echo "::warning::the installer app was not built for every system: ${#archives[@]} archives in this release"
           fi
+          python scripts/app_size.py --version "${{ needs.prepare-version.outputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --size artifacts/app-ui-size/size.json --assets release_assets ||
+            echo "::warning::the new app's size is not recorded with this release"
           cd release_assets
           sha256sum * > sha256sums.txt
           cat sha256sums.txt

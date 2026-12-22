@@ -1,11 +1,16 @@
 <script lang="ts">
+  import checkIcon from '@phosphor-icons/core/assets/regular/check.svg?raw';
   import type { Snippet } from 'svelte';
+  import { phosphorPaths } from '../icons/phosphor';
   import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
 
   export interface MenuItem {
     id: string;
     label: string;
     disabled?: boolean;
+    /** Set on the items that are one choice among several: whether it is the current one. */
+    checked?: boolean;
   }
 
   interface Props {
@@ -16,9 +21,13 @@
     onselect: (id: string) => void;
     /** Content of the trigger button; falls back to the label. */
     trigger?: Snippet;
+    /** The side of the trigger the menu lines up with. */
+    align?: 'start' | 'end';
   }
 
-  let { label, items, onselect, trigger }: Props = $props();
+  let { label, items, onselect, trigger, align = 'end' }: Props = $props();
+
+  const checkPaths = phosphorPaths(checkIcon);
 
   const menuId = $props.id();
   let root = $state<HTMLDivElement>();
@@ -74,7 +83,7 @@
 
   function enabledItems(): HTMLButtonElement[] {
     return Array.from(
-      menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+      menu?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? [],
     );
   }
 
@@ -119,7 +128,7 @@
 
   function onMenuKeydown(event: KeyboardEvent): void {
     const buttons = Array.from(
-      menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+      menu?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [],
     );
     const enabled = buttons.filter((button) => !button.disabled);
     if (enabled.length === 0) return;
@@ -181,6 +190,7 @@
       id={menuId}
       class="menu"
       data-placement={placement}
+      data-align={align}
       role="menu"
       aria-label={label}
       style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
@@ -191,13 +201,16 @@
         <li role="none">
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked}
             tabindex="-1"
             class="item"
             disabled={item.disabled}
             onclick={() => pick(item)}
           >
-            {item.label}
+            {item.label}{#if item.checked}<span class="check">
+                <Icon paths={checkPaths} />
+              </span>{/if}
           </button>
         </li>
       {/each}
@@ -233,9 +246,16 @@
     bottom: calc(100% + var(--space-1));
   }
 
+  .menu[data-align='start'] {
+    right: auto;
+    left: 0;
+  }
+
   .item {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
     width: 100%;
     min-height: var(--touch-min);
     padding: 0 var(--space-3);
@@ -261,6 +281,13 @@
   .item:disabled {
     opacity: 0.35;
     cursor: default;
+  }
+
+  .check {
+    display: inline-flex;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
   }
 
   @keyframes menu-in {

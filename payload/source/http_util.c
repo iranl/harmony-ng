@@ -190,14 +190,15 @@ char *b64_encode(const unsigned char *src, size_t len) {
     if (!out) return NULL;
     size_t i = 0, j = 0;
     while (i < len) {
-        uint32_t octet_a = i < len ? src[i++] : 0;
-        uint32_t octet_b = i < len ? src[i++] : 0;
-        uint32_t octet_c = i < len ? src[i++] : 0;
+        size_t left = len - i; /* bytes in this group: 1 or 2 get padding */
+        uint32_t octet_a = src[i++];
+        uint32_t octet_b = left > 1 ? src[i++] : 0;
+        uint32_t octet_c = left > 2 ? src[i++] : 0;
         uint32_t triple = (octet_a << 16) + (octet_b << 8) + octet_c;
         out[j++] = b64_table[(triple >> 18) & 0x3F];
         out[j++] = b64_table[(triple >> 12) & 0x3F];
-        out[j++] = (i > len + 1) ? '=' : b64_table[(triple >> 6) & 0x3F];
-        out[j++] = (i > len) ? '=' : b64_table[triple & 0x3F];
+        out[j++] = left > 1 ? b64_table[(triple >> 6) & 0x3F] : '=';
+        out[j++] = left > 2 ? b64_table[triple & 0x3F] : '=';
     }
     out[j] = '\0';
     return out;
@@ -577,4 +578,20 @@ int is_proc_running(const char *proc_name) {
     if (is_rf) { s_rf_running = running; s_rf_time = now; }
     if (is_bt) { s_bt_running = running; s_bt_time = now; }
     return running;
+}
+
+size_t btstack_tlv_unpad(const unsigned char *data, size_t len) {
+    if (!data || len < 8 || memcmp(data, "BTstack", 7) != 0) return len;
+    size_t pos = 8;
+    while (len - pos >= 8) {
+        const unsigned char *e = data + pos + 4;
+        uint32_t vlen = ((uint32_t)e[0] << 24) | ((uint32_t)e[1] << 16) | ((uint32_t)e[2] << 8) | e[3];
+        if (vlen > len - pos - 8) return len;
+        pos += 8 + vlen;
+    }
+    size_t rest = len - pos;
+    if (rest == 0 || rest > 2) return len;
+    for (size_t i = pos; i < len; i++)
+        if (data[i] != 0) return len;
+    return pos;
 }

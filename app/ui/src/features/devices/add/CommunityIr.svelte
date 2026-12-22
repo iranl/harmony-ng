@@ -15,16 +15,10 @@
   } from '../../../lib/services/community-ir';
   import type { IrFileCommand } from '../../../lib/services/ir-files';
   import type { Device } from '../../../lib/services/types';
-  import type { TransportChoice } from '../devices';
+  import { REMOTE_COMMANDS_MAX, type TransportChoice } from '../devices';
   import ClimatePicker from './ClimatePicker.svelte';
   import CodeImportList from './CodeImportList.svelte';
-  import {
-    climateMatch,
-    climateOptions,
-    firstChoice,
-    REMOTE_COMMANDS_MAX,
-    type ClimateChoice,
-  } from './climate';
+  import { climateMatch, climateOptions, firstChoice, type ClimateChoice } from './climate';
   import { communityCode, SOURCE_NAMES } from './community';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
@@ -64,7 +58,9 @@
   /** Ticks the codes in the climate choice: a new choice is a new rule, which ticks them again. */
   const climatePick = $derived.by(() => {
     if (!opened || !climate) return undefined;
-    const byName = new Map(opened.commands.map((each) => [each.name, each]));
+    const byName = new Map(
+      opened.commands.filter(({ code }) => code !== '').map((each) => [each.name, each]),
+    );
     const chosen = climate;
     return ({ name }: { name: string }) => climateMatch(byName.get(name) ?? {}, chosen);
   });
@@ -180,15 +176,8 @@
         {test}
         {addAll}
         pick={climatePick}
-        maxCommands={climateStates ? REMOTE_COMMANDS_MAX : undefined}
       />
     {/key}
-    <p class="note">
-      {t('command_add.community_readable', {
-        count: formatNumber(opened.commands.filter(({ code }) => code !== '').length),
-        total: formatNumber(opened.commands.length),
-      })}
-    </p>
   {/if}
 {/if}
 

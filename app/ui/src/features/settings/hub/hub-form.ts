@@ -17,6 +17,8 @@ export interface HubForm {
   led_ack: boolean;
   /** Empty: the official source of the Hub's platform. */
   update_repo: string;
+  /** The Hub's own daily update check; on when the Hub does not report it (an older Hub). */
+  auto_update_check: boolean;
 }
 
 export type HubFormField = keyof HubForm;
@@ -67,6 +69,7 @@ export function hubForm(settings: HubSettings): HubForm {
     led_mode: ledMode(settings.led_mode),
     led_ack: Boolean(settings.led_ack),
     update_repo: normalizeSource(settings.update_repo, settings.update_repo_default),
+    auto_update_check: settings.auto_update_check !== false,
   };
 }
 

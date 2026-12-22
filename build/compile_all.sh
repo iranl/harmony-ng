@@ -259,6 +259,8 @@ build_daemon() {
         payload/source/http_util.c \
         payload/source/http_auth.c \
         payload/source/http_api_auth.c \
+        payload/source/http_oidc.c \
+        payload/source/oidc_claims.c \
         payload/source/http_api_activities.c \
         payload/source/http_api_devices.c \
         payload/source/http_api_commands.c \
@@ -321,6 +323,8 @@ build_daemon() {
         payload/source/ha_bridge_daemon.c \
         payload/source/ha_command.c \
         payload/source/ha_command_daemon.c \
+        payload/source/ota_autocheck.c \
+        payload/source/ota_autocheck_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 
