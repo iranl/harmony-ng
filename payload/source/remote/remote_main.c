@@ -1144,7 +1144,9 @@ int main(int argc, char **argv) {
                     /* The Apps picker too; an app in front takes the keys its manifest lists (its
                        own codes, before the navigation roles below), and Back leaves it
                        (remote_plugin_app.c); the rest goes on as always */
-                    if (!g_menu_open && ui_apps_active() && ev.value != 0 && ui_apps_handle_key(ov_code)) continue;
+                    if (!g_menu_open && ui_apps_active() && ev.value != 0 &&
+                        (ui_apps_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
+                        continue;
                     if (remote_plugin_app_key(ev.code, ev.value)) continue;
 
                     /* OK (KEY_PROG1, the D-pad OK, Enter), or the activity's Select navigation key,
@@ -1169,8 +1171,10 @@ int main(int argc, char **argv) {
                     /* A key with a navigation role here drives the screen and never reaches the Hub: the
                      * running activity's navigation keys (none running: the no-activity keys), and
                      * without touch, and in Settings and Pairing, the old keys for the roles left
-                     * without one (nav_role_of_key()) */
-                    if (nav_role >= 0) {
+                     * without one (nav_role_of_key()). With an app in front, a key it does not take
+                     * goes to the Hub as always, role or not; only the Back role leaves the app
+                     * (docs/REMOTE_PLUGINS.md, Keys) */
+                    if (nav_role >= 0 && (nav_role == RF_NAV_ROLE_BACK || !remote_plugin_app_foreground())) {
                         nav_key_event(ev.code, nav_role, ev.value);
                         continue;
                     }

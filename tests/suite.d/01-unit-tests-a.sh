@@ -163,7 +163,7 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$REPO_ROOT/payload/source/sha256.c" \
     "$REPO_ROOT/payload/source/timezone_db.c" \
     "$REPO_ROOT/payload/source/remote_plugin_pkg.c" \
-    -Wl,--wrap=system,--wrap=open,--wrap=settimeofday,--wrap=write,--wrap=ioctl,--wrap=render_screen,--wrap=pthread_create,--wrap=handle_navigation_key,--wrap=ui_menu_handle_key,--wrap=ui_sleep_handle_key,--wrap=ui_help_active,--wrap=ui_help_handle_key \
+    -Wl,--wrap=system,--wrap=open,--wrap=settimeofday,--wrap=write,--wrap=ioctl,--wrap=render_screen,--wrap=pthread_create,--wrap=handle_navigation_key,--wrap=ui_menu_handle_key,--wrap=ui_sleep_handle_key,--wrap=ui_help_active,--wrap=ui_help_handle_key,--wrap=ui_apps_handle_key,--wrap=remote_plugin_app_key,--wrap=remote_plugin_app_foreground \
     -lpthread -lm -o "$BUILD_DIR/test_remote_key_wake"
 KEY_WAKE_DIR="$(mktemp -d /tmp/hng_keywake.XXXXXX)"
 HARMONY_MOCK_DIR="$KEY_WAKE_DIR" HARMONY_MOCK_ROLE=remote LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_key_wake"
