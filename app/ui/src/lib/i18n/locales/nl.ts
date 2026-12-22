@@ -125,6 +125,8 @@ const nl: Catalog = {
     no_match: 'Geen apparaat of opdracht komt overeen met "{query}".',
     no_command_match: 'Geen opdracht komt overeen met "{query}".',
     no_commands: 'Dit apparaat heeft nog geen opdrachten.',
+    over_remote_limit:
+      '{device} heeft {count} opdrachten. De pagina van het apparaat op een afstandsbediening met aanraakscherm toont alleen de eerste {max}, tenzij u de knoppen zelf kiest. De andere werken nog steeds vanuit deze app en met de toetsen en schermknoppen die u ervoor instelt.',
     not_found: 'Dit apparaat staat niet op de Hub.',
     load_failed: 'De apparaten konden niet van de Hub worden gelezen: {error}',
     refresh_failed: 'Deze lijst is misschien niet actueel: de Hub kon niet opnieuw worden gelezen.',

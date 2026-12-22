@@ -125,6 +125,8 @@ const it: Catalog = {
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
+    over_remote_limit:
+      '{device} ha {count} comandi. La sua pagina su un telecomando con touchscreen mostra solo i primi {max}, a meno che tu non scelga i suoi pulsanti. Gli altri funzionano comunque da questa app e dai tasti e pulsanti sullo schermo a cui li assegni.',
     not_found: 'Questo dispositivo non è sull’Hub.',
     load_failed: 'Impossibile leggere i dispositivi dall’Hub: {error}',
     refresh_failed: 'Questo elenco potrebbe non essere aggiornato: impossibile rileggere l’Hub.',

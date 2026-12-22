@@ -6,10 +6,6 @@ import App from './App.svelte';
 
 const theme = initTheme();
 
-try {
-  await initLocale();
-} catch {
-  // English is bundled: the window stays in English.
-}
+await initLocale();
 
 mount(App, { target: document.getElementById('app')!, props: { theme } });

@@ -168,6 +168,11 @@ layout with the remote scaled to the height.
   room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
+- An app that knows several Hubs has a menu to switch: the Hubs, the active one checked, and
+  "Manage Hubs". On expanded windows it is in the rail, under the mark, with the Hub's name; on
+  smaller ones it takes the place of the link on the line under the title. It asks before unsaved
+  changes are lost, and a sub-page gives way to its tab's first page. With a single Hub, and in the
+  page a Hub serves, there is no menu.
 
 **Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
 opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.
@@ -557,8 +562,10 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 700 KiB for the whole app with
+  load (the page, what it loads and one language), under 700 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
+- A visit loads one language, asked for once the app's script runs: one more round trip before
+  the first screen, in English too, for a smaller first load in every language.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.

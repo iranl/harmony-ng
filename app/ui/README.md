@@ -81,7 +81,7 @@ Vite upgrade.
 of `docs/UI_DESIGN.md` section 16:
 
 - **first load, 250 KiB**: `index.html`, the scripts, preloads and stylesheets it loads, and the
-  largest translation (the chunk Vite names after `src/lib/i18n/locales/<code>.ts`), the most a
+  largest language (the chunk Vite names after `src/lib/i18n/locales/<code>.ts`), the most a
   browser fetches before the Remote tab works;
 - **whole app, 700 KiB**: every file in `dist/`, every translation included, what the Hub's update
   package carries. The Hub keeps the app gzipped on its flash (`/cache/www/app`), so this is the
@@ -89,6 +89,17 @@ of `docs/UI_DESIGN.md` section 16:
   static cache (at most 256 KB on a 32 MB Hub, the rest streamed from flash); during an online
   update, `update.sh` holds the package in `/tmp`, where each file takes whole 4 KB pages (about
   1 MB for the 186 files of main), so there the number of files counts more than this sum.
+
+What 8 or more lazy chunks import is built into one chunk, `shared-*.js`, which the page loads
+(`codeSplitting` in `vite.config.ts`): fewer files, and less in all than many small ones.
+
+Each firmware release records both sizes and the number of files: its notes compare them with the
+release before, and its `app-ui-size.json` holds those of every release since the first one that
+recorded them (`npm run size -- --json <file>`, then `scripts/app_size.py`, in `release.yml`):
+
+```sh
+gh release download --repo Harmony-NG/harmony-ng --pattern app-ui-size.json --output -
+```
 
 The table marks the first-load files. When a change makes the bundle grow, the report says why
 before it is merged.
@@ -133,7 +144,8 @@ src/
 ```
 
 `src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
-and loads the language before mounting; the shell starts the Hub connection.
+and loads the language before mounting, or says to reload when no language can be loaded; the
+shell starts the Hub connection.
 
 ## On the Hub
 

@@ -53,9 +53,11 @@ esac
 exit 1
 """
 
-# hub_util stand-in: "ota-verify manifest sig" prints the version, with files it accepts them
+# hub_util stand-in: "ota-verify manifest sig" prints the version, with files (name=path) it
+# accepts them, but the one named $UPD_ALTERED
 FAKE_HUB_UTIL = """#!/bin/sh
 [ "$1" = "ota-verify" ] || exit 1
+for f; do [ -n "$UPD_ALTERED" ] && [ "${f%%=*}" = "$UPD_ALTERED" ] && exit 1; done
 if [ $# -eq 3 ]; then
   sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' "$2"
 fi
@@ -325,6 +327,20 @@ class UpdateApply(unittest.TestCase):
         self.assertTrue((self.root / "usr" / "sbin" / "dropbearkey").is_symlink())
         self.assertTrue((self.root / "usr" / "sbin" / "scp").is_symlink())
         self.assertEqual(self.leftovers(), [])
+
+    def test_file_that_does_not_match_the_manifest_installs_nothing(self):
+        for altered, serve, message in (
+                ("hub_ota.tar.gz", self.serve_bundle, "hub_ota.tar.gz does not match the signed manifest"),
+                ("bin/mips/hub_rf", lambda: self.serve_modular(BINS, BINS), "not matching the signed manifest")):
+            with self.subTest(altered=altered):
+                (self.root / "serve" / "hub_ota.tar.gz").unlink(missing_ok=True)
+                serve()
+                before = self.installed()
+                r = self.run_apply(extra_env={"UPD_ALTERED": altered})
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(message, r.stdout)
+                self.assertEqual(self.installed(), before)
+                self.assertFalse((self.root / "tmp" / "restarted").exists(), "the services were restarted")
 
     def test_link_dropbear_deduplicates_when_hashes_match(self):
         data_dropbear = self.root / "data" / "dropbearmulti"

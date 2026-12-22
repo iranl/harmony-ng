@@ -1147,6 +1147,19 @@ describe('AddCommandScreen', () => {
       );
     });
 
+    it('says what a remote shows once a command added goes past its limit', async () => {
+      const commands = Array.from({ length: 255 }, (_, n) => ({ name: `C${n}`, keyCode: 'x' }));
+      renderScreen('3095', 'mqtt', undefined, undefined, {
+        extra: [{ ...plug, id: '3095', name: 'Full', commands }],
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'PowerOn' }));
+      expect(document.querySelector('.banner')).toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(/^Full has 256 commands\./)).toBeVisible();
+      expect(screen.getByText('PowerOn added.', { exact: false })).toBeVisible();
+    });
+
     it('asks for a name before a test, refuses one the device has, and says a broker is down', async () => {
       const { http } = renderScreen('3010', 'mqtt', async () => {
         throw new HubError('http', 'MQTT broker not connected', { status: 503 });

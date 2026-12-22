@@ -5970,7 +5970,8 @@ paths:
         remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout (ui-remote-layout),
         auth, users. rf_slot_map must be six different numbers from 1 to 6; hub_rf restarts after
         an import that changes it. For bundle the payload may be the bundle object, the bundle as a JSON string, or left
-        out: the body itself is then taken as the bundle. Every section is checked first; when
+        out: the body itself is then taken as the bundle. A users section that turns authentication on
+        needs an admin account that can sign in. Every section is checked first; when
         one is not valid nothing is changed. The body may be up to 2 MB.
       requestBody:
         required: true

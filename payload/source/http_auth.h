@@ -53,6 +53,9 @@ void compute_ha1(const char *username, const char *realm, const char *password, 
 int http_auth_valid_username(const char *s);
 int load_user_accounts(struct user_account *users, int max_users, int *auth_enabled);
 int save_user_accounts(const struct user_account *users, int count, int auth_enabled);
+/* 1 when this content of users.json would turn authentication on with no admin account that can
+ * sign in: every client but loopback and SSH would be refused */
+int http_auth_accounts_lock_out(const cJSON *root);
 /* 1 when authentication is on (accounts exist and it is not switched off) */
 int http_auth_is_enabled(void);
 int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len);
