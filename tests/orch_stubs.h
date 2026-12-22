@@ -199,7 +199,7 @@ static orch_step_t *tail_step(plan_t *p, int anchor, uint32_t offset, const char
 
 /* what the last plan was built from: "from B stop 2 tv=1 av=0" ("-" without a takeover) */
 static char s_built_from[256];
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+void orch_build_set_warm(orch_warm_t *warm, size_t n) {
     if (!warm) return;
     s_built_from[0] = '\0';
     for (size_t i = 0; i < n; i++) {

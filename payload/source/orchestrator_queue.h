@@ -23,8 +23,9 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
  * as on that the new activity does not use is powered off, one counted as off that it uses is
  * powered on, and a Bluetooth link still to be closed is closed (link), whatever activity they
  * belong to. Set and cleared by the orchestrator under its
- * queue lock, around orch_build_steps(); n = 0 clears it. A device is listed once, so the list
- * has room for every device: none is ever dropped. */
+ * queue lock, around orch_build_steps(); NULL clears it. The array stays the caller's and has room
+ * for ORCH_WARM_MAX entries: the builder writes used, and corrects and adds devices in a takeover. A
+ * device is listed once, so none is ever dropped. */
 #define ORCH_WARM_MAX MAX_IR_DEVICES
 typedef struct {
     char device_id[32];
@@ -34,8 +35,9 @@ typedef struct {
     uint8_t link;
     uint8_t by_state; /* set by the builder: off because the device state says so. A discrete power off
                        * is sent all the same (5.3: "everything off" works when the state lags). */
+    uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
-void orch_build_set_warm(const orch_warm_t *warm, size_t n);
+void orch_build_set_warm(orch_warm_t *warm, size_t n);
 
 /* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
  * transition that runs, or from the tail of the last one, which is not sent. It goes from the

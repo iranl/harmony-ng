@@ -2035,6 +2035,10 @@ Switches to or starts the target activity sequence.
     to it is powered off; one that is off is powered on. So no power toggle is sent a second time;
   - whether a device is on: its device state (13) when it has one that is newer than the last power
     command of the Hub to it, else what the Hub sent;
+  - a power toggle of the running transition is left out when the Hub learns, after it planned the
+    step, that the device is already as the step wants it: an earlier power command was refused in the
+    meantime. The step's frame says `skipped` (10.9), its delay
+    still runs, and it is no failed step;
   - of the leaving activity's stop sequence, the steps already sent are not sent again;
   - the steps after a `Switched` marker that have not gone out yet are dropped in the same way, by a
     start and by a power off, also when the transition itself has completed. Only Help (4.11)
@@ -5482,7 +5486,9 @@ due together, at most 16 go out at once and the rest when the bus has room (14.6
 With the capability `fsm` a step's frame says more. All of these fields are optional; the frames
 `Transition completed`, `Transition failed` and `Sequence cancelled` have none of them.
 - `result`: what is known of the step's command when the frame is sent: `sent`, `acked`, `skipped` or
-  `failed`, as in `device_command` (14.3); absent for a delay. A step that does not wait says `sent` also
+  `failed`, as in `device_command` (14.3); absent for a delay. A power toggle the Hub left out because
+  its device is that way already (4.3) is `skipped` too, with the `reason` `already on` or `already off`: it has no
+  `device_command` event, and is no failure for a step that must be `acked`. A step that does not wait says `sent` also
   when its `device_command` event says `acked` or `failed` a moment later. `waiting`: the step is not over: it waits
   for its confirmation (`complete` `acked`), before it is sent again (`on_fail` `retry`), or for an
   answer (`ask`, with `askMs`); its last frame, with the same `step`, follows. A client takes a value

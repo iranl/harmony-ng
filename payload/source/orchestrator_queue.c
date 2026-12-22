@@ -384,13 +384,12 @@ static int append_inputs(const struct activity_item *act, const struct ir_invent
     return rc;
 }
 
-static orch_warm_t s_warm[ORCH_WARM_MAX];
+static orch_warm_t *s_warm; /* the caller's, with room for ORCH_WARM_MAX */
 static size_t s_warm_n;
 
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
-    if (n > ORCH_WARM_MAX) n = ORCH_WARM_MAX;
-    if (warm && n) memcpy(s_warm, warm, n * sizeof(*warm));
-    s_warm_n = warm ? n : 0;
+void orch_build_set_warm(orch_warm_t *warm, size_t n) {
+    s_warm = warm;
+    s_warm_n = !warm ? 0 : n > ORCH_WARM_MAX ? ORCH_WARM_MAX : n;
 }
 
 /* The entry of a device the takeover hint counts as on (off = 0) or off (off = 1), or NULL */
@@ -446,7 +445,7 @@ static void state_to_hint(const char *dev_id) {
     orch_warm_t *h = hint_any(dev_id);
     if (h && h->off == !on) return;
     if (!h) {
-        if (s_warm_n >= ORCH_WARM_MAX) return;
+        if (!s_warm || s_warm_n >= ORCH_WARM_MAX) return;
         h = &s_warm[s_warm_n++];
         memset(h, 0, sizeof(*h));
         snprintf(h->device_id, sizeof(h->device_id), "%s", dev_id);
@@ -775,6 +774,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
      * devices it lists and leave the running activity's shared devices on. */
     struct activity_item *leaving_devs = strcmp(leaving_id, ORCH_POWEROFF_ID) == 0 ? NULL : leaving_act;
     struct activity_item *entering_devs = strcmp(entering_id, ORCH_POWEROFF_ID) == 0 ? NULL : entering_act;
+    for (size_t i = 0; i < s_warm_n; i++) s_warm[i].used = (uint8_t)act_has(leaving_devs, s_warm[i].device_id);
 
     /* The devices the plan can switch off. A takeover: the current activity's, the ones of the
      * activity that was being started, and those a transition before them left on, or with a
@@ -789,7 +789,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
         size_t listed = s_warm_n;
         /* what the interrupted switch did not list was on already: the activity being left uses it
          * too, or did when that switch began (the configuration can change meanwhile) */
-        for (int i = 0; cut_devs && i < cut_devs->device_count && s_warm_n < ORCH_WARM_MAX; i++) {
+        for (int i = 0; s_warm && cut_devs && i < cut_devs->device_count && s_warm_n < ORCH_WARM_MAX; i++) {
             const char *id = cut_devs->device_ids[i];
             if (act_has(leaving_devs, id) || hint_any(id)) continue;
             orch_warm_t *h = &s_warm[s_warm_n++];

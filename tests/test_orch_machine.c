@@ -177,7 +177,7 @@ static void on_progress(const char *activity_id, orch_state_t state, int current
 /* the warm-up hint a switch that takes over a device-power job builds with */
 static int s_rec_warm;
 void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+void orch_build_set_warm(orch_warm_t *warm, size_t n) {
     if (n && s_rec_warm) rec("warm %s %s rest>0=%d", warm[0].device_id, warm[0].off ? "off" : "on", warm[0].rest_ms > 0);
 }
 

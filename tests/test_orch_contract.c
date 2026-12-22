@@ -374,6 +374,31 @@ static void test_ask(void) {
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the question is gone");
 }
 
+static void test_left_out(void) {
+    begin("a toggle whose device is that way already", "-1");
+    plan_t *a = plan("-1", "A"), *b = plan("-1", "B");
+    orch_step_t *s = cmd(a, "amp", "Flip", NONE, NONE, 0);
+    powers(s, ORCH_DIR_ON);
+    s->power_toggle = 1;
+    s->delay_ms = 200;
+    cmd(b, "tv", "First", NONE, NONE, 0)->delay_ms = 60;
+    s = cmd(b, "amp", "Off", ACKED, STEP_ON_FAIL_ABORT, 0);
+    powers(s, ORCH_DIR_OFF);
+    s->power_toggle = 1;
+    s->delay_ms = 80;
+    cmd(b, "tv", "Next", NONE, NONE, 0);
+    main_step(b, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    on("Flip", 0, 0, 20, "failed", "timed out");
+    go("A");
+    wait_for("send amp/Flip", 1000);
+    go("B");
+    wait_for(NULL, 2000);
+    check_sends("send amp/Flip | send tv/First | send tv/Next", "its first toggle did nothing: the one that switches it off is left out");
+    check_frames("frame 1 sent | frame 1 sent | frame 2 skipped (already off) | frame 3 sent | end Transition completed failed=0",
+                 "its frame says so; no failure, although it had to be acknowledged");
+    check(at("send tv/Next") - at("send tv/First") >= 140, "the steps after it keep their time");
+}
+
 /* -1 -> A: the TV comes on, the amp fails, the box never gets its command; a tail */
 static void abort_plan(void) {
     plan_t *p = plan("-1", "A");
@@ -666,6 +691,7 @@ int main(void) {
     test_not_waited();
     test_retry();
     test_ask();
+    test_left_out();
     test_abort();
     test_replaced();
     test_requests();

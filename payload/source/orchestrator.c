@@ -170,7 +170,8 @@ static uint64_t g_job_prev_ready;
  * to be switched on is off, one to be switched off is on), and the other way once its power
  * command went out; link: its Bluetooth link is still to be closed. So a transition that takes over
  * is built from the devices that are on. Cleared when nothing is left to send, unless the transition
- * ended on the way (g_left_act).
+ * ended on the way (g_left_act). learned: found out after the plan that runs was built, by a refusal
+ * (power_undo()): a toggle of that plan can be one too many (toggle_left_out()).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
@@ -178,6 +179,7 @@ static struct {
     int on;
     uint8_t seq;
     uint8_t link;
+    uint8_t learned;
 } g_warm[ORCH_WARM_MAX];
 static size_t g_warm_n;
 /* The Hub's last power command to each device: when it went out (CLOCK_MONOTONIC), and which way. A
@@ -214,6 +216,7 @@ static int at_boundary(void);
 static int warm_find(const char *id);
 static int warm_set(const char *id, int on, uint64_t ready_ms);
 static void warm_remove(const char *id);
+static void warm_learn(const char *id, int on, uint64_t ready_ms);
 static size_t warm_hint(orch_warm_t *hint);
 static void job_hand_over(const char *activity_id);
 static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t job);
@@ -334,6 +337,7 @@ typedef struct {
     step_res_t res;
     int rc;         /* the send's result, 0 or negative */
     unsigned token; /* its place in g_flight while res is RES_NONE */
+    int left_out;   /* RES_SKIPPED: by the machine, its device is that way already (toggle_left_out()) */
     char reason[ORCH_REASON_MAX];
 } step_end_t;
 
@@ -1401,12 +1405,9 @@ static void power_undo(const orch_flight_t *f) {
     size_t p = power_cmd_find(f->power_dev);
     if (p < g_power_cmd_n && (int)(g_power_cmd[p].fixed - f->token) > 0) return;
     int on = f->power_dir == ORCH_DIR_ON;
-    if (f->power_was < 0) { /* the activity says it, as before the command */
-        if (g_warm[i].on == on) warm_remove(f->power_dev);
-        else if (f->power_toggle) warm_set(f->power_dev, on, 0);
-    } else if (f->power_toggle || f->power_was != on) {
-        warm_set(f->power_dev, !g_warm[i].on, f->was_ready_ms);
-    }
+    if (f->power_was < 0 && g_warm[i].on == on) warm_remove(f->power_dev); /* the activity says it, as before */
+    else if (f->power_toggle || (f->power_was >= 0 && f->power_was != on))
+        warm_learn(f->power_dev, !g_warm[i].on, f->was_ready_ms);
 }
 
 static int job_runs(uint32_t job) {
@@ -1472,7 +1473,25 @@ static int flight_end(step_end_t *end, uint64_t until, uint64_t now) {
 /* A step that must be acknowledged has failed also when its command was left out for its host
  * (hub_btstack: no link) */
 static int step_has_failed(const orch_step_t *step, const step_end_t *end) {
-    return end->res == RES_FAILED || (end->res == RES_SKIPPED && step->complete == STEP_COMPLETE_ACKED);
+    return end->res == RES_FAILED ||
+           (end->res == RES_SKIPPED && !end->left_out && step->complete == STEP_COMPLETE_ACKED);
+}
+
+/* A power toggle whose device is already as the step wants it, which the Hub found out after it had
+ * built the plan (an earlier command was refused): not sent, it would switch the device the wrong
+ * way. 1: *end says so, and the step's hold and delay follow as if it had gone out. Not a step of
+ * Help or of a device-power job, which the user asked for now, nor one inside a macro. */
+static int toggle_left_out(const orch_step_t *step, step_end_t *end) {
+    if (!step->power_toggle || step->repair || step->macro_group || g_device_job[0]) return 0;
+    int i = warm_find(step->power_dev);
+    int on = step->power_dir == ORCH_DIR_ON;
+    if (i < 0 || !g_warm[i].learned || g_warm[i].on != on) return 0;
+    memset(end, 0, sizeof(*end));
+    end->res = RES_SKIPPED;
+    end->left_out = 1;
+    snprintf(end->reason, sizeof(end->reason), "already %s", on ? "on" : "off");
+    ORCH_LOG("Orch: step '%s' left out: device %s is %s", step->description, step->power_dev, end->reason);
+    return 1;
 }
 
 /* Whether the step may be sent again: its command's class allows it, and a power toggle only when a
@@ -1714,6 +1733,10 @@ static void tail_track_run(uint64_t now) {
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             step_end_t end;
+            if (toggle_left_out(&due, &end)) {
+                tail_frame(pos, &end); /* the later ones keep their times */
+                continue;
+            }
             if (!send_step(&due, TAIL_NR(pos), 1, &end)) return; /* cancelled, or a new transition took over */
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
@@ -2009,7 +2032,7 @@ static void main_step_send(size_t i) {
     out = g_queue[i];
     if (!out.retried) g_step_began_ms = get_now_ms();
     step_end_t end;
-    if (!send_step(&out, (int)i + 1, 0, &end)) return; /* cancelled */
+    if (!toggle_left_out(&out, &end) && !send_step(&out, (int)i + 1, 0, &end)) return; /* cancelled */
     uint32_t delay = out.delay_ms ? out.delay_ms : 50;
     if (end.rc == 0 && out.type == STEP_ACT_DEVICE_CMD && out.hold_ms > 0) delay += hw_hold_clamp_ms((long)out.hold_ms);
     g_next_deadline_ms = get_now_ms() + delay;
@@ -2103,6 +2126,10 @@ typedef struct {
     size_t nmain, nbg;
     uint32_t switched_ms, end_ms;
 } orch_plan_t;
+/* The devices the last plan was built from (g_warm then). Static: room for every device, not on a
+ * request thread's stack. Queue lock. */
+static orch_warm_t g_hint[ORCH_WARM_MAX];
+static size_t g_hint_n;
 
 static void plan_free(orch_plan_t *p) {
     free(p->main);
@@ -2133,8 +2160,6 @@ static int state_fresh(const char *device_id, int on, long long read_ms, int lin
 /* Builds the plan from the activity the Hub is in to target_id, with the devices known to be on or
  * off; it takes over a transition that runs, and drops a tail that waits (queue lock held) */
 static int plan_build(const char *target_id, orch_plan_t *p) {
-    /* static: room for every device, under the queue lock (not on a request thread's stack) */
-    static orch_warm_t hint[ORCH_WARM_MAX];
     memset(p, 0, sizeof(*p));
     p->main = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
     p->bg = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
@@ -2150,7 +2175,8 @@ static int plan_build(const char *target_id, orch_plan_t *p) {
     orch_takeover_t take = {.interrupted = busy && strcmp(cut, cur) != 0 ? cut : NULL,
                             .stop_done = busy ? g_stop_done : 0,
                             .fresh = state_fresh};
-    orch_build_set_warm(hint, warm_hint(hint));
+    g_hint_n = warm_hint(g_hint);
+    orch_build_set_warm(g_hint, g_hint_n);
     if (busy || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
     int rc = orch_build_steps(cur, target_id, p->main, ORCH_MAX_STEPS, &p->nmain,
                               p->bg, ORCH_MAX_STEPS, &p->nbg, &p->switched_ms, &p->end_ms);
@@ -2176,12 +2202,43 @@ static void plan_note_power(const orch_step_t *s) {
     if (i >= 0) g_warm[i].seq = 1;
 }
 
+static const orch_step_t *plan_step(const orch_plan_t *p, size_t i) {
+    return i < p->nmain ? &p->main[i] : &p->bg[i - p->nmain].step;
+}
+
+/* All the devices the plan switches. One it switches off and on again (the start sequence of an
+ * activity that does not list it) is on now: only a device that is on has a step that switches it
+ * off. */
+static void plan_note_devices(const orch_plan_t *p) {
+    size_t n = p->nmain + p->nbg;
+    for (size_t i = 0; i < n; i++) {
+        const orch_step_t *s = plan_step(p, i);
+        int also_off = 0;
+        for (size_t k = 0; s->power_dir == ORCH_DIR_ON && k < n && !also_off; k++)
+            also_off = plan_step(p, k)->power_dir == ORCH_DIR_OFF && strcmp(plan_step(p, k)->power_dev, s->power_dev) == 0;
+        if (!also_off) plan_note_power(s);
+    }
+}
+
+/* A power command from before the plan, sent while only the activity said how its device was: what
+ * that was, before another activity is the current one. Its refusal then puts the device right in the
+ * list (power_undo()). */
+static void flight_settle(void) {
+    for (int i = 0; i < ORCH_FLIGHT_MAX; i++) {
+        orch_flight_t *f = &g_flight[i];
+        if (!f->token || !f->power_noted || f->power_was >= 0) continue;
+        for (size_t k = 0; k < g_hint_n; k++)
+            if (strcmp(g_hint[k].device_id, f->power_dev) == 0) f->power_was = (int8_t)g_hint[k].used;
+    }
+}
+
 /* The plan becomes what runs: the steps of the transition it takes over, and a waiting tail, are
  * dropped */
 static int plan_start(const orch_plan_t *p) {
     if (tail_waiting()) ORCH_LOG("Orch: the steps of the last switch not sent yet are dropped");
-    for (size_t i = 0; i < p->nmain; i++) plan_note_power(&p->main[i]);
-    for (size_t i = 0; i < p->nbg; i++) plan_note_power(&p->bg[i].step);
+    flight_settle();
+    for (size_t i = 0; i < g_warm_n; i++) g_warm[i].learned = 0; /* the plan was built from it */
+    plan_note_devices(p);
     g_failed_steps = 0;
     if (orch_enqueue_steps(p->main, p->nmain) != 0) return -1;
     orch_enqueue_bg_steps(p->bg, p->nbg, p->nmain);
@@ -2500,14 +2557,24 @@ static int warm_set(const char *id, int on, uint64_t ready_ms) {
     snprintf(g_warm[i].id, sizeof(g_warm[i].id), "%s", id);
     g_warm[i].on = on;
     g_warm[i].ready_ms = on ? ready_ms : 0;
+    g_warm[i].learned = 0;
     return i;
 }
 
+/* How the device is was found out just now: a plan that was built before did not know it */
+static void warm_learn(const char *id, int on, uint64_t ready_ms) {
+    int i = warm_set(id, on, ready_ms);
+    if (i >= 0) g_warm[i].learned = 1;
+}
+
 /* Nothing is left to send: from here on the activity says which devices are on, as before; not after
- * a transition that ended on the way */
+ * a transition that ended on the way. A device-power job no longer counts then, so neither does a
+ * refusal of its command, nor that of a command that did not change what the activity says. */
 static void warm_end(void) {
-    if (g_queue_len == 0 && g_bg_len == 0 && !g_device_job[0] && !orch_is_busy() && !g_queued_act[0] &&
-        !g_left_act[0]) g_warm_n = 0;
+    if (g_queue_len || g_bg_len || g_device_job[0] || orch_is_busy() || g_queued_act[0] || g_left_act[0]) return;
+    g_warm_n = 0;
+    for (int i = 0; i < ORCH_FLIGHT_MAX; i++)
+        if (g_flight[i].job || g_flight[i].power_was < 0) g_flight[i].power_noted = 0;
 }
 
 /* The step went out: what it changed at its device. A device-power job (job: its id) keeps its own

@@ -30,6 +30,8 @@
  * 15. a power command whose refusal comes later: the device is as it was before it, whatever was
  *     sent since
  * 16. abort on a tail step: the power steps behind it still go out
+ * 17. what the Hub finds out after it has built a plan: a toggle of it that is one too many is left
+ *     out, on both tracks, and the steps behind it keep their times
  */
 #include <time.h>
 #include <pthread.h>
@@ -164,6 +166,11 @@ int load_activity_inventory(struct activity_inventory *inv) {
     START("Command", "tv", "Hdmi2", 100);
     a->start_steps[a->start_count - 1].hold_ms = 2000;
     START("Command", "spk", "Volume", 100);
+    a = act(inv, "T", "tv", NULL, NULL); /* switches a device it does not list */
+    START("Command", "amp", "PowerToggle", 300);
+    a = act(inv, "D", "spk", NULL, NULL); /* a device that needs its toggle twice */
+    START("Command", "lamp", "PowerToggle", 300);
+    START("Command", "lamp", "PowerToggle", 300);
     for (int i = 0; s_deleted && i < inv->count; i++)
         if (strcmp(inv->items[i].id, s_deleted) == 0) inv->items[i] = inv->items[--inv->count];
     return 0;
@@ -206,7 +213,15 @@ int device_state_power(const char *device, long long *read_ms, int *link) {
     *link = s_state.link;
     return s_state.id && strcmp(s_state.id, device) == 0 ? s_state.on : -1;
 }
-cJSON *device_state_entries(const char *device) { (void)device; return cJSON_CreateArray(); }
+cJSON *device_state_entries(const char *device) {
+    cJSON *arr = cJSON_CreateArray();
+    if (!s_state.id || strcmp(s_state.id, device) != 0) return arr;
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "power", s_state.on ? "on" : "off");
+    cJSON_AddBoolToObject(e, "available", 1);
+    cJSON_AddItemToArray(arr, e);
+    return arr;
+}
 
 /* ---- driving ------------------------------------------------------------------------------------- */
 static int busy_or_sending(void) { return orch_is_busy() || orch_is_sending(); }
@@ -672,6 +687,39 @@ static void t_job(void) {
     check_sends("send tv/PowerOff | send amp/Mute | send tv/Hdmi2 | send tv/PowerOn | send box/Home | send box/Select | "
                 "send amp/PowerToggle | send tv/Hdmi2",
                 "B powers it on");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    go("C");
+    run_to("send lamp/PowerToggle");
+    late(s_late_token, "failed");
+    go("A");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a job's toggle refused after C took it over: the amp is off, A powers it on");
+    from("A");
+    orch_power_device("amp", 0, 0, &info, NULL);
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    go("C");
+    run_to("send amp/PowerToggle"); /* C powers it on again */
+    run_ms(5);
+    late(s_late_token, "failed");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a refused toggle of a device only A said was on, and one after it: the amp is off");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    run_out();
+    go("A");
+    late(s_late_token, "failed");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a job that has ended does not count, nor does its refusal: A powers the amp on");
 }
 
 static void t_rest(void) {
@@ -999,6 +1047,50 @@ static void t_late(void) {
     go("-1");
     run_out();
     check(count("send amp/PowerToggle") == 1, "nor for a toggle: the amp is off");
+    from("-1");
+    go("C");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    run_ms(5);
+    late(s_late_token, "skipped");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "a command left out for its host did not switch anything either");
+    for (int cancel = 0; cancel < 2; cancel++) {
+        from("A");
+        state("amp", 0);
+        orch_repair_activity("A", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0);
+        s_late = 1;
+        run_to("send amp/PowerToggle"); /* the state asks for it */
+        s_late = 0;
+        run_ms(5);
+        s_state.id = NULL;
+        if (cancel) orch_cancel();
+        late(s_late_token, "failed");
+        go("-1");
+        run_out();
+        check(count("send amp/PowerToggle") == 1, cancel ? "also after Help was cancelled"
+                                                         : "a toggle Help sent, because the state says off, is refused: the amp is off");
+    }
+    orch_device_power_info_t info;
+    for (int k = 0; k < 2; k++) { /* the user powers the amp on after a cancelled start: it was off */
+        from("-1");
+        go("A");
+        s_late = 1;
+        run_to("send amp/PowerToggle");
+        unsigned start = s_late_token;
+        orch_cancel();
+        orch_tick();
+        orch_power_device("amp", 1, 0, &info, NULL);
+        run_out();
+        s_late = 0;
+        late(k ? s_late_token : start, "failed");
+        go("-1");
+        run_out();
+        check(count("send amp/PowerToggle") == 3 - k, k ? "a refusal of the job's own toggle once the job is over: the amp is off"
+                                                         : "an old refusal after a newer device-power job: the job's word counts, the amp goes off");
+    }
 }
 
 static void t_tail_abort(void) {
@@ -1036,8 +1128,63 @@ static void t_tail_abort(void) {
     check_sends("send tv/Hdmi2 | send tv/Menu | send tv/Off", "a macro with a power step goes out whole");
 }
 
+static void t_left_out(void) {
+    printf("[-] 17. a toggle that is one too many\n");
+    from("-1");
+    go("A");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    run_out();
+    go("B"); /* its stop tail toggles the amp after 5 s */
+    run_to("send box/Home");
+    late(s_late_token, "failed");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "the amp's power on is refused while its power off waits in the tail: left out");
+    check(in("B") && g_failed_steps == 0, "that is no failure");
+    from("-1");
+    go("C");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    unsigned first = s_late_token;
+    run_to("send lamp/PowerToggle");
+    run_ms(5);
+    go("H");
+    long t = (long)(s_now_ms - s_t0);
+    orch_step_result(first, "failed", "timed out");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && count("send lamp/PowerToggle") == 2, "the same on the main track; the lamp goes off");
+    long off = -1;
+    for (int i = 0; i < s_nrec; i++)
+        if (strcmp(s_rec[i].text, "send lamp/PowerToggle") == 0) off = (long)(s_rec[i].ms - s_t0);
+    check(off - t == 100, "after the gap of the step that was left out");
+    from("-1");
+    go("C");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    run_out();
+    go("T"); /* the amp goes off, and T's own sequence toggles it again */
+    late(s_late_token, "failed");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a plan that switches a device off and on: only the first toggle is left out");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    run_ms(5);
+    go("C");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "without a refusal every toggle goes out");
+    from("-1");
+    go("D");
+    run_out();
+    check(count("send lamp/PowerToggle") == 2, "also two in a row to one device");
+}
+
 int main(void) {
-    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"}]}");
+    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
     s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
     t_stop_during_start();
@@ -1056,6 +1203,7 @@ int main(void) {
     t_cancel();
     t_late();
     t_tail_abort();
+    t_left_out();
     orch_cancel();
     unlink("/tmp/activity_target");
     unlink("/tmp/activity_state");
