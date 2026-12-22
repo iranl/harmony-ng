@@ -20,7 +20,8 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{HubEvent, Reply, ReplyError};
 use locate::{
-    bundle_root, bundled_python, find_python, remote_script, script_beside_app, PythonError,
+    bundle_root, bundled_python, diagnose_script, find_python, remote_script, script_beside_app,
+    PythonError,
 };
 use runner::{
     Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
@@ -148,7 +149,12 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
     let bundle = bundle_root(&script).map(Path::to_path_buf);
     let script = match options {
         StartOptions::Hub { .. } => script,
-        StartOptions::Remote => remote_beside(&script, bundle.as_deref())?,
+        StartOptions::Remote { .. } => remote_beside(&script, bundle.as_deref())?,
+        StartOptions::Diagnose { .. } => {
+            diagnose_script(&script).map_err(|path| CommandError::ScriptMissing {
+                path: path.display().to_string(),
+            })?
+        }
     };
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python,
@@ -242,9 +248,26 @@ fn cancel(state: State<'_, AppState>) {
     state.with_run(Run::cancel);
 }
 
+/// Skips the backup the run is taking: its tool asks first when no other is on the computer.
 #[tauri::command]
-fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandError> {
-    let lines = state.with_run(Run::log).ok_or(CommandError::NoLog)?;
+fn skip_backup(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state
+        .with_run(Run::skip_backup)
+        .unwrap_or(Ok(()))
+        .map_err(|error| CommandError::Write {
+            detail: error.to_string(),
+        })
+}
+
+/// Writes the last run's log to `path`, under the lines of `summary` (the findings of diagnostics).
+#[tauri::command]
+fn export_log(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    summary: Vec<String>,
+) -> Result<(), CommandError> {
+    let mut lines = summary;
+    lines.extend(state.with_run(Run::log).ok_or(CommandError::NoLog)?);
     let mut text = lines.join("\n");
     text.push('\n');
     std::fs::write(&path, text).map_err(|error| CommandError::Write {
@@ -312,7 +335,15 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, discover, usb_state, answer, cancel, export_log, quit
+            setup,
+            start,
+            discover,
+            usb_state,
+            answer,
+            cancel,
+            skip_backup,
+            export_log,
+            quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -351,6 +382,9 @@ mod tests {
             Ok(())
         }
         fn cancel(&self) {}
+        fn skip_backup(&self) -> std::io::Result<()> {
+            Ok(())
+        }
         fn shutdown(&self) {
             self.started.send(()).unwrap();
             let _ = self.end.lock().unwrap().recv();

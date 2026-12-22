@@ -22,6 +22,16 @@ pub const SCRIPT_NAME: &str = "install_hub.py";
 /// `remote/` (scripts/package_installer.py).
 pub const REMOTE_SCRIPTS: [&str; 2] = ["tools/install_remote.py", "remote/tools/install_remote.py"];
 
+/// The diagnostics script, beside install_hub.py (`script`), or where it was looked for.
+pub fn diagnose_script(script: &Path) -> Result<PathBuf, PathBuf> {
+    let path = script.with_file_name("diagnose.py");
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(path)
+    }
+}
+
 /// The remote installer of `bundle` (the folder of install_hub.py's `tools/`), or the first place
 /// it was looked for.
 pub fn remote_script(bundle: &Path) -> Result<PathBuf, PathBuf> {

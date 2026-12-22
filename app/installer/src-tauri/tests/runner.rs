@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
     AnswerValue, Event, HubEvent, HubKind, LogLevel, LogSource, PromptEvent, PromptKind, Reply,
-    ReplyError, ResultEvent, ResultStatus, StepId, StepStatus,
+    ReplyError, ResultEvent, ResultStatus, Rollback, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{
@@ -69,7 +69,8 @@ struct Started {
 fn start_with(scenario: &str, options: &StartOptions) -> Started {
     let script = match options {
         StartOptions::Hub { .. } => fake_script(),
-        StartOptions::Remote => fake_remote_script(),
+        StartOptions::Remote { .. } => fake_remote_script(),
+        StartOptions::Diagnose { .. } => fake_remote_script().with_file_name("fake_diagnose.py"),
     };
     let mut launch = Launch::python(&python(), &script, None, options);
     launch.args.extend(["--scenario".into(), scenario.into()]);
@@ -210,7 +211,7 @@ fn runs_a_whole_install_with_its_prompts() {
 
 #[test]
 fn runs_a_whole_remote_install_with_its_prompts() {
-    let fake = start_with("ok", &StartOptions::Remote);
+    let fake = start_with("ok", &StartOptions::Remote { skip_backup: false });
     let firmware = fake.until_prompt();
     assert_eq!(
         (firmware.id.as_str(), firmware.key.as_deref()),
@@ -259,7 +260,7 @@ fn asks_the_remote_installer_whether_a_hub_is_on_usb() {
 
 #[test]
 fn reports_a_failed_remote_step_with_its_hint() {
-    let fake = start_with("no_answer", &StartOptions::Remote);
+    let fake = start_with("no_answer", &StartOptions::Remote { skip_backup: false });
     let outputs = fake.rest();
     let error = result(&outputs).error.as_ref().unwrap();
     assert_eq!(
@@ -272,7 +273,7 @@ fn reports_a_failed_remote_step_with_its_hint() {
 #[cfg(unix)]
 #[test]
 fn cancel_stops_a_remote_install_with_its_own_result() {
-    let fake = start_with("interrupted", &StartOptions::Remote);
+    let fake = start_with("interrupted", &StartOptions::Remote { skip_backup: false });
     loop {
         if let Output::Event {
             event: Event::Step(step),
@@ -358,6 +359,7 @@ fn resumes_with_skipped_steps_on_the_hub_it_names() {
     let options = StartOptions::Hub {
         hub_ip: Some("192.0.2.10".into()),
         start_fresh: true,
+        skip_backup: false,
     };
     let fake = start_with("resume", &options);
     let mut skipped = Vec::new();
@@ -649,6 +651,86 @@ fn beats(remote: &Path, process: &str) -> u64 {
     std::fs::metadata(remote.join(format!("beat-{process}"))).map_or(0, |file| file.len())
 }
 
+/// Section 8.4 of #805: Skip while a backup runs. The tool sees the skip, asks as no other backup is
+/// there, and the run goes on and says that there is no way back.
+#[test]
+fn skips_a_running_backup_and_leaves_no_file() {
+    let options = StartOptions::Remote { skip_backup: false };
+    let mut launch = Launch::python(&python(), &fake_remote_script(), None, &options);
+    launch
+        .args
+        .extend(["--scenario".into(), "slow_backup".into()]);
+    let skip_file = launch.skip_file.clone().unwrap();
+    let fake = start_launch(launch);
+    loop {
+        if let Output::Event {
+            event: Event::Step(step),
+        } = fake.next()
+        {
+            if step.skippable {
+                break;
+            }
+        }
+    }
+    fake.run.skip_backup().unwrap();
+    fake.run
+        .skip_backup()
+        .expect("a second click changes nothing");
+    let question = fake.until_prompt();
+    assert!(question.label.contains("without a backup"));
+    fake.reply(&question.id, yes());
+    assert_eq!(fake.until_prompt().id, "switch");
+    fake.reply("switch", yes());
+    let outputs = fake.rest();
+    let result = result(&outputs);
+    assert_eq!(result.status, ResultStatus::Ok);
+    assert_eq!(result.rollback, Some(Rollback::None));
+    assert!(fake.logged("skipping the backup asked by the user"));
+    assert!(!skip_file.exists());
+}
+
+/// A skip asked once the backup is over: nobody reads its file, the run's end removes it.
+#[test]
+fn a_skip_nobody_read_leaves_no_file() {
+    let options = StartOptions::Remote { skip_backup: false };
+    let mut launch = Launch::python(&python(), &fake_remote_script(), None, &options);
+    launch
+        .args
+        .extend(["--scenario".into(), "interrupted".into()]);
+    let skip_file = launch.skip_file.clone().unwrap();
+    let fake = start_launch(launch);
+    fake.next();
+    fake.run.skip_backup().unwrap();
+    assert!(skip_file.exists());
+    fake.run.cancel();
+    fake.rest();
+    assert!(!skip_file.exists());
+    fake.run.skip_backup().unwrap();
+    assert!(!skip_file.exists(), "nor after the end");
+}
+
+/// Section 8.3 of #805: diagnostics run as an install does (a log to export, Cancel), but end with
+/// findings instead of a device.
+#[test]
+fn diagnostics_send_their_findings() {
+    let fake = start_with("ok", &StartOptions::Diagnose { hub_ip: None });
+    let outputs = fake.rest();
+    let checks = outputs
+        .iter()
+        .filter(|output| {
+            matches!(
+                output,
+                Output::Event {
+                    event: Event::Check(_)
+                }
+            )
+        })
+        .count();
+    assert!(checks > 5, "{outputs:#?}");
+    assert!(result(&outputs).diagnosed);
+    assert!(fake.logged(r#""type":"check""#));
+}
+
 /// Issue #805: Cancel during the backup of a remote's switch to Linux 6.18 ends install_remote.py,
 /// install_remote_kernel6.py and the ssh that reads the volume, on Windows too, and nothing is
 /// written to the remote's "kernel" volume; the backup it cut is not left as a complete one (section
@@ -660,7 +742,7 @@ fn cancel_during_the_switch_backup_ends_every_tool_and_writes_no_kernel() {
         &python(),
         &fake_switch_script(),
         None,
-        &StartOptions::Remote,
+        &StartOptions::Remote { skip_backup: false },
     );
     launch.args.extend([
         "--remote".into(),

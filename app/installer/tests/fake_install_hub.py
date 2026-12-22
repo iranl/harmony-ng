@@ -478,6 +478,7 @@ def main():
     )
     parser.add_argument("--hub-ip")
     parser.add_argument("--start-fresh", action="store_true")
+    parser.add_argument("--no-backup", action="store_true")
     args = parser.parse_args()
     if args.discover:
         return discover(args.discovery)
