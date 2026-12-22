@@ -2,7 +2,7 @@
   import checkIcon from '@phosphor-icons/core/assets/regular/check.svg?raw';
   import type { Snippet } from 'svelte';
   import { phosphorPaths } from '../icons/phosphor';
-  import Button from './Button.svelte';
+  import Button, { type ButtonSize } from './Button.svelte';
   import Icon from './Icon.svelte';
 
   export interface MenuItem {
@@ -21,11 +21,14 @@
     onselect: (id: string) => void;
     /** Content of the trigger button; falls back to the label. */
     trigger?: Snippet;
+    /** Tooltip of the trigger, for one that shows an icon alone. */
+    title?: string;
+    size?: ButtonSize;
     /** The side of the trigger the menu lines up with. */
     align?: 'start' | 'end';
   }
 
-  let { label, items, onselect, trigger, align = 'end' }: Props = $props();
+  let { label, items, onselect, trigger, title, size, align = 'end' }: Props = $props();
 
   const checkPaths = phosphorPaths(checkIcon);
 
@@ -175,6 +178,8 @@
   <Button
     variant="text"
     bind:element={triggerElement}
+    {title}
+    {size}
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={open ? menuId : undefined}
