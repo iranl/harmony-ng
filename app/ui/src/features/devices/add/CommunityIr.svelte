@@ -64,7 +64,9 @@
   /** Ticks the codes in the climate choice: a new choice is a new rule, which ticks them again. */
   const climatePick = $derived.by(() => {
     if (!opened || !climate) return undefined;
-    const byName = new Map(opened.commands.map((each) => [each.name, each]));
+    const byName = new Map(
+      opened.commands.filter(({ code }) => code !== '').map((each) => [each.name, each]),
+    );
     const chosen = climate;
     return ({ name }: { name: string }) => climateMatch(byName.get(name) ?? {}, chosen);
   });
@@ -180,15 +182,8 @@
         {test}
         {addAll}
         pick={climatePick}
-        maxCommands={climateStates ? REMOTE_COMMANDS_MAX : undefined}
       />
     {/key}
-    <p class="note">
-      {t('command_add.community_readable', {
-        count: formatNumber(opened.commands.filter(({ code }) => code !== '').length),
-        total: formatNumber(opened.commands.length),
-      })}
-    </p>
   {/if}
 {/if}
 

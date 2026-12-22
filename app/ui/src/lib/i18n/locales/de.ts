@@ -367,6 +367,25 @@ const de: Catalog = {
       other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
     },
     unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+    or: 'oder',
+    sso_default: 'Single Sign-on',
+    sso: {
+      state:
+        'Die Anmeldung hat zu lange gedauert oder wurde auf einer anderen Seite begonnen. Bitte noch einmal versuchen.',
+      denied: 'Die Anmeldung wurde beim Identity Provider abgebrochen.',
+      provider:
+        'Der Identity Provider war nicht erreichbar oder hat die Anmeldung abgelehnt. Einzelheiten stehen im Log des Hubs.',
+      id_token:
+        'Die Antwort des Identity Providers hat die Prüfung nicht bestanden. Einzelheiten stehen im Log des Hubs.',
+      clock:
+        'Die Uhr des Hubs ist noch nicht gestellt. Bitte in einer Minute noch einmal versuchen.',
+      no_role: 'Dein Konto hat auf diesem Hub keine Rolle.',
+      disabled: 'Single Sign-on ist ausgeschaltet oder wurde während der Anmeldung geändert.',
+      auth_off: 'Single Sign-on braucht eingeschaltete Authentifizierung.',
+      locked: 'Zu viele fehlgeschlagene Anmeldungen. Bitte gleich noch einmal versuchen.',
+      handoff: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte erneut anmelden.',
+      internal: 'Die Anmeldung ist auf dem Hub fehlgeschlagen. Bitte noch einmal versuchen.',
+    },
   },
   settings: {
     hub: 'Hub',
@@ -434,6 +453,29 @@ const de: Catalog = {
     name_taken: 'Ein Konto mit diesem Namen gibt es schon.',
     password_required: 'Geben Sie ein Passwort ein.',
     password_too_long: 'Das Passwort ist zu lang: höchstens 128 Byte.',
+    sso: 'Single Sign-on (OpenID Connect)',
+    sso_help:
+      'Anmeldung mit einem Konto deines Identity Providers (Keycloak, Authentik, ...). Die Anmeldung mit Passwort bleibt möglich.',
+    sso_needs_sign_in:
+      'Schalte zuerst die Authentifizierung ein: Single Sign-on wird nur angeboten, solange sie an ist.',
+    sso_provider: 'Identity Provider',
+    sso_offered: 'Angeboten als „{label}“',
+    sso_not_offered: 'Nicht angeboten',
+    sso_load_failed: 'Die Einstellungen für Single Sign-on konnten nicht geladen werden.',
+    sso_enabled: 'Anmeldung mit OpenID Connect anbieten',
+    sso_issuer: 'Issuer-URL',
+    sso_client_id: 'Client-ID',
+    sso_client_secret: 'Client-Secret (nur bei vertraulichen Clients)',
+    sso_secret_kept: 'Gespeichert: leer lassen, um es zu behalten',
+    sso_redirect_uri: 'Redirect-URI (beim Provider dieselbe)',
+    sso_redirect_hint: 'Für diese Adresse: {uri}',
+    sso_label: 'Text der Schaltfläche',
+    sso_role_claim: 'Claim mit den Rollen',
+    sso_admin_values: 'Werte für Admin (durch Komma getrennt)',
+    sso_user_values: 'Werte für Bediener (durch Komma getrennt)',
+    sso_username_claim: 'Claim mit dem Benutzernamen',
+    sso_scopes: 'Zusätzliche Scopes',
+    sso_saved: 'Einstellungen für Single Sign-on gespeichert',
   },
   tokens: {
     title: 'Zugriffstoken',
@@ -756,6 +798,18 @@ const de: Catalog = {
     paste_unreadable:
       'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
     paste_sent_as: 'Gesendet als',
+    paste_what: 'Was einfügen',
+    paste_one: 'Ein Code',
+    paste_list: 'Eine Liste von Befehlen',
+    paste_list_text: 'Befehle, einer pro Zeile',
+    paste_list_hint:
+      'In jeder Zeile ein Name, dann sein Code: Pronto-Hex, NEC- oder Samsung-Hex (0x20DF10EF), ein Rohcode, ein G:-Keycode, Zeiten oder Broadlink-Base64. Zeilen einer irdb-CSV-Datei gehen auch.',
+    paste_list_preview: 'Vorschau',
+    paste_list_commands: 'Befehle der eingefügten Liste',
+    paste_line: 'Zeile {line}',
+    paste_why_no_code: 'Kein für die App lesbarer Code in dieser Zeile.',
+    paste_why_no_name: 'Kein Name vor dem Code.',
+    paste_why_name_used: 'Name weiter oben in der Liste schon verwendet.',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
@@ -776,7 +830,18 @@ const de: Catalog = {
       one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
       other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
     },
-    import_unsupported: 'Nicht unterstützt',
+    import_skipped: 'Übersprungen',
+    import_readable: '{count} dieser {total} Befehle können importiert werden.',
+    import_why_protocol:
+      'Unbekanntes Protokoll: Die App kann daraus keinen Code für den Hub machen.',
+    import_why_malformed: 'Fehlerhafter Code: Er ist abgeschnitten oder ungültig.',
+    import_why_long: 'Zu lang: Der Hub sendet höchstens 2048 Zeiten und 9,5 Sekunden.',
+    import_why_same: 'Gleicher Code wie {command}, schon in dieser Liste.',
+    import_why_name_taken:
+      'Das Gerät hat unter diesem Namen einen anderen Code: Zum Ersetzen ankreuzen.',
+    import_why_has_code: 'Das Gerät hat diesen Code schon, als {command}.',
+    import_why_full:
+      'Über der Grenze: Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts.',
     community_tab: 'Community-Datenbanken',
     community_notice:
       'Durchsucht Infrarot-Datenbanken der Community im Internet (GitHub, über jsDelivr): Flipper-IRDB, probonopd/irdb, LIRC-Fernbedienungen und SmartIR.',
@@ -795,7 +860,6 @@ const de: Catalog = {
     community_other_files: 'Andere Dateien',
     community_commands: 'Befehle von {file}',
     community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
-    community_readable: 'Der Hub kann {count} dieser {total} Befehle senden.',
     community_kind_keycode: 'Harmony-Keycode',
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
@@ -3078,6 +3142,7 @@ const de: Catalog = {
     key_green: 'Grün',
     key_yellow: 'Gelb',
     key_blue: 'Blau',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Merkliste',
     key_assistant: 'Assistent',
     key_settings: 'Einstellungen',

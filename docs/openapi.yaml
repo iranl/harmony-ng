@@ -20,7 +20,9 @@ info:
     the LAN is admin and no credentials are needed, hence the empty alternative in the global
     `security`. Once it is on, every route under `/api/` (and the legacy `/ir/`, `/bt/`,
     `/export/`, `/import`, `/wifi`, `/ethernet`, `/system`, `/mqtt` names) needs `basicAuth` or
-    `bearerAuth`, except `POST /api/auth/token` and `GET /health`. Accounts with the `user` role may
+    `bearerAuth`, except `POST /api/auth/token`, `GET /api/auth/providers`, the OpenID Connect
+    login routes (`GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback`,
+    `POST /api/auth/oidc/handoff`) and `GET /health`. Accounts with the `user` role may
     call only the routes listed in API.md 11.5. Requests from the Hub itself (127.0.0.1) are
     always admin.
 
@@ -800,6 +802,218 @@ paths:
                 retry_after: 4
         '500':
           description: The session token could not be created
+
+  /api/auth/providers:
+    get:
+      tags:
+        - Authentication & Users
+      summary: Ways to log in besides a password
+      description: Needs no credentials. Holds the OpenID Connect login while its settings are
+        complete and authentication is on (API.md 11.7), else the list is empty; the web UI shows
+        a button with `label` that opens `login_url`.
+      security: []
+      responses:
+        '200':
+          description: The login providers
+          content:
+            application/json:
+              example:
+                ok: true
+                providers:
+                  - id: oidc
+                    label: Single sign-on
+                    login_url: /api/auth/oidc/login
+
+  /api/auth/oidc/login:
+    get:
+      tags:
+        - Authentication & Users
+      summary: Start an OpenID Connect login
+      description: Needs no credentials. Redirects the browser to the provider's authorization
+        endpoint (authorization code flow with PKCE S256, a one-time state and nonce, valid 10
+        minutes), and sets the cookie `hng_oidc` (the SHA-256 of the state) that the callback
+        requires from the same browser. When the login is not offered or the provider cannot be
+        reached (one discovery at a time, a failed one not tried again for 30 seconds), redirects
+        to `/app/#oidc_error=<reason>` instead.
+      security: []
+      responses:
+        '302':
+          description: To the provider, or back to the app with `#oidc_error=` (`disabled`,
+            `auth_off`, `provider`, `internal`)
+
+  /api/auth/oidc/callback:
+    get:
+      tags:
+        - Authentication & Users
+      summary: Return from the OpenID Connect provider
+      description: Needs no credentials, and is the one route let through the cross-site check
+        (the provider's page sends the browser here); the state value ties it to a login this
+        Hub started, and each state is good once. Exchanges the code at the token endpoint, checks
+        the ID token, maps its claims to a role and starts a session. Redirects to
+        `/app/#oidc_handoff=<code>` (32 hex characters, for `POST /api/auth/oidc/handoff`) or to
+        `/app/#oidc_error=<reason>`, and clears the cookie `hng_oidc`. Without that cookie, or with
+        another login's, it answers `state` and leaves the login unused. Under the same failed-login
+        limiter as `POST /api/auth/token`.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        '302':
+          description: To `/app/#oidc_handoff=<code>`, or to `/app/#oidc_error=` with `state` (unknown,
+            used or older than 10 minutes), `denied` (the user cancelled), `provider` (discovery
+            or token request failed), `id_token` (a check of the ID token failed), `clock` (the
+            Hub's clock is not set), `no_role` (no claim value maps to a role), `disabled`
+            (switched off or changed during the login), `locked` (failed-login limiter),
+            `internal`
+
+  /api/auth/oidc/handoff:
+    post:
+      tags:
+        - Authentication & Users
+      summary: Trade a login code for a session token
+      description: Needs no credentials. The code from the callback's redirect, good once, for 60
+        seconds, from the address the callback came from. The answer is the one of
+        `POST /api/auth/token`; the account name is `oidc:` and the claim set as
+        `username_claim`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  example: 7f3c0a9e2b4d6c8e1a3f5b7d9c0e2a4b
+      responses:
+        '200':
+          description: Session token issued
+          content:
+            application/json:
+              example:
+                ok: true
+                access_token: "hht_018f3a9e2c4d8b7a1e5f..."
+                token_type: "Bearer"
+                expires_in: 86400
+                username: "oidc:alice"
+                role: admin
+        '401':
+          description: Code unknown, used, expired or from another address
+
+  /api/auth/oidc/config:
+    get:
+      tags:
+        - Authentication & Users
+      summary: OpenID Connect settings
+      description: Admin only. The client secret is never returned, only `has_client_secret`.
+        `redirect_uri_hint` is the redirect URI for the address the request was sent to.
+      security:
+        - bearerAuth: []
+        - basicAuth: []
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              example:
+                ok: true
+                enabled: true
+                usable: true
+                auth_enabled: true
+                issuer: https://auth.example.org/realms/home
+                client_id: harmony-hub
+                has_client_secret: true
+                redirect_uri: http://192.168.1.100:8089/api/auth/oidc/callback
+                scopes: profile
+                username_claim: preferred_username
+                role_claim: groups
+                admin_values: [hub-admins]
+                user_values: [family]
+                label: Single sign-on
+                redirect_uri_hint: http://192.168.1.100:8089/api/auth/oidc/callback
+    put:
+      tags:
+        - Authentication & Users
+      summary: Change the OpenID Connect settings
+      description: Admin only (`POST` works too). Fields left out keep their value;
+        `client_secret` is replaced when sent (an empty string removes it). `issuer` must be an
+        `https://` URL and `redirect_uri` must end in `/api/auth/oidc/callback`. With `enabled`
+        true, `issuer`, `client_id`, `redirect_uri`, `role_claim` and at least one value in
+        `admin_values` or `user_values` are needed. Sessions made with the old settings end at
+        their next request (a new `label` ends none). The answer is the one of `GET`.
+      security:
+        - bearerAuth: []
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                issuer:
+                  type: string
+                  maxLength: 255
+                client_id:
+                  type: string
+                  maxLength: 127
+                client_secret:
+                  type: string
+                  maxLength: 255
+                redirect_uri:
+                  type: string
+                  maxLength: 255
+                scopes:
+                  type: string
+                  description: Asked for besides `openid`, separated by spaces
+                  default: profile
+                username_claim:
+                  type: string
+                  default: preferred_username
+                role_claim:
+                  type: string
+                  description: Claim with the role values, dots for nested objects (`realm_access.roles`)
+                  default: groups
+                admin_values:
+                  type: array
+                  maxItems: 16
+                  items:
+                    type: string
+                    maxLength: 64
+                user_values:
+                  type: array
+                  maxItems: 16
+                  items:
+                    type: string
+                    maxLength: 64
+                label:
+                  type: string
+                  maxLength: 63
+                  default: Single sign-on
+      responses:
+        '200':
+          description: Saved; the settings as `GET` returns them
+        '400':
+          description: A field is invalid (named in `error`)
+        '500':
+          description: config/oidc.json could not be written
 
   /api/auth/logout:
     post:
