@@ -94,6 +94,8 @@ python3 "$SCRIPT_DIR/test_install_remote.py"
 python3 "$SCRIPT_DIR/test_setup_remote_driver.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links
 python3 "$SCRIPT_DIR/test_release_bundle_docs.py"
+# docs/RELEASE_TESTS.md and its issue form list the same checks
+python3 "$SCRIPT_DIR/test_release_checklist.py"
 
 # Test groups of the host tools kept in their own files (tests/suite.d/*host-tools*.sh)
 for suite_part in "$SCRIPT_DIR"/suite.d/*host-tools*.sh; do
