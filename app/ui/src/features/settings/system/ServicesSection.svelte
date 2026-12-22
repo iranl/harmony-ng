@@ -104,59 +104,59 @@
 </script>
 
 {#if visibleServices.length > 0}
-<SectionLabel label={t('services.title')} id="services-label" />
-{#if failed}
-  <p class="note">{t('services.load_failed')}</p>
-{/if}
-<ListGroup labelledby="services-label">
-  {#each rows as row (row.service)}
-    <ListRow
-      title={t(row.service === 'rf' ? 'services.rf' : 'services.bt')}
-      subtitle={row.service === 'rf' ? 'hub_rf' : 'hub_btstack'}
-    >
-      {#snippet trailing()}
-        <span class="controls">
-          <StatusDot tone={row.tone} label={row.state} />
-          <Button
-            size="small"
-            variant="tonal"
-            disabled={busy}
-            onclick={() => (asking = { service: row.service, enable: !row.enabled })}
-          >
-            {t(row.enabled ? 'services.turn_off' : 'services.turn_on')}
-          </Button>
-        </span>
-      {/snippet}
-    </ListRow>
-  {/each}
-</ListGroup>
+  <SectionLabel label={t('services.title')} id="services-label" />
+  {#if failed}
+    <p class="note">{t('services.load_failed')}</p>
+  {/if}
+  <ListGroup labelledby="services-label">
+    {#each rows as row (row.service)}
+      <ListRow
+        title={t(row.service === 'rf' ? 'services.rf' : 'services.bt')}
+        subtitle={row.service === 'rf' ? 'hub_rf' : 'hub_btstack'}
+      >
+        {#snippet trailing()}
+          <span class="controls">
+            <StatusDot tone={row.tone} label={row.state} />
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={busy}
+              onclick={() => (asking = { service: row.service, enable: !row.enabled })}
+            >
+              {t(row.enabled ? 'services.turn_off' : 'services.turn_on')}
+            </Button>
+          </span>
+        {/snippet}
+      </ListRow>
+    {/each}
+  </ListGroup>
 
-<Dialog
-  open={asking !== null}
-  destructive={asking?.enable === false}
-  title={t(
-    asking?.service === 'bt'
-      ? asking.enable
-        ? 'services.bt_on_title'
-        : 'services.bt_off_title'
-      : asking?.enable
-        ? 'services.rf_on_title'
-        : 'services.rf_off_title',
-  )}
-  message={t(
-    asking?.service === 'bt'
-      ? asking.enable
-        ? 'services.bt_on_message'
-        : 'services.bt_off_message'
-      : asking?.enable
-        ? 'services.rf_on_message'
-        : 'services.rf_off_message',
-  )}
-  confirmLabel={t(asking?.enable ? 'services.turn_on' : 'services.turn_off')}
-  cancelLabel={t('actions.cancel')}
-  onconfirm={() => void apply()}
-  oncancel={() => (asking = null)}
-/>
+  <Dialog
+    open={asking !== null}
+    destructive={asking?.enable === false}
+    title={t(
+      asking?.service === 'bt'
+        ? asking.enable
+          ? 'services.bt_on_title'
+          : 'services.bt_off_title'
+        : asking?.enable
+          ? 'services.rf_on_title'
+          : 'services.rf_off_title',
+    )}
+    message={t(
+      asking?.service === 'bt'
+        ? asking.enable
+          ? 'services.bt_on_message'
+          : 'services.bt_off_message'
+        : asking?.enable
+          ? 'services.rf_on_message'
+          : 'services.rf_off_message',
+    )}
+    confirmLabel={t(asking?.enable ? 'services.turn_on' : 'services.turn_off')}
+    cancelLabel={t('actions.cancel')}
+    onconfirm={() => void apply()}
+    oncancel={() => (asking = null)}
+  />
 {/if}
 
 <style>
