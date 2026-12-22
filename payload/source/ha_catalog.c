@@ -636,8 +636,9 @@ static cJSON *merged_device(const cJSON *e, const cJSON *stored, const char *new
         cJSON_AddItemToArray(cmds, merged_command(c, sc));
     }
     /* stored commands the entry no longer lists stay, not exported, after the listed ones */
+    const cJSON *stored_cmds = stored ? cJSON_GetObjectItemCaseSensitive(stored, "commands") : NULL;
     const cJSON *s;
-    cJSON_ArrayForEach(s, (stored ? cJSON_GetObjectItemCaseSensitive(stored, "commands") : (cJSON *)0)) {
+    cJSON_ArrayForEach(s, stored_cmds) {
         const char *sk = ha_key_of(s);
         int listed = 0;
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(e, "commands")) {
@@ -776,8 +777,9 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
                 }
             }
             /* stored commands the entry no longer lists, kept because something names them */
+            const cJSON *own_cmds = own ? cJSON_GetObjectItemCaseSensitive(own, "commands") : NULL;
             const cJSON *s;
-            cJSON_ArrayForEach(s, (own ? cJSON_GetObjectItemCaseSensitive(own, "commands") : (cJSON *)0)) {
+            cJSON_ArrayForEach(s, own_cmds) {
                 const char *sk = ha_key_of(s);
                 const char *sn = str_of(s, "name");
                 const cJSON *listed = NULL;

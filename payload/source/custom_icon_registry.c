@@ -38,7 +38,7 @@ static void normalize_name(const char *raw, char *out, size_t out_len) {
     const char *slash = strrchr(raw, '/');
     const char *base = slash ? slash + 1 : raw;
     size_t i = 0;
-    for (; base[i] && i < out_len - 1; i++) {
+    for (; i < out_len - 1 && base[i]; i++) {
         out[i] = (char)tolower((unsigned char)base[i]);
     }
     out[i] = '\0';

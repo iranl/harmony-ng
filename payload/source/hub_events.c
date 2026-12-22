@@ -110,6 +110,7 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) {
 void hub_events_dispatch(void) {
     for (;;) {
         queued_event_t ev;
+        // cppcheck-suppress uninitvar ; ev is copied whole from g_ring below
         hub_event_sink_fn fns[HUB_EVENTS_MAX_SINKS];
         void *users[HUB_EVENTS_MAX_SINKS];
         int nsinks;
