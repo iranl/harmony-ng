@@ -136,7 +136,7 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   device-power job (`docs/API.md` 4.4b) that a switch or a power off takes over sends all its
   commands, and only its wait is ended. A cancel (`docs/API.md` 4.5) stops both at once, as
   today: the commands not sent yet are dropped, and the input of a device whose walk was cut is
-  unknown, so the next start syncs it.
+  unknown, as after a Hub restart (`docs/API.md` 4.6a).
 - A switch to another activity requested during a transition takes over at the next step
   boundary as well (the latest request wins). Its steps are built from the devices that are on
   at that moment: the device state where a device has a source, else what the Hub itself sent,
