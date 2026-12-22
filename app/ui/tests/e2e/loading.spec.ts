@@ -43,7 +43,7 @@ for (const [locale, code] of [
 test.describe('a French browser', () => {
   test.use({ locale: 'fr-FR' });
 
-  test('loads another language when it is picked, from the same origin', async ({ page }) => {
+  test('loads another language when it is picked, and only that one', async ({ page }) => {
     const files = assetRequests(page);
     await a11yHub(page);
     await page.goto('/#/settings/app');
