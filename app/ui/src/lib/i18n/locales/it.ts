@@ -2231,6 +2231,7 @@ const it: Catalog = {
     power_off_help:
       'Passi che l’Hub esegue quando tutto si spegne e quando un’attività parte da Power Off.',
     next: 'Avanti: {step}',
+    next_short: 'Avanti',
     save: 'Salva attività',
     name: 'Nome',
     name_required: 'Dai un nome all’attività.',

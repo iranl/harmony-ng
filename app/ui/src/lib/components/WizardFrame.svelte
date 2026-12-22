@@ -96,6 +96,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-3);
     padding: var(--space-3) 0;
     border-top: 1px solid var(--divider);
@@ -104,5 +105,16 @@
 
   .spacer {
     flex: 1;
+  }
+
+  /* Back, Next and Save share a line of a 360 px phone. */
+  @media (max-width: 599px) {
+    .bar {
+      column-gap: var(--space-2);
+    }
+
+    .bar :global(.button) {
+      padding-inline: var(--space-4);
+    }
   }
 </style>

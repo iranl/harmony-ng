@@ -192,6 +192,7 @@ test('saves an activity of an older generation without losing a step', async ({ 
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');
 
+  await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.getByText('Steps: 2 on, 0 off')).toBeVisible();
   await page.getByRole('button', { name: 'Save activity' }).click();
@@ -201,6 +202,62 @@ test('saves an activity of an older generation without losing a step', async ({ 
     { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
     { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
   ]);
+});
+
+test('changes one value of an activity and saves it from its step', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities');
+  await page.getByRole('button', { name: 'More for Music' }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Records');
+  await save.click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  await expect(page.getByRole('list', { name: 'All activities' })).toContainText('Records');
+  expect(hub.posts.map(({ path }) => path)).toEqual(['activity-save']);
+});
+
+test('reaches Save with the keyboard, and takes the user to what stops it', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps' }).click();
+  await page.getByRole('button', { name: 'Add a command' }).click();
+  await page.getByRole('button', { name: 'Name and icon' }).click();
+
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await page.getByRole('button', { name: 'Next: Devices and roles' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Step 5 of 6')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Turn on, step 3: choose a command.');
+  // Said in the bar: in sight without scrolling, over a step longer than the window.
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeFocused();
+  expect(hub.posts).toEqual([]);
+});
+
+test('keeps Back, Next and Save on one line of a phone, in every language', async ({ page }) => {
+  await fakeHub(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities');
+  for (const locale of ['de', 'en', 'es', 'fr', 'it', 'nb', 'nl', 'nn']) {
+    await page.evaluate((code) => localStorage.setItem('harmony-ng.locale', code), locale);
+    await page.goto('/#/activities/2/edit');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator('.wizard-steps button').nth(1).click();
+
+    const buttons = page.locator('.wizard .bar button');
+    await expect(buttons).toHaveCount(3);
+    const boxes = await buttons.evaluateAll((all) => all.map((b) => b.getBoundingClientRect()));
+    expect(new Set(boxes.map(({ top }) => top)).size, `lines in ${locale}`).toBe(1);
+  }
 });
 
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
