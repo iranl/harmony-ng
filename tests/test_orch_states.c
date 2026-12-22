@@ -22,6 +22,8 @@
  * 11. a cancel in Timed: None
  * 12. the time a device-power job still runs counts the step's wait only while Timed
  */
+#include "orch_sandbox.h"
+
 #include "../payload/source/orchestrator.c"
 
 #include <stdio.h>
@@ -155,16 +157,10 @@ static orch_bg_step_t tail(int anchor, uint32_t offset, const char *dev, const c
     return b;
 }
 
-/* the clock before and after the last pass: whatever the pass timed, it timed from a "now" read
- * between the two */
-static uint64_t s_pass_from, s_pass_to;
-
 static void pass(void) {
-    s_pass_from = get_now_ms();
     queue_lock();
     orch_tick_locked();
     queue_unlock();
-    s_pass_to = get_now_ms();
 }
 
 /* the wait of the step in Timed is over */
@@ -194,11 +190,9 @@ static void begin(const char *current, const char *target, const orch_step_t *st
     s_progress[0] = '\0';
 }
 
-/* got is ms after the clock the last pass read: never earlier, and later only by as long as the
- * pass took (no fixed slack: a loaded machine makes the pass longer, not the check looser, and a
- * wait 25 ms too long, such as a default gap of 75 ms instead of 50, fails) */
+/* got is ms after the last pass (the clock is simulated and stands still: orch_sandbox.h) */
 static int in_pass(uint64_t got, uint64_t ms) {
-    return got >= s_pass_from + ms && got <= s_pass_to + ms;
+    return got == s_now_ms + ms;
 }
 
 /* ---- the states ------------------------------------------------------------------------------- */
@@ -233,7 +227,7 @@ static void test_main_track(void) {
 
     wait_over();
     pass();
-    uint64_t t = s_pass_to;
+    uint64_t t = s_now_ms;
     check(g_step_state == ORCH_STEP_DUE && g_current_step == 2 && s_nsent == 1,
           "6. the stop's Switched marker: the next step is Due, nothing goes out");
     check(in_pass(g_bg_queue[0].target_time_ms, 5000) && tail_state(&g_bg_queue[0], t) == ORCH_TAIL_TIMED,
@@ -333,26 +327,24 @@ static void test_cancel_and_job(void) {
     queue_lock();
     uint32_t left = job_left_ms();
     queue_unlock();
-    check(left >= 500 && left < 510, "12. Due: the steps left, not an older wait");
+    check(left == 500, "12. Due: the steps left, not an older wait");
     pass();
     queue_lock();
     left = job_left_ms();
     queue_unlock();
-    check(left >= 480 && left <= 500, "12. Timed: what is left of the step's wait, and the steps after it");
+    check(left == 500, "12. Timed: what is left of the step's wait, and the steps after it");
     orch_cancel();
 }
 
 int main(void) {
+    sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"}]}");
     orch_set_progress_callback(on_progress, NULL);
     test_main_track();
     test_macro_stop();
     test_tail_track();
     test_cancel_and_job();
-    unlink("/tmp/activity_target");
-    unlink("/tmp/activity_state");
-    unlink("/tmp/current_activity");
-    unlink("/tmp/activity_switches");
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     if (g_fails) {
         printf("[!] %d check(s) failed\n", g_fails);

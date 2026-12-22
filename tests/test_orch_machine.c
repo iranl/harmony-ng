@@ -30,8 +30,10 @@
  * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
  * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
  * that), the sends are recorded with their time. The machine is driven as the daemon drives it:
- * by passes of orch_tick_locked() a millisecond apart.
+ * by passes of orch_tick_locked() a millisecond apart, on a simulated clock (orch_sandbox.h).
  */
+#include "orch_sandbox.h"
+
 #include "../payload/source/orchestrator.c"
 
 #include <stdarg.h>
@@ -315,14 +317,14 @@ static long at(const char *text) {
     return r;
 }
 
-/* text went out planned ms after the start: never before, and at most SLACK_MS late (the passes
- * are a millisecond apart; a loaded machine wakes later) */
-#define SLACK_MS 60
+/* text went out planned ms after the start: never before, and later only by the passes that the
+ * Switched markers on the way take (one each, a millisecond; no plan here has more than two) */
+#define LATE_MS 2
 static void check_at(const char *text, long planned) {
     long t = at(text);
     char what[256];
     snprintf(what, sizeof(what), "'%s' at %ld ms (planned %ld)", text, t, planned);
-    check(t >= planned - 2 && t <= planned + SLACK_MS, what);
+    check(t >= planned && t <= planned + LATE_MS, what);
 }
 
 /* text went out ms after other (both measured): the gap the plan gives them */
@@ -330,7 +332,7 @@ static void check_gap(const char *first, const char *then, long gap) {
     long a = at(first), b = at(then);
     char what[300];
     snprintf(what, sizeof(what), "'%s' %ld ms after '%s' (planned %ld)", then, b - a, first, gap);
-    check(a >= 0 && b >= 0 && b - a >= gap - 2 && b - a <= gap + SLACK_MS, what);
+    check(a >= 0 && b >= 0 && b - a >= gap && b - a <= gap + LATE_MS, what);
 }
 
 /* ---- driving the machine ---------------------------------------------------------------------- */
@@ -339,7 +341,7 @@ static void pump_once(void) {
     queue_lock();
     orch_tick_locked();
     queue_unlock();
-    usleep(1000);
+    s_now_ms++;
 }
 
 static int idle_now(void) {
@@ -547,7 +549,7 @@ static void scenario_tail_takeover(void) {
     long menu = at("send tv/Menu");
     char what[128];
     snprintf(what, sizeof(what), "tv/Menu at its planned time, 300 ms after Switched (%ld)", menu - sw);
-    check(sw >= 0 && menu - sw >= 298 && menu - sw <= 300 + SLACK_MS, what);
+    check(sw >= 0 && menu - sw == 300, what);
     check_gap("send tv/Menu", "send av/Stop", 50);
     check(count_prefix("progress B starting 1/7 'Tail of the last switch: Delay ") == 1,
           "a frame for the leading wait of the tail (until tv/Menu is due)");
@@ -634,16 +636,12 @@ static void scenario_device_job(void) {
 }
 
 /* 9. one pass at a time */
-static uint64_t s_pass_from, s_pass_to;
-
-/* one pass, no sleep after it; the sends it made, joined with " | " */
+/* one pass, the clock stays; the sends it made, joined with " | " */
 static void one_pass(char *sent, size_t len) {
     int before = count_prefix("send");
-    s_pass_from = get_now_ms();
     queue_lock();
     orch_tick_locked();
     queue_unlock();
-    s_pass_to = get_now_ms();
     sent[0] = '\0';
     pthread_mutex_lock(&s_rec_lock);
     for (int i = 0, n = 0; i < s_nrec; i++) {
@@ -676,8 +674,8 @@ static void scenario_same_pass(void) {
           "the next pass: the tail step due at the marker, then the main step after the marker");
     /* a command without a delay: the next step waits 50 ms from the end of its send */
     snprintf(what, sizeof(what), "a command without a delay: the next step in 50 ms (%lld after the pass began)",
-             (long long)(g_next_deadline_ms - s_pass_from));
-    check(g_next_deadline_ms >= s_pass_from + 50 && g_next_deadline_ms <= s_pass_to + 50, what);
+             (long long)(g_next_deadline_ms - s_now_ms));
+    check(g_next_deadline_ms == s_now_ms + 50, what);
     /* both tracks due in the same pass: the waiting tail step (planned 10 s on) and the main step */
     queue_lock();
     for (size_t b = 0; b < g_bg_len; b++) {
@@ -707,6 +705,7 @@ static void run_all(void) {
 }
 
 int main(void) {
+    sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"}]}");
     orch_set_progress_callback(on_progress, NULL);
 
@@ -756,10 +755,7 @@ int main(void) {
 
     run_all();
     reset_to("-1");
-    unlink("/tmp/activity_target");
-    unlink("/tmp/activity_state");
-    unlink("/tmp/current_activity");
-    unlink("/tmp/activity_switches");
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     if (g_fails) {
         printf("[!] %d check(s) failed\n", g_fails);
