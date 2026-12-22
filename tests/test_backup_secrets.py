@@ -293,7 +293,8 @@ def run_lock_out(env):
                 check(st == 400 and "without an administrator" in r.get("error", ""), "%s, %s" % (name, target), "%s %s" % (st, r))
         check(stored(hub, "config/users.json")["users"][0]["ha1"] == HA1, "the accounts are unchanged")
         check(stored(hub, "config/settings.json").get("hub_name") != "changed", "nothing else was changed either")
-        imported(hub, {"auth_enabled": False, "users": []}, "users")
+        os.remove(path(hub, "config/users.json"))
+        imported(hub, hub.http_get("/export/users")[1], "users")  # of a Hub without accounts
 
 
 def main():

@@ -653,7 +653,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         } else if (strcmp(tgt, "users") == 0) {
             file_to_send = HARMONY_USERS_JSON;
             download_name = "users.json";
-            fallback_content = "{\"users\":[]}\n";
+            fallback_content = "{\"auth_enabled\":false,\"users\":[]}\n"; /* restorable */
         }
 
         if (file_to_send || bt_export) {
