@@ -34,8 +34,8 @@ flow of section 2 with option A of section 3.
 
 **Edit** on the Remote screen (admins only, as today) turns the remote into its own editor.
 Nothing moves: the keypad and More keys keep their places, and a press selects a key instead of
-sending it. An edit bar says so and holds the actions of the whole session. It takes the place of
-the activity bar, which #1023 keeps on the Remote tab only, so nothing is switched by accident
+sending it. An edit bar says so and holds the actions of the whole session. The editor opens on the
+Remote tab, where this bar takes the place of the activity bar, so nothing is switched by accident
 while editing.
 
 ```
@@ -134,10 +134,10 @@ would also take one click, but leaves the bottom bar of a 360 px phone 72 px per
 
 **Recommendation: in two steps.**
 
-1. **First, the Buttons action on the activity's row**, on expanded windows, as Triskae chose in
-   the review of #1023 (`UI_DESIGN.md` 6.2 and 7.4). It is the first shortcut of C: two clicks from
-   the Remote tab to today's button map on that activity, three with several remotes. On smaller
-   windows, Buttons stays in the row's menu.
+1. **First, the Buttons action on the activity's row**, on expanded windows. It is the first
+   shortcut of C: two clicks from the Remote tab to today's button map on that activity, three with
+   several remotes. Triskae proposes it in the comments of #1023, whose text keeps Buttons in the
+   row's menu; on smaller windows it stays there.
 2. **Then A.** The Buttons action stays, and opens the same editor on the right remote and
    activity. The current addresses (`#/settings/remotes/<slot>/buttons`) keep working.
 
@@ -218,7 +218,7 @@ About 17 KiB in all. The app measures 690.3 KiB of its 700 KiB budget on `main` 
 steps 1 to 4 fit and the next ones need the 750 KiB proposed in #980, or savings elsewhere; other
 open pull requests add to the app too. Each pull request states its measured size. #978 changes the
 button map too: step 7 comes after it. The Buttons action on the activity's row is not in this list:
-it belongs to the row actions of #1023.
+it belongs with the other row actions (`UI_DESIGN.md` 6.2 in #1023).
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
