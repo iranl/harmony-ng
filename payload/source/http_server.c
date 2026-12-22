@@ -599,14 +599,46 @@ static int http_body_incomplete(const char *req) {
     return strlen(hdr_end + 4) < (size_t)n;
 }
 
+/* Max HTTP request target length (path + query string). Reject longer targets with 414 (#956). */
+#define HTTP_MAX_TARGET 2048
+
+/* Parse "METHOD TARGET" from the request line. Returns 1 on success, 0 if malformed,
+ * or -1 if the request target does not fit in path[psz]. */
+static int http_parse_target(const char *req, char *method, size_t msz, char *path, size_t psz) {
+    const char *p = req;
+    while (*p == ' ' || *p == '\t') p++;
+    size_t ml = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (ml + 1 >= msz) return 0;
+        method[ml++] = *p++;
+    }
+    method[ml] = '\0';
+    if (ml == 0) return 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p || *p == '\r' || *p == '\n') return 0;
+    size_t pl = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (pl + 1 >= psz) return -1;
+        path[pl++] = *p++;
+    }
+    path[pl] = '\0';
+    return pl > 0 ? 1 : 0;
+}
+
 static void http_process_request(int client_fd, const char *req) {
-    char method[16] = {0}, path[256] = {0};
-    if (sscanf(req, "%15s %255s", method, path) != 2) {
+    char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+    int parsed = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+    if (parsed == -1) {
+        send_json_error(client_fd, 414, "URI Too Long");
+        close(client_fd);
+        return;
+    }
+    if (parsed != 1) {
         close(client_fd);
         return;
     }
 
-    char clean_path[256] = {0};
+    char clean_path[HTTP_MAX_TARGET] = {0};
     strncpy(clean_path, path, sizeof(clean_path) - 1);
     char *qmark = strchr(clean_path, '?');
     const char *query = NULL;
@@ -900,8 +932,16 @@ void http_handle_client(int client_fd) {
 
         /* A body cut short used to be handled as if it were whole, and some routes saved it */
         int bad_request = http_body_incomplete(req);
-        char method[16] = {0}, path[256] = {0};
-        int have_target = sscanf(req, "%15s %255s", method, path) == 2;
+        char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+        int target_rc = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+        if (target_rc == -1) {
+            send_json_error(client_fd, 414, "URI Too Long");
+            close(client_fd);
+            if (dyn_buf) free(dyn_buf);
+            free(init_buf);
+            return;
+        }
+        int have_target = (target_rc == 1);
         /* Every path is joined to a directory name: one that does not start with '/' named a
          * file next to the web root ("GET .bak/x" read /cache/www.bak/x) */
         if (have_target && path[0] != '/') bad_request = 1;
@@ -917,7 +957,7 @@ void http_handle_client(int client_fd) {
         int handled_static = 0;
 
         if (have_target) {
-            char clean_path[256] = {0};
+            char clean_path[HTTP_MAX_TARGET] = {0};
             strncpy(clean_path, path, sizeof(clean_path) - 1);
             char *qmark = strchr(clean_path, '?');
             if (qmark) *qmark = '\0';
