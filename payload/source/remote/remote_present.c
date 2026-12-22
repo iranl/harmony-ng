@@ -25,10 +25,15 @@ static int s_shown = 0;  /* page the display shows */
 static uint64_t s_last_paced_us = 0;
 
 /* Animation frames are shown on every second refresh of the 72 Hz display, 36 per second:
-   wait for refreshes until 25 ms have passed since the last paced frame */
+   wait for refreshes until 25 ms have passed since the last paced frame. A frame that took
+   longer than that to draw is shown at once, without waiting for another refresh. */
 #define PACED_FRAME_MIN_US 25000
 
 static void wait_for_paced_refresh(void) {
+    if (s_last_paced_us && get_monotonic_us() - s_last_paced_us >= PACED_FRAME_MIN_US) {
+        s_last_paced_us = get_monotonic_us();
+        return;
+    }
     for (int i = 0; i < 3; i++) {
         uint32_t crtc = 0;
         if (ioctl(g_fb_fd, FBIO_WAITFORVSYNC, &crtc) != 0) {

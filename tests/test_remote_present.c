@@ -13,7 +13,7 @@
 static uint16_t display[3 * FB_WIDTH * FB_HEIGHT];
 static uint16_t frame[FB_WIDTH * FB_HEIGHT];
 static uint64_t clock_us = 1000000;
-static int pages, pans, shown, wakes;
+static int pages, pans, shown, wakes, vsyncs;
 static bool fail_pan, have_vsync;
 int g_fb_fd = 7;
 uint16_t *g_fb_mem = display;
@@ -32,6 +32,7 @@ int __wrap_ioctl(int fd, unsigned long op, ...) {
     assert(fd == g_fb_fd);
     if (op == FBIO_WAITFORVSYNC) {
         if (!have_vsync) return -1;
+        vsyncs++;
         clock_us += 13889;
         return 0;
     }
@@ -78,6 +79,16 @@ int main(void) {
     fb_present_init();
     present(3, true);
     present(4, true);
+    /* A frame that took longer than the pace to draw is shown at once; a quick one still waits */
+    int waits = vsyncs;
+    clock_us += 30000;
+    memset(frame, 7, FB_SIZE);
+    assert(fb_present(frame, true) && vsyncs == waits);
+    uint64_t start = clock_us;
+    clock_us += 5000;
+    memset(frame, 8, FB_SIZE);
+    assert(fb_present(frame, true) && vsyncs > waits && clock_us - start >= 25000);
+    assert(!memcmp(display + shown * FB_WIDTH * FB_HEIGHT, frame, FB_SIZE));
     fail_pan = true;
     present(5, false);
     old = pans;
@@ -85,6 +96,6 @@ int main(void) {
     assert(pans == old); /* no repeated attempts to pan a failed display */
     g_fb_mem = NULL;
     assert(!fb_can_animate());
-    puts("[+] Display: one page, clock fallback, vsync, pan loss and paced copy");
+    puts("[+] Display: one page, clock fallback, vsync, slow frames at once, pan loss and paced copy");
     return 0;
 }

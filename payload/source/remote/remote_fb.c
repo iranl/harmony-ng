@@ -662,6 +662,7 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
     int y1 = g_clip_y1 - dst_y < h ? g_clip_y1 - dst_y : h;
     int x0 = -dst_x > 0 ? -dst_x : 0;
     int x1 = FB_WIDTH - dst_x < w ? FB_WIDTH - dst_x : w;
+    if (x0 >= x1 || y0 >= y1) return;
     if (!recolor && !silhouette) {
         /* The common case (tile artwork, colour icons): the same blend as below, without the
            per-pixel checks */

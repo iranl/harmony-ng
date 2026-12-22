@@ -33,7 +33,7 @@
 
 static void usage(void) {
     fprintf(stderr,
-        "usage: remote_render render|demo|sheet|compare|rasterize|font [options] -o out.png\n"
+        "usage: remote_render render|bench|demo|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
         "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
@@ -317,20 +317,29 @@ int main(int argc, char **argv) {
         render_frame();
         write_backbuffer(out, scale);
     } else if (!strcmp(cmd, "bench")) {
-        /* Draws the screen at BENCH_FRAMES (default 200) scroll positions, as a finger drag does,
-           and reports the mean time per frame. -o names a PNG of the last frame. */
+        /* Draws BENCH_FRAMES (default 200) frames, dragging down and back over 150 px as a finger
+           does (home pages and lists alike), and reports the mean time per frame. -o names a PNG
+           of the last frame. */
         render_load(&o);
         struct timespec a, b;
-        const int frames = getenv("BENCH_FRAMES") ? atoi(getenv("BENCH_FRAMES")) : 200;
+        const char *count = getenv("BENCH_FRAMES");
+        char *end = NULL;
+        long frames = count ? strtol(count, &end, 10) : 200;
+        if (frames < 1 || frames > 1000000 || (count && *end)) {
+            fprintf(stderr, "BENCH_FRAMES must be a number from 1 to 1000000\n");
+            return 2;
+        }
         clock_gettime(CLOCK_MONOTONIC, &a);
-        for (int i = 0; i < frames; i++) {
-            int step = i % 100;
-            list_scroll_set_drag(o.scroll + (step < 50 ? step : 100 - step) * 3);
+        for (long i = 0; i < frames; i++) {
+            int step = (int)(i % 100);
+            int px = o.scroll + (step < 50 ? step : 100 - step) * 3;
+            home_scroll_set_offset(px);
+            list_scroll_set_drag(px);
             render_frame();
         }
         clock_gettime(CLOCK_MONOTONIC, &b);
-        double us = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e3 / (frames > 0 ? frames : 1);
-        printf("%.1f us per frame over %d frames\n", us, frames);
+        double us = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e3 / (double)frames;
+        printf("%.1f us per frame over %ld frames\n", us, frames);
         write_backbuffer(out, scale);
     } else if (!strcmp(cmd, "sheet")) {
         render_load(&o);
