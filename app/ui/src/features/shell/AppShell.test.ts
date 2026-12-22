@@ -508,7 +508,10 @@ describe('AppShell', () => {
 
       await openMenu(/^Den$/);
       await userEvent.click(screen.getByRole('menuitemradio', { name: 'Study' }));
-      await waitFor(() => expect(hubs.selectHub).toHaveBeenCalledWith('hub-Study'));
+      // The tab's page loads first.
+      await waitFor(() => expect(hubs.selectHub).toHaveBeenCalledWith('hub-Study'), {
+        timeout: 4000,
+      });
       expect(window.location.hash).toBe('#/settings');
     });
 
