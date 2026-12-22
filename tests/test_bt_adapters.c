@@ -108,9 +108,10 @@ static void test_parse(void) {
     CHECK(strcmp(bt_adapters_role_id(&c, BT_ROLE_ADV), "default") == 0, "a role left out: default");
 
     CHECK(parse_text("{\"adapters\":[{\"id\":\"default\"}]}", &c, err, sizeof(err)) == 0 && c.n == 1 &&
-          c.a[0].hci == 0 && !bt_adapters_multi(&c), "default alone without addr or hci: hci0, one adapter");
+          c.a[0].hci == 0 && c.a[0].hci_implicit && !bt_adapters_multi(&c),
+          "default alone without addr or hci: hci0 (implicit), one adapter");
     CHECK(parse_text("{\"adapters\":[{\"id\":\"default\",\"hci\":2},{\"id\":\"b\",\"hci\":\"3\"}]}", &c, err, sizeof(err)) == 0 &&
-          c.a[0].hci == 2 && c.a[1].hci == 3, "hci as number and as digits");
+          c.a[0].hci == 2 && c.a[1].hci == 3 && !c.a[0].hci_implicit, "hci as number and as digits");
 
     struct { const char *text; const char *why; } bad[] = {
         {"[]", "not an object"},
@@ -240,7 +241,7 @@ static void test_instance(void) {
                "{\"id\":\"usb2\",\"addr\":\"00:1B:DC:00:00:09\"}]}");
     char why[160];
     bt_instance_init("default", err, sizeof(err));
-    CHECK(bt_instance_resolve_hci(why, sizeof(why)) == 0 && bt_instance_hci() == 0, "default without addr: hci0");
+    CHECK(bt_instance_resolve_hci(why, sizeof(why)) == 0 && bt_instance_hci() == 0, "default without addr: the UART controller, none here: hci0");
     bt_instance_init("usb1", err, sizeof(err));
     CHECK(bt_instance_resolve_hci(why, sizeof(why)) == 1, "usb1: its hci (%s)", why);
     setenv("BT_HCI_DEV", "hci4", 1);

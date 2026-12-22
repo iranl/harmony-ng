@@ -525,6 +525,19 @@ cap_log() {
     # With no other id everything below is as with one adapter.
     # state set once; the functions are (re)defined each pass, which costs nothing
     [ -n "${_bt_init:-}" ] || { _bt_sig=""; _bt_listed=0; _bt_named=""; _bt_init=1; }
+    # hciN of the Hub's own radio, the one on the UART: a USB adapter plugged in at boot comes
+    # before hciattach and may be hci0. "hci-none" when hciN are listed and none is on a serial
+    # port (not attached: hciconfig fails on it); hci0 when nothing says (no device links)
+    bt_uart_hci() {
+      _u=""; _seen=0
+      for _h in /sys/class/bluetooth/hci*; do
+        [ -e "$_h/device" ] || continue
+        _seen=1
+        case "$(readlink -f "$_h/device" 2>/dev/null)" in *serial*|*/tty/*) _u=${_h##*/}; break ;; esac
+      done
+      if [ -n "$_u" ]; then echo "$_u"; elif [ "$_seen" = 1 ]; then echo hci-none; else echo hci0; fi
+    }
+    _bt_uh=$(bt_uart_hci)
     # the default instance runs (with other instances pidof cannot tell which one it is)
     bt_default_alive() {
       [ -z "$_bt_named" ] && { pidof hub_btstack >/dev/null 2>&1; return; }
@@ -583,7 +596,7 @@ cap_log() {
         echo "$(date) BT disabled flag detected, stopping BTstack..." >> "$LOG"
         killall -9 hub_btstack 2>/dev/null || true
         [ -n "$_pid_btstack" ] && kill -9 "$_pid_btstack" 2>/dev/null || true
-        hciconfig hci0 down 2>/dev/null || true
+        hciconfig "$_bt_uh" down 2>/dev/null || true
       fi
       _started_btstack=0
       _delay_btstack=0
@@ -645,8 +658,8 @@ cap_log() {
           if [ "$_now" -ge "$_delay_btstack" ]; then
             _up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
             if [ "${_up:-0}" -ge 60 ] 2>/dev/null && ! pidof bccmd >/dev/null 2>&1 && \
-               { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig hci0 >/dev/null 2>&1; }; then
-              echo "$(date) Bluetooth radio not attached (hciattach/hci0 missing), re-attaching..." >> "$LOG"
+               { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig "$_bt_uh" >/dev/null 2>&1; }; then
+              echo "$(date) Bluetooth radio not attached (hciattach/$_bt_uh missing), re-attaching..." >> "$LOG"
               bt_kill_default
               killall -9 hciattach 2>/dev/null || true
               sleep 1
@@ -704,18 +717,19 @@ cap_log() {
                 sleep 1
               fi
 
-              [ -f /tmp/hub_btstack.lock ] || hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
+              [ -f /tmp/hub_btstack.lock ] || hciconfig "$_bt_uh" >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
+              _bt_uh=$(bt_uart_hci) # hciattach just made it
               sleep 1
             fi
 
             if [ ! -f /tmp/hub_btstack.lock ]; then
-              if ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
-                hciconfig hci0 up 2>/dev/null || true
-                hciconfig hci0 sspmode 1 2>/dev/null || true
+              if ! hciconfig "$_bt_uh" 2>/dev/null | grep -q 'UP'; then
+                hciconfig "$_bt_uh" up 2>/dev/null || true
+                hciconfig "$_bt_uh" sspmode 1 2>/dev/null || true
                 sleep 1
               fi
 
-              if hciconfig hci0 >/dev/null 2>&1; then
+              if hciconfig "$_bt_uh" >/dev/null 2>&1; then
                 echo "$(date) Starting BTstack backend..." >> "$LOG"
                 _started_btstack=$_now
                 _delay_btstack=0

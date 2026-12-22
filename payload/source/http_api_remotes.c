@@ -1306,6 +1306,18 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         }
         /* what the kernel has: every hciN, with the adapter it is (by address, else by hciN) */
         cJSON *present = cJSON_AddArrayToObject(st, "present");
+        /* a default adapter without addr and hci is the UART controller with other adapters, as
+         * hub_btstack picks it (bt_instance.c), else hci0 */
+        int implicit_dev = 0;
+        if (bt_adapters_multi(&cfg)) {
+            for (int dev = 0; dev < BT_HCI_DEV_MAX; dev++) {
+                int bus = 0;
+                if (bt_adapters_hci_info(dev, NULL, &bus, NULL) == 0 && bus == 3) {
+                    implicit_dev = dev;
+                    break;
+                }
+            }
+        }
         for (int dev = 0; dev < BT_HCI_DEV_MAX; dev++) {
             char addr[18];
             int bus = 0, up = 0;
@@ -1319,7 +1331,8 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             cJSON_AddBoolToObject(h, "up", up);
             const char *owner = NULL;
             for (int k = 0; k < cfg.n && !owner; k++) {
-                if (cfg.a[k].addr[0] ? strcmp(cfg.a[k].addr, addr) == 0 : cfg.a[k].hci == dev) owner = cfg.a[k].id;
+                int hci = cfg.a[k].hci_implicit ? implicit_dev : cfg.a[k].hci;
+                if (cfg.a[k].addr[0] ? strcmp(cfg.a[k].addr, addr) == 0 : hci == dev) owner = cfg.a[k].id;
             }
             if (owner) cJSON_AddStringToObject(h, "adapter", owner);
             else cJSON_AddNullToObject(h, "adapter");

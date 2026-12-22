@@ -19,6 +19,8 @@
 #define BT_INSTANCE_MAP_FILE "/data/harmony/bt_remote_map.json"
 #endif
 
+#define BT_I_HCI_UART 3 /* the bus of hci_dev_info.type (linux/hci.h HCI_UART) */
+
 static bt_adapters_t s_bti_cfg;
 static int s_bti_idx; /* this instance in s_bti_cfg */
 static bool s_bti_ready;
@@ -105,6 +107,16 @@ static int bti_resolve_hci(char *why, size_t why_len) {
             char have[18];
             if (bt_instance_hci_info(dev, have, NULL) == 0 && strcmp(have, a->addr) == 0) {
                 if (why) snprintf(why, why_len, "HCI device selected: hci%d (adapter %s, %s)", dev, a->id, a->addr);
+                return dev;
+            }
+        }
+    }
+    if (a->hci_implicit && bt_adapters_multi(&s_bti_cfg)) {
+        /* the Hub's own radio is on the UART; btusb may have numbered a USB adapter hci0 first */
+        for (int dev = 0; dev <= 15; dev++) {
+            int bus = -1;
+            if (bt_instance_hci_info(dev, NULL, &bus) == 0 && bus == BT_I_HCI_UART) {
+                if (why) snprintf(why, why_len, "HCI device selected: hci%d (adapter %s, the UART controller)", dev, a->id);
                 return dev;
             }
         }

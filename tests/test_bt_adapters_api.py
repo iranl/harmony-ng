@@ -84,6 +84,15 @@ def main():
             check(st == 400, "not an object: 400", (st, r))
             check(not os.path.exists(os.path.join(hub.data_dir, "config", "bt_adapters.json")), "nothing was written")
 
+            print("[-] a default adapter without addr and hci")
+            st, r = hub.http_post("/api/bt/adapters", {"adapters": [{"id": "default"}, {"id": "usb1", "hci": "hci1"}]})
+            path = os.path.join(hub.data_dir, "config", "bt_adapters.json")
+            saved = json.load(open(path)) if os.path.exists(path) else {}
+            check(st == 200 and saved.get("adapters", [{}])[0] == {"id": "default"},
+                  "saved without an hci (it takes the UART controller, not hci0)", (st, saved))
+            st, r = hub.http_get("/api/bt/adapters")
+            check(st == 200 and "hci" not in (adapter(r, "default") or {"hci": 1}), "GET: no hci for it either", r)
+
             print("[-] two adapters")
             st, r = hub.http_post("/api/bt/adapters", TWO)
             check(st == 200 and r.get("ok") is True, "saved", (st, r))

@@ -27,6 +27,7 @@ void bt_adapters_single(bt_adapters_t *c) {
     c->n = 1;
     snprintf(c->a[0].id, sizeof(c->a[0].id), "%s", BT_INSTANCE_DEFAULT);
     c->a[0].hci = 0;
+    c->a[0].hci_implicit = true;
     for (int i = 0; i < BT_ROLE_COUNT; i++) c->role[i] = 0;
 }
 
@@ -113,7 +114,10 @@ int bt_adapters_parse(const cJSON *root, bt_adapters_t *out, char *err, size_t e
         if (i == def) continue;
         if (!c.a[i].addr[0] && c.a[i].hci < 0) return bta_fail(out, err, err_len, "adapter needs addr or hci", c.a[i].id);
     }
-    if (!c.a[def].addr[0] && c.a[def].hci < 0) c.a[def].hci = 0;
+    if (!c.a[def].addr[0] && c.a[def].hci < 0) {
+        c.a[def].hci = 0;
+        c.a[def].hci_implicit = true;
+    }
     for (int r = 0; r < BT_ROLE_COUNT; r++) c.role[r] = def;
     const cJSON *roles = cJSON_GetObjectItemCaseSensitive(root, "roles");
     if (roles && !cJSON_IsNull(roles)) {
@@ -238,7 +242,7 @@ cJSON *bt_adapters_to_json(const bt_adapters_t *c) {
         cJSON *a = cJSON_CreateObject();
         cJSON_AddStringToObject(a, "id", c->a[i].id);
         if (c->a[i].addr[0]) cJSON_AddStringToObject(a, "addr", c->a[i].addr);
-        if (c->a[i].hci >= 0) {
+        if (c->a[i].hci >= 0 && !c->a[i].hci_implicit) { /* an implicit hci0 is not saved back */
             char h[16]; /* "hci" and any int: no truncation warning */
             snprintf(h, sizeof(h), "hci%d", c->a[i].hci);
             cJSON_AddStringToObject(a, "hci", h);

@@ -3656,6 +3656,9 @@ of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
   adapter has it, unless that `hciN` has another address. A named adapter that is not found is
   never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
   `BT_HCI_DEV` in the environment still wins over both.
+  `default` alone may leave out both: it then takes the controller on the UART (the Hub's own
+  CSR chip, which `btusb` may have numbered after a USB adapter that was plugged in at boot), or
+  `hci0` when there is none; the file and `GET` then show no `hci` for it.
 - `roles`: the adapter of each job. `ble_remote`: the Bluetooth LE remote (scan, pairing, its
   keys). `hid_host`: the Hub as the keyboard, mouse or PS3 remote of hosts. `page`: `bt_page`,
   waking a console with its controller's address (it needs a CSR, Broadcom, Cypress or Infineon
