@@ -45,6 +45,13 @@
   const remoteOn = $derived((effective & IR_PORT_REMOTE) !== 0);
   const showRemote = $derived(remote || remoteOn);
 
+  /** A command's list value for the remote's emitter alone: `0` there is the device's port, so
+   *  "none of the Hub's outputs" needs its own entry, offered while the remote is on. */
+  const REMOTE_ONLY = 'remote-only';
+  const selectOptions = $derived(
+    useDevice && remoteOn ? [...options, { value: REMOTE_ONLY, label: t('device_settings.port_0') }] : options,
+  );
+
   /** The Hub's outputs changed: the remote's bit stays as it is. */
   function emit(hub: number): void {
     onchange(hub | (remoteOn ? IR_PORT_REMOTE : 0));
@@ -74,9 +81,14 @@
   <SelectField
     {label}
     {hint}
-    {options}
-    value={String(hubValue > 7 ? hubValue & 7 || 7 : hubValue)}
-    onchange={(next) => (useDevice && Number(next) === 0 ? onchange(0) : emit(Number(next)))}
+    options={selectOptions}
+    value={useDevice && value === IR_PORT_REMOTE ? REMOTE_ONLY : String(hubValue > 7 ? hubValue & 7 || 7 : hubValue)}
+    onchange={(next) =>
+      next === REMOTE_ONLY
+        ? onchange(IR_PORT_REMOTE)
+        : useDevice && Number(next) === 0
+          ? onchange(0)
+          : emit(Number(next))}
   />
   {#if showRemote}
     <SwitchRow
