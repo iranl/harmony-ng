@@ -196,8 +196,8 @@ static uint16_t resolve_icon_id_and_queue(const char *icon, btn_custom_icon_t *c
 }
 
 /* Return the "icon" string of a command in a device's commands array, or NULL: the command whose
- * "id" is cmd_id if one is given, else the first whose name is cmd_name (exact, then ignoring
- * case, as the Hub matches a press by name). NULL also when that command has no icon. */
+ * "id" is cmd_id if one is given, else the first whose name is cmd_name ignoring case, the command
+ * the Hub sends for the press (orchestrator_queue.c). NULL also when that command has no icon. */
 static const char *find_device_cmd_icon(const cJSON *dev_cmds, const char *cmd_id, const char *cmd_name) {
     if (!cJSON_IsArray(dev_cmds)) return NULL;
     const cJSON *ci = NULL;
@@ -206,12 +206,6 @@ static const char *find_device_cmd_icon(const cJSON *dev_cmds, const char *cmd_i
         cJSON_ArrayForEach(ci, dev_cmds) {
             const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "id"));
             if (cid && strcmp(cid, cmd_id) == 0) { hit = ci; break; }
-        }
-    }
-    if (!hit && cmd_name && cmd_name[0]) {
-        cJSON_ArrayForEach(ci, dev_cmds) {
-            const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "name"));
-            if (cn && strcmp(cn, cmd_name) == 0) { hit = ci; break; }
         }
     }
     if (!hit && cmd_name && cmd_name[0]) {
