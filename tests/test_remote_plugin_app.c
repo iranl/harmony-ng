@@ -20,7 +20,7 @@
  *   - its limits as the app sees them (oom_score_adj 1000, RLIMIT_AS), a process of its uid left
  *     from before ends at the start, a former uid's data folder is handed over files first
  *   - the uid table: a refused install gives its row back, a damaged table gives out no uid,
- *     a removal takes the data, the log and then the row */
+ *     a uid owning a data folder is skipped, a removal takes the data, the log and then the row */
 #define _GNU_SOURCE /* nftw(), struct FTW */
 #include <errno.h>
 #include <fcntl.h>
@@ -95,12 +95,14 @@ int __wrap_chown(const char *path, uid_t u, gid_t g) { (void)path; (void)g; s_da
  * show what the test's own user owns as the former uid s_fake_from (a file named "rootfile"
  * excepted, as another uid's), and lchown() records what it is asked, in order */
 static uid_t s_me = (uid_t)-1, s_fake_from = (uid_t)-1;
+static uid_t s_orphan_uid = (uid_t)-1; /* the owner lstat() gives a folder named "orphan" */
 static char s_lchowned[2048];
 static uid_t s_lchown_to = (uid_t)-1;
 int __real_lstat(const char *path, struct stat *st);
 int __wrap_lstat(const char *path, struct stat *st) {
     int r = __real_lstat(path, st);
     if (r == 0 && s_fake_from != (uid_t)-1 && st->st_uid == s_me) st->st_uid = s_fake_from;
+    if (r == 0 && s_orphan_uid != (uid_t)-1 && strstr(path, "/plugin-data/orphan")) st->st_uid = s_orphan_uid;
     return r;
 }
 int __wrap_lchown(const char *path, uid_t u, gid_t g) {
@@ -587,6 +589,20 @@ int main(void) {
         tbuf2[tn] = '\0';
         CHECK(stat(RPLUGIN_DATA_DIR "/game", &rs) != 0 && stat("/tmp/rplugin-game.log", &rs) != 0 && !strstr(tbuf2, "game "),
               "its data folder, its log and its uid row are gone");
+    }
+
+    /* a uid that still owns a data folder (its row lost) is not given out again */
+    {
+        uid_t next = remote_plugin_app_uid("probe1");
+        remote_plugin_app_forget("probe1");
+        mkdir(RPLUGIN_DATA_DIR "/orphan", 0700);
+        s_orphan_uid = next;
+        uid_t got = remote_plugin_app_uid("probe2");
+        CHECK(next != (uid_t)-1 && got != (uid_t)-1 && got != next,
+              "a uid that owns a data folder is skipped when a new app gets one");
+        s_orphan_uid = (uid_t)-1;
+        remote_plugin_app_forget("probe2");
+        rmdir(RPLUGIN_DATA_DIR "/orphan");
     }
 
     if (system("rm -rf '" TEST_ROOT "'") != 0) { /* nothing to remove */ }
