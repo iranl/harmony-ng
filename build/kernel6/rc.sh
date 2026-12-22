@@ -358,7 +358,31 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
         WIFI_DRV=""
     fi
 fi
-if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ]; then
+# USB Bluetooth adapter: bt_adapters.json names an adapter besides "default" (docs/API.md 6.10).
+# The port stays in host mode for the boot, as for a USB Wi-Fi adapter (no USB device side;
+# /tmp/harmony_bt_adapter tells network_manager.sh), and btusb comes from the usb-bluetooth
+# package (installed in the background when it is missing: the adapter at the next restart).
+# Root file system boot only; init.sh starts each adapter's hub_btstack.
+BT_USB=0
+if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
+   grep -o '"id"[[:space:]]*:[[:space:]]*"[a-z0-9]*"' /data/harmony/config/bt_adapters.json 2>/dev/null |
+   grep -qv '"default"'; then
+    if ! kpkg_ok usb-bluetooth; then
+        up "USB Bluetooth adapter: the usb-bluetooth package is not installed: installing it (the adapter at the next restart)"
+        kpkg_bg_install usb-bluetooth
+    else
+        [ $USBDATA = 1 ] || [ -n "$WIFI_DRV" ] || echo host > $R 2>/dev/null
+        if modprobe btusb; then
+            BT_USB=1
+            echo btusb > /tmp/harmony_bt_adapter
+            echo host > /tmp/harmony_usb_port_mode
+            up "USB Bluetooth adapter: btusb loaded, USB port in host mode"
+        else
+            up "USB Bluetooth adapter: btusb did not load"
+        fi
+    fi
+fi
+if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ $BT_USB = 0 ] && [ "$skin" != 115 ]; then
     echo gadget > $R 2>/dev/null || echo "rc.sh: cannot set the USB role"
 fi
 

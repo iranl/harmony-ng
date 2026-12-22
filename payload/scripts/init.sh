@@ -405,6 +405,63 @@ cap_log() {
   _started_btstack=0; _delay_btstack=0; _backoff_btstack=5; _pid_btstack=""
   _started_rf=0;      _delay_rf=0;      _backoff_rf=5;      _pid_rf=""
   _cap_tick=0
+
+  # One hub_btstack per Bluetooth adapter (bt_adapters.json, docs/API.md 6.10): "default" in 6.3
+  # as always (the CSR chip on the UART), each other id ($_bt_named, from hub_btstack
+  # --list-instances) by bt_named_tick with its state in _pid_bt_<id>, _started_bt_<id>, ...
+  # With no other id everything below is as with one adapter.
+  _bt_sig=""; _bt_listed=0; _bt_named=""
+  # the default instance runs (with other instances pidof cannot tell which one it is)
+  bt_default_alive() {
+    [ -z "$_bt_named" ] && { pidof hub_btstack >/dev/null 2>&1; return; }
+    _bp=$(cat /tmp/hub_btstack.pid 2>/dev/null)
+    [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null
+  }
+  bt_kill_default() {
+    if [ -z "$_bt_named" ]; then killall -9 hub_btstack 2>/dev/null; return 0; fi
+    _bp=$(cat /tmp/hub_btstack.pid 2>/dev/null)
+    [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null && kill -9 "$_bp" 2>/dev/null
+    [ -n "$_pid_btstack" ] && kill -9 "$_pid_btstack" 2>/dev/null
+    return 0
+  }
+  # one supervisor pass for instance $1: started when not running, with the same backoff as 6.3.
+  # A USB adapter that is not plugged in makes it exit at once (code 3): retried at the backoff.
+  bt_named_tick() {
+    _bi=$1
+    eval "_np=\${_pid_bt_$_bi:-}; _ns=\${_started_bt_$_bi:-0}; _nd=\${_delay_bt_$_bi:-0}; _nb=\${_backoff_bt_$_bi:-5}"
+    _alive=0
+    if [ -n "$_np" ] && [ "/proc/$_np/exe" -ef "$_bt_bin" ]; then
+      _alive=1
+    else
+      _bp=$(cat "/tmp/hub_btstack-$_bi.pid" 2>/dev/null)
+      [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null && _alive=1
+    fi
+    if [ "$_alive" = 1 ]; then
+      if [ "$_ns" -gt 0 ]; then
+        [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && _nb=5
+      else
+        _ns=$_now
+      fi
+      _nd=0
+    else
+      if [ "$_ns" -gt 0 ]; then
+        [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && _nb=5
+        _nd=$(( _now + _nb ))
+        echo "$(date) BTstack ($_bi) exited, retry in ${_nb}s" >> "$LOG"
+        [ "$_nb" -lt 60 ] && _nb=$(( _nb + _nb ))
+        _ns=0
+        _np=""
+      fi
+      if [ "$_now" -ge "$_nd" ]; then
+        echo "$(date) Starting BTstack backend ($_bi)..." >> "$LOG"
+        "$_bt_bin" --instance "$_bi" >> "$LOG" 2>&1 &
+        _np=$!
+        _ns=$_now
+        _nd=0
+      fi
+    fi
+    eval "_pid_bt_$_bi=\$_np; _started_bt_$_bi=\$_ns; _delay_bt_$_bi=\$_nd; _backoff_bt_$_bi=\$_nb"
+  }
   _lock_wait=0
 
   while true; do
@@ -530,11 +587,25 @@ cap_log() {
       _started_btstack=0
       _delay_btstack=0
       _pid_btstack=""
+      for _bi in $_bt_named; do eval "_pid_bt_$_bi=''; _started_bt_$_bi=0; _delay_bt_$_bi=0"; done
     else
+      # bt_adapters.json read again when it changed: the instances it lists, and every running
+      # hub_btstack restarted (each reads its roles once, at its start)
+      _bt_sig_now=$(cat /data/harmony/config/bt_adapters.json 2>/dev/null | md5sum 2>/dev/null)
+      if [ -n "$_bt_bin" ] && { [ "$_bt_listed" = 0 ] || [ "$_bt_sig_now" != "$_bt_sig" ]; }; then
+        _bt_new=$("$_bt_bin" --list-instances 2>/dev/null | grep -vx default | grep -v '[^a-z0-9]' | tr '\n' ' ')
+        if [ "$_bt_listed" = 1 ]; then
+          echo "$(date) bt_adapters.json changed (adapters: default $_bt_new), restarting hub_btstack" >> "$LOG"
+          killall hub_btstack 2>/dev/null || true
+        fi
+        _bt_named=$_bt_new
+        _bt_sig=$_bt_sig_now
+        _bt_listed=1
+      fi
       if [ -f /tmp/hub_btstack.lock ]; then
         _delay_btstack=0
         _backoff_btstack=5
-        if ! pidof hub_btstack >/dev/null 2>&1 && { [ -z "$_pid_btstack" ] || [ ! -d "/proc/$_pid_btstack" ]; }; then
+        if ! bt_default_alive && { [ -z "$_pid_btstack" ] || [ ! -d "/proc/$_pid_btstack" ]; }; then
           _started_btstack=0
           _pid_btstack=""
         fi
@@ -549,7 +620,7 @@ cap_log() {
       fi
 
       if [ -n "$_bt_bin" ] && [ ! -f /tmp/hub_btstack.lock ]; then
-        if { [ -n "$_pid_btstack" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || pidof hub_btstack >/dev/null 2>&1; then
+        if { [ -n "$_pid_btstack" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || bt_default_alive; then
           if [ "$_started_btstack" -gt 0 ]; then
             _ran=$(( _now - _started_btstack ))
             [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_btstack=5
@@ -572,7 +643,7 @@ cap_log() {
             if [ "${_up:-0}" -ge 60 ] 2>/dev/null && ! pidof bccmd >/dev/null 2>&1 && \
                { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig hci0 >/dev/null 2>&1; }; then
               echo "$(date) Bluetooth radio not attached (hciattach/hci0 missing), re-attaching..." >> "$LOG"
-              killall -9 hub_btstack 2>/dev/null || true
+              bt_kill_default
               killall -9 hciattach 2>/dev/null || true
               sleep 1
 
@@ -660,6 +731,10 @@ cap_log() {
             fi
           fi
         fi
+      fi
+      # the other adapters' instances (not while the lock holds hub_btstack back)
+      if [ -n "$_bt_bin" ] && [ -n "$_bt_named" ] && [ ! -f /tmp/hub_btstack.lock ]; then
+        for _bi in $_bt_named; do bt_named_tick "$_bi"; done
       fi
     fi
 

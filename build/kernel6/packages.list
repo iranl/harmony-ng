@@ -9,6 +9,8 @@
 usb-storage kernel/drivers/usb/storage/usb-storage.ko
 usb-storage kernel/drivers/scsi/sd_mod.ko
 usb-storage kernel/fs/ext4/ext4.ko
+# USB Bluetooth adapters (host mode, rc.sh): a second adapter next to the CSR chip (docs/API.md 6.10)
+usb-bluetooth kernel/drivers/bluetooth/btusb.ko
 # USB Wi-Fi 5 adapters (host mode, rc.sh)
 usb-wifi kernel/drivers/net/wireless/mediatek/mt76/mt76x0/mt76x0u.ko
 usb-wifi kernel/drivers/net/wireless/mediatek/mt76/mt76x2/mt76x2u.ko

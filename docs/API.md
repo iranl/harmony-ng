@@ -3732,6 +3732,20 @@ once; each adapter's `hub_btstack` is started or stopped by the supervisor.
 A backup (9) holds the link keys of the `default` instance only: hosts paired with another
 adapter are paired again after a restore.
 
+**Starting the instances.** On a Hub, `init.sh` runs `default` as always (the CSR chip, attached
+over the UART) and starts `hub_btstack --instance <id>` for every other id
+`hub_btstack --list-instances` prints, each with its own restart backoff. A USB adapter that is
+not plugged in makes its instance exit (code 3); it is tried again at the backoff (up to 80 s).
+When `bt_adapters.json` changes every `hub_btstack` is restarted (each reads its roles at its
+start); `bt_disabled.conf` stops all of them. On the Linux 6.18 system, `rc.sh` keeps the USB port
+in host mode for the boot when the file names an adapter besides `default` (no USB device side
+then, as with a USB Wi-Fi adapter; reach the Hub over Wi-Fi or a USB hub) and loads `btusb` from
+the `usb-bluetooth` kernel package, which it installs in the background when it is missing (the
+adapter works from the next restart). CSR and Broadcom dongles work without a firmware file.
+The `default` adapter of a Hub is its CSR chip. On other Linux hardware, the platform's service
+manager runs one `hub_btstack --instance <id>` per id that `--list-instances` prints, and
+restarts them when the file changes.
+
 ---
 
 ## 7. RF Subsystem & Physical Remotes (`/api/rf/*`, touchscreen remotes, Companion, Smart Control)

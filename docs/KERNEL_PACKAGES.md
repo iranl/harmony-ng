@@ -14,6 +14,7 @@ update path, checks against the signed release manifest and unpacks to the data 
 | --- | --- | --- | --- | --- |
 | USB storage | `usb-storage`, `sd_mod`, `ext4` with `scsi_mod`, `scsi_common`, `bsg`, `jbd2`, `mbcache`; `mke2fs` | -548 KB | `usb-storage`, 741 KB | **package** |
 | USB Wi-Fi | `mt76x0u`, `mt76x2u`, `rtw88_8821cu`/`8821au`/`8812au`/`8822bu` with the `mt76` and `rtw88` cores; the adapters' firmware | -468 KB | `usb-wifi`, 608 KB | **package** |
+| USB Bluetooth | `btusb` with `btintel`, `btbcm`: a USB Bluetooth adapter next to the CSR chip (docs/API.md 6.10) | none (new) | `usb-bluetooth` | **package** |
 | USB Ethernet | `asix`, `ax88179_178a`, `cdc_ether`, `cdc_ncm`, `dm9601`, `r8152`, `rtl8150`, `smsc95xx` with `usbnet` and `mii` | -96 KB | (138 KB) | **kept** |
 | FAT | `vfat`, `nls_cp437`, `nls_iso8859-1` | -36 KB | none | **dropped**: nothing mounts FAT |
 

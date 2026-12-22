@@ -97,9 +97,12 @@ USB_GADGET_SH=/usr/lib/kernel6/usb_gadget.sh
 # Linux 6.18: a USB Wi-Fi adapter plugged in at boot is the Hub's Wi-Fi (build/kernel6/rc.sh
 # writes its driver here): the port stays in host mode for the boot, never back to a USB device
 WIFI_ADAPTER_FILE=/tmp/harmony_wifi_adapter
+# Linux 6.18: a USB Bluetooth adapter (bt_adapters.json, rc.sh writes btusb here) keeps host mode too
+BT_ADAPTER_FILE=/tmp/harmony_bt_adapter
 
 usb_computer_attached() {
   [ -s "$WIFI_ADAPTER_FILE" ] && return 1
+  [ -s "$BT_ADAPTER_FILE" ] && return 1
   if [ -e "$UDC_STATE" ]; then
     _wait=0
     while [ "$_wait" -lt "$USB_PC_WAIT_IRQ" ]; do
@@ -138,6 +141,7 @@ usb_computer_attached() {
 set_usb_port_mode() {
   _mode="$1"
   [ -s "$WIFI_ADAPTER_FILE" ] && _mode=host
+  [ -s "$BT_ADAPTER_FILE" ] && _mode=host
   [ "$(cat "$USB_MODE_FILE" 2>/dev/null)" = "none" ] && [ "$_mode" = "device" ] && return 0
   echo "$_mode" > "$USB_MODE_FILE" 2>/dev/null || true
   if [ "$_mode" = "host" ] || [ "$_mode" = "none" ]; then
@@ -411,6 +415,8 @@ start_eth() {
         log "USB port stays in host mode (USB stick with data and cache)"
       elif [ -s "$WIFI_ADAPTER_FILE" ]; then
         log "USB port stays in host mode (USB Wi-Fi adapter)"
+      elif [ -s "$BT_ADAPTER_FILE" ]; then
+        log "USB port stays in host mode (USB Bluetooth adapter)"
       elif [ -f "$USB_GADGET_SH" ] && [ -e /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role ]; then
         log "USB port back to device mode"
         sh "$USB_GADGET_SH" start >> "$LOG" 2>&1 || log "USB device mode did not start"
