@@ -48,6 +48,7 @@ typedef struct {
     int tls;
     int verify;
     int timeout_ms;
+    int close_delay_ms;                     /* plain TCP: open this long after the write (net_device.h) */
     int connect_only;
     char method[8];
     char *url;                              /* HTTP */
@@ -291,6 +292,11 @@ static net_job *job_build(const cJSON *dev, const cJSON *cmd, int want, const ch
     }
     const char *name = dev_name ? dev_name : "";
     if (kind == NET_KIND_TCP) {
+        /* plain TCP only: a TLS connection goes through hub_fetch */
+        if (!j->tls) {
+            j->close_delay_ms = jint(conn, "tcpCloseDelayMs", 0);
+            if (j->close_delay_ms < 0 || j->close_delay_ms > NET_CLOSE_DELAY_MAX_MS) j->close_delay_ms = 0;
+        }
         j->payload = tcp_bytes(jstr(cmd, "tcpPayload"), strcmp(jstr(cmd, "tcpFormat"), "hex") == 0, &j->payload_len);
         char *expanded = NULL;
         if (j->payload && strcmp(jstr(cmd, "tcpFormat"), "hex") != 0) {
@@ -784,6 +790,13 @@ static int job_run(net_job *j)
                 ssize_t n = net_conn_read(c, head, NET_RESPONSE_HEAD);
                 if (n > 0) printable(head, (size_t)n);
                 else head[0] = '\0';
+            } else if (ok && !j->connect_only && j->close_delay_ms > 0) {
+                /* the device answers or closes: done; else close after the delay (a test above
+                 * already waited for the answer) */
+                if (net_conn_wait_readable(c, j->close_delay_ms) > 0) {
+                    char drain[64];
+                    (void)net_conn_read(c, drain, sizeof drain);
+                }
             }
             net_conn_close(c);
         }

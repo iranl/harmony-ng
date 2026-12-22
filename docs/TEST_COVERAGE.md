@@ -80,7 +80,7 @@ The number is the section of API.md.
 | 3.6 Batch import of commands | `test_combined_device.py`, `test_command_api_edge_cases.py` | asserted | |
 | 3.7 Delete a command | `test_command_api_edge_cases.py` | partly | the `/ir/` and `/bt/` aliases |
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
-| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
+| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_activity_sim_devices.py` | asserted | |
 | 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_activity_sim_devices.py` | asserted | |

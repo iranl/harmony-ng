@@ -695,6 +695,9 @@ const en = {
     net_port: 'Port',
     net_port_hint: 'Empty: 80, or 443 with TLS.',
     net_timeout: 'Timeout (ms)',
+    net_close_delay: 'Wait before closing (ms)',
+    net_close_delay_hint:
+      'For a device that ignores a command when the connection closes right after it. 0: close at once.',
     net_tls: 'Use TLS',
     net_tls_check: 'Certificate check',
     net_check_verify: 'Trusted certificate authority',
@@ -725,6 +728,7 @@ const en = {
     net_host_required: 'Enter a host.',
     net_port_range: 'A port is 1 to 65535.',
     net_timeout_range: 'From 500 to 15000 ms.',
+    net_close_delay_range: 'From 0 to 1000 ms.',
     net_bad_header: 'Each line is “Name: value”.',
     net_too_many_headers: 'At most 8 headers.',
     net_header_hub: 'The Hub sets Host, Connection, Content-Length and Transfer-Encoding itself.',

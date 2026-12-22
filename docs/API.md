@@ -1284,7 +1284,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `mqttPulseMs`. A device never has `controlPort` and `mqttEnabled` together;
   - HTTP and TCP (`type` exactly `HTTP` or `TCP`, see 3.9): no `controlPort`, commands without
     `port` and `repeats`; instead `netHost`, `netPort`, `netTls`, `netTlsVerify`, `netTimeoutMs`,
-    and for HTTP `httpHeaders`, `httpAuthType`, `httpUser`. `httpPassword` and `httpToken` are
+    for TCP `tcpCloseDelayMs` when it is set, and for HTTP `httpHeaders`, `httpAuthType`, `httpUser`. `httpPassword` and `httpToken` are
     always sent as `""`, with `"hasHttpPassword": true` / `"hasHttpToken": true` when one is
     stored. Commands carry `keyCode` `HTTP:<name>` with `httpMethod`, `httpPath`, `httpBody`,
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
@@ -1371,7 +1371,8 @@ each of the two keys a command leaves out keeps the value the device's command o
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
 name or IP address: letters, digits, `.`, `-`, `_`, `:`), `netPort` (1 to 65535; an HTTP device
 without one uses 80, or 443 with TLS), `netTls` (bool), `netTlsVerify` (`verify`, the default,
-`pin` or `insecure`), `netTimeoutMs` (500 to 15000, default 3000), and for HTTP `httpHeaders`
+`pin` or `insecure`), `netTimeoutMs` (500 to 15000, default 3000), for TCP `tcpCloseDelayMs`
+(0 to 1000, default 0; 0 is not stored; see 3.9), and for HTTP `httpHeaders`
 (at most 8 `{"name", "value"}`; not `Host`, `Connection`, `Content-Length`,
 `Transfer-Encoding`), `httpAuthType` (`none`, `basic` or `bearer`), `httpUser`, `httpPassword`,
 `httpToken`. An empty or missing `httpPassword` / `httpToken` keeps the stored one, but only while
@@ -1380,7 +1381,7 @@ secret (send it again). Only the credentials of the chosen `httpAuthType` are ke
 and `httpPath` (with its query) are not secret: `GET` returns them as stored, so put a key in
 `httpToken` or `httpPassword`, not in a header or the path. `netHost` cannot be the Hub itself
 (`localhost`, `127.x`, `::1`) or start with `-`. With `netTlsVerify` `verify` the device must
-speak TLS 1.2; `pin` and `insecure` also accept TLS 1.0 and 1.1. A host, port, timeout, verify mode, auth type
+speak TLS 1.2; `pin` and `insecure` also accept TLS 1.0 and 1.1. A host, port, timeout, close delay, verify mode, auth type
 or header that cannot be used (a header name with a space, a value with CR or LF) is refused with
 `400`. The HTTP/TCP choice comes before the MQTT and Bluetooth guesses (only a plugin wins over
 it). The command fields are saved with `POST /api/command-save` (3.5) or a `commands` list.
@@ -1784,6 +1785,13 @@ device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Typ
 `text/plain`). Redirects are not followed. A command may carry its own `httpHeaders` (a
 `SOAPACTION` per action): they are sent first, and a device header of the same name is left out
 (8 headers in all).
+
+A TCP device closes the connection right after the write. Some devices drop a command when the
+close follows it at once (a Sony receiver on port 33335 does, harmony-ng#884): `tcpCloseDelayMs`
+(1 to 1000) keeps the connection open that long after the write, or until the device sends
+something back or closes, whichever comes first. Plain TCP only: a device with `netTls` closes at
+once. The one worker waits too, so every HTTP and TCP command queued behind it goes out up to that
+much later. `POST /api/device-net-test` already waits for the answer, and does not wait again.
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate

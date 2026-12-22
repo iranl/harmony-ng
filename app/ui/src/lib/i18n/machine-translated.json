@@ -2757,7 +2757,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "es": [
     "b25.typing",
@@ -5518,7 +5521,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "fr": [
     "b25.typing",
@@ -8280,7 +8286,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "it": [
     "b25.typing",
@@ -11041,7 +11050,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "nl": [
     "b25.typing",
@@ -13803,7 +13815,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "nb": [
     "b25.typing",
@@ -16661,7 +16676,10 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ],
   "nn": [
     "b25.typing",
@@ -19519,6 +19537,9 @@
     "remote_map.activity_devices_reset",
     "remote_map.activity_devices_none",
     "update.auto_check",
-    "update.auto_check_hint"
+    "update.auto_check_hint",
+    "command_add.net_close_delay",
+    "command_add.net_close_delay_hint",
+    "command_add.net_close_delay_range"
   ]
 }
