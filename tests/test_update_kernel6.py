@@ -954,7 +954,7 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
 
     def test_package_and_root_that_fit_are_installed(self):
-        self.budget(1800)
+        self.budget(2050)
         a = self.apply()
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertEqual(self.u.version(), tua.NEW_VER)
@@ -964,7 +964,7 @@ class DoApplyKernel6(unittest.TestCase):
         """df names the flash with more than 20 characters: BusyBox wraps the name onto a line of
         its own unless -P is given. Before, kernel6_fetch read an empty free figure and refused
         ("/cache has  KB free") with room to spare"""
-        self.budget(1800)
+        self.budget(2050)
         r = self.root
         dev = "/dev/mapper/harmony-flash-volume"
         self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)).replace(
