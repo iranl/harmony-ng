@@ -150,6 +150,14 @@ cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
 
+# The battery percentage goes on over a restart of remote_ui instead of dropping to the first
+# reading under load.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_battery_restart" "$SCRIPT_DIR/test_remote_battery_restart.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+BATTERY_RESTART_DIR="$(mktemp -d /tmp/hng_battery_restart.XXXXXX)"
+HARMONY_MOCK_DIR="$BATTERY_RESTART_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_restart"
+rm -rf "$BATTERY_RESTART_DIR"
+
 # The send indicator: the signal bars light while a command waits for the Hub's ACK, turn red
 # without one, and are redrawn on their own in every theme.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_send_indicator" \
