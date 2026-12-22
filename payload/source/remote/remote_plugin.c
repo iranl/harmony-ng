@@ -54,32 +54,88 @@ int remote_theme_need_ok(const char *feature) {
 
 /* ---------------------------------------------------------------- file helpers */
 
+#define REMOVE_DEPTH_MAX 32 /* folders held open at once; deeper, remove_flat() takes over */
+
+/* Empties the folder dfd with two descriptors whatever its depth: the entries of each subfolder
+ * that is not empty move up into dfd (renameat), and dfd is read again until nothing is left */
+static int remove_flat(int dfd) {
+    unsigned long seq = 0;
+    for (;;) {
+        int dup_fd = dup(dfd);
+        DIR *d = dup_fd >= 0 ? fdopendir(dup_fd) : NULL;
+        if (!d) {
+            if (dup_fd >= 0) close(dup_fd);
+            return -1;
+        }
+        rewinddir(d);
+        bool any = false, progress = false;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+            any = true;
+            struct stat st;
+            if (fstatat(dfd, e->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;
+            if (!S_ISDIR(st.st_mode) || unlinkat(dfd, e->d_name, AT_REMOVEDIR) == 0) {
+                if (S_ISDIR(st.st_mode) || unlinkat(dfd, e->d_name, 0) == 0) progress = true;
+                continue;
+            }
+            int cfd = openat(dfd, e->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            DIR *c = cfd >= 0 ? fdopendir(cfd) : NULL;
+            if (!c) {
+                if (cfd >= 0) close(cfd);
+                continue;
+            }
+            struct dirent *g;
+            while ((g = readdir(c)) != NULL) {
+                if (strcmp(g->d_name, ".") == 0 || strcmp(g->d_name, "..") == 0) continue;
+                char up[32];
+                for (int t = 0; t < 1000; t++) { /* a free name in dfd */
+                    snprintf(up, sizeof(up), ".rm%lu", seq++);
+                    struct stat ust;
+                    if (fstatat(dfd, up, &ust, AT_SYMLINK_NOFOLLOW) != 0) break;
+                }
+                if (renameat(cfd, g->d_name, dfd, up) == 0) progress = true;
+            }
+            closedir(c);
+        }
+        closedir(d);
+        if (!any) return 0;
+        if (!progress) return -1;
+    }
+}
+
 /* Removes name (in the folder at) and all under it, relative to each folder's descriptor: no
- * path length limit (an app's data can nest deeper than PATH_MAX), never following a link */
-static int remove_at(int at, const char *name) {
+ * path length limit (an app's data can nest deeper than PATH_MAX), never following a link, and
+ * at most REMOVE_DEPTH_MAX folders open (an app can nest deeper than the descriptor limit) */
+static int remove_at(int at, const char *name, int depth) {
     struct stat st;
     if (fstatat(at, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno == ENOENT ? 0 : -1;
     if (!S_ISDIR(st.st_mode)) return unlinkat(at, name, 0);
     int fd = openat(at, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return -1;
-    DIR *d = fdopendir(fd);
-    if (!d) {
-        close(fd);
-        return -1;
-    }
     int rc = 0;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        if (remove_at(dirfd(d), e->d_name) != 0) rc = -1;
+    if (depth >= REMOVE_DEPTH_MAX) {
+        rc = remove_flat(fd);
+        close(fd);
+    } else {
+        DIR *d = fdopendir(fd);
+        if (!d) {
+            close(fd);
+            return -1;
+        }
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+            if (remove_at(dirfd(d), e->d_name, depth + 1) != 0) rc = -1;
+        }
+        closedir(d);
     }
-    closedir(d);
     if (unlinkat(at, name, AT_REMOVEDIR) != 0) rc = -1;
     return rc;
 }
 
 int rplugin_remove_tree(const char *path) {
-    return remove_at(AT_FDCWD, path);
+    return remove_at(AT_FDCWD, path, 0);
 }
 
 static int copy_file(const char *src, const char *dst, mode_t mode) {

@@ -656,14 +656,35 @@ int main(void) {
             if (ff >= 0) close(ff);
             close(dfd);
         }
+        /* and 1200 levels deep, more than the descriptors the removal may hold (256 below) */
+        mkdir(RPLUGIN_DATA_DIR "/game/many", 0700);
+        dfd = open(RPLUGIN_DATA_DIR "/game/many", O_RDONLY | O_DIRECTORY);
+        for (int i = 0; dfd >= 0 && i < 1200; i++) {
+            mkdirat(dfd, "n", 0700);
+            if (i % 100 == 0) {
+                int ff = openat(dfd, "f", O_WRONLY | O_CREAT, 0600);
+                if (ff >= 0) close(ff);
+            }
+            int nfd = openat(dfd, "n", O_RDONLY | O_DIRECTORY);
+            close(dfd);
+            dfd = nfd;
+        }
+        if (dfd >= 0) close(dfd);
     }
 
     /* removing an app: its data and log go, then its uid row */
     {
         put("/tmp/rplugin-game.log", "x\n");
         put(RPLUGIN_DATA_DIR "/game/save.dat", "x");
-        CHECK(remote_plugin_remove("game") == 0,
-              "the app is removed again: also when only its data folder was left, nested past PATH_MAX");
+        struct rlimit nofile, low;
+        getrlimit(RLIMIT_NOFILE, &nofile);
+        low = nofile;
+        low.rlim_cur = 256;
+        __real_setrlimit(RLIMIT_NOFILE, &low);
+        int rr = remote_plugin_remove("game");
+        __real_setrlimit(RLIMIT_NOFILE, &nofile);
+        CHECK(rr == 0, "the app is removed again: also when only its data folder was left, nested past PATH_MAX "
+                       "and 1200 levels deep with 256 descriptors");
         struct stat rs;
         static char tbuf2[2048];
         FILE *tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r");

@@ -22,6 +22,7 @@
 #include "rf_proto.h"
 #include "sha256.h"
 #include "remote_plugin.h"
+#include "remote_plugin_app.h"
 #include "remote_plugin_pkg.h"
 
 #ifndef RPLUGIN_OTA_PKG_THEMES
@@ -341,6 +342,39 @@ int main(void) {
     CHECK(install(pkg, err, sizeof(err)) == 0 && file_has(RPLUGIN_APP_DIR "/game/bin/app", "1.1.0") &&
               exists(RPLUGIN_DATA_DIR "/game/save.dat"),
           "the update keeps the app's data");
+
+    /* checked but not committed (commit_new() cannot move the installed folder aside: an
+     * undeletable .<id>.old is in the way): an installed app keeps its uid row, a new id gives
+     * its row back. Needs a user other than root (root deletes the 0500 folder) */
+    if (geteuid() != 0) {
+        static char tb[2048];
+        FILE *tf;
+        size_t tn;
+#define UID_TABLE_TEXT() (tf = fopen(RPLUGIN_DATA_DIR "/.uids", "r"), tn = tf ? fread(tb, 1, sizeof(tb) - 1, tf) : 0, \
+                          tf ? fclose(tf) : 0, tb[tn] = '\0', tb)
+        remote_plugin_app_uid("game");
+        mkdir(RPLUGIN_APP_DIR "/.game.old", 0700);
+        put(RPLUGIN_APP_DIR "/.game.old/f", "x");
+        chmod(RPLUGIN_APP_DIR "/.game.old", 0500);
+        app_pkg(pkg, "game", "1.2.0");
+        CHECK(install(pkg, err, sizeof(err)) == RF_PLUGIN_ERR_IO && file_has(RPLUGIN_APP_DIR "/game/bin/app", "1.1.0"),
+              "an update that cannot be committed is refused, the installed version stays");
+        CHECK(strstr(UID_TABLE_TEXT(), "game ") != NULL, "and the installed app keeps its uid row");
+        chmod(RPLUGIN_APP_DIR "/.game.old", 0700);
+        rmrf(RPLUGIN_APP_DIR "/.game.old");
+        mkdir(RPLUGIN_APP_DIR "/fresh", 0755); /* a folder without manifest.json: the id is new */
+        remote_plugin_app_uid("fresh");        /* the row its check took */
+        mkdir(RPLUGIN_APP_DIR "/.fresh.old", 0700);
+        put(RPLUGIN_APP_DIR "/.fresh.old/f", "x");
+        chmod(RPLUGIN_APP_DIR "/.fresh.old", 0500);
+        app_pkg(pkg, "fresh", "1.0.0");
+        CHECK(install(pkg, err, sizeof(err)) == RF_PLUGIN_ERR_IO, "a new app that cannot be committed is refused");
+        CHECK(strstr(UID_TABLE_TEXT(), "fresh ") == NULL, "and its uid row is given back");
+        chmod(RPLUGIN_APP_DIR "/.fresh.old", 0700);
+        rmrf(RPLUGIN_APP_DIR "/.fresh.old");
+        rmrf(RPLUGIN_APP_DIR "/fresh");
+#undef UID_TABLE_TEXT
+    }
 
     /* the list the Hub asks for, and the remote's room at its end */
     s_free_kb = 30000;
