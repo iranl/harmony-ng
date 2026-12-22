@@ -225,20 +225,26 @@ static bool app_installed(const char *id) {
     return lstat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* Moves the checked package in: <base>/.<id>.new, then the old version to <base>/.<id>.old,
- * the new one to <base>/<id>, and the old one away */
-static int swap_in(const char *dir, const char *base, const char *id) {
-    char final_path[128], new_path[128], old_path[128];
-    snprintf(final_path, sizeof(final_path), "%s/%s", base, id);
-    snprintf(new_path, sizeof(new_path), "%s/.%s.new", base, id);
-    snprintf(old_path, sizeof(old_path), "%s/.%s.old", base, id);
+/* Copies the package to <base>/.<id>.new (path in new_path) */
+static int stage_new(const char *dir, const char *base, const char *id, char *new_path, size_t new_sz) {
+    snprintf(new_path, new_sz, "%s/.%s.new", base, id);
     mkdir(base, 0755);
     rplugin_remove_tree(new_path);
-    rplugin_remove_tree(old_path);
     if (rplugin_copy_tree(dir, new_path) != 0) {
         rplugin_remove_tree(new_path);
         return RF_PLUGIN_ERR_IO;
     }
+    return 0;
+}
+
+/* Moves a staged <base>/.<id>.new in: the old version to <base>/.<id>.old, the new one to
+ * <base>/<id>, and the old one away */
+static int commit_new(const char *base, const char *id) {
+    char final_path[128], new_path[128], old_path[128];
+    snprintf(final_path, sizeof(final_path), "%s/%s", base, id);
+    snprintf(new_path, sizeof(new_path), "%s/.%s.new", base, id);
+    snprintf(old_path, sizeof(old_path), "%s/.%s.old", base, id);
+    rplugin_remove_tree(old_path);
     struct stat st;
     bool had_old = lstat(final_path, &st) == 0;
     if (had_old && rename(final_path, old_path) != 0) {
@@ -253,6 +259,13 @@ static int swap_in(const char *dir, const char *base, const char *id) {
     rplugin_remove_tree(old_path);
     sync();
     return 0;
+}
+
+/* Moves the checked package in */
+static int swap_in(const char *dir, const char *base, const char *id) {
+    char new_path[128];
+    int rc = stage_new(dir, base, id, new_path, sizeof(new_path));
+    return rc ? rc : commit_new(base, id);
 }
 
 static bool theme_in_use(const char *id) {
@@ -293,15 +306,21 @@ int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
         g_screen_dirty = true;
         return 0;
     }
-    /* an app */
-    rc = remote_plugin_app_install_check(dir, &m, err, err_sz);
-    if (rc) return rc;
+    /* an app: checked where it will run, as /data/plugins/.<id>.new. The unpack folder is in
+     * root's private /tmp/.rplugin, which the app's own uid cannot enter. */
     if (remote_plugin_app_running(m.id)) {
         snprintf(err, err_sz, "%s is running", m.id);
         return RF_PLUGIN_ERR_BUSY;
     }
-    rc = swap_in(dir, RPLUGIN_APP_DIR, m.id);
+    char staged[128];
+    rc = stage_new(dir, RPLUGIN_APP_DIR, m.id, staged, sizeof(staged));
     if (rc) return rc;
+    rc = remote_plugin_app_install_check(staged, &m, err, err_sz);
+    if (!rc) rc = commit_new(RPLUGIN_APP_DIR, m.id);
+    if (rc) {
+        rplugin_remove_tree(staged);
+        return rc;
+    }
     char data_dir[128];
     mkdir(RPLUGIN_DATA_DIR, 0755);
     snprintf(data_dir, sizeof(data_dir), RPLUGIN_DATA_DIR "/%s", m.id);
