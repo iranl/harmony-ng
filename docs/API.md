@@ -1357,7 +1357,7 @@ each of the two keys a command leaves out keeps the value the device's command o
 `default_commands` or `optional_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
 `repeats`; other plugin commands store neither.
 
-Any command in a `commands` list may carry `icon` (3.6, `command-save`): a command that leaves it
+Any command in a `commands` list may carry `icon` (3.5, `command-save`): a command that leaves it
 out keeps the icon of the device's stored command with its `id` (else its name), so an older client
 loses none; `null` or `""` removes it, and an invalid name refuses the save (`400`, `"icon must be a
 valid icon name ..."`).
@@ -1835,7 +1835,7 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
   `ha` may not be first (`400`).
 - An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else
-  but its own `icon` (3.6): `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+  but its own `icon` (3.5): `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
   `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
   `HomeAssistant` device with that command (`400`), and a new one must point at an exported
   command (`400` "not exported by Home Assistant"). It is sent through that `HomeAssistant`
@@ -4007,7 +4007,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
   remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
   own `confirm`.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.6), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it

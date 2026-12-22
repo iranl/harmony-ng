@@ -33,6 +33,7 @@
 #include "remote/remote_rf.h"
 #include "remote/remote_config.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_ui_scroll.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -385,6 +386,43 @@ int main(void) {
             device_browser_activate(2);
             device_browser_activate(2);
             CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "a second press of a Confirm entry sends it");
+
+            /* OK confirms only in the 4 s, on the page that asked, while the entry is selected */
+            device_browser_activate(2);
+            g_confirm_pending_btn_deadline_ms = get_monotonic_ms();
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after the 4 s confirms nothing");
+            device_browser_activate(2);
+            g_browse_dev = 1;
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK on another device's page does not send the entry that asked");
+            g_browse_dev = 0;
+            device_browser_move(-1);
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after the selection moved does not send the entry that asked");
+
+            /* a held Confirm entry does not send without asking; a held plain one does */
+            {
+                int y1 = -1, y2 = -1;
+                for (int y = 0; y < FB_HEIGHT; y++) {
+                    int it = list_item_at(FB_WIDTH / 2, y);
+                    if (it == 1 && y1 < 0) y1 = y;
+                    if (it == 2 && y2 < 0) y2 = y;
+                }
+                CHECK(y1 >= 0 && y2 >= 0, "the device page has rows for entries 1 and 2");
+                bool hint = g_key_hint_pending;
+                g_key_hint_pending = false; /* the key hint takes the touch first */
+                uint64_t t0 = get_monotonic_ms();
+                screen_btn_touch_down(FB_WIDTH / 2, y2, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                CHECK(!sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "holding a Confirm entry sends nothing");
+                screen_btn_touch_down(FB_WIDTH / 2, y1, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "holding an entry without Confirm sends it");
+                g_key_hint_pending = hint;
+            }
             g_browse_dev = -1;
 
             /* a new 0x12 for an entry clears its icon and flags */

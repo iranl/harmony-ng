@@ -76,7 +76,7 @@ The number is the section of API.md.
 | 3.2 Save a device | `test_save_json_types.py`, `test_device_save_ranges.py`, `test_device_inputs_hub.py`, `test_devices_reorder.py`, `test_name_sanitize.py` | asserted | |
 | 3.3 Delete a device | `test_device_delete_in_use.py` | asserted | |
 | 3.4 Commands of a device | `test_config_cache_race.py` | partly | the content of the answer |
-| 3.5 Save a command | `test_command_api_edge_cases.py`, `test_command_port_order.py` | asserted | |
+| 3.5 Save a command | `test_command_api_edge_cases.py`, `test_command_port_order.py`, `test_command_icons.py` | asserted | |
 | 3.6 Batch import of commands | `test_combined_device.py`, `test_command_api_edge_cases.py` | asserted | |
 | 3.7 Delete a command | `test_command_api_edge_cases.py` | partly | the `/ir/` and `/bt/` aliases |
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
@@ -186,7 +186,7 @@ The sections are those of HARMONY_RF_PROTOCOL.md.
 | 4.4 Pairing state machine | `test_rf_pairing_window.c`, `test_rf_slot_map.c` | asserted | |
 | 5.1 Messages, acknowledgements | `test_rf_ack_match.c`, `test_rf_ack_wait.c`, `test_remote_rf_decoders.c` | asserted | |
 | 5.2 Keys: counter, order, queue | `test_rf_key_counter.c`, `test_rf_key_channel.py`, `test_rf_key_queue.c` | asserted | |
-| 5.2 Icons, labels, device lists | `test_rf_push_button_icons.c`, `test_rf_push_hebrew_labels.c`, `test_device_icons.c` | asserted | |
+| 5.2 Icons, labels, device lists | `test_rf_push_button_icons.c`, `test_rf_push_device_icons.c`, `test_rf_push_hebrew_labels.c`, `test_device_icons.c` | asserted | |
 | 5.3 Home Assistant devices | `test_rf_ha_values.c`, `test_remote_shared_state.c` | partly | the remote's side of a slider value |
 | 7.4.1 A USB radio on a Linux host | `test_rf_restart_state.py` | partly | the serial link of a real USB radio |
 

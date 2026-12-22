@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A command's optional "icon" (#741, docs/API.md 3.10, 3.11) on the three save routes (hub_daemon_test,
+"""A command's optional "icon" (#741, docs/API.md 3.2, 3.5, 3.6 and 3.10) on the three save routes (hub_daemon_test,
 dry run):
 
 - command-save: an invalid name (a slash, a space, a leading '.', "..", 64 characters, not a

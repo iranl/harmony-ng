@@ -11,8 +11,11 @@
  * - Slot 2 does not: no 0x46 at all.
  * - Activity buttons without an icon take their command's (RF_MSG_BUTTON_ICON); a non-object
  *   entry in front of them does not shift the lookup.
+ * - Device "5" (Combined, tcp and ir) and "6" (hidden from the remote): the icon is the one of the
+ *   command find_device_command() sends, with the binding's transport, OK as Select, the first
+ *   name in any case, no targetDevice on a device page, and a hidden device's command.
  * - A VERSION_REPORT whose payload[9] changed raises the config version once; the version file
- *   keeps caps9 and GET /api/rf/status shows device_icons.
+ *   keeps caps9, a load reads it back, and GET /api/rf/status shows device_icons.
  * Same harness as test_rf_push_device_scopes.c: the real hub_rf sources, /dev/rfspi a socket
  * pair, a radio thread that ACKs every frame. */
 #undef main
@@ -170,20 +173,34 @@ int main(void) {
                "{\"id\": \"p1\", \"name\": \"Power\", \"icon\": \"mute\"},"
                "{\"id\": \"p2\", \"name\": \"Power\", \"transport\": \"http\", \"icon\": \"power\"}]},"
                "{\"id\": \"4\", \"name\": \"Lamp\", \"commands\": ["
-               "{\"name\": \"Vol\"}, {\"name\": \"Power\", \"icon\": \"power\"}]}"
+               "{\"name\": \"Vol\"}, {\"name\": \"Power\", \"icon\": \"power\"}]},"
+               "{\"id\": \"5\", \"name\": \"Box\", \"type\": \"Combined\", \"transports\": [\"tcp\", \"ir\"], \"commands\": ["
+               "{\"name\": \"Play\", \"transport\": \"tcp\", \"icon\": \"power\"},"
+               "{\"name\": \"Play\", \"transport\": \"ir\", \"icon\": \"mute\"},"
+               "{\"name\": \"Select\", \"icon\": \"mute\"},"
+               "{\"name\": \"power\", \"icon\": \"mute\"}, {\"name\": \"Power\", \"icon\": \"power\"}]},"
+               "{\"id\": \"6\", \"name\": \"Hidden\", \"hideOnRemote\": true, \"commands\": ["
+               "{\"name\": \"Power\", \"icon\": \"mute\"}]}"
                "]}");
     write_file("/data/harmony/config/activities.json",
                "{\"activities\": [{\"id\": \"10\", \"name\": \"Watch\", \"deviceIds\": [\"2\", \"3\", \"4\"]}]}");
     const char *map =
         "{\"activities\": {\"10\": {\"screen_buttons\": [\"junk\","
         "{\"label\": \"Tv\", \"deviceId\": \"3\", \"command\": \"Power\", \"commandId\": \"p2\"},"
-        "{\"label\": \"Mt\", \"deviceId\": \"3\", \"command\": \"Power\"}]}},"
+        "{\"label\": \"Mt\", \"deviceId\": \"3\", \"command\": \"Power\"},"
+        "{\"label\": \"Hb\", \"deviceId\": \"6\", \"command\": \"Power\"}]}},"
         " \"devices\": {\"4\": {\"screen_buttons\": ["
         "{\"label\": \"Lamp\", \"deviceId\": \"3\", \"command\": \"Power\"},"
         "{\"label\": \"Lamp2\", \"deviceId\": \"3\", \"command\": \"Power\", \"commandId\": \"p2\"},"
         "{\"label\": \"Own\", \"command\": \"Vol\", \"confirm\": true},"
         "{\"label\": \"Pw\", \"command\": \"power\", \"iconOnly\": true},"
-        "{\"label\": \"Plain\", \"deviceId\": \"2\", \"command\": \"A8\"}]}}}";
+        "{\"label\": \"Plain\", \"deviceId\": \"2\", \"command\": \"A8\"}]},"
+        " \"5\": {\"screen_buttons\": ["
+        "{\"label\": \"Pi\", \"command\": \"Play\", \"transport\": \"ir\"},"
+        "{\"label\": \"Ok\", \"command\": \"OK\"},"
+        "{\"label\": \"Pc\", \"command\": \"Power\"},"
+        "{\"label\": \"Tg\", \"targetDevice\": \"4\", \"command\": \"Power\"},"
+        "{\"label\": \"Hd\", \"deviceId\": \"6\", \"command\": \"Power\"}]}}}";
     write_file("/data/harmony/remote_slot1_map.json", map);
     write_file("/data/harmony/remote_slot2_map.json", map);
 
@@ -225,14 +242,23 @@ int main(void) {
           "slot 1, device 4's page: another device's command icon (by name, then commandId), Confirm, Icon only");
     if (strcmp(got, want) != 0) printf("    got  %s\n    want %s\n", got, want);
 
+    /* device 5's page: every entry's icon is mute, and each wrong lookup gives another one */
+    icon_frames(1, 3, got, sizeof(got));
+    snprintf(want, sizeof(want), "0:%u/0,%u/0,%u/0,%u/0,%u/0", mute, mute, mute, mute, mute);
+    CHECK(strcmp(got, want) == 0,
+          "slot 1, device 5's page: as find_device_command(): the binding's transport on a Combined device, "
+          "Select for OK, the first name in any case, targetDevice not read on a device page, a hidden device");
+    if (strcmp(got, want) != 0) printf("    got  %s\n    want %s\n", got, want);
+
     CHECK(icons_follow_chunks(1), "slot 1: each 0x46 after the 0x12 of every entry it covers, none after it");
-    CHECK(count_type(1, RF_MSG_DEVICE_CMD_CHUNK) == 17, "slot 1: every device-page entry still has its 0x12");
+    CHECK(count_type(1, RF_MSG_DEVICE_CMD_CHUNK) == 22, "slot 1: every device-page entry still has its 0x12");
 
     CHECK(count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 0, "slot 2 (no RF_CAP9_DEVICE_ICONS): no 0x46");
-    CHECK(count_type(2, RF_MSG_DEVICE_CMD_CHUNK) == 17, "slot 2: the same 0x12 frames");
+    CHECK(count_type(2, RF_MSG_DEVICE_CMD_CHUNK) == 22, "slot 2: the same 0x12 frames");
 
     CHECK(button_icon(1, "Tv") == power, "activity button without an icon: its command's (commandId p2), past a non-object entry");
     CHECK(button_icon(1, "Mt") == mute, "activity button without an icon: its command's by name");
+    CHECK(button_icon(1, "Hb") == mute, "activity button without an icon: a device hidden from the remote has one too");
     CHECK(button_icon(2, "Tv") == power, "the activity button fallback needs no RF_CAP9_DEVICE_ICONS");
 
     /* VERSION_REPORT payload[9] (rf_main.c) */
@@ -260,6 +286,14 @@ int main(void) {
     rf_state_version_json(1, vjson, sizeof(vjson));
     CHECK(strstr(vjson, "\"caps9\":1") != NULL, "the version file keeps caps9");
     if (!strstr(vjson, "\"caps9\":1")) printf("    got %s\n", vjson);
+    /* after a hub_rf restart caps9 comes from the version file: no config push for a change */
+    rf_state_save_version_file(1);
+    g_remote_versions[0].caps9 = 0;
+    rf_state_load_version_file(1);
+    CHECK(g_remote_versions[0].caps9 == RF_CAP9_DEVICE_ICONS, "loading the version file reads caps9 back");
+    version_report(RF_CAP9_DEVICE_ICONS);
+    CHECK(g_config_version == raised, "after that load the same report raises nothing");
+
     static char status[65536];
     rf_build_status_json(status, sizeof(status), 0);
     const char *s1 = strstr(status, "\"slot\":1,");

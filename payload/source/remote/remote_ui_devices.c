@@ -548,6 +548,14 @@ void device_browser_back(void) {
 void device_browser_move(int delta) {
     int n = browser_item_count();
     if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
+    /* a pending "Press again to confirm" belongs to the entry that asked: OK after the
+     * selection moved does not send it */
+    if (g_confirm_pending_btn_ctype == 0xFE) {
+        g_confirm_pending_btn_ctype = 0;
+        g_confirm_pending_btn_idx = -1;
+        g_confirm_pending_btn_deadline_ms = 0;
+        show_notice(NULL, 0);
+    }
 }
 
 static void device_browser_send_cmd(int n, uint8_t dev_flags) {
