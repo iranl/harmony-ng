@@ -150,6 +150,12 @@ The Harmony Hub is on 'Home', address 192.168.1.20.
 Its web UI is at http://192.168.1.20:8089/
 ```
 
+After a change from another network the tool waits for a new address. Two
+names of the same router often give the Hub the address it had: when `--wait`
+runs out and the Hub is on the new network with that address, the change
+counts as done, and the text says that the address is the same (with `--json`:
+`"address_unchanged": true`).
+
 A Hub that could not join, or has no address in time, exits with code 10 and
 says why (its previous settings are kept); with `--json`, stdout carries the
 `WifiChange` JSON object (`outcome`, `wifi.last_error`, `wifi.address`) while

@@ -434,6 +434,7 @@ mod tests {
             system: System::HarmonyNg,
             requested: "Home".to_owned(),
             outcome,
+            address_unchanged: false,
             wifi: Some(Wifi {
                 network: Some("Old".to_owned()),
                 state: "failed".to_owned(),
@@ -480,6 +481,7 @@ mod tests {
             system: System::HarmonyNg,
             requested: "Home".to_owned(),
             outcome: Outcome::Connected,
+            address_unchanged: false,
             wifi: Some(Wifi {
                 network: Some("Home".to_owned()),
                 state: "connected".to_owned(),
