@@ -22,8 +22,6 @@
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);
 
-  const iconOnly = $derived(compact && timer === null);
-
   // remainingS is the time left when the Hub sent it: count down from when it arrived.
   let receivedAt = $state(Date.now());
   let now = $state(Date.now());
@@ -63,8 +61,7 @@
     label={t('activity.sleep_timer')}
     {items}
     size={compact ? 'small' : undefined}
-    title={iconOnly ? t('activity.sleep_timer') : undefined}
-    trigger={iconOnly ? icon : iconAndText}
+    trigger={compact && timer === null ? icon : iconAndText}
     onselect={(id) => void control.setSleepTimer(id === CANCEL ? 0 : Number(id))}
   />
 </div>
