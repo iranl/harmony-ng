@@ -107,7 +107,6 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         netTls: Boolean(dev.netTls),
         netTlsVerify: dev.netTlsVerify || 'verify',
         netTimeoutMs: dev.netTimeoutMs !== undefined ? Number(dev.netTimeoutMs) : 3000,
-        tcpCloseDelayMs: dev.tcpCloseDelayMs !== undefined ? Number(dev.tcpCloseDelayMs) : 0,
         httpHeaders: Array.isArray(dev.httpHeaders) ? dev.httpHeaders : [],
         httpAuthType: dev.httpAuthType || 'none',
         httpUser: dev.httpUser || '',

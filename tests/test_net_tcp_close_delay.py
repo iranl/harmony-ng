@@ -10,6 +10,8 @@ and the Hub's close:
   string (400), and keeps it in a combined device's "tcp" connection;
 - without it the Hub closes at once; with 400 a silent device's connection stays open about
   400 ms; with 1000 a device that answers at once is closed as soon as it answers;
+- the held connection does not hold up the queue: another device's command goes out at once, and a
+  burst of presses for the device goes over one connection, closed that long after the last;
 - a TLS TCP device ignores it (plain TCP only).
 """
 
@@ -28,7 +30,7 @@ PORT = 9705
 
 
 class GapServer:
-    """Times each connection: from the first bytes to the Hub's close. reply: answer at once."""
+    """Times each connection: from the last bytes to the Hub's close. reply: answer the first bytes."""
 
     def __init__(self, reply=b""):
         self.sock = socket.socket()
@@ -47,20 +49,19 @@ class GapServer:
             except OSError:
                 return
             c.settimeout(5)
-            data, first = b"", None
+            data, last = b"", None
             try:
                 while True:
                     chunk = c.recv(4096)
                     if not chunk:
                         break
-                    if first is None:
-                        first = time.monotonic()
-                        if self.reply:
-                            c.sendall(self.reply)
+                    if last is None and self.reply:
+                        c.sendall(self.reply)
+                    last = time.monotonic()
                     data += chunk
             except OSError:
                 pass
-            self.gaps.append((data, time.monotonic() - first if first is not None else None))
+            self.gaps.append((data, time.monotonic() - last if last is not None else None))
             c.close()
 
     def wait(self, n, timeout=10.0):
@@ -78,10 +79,10 @@ def main():
         if not cond:
             failures.append(name)
 
-    silent, answers = GapServer(), GapServer(reply=b"\xfd")
+    silent, answers, burst = GapServer(), GapServer(reply=b"\xfd"), GapServer()
     tmp = tempfile.mkdtemp(prefix="net_close_delay_")
     log = os.path.join(tmp, "hub.log")
-    env = {"HARMONY_TEST_NET_LOOPBACK_PORTS": "%d,%d" % (silent.port, answers.port)}
+    env = {"HARMONY_TEST_NET_LOOPBACK_PORTS": "%d,%d,%d" % (silent.port, answers.port, burst.port)}
     print("[-] TCP close delay")
     try:
         with HubHarness(port=PORT, log_path=log, env=env) as hub:
@@ -130,6 +131,28 @@ def main():
             st, (data, gap) = send(answers, "73", 1)
             check(gap is not None and gap < 0.5, "a device that answers: closed on the answer", gap)
 
+            # the held connection does not hold up the queue: another device's command right behind it
+            # goes out at once (the worker used to wait the full second first)
+            st, _ = save("76", burst.port, tcpCloseDelayMs=1000)
+            mute = bytes.fromhex("02 04 A0 53 00 01 08")
+            st, _ = post("/api/ir-send", {"deviceId": "76", "command": "Mute"}, timeout=5)
+            t0 = time.monotonic()
+            st, (data, gap) = send(silent, "71", 3)
+            check(st == 200 and data == mute and time.monotonic() - t0 < 0.5,
+                  "another device's command is not held up", time.monotonic() - t0)
+            check(burst.wait(1, timeout=3)[0] == mute, "the held connection closes on its own")
+
+            # a burst of three presses: one connection, every press on it, closed 1 s after the last,
+            # all of it in well under the 3 s three waits in a row took
+            t0 = time.monotonic()
+            for _ in range(3):
+                post("/api/ir-send", {"deviceId": "76", "command": "Mute"}, timeout=5)
+                time.sleep(0.1)
+            data, gap = burst.wait(2, timeout=5)
+            took = time.monotonic() - t0
+            check(data == mute * 3, "a burst goes over one connection, no press lost", data)
+            check(gap is not None and 0.9 <= gap < 1.6 and took < 2.2, "closed 1 s after the last press", (gap, took))
+
             # a combined device keeps it in its "tcp" connection
             st, r = post("/api/device-save", {"id": "74", "name": "Combo", "type": "Combined", "transports": ["tcp"],
                                               "tcp": {"netHost": "127.0.0.1", "netPort": silent.port,
@@ -140,7 +163,7 @@ def main():
                   "combined: kept in the tcp connection", (st, r, dev("74")))
             st, _ = post("/api/device-save", {"id": "74", "tcp": {"tcpCloseDelayMs": 1001}})
             check(st == 400, "combined: 1001 refused", st)
-            st, (data, gap) = send(silent, "74", 3)
+            st, (data, gap) = send(silent, "74", 4)
             check(gap is not None and 0.25 <= gap < 1.0, "combined: open about 300 ms", gap)
 
             # TLS: not used (a TLS device goes through hub_fetch and closes at once)

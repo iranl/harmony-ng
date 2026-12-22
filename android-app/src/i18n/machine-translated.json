@@ -1107,10 +1107,7 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "start_page_hint"
   ],
   "fr": [
     "setup_empty_map",
@@ -2216,10 +2213,7 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "start_page_hint"
   ],
   "nl": [
     "setup_empty_map",
@@ -3328,10 +3322,7 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "start_page_hint"
   ],
   "es": [
     "setup_empty_map",
@@ -4440,10 +4431,7 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "start_page_hint"
   ],
   "it": [
     "setup_empty_map",
@@ -5552,10 +5540,7 @@
     "start_page_commands_opt",
     "start_page_numpad_opt",
     "start_page_favorites_opt",
-    "start_page_hint",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "start_page_hint"
   ],
   "nb": [
     "setup_empty_map",
@@ -7907,10 +7892,7 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "dev_inputs_cmd_macro",
-    "dev_inputs_hint_macro",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "dev_inputs_hint_macro"
   ],
   "nn": [
     "setup_empty_map",
@@ -10262,9 +10244,6 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "dev_inputs_cmd_macro",
-    "dev_inputs_hint_macro",
-    "net_close_delay_lbl",
-    "net_close_delay_hint",
-    "net_close_delay_range"
+    "dev_inputs_hint_macro"
   ]
 }

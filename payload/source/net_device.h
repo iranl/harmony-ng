@@ -24,9 +24,9 @@ enum { NET_KIND_NONE = 0, NET_KIND_HTTP = 1, NET_KIND_TCP = 2 };
 #define NET_TIMEOUT_MAX_MS 15000
 #define NET_TIMEOUT_MIN_MS 500
 /* tcpCloseDelayMs: after a plain TCP command is written, the connection stays open this long, or
- * until the device answers, before it is closed. Some receivers drop a command when the close
- * comes right after it (harmony-ng#884). The one send worker waits that long, so every HTTP and
- * TCP device behind it does too: at most 1 s keeps that well under NET_QUEUE_MAX_AGE_MS. */
+ * until the device answers or closes, before it is closed. Some receivers drop a command when the
+ * close comes right after it (harmony-ng#884). The send worker holds it without waiting
+ * (net_action.c), and the next command for the device goes over the same connection. */
 #define NET_CLOSE_DELAY_MAX_MS 1000
 #define NET_BODY_MAX 2048
 #define NET_PINS_FILE_NAME "tls_pins.json"

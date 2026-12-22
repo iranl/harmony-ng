@@ -1303,7 +1303,6 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       set('netHost', dev.netHost || '');
       set('netPort', dev.netPort > 0 ? String(dev.netPort) : '');
       set('netTimeoutMs', String(dev.netTimeoutMs || 3000));
-      set('netCloseDelayMs', String(dev.tcpCloseDelayMs || 0));
       const tls = document.getElementById('netTls');
       if (tls) tls.checked = !!dev.netTls;
       set('netTlsVerify', dev.netTlsVerify || 'verify');
@@ -1329,7 +1328,6 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (token) token.placeholder = dev.hasHttpToken ? t('net_keep_current_token') : '';
     const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
     show('netHttpOnly', isHttp);
-    this._netPanelIsTcp = !isHttp;
     show('netCmdHttp', isHttp);
     show('netCmdTcp', !isHttp);
     this.updateNetPanelVisibility();
@@ -1341,8 +1339,6 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const tls = !!document.getElementById('netTls')?.checked;
     const auth = document.getElementById('netAuthType')?.value || 'none';
     show('netTlsVerifyWrap', tls);
-    // plain TCP only: a TLS connection closes at once (docs/API.md 3.9)
-    show('netCloseDelayWrap', !!this._netPanelIsTcp && !tls);
     show('btnNetForgetPin', tls && document.getElementById('netTlsVerify')?.value === 'pin');
     show('netAuthUserWrap', auth === 'basic');
     show('netAuthPassWrap', auth === 'basic');
@@ -1400,12 +1396,6 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         netTlsVerify: val('netTlsVerify') || 'verify',
         netTimeoutMs: Number(val('netTimeoutMs') || 3000)
       };
-      if (dev.type === 'TCP' && !payload.netTls) {
-        // with TLS the field is hidden and the stored value is left as it is
-        const delay = Number(val('netCloseDelayMs') || 0);
-        if (!Number.isInteger(delay) || delay < 0 || delay > 1000) throw new Error(t('net_close_delay_range'));
-        payload.tcpCloseDelayMs = delay;
-      }
       if (dev.type === 'HTTP') {
         payload.httpHeaders = this.parseNetHeaders(document.getElementById('netHeaders')?.value);
         payload.httpAuthType = val('netAuthType') || 'none';

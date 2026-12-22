@@ -1789,9 +1789,12 @@ device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Typ
 A TCP device closes the connection right after the write. Some devices drop a command when the
 close follows it at once (a Sony receiver on port 33335 does, harmony-ng#884): `tcpCloseDelayMs`
 (1 to 1000) keeps the connection open that long after the write, or until the device sends
-something back or closes, whichever comes first. Plain TCP only: a device with `netTls` closes at
-once. The one worker waits too, so every HTTP and TCP command queued behind it goes out up to that
-much later. `POST /api/device-net-test` already waits for the answer, and does not wait again.
+something back or closes, whichever comes first. The send queue does not wait for it: the next
+command, for this device or another, goes out at once. A command for the same device while its
+connection is still open is written on that connection, and the delay starts again from it, so a
+burst of key presses goes over one connection, closed that long after the last. Plain TCP only: a
+device with `netTls` closes at once. `POST /api/device-net-test` already waits for the answer and
+does not hold the connection; it and a connection check first close one held for the device.
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate
