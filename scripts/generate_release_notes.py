@@ -12,6 +12,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import app_size  # noqa: E402
 from package_installer import TARGETS  # noqa: E402
 
 
@@ -202,6 +203,9 @@ def _render(version, prev_tag, categories, repo_slug, assets, shown):
     if not has_any:
         lines.append("* No code changes recorded in this release.\n")
 
+    if assets is not None and (size := app_size.notes_line(assets)):
+        lines += [size, ""]
+
     if prev_tag:
         compare_url = f"https://github.com/{repo_slug}/compare/{prev_tag}...{target_tag}"
         lines.append(f"**Full Changelog**: {compare_url}")
@@ -263,7 +267,8 @@ def main():
     parser.add_argument(
         "--assets",
         default=None,
-        help="Folder of the release's files: the Install block lists the installer archives found there.",
+        help="Folder of the release's files: the Install block lists the installer archives found there, "
+             "and the web app's size comes from its app-ui-size.json.",
     )
     parser.add_argument(
         "--repo",
