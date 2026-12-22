@@ -60,7 +60,18 @@ enum {
     HA_ORIGIN_MQTT,         /* the MQTT command channel and topics */
     HA_ORIGIN_LEGACY        /* port 8088 (never sent: 403, 12.1) */
 };
-const char *ha_origin_name(int origin);
+/* Inline: the device_command event names it without ha_command.c */
+static inline const char *ha_origin_name(int origin) {
+    switch (origin) {
+    case HA_ORIGIN_REMOTE: return "remote";
+    case HA_ORIGIN_BT_REMOTE: return "bt_remote";
+    case HA_ORIGIN_ACTIVITY: return "activity";
+    case HA_ORIGIN_REPAIR: return "repair";
+    case HA_ORIGIN_MQTT: return "mqtt";
+    case HA_ORIGIN_LEGACY: return "legacy";
+    default: return "api";
+    }
+}
 /* "remote", "bt_remote" from a Hub process on loopback (hub_rf's and hub_btstack's POST
  * /api/ir-send); anything else is HA_ORIGIN_API */
 int ha_origin_from_name(const char *name);
@@ -78,7 +89,8 @@ typedef void (*ha_done_fn)(void *arg, int code, const char *error);
 /*
  * The context of the thread that sends a device command, set around the call to the senders of
  * hw_action.c (as g_live_remote_key is). A thread without one sends as HA_ORIGIN_API and answers
- * at once. Only Home Assistant commands read it.
+ * at once. Home Assistant commands read it, and the device_command event (device_command.h) takes
+ * origin, slot and the four fields after it.
  */
 typedef struct ha_send_ctx {
     int origin;              /* shown to Home Assistant (12.4 "origin") */
@@ -87,6 +99,10 @@ typedef struct ha_send_ctx {
      * goes out with origin repair but keeps the route (and mqtt_login) of whoever asked. */
     int route;
     int slot;                /* HA_ORIGIN_REMOTE: the remote's slot (1..), else 0 */
+    const char *button;      /* HA_ORIGIN_REMOTE, _BT_REMOTE: the key's name */
+    const char *activity;    /* HA_ORIGIN_ACTIVITY, _REPAIR: the activity's id */
+    int step;                /* the same: the number of the step's activity_progress frame, 0 none */
+    const char *request_id;  /* HA_ORIGIN_API, _MQTT: the request's text "id" */
     const cJSON *value;      /* the caller's "value" as it was given (a slider number, a select option) */
     int value_not_int;       /* the caller's "value" is not an integer: only a Home Assistant command takes it */
     int mqtt_login;          /* route HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
@@ -105,6 +121,10 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->origin = origin;
     c->route = (origin == HA_ORIGIN_MQTT || origin == HA_ORIGIN_LEGACY) ? origin : HA_ORIGIN_API;
     c->slot = 0;
+    c->button = NULL;
+    c->activity = NULL;
+    c->step = 0;
+    c->request_id = NULL;
     c->value = NULL;
     c->value_not_int = 0;
     c->mqtt_login = 0;
@@ -197,9 +217,6 @@ typedef struct {
     int (*pending)(int fd);
     /* 1: simulate (the Hub's dry run): log, send nothing, answer at once */
     int (*simulate)(void);
-    /* The result of a command is known (roadmap 3.7, the device_command event of design section
-     * 9 hooks in here). Called on the main loop or the waiting REST worker, without the lock. */
-    void (*result)(const ha_cmd_t *cmd, int origin, int code, const char *error);
 } ha_command_hooks_t;
 
 void ha_command_set_hooks(const ha_command_hooks_t *hooks);

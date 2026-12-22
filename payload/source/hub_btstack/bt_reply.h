@@ -11,6 +11,12 @@
  *                                    open HID channel (<addr> "-" for a command that sends none)
  *   NACK <id> <reason>               it did not: no_host, no_link, link_closed, queue_full,
  *                                    refused, not_sent, timeout, too_many
+ *   KEY <id> <action>\t<device>\t<commandId>\t<command>\t<button>
+ *                                    a key the Bluetooth remote sends to a host from here, action
+ *                                    press, release or tap: its ACK or NACK follows, for the
+ *                                    device_command event (docs/API.md 14.2). These ids have
+ *                                    BT_REQ_OWN_ID set, hub_daemon's never.
+ *   KEY <id> none                    nothing was sent for it: the key goes over POST /api/ir-send
  *   HELLO <pid> <proto> <seq> <n> [<addr> <up|down> <end> <ms>]...
  *                                    hub_btstack started, or answers link_sync: every host's link
  *   LINK_UP <addr> <ms> <seq>        a host's HID link opened
@@ -71,6 +77,13 @@ void bt_req_tick(void);
 void bt_req_take(uint32_t id);
 /* A command line starts: the id taken (if any) becomes the current request */
 void bt_req_begin(void);
+/* A key of the Bluetooth remote sent from here: tells hub_daemon and starts its request, ended as
+ * a command line's */
+#define BT_REQ_OWN_ID 0x80000000u
+void bt_req_begin_own(const char *action, const char *device, const char *command_id, const char *command,
+                      const char *button);
+/* It sent nothing and goes to hub_daemon instead */
+void bt_req_drop_own(void);
 /* The command line was handled. known: the target host could be used (not BT_HOST_IDX_NONE);
  * link_up: the target host has an open HID channel. Sends the answer when everything is known. */
 void bt_req_end(bool known, bool link_up);

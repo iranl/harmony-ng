@@ -1230,6 +1230,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                           * (roadmap 1.4) or of hub_btstack (6.9) */
         cJSON *raw_value = NULL; /* "value" as given: a Home Assistant slider or select takes it (12.4) */
         int origin = HA_ORIGIN_API, origin_slot = 0;
+        char origin_button[64] = "";
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1307,8 +1308,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
             if (jval && !cJSON_IsNull(jval)) raw_value = cJSON_Duplicate(jval, 1);
 
-            /* hub_rf's and hub_btstack's sends over this route: the origin of a Home Assistant
-             * command follows the sender (12.4), and only a Hub process on loopback names one */
+            /* hub_rf's and hub_btstack's sends over this route: the origin follows the sender
+             * (12.4, 14.2), and only a Hub process on loopback names one */
             const char *jorig = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "origin"));
             char peer[64] = "";
             if (jorig && get_client_ip(client_fd, peer, sizeof(peer)) == 0 &&
@@ -1320,6 +1321,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                  * (12.4 "Fixed values in bindings"). Any other command ignores it and the key is
                  * sent, as from the key channel: no plugin value, no 400 for a text. */
                 if (origin == HA_ORIGIN_REMOTE || origin == HA_ORIGIN_BT_REMOTE) {
+                    utf8_copy(origin_button, sizeof(origin_button),
+                              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "button")));
                     has_value = 0;
                     bad_value = 0;
                     value = HW_VALUE_NONE;
@@ -1369,6 +1372,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             ha_send_ctx_t hctx;
             ha_ctx_init(&hctx, origin);
             hctx.slot = origin_slot;
+            hctx.button = origin_button;
             hctx.value = raw_value;
             hctx.value_not_int = bad_value;
             /* a single tap waits for the integration's result (12.4); everything else, a live

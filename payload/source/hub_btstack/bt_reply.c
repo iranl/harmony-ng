@@ -160,11 +160,7 @@ void bt_req_take(uint32_t id) {
     s_brq_next_id = id;
 }
 
-void bt_req_begin(void) {
-    g_bt_req_cur = 0;
-    uint32_t id = s_brq_next_id;
-    s_brq_next_id = 0;
-    if (!id) return;
+static void brq_req_open(uint32_t id) {
     uint32_t now = bt_reply_clock();
     /* the same id still in the table belongs to a hub_daemon that ran before (it restarted): its
      * reply would answer the new request, so it is dropped without one */
@@ -181,6 +177,34 @@ void bt_req_begin(void) {
     r->state = BRQ_REQ_OPEN;
     r->since_ms = now;
     g_bt_req_cur = id;
+}
+
+void bt_req_begin(void) {
+    g_bt_req_cur = 0;
+    uint32_t id = s_brq_next_id;
+    s_brq_next_id = 0;
+    if (id) brq_req_open(id);
+}
+
+void bt_req_begin_own(const char *action, const char *device, const char *command_id, const char *command,
+                      const char *button) {
+    static uint32_t s_own;
+    uint32_t id = BT_REQ_OWN_ID | (s_own++ & ~BT_REQ_OWN_ID);
+    char line[448];
+    snprintf(line, sizeof(line), "KEY %u %s\t%.63s\t%.63s\t%.127s\t%.63s", (unsigned)id, action, device, command_id,
+             command, button);
+    brq_reply_send(line);
+    brq_req_open(id);
+}
+
+void bt_req_drop_own(void) {
+    brq_bt_req_t *r = brq_req_find(g_bt_req_cur);
+    char line[32];
+    snprintf(line, sizeof(line), "KEY %u none", (unsigned)g_bt_req_cur);
+    g_bt_req_cur = 0;
+    if (!r) return;
+    brq_reply_send(line);
+    brq_req_free(r);
 }
 
 void bt_req_end(bool known, bool link_up) {

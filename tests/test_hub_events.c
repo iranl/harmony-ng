@@ -197,11 +197,13 @@ static void test_overflow(void) {
     CHECK(hub_events_overflows() == 5, "5 dropped, got %u", (unsigned)hub_events_overflows());
     hub_events_dispatch();
     CHECK(g_ncalls == HUB_EVENTS_RING, "%d dispatched, got %d", HUB_EVENTS_RING, g_ncalls);
-    /* The oldest were dropped: the first dispatched event is i=5, the last i=36 */
+    /* The oldest were dropped: the first dispatched event is i=5, the last the last emitted */
     CHECK(strstr(g_calls[0].json, "\"i\":5}") != NULL, "first kept event is i=5: %s", g_calls[0].json);
-    CHECK(strstr(g_calls[g_ncalls - 1].json, "\"i\":36}") != NULL, "last event is i=36");
+    char last[16];
+    snprintf(last, sizeof(last), "\"i\":%d}", HUB_EVENTS_RING + 4);
+    CHECK(strstr(g_calls[g_ncalls - 1].json, last) != NULL, "last event is %s: %s", last, g_calls[g_ncalls - 1].json);
     /* seq numbers only count dispatched events */
-    CHECK(g_calls[0].seq == 1 && g_calls[g_ncalls - 1].seq == (uint32_t)HUB_EVENTS_RING, "seq 1..32");
+    CHECK(g_calls[0].seq == 1 && g_calls[g_ncalls - 1].seq == (uint32_t)HUB_EVENTS_RING, "seq 1..%d", HUB_EVENTS_RING);
     /* init clears the counter and the queue */
     hub_events_init();
     CHECK(hub_events_overflows() == 0 && hub_events_last_seq() == 0, "init resets");

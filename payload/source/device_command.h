@@ -1,0 +1,56 @@
+#ifndef DEVICE_COMMAND_H
+#define DEVICE_COMMAND_H
+
+/*
+ * The device_command event (docs/API.md section 14): one event on the bus for every command the
+ * Hub sends to a device, with where it came from and what came of it.
+ *
+ * hw_action.c begins the event of a send, every sender goes through it, and ends it when the send
+ * returns. The origin fields come from the sending thread's context (ha_send_ctx_t). A transport
+ * that learns the result later (net_action.c, ha_command.c, a Bluetooth key's reply) takes the
+ * event with it and ends it there. Nothing here waits: the event goes to the bus' ring.
+ */
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct dcmd dcmd_t;
+
+/* 14.3 "result" (verified comes with roadmap 3.6) */
+#define DCMD_SENT "sent"
+#define DCMD_ACKED "acked"
+#define DCMD_SKIPPED "skipped"
+#define DCMD_FAILED "failed"
+
+#define DCMD_NOTHING_ON_RELEASE "nothing to send on release"
+
+/* The event of the calling thread's send. The functions below do nothing while there is none: a
+ * hold (14.4), a send that gives no event (14.5), an event taken by its transport. */
+void dcmd_begin(const char *device, const char *device_name, const char *command, const char *command_id, int action);
+void dcmd_set_transport(const char *transport, const char *plugin);
+void dcmd_set_number(double value);
+void dcmd_set_text(const char *value);
+/* The result when it says more than the return code of the send */
+void dcmd_note(const char *result, const char *reason);
+const char *dcmd_noted(void);     /* the noted result, NULL */
+const char *dcmd_transport(void); /* "" while it is not known, NULL without an event */
+/* Ends it: the noted result, else this one */
+void dcmd_end(const char *result, const char *reason);
+void dcmd_drop(void);
+
+/* The transport keeps the event until it knows the result (NULL without one)... */
+dcmd_t *dcmd_take(void);
+/* ...or gives it back, for a send that failed after all */
+void dcmd_give(dcmd_t *ev);
+int dcmd_is_release(const dcmd_t *ev);
+/* Emits and frees it, on any thread (NULL: nothing) */
+void dcmd_done(dcmd_t *ev, const char *result, const char *reason);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DEVICE_COMMAND_H */
