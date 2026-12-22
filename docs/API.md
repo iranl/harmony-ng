@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -136,6 +136,7 @@ use it to decide whether an install or update fits.
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `device_state_commands` (a report entry's `commands`, the state of single commands, 13.4),
     `input_switching` (an activity picks a device's input from its menu, 4.6a),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
@@ -5380,7 +5381,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -6624,6 +6625,7 @@ A reporter sends the state of every device it reports in one object:
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
+| `commands` | object or null, optional: the state of single commands of the device, by command name, for a device that is a group of things switched one command each (the lights of a room behind one MQTT device, for example). Each value is `"on"`, `"off"`, `"unknown"`, or `{"power": ..., "level": 0 to 1 or null}`. Names are 1 to 47 bytes of UTF-8 text without control characters, each once per device, at most 24 per device; a name the device does not have is kept and shown nowhere. A device whose `available` is false has every command `unknown`; a device left out of a report, or whose reporter went silent for 90 s, loses its command states. A plugin reporter may send them too. `GET /api/device-state` and the `device_state` event list them under `commands` (power and level), only for a device that has some. The remotes that report `RF_CAP_UI_STATE` draw them on the on-screen buttons, favourites and device page rows that send that command (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_UI_STATE`) |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
@@ -6730,7 +6732,7 @@ Rules (design section 5.2):
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).
 8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`, `title`,
-   `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
+   `artist`, `album`, `elapsed`, `elapsedAt`, `duration` and `commands` are for the interfaces; only `available`, `power`
    and `input` will be used by the activity engine.
 
 The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
@@ -6764,6 +6766,9 @@ platforms or service names.
   clock is set; that alone sends no event.
 - Display fields are present for `ha` and `plugin` sources only, always all eleven (null when the
   reporter did not send them).
+- `commands` (13.4, capability `device_state_commands`) is present only when the reporter gave
+  command states: an object by command name, each `{"power": "on", "level": 0.45}` (`level` null
+  when there is none).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
 fields as in `GET /api/device-state` (except the removed form below): a field is never left out
@@ -6808,7 +6813,8 @@ bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (t
 capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 Optional media metadata fields (capability `device_state_media`) extended 1.2, 10.14, 13.4, 13.5,
 `docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed`, `elapsedAt` (output only)
-and `duration` on `device_state` entries.
+and `duration` on `device_state` entries. The command states (capability `device_state_commands`) extended the same
+sections with `commands`.
 
 ## 14. Device commands (roadmap 3.7)
 

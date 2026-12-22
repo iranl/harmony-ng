@@ -266,7 +266,8 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
-| `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussions #351 and #682: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
+| `0x37` | `RF_MSG_UI_STATE` | Hub -> Remote | The reported state of commands on the remote's buttons and device rows (ACK'd); only to remotes that report `RF_CAP_UI_STATE` |
+| `0x38`, `0x39` | (reserved) | | Taken by a proposal not on main yet (patykolak's work for #682: the remote's IR emitter); not to be used for anything else |
 | `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
@@ -318,7 +319,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x80` (`RF_CAP_BUTTON_LABELS`, `0x8000`): accepts kind 2 of `RF_MSG_NAME_TAIL_CHUNK`,
     extending on-screen/favourite labels to 64 UTF-8 bytes plus NUL.
 
-  The Hub stores both bytes as one 16-bit `caps` (32-bit once it reads `payload[7]`, 5.3).
+  The Hub stores the three bytes (with `payload[7]`) as one 32-bit `caps`.
 - `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
   with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
   read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
@@ -332,10 +333,12 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 - `payload[7]`: Capabilities, third byte (bits 16 to 23 of `RF_CAP_*`), since `payload[5]` is
-  full and `payload[6]` is the library above. Not sent yet: today's remotes send 7 bytes, and the
-  frame is zero-filled, so they read as `0x00`; an older Hub does not read it.
-  - `0x01`, `0x02`: reserved for proposals not on main yet (patykolak's: the remote's IR emitter,
-    the state on the remote's screen); not to be used for anything else.
+  full and `payload[6]` is the library above. An older remote sends a 7-byte report, which reads
+  as `0x00`; an older Hub does not read it.
+  - `0x01`: reserved for a proposal not on main yet (patykolak's: the remote's IR emitter, #682);
+    not to be used for anything else.
+  - `0x02` (`RF_CAP_UI_STATE`, `0x020000`): the remote stores and acknowledges `RF_MSG_UI_STATE`
+    and draws the reported state of commands on its buttons and device rows.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
@@ -501,6 +504,32 @@ keeps the end in wall-clock time and drops the icon itself when it is reached.
   state unasked
 - `payload[4..5]`: The minutes of the request it answers, little endian (`0xFFFF` for a state
   request); `0` when unasked
+
+#### `RF_MSG_UI_STATE` (`0x37`)
+Home Assistant or a plugin reports the state of single commands of a device (`docs/API.md` 13.4, `commands`);
+the daemon writes them to `/tmp/cmd_state` (one line a command: device, power code, level, name),
+and hub_rf (`rf_cmdstate.c`) draws them on the remotes:
+
+- The config push records, per slot, which on-screen or favourite button entry and which device
+  page row sends which command of a device with `"stateSource"` `ha` or `plugin` (the "targets"), and keeps
+  them on flash (`/data/harmony/rf_ui_targets_<slot>.txt`) with the config version, so they hold
+  after a Hub restart while the remote keeps that config.
+- hub_rf reads the state file every 200 ms and sends each change, acknowledged (3 tries), to every
+  slot whose remote reports `RF_CAP_UI_STATE` and holds that config version. A remote that does not
+  acknowledge gets what it missed the next time it is heard; a restarted one gets all of it. A new
+  config draws nothing until its states are sent.
+
+Payload:
+- `payload[0]`: the config version the indexes belong to; the remote drops a frame of another
+  version, and every frame while a push runs (it ACKs them all the same).
+- `payload[1]`: item count, 1..4.
+- then 5 bytes an item: kind (`0x01` button entry: `a` = `payload[0]` of its
+  `RF_MSG_BUTTON_LIST_CHUNK`, `b` = 0; `0x02` device row: `a` = device index, `b` = command
+  index, as in `RF_MSG_DEVICE_CMD_CHUNK`), `a`, `b`, state (`0x00` unknown: nothing drawn,
+  `0x01` off, `0x02` on), level (0..100, `0xFF` none).
+
+The remote draws on: an amber strip at the left edge and an amber dot in the top right corner,
+with the level left of the dot on full-width buttons and device rows; off: a hollow dot.
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
 Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
 #include "rf_sleep.h"
+#include "rf_cmdstate.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -742,6 +743,7 @@ void *activity_sync_worker(void *arg) {
                 }
             }
             rf_sleep_poll(); /* the sleep timer icon on the remotes */
+            rf_cmdstate_poll(); /* the reported state of commands on the remotes' buttons */
         }
         usleep(200000);
     }

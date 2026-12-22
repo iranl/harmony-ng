@@ -848,6 +848,8 @@ void load_rf_config(void) {
                 g_rf_buttons[g_rf_button_count].width = (jw && cJSON_IsNumber(jw)) ? (uint8_t)(jw->valueint & RF_BTN_WIDTH_MASK) : 0;
                 g_rf_buttons[g_rf_button_count].icon_only = (jio && (cJSON_IsTrue(jio) || (cJSON_IsNumber(jio) && jio->valueint != 0))) ? 1 : 0;
                 g_rf_buttons[g_rf_button_count].confirm = (jcf && (cJSON_IsTrue(jcf) || (cJSON_IsNumber(jcf) && jcf->valueint != 0))) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].ui_state = RF_UI_STATE_UNKNOWN; /* the Hub sends it again */
+                g_rf_buttons[g_rf_button_count].ui_level = RF_UI_LEVEL_NONE;
                 add_act_trigger(&g_rf_buttons[g_rf_button_count]);
                 g_rf_button_count++;
             }

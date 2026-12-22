@@ -112,6 +112,9 @@ void render_favorites_screen(void) {
         else {
             ui_cell(cx, y, cw, ch, sel || is_held, is_held || ui_pressed(cx, y, cw, ch));
             if (is_held) ui_draw_hold_feedback(cx, y, cw, ch, hold_pulse);
+            uint8_t ui_level = RF_UI_LEVEL_NONE;
+            uint8_t ui_state = get_active_btn_ui_state(RF_CTYPE_FAVORITE, i, &ui_level);
+            ui_draw_state_mark(cx, y, cw, ch, ui_state, ui_level, false);
         }
 
         char icon_path[128] = {0};

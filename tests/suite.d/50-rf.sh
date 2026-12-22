@@ -68,3 +68,9 @@ rm -rf "$RF50_MOCK"
 # RF_MSG_SLEEP_STATUS answer (issue #338)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sleep" "$SCRIPT_DIR/test_rf_sleep.c" \
     "$REPO_ROOT/payload/source/rf_sleep.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_sleep"
+
+# The reported state of commands on the remotes' buttons (RF_MSG_UI_STATE): the daemon's state
+# file to the buttons and device rows of each remote's config, acknowledged, again when heard
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_cmdstate" "$SCRIPT_DIR/test_rf_cmdstate.c" \
+    "$REPO_ROOT/payload/source/rf_cmdstate.c" "$REPO_ROOT/payload/source/rf_button_list.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -lpthread -lm && "$BUILD_DIR/test_rf_cmdstate"

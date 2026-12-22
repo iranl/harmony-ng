@@ -530,6 +530,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_buttons[idx].confirm = 0;
                 g_rf_buttons[idx].has_long = 0;
                 g_rf_buttons[idx].has_double = 0;
+                g_rf_buttons[idx].ui_state = RF_UI_STATE_UNKNOWN; /* RF_MSG_UI_STATE after the push */
+                g_rf_buttons[idx].ui_level = RF_UI_LEVEL_NONE;
                 if (idx >= g_rf_button_count) g_rf_button_count = idx + 1;
 
                 add_act_trigger(&g_rf_buttons[idx]);
@@ -843,6 +845,21 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             read_remote_battery();
             if (strcmp(g_battery_info.powersource, "battery") == 0) {
                 enter_kernel_suspend();
+            }
+            break;
+        }
+
+        case RF_MSG_UI_STATE: {
+            /* The reported state of commands on its buttons (rf_cmdstate.h): only for the
+             * config held, never in the middle of a push (the indexes are being replaced). ACKed
+             * either way: a frame of another config is old news, and the Hub sends again after
+             * the push it waits for. */
+            bool syncing = g_is_syncing_config;
+            if (!syncing && apply_ui_state(f->payload, (uint8_t)sizeof(f->payload)) == 0) g_screen_dirty = true;
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+                rf_send_frame(&ack);
             }
             break;
         }

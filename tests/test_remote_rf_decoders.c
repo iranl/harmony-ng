@@ -88,13 +88,15 @@ static int last_ack(uint16_t *p23) {
     return st;
 }
 
+static uint8_t s_payload7; /* payload[7] of the last frame sent_type() found */
+
 /* Frame types the remote sent since the last call */
 static int sent_type(uint8_t type, uint8_t *p4) {
     uint8_t r[64];
     int found = 0;
     ssize_t n;
     while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0) {
-        if (n >= 32 && r[0] == 0x20 && r[5] == type) { found = 1; if (p4) *p4 = r[11]; }
+        if (n >= 32 && r[0] == 0x20 && r[5] == type) { found = 1; s_payload7 = r[14]; if (p4) *p4 = r[11]; }
     }
     return found;
 }
@@ -418,6 +420,7 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
+    CHECK(s_payload7 & (RF_CAP_UI_STATE >> 16), "and in payload[7] the state of commands (0x%02X)", s_payload7);
 
     /* 6. Non-zero peer WPIDs establish link; lost status clears after 6 s and holds within 6 s */
     g_has_hub_config = false;

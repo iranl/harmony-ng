@@ -26,6 +26,9 @@ typedef struct {
     int scroll;          /* home pages or a list dragged this many pixels (carousel: sideways); positive shows the previous page or rows */
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
+    const char *ui_state; /* reported command states (RF_MSG_UI_STATE), comma separated: "bN=on",
+                             "bN=off" for button entry N, "dD.C=on" for command C of device D;
+                             "on45" is on at 45 % */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

@@ -29,6 +29,8 @@ typedef struct {
     uint8_t has_long;    /* 1 = button has a longPress binding */
     uint8_t has_double;  /* 1 = button has a doublePress binding */
     char icon[64];       /* an on-screen / favorite button's icon name ("bulb.png"), "" for none */
+    char dev[32];        /* an on-screen / favorite button's "deviceId", "" for none (UI state, rf_cmdstate.h) */
+    char cmd[48];        /* and its "command", "" for none */
 } rf_button_entry_t;
 
 /*

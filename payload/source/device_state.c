@@ -64,6 +64,8 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_MEDIA_TEXT_MAX 127          /* bytes of title, artist, album */
 #define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
+#define DS_CMD_PER_DEV 24              /* command states of one device (13.4 "commands") */
+#define DS_CMD_NAME 48                 /* a command name: 1 to 47 bytes */
 
 /* The fields a report sets besides available and power: each bit says the field is not null */
 enum {
@@ -77,6 +79,20 @@ typedef struct {
     char artist[DS_MEDIA_TEXT_MAX + 1];
     char album[DS_MEDIA_TEXT_MAX + 1];
 } ds_media_t;
+
+/* The state of one command of a device (13.4 "commands"): a device that is a group of things
+ * switched one command each, such as the lights of a room behind one Home Assistant device. The
+ * remotes show it on the buttons that send that command (rf_cmdstate.h). */
+typedef struct {
+    char name[DS_CMD_NAME];      /* zero-filled past the name: the states compare with memcmp */
+    signed char power;           /* DS_P_* */
+    signed char level;           /* 0..100 percent, -1: none */
+} ds_cmd_t;
+
+typedef struct {
+    int n;                       /* 1 to DS_CMD_PER_DEV */
+    ds_cmd_t c[DS_CMD_PER_DEV];
+} ds_cmds_t;
 
 typedef struct {
     unsigned set;                /* DS_F_*; a field whose bit is clear is null and its value zero */
@@ -115,6 +131,7 @@ typedef struct {
     char plugin[64];          /* plugin id when source == STATE_SRC_PLUGIN */
     ds_fields_t rep;
     ds_media_t *media;        /* allocated only when title, artist or album is non-null */
+    ds_cmds_t *cmds;          /* allocated only when the last report gave command states */
     long long elapsed_ms;     /* monotonic time rep.elapsed was reported; 0: unset */
     long long elapsed_wall_ms;/* elapsed_ms in Hub wall clock ms as last given; 0: unset */
 } ds_entry_t;
@@ -171,6 +188,10 @@ typedef struct {
 } ds_fallback_t;
 static ds_fallback_t *g_fallback;
 static int g_n_fallback, g_cap_fallback;
+/* The command state file for hub_rf (DEVICE_STATE_CMD_FILE): due after a change of any entry's
+ * command states, a rebuild of the table, and once at start */
+static int g_cmd_dirty = 1;
+static const char *g_cmd_file = DEVICE_STATE_CMD_FILE;
 /* Log lines made under the lock, printed after it */
 static char g_logbuf[2048];
 static size_t g_loglen;
@@ -311,6 +332,7 @@ static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now)
 static void ds_reload_locked(const cJSON *root, long long now) {
     ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
     if (!next) return; /* out of memory: keep the old table, the next change tries again */
+    g_cmd_dirty = 1; /* a device that left the list, or changed its source, takes its commands along */
     int n = 0, probes = 0, plain_sources = 0;
     int n_seen = 0;
     const cJSON *dev = NULL;
@@ -379,6 +401,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (same) {
             *e = *old;  /* its state, its probe address and counters, its event timing */
             old->media = NULL; /* ownership moved to next[] */
+            old->cmds = NULL;
             e->probe = target;
             ds_input_follow_list(e, dev, now);
             continue;
@@ -398,6 +421,8 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (!kept && g_n_removed < DS_REMOVED_MAX) snprintf(g_removed[g_n_removed++], DS_ID_LEN, "%.63s", g_ent[i].id);
         free(g_ent[i].media); /* non-NULL only for removed or reset entries */
         g_ent[i].media = NULL;
+        free(g_ent[i].cmds);
+        g_ent[i].cmds = NULL;
     }
     memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
     g_n = n;
@@ -550,6 +575,22 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     return 1;
 }
 
+static int cmds_equal(const ds_cmds_t *a, const ds_cmds_t *b) {
+    if (!a || !b) return a == b;
+    return a->n == b->n && memcmp(a->c, b->c, (size_t)a->n * sizeof(ds_cmd_t)) == 0;
+}
+
+/* The command states of the last report (NULL: none), taken over by the entry. Like a display
+ * field, a change marks the entry for the next event; it also makes hub_rf's file due. */
+static void ds_set_commands(ds_entry_t *e, ds_cmds_t *cmds) {
+    if (!cmds_equal(e->cmds, cmds)) {
+        e->dirty = 1;
+        g_cmd_dirty = 1;
+    }
+    free(e->cmds);
+    e->cmds = cmds;
+}
+
 /* A reported value (NULL fields: all null). available false stores power unknown (rule 2, in
  * ds_set). A change of input moves since like available and power; a display field only marks
  * the entry for the next event (13.5). Smooth elapsed progression updates elapsed and elapsedAt
@@ -595,6 +636,13 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
     ds_entry_set_media(e, m, f->set);
 }
 
+/* A device its reporter left out, or whose reporter went silent: unknown, every field null and no
+ * command states */
+static void ds_set_unknown(ds_entry_t *e, long long now) {
+    ds_set_reported(e, 0, DS_P_UNKNOWN, NULL, NULL, now);
+    ds_set_commands(e, NULL);
+}
+
 static ds_reporter_t *find_or_alloc_plugin_rep_locked(const char *id, int alloc) {
     if (!id || !id[0]) return NULL;
     int free_idx = -1;
@@ -616,7 +664,7 @@ static void ds_report_expire_locked(long long now) {
     if (g_rep_ha.known && now - g_rep_ha.last_ms >= g_report_stale_ms) {
         g_rep_ha.known = 0;
         for (int i = 0; i < g_n; i++) {
-            if (g_ent[i].source == STATE_SRC_HA) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            if (g_ent[i].source == STATE_SRC_HA) ds_set_unknown(&g_ent[i], now);
         }
         log_later("reporter ha sent nothing for %lld s: its devices are unknown, its session is forgotten",
                   g_report_stale_ms / 1000);
@@ -627,7 +675,7 @@ static void ds_report_expire_locked(long long now) {
         pr->known = 0;
         for (int i = 0; i < g_n; i++) {
             if (g_ent[i].source == STATE_SRC_PLUGIN && strcmp(g_ent[i].plugin, g_rep_plugins[p].id) == 0) {
-                ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+                ds_set_unknown(&g_ent[i], now);
             }
         }
         log_later("reporter %s sent nothing for %lld s: its devices are unknown, its session is forgotten",
@@ -645,6 +693,7 @@ typedef struct {
     int available, power;
     ds_fields_t f;
     ds_media_t *media;
+    ds_cmds_t *cmds;
 } ds_rep_entry_t;
 
 typedef struct {
@@ -656,7 +705,10 @@ typedef struct {
 
 static void ds_report_free(ds_report_t *r) {
     if (!r) return;
-    for (int i = 0; i < r->n; i++) free(r->ent[i].media);
+    for (int i = 0; i < r->n; i++) {
+        free(r->ent[i].media);
+        free(r->ent[i].cmds);
+    }
     free(r);
 }
 
@@ -709,6 +761,50 @@ static int parse_text_field(const cJSON *j, char *out, size_t max,
     }
     memcpy(out, j->valuestring, l + 1);
     return 1;
+}
+
+/* "commands": the state of single commands of the device, by command name: "on", "off",
+ * "unknown", or {"power": ..., "level": 0..1 or null}. Optional, at most DS_CMD_PER_DEV. The names
+ * are not checked against the device's commands: a name the device does not have is kept and
+ * shown on no button. */
+static const char *parse_entry_commands(const cJSON *it, ds_rep_entry_t *re) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "commands");
+    if (!j || cJSON_IsNull(j)) return NULL;
+    if (!cJSON_IsObject(j)) return "commands must be an object of command names, or null";
+    if (!j->child) return NULL;
+    ds_cmds_t *l = re->cmds = (ds_cmds_t *)calloc(1, sizeof(ds_cmds_t)); /* freed with the report */
+    if (!l) return "out of memory";
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, j) {
+        const char *name = c->string;
+        size_t len = name ? strlen(name) : 0;
+        if (len == 0 || len >= DS_CMD_NAME) return "a command name must be 1 to 47 bytes";
+        if (!utf8_text_ok(name)) return "a command name must be UTF-8 text without control characters";
+        for (int k = 0; k < l->n; k++) {
+            if (strcmp(l->c[k].name, name) == 0) return "a command is named twice";
+        }
+        if (l->n >= DS_CMD_PER_DEV) return "commands: more than 24 for one device";
+        const cJSON *jp = c;
+        int level = -1;
+        if (cJSON_IsObject(c)) {
+            jp = cJSON_GetObjectItemCaseSensitive(c, "power");
+            double lv = 0;
+            int lr = json_unit(cJSON_GetObjectItemCaseSensitive(c, "level"), &lv);
+            if (lr < 0) return "a command's level must be from 0 to 1, or null";
+            if (lr > 0) level = (int)(lv * 100.0 + 0.5);
+        }
+        const char *p = cJSON_GetStringValue(jp);
+        int power;
+        if (p && strcmp(p, "on") == 0) power = DS_P_ON;
+        else if (p && strcmp(p, "off") == 0) power = DS_P_OFF;
+        else if (p && strcmp(p, "unknown") == 0) power = DS_P_UNKNOWN;
+        else return "a command's power must be on, off or unknown";
+        ds_cmd_t *dc = &l->c[l->n++];
+        memcpy(dc->name, name, len);
+        dc->power = (signed char)power;
+        dc->level = (signed char)(power == DS_P_UNKNOWN ? -1 : level);
+    }
+    return NULL;
 }
 
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
@@ -796,7 +892,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "duration"), &f->duration);
     if (r < 0) return "duration must be an integer from 0 to 2147483647, or null";
     if (r > 0) f->set |= DS_F_DURATION;
-    return NULL;
+    return parse_entry_commands(it, re);
 }
 
 /* The whole-report checks that need nothing but the object (13.4): 0, or 400 with the reason */
@@ -950,6 +1046,14 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
             }
         }
         ds_set_reported(e, re->available, re->power, &re->f, re->media, now);
+        if (!re->available && re->cmds) { /* rule 2: not seen is unknown, its commands too */
+            for (int c = 0; c < re->cmds->n; c++) {
+                re->cmds->c[c].power = DS_P_UNKNOWN;
+                re->cmds->c[c].level = -1;
+            }
+        }
+        ds_set_commands(e, re->cmds);
+        re->cmds = NULL; /* the entry's now */
         e->value_ms = now;
         seen[e - g_ent] = 1;
         accepted++;
@@ -958,10 +1062,10 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
      * entry was rejected, goes to unknown */
     for (int i = 0; i < g_n; i++) {
         if (!is_plugin && g_ent[i].source == STATE_SRC_HA && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_unknown(&g_ent[i], now);
         } else if (is_plugin && g_ent[i].source == STATE_SRC_PLUGIN &&
                    strcmp(g_ent[i].plugin, r->reporter) == 0 && !seen[i]) {
-            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, NULL, now);
+            ds_set_unknown(&g_ent[i], now);
         }
     }
     rep->known = 1;
@@ -1099,6 +1203,16 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         }
         if (f->set & DS_F_DURATION) cJSON_AddNumberToObject(o, "duration", (double)f->duration);
         else cJSON_AddNullToObject(o, "duration");
+        /* the command states, only for a device that has some */
+        cJSON *cmds = e->cmds ? cJSON_AddObjectToObject(o, "commands") : NULL;
+        for (int i = 0; cmds && i < e->cmds->n; i++) {
+            const ds_cmd_t *dc = &e->cmds->c[i];
+            cJSON *c = cJSON_AddObjectToObject(cmds, dc->name);
+            if (!c) break;
+            cJSON_AddStringToObject(c, "power", power_name(dc->power));
+            if (dc->level >= 0) cJSON_AddNumberToObject(c, "level", dc->level / 100.0);
+            else cJSON_AddNullToObject(c, "level");
+        }
     }
     if (wall_ms / 1000 >= DS_CLOCK_VALID) {
         /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
@@ -1181,6 +1295,54 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
     return payload;
 }
 
+/* The command states as hub_rf reads them (DEVICE_STATE_CMD_FILE): one line a command,
+ * "<device>\t<power>\t<level>\t<name>\n", power 0 unknown, 1 off, 2 on (the RF_UI_STATE_* codes),
+ * level 0..100 or -1. Neither field holds a tab or a line end (device ids as the sanitizer keeps
+ * them, names checked by utf8_text_ok). NULL: out of memory. g_lock held. */
+static char *ds_cmd_file_text_locked(void) {
+    size_t cap = 1;
+    for (int i = 0; i < g_n; i++) cap += (size_t)(g_ent[i].cmds ? g_ent[i].cmds->n : 0) * (DS_ID_LEN + DS_CMD_NAME + 16);
+    char *buf = (char *)malloc(cap);
+    if (!buf) return NULL;
+    size_t len = 0;
+    buf[0] = '\0';
+    for (int i = 0; i < g_n; i++) {
+        const ds_entry_t *e = &g_ent[i];
+        if (!e->cmds) continue;
+        for (int k = 0; k < e->cmds->n; k++) {
+            const ds_cmd_t *c = &e->cmds->c[k];
+            int code = c->power == DS_P_ON ? 2 : c->power == DS_P_OFF ? 1 : 0;
+            int w = snprintf(buf + len, cap - len, "%s\t%d\t%d\t%s\n", e->id, code, c->level, c->name);
+            if (w < 0 || (size_t)w >= cap - len) break;
+            len += (size_t)w;
+        }
+    }
+    return buf;
+}
+
+/* Written whole to a temporary file and renamed, so a reader never sees half of it; 0 or -1 */
+static int ds_write_cmd_file(const char *path, const char *text) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    size_t n = strlen(text);
+    int ok = fwrite(text, 1, n, f) == n;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+void device_state_set_cmd_file(const char *path) {
+    pthread_mutex_lock(&g_lock);
+    g_cmd_file = path ? path : DEVICE_STATE_CMD_FILE;
+    g_cmd_dirty = 1;
+    pthread_mutex_unlock(&g_lock);
+}
+
 /* ---- wiring ---- */
 
 static void reload_now(void) {
@@ -1222,9 +1384,20 @@ void device_state_tick(void) {
     pthread_mutex_lock(&g_lock);
     ds_tick_locked(now);
     cJSON *payload = ds_take_event_locked(now, wall_ms);
+    char *cmd_text = g_cmd_dirty ? ds_cmd_file_text_locked() : NULL;
+    const char *cmd_file = g_cmd_file;
+    if (cmd_text) g_cmd_dirty = 0;
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
     if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
+    if (cmd_text) {
+        if (ds_write_cmd_file(cmd_file, cmd_text) != 0) {
+            pthread_mutex_lock(&g_lock);
+            g_cmd_dirty = 1; /* tried again at the next tick */
+            pthread_mutex_unlock(&g_lock);
+        }
+        free(cmd_text);
+    }
     if (logs) flush_logs();
 }
 

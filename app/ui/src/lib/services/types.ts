@@ -436,6 +436,8 @@ export interface DeviceStateEntry {
   /** Hub clock, seconds; null while the clock is not set. */
   since: number | null;
   age: number | null;
+  /** State of single commands by name (docs/API.md 13.4, capability `device_state_commands`). */
+  commands?: Record<string, { power: 'on' | 'off' | 'unknown'; level: number | null }>;
 }
 
 /** docs/API.md 10.13f: a device that left the list of devices with a state. */

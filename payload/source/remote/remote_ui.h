@@ -189,6 +189,11 @@ enum { SWITCH_ICON_Y = 46, SWITCH_ICON_SIZE = 70, SWITCH_LABEL_Y = 114, SWITCH_L
 void render_switching_view(void);
 
 void render_activities_screen(void);
+/* The reported state of the command a button or row sends (RF_MSG_UI_STATE), drawn over the
+ * card at x, y, w, h: on, an amber strip along the left edge, an amber dot in the top right
+ * corner, and the level ("45%") left of the dot when show_level and one is known; off, a hollow
+ * dot; unknown, nothing. Returns the width the mark takes at the right edge (0 for none). */
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);

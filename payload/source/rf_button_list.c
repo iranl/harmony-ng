@@ -36,6 +36,18 @@ static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
 }
 
+/* The device and command an on-screen or favourite button sends ("deviceId", "command"), kept
+ * so the Hub can show that command's reported state on the button (rf_cmdstate.h) */
+static void put_target(rf_button_entry_t *e, const cJSON *b) {
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(b, "deviceId");
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(b, "command");
+    if (cJSON_IsString(jd) && cJSON_IsString(jc) && jd->valuestring[0] && jc->valuestring[0] &&
+        strlen(jd->valuestring) < sizeof(e->dev) && strlen(jc->valuestring) < sizeof(e->cmd)) {
+        snprintf(e->dev, sizeof(e->dev), "%s", jd->valuestring);
+        snprintf(e->cmd, sizeof(e->cmd), "%s", jc->valuestring);
+    }
+}
+
 /* {"action": "sleep_timer"} without valid minutes: the remote's Sleep Timer screen */
 static int is_sleep_menu(const cJSON *b) {
     const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
@@ -286,6 +298,7 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                     out[n].has_double = hd;
                     const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                     if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
+                    put_target(&out[n], b);
                     n++;
                 }
             }
@@ -318,6 +331,7 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                 out[n].has_double = hd;
                 const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                 if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
+                put_target(&out[n], b);
                 n++;
             }
         }

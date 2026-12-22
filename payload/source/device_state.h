@@ -27,6 +27,14 @@ extern "C" {
 /* At most this many devices can have a probe (13.3) */
 #define DEVICE_STATE_MAX_PROBES 32
 
+/* The command states of the last accepted report (13.4 "commands"), for hub_rf (rf_cmdstate.h):
+ * one line a command, "<device>\t<power>\t<level>\t<name>", written whole by device_state_tick()
+ * after each change. RAM (tmpfs) only. */
+#define DEVICE_STATE_CMD_FILE "/tmp/cmd_state"
+
+/* Tests: another state file (NULL: the default); the next tick writes it */
+void device_state_set_cmd_file(const char *path);
+
 /* Builds the table from devices.json, hooks the config store (every save, import or reload
  * rebuilds it) and starts the probe thread. Once, before the main loop. */
 int device_state_init(void);

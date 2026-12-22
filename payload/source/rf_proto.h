@@ -145,6 +145,22 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
+/* Hub -> Remote: the reported state of the commands on the remote's screen (ACK'd), only to
+ * remotes that report RF_CAP_UI_STATE (rf_cmdstate.h). payload[0]: the config version the
+ * indexes belong to (the remote drops a frame of another version), [1]: item count (1..4), then
+ * RF_UI_STATE_ITEM_LEN bytes per item: kind, a, b, state, level. */
+#define RF_MSG_UI_STATE            0x37
+#define RF_UI_STATE_ITEMS_MAX      4
+#define RF_UI_STATE_ITEM_LEN       5
+#define RF_UI_KIND_BUTTON          0x01  /* a: the entry index of an on-screen or favourite button
+                                            (payload[0] of its RF_MSG_BUTTON_LIST_CHUNK), b: 0 */
+#define RF_UI_KIND_DEV_CMD         0x02  /* a: the device index, b: the command index
+                                            (RF_MSG_DEVICE_CMD_CHUNK payload[0], payload[1]) */
+#define RF_UI_STATE_UNKNOWN        0x00  /* nothing drawn */
+#define RF_UI_STATE_OFF            0x01
+#define RF_UI_STATE_ON             0x02
+#define RF_UI_LEVEL_NONE           0xFF  /* level: 0..100 percent, or none */
+
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
 #define RF_CTYPE_SCREEN_BTN        0x01
@@ -239,6 +255,9 @@
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
+/* payload[7]: bits 16 to 23 (0 from older remotes, whose report is a byte shorter). 0x010000 is
+ * reserved for the remote's own IR emitter (issue #682). */
+#define RF_CAP_UI_STATE            0x020000  /* stores and ACKs RF_MSG_UI_STATE, draws the state on its buttons */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub
@@ -317,14 +336,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
+   RF_MSG_UI_STATE), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -334,7 +353,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

@@ -1303,3 +1303,26 @@ void render_screen(void) {
 
     pthread_mutex_unlock(&g_render_mutex);
 }
+
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level) {
+    if (state != RF_UI_STATE_ON && state != RF_UI_STATE_OFF) return 0;
+    const int dot = 7;
+    int dx = x + w - dot - 4, dy = y + 4;
+    if (state == RF_UI_STATE_OFF) {
+        fb_draw_rect(dx, dy, dot, dot, RGB_TEXT_MUTED);
+        return dot + 6;
+    }
+    fb_fill_rect(x + 1, y + 1, 3, h - 2, RGB_YELLOW);
+    fb_fill_rect(dx, dy, dot, dot, RGB_YELLOW);
+    int used = dot + 6;
+    if (show_level && level <= 100) {
+        char t[8];
+        snprintf(t, sizeof(t), "%u%%", (unsigned)level);
+        int tw = fb_text_width_aa(t, &g_font_main);
+        if (tw + used + 8 < w / 2) {
+            fb_draw_text_aa(dx - 4 - tw, y + (h - g_font_main.height) / 2, t, RGB_YELLOW, &g_font_main);
+            used += tw + 4;
+        }
+    }
+    return used;
+}

@@ -373,6 +373,13 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
+        /* The level goes where a full-width row has nothing else at its right edge: no icon (flat
+         * and glass rows) and no chevron (the selected row) */
+        bool icon_right = (g_theme.flat_rows || g_theme.glass_rows) && has_btn_icon;
+        uint8_t ui_level = RF_UI_LEVEL_NONE;
+        uint8_t ui_state = get_active_btn_ui_state(RF_CTYPE_SCREEN_BTN, idx, &ui_level);
+        int mark_w = confirming ? 0 : ui_draw_state_mark(x, y, w, h, ui_state, ui_level,
+                         w_enum == RF_BTN_WIDTH_FULL && !icon_only && !is_sel && !icon_right && !rtl);
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
@@ -382,7 +389,7 @@ void render_devices_screen(void) {
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
             fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad-(icon_right ? 0 : mark_w)),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -425,7 +432,7 @@ void render_devices_screen(void) {
                 icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
             }
             int tx = icon_drawn ? (x + 36) : (x + 10);
-            int max_tw = (x + w - 8) - tx;
+            int max_tw = (x + w - 8) - tx - mark_w;
             if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
             char fit[RF_BUTTON_LABEL_SIZE];
@@ -648,17 +655,19 @@ void render_device_browser_view(void) {
         char dev_icon_path[128] = {0};
         ui_cell(BROWSER_X, y, width, card_h, is_sel || is_held, pressed);
         if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, card_h, hold_pulse);
+        /* the label is centred in what the state mark leaves of the row */
+        int text_w = width - (c ? ui_draw_state_mark(BROWSER_X, y, width, card_h, c->ui_state, c->ui_level, true) : 0);
         /* An icon must never displace a command name. */
         int icon_size = 20;
         int tw = fb_text_width_aa(label, &g_font_main);
         int block = tw + icon_size + 6;
-        int bx = BROWSER_X + (width - block) / 2;
+        int bx = BROWSER_X + (text_w - block) / 2;
         bool rtl = label_is_rtl(label);
-        if (block <= width - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
+        if (block <= text_w - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
             blit_png_file(rtl ? bx + tw + 6 : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
             fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
         } else {
-            ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, RGB_WHITE, true);
+            ui_label(BROWSER_X + 6, y, text_w - 12, card_h, label, &g_font_main, RGB_WHITE, true);
         }
     }
     fb_clip_reset();

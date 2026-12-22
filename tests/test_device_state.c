@@ -1557,6 +1557,119 @@ static void test_plugin_reports(void) {
           "plugin device expires to unknown after 90 s");
 }
 
+/* 13.4 "commands": the state of single commands of a device (a room's lights behind one Home
+ * Assistant device), kept with the entry, listed with it and written for hub_rf */
+static int ncmd_all(void) {
+    int n = 0;
+    for (int i = 0; i < g_n; i++) n += g_ent[i].cmds ? g_ent[i].cmds->n : 0;
+    return n;
+}
+
+static const ds_cmd_t *cmd_of(const char *dev, const char *name) {
+    ds_entry_t *e = ent(dev);
+    for (int i = 0; e && e->cmds && i < e->cmds->n; i++)
+        if (strcmp(e->cmds->c[i].name, name) == 0) return &e->cmds->c[i];
+    return NULL;
+}
+static int cmd_power(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->power : -1; }
+static int cmd_level(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->level : -2; }
+
+static void test_report_commands(void) {
+    printf("[-] 13.4 commands: the state of single commands of a device\n");
+    reset_reporter();
+    load(DEVS4, 2000000);
+    int c = rep(1, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                      "{\"Sufit 1\": \"on\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                      " \"Lampa\": {\"power\": \"unknown\", \"level\": 0.5}}}]", 2000000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1"), "a report with commands is accepted (%d %s)", c, s_ans);
+    CHECK(ncmd_all() == 4, "four command states kept (%d)", ncmd_all());
+    CHECK(cmd_power("1", "Sufit 1") == DS_P_ON && cmd_power("1", "Sufit 2") == DS_P_OFF, "on and off as strings");
+    CHECK(cmd_power("1", "Kinkiet") == DS_P_ON && cmd_level("1", "Kinkiet") == 45, "an object with power and level (45 %%)");
+    CHECK(cmd_power("1", "Lampa") == DS_P_UNKNOWN && cmd_level("1", "Lampa") == -1, "unknown keeps no level");
+    CHECK(g_cmd_dirty && ent("1")->dirty, "the state file and the next event are due");
+
+    cJSON *o = one("1", 2000000, WALL);
+    const cJSON *jc = cJSON_GetObjectItem(o, "commands");
+    const cJSON *jk = cJSON_GetObjectItem(jc, "Kinkiet");
+    CHECK(cJSON_IsObject(jc) && cJSON_GetArraySize(jc) == 4, "the entry lists them under commands");
+    CHECK(jk && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(jk, "power")), "on") == 0 &&
+          fabs(cJSON_GetObjectItem(jk, "level")->valuedouble - 0.45) < 1e-9, "with power and level 0..1");
+    cJSON_Delete(o);
+    o = one("2", 2000000, WALL);
+    CHECK(!cJSON_GetObjectItem(o, "commands"), "a device without command states has no commands field");
+    cJSON_Delete(o);
+
+    char *text = ds_cmd_file_text_locked();
+    CHECK(text && strstr(text, "1\t2\t-1\tSufit 1\n") && strstr(text, "1\t1\t-1\tSufit 2\n") &&
+          strstr(text, "1\t2\t45\tKinkiet\n") && strstr(text, "1\t0\t-1\tLampa\n"),
+          "the state file: device, power code, level, name (%s)", text ? text : "(null)");
+    free(text);
+    char path[] = "/tmp/test_cmd_state_XXXXXX";
+    int fd = mkstemp(path);
+    if (fd >= 0) close(fd);
+    device_state_set_cmd_file(path);
+    device_state_tick();
+    FILE *f = fopen(path, "r");
+    char buf[512] = {0};
+    if (f) {
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        buf[n] = '\0';
+        fclose(f);
+    }
+    CHECK(strstr(buf, "Kinkiet") && !g_cmd_dirty, "the tick writes the file and clears the flag");
+    unlink(path);
+    device_state_set_cmd_file(NULL);
+    g_cmd_dirty = 0;
+
+    c = rep(1, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                  "{\"Sufit 1\": \"on\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                  " \"Lampa\": {\"power\": \"unknown\"}}}]", 2001000);
+    CHECK(c == 200 && !g_cmd_dirty, "the same states again: nothing to write");
+    c = rep(1, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+                  "{\"Sufit 1\": \"off\", \"Sufit 2\": \"off\", \"Kinkiet\": {\"power\": \"on\", \"level\": 0.45},"
+                  " \"Lampa\": {\"power\": \"unknown\"}}}]", 2002000);
+    CHECK(c == 200 && g_cmd_dirty && cmd_power("1", "Sufit 1") == DS_P_OFF, "one light off: the file is due again");
+    c = rep(1, 4, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2003000);
+    CHECK(c == 200 && ncmd_all() == 1 && cmd_power("1", "Sufit 1") == DS_P_UNKNOWN,
+          "rule 1 and 2: the new list replaces the old, an unavailable device's commands are unknown");
+    c = rep(1, 5, "[{\"device\": \"2\", \"available\": true, \"power\": \"off\"}]", 2004000);
+    CHECK(c == 200 && ncmd_all() == 0, "a device left out loses its command states (%d)", ncmd_all());
+
+    static const struct { const char *cmds; const char *err; } bad[] = {
+        { "[1]", "commands must be an object" },
+        { "{\"\": \"on\"}", "a command name must be 1 to 47 bytes" },
+        { "{\"A\": \"dim\"}", "a command's power must be on, off or unknown" },
+        { "{\"A\": {\"level\": 0.5}}", "a command's power must be on, off or unknown" },
+        { "{\"A\": {\"power\": \"on\", \"level\": 2}}", "a command's level must be from 0 to 1" },
+        { "{\"A\": \"on\", \"A\": \"off\"}", "a command is named twice" },
+        { "{\"A\\u0001\": \"on\"}", "UTF-8 text without control characters" },
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char states[512];
+        snprintf(states, sizeof(states), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": %s},"
+                 " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"commands\": {\"B\": \"on\"}}]", bad[i].cmds);
+        c = rep(1, 10 + (long long)i, states, 2010000 + (long long)i * 1000);
+        CHECK(c == 200 && strstr(s_ans, bad[i].err) && strstr(s_ans, "\"accepted\":1") && ncmd_all() == 1 &&
+              cmd_power("2", "B") == DS_P_ON, "%s: the entry is rejected, the other one applies (%s)", bad[i].cmds, s_ans);
+    }
+
+    char big[4096];
+    size_t len = (size_t)snprintf(big, sizeof(big), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {");
+    for (int i = 0; i < DS_CMD_PER_DEV + 1; i++)
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s\"c%d\": \"on\"", i ? ", " : "", i);
+    snprintf(big + len, sizeof(big) - len, "}}]");
+    c = rep(1, 30, big, 2030000);
+    CHECK(c == 200 && strstr(s_ans, "more than 24") && ncmd_all() == 0, "more than 24 commands: the entry is rejected (%s)", s_ans);
+
+    c = rep(1, 31, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2031000);
+    CHECK(c == 200 && ncmd_all() == 1, "one command state again");
+    g_cmd_dirty = 0;
+    ds_tick_locked(2031000 + DS_REPORT_STALE_MS);
+    CHECK(ncmd_all() == 0 && g_cmd_dirty, "90 s of silence: the command states go with the session");
+    g_cmd_dirty = 0;
+    reset_reporter();
+}
+
 int main(void) {
     test_constants();
     test_table();
@@ -1586,6 +1699,7 @@ int main(void) {
     test_report_media();
     test_input_follow_list();
     test_input_dropped();
+    test_report_commands();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");
