@@ -2,7 +2,7 @@
 #define HARMONY_REMOTE_APP_PROTO_H
 
 /* The protocol between remote_ui and an app of a remote plugin (docs/REMOTE_PLUGINS.md, "App
- * runtime"). Plain C, no remote_ui types: the SDK (sdk/remote-plugins/hng_app.h) includes it.
+ * runtime"). Plain C, no remote_ui types: the SDK (tools/remote_plugin_sdk/hng_app.h) includes it.
  *
  * remote_ui starts the app with:
  *   fd 3  a SOCK_SEQPACKET socket: one packet is one message, its first byte the type

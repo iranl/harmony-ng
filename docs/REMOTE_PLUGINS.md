@@ -3,7 +3,10 @@
 Packages for the touchscreen remotes (Harmony Elite, Companion-less screen remotes): **themes**
 (data only: colours, fonts, images) and **apps** (a program that runs on the remote beside
 `remote_ui`). Only remotes on the Linux 6.18 system take them; the built-in themes keep working on
-the stock kernel. Hub plugins are another thing (docs/PLUGINS.md): they run on the Hub.
+the stock kernel. Hub plugins are another thing (docs/PLUGINS.md): they run on the Hub. So are
+the Hub's remote input plugins (`"kind": "remote"` in docs/PLUGINS.md: a decoder for a Bluetooth
+remote, run by the Hub); a remote plugin here is a package that runs on a screen remote, and its
+manifest says so with `"target": "remote"`, which the Hub's plugin manager refuses.
 
 The remotes have no network of their own: everything reaches them over the Hub's radio, and an
 app reaches the Hub only through the gateway below.
@@ -17,7 +20,7 @@ app reaches the Hub only through the gateway below.
 | Remote: install, list, themes | `payload/source/remote/remote_plugin.c` |
 | Remote: app runtime | `payload/source/remote/remote_plugin_app.c` |
 | Developer tool over USB | `tools/remote_plugin.py` |
-| SDK for apps | `sdk/remote-plugins/` |
+| SDK for apps | `tools/remote_plugin_sdk/` |
 
 ## 1. Package
 
@@ -343,11 +346,16 @@ device layouts and games.
 
 ## 12. Now playing and activity pages
 
-- **Now playing.** What is playing comes from the media fields of `device_state` (PR #944).
-  An app reads it with `devices.state`, or follows the `device_state` event. The remotes' own
-  now-playing screen is PR #946, so no plugin repeats it. Once #946 is merged, its
-  `device_state_select_now_playing()` can become one more gateway row (`media.now_playing`).
-  A Hub plugin that fills those fields (Kodi, for example) is a Hub plugin, not a remote plugin.
+- **Now playing.** Now playing is core, specified in docs/NOW_PLAYING_DESIGN.md (PR #959; the
+  remote's card and screen are PR #946, on the media fields of `device_state` from #944). No
+  remote plugin repeats it. Until it is merged, an app reads the media fields with
+  `devices.state`, or follows the `device_state` event. Once it is, two gateway rows follow it,
+  nothing more: `media.now_playing` (the device the Hub selects for the running activity, with
+  its fields) and `media.control` (one of the standard controls, `Play` to `Repeat`, through the
+  Hub's own routing, `POST /api/media/control`, with the permission `media`). A Hub plugin that
+  fills those fields (Kodi, for example) is a Hub plugin, not a remote plugin. While an app runs,
+  the remote's keys go to the app, also the transport keys #959 routes to the media device; an
+  app that wants them to act passes them on with `media.control`.
 - **Activity pages.** An app whose `entries` lists `activity` shows first in the Apps picker
   while an activity runs. It opens with `HNG_ENTRY=activity` and `HNG_ARGS=<activity id>`. The
   Activities and Devices keys leave it, as any app. It is not stopped when the activity ends
