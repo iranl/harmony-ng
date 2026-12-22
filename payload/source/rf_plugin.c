@@ -481,12 +481,12 @@ void rf_plugin_note_ctrl(uint8_t slot, const rf_frame_t *f) {
             break;
     }
     pthread_mutex_unlock(&s_list_lock);
-    if (ended[0]) post_app_ended(slot, ended);
     if (f->flags & RF_FLAG_ACK_REQ) {
         rf_frame_t ack;
         rf_build_ack(&ack, slot, f->seq, 0x00);
         rf_send_frame(&ack);
     }
+    if (ended[0]) post_app_ended(slot, ended); /* after the ACK: the remote does not wait on it */
 }
 
 /* ---------------------------------------------------------------- gateway messages */
