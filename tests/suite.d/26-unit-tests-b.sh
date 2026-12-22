@@ -27,7 +27,7 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_hold
 # What the orchestrator sends and when, on a simulated clock, against the recorded traces of
 # tests/fixtures/orch_trace (orchestrator.c, orchestrator_queue.c)
 mkdir -p "$BUILD_DIR/orch_trace/data"
-build_test -Wall -O2 -Wl,--wrap=clock_gettime -Wl,--wrap=sendto -Wl,--wrap=run_bt_saved_script -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/test_orch_trace.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
+build_test -Wall -O2 -Wl,--wrap=clock_gettime -Wl,--wrap=sendto -Wl,--wrap=run_bt_saved_script -Wl,--wrap=rename -Wl,--wrap=unlink -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/test_orch_trace.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_trace" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/fixtures/orch_trace"
 # A timed hold (hw_hold.c): press, a hold every 300 ms, release; the same for MQTT, sequence steps and Test Live
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hw_hold" "$SCRIPT_DIR/test_hw_hold.c" "$REPO_ROOT/payload/source/hw_hold.c" && "$BUILD_DIR/test_hw_hold"

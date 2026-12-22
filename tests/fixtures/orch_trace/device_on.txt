@@ -1,8 +1,8 @@
 # main loop every 40 ms
-      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 file /data/harmony/current_activity: movie
       0 file /tmp/current_activity: movie
       0 file /tmp/activity_state: running
-      0 file /data/harmony/current_activity: movie
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
       0 > on beam
       0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
       0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
@@ -21,10 +21,10 @@
    6760 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
    6760 end in movie
 # main loop every 1 ms
-      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 file /data/harmony/current_activity: movie
       0 file /tmp/current_activity: movie
       0 file /tmp/activity_state: running
-      0 file /data/harmony/current_activity: movie
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
       0 > on beam
       0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
       0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:

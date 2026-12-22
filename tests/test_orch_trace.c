@@ -16,10 +16,13 @@
  * test_orch_trace <fixtures> --record   writes the traces (only for a change meant to change them)
  *
  * tests/suite.d/26-unit-tests-b.sh has the build and run lines. To record: the same run line with
- * --record, then read the diff of the traces and commit it with the change that explains it.
+ * --record, then read the diff of the traces and commit it with the change that explains it. Not
+ * while the suite or another test runs on the same machine: they write the same files in /tmp (two
+ * runs of this test wait for each other).
  *
- * Not covered: Home Assistant devices, sequences of more than 128 steps, and the senders themselves
- * (each is a stub with a fixed duration).
+ * Not covered: Home Assistant and combined devices, a step's commandId, transport and plugin, a
+ * command name that is itself an infrared code, a second Bluetooth host, sequences of more than 128
+ * steps, the dry runs, and the senders themselves (each is a stub with a fixed duration).
  */
 #define _GNU_SOURCE
 #include "config_store.h"
@@ -29,10 +32,13 @@
 #include "orchestrator.h"
 #include "plugin_ipc.h"
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -74,9 +80,17 @@ __thread ha_send_ctx_t *g_ha_ctx;
 __thread int g_macro_step;
 __thread int g_timed_hold;
 
-static const char *origin_name(void) {
-    int o = g_ha_ctx ? g_ha_ctx->origin : HA_ORIGIN_API;
-    return o == HA_ORIGIN_ACTIVITY ? "activity" : o == HA_ORIGIN_REPAIR ? "repair" : o == HA_ORIGIN_MQTT ? "mqtt" : "api";
+/* What the device_command event of a send names (docs/API.md 14.2): the origin, with the activity
+ * and the step of a step, or the id of a device-power request */
+static const char *source(void) {
+    static char text[128];
+    const ha_send_ctx_t *c = g_ha_ctx;
+    int o = c ? c->origin : HA_ORIGIN_API;
+    int n = snprintf(text, sizeof(text), "origin=%s", o == HA_ORIGIN_ACTIVITY ? "activity" : o == HA_ORIGIN_REPAIR ? "repair"
+                     : o == HA_ORIGIN_MQTT ? "mqtt" : "api");
+    if (c && c->activity) snprintf(text + n, sizeof(text) - (size_t)n, " activity=%s step=%d", c->activity, c->step);
+    else if (c && c->request_id && c->request_id[0]) snprintf(text + n, sizeof(text) - (size_t)n, " id=%s", c->request_id);
+    return text;
 }
 
 /* A copy of the device's node, NULL when there is none */
@@ -123,18 +137,20 @@ cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char
     return found;
 }
 
-/* A command named Refused is not taken, one named LongSend takes long to send */
+/* A command named Refused is not taken, nor the PowerOff of the device "stuck"; one named LongSend
+ * takes long to send */
 int hw_device_command_send_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id, int action, int value) {
     (void)value;
     cJSON *d = device_copy(target);
     cJSON *c = hw_device_command_copy_ref(target, match_mode, command_id, command, transport, plugin_id);
     const char *name = c ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name")) : command;
-    int rc = !d ? -5 : !c ? -6 : strcmp(name, "Refused") == 0 ? HW_ERR_QUEUE_FULL : 0;
-    TRACE("send %s %s %s origin=%s%s%s rc=%d", target, name ? name : "",
+    int rc = !d ? -5 : !c ? -6 : strcmp(name, "Refused") == 0 ||
+             (strcmp(target, "stuck") == 0 && strcmp(name, "PowerOff") == 0) ? HW_ERR_QUEUE_FULL : 0;
+    TRACE("send %s %s %s %s%s%s rc=%d", target, name ? name : "",
           action == HW_BTN_ACTION_TAP ? "tap" : action == HW_BTN_ACTION_PRESS ? "press"
           : action == HW_BTN_ACTION_RELEASE ? "release" : "repeat",
-          origin_name(), g_macro_step ? " macro" : "", g_timed_hold ? " hold" : "", rc);
+          source(), g_macro_step ? " macro" : "", g_timed_hold ? " hold" : "", rc);
     s_send_wait_ms = rc == 0 && action == HW_BTN_ACTION_PRESS && strcmp(target, "amp") == 0 ? AMP_GAP_MS : 0;
     s_now_ms += s_send_wait_ms;
     if (rc == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
@@ -148,7 +164,7 @@ int hw_device_command_send_ref(const char *target, int match_mode, const char *c
 int hw_device_bt_disconnect(const char *device_id) { TRACE("bt disconnect %s", device_id); return 0; }
 
 int __wrap_run_bt_saved_script(const char *type, const char *bdaddr, const char *script, int gap_ms, char *out, size_t outlen) {
-    TRACE("bt %s %s to %s", type, script, bdaddr);
+    TRACE("bt %s %s to %s %s", type, script, bdaddr, source());
     if (out && outlen) out[0] = '\0';
     s_now_ms += (uint64_t)gap_ms;
     return 0;
@@ -228,7 +244,8 @@ static void on_progress(const char *activity, orch_state_t state, int step, int 
     TRACE("progress %s state=%d %d/%d error=%d failed=%d \"%s\"", activity, (int)state, step, total, step_error, failed, desc);
 }
 
-/* the files hub_rf and hub_btstack read; a change is recorded when the engine gives the hand back */
+/* The files hub_rf and hub_btstack read. A change is recorded as it is made, by the rename() that
+ * puts a file in place and the unlink() that removes it: their order counts (hub_rf). */
 static const char *const k_files[] = {"/tmp/current_activity", "/tmp/activity_target", "/tmp/activity_state",
                                       "/tmp/activity_switches", "/data/harmony/current_activity"};
 #define FILE_COUNT (sizeof(k_files) / sizeof(k_files[0]))
@@ -247,6 +264,20 @@ static void trace_files(void) {
         TRACE("file %s: %s", k_files[i], now[0] ? now : "(none)");
         snprintf(s_files[i], sizeof(s_files[i]), "%s", now);
     }
+}
+
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to) {
+    int rc = __real_rename(from, to);
+    if (s_trace) trace_files();
+    return rc;
+}
+
+int __real_unlink(const char *path);
+int __wrap_unlink(const char *path) {
+    int rc = __real_unlink(path);
+    if (s_trace) trace_files();
+    return rc;
 }
 
 static void remove_files(void) {
@@ -285,9 +316,12 @@ static const scenario_t k_scenarios[] = {
     {"queued_replaced", "-1", {{0, "switch", "movie"}, {1000, "switch", "-1"}, {1500, "switch", "game"}, {1600, "switch", "nowhere"}}},
     {"queued_dropped", "-1", {{0, "switch", "movie"}, {1000, "switch", "game"}, {1500, "switch", "movie"}}},
     {"queued_deleted", "-1", {{0, "switch", "movie"}, {1000, "switch", "game"}, {1500, "delete", "game"}}},
+    {"stop_then_switch", "movie", {{0, "switch", "-1"}, {300, "switch", "radio"}}},
     {"current_deleted", "movie", {{0, "delete", "movie"}}},
     {"current_deleted_sending", "-1", {{0, "switch", "movie"}, {5800, "delete", "movie"}}},
+    {"current_deleted_starting", "-1", {{0, "switch", "movie"}, {2000, "delete", "movie"}}},
     {"off_if_in", "-1", {{0, "switch", "movie"}, {500, "off_if_in", "game"}, {1000, "off_if_in", "movie"}}},
+    {"off_if_in_queued", "-1", {{0, "switch", "movie"}, {500, "switch", "game"}, {1000, "off_if_in", "movie"}}},
     {"macros", "-1", {{0, "switch", "radio"}}},
     /* tail steps come due while a main step is still being sent */
     {"tail_late", "held", {{0, "switch", "slow"}}},
@@ -312,6 +346,7 @@ static const scenario_t k_scenarios[] = {
     {"device_warmup_switch", "-1", {{0, "on", "tv"}, {1000, "switch", "game"}}},
     {"device_off_then_switch", "game", {{0, "off", "beam"}, {200, "switch", "-1"}}},
     {"device_failed", "-1", {{0, "on", "dead"}, {1000, "on", "dead"}, {1500, "switch", "radio"}}},
+    {"device_off_refused", "-1", {{0, "on", "stuck"}, {1000, "off", "stuck"}, {1100, "switch", "stuck"}}},
     {"device_mqtt", "-1", {{0, "on_mqtt", "beam"}}},
     {"device_cancel", "-1", {{0, "on", "beam"}, {500, "cancel", ""}}},
     {"device_during_switch", "-1", {{0, "switch", "movie"}, {500, "on", "beam"}, {6000, "on", "beam"}}},
@@ -368,6 +403,7 @@ static void run_action(const action_t *a) {
     else if (strcmp(a->op, "on_mqtt") == 0) {
         ha_send_ctx_t ctx;
         ha_ctx_init(&ctx, HA_ORIGIN_MQTT);
+        ctx.request_id = "job-1";
         ha_send_ctx_t *prev = ha_ctx_push(&ctx);
         run_device_power(a->arg, 1);
         ha_ctx_pop(prev);
@@ -425,9 +461,9 @@ static void copy_config(const char *fixtures, const char *name, const char *to) 
 
 static void run_scenario(const scenario_t *sc, unsigned tick_ms, const char *fixtures, const char *out) {
     char line[40];
+    remove_files();
     s_trace = fopen(out, "a");
     if (!s_trace || !freopen("/dev/null", "w", stdout)) _exit(2);
-    remove_files();
     mkdir("/data/harmony", 0755);
     mkdir("/data/harmony/config", 0755);
     copy_config(fixtures, "devices.json", HARMONY_DEVICES_FILE);
@@ -476,10 +512,33 @@ static int same_trace(const char *name, const char *want, const char *got) {
     }
 }
 
+/* The number of traces no scenario names: a renamed scenario leaves its old one behind */
+static int stray_traces(const char *fixtures) {
+    int strays = 0;
+    DIR *dir = opendir(fixtures);
+    for (struct dirent *e; dir && (e = readdir(dir));) {
+        const char *ext = strrchr(e->d_name, '.');
+        if (!ext || strcmp(ext, ".txt") != 0) continue;
+        size_t len = (size_t)(ext - e->d_name), i = 0;
+        while (i < SCENARIO_COUNT && (strlen(k_scenarios[i].name) != len || strncmp(k_scenarios[i].name, e->d_name, len) != 0)) i++;
+        if (i < SCENARIO_COUNT) continue;
+        printf("  FAIL %s has no scenario\n", e->d_name);
+        strays++;
+    }
+    if (dir) closedir(dir);
+    return strays;
+}
+
 int main(int argc, char **argv) {
     static const unsigned k_ticks[] = {40, 1};
     if (argc < 2 || !getenv("HARMONY_MOCK_DIR")) {
         fprintf(stderr, "usage: HARMONY_MOCK_DIR=<dir> LD_PRELOAD=libmock_hardware.so %s <fixtures> [--record]\n", argv[0]);
+        return 2;
+    }
+    /* one run at a time: the engine's files in /tmp have fixed names */
+    int lock = open("/tmp", O_RDONLY | O_DIRECTORY);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+        perror("/tmp");
         return 2;
     }
     const char *fixtures = argv[1];
@@ -509,6 +568,7 @@ int main(int argc, char **argv) {
         free(got);
         free(want);
     }
+    fails += stray_traces(fixtures);
     remove_files(); /* the next tests of the suite start without them */
     printf(fails ? "orchestrator traces: %d FAILED\n" : "all orchestrator traces are as recorded\n", fails);
     return fails ? 1 : 0;

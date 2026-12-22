@@ -8,5 +8,6 @@
   {"id": "empty", "name": "Empty", "type": "Custom", "deviceIds": [], "startSequence": [], "stopSequence": []},
   {"id": "held", "name": "Held", "type": "Custom", "deviceIds": ["amp"], "startSequence": [], "stopSequence": [{"type": "Switched"}, {"type": "Delay", "delay": 300}, {"type": "Command", "deviceId": "amp", "command": "VolumeUp", "delay": 100, "hold": 500}, {"type": "Command", "deviceId": "amp", "command": "InputCD", "delay": 100}, {"type": "Command", "deviceId": "amp", "command": "InputFM", "delay": 100}]},
   {"id": "slow", "name": "Slow", "type": "Custom", "deviceIds": ["amp"], "startSequence": [{"type": "Command", "deviceId": "amp", "command": "LongSend", "delay": 50}, {"type": "Command", "deviceId": "amp", "command": "LongSend", "delay": 50}, {"type": "Command", "deviceId": "amp", "command": "InputTuner1", "delay": 50}], "stopSequence": []},
+  {"id": "stuck", "name": "Stuck", "type": "Custom", "deviceIds": ["stuck"], "startSequence": [], "stopSequence": []},
   {"id": "-1", "name": "PowerOff", "type": "Custom", "deviceIds": ["box"], "startSequence": [{"type": "Command", "deviceId": "box", "command": "Sleep", "delay": 350}, {"type": "Switched"}, {"type": "Delay", "delay": 300}, {"type": "Command", "deviceId": "tv", "command": "VolumeDown"}], "stopSequence": []}
 ]}
