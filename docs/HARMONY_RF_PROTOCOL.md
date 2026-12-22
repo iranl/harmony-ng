@@ -77,7 +77,7 @@ In stock `hal_remote` (`libhal/rf/hot.c`, device mode `DAT_0003b530 == 1`), the 
 - **Byte 1 (`0x21`)**: `(Pipe & 0x0F) | PowerMode`:
   - `PowerMode = 0x20` (Active mode).
   - `Pipe = 0x01` (Hub downlink pipe).
-- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging.
+- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging. A Hub frame from an nRF52840 dongle Hub carries `0x13` instead (section 7.4); `remote_ui` takes both (`RF_IS_HUB_SUBID`).
 - **Byte 3 (`0x01`)**: Pipe/Slot routing identifier.
 - **Byte 4 (`Hdr/Seq`)**: `0x50 | (seq & 0x0F)` on every frame `rf_build_frame()` builds, `0x40 | (seq & 0x0F)` on `RF_MSG_ACK` frames (as in section 3.1; the ACK request is bit 0 of the flags byte).
 - **Byte 5 (`Msg Type`)**: Harmony / eQuad message type.
@@ -736,3 +736,93 @@ Source traces from disassembly of stock binaries (`hal_hub` and `hal_remote`):
 | `libhal_getactivedongle` | `hal_remote: 0x00018eb0` | Sends 10-byte pulse `12 01 00 ...` to synchronize hopping channel |
 | `libhal_rf_device_pair_write` | `hal_remote: 0x00019e50` | Sends pairing start command `10 FF 80 B2 01 01 00` |
 | `libhal_get_paired_device_info`| `hal_remote: 0x000193d4` | Queries pipes `0x03`, `0x20..0x40` via `10 FF 83 B5` |
+
+---
+
+## 7. 2.4 GHz Air Interface (nRF52840 Host Replacement)
+
+This section documents the over-the-air PHY and framing recovered from static analysis of CC2544 host firmware (`v39.01`) and verified live over-the-air on an nRF52840 USB dongle acting as a clean-room CC2544 host replacement against Harmony Elite (Juniper, `0x4021`) and Harmony Companion / Smart Control (`0x401E`) remotes. No private device addresses or Logitech binaries are included.
+
+### 7.1 Physical Layer Parameters (Hardware Verified)
+
+| Parameter | Value | Notes |
+| :--- | :--- | :--- |
+| Modulation / Rate | **2 Mbps GFSK** | Nordic `Nrf_2Mbit` compatible |
+| Whitening | **Disabled** | CC2544 `PRF_PKT_CONF` whitening off |
+| Preamble | **1 byte (`0xAA`/`0x55`)** | nRF52840 `PLEN_8bit` |
+| Framing | **Enhanced ShockBurst (ESB) DPL** | 9-bit PCF: 6-bit `LEN` + 2-bit `PID` + 1-bit `NO_ACK` |
+| CRC | **CRC-16/CCITT** | Polynomial `0x1021`, init `0xFFFF`, address included (`SKIPADDR = Include`) |
+| Bit / Byte Order | **Big-Endian payload/PCF/CRC** | On nRF52840, `BASE0`/`PREFIX0` are still shifted LSBit-first per byte with `BASE0[7:0]` sent first; apply per-byte `bitrev8` to address registers |
+| Hardware Verdict | **nRF52840 GO (no PHY gap)** | Live captures achieved >99% hardware CRC-16 OK with zero software dewhitening or CRC workarounds |
+
+### 7.2 Channel Table
+CC2544 uses a 24-channel table spanning **2405–2474 MHz** in 3 MHz steps (`RF_FREQ_MHZ = 2400 + ch`):
+
+```
+5, 8, 11, 14, 17, 20, 23, 26,
+29, 32, 35, 38, 41, 44, 47, 50,
+53, 56, 59, 62, 65, 68, 71, 74
+```
+
+- In host mode, the Hub parks on one active channel while remotes transmit to it and re-scan if ACKs are lost.
+- Live tests observed operational traffic on channels `5` (2405 MHz), `65` (2465 MHz), and `68` (2468 MHz).
+
+### 7.3 Addressing Model
+- **Operational 5-byte ESB address:**
+  - Bytes `0..3`: 4-byte Hub base address (`83 B5 03` register bytes `5..8`).
+  - Byte `4`: 1-byte per-remote pipe prefix from `83 B5 2n` (`EQUAD_2n`) byte `5` (not `83 B5 3n`).
+- **Public pairing address (eQuad/Unifying):** `0xBB0ADCA575` (5 bytes, MSB-first on air: base `BB 0A DC A5`, prefix `75`).
+- **Pairing exchange (22-byte ESB payloads, device to host; the host's reply rides in the ACK payload of a later device frame):**
+  - The device sends type `0x5F` (`0x1F` plus the `0x40` keep-alive flag); the host accepts type `0x1F` only while pairing is open (host `80 B2 01`): step 1 on the pairing pipe, steps 2 and 3 on the device's new pipe.
+  - Step 1 request: `[r] 5F 01 00 00 00 00 00 [b7] [b8] [equad_hi] [equad_lo] [b11=04] [b12] [b13] [b14] 00.. [csum]`. The host checks `b14` bit 2, `b11 == 04` and `b8 >= 08`.
+  - Step 1 reply: `[r] 1F 01 [hub_addr:4] [prefix] [b8] 88 0B 04 01 [b13] [b14 & 0x2F] 00 00 00 00 [flag] 00 [csum]`. The prefix comes from a counter that skips `01..06`, `0x75` and prefixes in use. Confirmed independently: the remote stores this reply as its pipe record (`83 B5 20` returns `[prefix] [b8] 88 0B 04 01 [b13] [hub_addr:4]`).
+  - After each request the device sends 5-byte keep-alive polls `[r] 40 00 08 [csum]` (about 9 ms, then 1.2 ms later) and takes the host's reply from the ACK payload of a poll.
+  - Step 2 and step 3 do not use the pairing address: once the device has the step 1 reply it sends them on its new address (Hub base address + the prefix from step 1). The host must already listen there.
+  - Step 2: the device sends `[r] 5F 02 [nonce:4] [serial:4] ..`; the host answers `[r] 1F 02 [host nonce:4] [serial:4] [b11..b14] [b15] .. [csum]`.
+  - Step 3: the device sends `[r] 5F 03 01 [len] [name..]` (e.g. `07 "Juniper"`); the host answers `[r] 0F 06 02 03 ..` (9 bytes plus checksum) and reports `10 <pipe> 4A ..` to its host processor. The device confirms with `[r] 4F 06 01 00..` and then starts normal traffic on the new address.
+  - Checksum: two's complement, `csum = (-sum(bytes[0..n-1])) & 0xFF`.
+  - Status: verified on air. A clean-room nRF52840 host completed all three steps with an Elite (radio v72.00); the Elite stored the host's address and the link came up.
+  - ACK turnaround: the host's ACK must start about 130 us after the device's frame ends (a real Hub: ~133 us). An nRF52840 meets this only with the DISABLED->TXEN short; an ACK started by the CPU in the interrupt never reached the device. The ACK PID is the host's own counter; the device does not check it.
+  - The remote's radio (v72.00) has no unpair command (`80 B2` takes only `01`). Unpair zeroes its pipe records in test mode: `80 D0 01`, `82 B5 20` and `82 B5 30` with zeros, `80 D0 00`; each write is answered, and `83 B5 20` reads the result back. While the old record is still stored, `80 B2 01` keeps failing with `10 FF 8F 80 B2 04` (connect fail).
+
+### 7.4 On-Air Payload & Turnaround Timing
+- **Application frames (32-byte ESB payload, plaintext, last byte a checksum: all bytes sum to 0):**
+  - Uplink (remote -> Hub): `00 D2 [slot] [hdr/seq] [msg_type] [flags] [payload...]`.
+  - Downlink (Hub -> remote, in the ACK payload): `01 [type] 48 [hdr/seq] [msg_type] [flags] [payload...] [csum]`. The remote's CC2544 drops byte 0 and hands remote_ui `20 [slot] [type] 48 [hdr/seq] [msg_type] ...` (section 3.2). A stock Hub's CC2544 sends type `0x12`.
+  - **Type `0x10`..`0x12` from a non-stock host never reaches remote_ui** (verified 2026-12-21 against the Elite, CC2544 v72, sweeping byte 1 over 32-byte frames): every other type passes byte for byte; these three the remote's CC2544 keeps to itself, as HID++ reports addressed to it. What lets a stock Hub's `0x12` frames through is not known (not the bond record, not byte 2, not the ACK PID). An nRF52840 host therefore sends type **`0x13`**, and remote_ui takes `0x12` and `0x13` alike (`RF_IS_HUB_SUBID`, `rf_proto.h`). HID++ `0x10`/`0x11` reports never go on air: `hub_rf`'s are addressed to the Hub radio itself (device index `0xFF`) and answered locally.
+- **ESB ACK & turnaround (`TIFS`):**
+  - Downlink frames ride inside standard **ESB ACK payloads** returned immediately after a CRC-OK uplink frame.
+  - Because `nRF52840` `RU_Fast` (`40 µs` ramp-up) can transmit an empty 2 Mbps ACK (`40 µs` air time) *before* the remote's ~`130–144 µs` RX window opens (Ghidra `radio_init` `CODE:3992`: `PRF_TIFS` reg `0x607E = 0x90` / `144 µs`, retransmit delay `0x6014..6015 = 0x04BC` / `1212 µs`), an nRF52840 host must start the ACK in hardware: the DISABLED->TXEN short with `TIFS` set to about 130 µs (section 7.3). An ACK the CPU starts from the radio interrupt never reached the device.
+  - **Deduplication & retry caching:** Track `(PID, RXCRC)` per pipe. Re-send the cached ACK payload on exact duplicates without forwarding duplicate frames to the host (`/dev/rfspi`).
+
+### 7.4.1 `hub_rf` with a USB radio (Linux hosts)
+`hub_rf` speaks to the radio with plain `read()`/`write()` of these frames, so a USB HID radio whose
+reports have the CC2544's IDs and lengths (`0x10` 7 bytes, `0x11` 20, `0x12` 30, `0x20` 32) works
+through its `/dev/hidrawN` node unchanged. The `host` build target (`build/compile_all.sh host`)
+builds `hub_rf` with the other host daemons. Two environment variables adapt it:
+- **`RF_SPI_DEV`**: the radio's device (default `/dev/rfspi`), e.g. a udev symlink to the hidraw node.
+- **`RF_PAIR_BUTTON_DEV`**: the input device of the Pair button (default `/dev/input/event0`, the
+  Hub's button); `none` for no button. On a PC `event0` is often a keyboard, whose every key would
+  start pairing.
+
+The reference USB radio is the nRF52840 dongle firmware in
+[Harmony-NG/harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle); harmony-ng-linux
+installs the udev rule and the `hub_rf` service for it.
+
+A remote needs a remote_ui that takes sub-ID `0x13` before a dongle Hub can send it anything,
+remote OTA included: an older remote_ui drops the OTA data frames too. Update such a remote from a
+stock Hub or over USB first.
+
+### 7.5 Crypto & Bond Table Notes
+- **Touchscreen application frames (`0x12`/`0x20`):** transmitted in plaintext on air (confirmed by live ASCII capture).
+- **CC2544 `v39.01` AES:** contains an AES-128 CTR-style helper invoked on a single RX path with per-slot 16-byte keys (used for encrypted/pairing payloads); `v72.00` has no direct `ENCCS` hits.
+- **CC2544 NV bond layout:** ping-pong 1 KB flash pages at `0x7400` and `0x7800` (XDATA `0xF400`/`0xF800`).
+
+### 7.6 Verified vs. Pending Validation
+- **Verified on hardware:** 2 Mbps GFSK, whitening off, CRC-16/CCITT hardware OK, `bitrev8` + `BASE0[7:0]`-first addressing, simultaneous Hub-mode RX for Elite (`0x4021`) and Companion (`0x401E`), live unmodified `hub_rf` startup/operation over USB HID `/dev/hidrawN` -> `/dev/rfspi`, and bidirectional `TIME_SYNC` ACK payloads.
+- **Verified on air (nRF52840 dongle, Elite v72.00):** the `0xBB0ADCA575` pairing handshake (all three steps, section 7.3), with the ACK started by the DISABLED->TXEN short; the Elite stored the host's address and the link came up.
+- **Pending:**
+  - Soak test of the ACK timing (no "No Hub" drops on Elites over a long run).
+  - Bond persistence in flash across a power cycle of the remote.
+  - `0x30` transfer mode.
+- **Verified 2026-12-21 (nRF52840 dongle, Elite, `hub_rf` on Linux):** config push (`CONFIG_END` complete, 24 frames in order), `TIME_SYNC`, remote config backup, button press/hold/release, and a full remote OTA over RF (331 KB image, 12,754 windowed chunks in ~55 s, installed and restarted).
