@@ -3,7 +3,7 @@
 
 # 2. Run Mock Hardware Low-Level Verification Test
 echo "[-] Compiling & running test_mock_hardware..."
-gcc -Wall -O2 \
+build_test -Wall -O2 \
     "$SCRIPT_DIR/test_mock_hardware.c" \
     -o "$BUILD_DIR/test_mock_hardware"
 
@@ -20,7 +20,7 @@ python3 "$SCRIPT_DIR/test_utf8_cuts.py"
 
 # 3. Run Headless Remote UI Engine Mock Test
 echo "[-] Compiling & running test_remote_mock_ui..."
-gcc -Wall -O2 \
+build_test -Wall -O2 \
     -I"$REPO_ROOT/payload/source" \
     -I"$REPO_ROOT/payload/source/remote" \
     "$SCRIPT_DIR/test_remote_mock_ui.c" \
