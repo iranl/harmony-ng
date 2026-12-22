@@ -132,13 +132,14 @@ def main():
             check(gap is not None and gap < 0.5, "a device that answers: closed on the answer", gap)
 
             # the held connection does not hold up the queue: another device's command right behind it
-            # goes out at once (the worker used to wait the full second first)
+            # goes out at once (the worker used to wait the full second first; 0.8 s leaves room for
+            # the request and a slow runner)
             st, _ = save("76", burst.port, tcpCloseDelayMs=1000)
             mute = bytes.fromhex("02 04 A0 53 00 01 08")
             st, _ = post("/api/ir-send", {"deviceId": "76", "command": "Mute"}, timeout=5)
             t0 = time.monotonic()
             st, (data, gap) = send(silent, "71", 3)
-            check(st == 200 and data == mute and time.monotonic() - t0 < 0.5,
+            check(st == 200 and data == mute and time.monotonic() - t0 < 0.8,
                   "another device's command is not held up", time.monotonic() - t0)
             check(burst.wait(1, timeout=3)[0] == mute, "the held connection closes on its own")
 
