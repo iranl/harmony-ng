@@ -393,7 +393,9 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   transition that was interrupted adds the devices its start powered on, and a device-power job
   (`docs/API.md` 4.4b) the device it powered. This is what a switch is built from (3), so a
   condition and a switch never disagree, and it survives a Hub restart with the stored
-  activity. A toggle and a Help answer do not change it.
+  activity. A toggle and a Help answer do not change it. A device-power job counts only while
+  it runs: once it has ended, or a cancel has cut it (also between its toggle and its input),
+  the device list alone decides again, right or wrong, until a device state says otherwise.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and
   `POST /api/input-position`, and from roadmap 3.15 by every command step that a device's
   `inputs` name. It is unknown until one of them has run since the Hub started.
@@ -505,11 +507,11 @@ probe round that started before it) is not used by the machine: it counts as unk
 the Hub sent decides, until a newer state arrives. A `bt_link` device is the exception: its
 link is live and gives no new event while it stays up, so `link_up` always reads the link, and
 its `on` is set aside only after a power off command, until the link goes down or for at most
-20 s (the time a host takes to drop it after `Sleep`, `docs/API.md` 13.2); after that a link
-still up means `on`. A probe runs every 10 s and needs two failures for
-`off`, and a Bluetooth link reads `on` for about 20 s after `Sleep` (`docs/API.md` 13.2,
-13.3): Power Off followed by a start within 20 s would otherwise skip the power on and leave
-the device off. The device-power job on main already leaves nothing out for this reason
+30 s (a host takes about 20 s to drop it after `Sleep`, `docs/API.md` 13.2; the rest is margin
+for a slower one); after that a link still up means `on`. A probe runs every 10 s and needs two
+failures for `off`, and a Bluetooth link reads `on` for about 20 s after `Sleep` (`docs/API.md`
+13.2, 13.3): Power Off followed by a start within 20 s would otherwise skip the power on and
+leave the device off. The device-power job on main already leaves nothing out for this reason
 (`docs/API.md` 4.4b). The rule holds for this table, for a switch that takes over (3), for
 `verified` steps and for conditions (4.1).
 
