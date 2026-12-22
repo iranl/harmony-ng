@@ -337,8 +337,8 @@ class HubDeployer:
         self.services_stopped = False
         # The programs being uploaded as <file>.new (install_programs): dropped when it ends early
         self.pending: list[str] = []
-        # Set once the new programs are in place (install_programs)
-        self.programs_installed = False
+        # What the services run when they start again after an early end (install_programs)
+        self.programs_now = "the programs they had"
 
         # Resolve paths
         self.script_dir = pathlib.Path(__file__).resolve().parent
@@ -409,13 +409,16 @@ class HubDeployer:
             differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
         return differs
 
+    def platform_file(self) -> pathlib.Path:
+        """The platform mark of the binaries being deployed: bin/platform of a release bundle,
+        build/output/platform of a checkout (build/compile_all.sh writes both)"""
+        return self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
+
     def local_platform(self) -> str:
-        """The platform (payload/source/ota_source.h) of the binaries being deployed: bin/platform
-        of a release bundle, build/output/platform of a checkout (build/compile_all.sh writes
-        both). Empty when there is none: not taken as v4, a v4-time64 build would pass."""
-        f = self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
+        """The platform (payload/source/ota_source.h) of the binaries being deployed. Empty when
+        there is none: not taken as v4, a v4-time64 build would pass."""
         try:
-            return f.read_text(encoding="utf-8").strip()
+            return self.platform_file().read_text(encoding="utf-8").strip()
         except OSError:
             return ""
 
@@ -1217,9 +1220,13 @@ class HubDeployer:
             src = self.dev_btstack_bin if b == "hub_btstack" and self.dev_btstack else self.bin_dir / b
             files.append(ProgramFile(src, f"/data/harmony/bin/{b}"))
         if self.scripts_dir.is_dir():
-            files += [ProgramFile(f, f"/data/harmony/{f.name}") for f in sorted(self.scripts_dir.iterdir())]
+            # scripts/platform of a release is for older updaters (update.sh's install_bundle)
+            files += [ProgramFile(f, f"/data/harmony/{f.name}") for f in sorted(self.scripts_dir.iterdir())
+                      if f.name != "platform"]
             files.append(ProgramFile(self.scripts_dir / "rcS.local", "/etc/init.d/rcS.local"))
         files.append(ProgramFile(self.version_file, "/data/harmony/VERSION", "644"))
+        # init.sh starts no program on a root file system of another platform (/rom/etc/harmony/platform)
+        files.append(ProgramFile(self.platform_file(), "/data/harmony/platform", "644"))
         if self.config_dir.is_dir():
             files += [ProgramFile(f, f"/data/harmony/config/{f.name}", "644") for f in sorted(self.config_dir.iterdir())]
         # Shared libraries for plugins (libbearssl.so.0): payload/lib in a checkout; a release bundle
@@ -1297,6 +1304,7 @@ class HubDeployer:
             'sh "$f" >/dev/null 2>&1; echo "finish-$?"').stdout.strip()
         if status == "finish-0":
             self.pending = []
+            self.programs_now = "the files deployed so far"
             return True
         if status == "finish-2":
             # a start now could run new and old programs side by side
@@ -1306,8 +1314,10 @@ class HubDeployer:
         elif status in ("no-finish-script", "list-failed", "finish-1"):
             why = "the installed programs were not changed. Deploy again."
         else:
-            why = "the Hub starts with all its old or all the new programs. Deploy again."
-        print(f"[-] The new programs were not put in place ({status or 'no reply'}): {why}", file=sys.stderr)
+            # the answer was lost: the Hub may have finished the switch
+            self.programs_now = "all their old or all the new programs (not known which)"
+            why = "not known whether the Hub did it: it has all its old or all the new programs. Deploy again."
+        print(f"[-] Putting the new programs in place failed ({status or 'no reply'}): {why}", file=sys.stderr)
         self.deploy_failures.append(f"the programs ({status or 'no reply'})")
         return False
 
@@ -1322,7 +1332,9 @@ class HubDeployer:
         clean-up below removes its new files. False when the Hub cannot finish it."""
         res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" >/dev/null 2>&1; '
                            f"[ ! -e {SWITCH_LIST} ]")
-        if res.returncode != 0:
+        if res.returncode == self.SSH_FAILED:
+            print(f"[-] No SSH connection to {self.hub_host}: nothing was deployed. Deploy again.", file=sys.stderr)
+        elif res.returncode != 0:
             print("[-] The files of the last update could not all be put in place. Nothing was deployed: restart the "
                   "Hub, which finishes it, then deploy again.", file=sys.stderr)
         return res.returncode == 0
@@ -1351,7 +1363,7 @@ class HubDeployer:
                 procs = self.wait_for_services()
                 if procs:
                     print(f"[!] Hub services running again (PIDs: {procs}), with "
-                          f"{'the files deployed so far' if self.programs_installed else 'the programs they had'}.", file=sys.stderr)
+                          f"{self.programs_now}.", file=sys.stderr)
                 elif self.hub_unreachable:
                     print(f"[-] Hub services not confirmed: {self.services_not_back()}", file=sys.stderr)
                 else:
@@ -1759,8 +1771,6 @@ class HubDeployer:
             print("[*] Syncing programs, scripts, libraries and config files to /data/harmony/...")
             if not self.install_programs(self.program_files(dropbear_src)):
                 return self.deployed_whole()
-            self.programs_installed = True
-
             if dropbear_src:
                 dropbear_md5 = get_file_md5(dropbear_src)
                 dropbear_links = (
@@ -1831,13 +1841,6 @@ class HubDeployer:
             # What the Linux 6.18 system no longer uses (update.sh cleanup)
             if self.scripts_dir.is_dir() and not self.dry_run:
                 self.run_ssh("sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true")
-
-            # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
-            # none on a root file system of another platform (/rom/etc/harmony/platform)
-            deploy_pf = self.local_platform()
-            if deploy_pf and not self.dry_skip(f"record platform {deploy_pf} in /data/harmony/platform"):
-                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {deploy_pf} ] || '
-                             f'echo {deploy_pf} > /data/harmony/platform')
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:
@@ -1932,8 +1935,8 @@ class HubDeployer:
     def deployed_whole(self) -> bool:
         """The closing list of what was not deployed; True when there is none"""
         if self.deploy_failures:
-            print("[-] These files were not deployed (the Hub keeps its old copies, except as said above "
-                  "for the web UI):", file=sys.stderr)
+            print("[-] These files were not deployed (the Hub keeps its old copies, except as said above):",
+                  file=sys.stderr)
             for f in self.deploy_failures:
                 print(f"    {f}", file=sys.stderr)
         return not self.deploy_failures

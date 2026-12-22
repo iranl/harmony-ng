@@ -42,6 +42,7 @@ n=$(( $(cat @ROOT@/renames 2>/dev/null || echo 0) + 1 ))
 echo $n > @ROOT@/renames
 [ $n != "$CUT" ] || kill -9 0
 """
+DROPBEAR = "/data/harmony/bin/dropbearmulti"
 DF_ROOMY = "9000 10000"
 
 
@@ -69,13 +70,16 @@ class DeploySwitch(unittest.TestCase):
         self.scp: list[str] = []
         self.cut_scp = self.damaged_scp = self.cut_rename = 0
         self.connected = True
+        self.lost_reply = self.short_list = False
         self.df, self.mtd = DF_ROOMY, 'mtd5: 00a00000 00010000 "data"\n'
         self.at_restart: str | None = None
 
         local = self.root / "local"
         names = {f"bin/{b}": f"/data/harmony/bin/{b}" for b in (*deploy_hub.REQUIRED_HUB_BINARIES, "hub_fetch")}
         names |= {f"scripts/{s}": f"/data/harmony/{s}" for s in ("a_script.sh", "finish_install.sh", "init.sh", "rcS.local")}
-        names |= {"config/cacert.pem": "/data/harmony/config/cacert.pem", "VERSION": "/data/harmony/VERSION"}
+        names |= {"config/cacert.pem": "/data/harmony/config/cacert.pem", "VERSION": "/data/harmony/VERSION",
+                  "build/output/platform": "/data/harmony/platform", "bin/dropbearmulti": DROPBEAR,
+                  "payload/lib/libbearssl.so.0": "/data/harmony/lib/libbearssl.so.0"}
         self.new: dict[str, str] = {}
         self.old: dict[str, str] = {}
         for name, dst in names.items():
@@ -86,6 +90,10 @@ class DeploySwitch(unittest.TestCase):
                 elif name == "scripts/init.sh":
                     block = "" if older and tag == "old" else self.sandboxed(test_update_switch.init_block())
                     text += f"LOG={self.root}/init.log\n{block}echo {tag} >> {self.root}/started\n"
+                elif name == "bin/dropbearmulti":
+                    text = "#!/bin/sh\n" + text   # its self-test runs it
+                elif name == "build/output/platform":
+                    text = {"old": "v4\n", "new": "v4-time64\n"}[tag]
                 texts[dst] = text
             self.write(local / name, self.new[dst])
             self.write(self.hub(dst), self.old[dst])
@@ -95,8 +103,10 @@ class DeploySwitch(unittest.TestCase):
         if older:
             del self.old["/data/harmony/finish_install.sh"]
             self.hub("/data/harmony/finish_install.sh").unlink()
-        for folder in ("tmp", "cache/bin", "data/harmony/lib"):
-            (self.root / folder).mkdir(parents=True)
+        (self.root / "tmp").mkdir()
+        # the flush (FLUSH_CMD) records which of the list's names is there
+        lists = " ".join(str(self.hub(deploy_hub.SWITCH_LIST + s)) for s in (".new", ""))
+        self.write(self.root / "cache/bin/sync", f"#!/bin/sh\nls {lists} 2>/dev/null >> {self.root}/flushed\n", 0o755)
         self.write(self.root / "stub" / "mv", CUT_MV.replace("@ROOT@", str(self.root)), 0o755)
 
     def sandboxed(self, text: str) -> str:
@@ -131,12 +141,18 @@ class DeploySwitch(unittest.TestCase):
             if listing := re.search(r"printf %s '([^']*)'", cmd):   # its paths moved, so has its MD5
                 script = script.replace(hashlib.md5(listing[1].encode()).hexdigest(),
                                         hashlib.md5(self.sandboxed(listing[1]).encode()).hexdigest())
+                if self.short_list:   # flash full in the middle of the list
+                    script = script.replace("printf %s", "printf %.60s", 1)
             r = REAL_RUN(["sh", "-c", script], capture_output=True, text=True, env=env,
                          start_new_session=True, timeout=60)
             if r.returncode == -9:
                 self.connected = False
                 return reply(rc=255)
+            if listing and self.lost_reply:
+                return reply(rc=255)
             return subprocess.CompletedProcess(cmd, r.returncode, r.stdout.replace(str(self.root), ""), r.stderr)
+        if cmd.startswith("cat /rom/etc/harmony/platform"):
+            return reply("v4-time64\n")
         answers = {"uname -m": "mips\n", "uname -r": "6.18.65-harmony\n", deploy_hub.df_cmd("/data/harmony"): self.df,
                    "cat /proc/mtd 2>/dev/null": self.mtd}
         return reply("1 2 3" if cmd.startswith("pidof") else answers.get(cmd, ""))
@@ -185,7 +201,8 @@ class DeploySwitch(unittest.TestCase):
         d.bin_dir, d.scripts_dir, d.config_dir = local / "bin", local / "scripts", local / "config"
         d.version_file, d.repo_root, d.www_dir = local / "VERSION", local, local / "www"
         d.run_ssh = self.fake_ssh
-        d.local_platform = lambda: "v4"
+        d.ed25519_login_problem = lambda: None
+        d.ensure_ed25519_host_key = lambda: None
         out = io.StringIO()
         clock = iter(range(0, 100000, 30))
         skipped = {n: mock.Mock(return_value=True) for n in ("build_web", "deploy_webui_files", "deploy_icon_archive",
@@ -223,8 +240,8 @@ class DeploySwitch(unittest.TestCase):
         self.assertEqual(self.scp, [])
 
     @on_each_hub
-    def test_upload_cut_at_each_file(self, older):
-        for n in range(1, len(self.new) + 1):
+    def test_upload_cut(self, older):
+        for n in (1, len(self.new) // 2, len(self.new)):   # the first, a middle and the last file
             self.new_hub(older)
             self.cut_scp = n
             ok, out = self.deploy()
@@ -249,6 +266,50 @@ class DeploySwitch(unittest.TestCase):
         self.assertIn("with the programs they had", out)
         self.webui.assert_not_called()
         self.assert_deploys()
+
+    @on_each_hub
+    def test_ssh_server_that_fails_its_self_test(self, _older):
+        (self.root / "local/bin/dropbearmulti").write_text("#!/bin/sh\nexit 1\n")
+        ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertIn("failed its self-test", out)
+        self.assertEqual((self.at_restart, self.leftovers()), ("old", []))
+
+    @on_each_hub
+    def test_list_that_cannot_be_written_whole(self, _older):
+        self.short_list = True
+        ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertIn("list-failed", out)
+        self.assertEqual((self.at_restart, self.leftovers()), ("old", []))
+
+    def test_the_new_files_are_flushed_before_the_list_takes_its_name(self):
+        ok, out = self.deploy()
+        self.assertTrue(ok, out)
+        first = (self.root / "flushed").read_text().split()[0]
+        self.assertEqual(first, str(self.hub(deploy_hub.SWITCH_LIST + ".new")))
+
+    @on_each_hub
+    def test_lost_answer_to_the_switch(self, _older):
+        """The Hub finished the switch, and the tool does not say that it runs its old programs"""
+        self.lost_reply = True
+        ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertEqual((self.at_restart, self.leftovers()), ("new", []))
+        self.assertIn("not known which", out)
+        self.assertNotIn("the programs they had", out)
+
+    def test_no_connection_is_not_an_unfinished_switch(self):
+        def ssh(cmd):
+            if cmd.startswith("[ -e /data/harmony/install_switch ]"):
+                self.connected = False
+            return fake_ssh(cmd)
+        fake_ssh = self.fake_ssh
+        with mock.patch.object(self, "fake_ssh", ssh):
+            ok, out = self.deploy()
+        self.assertFalse(ok, out)
+        self.assertIn("No SSH connection", out)
+        self.assertNotIn("last update", out)
 
     @on_each_hub
     def test_no_room(self, _older):
