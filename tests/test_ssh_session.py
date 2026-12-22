@@ -151,9 +151,13 @@ class SessionTest(unittest.TestCase):
             def ssh_command(self, command):
                 return ["ssh", "root@192.0.2.1", command]
 
+            def step_one(self):
+                self.said = [self.ssh(c).stdout for c in ("echo e", "echo f")]
+
         steps = Steps(install_core.Ui(False, out=io.StringIO(), err=io.StringIO()))
-        self.assertEqual([steps.ssh(c).stdout for c in ("echo e", "echo f")], ["e\n", "f\n"])
-        steps.session.close()
+        steps.run()
+        self.assertEqual(steps.said, ["e\n", "f\n"])
+        self.assertIsNone(steps.session.login)   # closed at the end of the run
         self.assertEqual(self.logins(), ["exec sh"] * 3)
 
     def test_temporary_files_removed_at_the_end(self):
