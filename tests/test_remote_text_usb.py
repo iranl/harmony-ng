@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory(prefix="hng-text-usb-") as tmp:
         if name == "text_external":
             test_sources = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "payload/source/remote").glob("*.c"))
                             if p.name != "remote_main.c"]
-            test_sources += [f"payload/source/{n}.c" for n in ("remote_stock_icons", "cJSON", "sha256", "timezone_db")]
+            test_sources += [f"payload/source/{n}.c" for n in ("remote_stock_icons", "cJSON", "sha256", "timezone_db",
+                                                                     "remote_plugin_pkg")]
             extra_flags = ["-Wl,--wrap=ui_wall_time"]
         run("cc", *flags, *extra_flags, f"tests/test_remote_{name}.c", *test_sources, "-lpthread", "-lm", "-o", str(d / name))
     run(str(d / "hebrew"))
