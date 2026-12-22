@@ -24,6 +24,10 @@ OLD = {"version": "4.1.0", "first_load": 206234, "whole_app": 699290, "files": 1
 NEW = {"first_load": 176493, "whole_app": 676218, "files": 130}
 
 
+def release(*assets: dict, prerelease: bool = False, draft: bool = False) -> dict:
+    return {"prerelease": prerelease, "draft": draft, "assets": list(assets)}
+
+
 class Record(unittest.TestCase):
     def test_a_release_run_again_replaces_its_entry(self):
         first = app_size.record([OLD], "4.2.0", {**NEW, "files": 1})
@@ -66,14 +70,16 @@ class Release(unittest.TestCase):
     def history(self) -> list[dict]:
         return json.loads((self.dir / "release_assets" / app_size.ASSET).read_text())
 
-    def test_continues_the_newest_history_past_releases_without_one(self):
-        self.run_with([{"assets": [{"name": "sha256sums.txt", "id": 9}]},
-                       {"assets": [{"name": app_size.ASSET, "id": 7}]},
-                       {"assets": [{"name": app_size.ASSET, "id": 8}]}])
+    def test_continues_the_newest_history_of_a_full_release(self):
+        self.run_with([release({"name": app_size.ASSET, "id": 5}, draft=True),
+                       release({"name": app_size.ASSET, "id": 6}, prerelease=True),
+                       release({"name": "sha256sums.txt", "id": 9}),
+                       release({"name": app_size.ASSET, "id": 7}),
+                       release({"name": app_size.ASSET, "id": 8})])
         self.assertEqual(self.history(), [OLD, {"version": "4.2.0", **NEW}])
 
     def test_the_first_one_starts_the_history(self):
-        self.run_with([{"assets": []}])
+        self.run_with([release()])
         self.assertEqual(self.history(), [{"version": "4.2.0", **NEW}])
 
     def test_records_nothing_and_goes_on_when_the_history_cannot_be_read(self):

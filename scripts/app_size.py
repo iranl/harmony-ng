@@ -4,7 +4,8 @@ app_size.py - The web app's size at each firmware release (.github/workflows/rel
 
 Each release carries app-ui-size.json: the sizes of its app/ui, as `npm run size -- --json` measured
 them, after those of the releases before it. The history comes from the newest release that has the
-file, so a release without one leaves no hole behind it. generate_release_notes.py writes the last
+file, so a release without one leaves no hole behind it. Pre-releases and drafts do not count: a
+release is compared with the full release before it. generate_release_notes.py writes the last
 two sizes in the notes.
 """
 
@@ -24,8 +25,10 @@ def gh_api(*args: str) -> str:
 
 
 def published_history(repo: str) -> list[dict]:
-    """The sizes recorded so far, oldest first; empty when no release has the file"""
+    """The sizes recorded so far, oldest first; empty when no full release has the file"""
     for release in json.loads(gh_api(f"repos/{repo}/releases?per_page=100")):
+        if release["prerelease"] or release["draft"]:
+            continue
         for asset in release["assets"]:
             if asset["name"] == ASSET:
                 return json.loads(gh_api("-H", "Accept: application/octet-stream",

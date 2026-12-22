@@ -144,7 +144,8 @@ src/
 ```
 
 `src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
-and loads the language before mounting; the shell starts the Hub connection.
+and loads the language before mounting, or says to reload when no language can be loaded; the
+shell starts the Hub connection.
 
 ## On the Hub
 

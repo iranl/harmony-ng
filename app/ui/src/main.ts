@@ -16,10 +16,22 @@ const ssoReturn = takeSsoReturn();
 if (ssoReturn) await appSession().finishSso(ssoReturn);
 void appSession().start();
 
-await initLocale();
+const target = document.getElementById('app')!;
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-});
+/**
+ * No language could be loaded, so this text is not in the language files. Reloading also helps a
+ * page from before an update, which asks for files the Hub no longer has.
+ */
+function showLoadError(error: unknown): void {
+  console.error(error);
+  const message = document.createElement('p');
+  message.role = 'alert';
+  message.style.padding = 'var(--space-5)';
+  message.textContent = 'The app could not be loaded. Reload the page.';
+  target.replaceChildren(message);
+}
 
-export default app;
+// Asked for once more on a failure: a single request may be lost on weak Wi-Fi.
+await initLocale()
+  .catch(initLocale)
+  .then(() => mount(App, { target }), showLoadError);

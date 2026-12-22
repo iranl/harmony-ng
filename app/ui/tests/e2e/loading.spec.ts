@@ -61,4 +61,22 @@ test.describe('a French browser', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
+
+  test('says to reload when English cannot be loaded either', async ({ page }) => {
+    await a11yHub(page);
+    await page.route(/\/assets\/(fr|en)-[\w-]+\.js$/, (route) => route.fulfill({ status: 404 }));
+    await page.goto('/#/settings');
+
+    await expect(page.getByRole('alert')).toHaveText(
+      'The app could not be loaded. Reload the page.',
+    );
+  });
+});
+
+test('asks for its language again when the first request is lost', async ({ page }) => {
+  await a11yHub(page);
+  await page.route('**/assets/en-*.js', (route) => route.abort(), { times: 1 });
+  await page.goto('/#/settings');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
