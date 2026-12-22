@@ -1,9 +1,11 @@
 import { isRecord } from '../util/guards';
 import {
   END_GAP_US,
+  isTooLong,
   joinRaw,
   necKeycode,
   type NecHeader,
+  RAW_MAX_TIMINGS,
   rawFromBroadlink,
   rawFromPronto,
   rawFromSignedTimings,
@@ -22,6 +24,12 @@ export type IrFileFormat = 'flipper' | 'irdb' | 'lirc' | 'smartir';
 export type IrCodeKind = 'keycode' | 'raw' | 'pronto' | 'broadlink' | 'unsupported';
 
 /**
+ * Why a command has no code: a protocol or encoding this reader does not build, a code cut short
+ * or not valid, one longer than the Hub sends, or the code of another command of the file.
+ */
+export type IrProblem = 'protocol' | 'malformed' | 'long' | 'same';
+
+/**
  * A SmartIR climate file's state a code sets (`cool` › `auto` › `16`): its mode, fan speed and
  * swing ('' when the file has none), and its temperature (null for a state without one, such as
  * `fan_only`).
@@ -38,11 +46,15 @@ export interface IrFileCommand {
   /** A Harmony raw code, a `G:` keycode or Pronto hex; '' when the Hub cannot send it. */
   readonly code: string;
   readonly kind: IrCodeKind;
+  /** Why it has no code. */
+  readonly problem?: IrProblem;
+  /** The command whose code it repeats (`same`). */
+  readonly sameAs?: string;
   /** The file's own name of its protocol or encoding, when it gives one. */
   readonly protocol?: string;
   /**
    * The states of a SmartIR air conditioner a code sets: its own, and those of the codes with the
-   * same code that `uniqueCommands` left out. None for a code that sets no state (Off).
+   * same code that `uniqueCommands` skipped. None for a code that sets no state (Off).
    */
   readonly climates?: readonly ClimateState[];
 }
@@ -51,7 +63,7 @@ export interface IrFileCommand {
 const NAME_MAX = 96;
 
 /** A name the Hub stores as it is: no `|`, quote, backslash or line break, one space at most. */
-function cleanName(name: string): string {
+export function cleanName(name: string): string {
   return name
     .replace(/[|"\\\r\n]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -60,21 +72,23 @@ function cleanName(name: string): string {
 }
 
 /** A code and what it was made from; none at all is `unsupported`. */
-type Coded = Omit<IrFileCommand, 'name' | 'protocol'>;
+export type Coded = Pick<IrFileCommand, 'code' | 'kind' | 'problem'>;
 
-const coded = (code: string, kind: Exclude<IrCodeKind, 'unsupported'>): Coded =>
-  code ? { code, kind } : { code: '', kind: 'unsupported' };
+export const uncoded = (problem: IrProblem): Coded => ({ code: '', kind: 'unsupported', problem });
 
-function command(
-  name: string,
-  code: string,
-  kind: Exclude<IrCodeKind, 'unsupported'>,
-  protocol?: string,
-): IrFileCommand {
-  return { name, ...coded(code, kind), ...(protocol && { protocol }) };
+/** A code, unless there is none or the Hub refuses it: made of `timings` values, if known. */
+export function coded(code: string, kind: Exclude<IrCodeKind, 'unsupported'>, timings = 0): Coded {
+  if (code ? isTooLong(code) : timings > RAW_MAX_TIMINGS) return uncoded('long');
+  return code ? { code, kind } : uncoded('malformed');
 }
 
-const unsupported = (name: string, protocol?: string) => command(name, '', 'raw', protocol);
+function command(name: string, code: Coded, protocol?: string): IrFileCommand {
+  return { name, ...code, ...(protocol && { protocol }) };
+}
+
+/** Marks and spaces as a raw code. */
+const rawCoded = (carrier: number, timings: readonly number[]): Coded =>
+  coded(rawFromTimings(carrier, timings), 'raw', timings.length);
 
 const lines = (text: string) => text.replace(/\r/g, '').split('\n');
 const numbers = (text: string) =>
@@ -89,22 +103,22 @@ const hexBytes = (text: string) =>
     .split(/\s+/)
     .map((each) => parseInt(each, 16));
 
-/** A Flipper `parsed` signal of the NEC family as a keycode; '' for another protocol. */
-function flipperKeycode(protocol: string, address: number[], code: number[]): string {
+/** A Flipper `parsed` signal of the NEC family as a keycode; none for another protocol. */
+function flipperKeycode(protocol: string, address: number[], code: number[]): Coded {
   const [device, second] = address;
   const [command, last] = code;
   switch (protocol) {
     case 'NEC':
     case 'Pioneer':
-      return necKeycode('nec', device, ~device & 0xff, command);
+      return coded(necKeycode('nec', device, ~device & 0xff, command), 'keycode');
     case 'NECext':
       // Both command bytes as the file gives them; a second byte of 00 is most often one a
       // conversion left out (Flipper-IRDB's `_Converted_` folder): the complement then.
-      return necKeycode('nec', device, second, command, last || undefined);
+      return coded(necKeycode('nec', device, second, command, last || undefined), 'keycode');
     case 'Samsung32':
-      return necKeycode('samsung', device, device, command);
+      return coded(necKeycode('samsung', device, device, command), 'keycode');
     default:
-      return '';
+      return uncoded('protocol');
   }
 }
 
@@ -122,10 +136,10 @@ export function parseFlipper(text: string): IrFileCommand[] {
         hexBytes(fields['address'] ?? ''),
         hexBytes(fields['command'] ?? ''),
       );
-      out.push(command(name, code, 'keycode', protocol));
+      out.push(command(name, code, protocol));
     } else if (name && type === 'raw') {
       const carrier = Number(fields['frequency']) || 38_000;
-      out.push(command(name, rawFromTimings(carrier, numbers(fields['data'] ?? '')), 'raw'));
+      out.push(command(name, rawCoded(carrier, numbers(fields['data'] ?? ''))));
     }
     fields = {};
   };
@@ -188,12 +202,12 @@ export function parseIrdbCsv(text: string): IrFileCommand[] {
     .map(([name, protocol = '', device = '', subdevice = '', fn = '']) => {
       const label = cleanName(name);
       const family = irdbHeader(protocol);
-      if (!family) return unsupported(label, protocol);
+      if (!family) return command(label, uncoded('protocol'), protocol);
       const d = Number(device);
       const fallback = family.complement ? ~d & 0xff : d;
       const s = subdevice === '' || subdevice === '-1' ? fallback : Number(subdevice);
       const code = necKeycode(family.header, d, /^Samsung32$/i.test(protocol) ? d : s, Number(fn));
-      return command(label, code, 'keycode', protocol);
+      return command(label, coded(code, 'keycode'), protocol);
     })
     .filter(({ name }) => name !== '');
 }
@@ -276,7 +290,7 @@ export function parseLirc(text: string): IrFileCommand[] {
   const pushRaw = () => {
     if (remote && rawName) {
       const carrier = remote.params['frequency']?.[0] || 38_000;
-      out.push(command(rawName, rawFromTimings(carrier, rawValues), 'raw', 'LIRC raw'));
+      out.push(command(rawName, rawCoded(carrier, rawValues), 'LIRC raw'));
     }
     rawName = '';
     rawValues = [];
@@ -344,14 +358,14 @@ function lircCode(remote: LircRemote, name: string, value: string): IrFileComman
   const unread = LIRC_UNREAD.filter((setting) =>
     remote.params[setting]?.some((value) => value > 0),
   );
-  if (!spaceEncoded || unread.length > 0 || !/^(0x)?[0-9a-f]+$/i.test(value)) {
-    return unsupported(label, [...encoding, ...unread].join('|') || 'LIRC');
-  }
+  const protocol = [...encoding, ...unread].join('|') || 'LIRC';
+  if (!spaceEncoded || unread.length > 0) return command(label, uncoded('protocol'), protocol);
+  if (!/^(0x)?[0-9a-f]+$/i.test(value)) return command(label, uncoded('malformed'), protocol);
   const bits = BigInt(value.toLowerCase().startsWith('0x') ? value : `0x${value}`);
   const frame = lircSpaceTimings(remote, bits);
   const timings = Array.from({ length: lircFrames(remote, frame) }, () => frame).flat();
   const carrier = remote.params['frequency']?.[0] || 38_000;
-  return command(label, rawFromTimings(carrier, timings), 'raw', 'LIRC');
+  return command(label, rawCoded(carrier, timings), 'LIRC');
 }
 
 /** A Harmony code a SmartIR file may hold as it is: a keycode or a raw code. */
@@ -391,13 +405,17 @@ export function parseSmartIr(text: string): IrFileCommand[] {
         ? numbers(value.replace(/[[\]]/g, ' '))
         : null;
     if (timings?.every((each) => typeof each === 'number' && Number.isFinite(each))) {
-      return coded(rawFromSignedTimings(timings), 'raw');
+      return coded(rawFromSignedTimings(timings), 'raw', timings.length);
     }
-    if (typeof value !== 'string' || other) return coded('', 'raw');
+    if (typeof value !== 'string' || other) return uncoded(other ? 'protocol' : 'malformed');
     const code = value.trim();
     if (HARMONY_CODE.test(code)) return coded(code, 'keycode');
     if (rawFromPronto(code)) return coded(code.replace(/\s+/g, ' '), 'pronto');
-    return coded(rawFromBroadlink(code), 'broadlink');
+    const raw = rawFromBroadlink(code);
+    // Text that is no Broadlink packet, for another controller, is in that one's own encoding.
+    return raw || !controller || /broadlink/i.test(controller)
+      ? coded(raw, 'broadlink')
+      : uncoded('protocol');
   };
 
   // A climate file (it lists `operationModes`): each nested code is a state of the unit.
@@ -446,23 +464,30 @@ function climateState(path: readonly string[]): ClimateState {
 /** Codes sent one after the other, as one raw code; none when one of them cannot be sent. */
 function joined(parts: readonly Coded[]): Coded {
   const raws = parts.map(({ code, kind }) => (kind === 'pronto' ? rawFromPronto(code) : code));
+  const failed = parts.find(({ problem }) => problem);
+  if (failed) return failed;
   const [first] = parts;
   if (!first || first.kind === 'unsupported' || !raws.every((raw) => /^F/i.test(raw))) {
-    return coded('', 'raw');
+    return uncoded('malformed');
   }
-  return coded(joinRaw(raws), first.kind);
+  const timings = raws.reduce((sum, raw) => sum + (raw.match(/[PS]/gi) ?? []).length, 0);
+  return coded(joinRaw(raws), first.kind, timings);
 }
 
 /**
- * One command per code (one without a code: per name), the names made unique with a number, as
- * the Hub keeps one command of a name.
+ * Every command, with one code each: one that repeats a code is skipped (`same`). The names of
+ * those with a code are made unique with a number, as the Hub keeps one command of a name.
  */
 export function uniqueCommands(commands: readonly IrFileCommand[]): IrFileCommand[] {
   const kept = new Map<string, number>();
   const names = new Set<string>();
   const out: IrFileCommand[] = [];
   for (const entry of commands) {
-    const key = (entry.code ? `code:${entry.code}` : `name:${entry.name}`).toLowerCase();
+    if (!entry.code) {
+      out.push(entry);
+      continue;
+    }
+    const key = entry.code.toLowerCase();
     const at = kept.get(key);
     if (at !== undefined) {
       // A state with the code of a kept state joins its states, so the picker still finds it; a
@@ -471,6 +496,10 @@ export function uniqueCommands(commands: readonly IrFileCommand[]): IrFileComman
       if (climates && entry.climates) {
         out[at] = { ...out[at], climates: [...climates, ...entry.climates] };
       }
+      out.push({
+        ...command(entry.name, uncoded('same'), entry.protocol),
+        sameAs: out[at].name,
+      });
       continue;
     }
     kept.set(key, out.length);
@@ -489,7 +518,7 @@ const PARSERS: Readonly<Record<IrFileFormat, (text: string) => IrFileCommand[]>>
   smartir: parseSmartIr,
 };
 
-/** The commands of a file of that format, one per code and name. */
+/** The commands of a file of that format, each code once (`uniqueCommands`). */
 export function parseIrFile(format: IrFileFormat, text: string): IrFileCommand[] {
   return uniqueCommands(PARSERS[format](text));
 }

@@ -9,12 +9,13 @@ Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins*
 ## Table of Contents
 
 1. [Architecture & Design Principles](#architecture--design-principles)
-2. [User Guide](#user-guide)
+2. [Where a Change Belongs: Core, Template or Plugin](#where-a-change-belongs-core-template-or-plugin)
+3. [User Guide](#user-guide)
    - [Accessing the Marketplace](#accessing-the-marketplace)
    - [Installing & Managing Plugins](#installing--managing-plugins)
    - [Adding Community Repositories](#adding-community-repositories)
    - [Creating a Plugin Device in Device Studio](#creating-a-plugin-device-in-device-studio)
-3. [Developer Guide](#developer-guide)
+4. [Developer Guide](#developer-guide)
    - [Plugin Package Structure](#plugin-package-structure)
    - [Manifest Specification (`manifest.json`)](#manifest-specification-manifestjson)
    - [Process Lifecycle & Supervisor](#process-lifecycle--supervisor)
@@ -26,7 +27,7 @@ Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins*
    - [Packaging & Testing](#packaging--testing)
    - [Publishing to a Repository](#publishing--distribution)
    - [Security](#security)
-4. [Reference Plugins](#reference-plugins)
+5. [Reference Plugins](#reference-plugins)
 
 ---
 
@@ -55,6 +56,39 @@ The Hub uses JFFS2 on SPI NOR flash, which is shared with the CC2544 RF transcei
 - One start, stop, restart, enable or disable per plugin at a time: a second one while the first runs answers HTTP 409 and changes nothing.
 - Plugin processes `hub_daemon` does not track (helpers of a plugin that died, a plugin left by a `hub_daemon` that was killed) are found by the `HARMONY_PLUGIN_ID` and `HARMONY_SOCKET` in their environment. Before the plugin starts again, and on stop and uninstall, they get one `SIGTERM`, and `SIGKILL` 8 seconds later if they are still there; nothing waits for them (a watchdog restart does not hold the main loop). At `hub_daemon` start they get the same `SIGTERM`, and the plugins start without waiting for them. `hub_daemon` itself and the processes that started it are never taken. `init.sh stop` stops `hub_daemon` with `SIGTERM` (which stops its plugins), gives plugin processes still left up to 5 seconds to exit, then sends `SIGTERM`, and `SIGKILL` 1 second later.
 - An update interrupted by a power cut (between the swap of the old and the new folder) is put back in place when `hub_daemon` starts.
+
+---
+
+## Where a Change Belongs: Core, Template or Plugin
+
+Core generally takes code that many kinds of devices can use. What one brand or model needs goes in a device template or a plugin. When neither can do what a device needs, core gets the smallest generic hook that lets them.
+
+| What it is | Where it goes | Examples |
+|---|---|---|
+| Values for one model: ports, command payloads, IR codes known to work, the Bluetooth identity a host expects, setup text | A **device template** in [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins) (`devices/<id>.json`, format in its `devices/README.md`) | The Hisense M2SE Pro template sets `bt.settings` (`vendor_id`, `product_id`, `name`) |
+| Code for one kind of device: a network protocol, pairing, polling, state reports | A **plugin** (this guide) | `samsung-tv`, `denon-avr`, `ps5-wake` |
+| A mechanism many devices can use: a transport, a device setting, an event, a field a template or plugin fills in | **Core**, in a way that changes nothing for Hubs that do not use it | `btVendorId`, `btProductId` and `btName` on a Bluetooth device ([API.md 3.2](API.md#32-save-device)); Consumer usages without a name passed on as `consumer_0x00ab` |
+| The Hub's own radios and what they speak: IR, RF, the Bluetooth stack, pairing, and standard HID input (keyboards, Consumer Control remotes) | **Core**, documented so users can pair and map such an input themselves | A BLE remote or keyboard as a Hub input ([README](../README.md#supported-remote-hardware)); numbered Bluetooth input slots, agreed in [#906](https://github.com/Harmony-NG/harmony-ng/issues/906) and not built yet |
+
+An input that does not send standard HID reports needs an issue first. We decide there where its decoder goes.
+
+A change to core, the web app and the legacy web UI included, follows these rules:
+
+1. **No new values for one brand or model in core.** A new core pull request carries no names, vendor or product ids or key lists that only one brand or model needs: a template, a plugin or the user's settings bring them. Names from published standards, such as the HID usage tables, are not brand values. Core has such code from before this rule (the PS3 BD Remote profile, the default Harmony identity). It stays, and it is not a precedent. When something for one brand can only run inside a core daemon, we decide in the issue how much of it goes in core.
+2. **What works today keeps working.** A new setting changes nothing on a Hub that does not set it. Names, maps and stored settings keep their meaning. A value in a stored file that cannot be used is left out, and the default applies.
+3. **Pass on, do not drop.** A value the Hub has no name for, such as a button code, is passed on under a generic name built from the code (`consumer_0x00ab`: four lowercase hex digits), which a key map, Home Assistant or a plugin can use. Names the Hub already gives stay. When a code gets a proper name later, the lookup accepts both names, so saved maps keep working.
+4. **A setting lives with what it describes.** What a Bluetooth host must see is a setting of that host's device in `devices.json`; what a remote sends belongs to that remote's input slot (agreed in [#906](https://github.com/Harmony-NG/harmony-ng/issues/906), not built yet). A setting is Hub-wide only when it is the same for every device.
+5. **Users can set it without a template.** A field a template fills in can also be set in the web app and through the API. The API answers `400` for a value it refuses, also when a template sent it.
+6. **Both sides are documented.** The core pull request updates `docs/API.md` and `docs/openapi.yaml` as [CONTRIBUTING.md](../CONTRIBUTING.md#code-and-documentation) asks. The template or plugin pull request documents the new field and says which Hub releases read it (before that release exists: the last release that does not), since older Hubs ignore it. A plugin that needs the hook sets `min_harmony_version`.
+7. **No screen for one brand or model.** The web app and the legacy web UI draw a plugin's settings from its manifest (`config_fields`), its pairing dialog from `pairing`, and a template's setup form from `setup.fields`. A core hook gets a generic screen, as the advertised identity of [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) did under **Device settings → Bluetooth**. The web app has such screens from before this rule (the Homatics B25 pages under **Settings → Bluetooth → Bluetooth remote**). They stay, and they are not a precedent.
+
+To propose one:
+
+1. Open an issue that says what the device needs, why a template or plugin cannot do it today, and the smallest generic hook that would let it. Agree on it there.
+2. Send the core pull request, then the template or plugin pull request that uses it, each linking the other. The second one is merged after the core one.
+3. Say in both pull requests what was tested. A hook made for one device is tested with that device before the merge, by you or by someone who has it.
+
+**Example:** [#893](https://github.com/Harmony-NG/harmony-ng/issues/893) (a Hisense projector and its BLE remote). We split it in two: what the Hub advertises to the projector (output) and what the remote sends (input). Neither needed a plugin. The core pull request [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) added the per-host Bluetooth identity as device settings and passes Consumer usages without a name on as `consumer_0x00ab`. The Hisense values went into a device template ([harmony-ng-plugins#59](https://github.com/Harmony-NG/harmony-ng-plugins/pull/59)). The Consumer map of each remote comes with the Bluetooth input slots of [#906](https://github.com/Harmony-NG/harmony-ng/issues/906).
 
 ---
 

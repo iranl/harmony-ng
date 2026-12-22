@@ -3,6 +3,7 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import type { AuthProvider } from '../../lib/services/types';
   import {
     SignInError,
     type SessionStore,
@@ -12,7 +13,8 @@
 
   /** The sign-in card of docs/UI_DESIGN.md 7.7: a wrong password is an inline error. */
   interface Props {
-    session: Pick<SessionStore, 'signIn'>;
+    /** `providers` and `ssoFailure`: the single sign-on buttons and a refused sign-on. */
+    session: Pick<SessionStore, 'signIn'> & Partial<Pick<SessionStore, 'providers' | 'ssoFailure'>>;
     /** The Hubs page, in an app that can talk to another Hub instead of signing in to this one. */
     hubsHref?: string;
   }
@@ -23,6 +25,12 @@
   let password = $state('');
   let busy = $state(false);
   let failure = $state<SignInFailure | null>(null);
+  let providers = $state<AuthProvider[]>([]);
+  const shownFailure = $derived(failure ?? session.ssoFailure ?? null);
+
+  $effect(() => {
+    void session.providers?.().then((list) => (providers = list));
+  });
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -64,10 +72,18 @@
       hidePasswordLabel={t('actions.hide_password')}
       bind:value={password}
     />
-    {#if failure}
-      <p class="sign-in__error" role="alert">{failureText(failure)}</p>
+    {#if shownFailure}
+      <p class="sign-in__error" role="alert">{failureText(shownFailure)}</p>
     {/if}
     <Button type="submit" loading={busy}>{t('session.submit')}</Button>
+    {#if providers.length > 0}
+      <p class="sign-in__or">{t('session.or')}</p>
+      {#each providers as provider (provider.id)}
+        <Button variant="outlined" href={provider.login_url}>
+          {provider.label || t('session.sso_default')}
+        </Button>
+      {/each}
+    {/if}
     {#if hubsHref}
       <Button variant="text" href={hubsHref}>{t('settings.hubs')}</Button>
     {/if}
@@ -90,6 +106,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .sign-in__or {
+    margin: 0;
+    text-align: center;
+    color: var(--text-variant);
+    font-size: var(--size-body);
   }
 
   .sign-in__error {

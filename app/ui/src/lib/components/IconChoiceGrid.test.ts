@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import IconChoiceGrid from './IconChoiceGrid.svelte';
@@ -39,6 +39,29 @@ describe('IconChoiceGrid', () => {
 
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('svg path')).toHaveAttribute('d', 'M0 0h1');
+  });
+
+  it('draws the images of another Hub, read through its client', async () => {
+    const http = {
+      baseUrl: 'http://hub.test:8089',
+      getBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+    };
+    const image = 'http://hub.test:8089/assets/icons/tv.png?v=2';
+    const { container } = render(IconChoiceGrid, {
+      label: 'Icon',
+      choices: [{ key: 'tv.png', label: 'TV', paths: ['M0 0h1'], image }],
+      value: '',
+      onchange: vi.fn(),
+      http,
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('img')).toHaveAttribute(
+        'src',
+        `data:image/png;base64,${btoa('png')}`,
+      ),
+    );
+    expect(http.getBlob).toHaveBeenCalledWith('/assets/icons/tv.png?v=2', expect.anything());
   });
 
   it('offers a named delete button on deletable choices only, apart from the choice', async () => {
