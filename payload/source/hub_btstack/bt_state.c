@@ -1,4 +1,5 @@
 #include "bt_state.h"
+#include "bt_paths.h"
 
 app_state_t app_state = APP_IDLE;
 le_device_addr_t remote_device;
@@ -53,7 +54,8 @@ bool is_debug_log_enabled(void) {
 void log_msg(const char *msg) {
     struct stat lst;
     if (stat(LOG_FILE, &lst) == 0 && lst.st_size > LOG_MAX_BYTES) {
-        rename(LOG_FILE, LOG_FILE ".old");
+        char old[128];
+        rename(LOG_FILE, bt_path_ext(old, sizeof(old), LOG_FILE, ".old"));
     }
     FILE *f = fopen(LOG_FILE, "a");
     if (f) {

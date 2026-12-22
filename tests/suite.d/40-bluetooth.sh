@@ -24,6 +24,12 @@ build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -pthread -DTEST_HAR
     "-DBT_REPLY_SOCK=\"/tmp/hng_bt_ack_e2e.sock\"" -DREQ_KEPT_MAX_MS=400 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_ack_e2e" "$SCRIPT_DIR/test_bt_ack_e2e.c" "$REPO_ROOT/payload/source/bt_ack.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_reply.c" && timeout 60 "$BUILD_DIR/test_bt_ack_e2e"
+# more than one adapter, one hub_btstack each: an instance's paths, config/bt_adapters.json, routing
+# by role and by device, what each instance owns, the hciN it opens
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_adapters" "$SCRIPT_DIR/test_bt_adapters.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" "$REPO_ROOT/payload/source/hub_btstack/bt_pages.c" -lm \
+    && "$BUILD_DIR/test_bt_adapters"
 # HID pages per keyboard host: names, descriptor parts, class of device, key translation
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_pages" "$SCRIPT_DIR/test_bt_pages.c" && "$BUILD_DIR/test_bt_pages"

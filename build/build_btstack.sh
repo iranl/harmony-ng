@@ -162,6 +162,9 @@ payload/source/hub_btstack/bt_pin.c
 payload/source/hub_btstack/bt_pin_hci.c
 payload/source/hub_btstack/bt_ps3.c
 payload/source/hub_btstack/bt_pages.c
+payload/source/hub_btstack/bt_paths.c
+payload/source/hub_btstack/bt_instance.c
+payload/source/bt_adapters.c
 "
 
 # Compile and link

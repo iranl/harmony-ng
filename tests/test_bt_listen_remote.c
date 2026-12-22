@@ -50,6 +50,9 @@ int8_t gap_event_advertising_report_get_rssi(const uint8_t *p) { UNUSED(p); retu
 void bt_listen_remote_ready(void) __attribute__((weak));
 
 #include "../payload/source/hub_btstack/bt_state.c"
+#include "../payload/source/hub_btstack/bt_paths.c"
+#include "../payload/source/hub_btstack/bt_instance.c"
+#include "../payload/source/bt_adapters.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
