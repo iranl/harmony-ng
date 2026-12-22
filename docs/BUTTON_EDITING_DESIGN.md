@@ -62,8 +62,9 @@ Wide window                                       Phone
 - **Sections:** a title chosen by the user, or none. They can be added, renamed, moved and removed.
 - **The default is made for the user**, on phones as well: the block, then the keys the activity's
   devices have, in the sections Playback, Navigation, Other keys, Colour keys and On-screen
-  buttons. A key no device has a command for is left out, where today it is greyed out. Nothing is
-  stored until the user saves a change.
+  buttons. A key no device has a command for is left out, where today it is greyed out. A remote
+  that was already customised keeps its buttons and changed keys in it (4.3). Nothing is stored
+  until the user saves a change.
 - **More keys** keeps what is not a grid: the number pad, all device commands and the send log. The
   number pad stays one piece; a single digit can be added to the grid as a button.
 
@@ -253,20 +254,27 @@ same block and grid by default.
 `openapi.yaml` describe the new record. The other clients that write this file keep what they do not
 know, as long as they send back all of `layouts`.
 
-**What the legacy interface does with it:** it reads and writes only `activity_<id>`, and sends the
-rest back as it was. Tried with its own code: a save from there keeps the new record whole, with and
-without a legacy layout beside it. The other side of it is that **the two interfaces no longer share
-the layout** of an activity once it is saved in the new app: a change made in one does not show in
-the other. Until then, the new app shows the legacy layout as it does today.
+**The two layouts are independent.** The legacy interface reads and writes only `activity_<id>`, and
+sends the rest back as it was. Tried with its own code: a save from there keeps the new record
+whole, with and without a legacy layout beside it. The new app never writes `activity_<id>`. So
+neither can damage the other, and once an activity is saved in the new app, a change made in one
+does not show in the other.
 
-- The first edit starts from what the remote shows at that moment, own buttons and changed keys
-  included, so nothing is lost.
-- "Back to the default" removes both records of the activity, as it removes the one today.
+**A remote that was already customised starts from what it has.** As long as an activity has no new
+record, the new app makes the block and the grid from its legacy layout, from the first time they
+are shown, before any edit:
+
+- the user's own buttons are in the On-screen buttons section, in their order, with their name,
+  colour and hold to repeat;
+- a key given another command or name keeps it, in the block or in the grid;
+- the other keys come from the default, as they do today.
+
+Editing starts from there, and Save writes the new record. A button whose device or command is gone
+is left out, as today.
+
+- "Back to the default" stores an empty record, `{}`: the app's default, without looking at the
+  legacy layout again, which stays as it is.
 - An older version of the app shows the legacy layout again.
-
-The alternative is to also write the first 40 buttons to `grid`. The legacy interface would then
-show the buttons, without titles, block or empty slots, but its changes would still not come back,
-and each layout would be stored twice in a file limited to 256 KB.
 
 ### 4.4 Also to add
 
@@ -321,10 +329,10 @@ keyboard alone, and with axe in the light and dark themes.
 Triskae and montezumeflex agree in #997 on the two buttons, the single page for the physical remotes,
 and the block with a free grid around it. iranl and alexdelprete are asked to confirm these, and:
 
-1. **What the block holds:** the arrows, OK, volume and mute. Back, Home, Exit, the channel keys and
+1. **What the block holds**, as proposed to montezumeflex: the arrows, OK, volume and mute. Back, Home, Exit, the channel keys and
    playback go in the grid, where they can be moved, replaced or removed.
-2. **A record of its own for the new layout** (4.3), so the legacy interface can neither damage it
-   nor show it.
+2. **A record of its own for the new layout** (4.3): the new app and the legacy interface each keep
+   theirs, and the new one starts from the legacy one.
 3. **Save closes the editor.**
 4. **`remote_layouts`** in `config_changed`.
 5. **The size:** steps 6 to 8 need a larger budget for the app.
