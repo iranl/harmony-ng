@@ -171,7 +171,7 @@ static uint64_t g_job_prev_ready;
  * command went out; link: its Bluetooth link is still to be closed. So a transition that takes over
  * is built from the devices that are on. Cleared when nothing is left to send, unless the transition
  * ended on the way (g_left_act). learned: found out after the plan that runs was built, by a refusal
- * (power_undo()): a toggle of that plan can be one too many (toggle_left_out()).
+ * (power_undo()) or a Help answer: a toggle of that plan can be one too many (toggle_left_out()).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
@@ -1478,7 +1478,7 @@ static int step_has_failed(const orch_step_t *step, const step_end_t *end) {
 }
 
 /* A power toggle whose device is already as the step wants it, which the Hub found out after it had
- * built the plan (an earlier command was refused): not sent, it would switch the device the wrong
+ * built the plan (a refused command, a Help answer): not sent, it would switch the device the wrong
  * way. 1: *end says so, and the step's hold and delay follow as if it had gone out. Not a step of
  * Help or of a device-power job, which the user asked for now, nor one inside a macro. */
 static int toggle_left_out(const orch_step_t *step, step_end_t *end) {
@@ -2933,6 +2933,49 @@ static int help_keep_step(const struct ir_inventory *inv, const orch_step_t *s, 
     return action == ORCH_HELP_SENT;
 }
 
+/* The flight of an answer's toggle: no sequence waits for it or drops it (flight_abandon()) */
+#define ORCH_FLIGHT_ANSWER 2
+
+int orch_help_answer(const char *device_id, const char *command, int on) {
+    queue_lock();
+    /* the user has just looked: whatever was sent before, and what becomes of it, is older */
+    int i = warm_find(device_id);
+    if (i >= 0) warm_learn(device_id, on, g_warm[i].ready_ms);
+    power_known(device_id);
+    if (on) {
+        queue_unlock_wake();
+        return 0;
+    }
+    orch_step_t step;
+    memset(&step, 0, sizeof(step));
+    step.repair = 1;
+    snprintf(step.description, sizeof(step.description), "Help answer: %.31s %.63s", device_id, command);
+    snprintf(step.power_dev, sizeof(step.power_dev), "%s", device_id);
+    step.power_dir = ORCH_DIR_ON;
+    step.power_toggle = 1;
+    unsigned token = ++g_step_token ? g_step_token : ++g_step_token;
+    /* before the send: the machine may take the result while this thread still sends */
+    orch_flight_t *f = flight_add(&step, token, ORCH_FLIGHT_ANSWER, g_gen, 0);
+    queue_unlock();
+    if (g_ha_ctx) g_ha_ctx->step_token = token;
+    int rc = hw_device_command_send_ref(device_id, 0, NULL, command, NULL, NULL, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+    queue_lock();
+    /* not while the machine sends: the result of its step can be there before the step's flight. It takes
+     * this one too then (power_undo()). */
+    if (g_sender == SENDER_NONE) results_take();
+    int bad = rc != 0 || (f && (f->res == RES_FAILED || f->res == RES_SKIPPED));
+    if (!bad) {
+        step_power_sent(&step, token, 0);
+        i = warm_find(device_id);
+        if (i >= 0) g_warm[i].learned = 1; /* a toggle still planned for it is one too many */
+    }
+    if (f && !bad && !f->res && g_ha_ctx && g_ha_ctx->step_begun) f->waited = 0; /* a refusal can still come */
+    else if (f) memset(f, 0, sizeof(*f));
+    warm_end();
+    queue_unlock_wake();
+    return rc;
+}
+
 static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
                                   size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
                                   size_t *device_count, char *preview_json, size_t preview_len);
@@ -3069,7 +3112,8 @@ static uint64_t next_move_ms(uint64_t now) {
         if (g_tail_wait[a].token) ORCH_SOONER(g_tail_wait[a].until);
     }
     for (int i = 0; i < ORCH_FLIGHT_MAX; i++) { /* a result came in during the pass */
-        if (g_flight[i].token && g_flight[i].waited && g_flight[i].res) ORCH_SOONER(now);
+        if (g_flight[i].token && g_flight[i].waited && g_flight[i].res && g_flight[i].tail != ORCH_FLIGHT_ANSWER)
+            ORCH_SOONER(now);
     }
 #undef ORCH_SOONER
     return next;

@@ -94,7 +94,7 @@ The number is the section of API.md.
 | 4.8 Test a sequence | `test_activity_test_sequence.py` | asserted | |
 | 4.9 Progress webhook | `test_ws_events.py`, `test_auth_hardening.py` | asserted | |
 | 4.10 Reload, sync | `test_config_cache_race.py`, `test_orchestrator_tail.py` | partly | that a file changed by hand is used after a reload |
-| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
+| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_takeover.c` | asserted | |
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |

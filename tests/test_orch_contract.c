@@ -399,6 +399,24 @@ static void test_left_out(void) {
     check(at("send tv/Next") - at("send tv/First") >= 140, "the steps after it keep their time");
 }
 
+static void test_answer_during_send(void) {
+    begin("a Help answer while a step goes out", "-1");
+    plan_t *p = plan("-1", "A");
+    cmd(p, "tv", "SlowSend", ACKED, NONE, 0);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    on("SlowSend", 0, 0, -1, "failed", "link closed");
+    on("PowerToggle", 0, 0, -1, "acked", NULL);
+    go("A");
+    wait_for("send tv/SlowSend", 1000);
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_REPAIR);
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    check(orch_help_answer("amp", "PowerToggle", 0) == 0, "its toggle goes out at once");
+    ha_ctx_pop(prev);
+    wait_for(NULL, 2000);
+    check_frames("frame 1 failed (link closed) error=-1 | end Transition completed failed=1", "the step still gets its own result");
+}
+
 /* -1 -> A: the TV comes on, the amp fails, the box never gets its command; a tail */
 static void abort_plan(void) {
     plan_t *p = plan("-1", "A");
@@ -692,6 +710,7 @@ int main(void) {
     test_retry();
     test_ask();
     test_left_out();
+    test_answer_during_send();
     test_abort();
     test_replaced();
     test_requests();

@@ -32,6 +32,7 @@
  * 16. abort on a tail step: the power steps behind it still go out
  * 17. what the Hub finds out after it has built a plan: a toggle of it that is one too many is left
  *     out, on both tracks, and the steps behind it keep their times
+ * 18. the answer to a Help question: the device is on from then on, unless its toggle is refused
  */
 #include <time.h>
 #include <pthread.h>
@@ -68,6 +69,7 @@ static char s_ctx[1024]; /* "tv/PowerOn=A#1 ": each command with its activity an
 static const char *s_fail_cmd = ""; /* "device/command" that cannot be sent */
 static int s_late;                  /* the result of a command comes later: late() */
 static unsigned s_late_token;       /* of the last one */
+static const char *s_during;        /* the result of the next command comes while it is sent */
 static void late(unsigned token, const char *result) {
     orch_step_result(token, result, "timed out");
     orch_tick();
@@ -76,6 +78,11 @@ int stub_send(const char *device, const char *command, int action) {
     if (s_late && g_ha_ctx->step_token) {
         s_late_token = g_ha_ctx->step_token;
         g_ha_ctx->step_begun = 1;
+    }
+    if (s_during) {
+        g_ha_ctx->step_begun = 1;
+        orch_step_result(g_ha_ctx->step_token, s_during, "refused");
+        s_during = NULL;
     }
     char what[128];
     snprintf(what, sizeof(what), "%s/%s", device, command);
@@ -1183,6 +1190,76 @@ static void t_left_out(void) {
     check(count("send lamp/PowerToggle") == 2, "also two in a row to one device");
 }
 
+static void t_help_answer(void) {
+    printf("[-] 18. the answer to a Help question\n");
+    orch_toggle_t tg[4];
+    size_t n = 0;
+    ha_send_ctx_t ctx;
+    /* C's amp went off for M, then a cancel; Help in C asks about it. The answer: 0 it is on (by hand),
+     * 1 no, 2 no and the toggle cannot be sent, 3 no and it is refused at once, 4 later */
+    static const char *const what[] = {"yes: it is on, Power Off switches it off", "no: the answer's toggle switched it on, Power Off off",
+                                       "a toggle that cannot be sent: it stays off", "one refused while it is sent: too",
+                                       "one refused later: too"};
+    static const int toggles[] = {2, 3, 2, 2, 2};
+    for (int k = 0; k < 5; k++) {
+        cancel_after("C", "M", "send amp/PowerToggle");
+        n = 0;
+        orch_repair_activity("C", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0);
+        check(n == 2, "Help asks about the amp and the lamp");
+        run_out();
+        ha_ctx_init(&ctx, HA_ORIGIN_REPAIR);
+        ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+        if (k == 2) s_fail_cmd = "amp/PowerToggle";
+        if (k == 3) s_during = "failed";
+        s_late = k == 4;
+        int rc = orch_help_answer("amp", "PowerToggle", k == 0);
+        s_late = 0;
+        s_fail_cmd = "";
+        ha_ctx_pop(prev);
+        check((rc != 0) == (k == 2), "the result of the send");
+        check(next_move_ms(s_now_ms) == 0, "the machine has nothing to do");
+        if (k == 4) late(s_late_token, "failed");
+        go("-1");
+        run_out();
+        check(count("send amp/PowerToggle") == toggles[k], what[k]);
+    }
+    for (int no = 0; no < 2; no++) {
+        cancel_after("C", "M", "send amp/PowerToggle");
+        go("A"); /* first the lamp off and the TV on, then the amp's toggle */
+        run_to("send tv/PowerOn");
+        ha_ctx_init(&ctx, HA_ORIGIN_REPAIR);
+        ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+        orch_help_answer("amp", "PowerToggle", !no);
+        ha_ctx_pop(prev);
+        run_out();
+        check(count("send amp/PowerToggle") == 1 + no && in("A"), no ? "nor after a no, whose own toggle went out"
+                                                                      : "an answer while a switch runs: its toggle of the amp is left out");
+    }
+    from("C");
+    go("M");
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    orch_cancel();
+    orch_tick();
+    orch_help_answer("amp", "PowerToggle", 1);
+    late(s_late_token, "failed");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a refusal of what was sent before the answer changes nothing");
+    from("A");
+    ha_ctx_init(&ctx, HA_ORIGIN_REPAIR);
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    s_late = 1;
+    orch_help_answer("amp", "PowerToggle", 0);
+    s_late = 0;
+    ha_ctx_pop(prev);
+    check(g_warm_n == 0 && !busy_or_sending(), "an answer at rest: the activity still says what is on");
+    go("C");
+    late(s_late_token, "failed");
+    check(!g_failed_steps, "its refusal is no failed step of the switch that runs");
+}
+
 int main(void) {
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
@@ -1204,6 +1281,7 @@ int main(void) {
     t_late();
     t_tail_abort();
     t_left_out();
+    t_help_answer();
     orch_cancel();
     unlink("/tmp/activity_target");
     unlink("/tmp/activity_state");

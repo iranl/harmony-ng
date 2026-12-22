@@ -323,7 +323,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
         hctx.activity = current;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
-        int rc = hw_device_command_send(dev_id, cmd);
+        int rc = orch_help_answer(dev_id, cmd, 0);
         ha_ctx_pop(hprev);
         const char *text = NULL;
         int code = hw_send_result_http(rc, &text);
@@ -336,6 +336,8 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
             *out = help_error(text ? text : "not sent");
             return code;
         }
+    } else {
+        orch_help_answer(dev_id, cmd, 1);
     }
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddBoolToObject(resp, "ok", 1);

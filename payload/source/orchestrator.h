@@ -278,6 +278,12 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
                          size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
                          size_t *device_count, char *preview_json, size_t preview_len);
 
+/* The user's answer to Help's question about a device (orch_toggle_t). on 1, "it is on": nothing is
+ * sent. on 0: its toggle goes out, with the calling thread's context (g_ha_ctx); returns the result
+ * of the send. Either way the machine then knows the device as on, also after a switch that ended on
+ * the way; a refusal of the toggle, now or later, leaves it off. */
+int orch_help_answer(const char *device_id, const char *command, int on);
+
 /*
  * Power one device on (on = 1) or off with the steps an activity switch would send for it
  * (orch_build_device_power: its power sequence or the fallback commands, the warm-up, the close

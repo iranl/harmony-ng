@@ -2034,10 +2034,10 @@ Switches to or starts the target activity sequence.
     start powered it on (the rest of its warm-up is waited for); one that is on and does not belong
     to it is powered off; one that is off is powered on. So no power toggle is sent a second time;
   - whether a device is on: its device state (13) when it has one that is newer than the last power
-    command of the Hub to it, else what the Hub sent;
+    command of the Hub to it, else what the Hub sent, or the answer to a Help question (4.11);
   - a power toggle of the running transition is left out when the Hub learns, after it planned the
     step, that the device is already as the step wants it: an earlier power command was refused in the
-    meantime. The step's frame says `skipped` (10.9), its delay
+    meantime, or a Help question was answered. The step's frame says `skipped` (10.9), its delay
     still runs, and it is no failed step;
   - of the leaving activity's stop sequence, the steps already sent are not sent again;
   - the steps after a `Switched` marker that have not gone out yet are dropped in the same way, by a
@@ -2701,6 +2701,8 @@ A power toggle is `PowerToggle`, `Power`, or a command that both the device's `p
 
 #### `POST /api/activity/help/answer`
 Answers the question for one device of the last Help. `"on": false` sends that device's power toggle; `"on": true` sends nothing. Each device takes one answer.
+Either way the device then counts as on for the next switch or power off, also when a transition that
+was cancelled or that failed (4.3a, 4.5) had left it off. A toggle that is refused, also later, leaves it off.
 - **Request Body**: `{"device": "4", "on": false}`
 - **Response `200 OK`**: `{"ok": true, "success": true, "sent": true}`
 - **Error `404 Not Found`**: the device is not waiting for a Help answer.
