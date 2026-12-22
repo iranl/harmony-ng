@@ -11,7 +11,7 @@
 #   watch                 in the background, started by the two above: ends the trial
 # The trial ends well once hub_daemon and, when they worked before the update, hub_rf and
 # hub_btstack have been up for GOOD seconds without a restart. LIMIT seconds after the start without
-# that, or at the start after BOOTS starts without it, the previous programs and settings come back.
+# that, or at the start after three starts without it, the previous programs and settings come back.
 # They take their place as the files of an update do (finish_install.sh), so a cut is finished at the
 # next start. What came back is not on trial itself: the Hub never goes back and forth.
 #
@@ -20,7 +20,8 @@
 #   settings          "<md5> <file>" for each file of settings, then "end": copied before the new
 #                     programs first run, as they may rewrite them
 #   files/<path>      the previous files
-#   version, prev_version, prev_installed_build, services, boots
+#   version, prev_version, prev_installed_build, services
+#   start.1 to start.3  the starts it has left. Each start removes one: that works on a full flash too
 #   list.before, version.before  the ones of the version on trial, once another update takes over
 #   room              keeps the room that going back needs, should the new version fill the flash
 #   back              going back has begun: the reason
@@ -32,7 +33,6 @@ WATCH_PID=/tmp/update_trial.pid
 GOOD=${UPDATE_TRIAL_GOOD_SECS:-120}
 LIMIT=${UPDATE_TRIAL_LIMIT_SECS:-600}
 POLL=${UPDATE_TRIAL_POLL_SECS:-10}
-BOOTS=3
 
 BB=busybox
 [ -x /cache/bin/busybox ] && BB=/cache/bin/busybox
@@ -133,6 +133,7 @@ updating() {
 # let this update in), what is kept stays the version known to work: only the new files differ.
 keep() {
   active || { mkdir -p "$PREV/files" && chmod 700 "$PREV"; } || return 1
+  touch "$PREV/start.1" "$PREV/start.2" "$PREV/start.3" || return 1
   rm -f "$PREV/list.new"
   while read -r _md5 _file; do
     if [ -f "$PREV/files$_file" ]; then
@@ -154,7 +155,7 @@ keep() {
     echo end >> "$PREV/list.new" && cp "$PREV/version" "$PREV/version.before" &&
       cp "$PREV/list" "$PREV/list.before" || return 1
     flush
-    mv -f "$PREV/list.new" "$PREV/list" && echo "$1" > "$PREV/version" && rm -f "$PREV/back" "$PREV/boots"
+    mv -f "$PREV/list.new" "$PREV/list" && echo "$1" > "$PREV/version" && rm -f "$PREV/back"
     return
   fi
   [ -s "$PREV/list.new" ] || { drop; return 0; }
@@ -292,12 +293,15 @@ begin() {
     return
   fi
   if [ "$1" = boot ]; then
-    _boots=$(cat "$PREV/boots" 2>/dev/null)
-    if [ "${_boots:-0}" -ge $BOOTS ]; then
+    _start=""
+    for _file in "$PREV"/start.*; do
+      [ -f "$_file" ] && _start=$_file
+    done
+    if [ -z "$_start" ]; then
       go_back starts
       return
     fi
-    echo $((${_boots:-0} + 1)) > "$PREV/boots"
+    rm -f "$_start"
     flush
   fi
   watching && kill -9 "$_pid"
@@ -392,9 +396,9 @@ list_waiting() {
 go_back() {
   _bad=$(cat "$PREV/version")
   _to=$(cat "$PREV/prev_version")
+  rm -f "$PREV/room"   # first: on a full flash "back" needs it already
   [ -s "$PREV/back" ] || echo "$1" > "$PREV/back"
   say "v$_bad does not work ($(cat "$PREV/back")): going back to v$_to"
-  rm -f "$PREV/room"
   # (old: a switch that a start finished. The settings may have changed since, and stay)
   [ "$(installed)" = old ] || put_back >> "$LOG" 2>&1
   _rc=$?

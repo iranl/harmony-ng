@@ -564,7 +564,7 @@ class UpdateTrial(unittest.TestCase):
         for n in range(1, 4):
             self.power_cut()
             self.boot()
-            self.assertEqual((self.prev / "boots").read_text().strip(), str(n))
+            self.assertEqual(self.starts_left(), 3 - n)
         self.power_cut()
         self.assertEqual(self.boot_trial(), 0)
         self.assert_old_is_back()
@@ -581,7 +581,14 @@ class UpdateTrial(unittest.TestCase):
         self.updated()
         self.wait(lambda: (self.data / "config/devices.json").read_text() == "new format\n", 10, "the new hub_daemon runs")
         self.power_cut()
-        (self.prev / "boots").write_text("3\n")
+        self.no_start_left()
+
+    def starts_left(self) -> int:
+        return len(list(self.prev.glob("start.*")))
+
+    def no_start_left(self):
+        for path in self.prev.glob("start.*"):
+            path.unlink()
 
     # --- state is not a setting ---
 
@@ -631,13 +638,16 @@ class UpdateTrial(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_room_is_kept_for_going_back(self):
-        """The new version filled the flash: a link takes the room that was kept"""
+        """The new version filled the flash: the reason and the links take the room that was kept"""
         self.at_the_fourth_start()
         room = self.prev / "room"
         self.assertEqual(room.stat().st_size, 64 * 1024)
         self.fake("ln", f"[ -e {room} ] && exit 1")
+        (self.prev / "back").symlink_to(self.prev / "freed/back")   # cannot be written until then
+        self.fake("rm", f'[ "$last" != {room} ] || mkdir {self.prev}/freed')
         self.assertEqual(self.boot_trial(), 0)
         self.assert_old_is_back()
+        self.assertEqual(self.rolled_back()["reason"], "starts")
 
     def test_an_install_from_a_pc_before_going_back_ended(self):
         self.at_the_fourth_start()
@@ -787,7 +797,7 @@ class UpdateTrial(unittest.TestCase):
             self.restore(kept)
             (self.root / "tmp/harmony_kernel_incomplete").touch()   # what lets another version in
             if call == 0:   # first a cut right before the switch, where all of the trial names the new version
-                self.fake("rm", f'[ "$last" != {self.prev}/boots ] || kill -9 0')
+                self.fake("rm", f'[ "$last" != {self.prev}/back ] || kill -9 0')
             else:
                 self.cutting("mv")
             rc = self.update(UPD_CUT=str(call)).returncode
@@ -938,16 +948,16 @@ class UpdateTrial(unittest.TestCase):
         # with half a kernel the Hub must not restart: any version may help, and what is kept stays
         kept = self.save()
         (self.root / "tmp/harmony_kernel_incomplete").touch()
-        (self.prev / "boots").write_text("2\n")
+        (self.prev / "start.1").unlink()
         (self.prev / "back").write_text("starts\n")   # a going back that a cut ended before it began
         del self.u.new_files["scripts/safe_reboot.sh"]   # this version does not bring it, the first one did
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "version").read_text().strip(), "2.9.10")
-        self.assertFalse((self.prev / "boots").exists(), "it has three starts of its own")
+        self.assertEqual(self.starts_left(), 3, "it has three starts of its own")
         self.assertFalse((self.prev / "back").exists(), "it is judged itself")
         self.kill_all()
-        (self.prev / "boots").write_text("3\n")
+        self.no_start_left()
         self.assertEqual(self.boot_trial(), 0)
         self.assert_old_is_back()
         self.assertEqual((self.data / "safe_reboot.sh").read_text(), reboot)
@@ -958,20 +968,25 @@ class UpdateTrial(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "prev_version").read_text().strip(), tua.OLD_VER)
 
-    def test_an_update_killed_before_its_switch_can_run_again(self):
-        """Killed without a restart since: what it kept does not hold the next one up"""
+    def test_an_update_killed_around_its_switch_can_run_again(self):
+        """Killed without a restart since: what it kept does not hold the next one up, which can still
+        go back to the version from before both"""
         kept = self.save()
         call = 0
-        while not (self.prev / "list").exists():
-            call += 1
-            self.restore(kept)
-            self.cutting("mv")
-            self.assertEqual(self.update(UPD_CUT=str(call)).returncode, -9)
-        (self.root / "fakebin/mv").unlink()
-        self.assertEqual(self.program_set(), "old")
-        r = self.update()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(self.program_set(), "new")
+        for reached in (self.prev / "list", self.data / "install_switch"):
+            with self.subTest(reached=reached.name):
+                self.restore(kept)
+                while not reached.exists():
+                    call += 1
+                    self.restore(kept)
+                    self.cutting("mv")
+                    self.assertEqual(self.update(UPD_CUT=str(call)).returncode, -9)
+                (self.root / "fakebin/mv").unlink()
+                self.assertEqual(self.program_set(), "old")
+                r = self.update()
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertEqual(self.program_set(), "new")
+                self.assertEqual((self.prev / "prev_version").read_text().strip(), tua.OLD_VER)
 
     def test_a_script_with_a_syntax_error_is_not_installed(self):
         self.u.new_files["scripts/rcS.local"] = "#!/bin/sh\nif true; then\n"
