@@ -537,8 +537,10 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 700 KiB for the whole app with
+  load (the page, what it loads and one language), under 700 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
+- A visit loads one language, asked for once the app's script runs: one more round trip before
+  the first screen, in English too, for a smaller first load in every language.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
