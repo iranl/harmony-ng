@@ -385,6 +385,7 @@ const nl: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Updates',
     remotes: 'Afstandsbedieningen',
     bluetooth: 'Bluetooth',
     integrations: 'Integraties',
@@ -1340,7 +1341,7 @@ const nl: Catalog = {
     supports: 'Ondersteunt {type}',
     unverified: 'Uit een communityrepository zonder handtekening',
     install: 'Installeren',
-    update_to: 'Bijwerken naar v{version}',
+    update_in_updates: 'Bijwerken naar v{version} in Updates',
     installed_badge: 'Geïnstalleerd',
     needs_version: 'Vereist Harmony-NG {version}',
     fit_needs_space: 'Meer ruimte nodig',
@@ -1376,6 +1377,24 @@ const nl: Catalog = {
     download_note: 'Download een herstelpunt voor grote wijzigingen.',
     bundle_hint: 'Alles, inclusief de Hub-id. Bevat wachtwoorden en sleutels: houd hem privé.',
     secret_hint: 'Bevat wachtwoorden: houd hem privé.',
+    bundle_hint_no_secrets: 'Alles behalve de wachtwoorden en sleutels, inclusief de Hub-id.',
+    secrets: 'Wachtwoorden en sleutels opnemen',
+    secrets_hint:
+      'Uit: bij herstel op deze Hub blijven de eigen wachtwoorden staan, op een andere Hub voert u ze opnieuw in.',
+    secrets_warning:
+      'De bestanden bevatten dan het wifi-wachtwoord, de wachtwoordhashes van de accounts, het MQTT-wachtwoord, de wachtwoorden en tokens van apparaten en plug-ins en de Bluetooth-sleutels. Wie een bestand heeft, kan ze gebruiken: deel het nooit.',
+    secrets_old_firmware:
+      'De firmware van deze Hub kan de wachtwoorden en sleutels niet weglaten: de downloads bevatten ze. Deel ze nooit.',
+    secrets_typed:
+      'Een sleutel die u in het adres, de tekst of de gegevens van een HTTP- of TCP-opdracht hebt getypt, blijft in het bestand staan: controleer het voordat u het deelt.',
+    left_out:
+      'Niet in het bestand: wachtwoorden of sleutels van {parts}. De Hub houdt de eigen als die er zijn.',
+    left_out_old_firmware:
+      'Dit bestand heeft geen wachtwoorden of sleutels voor {parts}, en de firmware van deze Hub zou die van MQTT en van apparaten wissen. Werk eerst de Hub bij.',
+    secrets_kept: 'De Hub heeft de eigen wachtwoorden en sleutels behouden: {parts}',
+    secrets_missing: 'Voer deze wachtwoorden opnieuw in of koppel opnieuw: {parts}',
+    secrets_removed:
+      'Deze wachtwoorden of sleutels zijn verwijderd, het bestand heeft ze niet: {parts}',
     download_failed: 'Downloaden mislukt: {error}',
     restore: 'Herstellen',
     type: 'Back-uptype',
@@ -1514,10 +1533,9 @@ const nl: Catalog = {
     unpaired: 'Slot {slot} is vrij.',
     failed: 'De actie is mislukt: {error}',
     locked: 'Vergrendeld terwijl de afstandsbediening in slot {slot} wordt bijgewerkt.',
-    update: 'Bijwerken',
-    update_available: 'Er is een update beschikbaar.',
     update_kernel6:
       'Deze afstandsbediening heeft eerst haar nieuwe Linux 6.18-systeem nodig: sluit haar via USB aan op een computer en schakel over met install_remote_kernel6.py. Draait zij al op Linux 6.18, installeer dan eenmaal met deploy_remote.py. Daarna komen de updates via RF.',
+    update_available_version: 'Update beschikbaar: {version}',
     update_usb: 'Ouder dan 2.4.0: installeer één update via USB, daarna komen de updates via RF.',
     update_same_build:
       'De afstandsbediening meldt {version}. RF draagt maar drie versievelden, dus ook een ontwikkelversie die via USB is geïnstalleerd, verschijnt als {version}: deze update installeert misschien dezelfde versie opnieuw.',
@@ -1528,7 +1546,8 @@ const nl: Catalog = {
     update_progress: 'Update van slot {slot}',
     ota_preparing: 'De update wordt gedownload en gecontroleerd…',
     ota_sending: 'De update wordt verstuurd: {percent}% ({sent} van {total} KB)',
-    ota_installing: 'Verstuurd: de afstandsbediening installeert de update en herstart.',
+    ota_installing:
+      'Verzonden: de afstandsbediening installeert de update en start opnieuw. Wacht ongeveer een minuut.',
     ota_failed: 'De update is mislukt: {error}',
     ota_stopped: 'De update stopte voor het einde. Werk opnieuw bij om verder te gaan.',
     announce_sending: 'De update wordt naar de afstandsbediening in slot {slot} gestuurd.',
@@ -2407,7 +2426,6 @@ const nl: Catalog = {
   },
   update: {
     title: 'Software-update',
-    installed: 'Geïnstalleerde versie',
     dev_installed: 'Ontwikkelbuild: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'branch {branch}',
@@ -2478,6 +2496,73 @@ const nl: Catalog = {
     failed: 'De update is mislukt: {error}',
     timed_out: 'De Hub heeft de update niet afgerond: controleer hem en herstart hem zo nodig.',
     no_restart: 'De Hub is niet aan de update begonnen.',
+  },
+  updates: {
+    done_at: 'Bijgewerkt naar {version} · {time}',
+    from_updates: 'Wordt geïnstalleerd vanuit Updates, na de Hub.',
+    current: 'Bijgewerkt',
+    installed: '{version} geïnstalleerd',
+    save_source: 'Bron opslaan',
+    status_count: {
+      one: '{count} update beschikbaar',
+      other: '{count} updates beschikbaar',
+    },
+    status_current: 'Alles bijgewerkt',
+    status_current_hub: 'Hub en afstandsbedieningen bijgewerkt',
+    remote_name: '{name} · plaats {slot}',
+    installing: 'Installeren…',
+    waiting: 'Wacht',
+    after_hub: 'na de Hub',
+    skipped_battery: 'Batterij onder 40%: eerst opladen',
+    skipped_usb: 'Heeft eerst één update via USB nodig',
+    skipped_kernel6: 'Heeft eerst Linux 6.18 via USB nodig',
+    skipped_bundle: 'Alleen te installeren met het releasepakket',
+    skipped_sign_in: 'Zet aanmelden aan om plugins te installeren',
+    rebuild: 'Opnieuw bouwen voor deze Hub',
+    available: 'Update beschikbaar',
+    update: 'Bijwerken',
+    rebuild_action: 'Opnieuw bouwen',
+    remote_asleep:
+      'De afstandsbediening antwoordde niet: hij slaapt of is buiten bereik. Druk op een toets, houd hem bij de Hub en probeer het opnieuw.',
+    remote_battery:
+      'De afstandsbediening weigerde de update: de batterij is onder 40%. Laad hem op en probeer het opnieuw.',
+    remote_stopped: 'De overdracht stopte voor het einde. Probeer het opnieuw om verder te gaan.',
+    remote_lost:
+      'De afstandsbediening is niet teruggekomen met de nieuwe versie: controleer hem en probeer het opnieuw.',
+    part_hub: 'de Hub',
+    part_remotes: {
+      one: '{count} afstandsbediening',
+      other: '{count} afstandsbedieningen',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugins',
+    },
+    summary: 'Te installeren: {list}, in deze volgorde.',
+    running: 'Bijwerken op volgorde',
+    step: 'Stap {index} van {count}.',
+    can_leave: 'Je kunt dit scherm verlaten: het gaat door.',
+    stop_after: 'Stoppen na deze stap',
+    stopped: 'Gestopt bij {name}',
+    in_order: 'Alles op volgorde bijwerken',
+    nothing: 'Alles is bijgewerkt.',
+    carry_on: 'Doorgaan',
+    update_all: 'Alles bijwerken',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Afstandsbedieningen',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Afstandsbedieningen worden bijgewerkt zodra de Hub bij is: ze krijgen de firmware van de versie van de Hub.',
+    plugins_wait:
+      'Plugins worden bijgewerkt zodra de Hub bij is: ze zijn gebouwd voor de versie van de Hub.',
+    remotes_current: 'Alle afstandsbedieningen zijn bijgewerkt.',
+    plugins_current: 'Alle plugins zijn bijgewerkt.',
+    more: 'Meer',
+    confirm_all_title: 'Alles bijwerken?',
+    confirm_all_hub:
+      'De Hub herstart eerst zijn diensten: afstandsbedieningen en activiteiten stoppen een paar minuten, daarna herlaadt de app en gaat door.',
+    confirm_all_remotes: 'Houd de afstandsbedieningen bij de Hub met meer dan 40% batterij.',
+    see: 'Updates bekijken',
   },
   versions: {
     title: 'Versies',
@@ -2588,7 +2673,7 @@ const nl: Catalog = {
     start: 'Terugzetten',
     warn_title: 'Terug naar de originele firmware?',
     warn_message:
-      'Apparaten, activiteiten, knoptoewijzingen, accounts, MQTT-instellingen, Bluetooth-koppelingen, de wifi-instellingen en de SSH-toegang worden verwijderd. Maak eerst een back-up.',
+      'Apparaten, activiteiten, knoptoewijzingen, accounts, MQTT-instellingen, Bluetooth-koppelingen, de wifi-instellingen en de SSH-toegang worden verwijderd. Maak eerst een back-up, met de wachtwoorden als u die nodig hebt.',
     continue: 'Doorgaan',
     confirm_title: 'Typ {word} om terug te gaan',
     confirm_message: 'De app kan dit niet ongedaan maken. Typ {word} om te bevestigen.',

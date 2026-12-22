@@ -1,0 +1,211 @@
+/* The device_command event (docs/API.md section 14), see device_command.h */
+#include "device_command.h"
+#include "ha_command.h"
+#include "hub_events.h"
+#include "hw_action.h"
+#include "utf8_cut.h"
+
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+struct dcmd {
+    char device[64];
+    char device_name[64];
+    char command[64];
+    char command_id[64];
+    char transport[8];
+    char plugin[64];
+    int action;
+    cJSON *value;
+    int origin;
+    int slot;
+    int step;
+    char button[64];
+    char activity[64];
+    char request_id[65];
+    long long held_ms; /* -1: no press known */
+    const char *result; /* noted, NULL */
+    char reason[128];
+};
+
+static __thread dcmd_t *t_event;
+
+/* When the last presses came in, for heldMs. A press whose release was lost stays until the entry
+ * is the oldest: a press of the same command starts it again. */
+#define PRESS_MAX 16
+/* a second press this soon is the first one seen twice (the duplicate filter of hw_action.c) */
+#define PRESS_TWICE_MS 90
+typedef struct {
+    char device[64];
+    char command[64];
+    uint64_t ms; /* 0: free */
+} press_t;
+static press_t s_press[PRESS_MAX];
+static pthread_mutex_t s_press_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint64_t mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+/* A press is noted; a release returns the time since its press, -1 when there was none */
+static long long press_time(const dcmd_t *ev) {
+    uint64_t now = mono_ms();
+    long long held = -1;
+    pthread_mutex_lock(&s_press_lock);
+    press_t *found = NULL, *oldest = &s_press[0];
+    for (int i = 0; i < PRESS_MAX && !found; i++) {
+        press_t *p = &s_press[i];
+        if (p->ms && strcmp(p->device, ev->device) == 0 && strcmp(p->command, ev->command) == 0) found = p;
+        else if (p->ms < oldest->ms) oldest = p;
+    }
+    if (ev->action == HW_BTN_ACTION_RELEASE) {
+        if (found) {
+            held = (long long)(now - found->ms);
+            found->ms = 0;
+        }
+    } else if (!found || now - found->ms >= PRESS_TWICE_MS) {
+        press_t *p = found ? found : oldest;
+        memcpy(p->device, ev->device, sizeof(p->device));
+        memcpy(p->command, ev->command, sizeof(p->command));
+        p->ms = now;
+    }
+    pthread_mutex_unlock(&s_press_lock);
+    return held;
+}
+
+static void event_free(dcmd_t *ev) {
+    if (!ev) return;
+    cJSON_Delete(ev->value);
+    free(ev);
+}
+
+void dcmd_begin(const char *device, const char *device_name, const char *command, const char *command_id, int action) {
+    dcmd_drop();
+    if (action == HW_BTN_ACTION_REPEAT) return;
+    dcmd_t *ev = (dcmd_t *)calloc(1, sizeof(*ev));
+    if (!ev) return;
+    utf8_copy(ev->device, sizeof(ev->device), device);
+    utf8_copy(ev->device_name, sizeof(ev->device_name), device_name);
+    utf8_copy(ev->command, sizeof(ev->command), command);
+    utf8_copy(ev->command_id, sizeof(ev->command_id), command_id);
+    ev->action = action;
+    ev->held_ms = action == HW_BTN_ACTION_TAP ? -1 : press_time(ev);
+    ev->origin = HA_ORIGIN_API;
+    const ha_send_ctx_t *ctx = g_ha_ctx;
+    if (ctx) {
+        ev->origin = ctx->origin;
+        ev->slot = ctx->slot;
+        ev->step = ctx->step;
+        utf8_copy(ev->button, sizeof(ev->button), ctx->button);
+        utf8_copy(ev->activity, sizeof(ev->activity), ctx->activity);
+        utf8_copy(ev->request_id, sizeof(ev->request_id), ctx->request_id);
+    }
+    t_event = ev;
+}
+
+void dcmd_set_transport(const char *transport, const char *plugin) {
+    if (!t_event) return;
+    utf8_copy(t_event->transport, sizeof(t_event->transport), transport);
+    utf8_copy(t_event->plugin, sizeof(t_event->plugin), plugin);
+}
+
+static void set_value(cJSON *value) {
+    if (!t_event) {
+        cJSON_Delete(value);
+        return;
+    }
+    cJSON_Delete(t_event->value);
+    t_event->value = value;
+}
+
+void dcmd_set_number(double value) {
+    set_value(cJSON_CreateNumber(value));
+}
+
+void dcmd_set_text(const char *value) {
+    set_value(cJSON_CreateString(value));
+}
+
+static void note(dcmd_t *ev, const char *result, const char *reason) {
+    ev->result = result;
+    utf8_copy(ev->reason, sizeof(ev->reason), reason);
+}
+
+void dcmd_note(const char *result, const char *reason) {
+    if (t_event) note(t_event, result, reason);
+}
+
+const char *dcmd_noted(void) {
+    return t_event ? t_event->result : NULL;
+}
+
+const char *dcmd_transport(void) {
+    return t_event ? t_event->transport : NULL;
+}
+
+void dcmd_end(const char *result, const char *reason) {
+    dcmd_t *ev = dcmd_take();
+    if (ev && ev->result) dcmd_done(ev, ev->result, ev->reason);
+    else dcmd_done(ev, result, reason);
+}
+
+void dcmd_drop(void) {
+    event_free(dcmd_take());
+}
+
+dcmd_t *dcmd_take(void) {
+    dcmd_t *ev = t_event;
+    t_event = NULL;
+    return ev;
+}
+
+void dcmd_give(dcmd_t *ev) {
+    if (!ev) return;
+    dcmd_drop();
+    t_event = ev;
+}
+
+int dcmd_is_release(const dcmd_t *ev) {
+    return ev && ev->action == HW_BTN_ACTION_RELEASE;
+}
+
+static void add_text(cJSON *o, const char *key, const char *text) {
+    if (text && text[0]) cJSON_AddStringToObject(o, key, text);
+}
+
+void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
+    if (!ev) return;
+    char why[sizeof(ev->reason)];
+    utf8_copy(why, sizeof(why), reason);
+    cJSON *o = cJSON_CreateObject();
+    if (o) {
+        cJSON_AddStringToObject(o, "device", ev->device);
+        cJSON_AddStringToObject(o, "deviceName", ev->device_name);
+        cJSON_AddStringToObject(o, "command", ev->command);
+        add_text(o, "commandId", ev->command_id);
+        add_text(o, "transport", ev->transport);
+        add_text(o, "plugin", ev->plugin);
+        cJSON_AddStringToObject(o, "action", ev->action == HW_BTN_ACTION_RELEASE ? "release" :
+                                             ev->action == HW_BTN_ACTION_PRESS ? "press" : "tap");
+        if (ev->value) {
+            cJSON_AddItemToObject(o, "value", ev->value);
+            ev->value = NULL;
+        }
+        cJSON_AddStringToObject(o, "origin", ha_origin_name(ev->origin));
+        if (ev->slot > 0) cJSON_AddNumberToObject(o, "slot", ev->slot);
+        add_text(o, "button", ev->button);
+        add_text(o, "activity", ev->activity);
+        if (ev->step > 0) cJSON_AddNumberToObject(o, "step", ev->step);
+        add_text(o, "requestId", ev->request_id);
+        cJSON_AddStringToObject(o, "result", result);
+        add_text(o, "reason", why);
+        if (ev->held_ms >= 0) cJSON_AddNumberToObject(o, "heldMs", (double)ev->held_ms);
+        hub_events_emit(HUB_EV_DEVICE_COMMAND, o);
+    }
+    event_free(ev);
+}

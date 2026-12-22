@@ -6,29 +6,32 @@
   import type { HubUpdate } from './hub-update.svelte';
 
   /**
-   * The new-version banner (docs/UI_INVENTORY.md 2.2.04): what the Hub offers, with Update for an
-   * admin, or the release page for a version that installs with the release bundle only. A new
-   * version can be put aside until a newer one comes; a failed kernel write cannot.
+   * The new-version banner (docs/UI_INVENTORY.md 2.2.04): what the Hub offers, with a way to the
+   * Updates screen for an admin, else the release page of a version that installs with the release
+   * bundle only. A new version can be put aside until a newer one comes; a failed kernel write
+   * cannot.
    */
   interface Props {
     hub: Pick<HubStore, 'connection'>;
     update: HubUpdate;
     /** Installing is a settings change: admins only (docs/UI_DESIGN.md 10.3). */
     canInstall: boolean;
+    /** Opens the Updates screen. */
+    onopen: () => void;
   }
 
-  let { hub, update, canInstall }: Props = $props();
+  let { hub, update, canInstall, onopen }: Props = $props();
 
   const offer = $derived(update.bannerOffer);
+  // An admin updates from the Updates screen, in order; the others can read the release notes.
   const action = $derived.by(() => {
     if (!offer) return undefined;
+    if (canInstall) return { label: t('updates.see'), onclick: onopen };
     if (offer.kind !== 'repair' && offer.releaseUrl) {
       const url = offer.releaseUrl;
       return { label: t('update.release_page'), onclick: () => openReleasePage(url) };
     }
-    return canInstall
-      ? { label: t('update.install'), onclick: () => update.askInstall() }
-      : undefined;
+    return undefined;
   });
 </script>
 

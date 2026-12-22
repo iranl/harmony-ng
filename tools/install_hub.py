@@ -51,6 +51,7 @@ from typing import Any
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
+import backup_skip  # noqa: E402
 import hub_discovery  # noqa: E402
 import install_kernel6  # noqa: E402
 import root_hub_usb  # noqa: E402
@@ -100,10 +101,13 @@ class Ui(install_core.Ui):
                        **({"version": hub.version} if hub.version else {})})
 
     def result(self, status: str, hub: dict[str, str] | None = None, backup: str | None = None,
-               error: dict[str, Any] | None = None) -> None:
-        """error: step, code, message and hint (Text or str)"""
-        self.finish(status, {"hub": hub, "backup": backup}, error,
-                    lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}")
+               rollback: str | None = None, error: dict[str, Any] | None = None) -> None:
+        """error: step, code, message and hint (Text or str); rollback "none" when the stock backup was
+        skipped and none is on this computer"""
+        self.finish(status, {"hub": hub, "backup": backup, "rollback": rollback}, error,
+                    lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}" + (
+                        " No stock backup of this Hub exists: there is no way back to Logitech's firmware."
+                        if rollback == "none" else ""))
 
 
 # deploy_hub.py keep_migration_report(): the stock commands the import left out
@@ -136,6 +140,7 @@ class Installer(ToolSteps):
         self.folder = root_hub_usb.backup_folder()
         self.backups_before = dated_backups(self.folder, STOCK_BACKUP)
         self.backup: pathlib.Path | None = None
+        self.rollback: str | None = None   # "none": the stock backup was skipped (--no-backup), and none is here
         self.kernel_write = False        # install_kernel6.py has started: a stop there must not restart
 
     # read at each stop: this module's limits
@@ -332,11 +337,6 @@ class Installer(ToolSteps):
         return ["--pubkey", f"{self.own_key}.pub"] if self.own_key else []
 
     # ---- steps ----------------------------------------------------------------------------
-    def run(self) -> None:
-        for sid in STEPS:
-            self.current = sid
-            getattr(self, f"step_{sid}")()
-
     def need_ip(self) -> str:
         if not self.ip:
             self.ip = self.ui.prompt("hub_ip", "text",
@@ -456,9 +456,10 @@ class Installer(ToolSteps):
             argv = [*(["--hub-ip", self.ip] if self.ip else []), *(["--wifi-ssid", self.wifi_ssid] if self.wifi_ssid else []),
                     *self.pubkey(), *(["--skip-fw-check"] if self.args.skip_fw_check else []), *self.password_stdin()]
             env = {root_hub_usb.WIFI_PASS_ENV: self.wifi_pass} if self.wifi_pass is not None else None
-            rc, out = self.run_tool(HERE / "root_hub_usb.py", argv, env)
+            rc, out = self.run_tool(HERE / "root_hub_usb.py", [*argv, *self.backup_args()], env)
         else:
-            rc, out = self.run_tool(HERE / "root_hub_lan.py", [self.ip, "--no-shell", *self.pubkey()])
+            rc, out = self.run_tool(HERE / "root_hub_lan.py", [self.ip, "--no-shell", *self.pubkey(), *self.backup_args()])
+        self.read_skip(out)
         if rc != 0:
             raise StepFailed("root_failed", text("error.root_failed", "The root tool stopped (exit status {status}); "
                                                  "see its output.", status=rc),
@@ -475,6 +476,16 @@ class Installer(ToolSteps):
                              self.ui.pick(f"Check that {self.ip} is the Hub's address, then {self.run_again()}.",
                                           text("hint.no_ssh", "Check that {ip} is the Hub's address, then run the "
                                                "install again.", ip=self.ip)))
+
+    def backup_args(self) -> list[str]:
+        """--no-backup for the root tools, which ask first (tools/backup_skip.py)"""
+        return [*(["--no-backup"] if self.args.no_backup else []),
+                *(["--no-backup-without-rollback"] if self.args.no_backup_without_rollback else [])]
+
+    def read_skip(self, out: str) -> None:
+        """A root tool's output: whether it went without the stock backup"""
+        if backup_skip.SKIPPED_NONE in out.splitlines():
+            self.rollback = "none"
 
     def install_usb_key(self) -> None:
         """Install the chosen key (--key, SSH_KEY, else the newest owner key, made when there is none) over
@@ -519,11 +530,15 @@ class Installer(ToolSteps):
             return
         self.ui.step("backup", "start", text("backup.saving", "Stock backup of /cache and /data"))
         self.backup = new_backup(self.folder, STOCK_BACKUP, self.backups_before)
-        if not self.backup:
+        if not self.backup and self.rollback is None:
             tool = ("root_hub_lan.py", [self.ip, "--backup-only"]) if self.method == "lan" else \
                    ("root_hub_usb.py", ["--backup-only", "--hub-ip", self.ip])
-            self.run_tool(HERE / tool[0], [*tool[1], *self.pubkey()])
+            self.read_skip(self.run_tool(HERE / tool[0], [*tool[1], *self.pubkey(), *self.backup_args()])[1])
             self.backup = new_backup(self.folder, STOCK_BACKUP, self.backups_before)
+        if not self.backup and self.rollback == "none":
+            self.ui.step("backup", "skipped", text("backup.skipped_none", "Skipped: no backup for a way back is on "
+                                                   "this computer"))
+            return
         if not self.backup:
             raise StepFailed("backup_failed", text("error.backup_failed", "No verified stock backup: nothing more is "
                                                    "written to the Hub."),
@@ -740,13 +755,13 @@ def install(ui: Ui, installer: Installer) -> int:
     except BaseException as e:
         status, code, message = stop_result(ui, installer, e)
         # the address once known: the window retries with --hub-ip, which a USB-rooted Hub needs
-        ui.result(status, hub={"address": installer.ip} if installer.ip else None,
+        ui.result(status, hub={"address": installer.ip} if installer.ip else None, rollback=installer.rollback,
                   error={"step": installer.current, "code": code, "message": message,
                          "hint": getattr(e, "hint", None) or installer.rerun_hint()})
         return 1 if status == "failed" else 2
     ip = installer.ip
     ui.result("ok", hub={"address": ip, "web_ui": f"http://{ip}:{WEB_UI_PORT}/app/"},
-              backup=str(installer.backup) if installer.backup else None)
+              backup=str(installer.backup) if installer.backup else None, rollback=installer.rollback)
     return 0
 
 
@@ -761,6 +776,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="passed to deploy_hub.py: leave out the Logitech setup already on the Hub (a second-hand "
                         "Hub's devices and activities)")
     p.add_argument("--skip-fw-check", action="store_true", help="no Logitech firmware check in the USB root step")
+    p.add_argument("--no-backup", action="store_true",
+                   help="passed to the root tools: no stock backup of the Hub; they ask first (not with --yes), as it is "
+                        "the only way back to Logitech's firmware")
+    backup_skip.add_options(p, skip_file=False)
     p.add_argument("--yes", "-y", action="store_true",
                    help="answer the confirmations (battery power yes, Wi-Fi kept, icons built); the host key and "
                         "firmware questions are still asked")

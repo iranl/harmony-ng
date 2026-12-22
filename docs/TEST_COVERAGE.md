@@ -82,8 +82,8 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
-| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c` | asserted | |
-| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py` | asserted | |
+| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py` | asserted | |
+| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_activity_sim_devices.py` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
 | 4.4b Power one device | `test_device_power.py` | asserted | |
 | 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c` | asserted | |
@@ -93,7 +93,7 @@ The number is the section of API.md.
 | 4.8 Test a sequence | `test_activity_test_sequence.py` | asserted | |
 | 4.9 Progress webhook | `test_ws_events.py`, `test_auth_hardening.py` | asserted | |
 | 4.10 Reload, sync | `test_config_cache_race.py`, `test_orchestrator_tail.py` | partly | that a file changed by hand is used after a reload |
-| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py` | asserted | |
+| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_activity_sim_devices.py` | asserted | |
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |
@@ -119,8 +119,9 @@ The number is the section of API.md.
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
 | 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
 | 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | partly | a wrong static address that is well formed is saved: nothing goes back to DHCP, and no test says so |
-| 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py` | asserted | |
+| 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py`, `test_backup_secrets.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
+| 9.2 Import: secrets left out are kept, and never go to another address | `test_backup_secrets.py` | asserted | |
 | 9.2 Import: does not lock the owner out (network, accounts) | `test_import_lockout.py` | partly | an `auth` text section with only a `user` account |
 | 10 WebSocket messages and events | `test_ws_events.py`, `test_ws_keepalive.py`, `test_cmd_actions.py`, `test_hub_events.c` | asserted | |
 | 11.1 Accounts, Basic authentication | `test_auth_hardening.py`, `test_auth_switch_on_list.py`, `test_auth_lifecycle_metadata.py` | asserted | |
@@ -133,8 +134,8 @@ The number is the section of API.md.
 | 12.1, 12.2, 12.3, 12.6 Home Assistant bridge, catalog, devices | `test_ha_bridge.c`, `test_ha_bridge_api.py`, `test_ha_catalog.c`, `test_ha_bridge_wiring.c` | asserted | |
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |
 | 12.5, 12.7 Home Assistant state, changed sections | `test_ha_bridge_api.py`, `test_device_state_reports.py` | asserted | |
-| 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_device_state_hub.py`, `test_device_state_reports.py` | asserted | |
-| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8 Device command events | | none | proposed, not implemented |
+| 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_device_state_hub.py`, `test_device_state_reports.py`, `test_activity_sim_devices.py` | asserted | |
+| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7 Device command events | `test_device_command.py`, `test_device_command.c`, `test_bt_ack_e2e.c`, `test_ha_command.c`, `test_orch_holds.c` | asserted | |
 
 Not in API.md:
 

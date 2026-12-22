@@ -244,7 +244,7 @@ uint32_t crc32_simple(const unsigned char *buf, size_t len) {
     for (size_t i = 0; i < len; i++) {
         crc ^= buf[i];
         for (int j = 0; j < 8; j++) {
-            crc = (crc >> 1) ^ (0xEDB88320 & (-(int)(crc & 1)));
+            crc = (crc >> 1) ^ (0xEDB88320 & (0u - (crc & 1)));
         }
     }
     return ~crc;

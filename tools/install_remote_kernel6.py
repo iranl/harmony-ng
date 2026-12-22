@@ -51,8 +51,10 @@ import argparse
 import contextlib
 import datetime
 import hashlib
+import json
 import pathlib
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -64,6 +66,7 @@ if str(HERE) not in sys.path:
 import ssh_hostkeys  # noqa: E402
 from install_kernel6 import Hub, find_key, md5_file  # noqa: E402
 import backup_location  # noqa: E402
+import backup_skip  # noqa: E402
 import progress  # noqa: E402
 import uncut  # noqa: E402
 
@@ -90,6 +93,16 @@ SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "busybox": "busybox
 
 class Remote(Hub):
     name = "remote"
+
+
+# What a switch without a backup loses (backup_skip.confirmed)
+NO_BACKUP_WHY = ("No complete backup of this remote is on this computer. Its original \"kernel2\" can be saved only "
+                 "now, before its first switch to the Linux 6.18 system: without this backup there is no way back to "
+                 "its original firmware (tools/rollback_remote_kernel6.py needs it).")
+# A backup's own record (backup()): which remote (the MD5 of its "mfg" volume, the factory data that
+# differ on every remote and never change), each image's size and MD5, and whether the kernel image
+# is the stock kernel kept on the remote instead of a read of the volume
+MANIFEST = "device.json"
 
 
 # The 6.18 root file system's dropbear (build/build_minimal_dropbear.sh arm) takes Ed25519 user
@@ -225,6 +238,9 @@ class Installer:
         self.k6 = ""      # /kernel6 of the data volume
         self.vols: dict[str, tuple[str, int]] = {}
         self.fallback = False   # "kernel2" holds the kept stock kernel (ensure_stock_fallback)
+        self.skip = backup_skip.SkipRequest(None)   # --skip-file: a skip of the running backup
+        self.unattended = False   # --no-backup-without-rollback
+        self.earlier: pathlib.Path | None = None   # a complete backup of this remote (complete_backup)
 
     def check_files(self) -> None:
         need = [self.kernel, self.rootfs, *self.support.values()] + ([self.reset_script] if self.reset_script else [])
@@ -424,31 +440,133 @@ class Installer:
             raise SystemExit(f"Error: the data volume has {out[3]} KB free, {need // 1024} KB needed. "
                              "Nothing was changed.")
 
-    def backup(self, kept: bool = False) -> pathlib.Path:
-        """Every UBI volume, as tools/rollback_remote_kernel6.py reads it. The mounted ones (data,
-        log) can change while they are read: their check against a second read only warns. With
-        kept (a rerun after a cut kernel write, which leaves "kernel" unreadable), the backup's
+    def mfg_md5(self) -> str | None:
+        """The MD5 of the "mfg" volume: which remote this is (MANIFEST); None without one"""
+        if "mfg" not in self.vols:
+            return None
+        out = self.r.run(f"{self.bb}md5sum '{self.vols['mfg'][0]}' 2>/dev/null; true").split()[:1]
+        return out[0] if out else None
+
+    def holds_stock_kernel(self, img: bytes, kept: bool) -> bool:
+        """The remote's stock kernel is the one img starts with (a copy of the "kernel" volume, or the kept
+        stock kernel): read from that volume, or with kept (a cut write left the volume unreadable) the
+        kept one. Only the kernel itself: a rollback writes it back without the volume's old padding."""
+        try:
+            uimage_name(img)
+        except SystemExit:   # no kernel image, or a cut one
+            return False
+        size = struct.unpack(">I", img[12:16])[0] + 64
+        have = self.r.run(f"cat {self.k6}/stock.uImage.md5 2>/dev/null; true" if kept else
+                          f"{self.bb}dd if={self.vols['kernel'][0]} bs={size} count=1 2>/dev/null | {self.bb}md5sum",
+                          check=False).split()[:1]
+        return have == [hashlib.md5(img[:size]).hexdigest()]
+
+    def backup_of_this_remote(self, d: pathlib.Path, mfg: str, kept: bool) -> bool:
+        """d holds every volume of this remote at the size the remote gives (its "mfg" image this
+        remote's and not blank, which would tell no remote from another; its kernel the remote's stock
+        kernel, see holds_stock_kernel, maybe the kept one when MANIFEST says so), and each image the MD5
+        MANIFEST names when it has one. A backup folder takes its name once every image was read and
+        checked (backup()), so one without MANIFEST (an older version) still counts."""
+        try:
+            manifest = json.loads((d / MANIFEST).read_text(encoding="utf-8")) if (d / MANIFEST).is_file() else {}
+        except (OSError, ValueError):
+            return False
+        files = manifest.get("files", {})
+        images = {name: d / f"{dev.rsplit('/', 1)[1]}-{name}.img" for name, (dev, _) in self.vols.items()}
+        if not images["mfg"].is_file() or md5_file(images["mfg"]) != mfg:
+            return False
+        if len(set(images["mfg"].read_bytes())) < 2:
+            return False
+        for name, (_, size) in self.vols.items():
+            img = images[name]
+            trimmed = name == "kernel" and manifest.get("kernel") == "kept"
+            if not img.is_file() or not (trimmed or img.stat().st_size == size):
+                return False
+            if img.name in files and files[img.name].get("md5") != md5_file(img):
+                return False
+        return self.holds_stock_kernel(images["kernel"].read_bytes(), kept)
+
+    def complete_backup(self, kept: bool) -> pathlib.Path | None:
+        """The newest complete backup of this remote on this computer (backup_of_this_remote); also
+        kept as self.earlier"""
+        mfg = self.mfg_md5()
+        found = sorted((d for d in self.backups.glob("remote-*") if d.is_dir() and not d.name.endswith(".partial")),
+                       reverse=True) if mfg else []
+        self.earlier = next((d for d in found if self.backup_of_this_remote(d, mfg, kept)), None)
+        return self.earlier
+
+    def skip_now(self) -> bool:
+        """The --skip-file asks to skip the running backup: at once when a complete backup of this
+        remote is here, else when the user agrees (backup_skip.confirmed)"""
+        if not self.skip():
+            return False
+        self.skip.clear()
+        print("=== Skipping the backup was asked ===", flush=True)
+        return self.earlier is not None or backup_skip.confirmed(NO_BACKUP_WHY, self.unattended)
+
+    def switch_backup(self, kept: bool, new: bool = False, none: bool = False) -> pathlib.Path | None:
+        """The backup for a rollback of the switch: a complete one of this remote on this computer, else
+        a new one (also with new: --backup). none (--no-backup), or a skip while it runs, goes without
+        one only when the user agrees (backup_skip.confirmed); then None. Says which it is
+        (backup_skip.SKIPPED_*)."""
+        earlier = self.complete_backup(kept)
+        if earlier and not new:
+            print("  a complete backup of this remote is on this computer: no new one (--backup takes one)")
+            bk = earlier
+        elif none and not earlier:
+            if not backup_skip.confirmed(NO_BACKUP_WHY, self.unattended):
+                raise SystemExit("Nothing was changed. Run this tool again without --no-backup to back the remote up.")
+            bk = None
+        else:
+            self.r.check_link()
+            bk = self.backup(kept) or earlier
+        if bk is None:
+            print(backup_skip.SKIPPED_NONE, flush=True)
+        elif bk == earlier:
+            print(backup_skip.SKIPPED_KEPT + str(earlier), flush=True)
+        return bk
+
+    def backup(self, kept: bool = False) -> pathlib.Path | None:
+        """Every UBI volume, as tools/rollback_remote_kernel6.py reads it, in one stream. The mounted
+        ones (data, log) can change while they are read: their check against the remote only warns.
+        With kept (a rerun after a cut kernel write, which leaves "kernel" unreadable), the backup's
         kernel is the stock kernel kept on the remote instead of a read of that volume. Read into
-        <name>.partial, renamed once every volume is there: a stopped backup never looks complete."""
+        <name>.partial, renamed once every volume is there: a stopped backup never looks complete,
+        and one that fails, is stopped or skipped (skip_now: then None) is deleted."""
         bk = self.backups / f"remote-{datetime.datetime.now():%Y%m%d-%H%M%S}"
-        print(f"=== Backing up the UBI volumes to {bk} (about 120 MB) ===")
+        total = sum(size for name, (_, size) in self.vols.items() if not (kept and name == "kernel"))
+        print(f"=== Backing up the UBI volumes to {bk} ({total / 2**20:.0f} MB) ===", flush=True)
         backup_location.mkdir(self.backups)
         partial = bk.with_name(bk.name + ".partial")
         partial.mkdir(parents=True, exist_ok=True)   # a stop in this very second left it
-        mounted = self.r.run("cat /proc/mounts")
-        for name, (dev, size) in sorted(self.vols.items(), key=lambda v: v[1][0]):
-            local = partial / f"{dev.rsplit('/', 1)[1]}-{name}.img"
-            if kept and name == "kernel":
-                self.r.pull(f"{self.k6}/stock.uImage", local)
-                print(f"  {name}: {local.stat().st_size} bytes (the kept stock kernel, not read from the volume)")
-                continue
-            try:
-                self.r.pull(dev, local, size)
-            except SystemExit:
-                if f"ubi0:{name} " not in mounted:
-                    raise
-                print(f"  [!] {name} changed while it was read (mounted): the copy is from one moment of it")
-            print(f"  {name}: {local.stat().st_size} bytes")
+        try:
+            mounted = self.r.run("cat /proc/mounts")
+            vols = sorted(self.vols.items(), key=lambda v: v[1][0])
+            images = {name: partial / f"{dev.rsplit('/', 1)[1]}-{name}.img" for name, (dev, _) in vols}
+            if kept:
+                self.r.pull(f"{self.k6}/stock.uImage", images["kernel"])
+                print(f"  kernel: {images['kernel'].stat().st_size} bytes (the kept stock kernel, not read from "
+                      "the volume)")
+            differ = self.r.pull_volumes([(dev, size, images[name]) for name, (dev, size) in vols
+                                          if not (kept and name == "kernel")], self.skip_now, self.bb)
+            if differ is None:
+                shutil.rmtree(partial)
+                return None
+            for name, (dev, _) in vols:
+                if dev in differ:
+                    if f"ubi0:{name} " not in mounted:
+                        raise SystemExit(f"Error: the copy of {dev} does not match the remote")
+                    print(f"  [!] {name} changed while it was read (mounted): the copy is from one moment of it")
+                if not (kept and name == "kernel"):
+                    print(f"  {name}: {images[name].stat().st_size} bytes")
+            files = {img.name: {"bytes": img.stat().st_size, "md5": md5_file(img)} for img in images.values()}
+            mfg = images.get("mfg")
+            (partial / MANIFEST).write_text(json.dumps({
+                "device": "remote", "mfg_md5": files[mfg.name]["md5"] if mfg else None,
+                "kernel": "kept" if kept else "volume", "files": files}, indent=1) + "\n", encoding="utf-8")
+        except BaseException:
+            shutil.rmtree(partial, ignore_errors=True)
+            raise
         partial.rename(bk)
         return bk
 
@@ -592,6 +710,7 @@ class Installer:
             self._wait_back()
 
     def _wait_back(self) -> None:
+        self.r.close()   # the restart ends it, maybe without a word: the tries start with a new login
         time.sleep(20)
         end = time.time() + 300
         while time.time() < end:
@@ -629,9 +748,14 @@ def main() -> None:
     ap.add_argument("--stock-from", type=pathlib.Path, metavar="BACKUP_DIR",
                     help="6.18 system installed by an older version of this tool, without kernel6/stock.uImage: "
                          "put the stock kernel of this backup there (for the rollback and the factory reset)")
-    ap.add_argument("--no-backup", action="store_true",
-                    help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
-                         "that stopped at the kernel write)")
+    backups = ap.add_mutually_exclusive_group()
+    backups.add_argument("--no-backup", action="store_true",
+                         help="switch without a new backup; asked first (not with --yes) when no complete backup of "
+                              "this remote is on this computer: it is then the only chance to save its original kernel2")
+    backups.add_argument("--backup", action="store_true",
+                         help="back the remote up even when a complete backup of it is on this computer (the switch "
+                              "skips it by default then)")
+    backup_skip.add_options(ap)
     ap.add_argument("--force", "-f", action="store_true",
                     help="6.18 update: write the kernel and restart even when the remote runs these images already")
     ap.add_argument("--keep-upper", action="store_true",
@@ -654,6 +778,7 @@ def main() -> None:
         files, src, bins = repo / "build" / "output" / "kernel6_remote", repo / "build" / "kernel6_remote", repo / "remote" / "bin"
         scripts = repo / "remote"
     inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, backup_folder(), scripts)
+    inst.skip, inst.unattended = backup_skip.SkipRequest(a.skip_file), a.no_backup_without_rollback
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
@@ -676,8 +801,7 @@ def main() -> None:
             if inst.mode == STOCK:
                 inst.r.run(MKNODS_CMD)
                 kept = inst.stock_kernel_kept()
-                if not a.no_backup:
-                    bk = inst.backup(kept)
+                bk = inst.switch_backup(kept, new=a.backup, none=a.no_backup)
                 if kept:
                     # not read from "kernel": a run cut at the kernel write leaves that volume cut
                     print("  the stock kernel is already kept on the remote (a previous run): reusing it")
@@ -711,7 +835,8 @@ def main() -> None:
         inst.restart()
         inst.wait_back()
         print("Done." + (f" Backup for tools/rollback_remote_kernel6.py: {bk}" if bk else
-                         " No backup was made (--no-backup)." if inst.mode == STOCK else ""))
+                         " No backup was made: there is no way back to the original firmware." if inst.mode == STOCK
+                         else ""))
 
 if __name__ == "__main__":
     main()

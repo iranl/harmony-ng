@@ -343,7 +343,12 @@
           canPush={session.role === 'admin'}
           unsaved={router.pushHeld}
         />
-        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+        <UpdateBanner
+          {hub}
+          {update}
+          canInstall={session.role === 'admin'}
+          onopen={() => void router.navigate('/settings/updates')}
+        />
         {#if !signInNeeded}
           <ActivityBanner
             hideSwitcher={classicHome}

@@ -581,33 +581,47 @@ class ApplyCrossing(unittest.TestCase):
         a = self.apply()
         self.assertNotIn("A crossing to another platform is pending", a.stdout)
 
-    def test_stage_superseded_before_programs_are_installed(self):
-        """A v4 update over a pending crossing that stops in install_bundle (after some programs):
-        the pending stage is already marked"""
+    def apply_with_failing(self, cmd: str):
+        """The update with every cp or mv to hub_rf failing: a cp stops it before any program moved,
+        a mv while they take their place (finish_install.sh)"""
+        self.u.write(self.root / "fakebin" / cmd, (
+            '#!/bin/sh\nfor last; do :; done\n'
+            f'case "$last" in */bin/hub_rf|*/bin/hub_rf.new) exit 1 ;; esac\nexec /bin/{cmd} "$@"\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin" / cmd).unlink()
+        self.assertNotEqual(a.returncode, 0)
+        return a
+
+    def test_failed_copy_keeps_the_pending_crossing(self):
+        """A v4 update over a pending crossing that stops at a copy: no program moved, so the
+        crossing stays as it was, and a refused root puts back 2.4.2"""
         self.pending_crossing()
         self.serve_platform("v4", version="2.9.10")
-        self.u.write(self.root / "fakebin/cp", (
-            '#!/bin/sh\nfor last; do :; done\n'
-            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
-        a = self.apply()
-        (self.root / "fakebin/cp").unlink()
-        self.assertNotEqual(a.returncode, 0)
-        self.assertTrue((self.stage / "superseded").exists(), a.stdout)
-        # hub_daemon is already new here: the version is marked for a retry before install_bundle
+        before = self.u.installed()
+        a = self.apply_with_failing("cp")
         self.assertIn("a file could not be written to flash", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertFalse((self.stage / "superseded").exists(), a.stdout)
+        self.assertFalse((self.u.data / "kernel_retry").exists(), a.stdout)
+        boot_rc(self.root)
+        self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK))
+
+    def test_stage_superseded_before_programs_move(self):
+        """A v4 update over a pending crossing that stops while its programs take their place: the
+        pending stage is already marked, and the version is marked for a retry"""
+        self.pending_crossing()
+        self.serve_platform("v4", version="2.9.10")
+        a = self.apply_with_failing("mv")
+        self.assertIn("Not every new file could be put in place", a.stdout)
+        self.assertTrue((self.stage / "superseded").exists(), a.stdout)
         self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10", a.stdout)
 
     def test_failed_install_without_system_image_writes_no_retry_mark(self):
-        """An update without a system image (K6=0) that stops in install_bundle: no kernel_retry
-        (it has no kernel to offer again)"""
+        """An update without a system image (K6=0) that stops while its programs take their
+        place: no kernel_retry (it has no kernel to offer again)"""
         self.serve_platform("v4", kernel6=False, version="2.9.10")
-        self.u.write(self.root / "fakebin/cp", (
-            '#!/bin/sh\nfor last; do :; done\n'
-            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
-        a = self.apply()
-        (self.root / "fakebin/cp").unlink()
-        self.assertNotEqual(a.returncode, 0)
-        self.assertIn("a file could not be written to flash", a.stdout)
+        a = self.apply_with_failing("mv")
+        self.assertIn("Not every new file could be put in place", a.stdout)
         self.assertFalse((self.u.data / "kernel_retry").exists(), a.stdout)
 
     def test_package_platform_mark_is_not_installed_in_place(self):
@@ -621,9 +635,9 @@ class ApplyCrossing(unittest.TestCase):
                             else None, "v4-time64", "a crossing's mark before its root boots")
 
     def test_running_platform_update_marks_its_version_for_a_retry(self):
-        """Every update with a system image writes kernel_retry where its programs start to move:
-        a kill after its root rename, and a web UI copy that fails after the programs are in place
-        (the new hub_daemon then records 2.9.10), each leave the version offered again"""
+        """Every update with a system image writes kernel_retry where its programs start to move: a
+        kill after its root rename leaves the version offered again. A web UI copy that fails comes
+        before that: the old programs stay, and so does their version"""
         self.serve_platform("v4", version="2.9.10")
         self.assertNotEqual(self.kill_after_root_rename().returncode, 0)
         self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
@@ -639,7 +653,8 @@ class ApplyCrossing(unittest.TestCase):
         (self.root / "fakebin/cp").unlink()
         self.assertNotEqual(a.returncode, 0)
         self.assertIn("WebUI bundle could not be copied", a.stdout)
-        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10", a.stdout)
+        self.assertFalse((self.u.data / "kernel_retry").exists(), a.stdout)
+        self.assertNotEqual(self.old("hub_daemon"), self.u.new_files["bin/hub_daemon"])
 
     def serve_fallback(self, missing: str = "") -> None:
         """A v4 2.9.10 with a system image and no hub_ota.tar.gz: the modular fallback, every
@@ -687,20 +702,19 @@ class ApplyCrossing(unittest.TestCase):
         self.assertFalse((self.stage / "superseded").exists())
         self.assertFalse((self.u.data / "kernel_retry").exists())
 
-    def test_fallback_marks_the_stage_and_the_retry_before_installing(self):
-        """The modular fallback that stops in its installs (after some programs): the pending
-        stage is marked superseded and the version is marked for a retry"""
-        self.pending_crossing()
-        self.serve_fallback()
-        self.u.write(self.root / "fakebin/cp", (
-            '#!/bin/sh\nfor last; do :; done\n'
-            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
-        a = self.apply()
-        (self.root / "fakebin/cp").unlink()
-        self.assertNotEqual(a.returncode, 0)
-        self.assertIn("Falling back to modular", a.stdout)
-        self.assertTrue((self.stage / "superseded").exists(), a.stdout)
-        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
+    def test_fallback_marks_the_stage_and_the_retry_before_programs_move(self):
+        """The modular fallback: a failed copy marks nothing, a stop while its programs take their
+        place comes after both marks (stage superseded, version offered again)"""
+        for cmd, marked in (("cp", False), ("mv", True)):
+            with self.subTest(cmd=cmd):
+                self.tearDown()
+                self.setUp()
+                self.pending_crossing()
+                self.serve_fallback()
+                a = self.apply_with_failing(cmd)
+                self.assertIn("Falling back to modular", a.stdout)
+                self.assertEqual((self.stage / "superseded").exists(), marked, a.stdout)
+                self.assertEqual((self.u.data / "kernel_retry").exists(), marked, a.stdout)
 
     def test_failed_replacing_crossing_from_a_release(self):
         """The same with no development build mark before the crossing and an /etc/harmony_version:

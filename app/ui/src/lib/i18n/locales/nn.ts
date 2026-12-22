@@ -388,6 +388,7 @@ const nn: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Oppdateringar',
     remotes: 'Fjernkontrollar',
     bluetooth: 'Bluetooth',
     integrations: 'Integrasjonar',
@@ -1337,7 +1338,7 @@ const nn: Catalog = {
     supports: 'Støttar {type}',
     unverified: 'Frå eit fellesskapskodelager utan signatur',
     install: 'Installer',
-    update_to: 'Oppdater til v{version}',
+    update_in_updates: 'Oppdater til v{version} under Oppdateringar',
     installed_badge: 'Installert',
     needs_version: 'Krev Harmony-NG {version}',
     fit_needs_space: 'Treng meir plass',
@@ -1373,6 +1374,23 @@ const nn: Catalog = {
     download_note: 'Last ned eit gjenopprettingspunkt før store endringar.',
     bundle_hint: 'Alt, inkludert hub-ID-en. Inneheld passord og nøklar: hald han privat.',
     secret_hint: 'Inneheld passord: hald han privat.',
+    bundle_hint_no_secrets: 'Alt unnateke passord og nøklar, inkludert hub-ID-en.',
+    secrets: 'Ta med passord og nøklar',
+    secrets_hint:
+      'Av: ei gjenoppretting på denne huben beheld sine eigne, på ein annan hub skriv du dei inn på nytt.',
+    secrets_warning:
+      'Filene inneheld då Wi-Fi-passordet, passordhashane til kontoane, MQTT-passordet, passord og token for einingar og plugins, og Bluetooth-nøklane. Alle som har ei fil, kan bruke dei: del ho aldri.',
+    secrets_old_firmware:
+      'Fastvara på denne huben kan ikkje utelate passord og nøklar: nedlastingane inneheld dei. Del dei aldri.',
+    secrets_typed:
+      'Ein nøkkel du har skrive i adressa, teksten eller dataa til ein HTTP- eller TCP-kommando, blir verande i fila: sjekk før du deler ho.',
+    left_out:
+      'Ikkje i fila: passord eller nøklar for {parts}. Huben beheld sine eigne der han har dei.',
+    left_out_old_firmware:
+      'Denne fila har ingen passord eller nøklar for {parts}, og fastvara på denne huben ville sletta dei for MQTT og einingar. Oppdater huben først.',
+    secrets_kept: 'Huben beheldt sine eigne passord og nøklar: {parts}',
+    secrets_missing: 'Skriv inn desse passorda på nytt, eller par på nytt: {parts}',
+    secrets_removed: 'Desse passorda eller nøklane vart fjerna, fila har dei ikkje: {parts}',
     download_failed: 'Nedlastinga mislukkast: {error}',
     restore: 'Gjenopprett',
     type: 'Type tryggingskopi',
@@ -1505,10 +1523,9 @@ const nn: Catalog = {
     unpaired: 'Plass {slot} er ledig.',
     failed: 'Handlinga mislukkast: {error}',
     locked: 'Låst medan fjernkontrollen på plass {slot} blir oppdatert.',
-    update: 'Oppdater',
-    update_available: 'Ei oppdatering er tilgjengeleg.',
     update_kernel6:
       'Denne fjernkontrollen treng først det nye Linux 6.18-systemet: kopla han til ei datamaskin med USB og byt med install_remote_kernel6.py. Om han alt køyrer Linux 6.18, installer éin gong med deploy_remote.py. Deretter kjem oppdateringane over RF.',
+    update_available_version: 'Oppdatering tilgjengeleg: {version}',
     update_usb: 'Eldre enn 2.4.0: installer éi oppdatering over USB, så kjem dei neste over RF.',
     update_same_build:
       'Fjernkontrollen rapporterer {version}. RF har tre versjonsfelt, så eit utviklingsbygg installert over USB blir òg vist som {version}: denne oppdateringa kan installere det same bygget på nytt.',
@@ -1519,7 +1536,8 @@ const nn: Catalog = {
     update_progress: 'Oppdatering av plass {slot}',
     ota_preparing: 'Lastar ned og kontrollerer oppdateringa …',
     ota_sending: 'Sender oppdateringa: {percent} % ({sent} av {total} KB)',
-    ota_installing: 'Sendt: fjernkontrollen installerer oppdateringa og startar på nytt.',
+    ota_installing:
+      'Sendt: fjernkontrollen installerer oppdateringa og startar på nytt. Vent om lag eitt minutt.',
     ota_failed: 'Oppdateringa mislukkast: {error}',
     ota_stopped: 'Oppdateringa stoppa før slutten. Oppdater igjen for å halde fram.',
     announce_sending: 'Sender oppdateringa til fjernkontrollen på plass {slot}.',
@@ -2382,7 +2400,6 @@ const nn: Catalog = {
   },
   update: {
     title: 'Programvareoppdatering',
-    installed: 'Installert versjon',
     dev_installed: 'Utviklingsversjon: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'grein {branch}',
@@ -2454,6 +2471,73 @@ const nn: Catalog = {
     timed_out:
       'Huben er ikkje ferdig med oppdateringa: sjekk han, og start han på nytt om nødvendig.',
     no_restart: 'Huben starta ikkje oppdateringa.',
+  },
+  updates: {
+    done_at: 'Oppdatert til {version} · {time}',
+    from_updates: 'Vert installert frå Oppdateringar, etter huben.',
+    current: 'Oppdatert',
+    installed: '{version} installert',
+    save_source: 'Lagre kjelda',
+    status_count: {
+      one: '{count} oppdatering tilgjengeleg',
+      other: '{count} oppdateringar tilgjengelege',
+    },
+    status_current: 'Alt er oppdatert',
+    status_current_hub: 'Hub og fjernkontrollar oppdaterte',
+    remote_name: '{name} · plass {slot}',
+    installing: 'Installerer…',
+    waiting: 'Ventar',
+    after_hub: 'etter huben',
+    skipped_battery: 'Batteri under 40 %: lad han først',
+    skipped_usb: 'Treng først éi oppdatering over USB',
+    skipped_kernel6: 'Treng først Linux 6.18 over USB',
+    skipped_bundle: 'Vert berre installert med utgjevingspakken',
+    skipped_sign_in: 'Slå på innlogging for å installere programtillegg',
+    rebuild: 'Bygg på nytt for denne huben',
+    available: 'Oppdatering tilgjengeleg',
+    update: 'Oppdater',
+    rebuild_action: 'Bygg på nytt',
+    remote_asleep:
+      'Fjernkontrollen svarte ikkje: han søv eller er utanfor rekkjevidd. Trykk på ein knapp, hald han nær huben og prøv igjen.',
+    remote_battery:
+      'Fjernkontrollen avviste oppdateringa: batteriet er under 40 %. Lad han og prøv igjen.',
+    remote_stopped: 'Overføringa stoppa før slutten. Prøv igjen for å halde fram.',
+    remote_lost:
+      'Fjernkontrollen har ikkje kome tilbake med den nye versjonen: sjekk han og prøv igjen.',
+    part_hub: 'huben',
+    part_remotes: {
+      one: '{count} fjernkontroll',
+      other: '{count} fjernkontrollar',
+    },
+    part_plugins: {
+      one: '{count} programtillegg',
+      other: '{count} programtillegg',
+    },
+    summary: 'Skal installerast: {list}, i denne rekkjefølgja.',
+    running: 'Oppdaterer i rekkjefølgje',
+    step: 'Steg {index} av {count}.',
+    can_leave: 'Du kan forlate denne skjermen: det held fram.',
+    stop_after: 'Stopp etter dette steget',
+    stopped: 'Stoppa ved {name}',
+    in_order: 'Oppdater alt i rekkjefølgje',
+    nothing: 'Alt er oppdatert.',
+    carry_on: 'Hald fram',
+    update_all: 'Oppdater alt',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Fjernkontrollar',
+    group_plugins: '3 · Programtillegg',
+    remotes_wait:
+      'Fjernkontrollane vert oppdaterte når huben er oppdatert: dei får fastvara til huben sin eigen versjon.',
+    plugins_wait:
+      'Programtillegg vert oppdaterte når huben er oppdatert: dei er bygde for versjonen til huben.',
+    remotes_current: 'Alle fjernkontrollane er oppdaterte.',
+    plugins_current: 'Alle programtillegg er oppdaterte.',
+    more: 'Meir',
+    confirm_all_title: 'Oppdatere alt?',
+    confirm_all_hub:
+      'Huben startar først tenestene sine på nytt: fjernkontrollar og aktivitetar stoppar i nokre minutt, så vert appen lasta på nytt og held fram.',
+    confirm_all_remotes: 'Hald fjernkontrollane nær huben med meir enn 40 % batteri.',
+    see: 'Sjå oppdateringar',
   },
   versions: {
     title: 'Versjonar',
@@ -2562,7 +2646,7 @@ const nn: Catalog = {
     start: 'Gå tilbake',
     warn_title: 'Gå tilbake til den originale fastvara?',
     warn_message:
-      'Einingar, aktivitetar, knappeoppsett, kontoar, MQTT-innstillingar, Bluetooth-paringar, Wi-Fi-oppsettet og SSH-tilgang blir sletta. Lagre ein tryggingskopi først.',
+      'Einingar, aktivitetar, knappeoppsett, kontoar, MQTT-innstillingar, Bluetooth-paringar, Wi-Fi-oppsettet og SSH-tilgang blir sletta. Lagre ein tryggingskopi først, med passorda om du treng dei.',
     continue: 'Hald fram',
     confirm_title: 'Skriv {word} for å gå tilbake',
     confirm_message: 'Dette kan ikkje angrast frå appen. Skriv {word} for å stadfeste.',
