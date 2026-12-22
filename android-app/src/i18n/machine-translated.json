@@ -1110,8 +1110,6 @@
     "start_page_hint",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -2223,8 +2221,6 @@
     "start_page_hint",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -3339,8 +3335,6 @@
     "start_page_hint",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -4455,8 +4449,6 @@
     "start_page_hint",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -5571,8 +5563,6 @@
     "start_page_hint",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -7930,8 +7920,6 @@
     "dev_inputs_hint_macro",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"
@@ -10289,8 +10277,6 @@
     "dev_inputs_hint_macro",
     "b25_template_lbl",
     "b25_template_hint",
-    "b25_template_b25",
-    "b25_template_b21",
     "b25_template_onn",
     "btn_star",
     "btn_profile"

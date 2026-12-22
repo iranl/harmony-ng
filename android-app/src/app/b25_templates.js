@@ -5,6 +5,10 @@
 // - which of the picture's slots the remote has (the rest are hidden)
 // - for a slot, when the remote has another key there: the key's name (the map's key), what is
 //   drawn on it (a label or an icon) and its tooltip
+// Homatics sells the B25 as the Premium Remote and the B21 as the Standard Remote, each for Android
+// TV or Google TV. The Android TV variants have a Watchlist key; the Google TV variants a Profile key
+// in its place (as the Onn remote does). Only the Android TV variants are listed: a variant is a new
+// entry here once someone has checked what its keys send.
 // The choice is the map's remote.template (docs/API.md 6.7: the Hub keeps the map file as it is
 // saved); the B25 is the default and leaves the field out. A remote model is a new entry in
 // B25_TEMPLATES: no other code changes.
@@ -43,8 +47,8 @@ const ONN_SLOTS = {
 
 // names: patterns for the Bluetooth name the remote advertises, to pick its template from a scan
 export const B25_TEMPLATES = [
-  { id: 'b25', name: 'Homatics B25', names: [/\bB25\b/i], keys: B25_KEYS, slots: {} },
-  { id: 'b21', name: 'B21', names: [/\bB21\b/i], keys: B21_KEYS, slots: {} },
+  { id: 'b25', name: 'Homatics Premium (B25)', names: [/\bB25\b/i], keys: B25_KEYS, slots: {} },
+  { id: 'b21', name: 'Homatics Standard (B21)', names: [/\bB21\b/i], keys: B21_KEYS, slots: {} },
   {
     id: 'onn', name: 'Onn remote', names: [/^Onn[-_ ]?Remote/i],
     keys: B21_KEYS.map(k => ONN_SLOTS[k]?.id || k), slots: ONN_SLOTS
