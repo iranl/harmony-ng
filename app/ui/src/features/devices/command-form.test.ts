@@ -33,6 +33,7 @@ describe('commandForm', () => {
       repeats: 15,
       port: 4,
       commandClass: 'repeatable',
+      icon: '',
       httpMethod: 'GET',
       httpPath: '',
       httpBody: '',
