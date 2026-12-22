@@ -5555,7 +5555,7 @@ With authentication on, each request is checked before its route runs:
 
 ---
 
-## 12. Home Assistant bridge (proposed, roadmap 4.3)
+## 12. Home Assistant bridge (roadmap 4.3)
 
 **Status: partly implemented.** This section fixes the message formats agreed in discussion
 #351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
@@ -6207,7 +6207,7 @@ the place is free from the `ha_bridge` event the forget sends, whose `instance` 
 integration then sends its catalog again. A forget does not reset the 5 s rule of 12.1: that
 catalog may still be answered `429`, and is sent again after `retry_after`.
 
-### 12.7 Sections to change when this is implemented
+### 12.7 Sections changed with it
 
 Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame size), 10.14
 (the snapshot field), 10.15 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic,
