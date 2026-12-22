@@ -241,7 +241,10 @@ static void test_instance(void) {
                "{\"id\":\"usb2\",\"addr\":\"00:1B:DC:00:00:09\"}]}");
     char why[160];
     bt_instance_init("default", err, sizeof(err));
-    CHECK(bt_instance_resolve_hci(why, sizeof(why)) == 0 && bt_instance_hci() == 0, "default without addr: the UART controller, none here: hci0");
+    /* with other adapters: the UART controller, else one no other adapter claims; no controller at
+     * all here (CI): it waits (exit 3) instead of opening hci0 */
+    CHECK(bt_instance_resolve_hci(why, sizeof(why)) == -1 && strstr(why, "no UART controller"),
+          "default without addr, no controller: not opened (%s)", why);
     bt_instance_init("usb1", err, sizeof(err));
     CHECK(bt_instance_resolve_hci(why, sizeof(why)) == 1, "usb1: its hci (%s)", why);
     setenv("BT_HCI_DEV", "hci4", 1);
