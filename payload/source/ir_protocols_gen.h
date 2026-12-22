@@ -10,35 +10,7 @@
 
 #include <stdint.h>
 
-typedef struct {
-    uint16_t off;
-    uint8_t len;
-} ir_atom_slice_t;
-
-typedef struct {
-    uint16_t hdr_off;
-    uint8_t hdr_len;
-    uint16_t trl_off;
-    uint8_t trl_len;
-    uint16_t enc_off;
-    uint16_t num_syms;
-    uint8_t bits_per_sym;
-    uint8_t toggle_pos; /* toggle bit, counted from the first bit sent; 0xFF: none */
-    uint32_t total_us;
-} ir_ir_seg_t;
-
-typedef struct {
-    uint16_t id_off; /* into ir_seg_ids */
-    uint8_t is_ir;
-    uint16_t idx; /* into ir_ir_segs (is_ir) or ir_code_segs */
-} ir_seg_ref_t;
-
-typedef struct {
-    uint32_t carrier_hz;
-    uint16_t name_off; /* into ir_proto_names */
-    uint16_t seg_off; /* into ir_seg_refs */
-    uint8_t seg_len;
-} ir_proto_def_t;
+#include "ir_tables.h" /* the record types */
 
 static const int32_t ir_atom_pool[] = {
     260, -265, -250, 270, 270, -250, 836, -7456, 888, -42077, -857, 888, 888, -844, 1670, -1600,

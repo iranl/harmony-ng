@@ -226,21 +226,7 @@ def main():
         out.write("#ifndef HARMONY_IR_PROTOCOLS_GEN_H\n")
         out.write("#define HARMONY_IR_PROTOCOLS_GEN_H\n\n")
         out.write("#include <stdint.h>\n\n")
-        out.write("typedef struct {\n    uint16_t off;\n    uint8_t len;\n} ir_atom_slice_t;\n\n")
-        out.write("typedef struct {\n"
-                  "    uint16_t hdr_off;\n    uint8_t hdr_len;\n"
-                  "    uint16_t trl_off;\n    uint8_t trl_len;\n"
-                  "    uint16_t enc_off;\n    uint16_t num_syms;\n"
-                  "    uint8_t bits_per_sym;\n"
-                  "    uint8_t toggle_pos; /* toggle bit, counted from the first bit sent; 0xFF: none */\n"
-                  "    uint32_t total_us;\n"
-                  "} ir_ir_seg_t;\n\n")
-        out.write("typedef struct {\n    uint16_t id_off; /* into ir_seg_ids */\n    uint8_t is_ir;\n"
-                  "    uint16_t idx; /* into ir_ir_segs (is_ir) or ir_code_segs */\n} ir_seg_ref_t;\n\n")
-        out.write("typedef struct {\n"
-                  "    uint32_t carrier_hz;\n    uint16_t name_off; /* into ir_proto_names */\n"
-                  "    uint16_t seg_off; /* into ir_seg_refs */\n    uint8_t seg_len;\n"
-                  "} ir_proto_def_t;\n\n")
+        out.write('#include "ir_tables.h" /* the record types */\n\n')
 
         out.write("static const int32_t ir_atom_pool[] = {\n")
         for i in range(0, len(atom_pool), 16):
