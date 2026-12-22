@@ -1133,9 +1133,9 @@ void render_sync_overlay(void) {
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
-    /* In that page's own fonts: a theme with large text on some views (theme_select_fonts) drew
-       the incoming Activities in the commands' fonts, so its labels jumped when the slide ended */
-    theme_select_fonts(page, page == VIEW_DEVICE_BROWSER && g_browse_dev >= 0);
+    /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
+       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
+    theme_select_fonts(page, false);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);

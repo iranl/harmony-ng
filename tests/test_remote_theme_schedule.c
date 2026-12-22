@@ -238,11 +238,42 @@ int main(void) {
         memcpy(landed, g_backbuffer, sizeof(landed));
         g_current_view = VIEW_DEVICES;
         theme_select_fonts(VIEW_DEVICES, false);
-        const font_aa_t *devices_font = g_theme.font_main;
+        const font_aa_t *devices_font = g_theme.font_main, *devices_title = g_theme.font_title;
         render_adjacent_page(VIEW_ACTIVITIES);
         assert(!memcmp(landed + UI_CONTENT_Y * FB_WIDTH, g_backbuffer + UI_CONTENT_Y * FB_WIDTH,
                        sizeof(uint16_t) * FB_WIDTH * (FB_HEIGHT - UI_CONTENT_Y)));
         assert(g_theme.font_main == devices_font); /* the shown page's fonts again */
+        assert(g_theme.font_title == devices_title);
+        g_current_view = saved_view;
+    }
+    {   /* A swipe from a device opened from the list back to the list draws the list, never the
+           device's page: in the list's fonts, so the rows do not move when the slide ends */
+        f = fopen("/data/themes/bigtext/theme.json", "w");
+        assert(f);
+        fputs("{\"name\":\"Big text\",\"large_text\":[\"device\"]}", f);
+        fclose(f);
+        theme_load("bigtext");
+        theme_apply_font_size(RF_FONT_LARGE);
+        static uint16_t slid[FB_WIDTH * FB_HEIGHT];
+        ui_view_t saved_view = g_current_view;
+        int saved_count = g_rf_device_count;
+        g_rf_device_count = 12;
+        for (int i = 0; i < g_rf_device_count; i++)
+            snprintf(g_rf_devices[i].name, sizeof(g_rf_devices[i].name), "Receiver %d", i);
+        open_device_browser();
+        device_browser_activate(3);
+        assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 3);
+        theme_select_fonts(VIEW_DEVICE_BROWSER, true);
+        const font_aa_t *device_font = g_theme.font_main, *device_title = g_theme.font_title;
+        render_adjacent_page(VIEW_DEVICE_BROWSER);
+        memcpy(slid, g_backbuffer, sizeof(slid));
+        assert(g_theme.font_main == device_font && g_theme.font_title == device_title);
+        device_browser_back();
+        assert(g_browse_dev == -1);
+        render_frame();
+        assert(!memcmp(slid + UI_CONTENT_Y * FB_WIDTH, g_backbuffer + UI_CONTENT_Y * FB_WIDTH,
+                       sizeof(uint16_t) * FB_WIDTH * (FB_HEIGHT - UI_CONTENT_Y)));
+        g_rf_device_count = saved_count;
         g_current_view = saved_view;
     }
     theme_apply_font_size(RF_FONT_NORMAL);
