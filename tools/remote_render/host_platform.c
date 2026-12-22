@@ -1,6 +1,7 @@
 /* Host implementation of the remote's hardware interfaces for the screen renderer.
  * Drawing code only reads state; the RF, power and display calls it can reach do nothing here. */
 #include "remote_state.h"
+#include "remote_ui.h"
 #include "remote_power.h"
 #include "remote_rf.h"
 #include "remote_present.h"
@@ -53,6 +54,12 @@ void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const cha
 void rf_send_button_event(uint16_t key_code, int value) { (void)key_code; (void)value; }
 /* IR from the remote (remote_ir.h): none in the renderer */
 uint8_t remote_ir_device_cmd(const char *dev_id, uint8_t idx, int value) { (void)dev_id; (void)idx; (void)value; return 0; }
+uint32_t remote_ir_caps(void) { return 0; }
+void ui_ir_learn_open(void) {}
+void ui_ir_learn_close(void) {}
+void ui_ir_learn_info(ir_learn_info_t *info) { memset(info, 0, sizeof(*info)); }
+int ui_ir_learn_button_count(void) { return 1; }
+void ui_ir_learn_action(int idx) { (void)idx; }
 void remote_key_tap(uint16_t rf_code) { (void)rf_code; }
 bool remote_key_down(uint16_t rf_code) { (void)rf_code; return false; }
 void remote_key_up(uint16_t rf_code) { (void)rf_code; }

@@ -43,6 +43,9 @@ uint8_t remote_ir_key(uint16_t key_code, int value);
 uint8_t remote_ir_screen_button(const char *act_id, uint8_t idx, bool favorite, int value);
 uint8_t remote_ir_device_cmd(const char *dev_id, uint8_t idx, int value);
 
+/* Settings > System > Learn infrared is listening (remote_ui_ir_learn.c) */
+extern volatile bool g_ir_learning;
+
 /* Stops a send in progress (an update starts, the remote suspends) */
 void remote_ir_stop(void);
 /* A send or a learn is running: no suspend */

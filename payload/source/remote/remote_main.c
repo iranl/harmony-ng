@@ -832,6 +832,7 @@ int main(int argc, char **argv) {
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
         remote_ir_tick(now_ms);
+        ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
         {
             static bool s_hold_pill_drawn = false;

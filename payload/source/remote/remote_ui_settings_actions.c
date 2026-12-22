@@ -97,6 +97,7 @@ static void execute_remote_factory_reset(void) {
  * The top-level page order belongs to the caller. */
 bool settings_go_back(void) {
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) return false;
+    if (g_settings_subview == SETTINGS_VIEW_IR_LEARN) ui_ir_learn_close();
     int row;
     g_settings_subview = settings_parent(&row);
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = row;
@@ -365,6 +366,9 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 g_screen_dirty = true;
                 break;
+            case SETTINGS_SYSTEM_IR_LEARN:
+                ui_ir_learn_open(); /* a notice when this remote has no receiver it can use */
+                break;
             case SETTINGS_SYSTEM_REBOOT:
                 g_settings_subview = SETTINGS_VIEW_REBOOT;
                 g_selected_sub_item = 0;
@@ -408,6 +412,11 @@ void execute_settings_action(int idx) {
                 break;
             default: break;
         }
+        return;
+    }
+
+    if (g_settings_subview == SETTINGS_VIEW_IR_LEARN) {
+        ui_ir_learn_action(idx);
         return;
     }
 

@@ -392,8 +392,10 @@ int remote_ir_play_code(const char *keycode) {
     return 0;
 }
 
+volatile bool g_ir_learning;
+
 bool remote_ir_busy(void) {
-    return s_running || s_has_pending;
+    return s_running || s_has_pending || g_ir_learning;
 }
 
 /* ---- frames from the Hub ---- */
