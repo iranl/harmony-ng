@@ -2797,8 +2797,16 @@ const nl: Catalog = {
     way_back_router: 'Zoek zijn adres in de apparatenlijst van je router.',
     notice_applied:
       'De IP-instellingen zijn toegepast. Als deze pagina niet meer antwoordt, open de Hub op zijn nieuwe adres.',
-    notice_trial:
-      'De Hub probeert dit adres. Als niets hem daar binnen 2 minuten bereikt, gaat hij terug naar de vorige instellingen.',
+    notice_trial: {
+      one: 'De Hub probeert dit adres. Als niets hem daar binnen {count} minuut bereikt, gaat hij terug naar de vorige instellingen.',
+      other:
+        'De Hub probeert dit adres. Als niets hem daar binnen {count} minuten bereikt, gaat hij terug naar de vorige instellingen.',
+    },
+    notice_trial_next_start: {
+      one: 'De Hub probeert dit adres vanaf de volgende start. Als niets hem daar binnen {count} minuut bereikt, gaat hij terug naar de vorige instellingen.',
+      other:
+        'De Hub probeert dit adres vanaf de volgende start. Als niets hem daar binnen {count} minuten bereikt, gaat hij terug naar de vorige instellingen.',
+    },
     reverted_no_answer: 'De Hub is terug op de vorige IP-instellingen: niets bereikte hem op {ip}.',
     reverted_in_use:
       'De Hub is terug op de vorige IP-instellingen: een ander apparaat gebruikt {ip}.',

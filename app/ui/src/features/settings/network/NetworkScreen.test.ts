@@ -131,7 +131,9 @@ describe('NetworkScreen', () => {
     await userEvent.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Save and apply' }),
     );
-    expect(await screen.findByText(/^The Hub tries this address\./)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^The Hub tries this address\..* within 2 minutes,/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Fixed address/ })).toBeChecked();
 
     Object.assign(state.status, {
@@ -148,6 +150,24 @@ describe('NetworkScreen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it.each([
+    [120, '2 minutes'],
+    [60, '1 minute'],
+  ])('says a plain save has the address tried at the next start: %i s', async (seconds, time) => {
+    const { http } = fakeHub();
+    http.post.mockResolvedValue({ ok: true, trial_seconds: seconds });
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(
+      await screen.findByText(
+        `The Hub tries this address from its next start. If nothing reaches it there within ${time}, it goes back to its previous settings.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'http://192.0.2.50:8089' })).toBeInTheDocument();
   });
 
   it.each([

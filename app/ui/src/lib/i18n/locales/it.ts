@@ -2777,8 +2777,16 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
-    notice_trial:
-      'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro 2 minuti, torna alle impostazioni precedenti.',
+    notice_trial: {
+      one: 'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    notice_trial_next_start: {
+      one: 'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
     reverted_no_answer:
       'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
     reverted_in_use:

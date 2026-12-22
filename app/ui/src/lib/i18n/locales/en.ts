@@ -2736,8 +2736,16 @@ const en = {
     way_back_router: 'Find its address in your router’s list of devices.',
     notice_applied:
       'The IP settings are applied. If this page stops answering, open the Hub at its new address.',
-    notice_trial:
-      'The Hub tries this address. If nothing reaches it there within 2 minutes, it goes back to its previous settings.',
+    notice_trial: {
+      one: 'The Hub tries this address. If nothing reaches it there within {count} minute, it goes back to its previous settings.',
+      other:
+        'The Hub tries this address. If nothing reaches it there within {count} minutes, it goes back to its previous settings.',
+    },
+    notice_trial_next_start: {
+      one: 'The Hub tries this address from its next start. If nothing reaches it there within {count} minute, it goes back to its previous settings.',
+      other:
+        'The Hub tries this address from its next start. If nothing reaches it there within {count} minutes, it goes back to its previous settings.',
+    },
     reverted_no_answer:
       'The Hub went back to its previous IP settings: nothing reached it at {ip}.',
     reverted_in_use: 'The Hub went back to its previous IP settings: another device uses {ip}.',

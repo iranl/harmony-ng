@@ -2763,8 +2763,16 @@ const nb: Catalog = {
     way_back_router: 'Finn adressen i ruterens liste over enheter.',
     notice_applied:
       'IP-innstillingene er tatt i bruk. Hvis denne siden slutter å svare, åpne huben på den nye adressen.',
-    notice_trial:
-      'Huben prøver denne adressen. Hvis ingenting når den der innen 2 minutter, går den tilbake til de forrige innstillingene.',
+    notice_trial: {
+      one: 'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
+    notice_trial_next_start: {
+      one: 'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
     reverted_no_answer:
       'Huben gikk tilbake til de forrige IP-innstillingene: ingenting nådde den på {ip}.',
     reverted_in_use:
