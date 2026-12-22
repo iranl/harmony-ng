@@ -798,6 +798,18 @@ const de: Catalog = {
     paste_unreadable:
       'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
     paste_sent_as: 'Gesendet als',
+    paste_what: 'Was einfügen',
+    paste_one: 'Ein Code',
+    paste_list: 'Eine Liste von Befehlen',
+    paste_list_text: 'Befehle, einer pro Zeile',
+    paste_list_hint:
+      'In jeder Zeile ein Name, dann sein Code: Pronto-Hex, NEC- oder Samsung-Hex (0x20DF10EF), ein Rohcode, ein G:-Keycode, Zeiten oder Broadlink-Base64. Zeilen einer irdb-CSV-Datei gehen auch.',
+    paste_list_preview: 'Vorschau',
+    paste_list_commands: 'Befehle der eingefügten Liste',
+    paste_line: 'Zeile {line}',
+    paste_why_no_code: 'Kein für die App lesbarer Code in dieser Zeile.',
+    paste_why_no_name: 'Kein Name vor dem Code.',
+    paste_why_name_used: 'Name weiter oben in der Liste schon verwendet.',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
@@ -818,7 +830,18 @@ const de: Catalog = {
       one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
       other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
     },
-    import_unsupported: 'Nicht unterstützt',
+    import_skipped: 'Übersprungen',
+    import_readable: '{count} dieser {total} Befehle können importiert werden.',
+    import_why_protocol:
+      'Unbekanntes Protokoll: Die App kann daraus keinen Code für den Hub machen.',
+    import_why_malformed: 'Fehlerhafter Code: Er ist abgeschnitten oder ungültig.',
+    import_why_long: 'Zu lang: Der Hub sendet höchstens 2048 Zeiten und 9,5 Sekunden.',
+    import_why_same: 'Gleicher Code wie {command}, schon in dieser Liste.',
+    import_why_name_taken:
+      'Das Gerät hat unter diesem Namen einen anderen Code: Zum Ersetzen ankreuzen.',
+    import_why_has_code: 'Das Gerät hat diesen Code schon, als {command}.',
+    import_why_full:
+      'Über der Grenze: Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts.',
     community_tab: 'Community-Datenbanken',
     community_notice:
       'Durchsucht Infrarot-Datenbanken der Community im Internet (GitHub, über jsDelivr): Flipper-IRDB, probonopd/irdb, LIRC-Fernbedienungen und SmartIR.',
@@ -837,7 +860,6 @@ const de: Catalog = {
     community_other_files: 'Andere Dateien',
     community_commands: 'Befehle von {file}',
     community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
-    community_readable: 'Der Hub kann {count} dieser {total} Befehle senden.',
     community_kind_keycode: 'Harmony-Keycode',
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',

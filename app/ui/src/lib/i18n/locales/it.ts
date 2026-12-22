@@ -787,6 +787,18 @@ const it: Catalog = {
     paste_unreadable:
       'L’Hub non può inviarlo: incolla Pronto hex, un codice grezzo, un keycode G: o dei tempi.',
     paste_sent_as: 'Inviato come',
+    paste_what: 'Cosa incollare',
+    paste_one: 'Un codice',
+    paste_list: 'Una lista di comandi',
+    paste_list_text: 'Comandi, uno per riga',
+    paste_list_hint:
+      'Su ogni riga un nome, poi il suo codice: Pronto hex, esadecimale NEC o Samsung (0x20DF10EF), un codice grezzo, un keycode G:, tempi o Base64 Broadlink. Vanno bene anche le righe di un file CSV di irdb.',
+    paste_list_preview: 'Anteprima',
+    paste_list_commands: 'Comandi della lista incollata',
+    paste_line: 'Riga {line}',
+    paste_why_no_code: 'Nessun codice leggibile dall’app in questa riga.',
+    paste_why_no_name: 'Nessun nome prima del codice.',
+    paste_why_name_used: 'Nome già usato più in alto nella lista.',
     archive_tab: 'Archivio Harmony',
     archive_notice:
       'Cerca nell’archivio IR Logitech Harmony su Internet (GitHub, tramite jsDelivr).',
@@ -807,7 +819,17 @@ const it: Catalog = {
       one: 'Ha sostituito il codice di un comando con lo stesso nome.',
       other: '{count} di essi hanno sostituito il codice di un comando con lo stesso nome.',
     },
-    import_unsupported: 'Non supportato',
+    import_skipped: 'Saltato',
+    import_readable: 'Si possono importare {count} di questi {total} comandi.',
+    import_why_protocol: 'Protocollo sconosciuto: l’app non può farne un codice per l’Hub.',
+    import_why_malformed: 'Codice malformato: è troncato o non valido.',
+    import_why_long: 'Troppo lungo: l’Hub invia al massimo 2048 tempi e 9,5 secondi.',
+    import_why_same: 'Stesso codice di {command}, già in questa lista.',
+    import_why_name_taken:
+      'Il dispositivo ha un altro codice con questo nome: spuntalo per sostituirlo.',
+    import_why_has_code: 'Il dispositivo ha già questo codice, come {command}.',
+    import_why_full:
+      'Oltre il limite: un telecomando accetta al massimo {max} comandi di un dispositivo.',
     community_tab: 'Database della community',
     community_notice:
       'Cerca nei database infrarossi della community su Internet (GitHub, tramite jsDelivr): Flipper-IRDB, probonopd/irdb, telecomandi LIRC e SmartIR.',
@@ -826,7 +848,6 @@ const it: Catalog = {
     community_other_files: 'Altri file',
     community_commands: 'Comandi di {file}',
     community_empty: '{file} non ha comandi che l’app sappia leggere.',
-    community_readable: 'L’Hub può inviare {count} di questi {total} comandi.',
     community_kind_keycode: 'Keycode Harmony',
     community_kind_raw: 'Tempi grezzi',
     community_kind_pronto: 'Pronto hex',
