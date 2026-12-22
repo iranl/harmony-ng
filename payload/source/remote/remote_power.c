@@ -334,6 +334,8 @@ void fb_set_blank(bool blank) {
         set_backlight_level(0);
     }
     if (blank && !g_clean_wake) {
+        /* Both ways here, unlike the unblank below: nobody waits for a blank, so a second call
+         * that does nothing costs nothing */
         if (g_fb_fd >= 0) {
             ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN);
         }
