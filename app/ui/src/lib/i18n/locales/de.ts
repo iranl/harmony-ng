@@ -3069,6 +3069,34 @@ const de: Catalog = {
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
   },
+  bt_adapters: {
+    title: 'Bluetooth-Adapter',
+    intro:
+      'Mit einem zweiten Adapter (einem USB-Dongle) kann jede Aufgabe ihr eigenes Funkmodul nutzen. Speichern startet Bluetooth neu.',
+    running: 'Läuft',
+    stopped: 'Läuft nicht',
+    default_label: 'Eingebaut',
+    label: 'Name',
+    found: 'Angeschlossen: {hci} ({bus})',
+    add: 'Hinzufügen',
+    remove: 'Entfernen',
+    roles: 'Aufgaben',
+    role_ble_remote: 'Bluetooth-Fernbedienung',
+    role_hid_host: 'Tastatur und Maus für Hosts',
+    role_page: 'Konsole aufwecken',
+    role_adv: 'Advertising für Plugins',
+    page_unsupported:
+      'Dieser Adapter kann seine Adresse nicht ändern: Konsole aufwecken funktioniert mit ihm nicht.',
+    save: 'Adapter speichern',
+    saved: 'Adapter gespeichert: Bluetooth startet neu.',
+    failed: 'Adapter nicht gespeichert: {error}',
+    device_adapter: 'Bluetooth-Adapter',
+    device_adapter_default: 'Standard ({name})',
+    device_adapter_hint:
+      'Ein gekoppelter Host, der zu einem anderen Adapter wechselt, muss neu gekoppelt werden.',
+    repair:
+      'Gespeichert. Dieses Gerät nutzt jetzt einen anderen Bluetooth-Adapter: Koppeln Sie seinen Host neu.',
+  },
   bt: {
     status: 'Status',
     service: 'Bluetooth-Dienst',

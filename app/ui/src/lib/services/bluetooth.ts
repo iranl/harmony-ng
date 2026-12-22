@@ -1,6 +1,13 @@
 import type { HubStore } from './hub.svelte';
 import { HubError, type HubHttpClient } from './http';
-import type { BtHost, BtPage, BtPairingRequest, BtStatus } from './types';
+import type {
+  BtAdaptersConfig,
+  BtAdaptersInfo,
+  BtHost,
+  BtPage,
+  BtPairingRequest,
+  BtStatus,
+} from './types';
 import { HubWsError } from './wsRequests';
 
 /**
@@ -11,6 +18,16 @@ export type BluetoothHttp = Pick<HubHttpClient, 'get' | 'post'>;
 
 export function getBtStatus(http: BluetoothHttp): Promise<BtStatus> {
   return http.get<BtStatus>('/api/bt-status');
+}
+
+/** The Bluetooth adapters, their jobs and what the kernel has (docs/API.md 6.10). */
+export function getBtAdapters(http: BluetoothHttp): Promise<BtAdaptersInfo> {
+  return http.get<BtAdaptersInfo>('/api/bt/adapters');
+}
+
+/** Saves `bt_adapters.json` (admin); every `hub_btstack` restarts with it (docs/API.md 6.10). */
+export function saveBtAdapters(http: BluetoothHttp, config: BtAdaptersConfig): Promise<unknown> {
+  return http.post('/api/bt/adapters', config);
 }
 
 /** Turns pairing mode on for 180 s; it disconnects the connected hosts (6.2). */

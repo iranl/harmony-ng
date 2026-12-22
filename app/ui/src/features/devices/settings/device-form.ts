@@ -105,6 +105,8 @@ export interface DeviceForm {
   btName: string;
   btVendorId: string;
   btProductId: string;
+  /** The Bluetooth adapter of the host (docs/API.md 6.10); '' for the adapter of its role. */
+  btAdapter: string;
   stateSource: StateSource;
   probeKind: ProbeKind;
   probeHost: string;
@@ -325,6 +327,7 @@ export function deviceForm(device: Device): DeviceForm {
     btReconnectDelaySec: delay >= 0 ? delay : BT_DELAY_S.hubDefault,
     btTrigger: triggerOf(device),
     btName: device.btName ?? '',
+    btAdapter: device.btAdapter ?? '',
     btVendorId: btIdText(device.btVendorId),
     btProductId: btIdText(device.btProductId),
     stateSource: device.stateSource ?? 'assumed',
@@ -438,6 +441,7 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
     if (changed('btName')) changes.btName = form.btName.trim() || null;
     if (changed('btVendorId')) changes.btVendorId = btIdValue(form.btVendorId) ?? null;
     if (changed('btProductId')) changes.btProductId = btIdValue(form.btProductId) ?? null;
+    if (changed('btAdapter')) changes.btAdapter = form.btAdapter || null;
   }
 
   if (!kinds.ha) {
