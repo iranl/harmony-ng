@@ -367,7 +367,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_DETAIL_REVERT_TO_STOCK_FIRMWARE */
     { "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "Restore Logitech software", "שחזור לתוכנת המקור" },
     /* STR_DETAIL_REMOVES_CUSTOM_SOFTWARE */
-    { "Removes Harmony NG and", "Removes Harmony NG and", "Removes Harmony NG and", "Removes Harmony NG and", "Removes Harmony NG and", "Removes Harmony NG and", "מסיר את התוכנה המותאמת" },
+    { "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "Removes Harmony-NG and", "מסיר את התוכנה המותאמת" },
     /* STR_DETAIL_AND_RESTORES_OFFICIAL_LOGITECH_UI */
     { "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "restores the Logitech interface.", "ומחזיר את ממשק Logitech." },
     /* STR_DETAIL_DELETES_SETTINGS_HUB_NAMES */
