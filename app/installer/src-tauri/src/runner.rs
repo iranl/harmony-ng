@@ -743,15 +743,24 @@ mod tests {
 
     #[test]
     fn strips_pythonhome_and_pythonpath_for_bundled_python() {
-        let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &StartOptions::default());
+        let launch = Launch::python(
+            &python(),
+            Path::new("install_hub.py"),
+            None,
+            &StartOptions::default(),
+        );
         let cmd = launch.command();
         let envs: Vec<_> = cmd.get_envs().collect();
         assert_eq!(
-            envs.iter().find(|(k, _)| *k == "PYTHONHOME").map(|(_, v)| *v),
+            envs.iter()
+                .find(|(k, _)| *k == "PYTHONHOME")
+                .map(|(_, v)| *v),
             Some(None)
         );
         assert_eq!(
-            envs.iter().find(|(k, _)| *k == "PYTHONPATH").map(|(_, v)| *v),
+            envs.iter()
+                .find(|(k, _)| *k == "PYTHONPATH")
+                .map(|(_, v)| *v),
             Some(None)
         );
     }
