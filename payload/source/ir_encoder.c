@@ -16,6 +16,7 @@
 
 static inline void write_be16(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)((v >> 8) & 0xFF);
+    // cppcheck-suppress objectIndex ; p is in the buffer, not at the variable that points to it
     p[1] = (uint8_t)(v & 0xFF);
 }
 
