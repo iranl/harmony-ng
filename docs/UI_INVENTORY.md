@@ -265,7 +265,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 7.3.01 | List with count and filter | `#curDevCmdsWrap`, `renderStudioCommandsList` | 🟡 no filter | 7.5 | ☑ #545; past 255 commands, a notice here and where a command is added says what a remote's page of the device leaves out |
-| 7.3.02 | Send, edit, delete a command; locked commands marked | `renderStudioCommandsList` | 🟡 send and delete only | 7.5 | ☑ #545 |
+| 7.3.02 | Send, edit, delete a command; locked commands marked | `renderStudioCommandsList` | 🟡 send and delete only | 7.5 | ☑ #545, #965 (duplicates one as a new command) |
 | 7.3.03 | Edit modal: name, protocol (raw, keycode), payload, repeats (1 to 10; the app takes 1 to 20, as the Hub stores them), emitter port, test | `#cmdEditModal`, `openCommandEditModal` | ❌ | 7.5 | ☑ #545 |
 | 7.3.04 | Combined device: pick the transport the add and edit panels work on | `#combinedTransportRow` | ❌ | 7.5 | ☑ #615 |
 | 7.3.05 | "IR" badge on a plugin command with an infrared alternative, lit while the alternative is on | `plugin_fields.js` `irAltBadgeHtml` | ✅ `plugin-fields.js` `irAltBadge` | 7.5 | ☑ #615 |
