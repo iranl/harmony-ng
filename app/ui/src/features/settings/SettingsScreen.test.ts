@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionStatus } from '../../lib/services/session.svelte';
 import type { UserRole } from '../../lib/services/types';
+import { mockHubHttp } from '../../test/mock-hub-http';
 import SettingsScreen from './SettingsScreen.svelte';
 
 function renderScreen(
@@ -118,8 +119,8 @@ describe('SettingsScreen', () => {
   });
 
   it('hides network setup and absent RF/BT sections on generic Linux', async () => {
-    const http = {
-      get: vi.fn(async (path: string) => {
+    const http = mockHubHttp(
+      async (path: string) => {
         if (path === '/api/system-info') {
           return {
             ok: true,
@@ -128,8 +129,9 @@ describe('SettingsScreen', () => {
           };
         }
         return {};
-      }),
-    };
+      },
+      async () => ({}),
+    );
     render(SettingsScreen, {
       session: { status: 'open', username: null, role: 'admin' },
       status: { lines: {}, load: vi.fn(), connected: true },

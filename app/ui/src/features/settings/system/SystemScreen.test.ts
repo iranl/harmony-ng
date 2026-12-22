@@ -540,7 +540,14 @@ describe('SystemScreen on generic Linux', () => {
     render(SystemScreen, {
       http,
       hub: {
-        activityState: { activity: '-1' },
+        activityState: {
+          type: 'activity_state',
+          state: 0,
+          activity: '-1',
+          busy: false,
+          sending: false,
+          queued: '',
+        },
         connection: 'connected',
         snapshot: { hub: { ir_outputs: 7 } } as never,
       },

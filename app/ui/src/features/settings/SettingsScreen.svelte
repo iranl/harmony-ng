@@ -24,7 +24,7 @@
   }: {
     session?: Pick<SessionStore, 'status' | 'username' | 'role'>;
     status?: Pick<SettingsStatus, 'lines' | 'load' | 'connected'>;
-    http?: Pick<HubHttpClient, 'get'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   } = $props();
 
   // The rows these lines describe are an admin's, and their reads are admin only; they wait for
