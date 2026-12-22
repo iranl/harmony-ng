@@ -335,20 +335,20 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 7 | Dragging, with mouse and touch | +2 KiB |
 | 8 | Copying between the web remote and a physical one | +2 KiB |
 
-About 18.5 KiB in all. The app measures 691.8 KiB of its 700 KiB budget on `main` (e725c78a7,
-2026-12-22). **Steps 5 to 8 wait for #980**, which raises the budget to 750 KiB. Steps 1 to 4 would
-end at about 699.3 KiB: they fit only if nothing else grows meanwhile, and wait for #980 too if it
-does. Each pull request states its measured size. Steps 5 and 6 go in the same release: between the
-two, the current editor still writes the legacy layout.
+About 18.5 KiB in all. The app measures 700.1 KiB of its 750 KiB budget on `main` (ba2a7bb27,
+2026-12-22, after #980 raised it from 700), so all eight steps fit, at about 719 KiB. Each pull
+request states its measured size. Steps 5 and 6 go in the same release: between the two, the current
+editor still writes the legacy layout.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
 
 ## 6. To agree
 
-Agreed in #997 by montezumeflex, Triskae, alexdelprete and iranl: the two buttons, the single page
-for the physical remotes, the arrows and volume block with a free grid around it, a place of its own
-for the new layout so that the legacy interface keeps working, and the larger budget first.
+Agreed in #997 by montezumeflex and Triskae, then by alexdelprete, whose summary iranl answered with
+"Agreed": the two buttons, the single page for the physical remotes, the arrows and volume block with
+a free grid around it, and a place of its own for the new layout so that the legacy interface keeps
+working. The larger budget they asked for first is on `main`.
 
 Still open:
 
