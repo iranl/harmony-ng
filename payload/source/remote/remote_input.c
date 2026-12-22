@@ -399,7 +399,7 @@ static bool stock_power_hit(int idx, int x, int y) {
 }
 
 void handle_screen_touch_tap(int x, int y) {
-    reset_idle_timer();
+    reset_input_idle_timer();
     if (!g_screen_on) {
         fb_set_blank(false);
         render_screen();
@@ -710,7 +710,7 @@ void handle_navigation_key(int code, int value) {
         return;
     }
     if (value != 1 && value != 2) return;
-    reset_idle_timer();
+    reset_input_idle_timer();
 
     if (g_confirm_pending_idx >= 0 || g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_unpair_confirm_active) {
         if (code == 158 || code == 202 || code == 149 || code == 203 || (g_cap_buttons_enabled && (code == 364 || code == 102))) {

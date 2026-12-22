@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_screensaver.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -53,6 +54,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return SETTINGS_POWER_COUNT;
         case SETTINGS_VIEW_SYSTEM:     return SETTINGS_SYSTEM_COUNT;
+        case SETTINGS_VIEW_SCREENSAVER: return 5;
         case SETTINGS_VIEW_UPDATE:     return 2;
         case SETTINGS_VIEW_FACTORY_RESET: return 2;
         case SETTINGS_VIEW_REBOOT:        return 2;
@@ -74,7 +76,7 @@ int get_settings_sub_count(void) {
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
-    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
+    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_POWER || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
     if (page == SETTINGS_VIEW_SYSTEM) return i >= SETTINGS_SYSTEM_REBOOT;
     return i / 3;
 }
@@ -613,7 +615,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_POWER: {
             const char *labels[SETTINGS_POWER_COUNT] = {
                 tr(STR_TILT_WAKE), tr(STR_CLEAN_WAKE), tr(STR_DEEP_STANDBY),
-                tr(STR_BATTERY_LEVEL), tr(STR_BATTERY_DISPLAY), tr(STR_SUSPEND_RAM)
+                tr(STR_BATTERY_LEVEL), tr(STR_BATTERY_DISPLAY), tr(STR_SUSPEND_RAM), tr(STR_SAVER)
             };
             char values[SETTINGS_POWER_COUNT][32] = {{0}};
             snprintf(values[SETTINGS_POWER_TILT], sizeof(values[0]), "%s", tr(g_gyro_enabled ? STR_DETAIL_ON : STR_DETAIL_OFF));
@@ -646,9 +648,21 @@ static void render_settings_view(settings_subview_t page, int selected) {
             const setting_control_t controls[SETTINGS_POWER_COUNT] = {
                 [SETTINGS_POWER_TILT] = toggle(g_gyro_enabled),
                 [SETTINGS_POWER_CLEAN_WAKE] = toggle(g_clean_wake),
-                [SETTINGS_POWER_SUSPEND_ITEM] = SUBPAGE
+                [SETTINGS_POWER_SUSPEND_ITEM] = SUBPAGE,
+                [SETTINGS_POWER_SAVER] = SUBPAGE
             };
             render_settings_items(page, selected, tr(STR_CAT_POWER), SETTINGS_POWER_COUNT, labels, values, cols, icons, controls);
+            break;
+        }
+        case SETTINGS_VIEW_SCREENSAVER: {
+            const char *labels[5] = {tr(STR_SAVER), tr(STR_SAVER_STYLE), tr(STR_SAVER_DELAY), tr(STR_SAVER_DIM), tr(STR_SAVER_TEST)};
+            char values[5][32] = {{0}};
+            snprintf(values[0],32,"%s",tr(g_saver_enabled ? STR_DETAIL_ON : STR_DETAIL_OFF));
+            snprintf(values[1],32,"%s",remote_saver_style_name());
+            snprintf(values[2],32,"%ds",g_saver_delay);
+            snprintf(values[3],32,"%d / 2",g_saver_dim);
+            const setting_control_t controls[5] = { toggle(g_saver_enabled) };
+            render_settings_items(page, selected, tr(STR_SAVER), 5, labels, values, NULL, NULL, controls);
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {
@@ -707,6 +721,9 @@ settings_subview_t settings_parent(int *row) {
         case SETTINGS_VIEW_FACTORY_RESET:
             *row = g_settings_subview == SETTINGS_VIEW_REBOOT ? SETTINGS_SYSTEM_REBOOT : SETTINGS_SYSTEM_RESET;
             return SETTINGS_VIEW_SYSTEM;
+        case SETTINGS_VIEW_SCREENSAVER:
+            *row = SETTINGS_POWER_SAVER;
+            return SETTINGS_VIEW_POWER;
         case SETTINGS_VIEW_SUSPEND:
             *row = SETTINGS_POWER_SUSPEND_ITEM;
             return SETTINGS_VIEW_POWER;

@@ -7,6 +7,7 @@
 
 char g_timezone_str[64] = "UTC0";
 time_t g_host_wall_time = 0;
+volatile sig_atomic_t g_wake_requested = 0;
 
 time_t ui_wall_time(void) { return g_host_wall_time ? g_host_wall_time : time(NULL); }
 void read_remote_battery(void) {}
@@ -20,6 +21,9 @@ bool fb_can_animate(void) { return false; }
 bool frame_timing_enabled(void) { return false; }
 void frame_timing_record(const frame_timing_t *t) { (void)t; }
 void set_backlight_level(int level) { (void)level; }
+void remote_refresh_button_backlight(void) {}
+void reset_idle_timer(void) { g_last_activity_time = ui_wall_time(); }
+bool remote_suspend_blocked(void) { return false; }
 void trigger_manual_suspend_to_ram(void) {}
 void remote_hardware_cleanup(void) {}
 void init_gyro_interrupt(void) {}

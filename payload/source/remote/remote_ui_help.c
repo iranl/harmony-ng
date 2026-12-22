@@ -2,6 +2,7 @@
  * except power toggles, then the remote asks about each device with only a power toggle; on
  * "No" the Hub sends the toggle. Help covers the content area until it finishes. */
 #include "remote_ui.h"
+#include "remote_screensaver.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 
@@ -59,6 +60,7 @@ bool ui_help_active(void) {
 
 void ui_help_start(void) {
     if (!remote_activity_running()) return;
+    remote_saver_dismiss();
     pthread_mutex_lock(&s_help_lock);
     memset(&s_help, 0, sizeof(s_help));
     snprintf(s_help.act_id, sizeof(s_help.act_id), "%s", g_active_activity_id);

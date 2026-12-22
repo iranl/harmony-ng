@@ -167,9 +167,13 @@ int main(void) {
     }
     FILE *f=fopen(SETTINGS_CONFIG_FILE,"w");assert(f);fputs("battery_display=99\n",f);fclose(f);
     g_battery_display=0;load_settings_conf();assert(g_battery_display==0);
-    assert(get_settings_sub_count()==6);
-    for (int row = 0; row < 6; row++)
-        assert(settings_item_at(120, SETTINGS_LIST_Y + 21 + row * 42) == row);
-    printf("PASS: %d icon/percentage pairs, identical pixels outside 21x11 battery slot; centred titles, markers and full warning text; one read; no simultaneous icon; seven-language translations, Power screen values/icons; setting cycle/persistence/range/geometry\n",cases);
+    assert(get_settings_sub_count()==7);
+    for (int row = 0; row < 7; row++) {
+        int hits = 0;
+        for (int y = SETTINGS_LIST_Y; y < 318; y++)
+            if (settings_item_at(120, y) == row) hits++;
+        assert(hits >= 25);
+    }
+    printf("PASS: %d icon/percentage pairs, identical pixels outside original battery slot; full warning text; one read; no simultaneous icon; seven-language translations, Power screen values/icons; setting cycle/persistence/range/geometry\n",cases);
     free(before);free(g_fb_mem);
 }
