@@ -463,6 +463,37 @@ class UpdateTrial(unittest.TestCase):
         lock.unlink()
         self.assert_is_going_back("hub_daemon")
 
+    def test_an_update_that_ends_after_the_limit(self):
+        """It has just stopped the services for the restart: the trial begins again"""
+        limit = 10
+        self.updated(UPDATE_TRIAL_GOOD_SECS="3", UPDATE_TRIAL_LIMIT_SECS=str(limit))
+        lock = self.root / "tmp/ota_update.lock/pid"
+        self.u.write(lock, f"{os.getpid()}\n")
+        time.sleep(limit + 2)
+        subprocess.run([str(self.data / "init.sh"), "stop"], env=self.env(), timeout=30)
+        lock.unlink()
+        time.sleep(3)
+        self.start_services()
+        self.trial_ends()
+        self.assertEqual(self.program_set(), "new")
+        self.assertEqual(self.rolled_back(), {})
+
+    def test_an_update_while_the_files_go_back(self):
+        """Half renamed, they are not another install: the update is refused, and going back ends"""
+        hold = self.root / "hold"
+        self.fake("mv", f'case "$last" in */bin/hub_rf) while [ -f {hold} ] && [ -f {self.prev}/back ]; do '
+                        f'touch {hold}ing; sleep 0.1; done ;; esac')
+        hold.touch()
+        self.service("hub_daemon", "new", "crash")
+        self.updated()
+        self.wait((self.root / "holding").exists, LIMIT + 10, "it does not go back")
+        self.assertEqual(self.program_set(), "mixed")
+        r = self.update()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(f"going back from v{tua.NEW_VER}", r.stdout)
+        hold.unlink()
+        self.assert_is_going_back("hub_daemon")
+
     def test_an_update_that_starts_while_the_watcher_looks(self):
         """After its first look at the lock: it does not go back under the running update"""
         self.service("hub_daemon", "new", "crash")
@@ -557,16 +588,27 @@ class UpdateTrial(unittest.TestCase):
     def test_the_running_activity_and_the_remotes_number_do_not_go_back(self):
         self.u.write(self.data / "current_activity", "-1\n")
         self.u.write(self.data / "config_version", "7\n")
+        self.u.write(self.data / "remote_plugins.json", "no app\n")
+        self.u.write(self.data / "ethernet.conf", "address 1\n")
         self.at_the_fourth_start()
         self.u.write(self.data / "current_activity", "tv\n")
         self.u.write(self.data / "config_version", "255\n")
-        image = self.root / "tmp/remote_ui.ota.gz"
-        self.u.write(image, "the new version's\n")
+        self.u.write(self.data / "remote_plugins.json", "one app\n")
+        self.u.write(self.data / "ethernet.conf", "address 2\n")
+        self.u.write(self.data / "ethernet.conf.prev", "address 1\n")
+        images = [self.root / "tmp" / name for name in (
+            "remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig", "remote_ui.ota.channel",
+            "remote_ui-shared.ota.gz", "remote_ui-shared.ota.channel")]
+        for image in images:
+            self.u.write(image, "the new version's\n")
         self.assertEqual(self.boot_trial(), 0)
         self.assert_old_is_back()
         self.assertEqual((self.data / "current_activity").read_text(), "tv\n")
         self.assertEqual((self.data / "config_version").read_text(), "1\n", "one that no remote has")
-        self.assertFalse(image.exists(), "the old hub_rf would send it")
+        self.assertEqual((self.data / "remote_plugins.json").read_text(), "one app\n")
+        self.assertEqual((self.data / "ethernet.conf").read_text(), "address 2\n")
+        self.assertTrue((self.data / "ethernet.conf.prev").exists())
+        self.assertEqual([i.name for i in images if i.exists()], [], "the old hub_rf would send them")
 
     # --- a going back that does not finish ---
 
@@ -587,6 +629,15 @@ class UpdateTrial(unittest.TestCase):
         self.serve_version("2.9.10")
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_room_is_kept_for_going_back(self):
+        """The new version filled the flash: a link takes the room that was kept"""
+        self.at_the_fourth_start()
+        room = self.prev / "room"
+        self.assertEqual(room.stat().st_size, 64 * 1024)
+        self.fake("ln", f"[ -e {room} ] && exit 1")
+        self.assertEqual(self.boot_trial(), 0)
+        self.assert_old_is_back()
 
     def test_an_install_from_a_pc_before_going_back_ended(self):
         self.at_the_fourth_start()
@@ -625,6 +676,22 @@ class UpdateTrial(unittest.TestCase):
         (self.root / "fakebin/mv").unlink()
         subprocess.run(["sh", str(self.data / "finish_install.sh")], env=self.env(), timeout=60)
         self.assertEqual(self.program_set(), "old")
+        self.settings["mqtt.json"] = "changed later\n"
+        self.u.write(self.data / "mqtt.json", "changed later\n", 0o600)
+        self.u.write(self.data / "config/later.json", "new later\n")
+        self.power_cut()
+        self.assertEqual(self.boot_trial(), 0)
+        self.assert_old_is_back()
+        self.assertEqual((self.data / "config/later.json").read_text(), "new later\n")
+        self.assertEqual(self.rolled_back()["reason"], "starts")
+
+    def test_a_rename_that_fails_until_the_next_start(self):
+        """The services run meanwhile and write settings: the next start still ends it, and these stay"""
+        self.at_the_fourth_start()
+        self.fake("mv", 'case "$last" in */bin/hub_rf) exit 1 ;; esac')
+        self.assertEqual(self.boot_trial(), 0)
+        (self.root / "fakebin/mv").unlink()
+        self.assertEqual(self.program_set(), "mixed")
         self.settings["mqtt.json"] = "changed later\n"
         self.u.write(self.data / "mqtt.json", "changed later\n", 0o600)
         self.u.write(self.data / "config/later.json", "new later\n")
@@ -706,6 +773,37 @@ class UpdateTrial(unittest.TestCase):
     def test_a_cut_at_each_rename_of_the_update(self):
         self.assertEqual(self.cut_each_step_of_the_update("mv"), {"old", "new"})
 
+    def test_a_cut_at_each_rename_of_an_update_during_the_trial(self):
+        """The version that is in place is on trial, under its own name, and can still go back"""
+        self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
+        self.wait(lambda: (self.prev / "settings").exists(), 5, "the settings are kept")
+        kept = self.save()
+        self.serve_version("2.9.10")
+        self.u.write(self.root / "fakebin/sleep", tua.NOOP, 0o755)
+        seen = set()
+        call = 0
+        rc = -9
+        while rc != 0:
+            self.restore(kept)
+            (self.root / "tmp/harmony_kernel_incomplete").touch()   # what lets another version in
+            if call == 0:   # first a cut right before the switch, where all of the trial names the new version
+                self.fake("rm", f'[ "$last" != {self.prev}/boots ] || kill -9 0')
+            else:
+                self.cutting("mv")
+            rc = self.update(UPD_CUT=str(call)).returncode
+            (self.root / "fakebin" / ("mv" if call else "rm")).unlink()
+            with self.subTest(call=call):
+                self.assertIn(rc, (0, -9) if call else (-9,))
+                call += 1
+                self.power_cut()
+                self.assertEqual(self.boot_trial(), 0)
+                self.kill_all()
+                version = "2.9.10" if "2.9.10" in (self.data / "network_manager.sh").read_text() else tua.NEW_VER
+                seen.add(version)
+                self.assertEqual((self.prev / "version").read_text().strip(), version)
+                self.assertEqual((self.prev / "prev_version").read_text().strip(), tua.OLD_VER)
+        self.assertEqual(seen, {tua.NEW_VER, "2.9.10"})
+
     def test_no_room_for_the_settings(self):
         self.service("hub_daemon", "new", "crash")
         self.fake("cp", 'case "$*" in "-p "*) exit 1 ;; esac')
@@ -714,6 +812,14 @@ class UpdateTrial(unittest.TestCase):
     def test_a_setting_that_is_not_copied_whole(self):
         self.fake("cp", 'case "$*" in "-p "*/mqtt.json\\ *) echo half > "$last"; exit 0 ;; esac')
         self.no_way_back()
+
+    def test_a_setting_that_is_written_during_its_copy(self):
+        """The third try has it whole"""
+        tries = self.root / "tries"
+        self.fake("cp", f'case "$*" in "-p "*/mqtt.json\\ *) echo >> {tries}; [ $(wc -l < {tries}) -lt 3 ] && '
+                        '{ echo half > "$last"; exit 0; } ;; esac')
+        self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
+        self.assertEqual((self.prev / f"files{self.data}/mqtt.json").read_text(), "secret\n")
 
     def no_way_back(self):
         self.updated()
@@ -813,9 +919,16 @@ class UpdateTrial(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "list").read_text(), before)
         self.assertEqual((self.prev / "prev_version").read_text().strip(), tua.OLD_VER)
+        # and with half a kernel, which must not wait for the end of the trial
+        (self.data / "kernel_retry").unlink(missing_ok=True)
+        (self.root / "tmp/harmony_kernel_incomplete").touch()
+        self.assertEqual(self.running("update_trial.sh"), 1)
+        r = self.update()
+        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_an_update_killed_before_it_started_the_services(self):
         """No watcher runs. The same version finishes the update, another one waits for a restart"""
+        reboot = (self.data / "safe_reboot.sh").read_text()
         self.updated()
         self.kill_all()
         self.serve_version("2.9.10")
@@ -826,14 +939,18 @@ class UpdateTrial(unittest.TestCase):
         kept = self.save()
         (self.root / "tmp/harmony_kernel_incomplete").touch()
         (self.prev / "boots").write_text("2\n")
+        (self.prev / "back").write_text("starts\n")   # a going back that a cut ended before it began
+        del self.u.new_files["scripts/safe_reboot.sh"]   # this version does not bring it, the first one did
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "version").read_text().strip(), "2.9.10")
         self.assertFalse((self.prev / "boots").exists(), "it has three starts of its own")
+        self.assertFalse((self.prev / "back").exists(), "it is judged itself")
         self.kill_all()
         (self.prev / "boots").write_text("3\n")
         self.assertEqual(self.boot_trial(), 0)
         self.assert_old_is_back()
+        self.assertEqual((self.data / "safe_reboot.sh").read_text(), reboot)
         self.restore(kept)
         self.u.write(self.data / "VERSION", tua.OLD_VER + "\n")
         self.serve_version(tua.NEW_VER)

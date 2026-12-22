@@ -949,13 +949,17 @@ Returns running version, commit hash, build date, architecture, and whether an u
   settings back and starts them. Changes made to the settings during the trial are lost then: a
   setting that was added goes, an access token or account that was removed and a password that was
   changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
-  again. The running activity stays, and the remotes get their configuration again. The web UI,
-  Wi-Fi, plugins, and the Linux 6.18 kernel and root file system stay the new ones. During the
-  trial the previous files are in `/data/harmony/update_prev` (hard links, so the programs need no
-  room beyond the update's own), another version is refused (`failed`), and `update_state` is
-  `idle`. When there is no room to go back, the new version stays, `/tmp/harmony-init.log` says so,
-  and any update can be installed. The Hub does not try again later, as that would replace the
-  settings changed since. The version that came back is not on trial, and the Hub installs nothing
+  again. The running activity and the record of the apps on the remotes stay, and the remotes get
+  their configuration again. The web UI, the network settings (Wi-Fi, Ethernet), plugins, and the
+  Linux 6.18 kernel and root file system stay as they are. During the trial the previous files are
+  in `/data/harmony/update_prev` (hard links: beyond the update's own room it takes only the
+  settings and 64 KB kept for going back), and `update_state` is `idle`. Every update is refused
+  then (`failed`), with two exceptions: the version on trial when its kernel was not written or
+  its update was cut, and any version while the kernel is incomplete and nothing watches the trial,
+  as that Hub must not restart. When there is no room to go back, the new version stays,
+  `/tmp/harmony-init.log` says so, and any update can be installed: over SSH or from a PC when it is
+  `hub_daemon` that does not run, as there is no web UI then. The Hub does not try again later, as
+  that would replace the settings changed since. The version that came back is not on trial, and the Hub installs nothing
   by itself, so it never goes back and forth. An update cannot go back when it crosses to another
   platform, or when the previous files or the settings could not be kept (no room): it is installed
   all the same, and its output or `/tmp/harmony-init.log` says so.

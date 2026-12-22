@@ -2720,12 +2720,15 @@ apply_locked() {
   # before platform_guard reads its record
   stage_recover
   # An update killed whole (no trap ran) and no restart since: a switch it had begun is finished,
-  # the new files it had only written go
-  if [ -e "$SWITCH_LIST" ] && [ -f /data/harmony/finish_install.sh ]; then
-    sh /data/harmony/finish_install.sh
+  # the new files it had only written go. Not the switch with which the Hub goes back right now.
+  _why=""
+  if [ -e "$SWITCH_LIST" ] && ! { [ -f "$TRIAL" ] && _why=$(sh "$TRIAL" refuses); }; then
+    [ -f /data/harmony/finish_install.sh ] && sh /data/harmony/finish_install.sh
+    [ -e "$SWITCH_LIST" ] &&
+      _why="The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
   fi
-  if [ -e "$SWITCH_LIST" ]; then
-    echo "[-] The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
+  if [ -n "$_why" ]; then
+    echo "[-] $_why"
     set_update_state failed
     rm -f /tmp/hub_updating.flag 2>/dev/null
     rm -rf "$APPLY_LOCK" 2>/dev/null
