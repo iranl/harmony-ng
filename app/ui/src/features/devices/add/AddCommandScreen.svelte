@@ -396,6 +396,7 @@
             {choice}
             test={(code) => blast(device, code)}
             add={(fields) => add(device, choice, fields)}
+            addAll={(all) => addAll(device, choice, all)}
           />
         </div>
         <div

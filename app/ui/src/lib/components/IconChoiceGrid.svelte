@@ -18,6 +18,9 @@
   import trash from '@phosphor-icons/core/assets/regular/trash.svg?raw';
   import { SvelteSet } from 'svelte/reactivity';
   import { phosphorPaths } from '../icons/phosphor';
+  import { appHubHttp } from '../services/app-hub';
+  import type { HubImageHttp } from '../services/hub-images';
+  import HubImage from './HubImage.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
 
@@ -35,9 +38,19 @@
     /** Deletes a `deletable` choice; its button is named by `deleteLabel`. */
     ondelete?: (choice: IconChoice) => void;
     deleteLabel?: (choice: IconChoice) => string;
+    /** The Hub the images are on. */
+    http?: HubImageHttp;
   }
 
-  let { label, choices, value, onchange, ondelete, deleteLabel }: Props = $props();
+  let {
+    label,
+    choices,
+    value,
+    onchange,
+    ondelete,
+    deleteLabel,
+    http = appHubHttp,
+  }: Props = $props();
 
   const name = $props.id();
   const trashPaths = phosphorPaths(trash);
@@ -60,13 +73,11 @@
         {#if choice.image && !broken.has(choice.image)}
           <!-- On a dark square, as the remote's screen shows it: most icons are white. -->
           <span class="frame">
-            <img
+            <HubImage
               src={choice.image}
               alt=""
-              width="24"
-              height="24"
-              loading="lazy"
-              decoding="async"
+              size={24}
+              {http}
               onerror={() => broken.add(choice.image!)}
             />
           </span>
@@ -147,10 +158,6 @@
 
   :global([data-theme='light']) .frame {
     background: var(--inverse);
-  }
-
-  .frame img {
-    object-fit: contain;
   }
 
   .name,

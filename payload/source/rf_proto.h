@@ -145,7 +145,7 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 /* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#682, #351),
- * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#946), 0x40-0x42 and 0x44-0x45
+ * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
  * remote plugins (package transfer, plugin control and data). */
 /* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
  * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
@@ -260,7 +260,7 @@
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
- * #682/#351, #875 and #946). 0 from older remotes. */
+ * #682/#351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock

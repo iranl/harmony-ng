@@ -296,6 +296,7 @@
       {onchange}
       ondelete={(choice) => (deleting = choice)}
       deleteLabel={(choice) => t('icon_picker.delete', { name: choice.label })}
+      {http}
     />
   {/if}
   {#if matches.length > shown}

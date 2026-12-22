@@ -10,7 +10,7 @@ import {
   type ClimateChoice,
 } from './climate';
 
-const commands = parseIrFile('smartir', smartIrAcFixture);
+const commands = parseIrFile('smartir', smartIrAcFixture).filter(({ code }) => code !== '');
 const options = climateOptions(commands)!;
 const matching = (choice: ClimateChoice) =>
   commands.filter((command) => climateMatch(command, choice)).map(({ name }) => name);
