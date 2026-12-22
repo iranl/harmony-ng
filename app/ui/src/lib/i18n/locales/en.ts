@@ -2985,6 +2985,7 @@ const en = {
     key_green: 'Green',
     key_yellow: 'Yellow',
     key_blue: 'Blue',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Watchlist',
     key_assistant: 'Assistant',
     key_settings: 'Settings',

@@ -3056,6 +3056,7 @@ const nl: Catalog = {
     key_green: 'Groen',
     key_yellow: 'Geel',
     key_blue: 'Blauw',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Kijklijst',
     key_assistant: 'Assistent',
     key_settings: 'Instellingen',

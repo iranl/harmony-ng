@@ -3058,6 +3058,7 @@ const fr: Catalog = {
     key_green: 'Vert',
     key_yellow: 'Jaune',
     key_blue: 'Bleu',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Liste de favoris',
     key_assistant: 'Assistant',
     key_settings: 'Réglages',

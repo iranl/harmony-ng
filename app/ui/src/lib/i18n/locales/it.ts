@@ -3033,6 +3033,7 @@ const it: Catalog = {
     key_green: 'Verde',
     key_yellow: 'Giallo',
     key_blue: 'Blu',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Lista da guardare',
     key_assistant: 'Assistente',
     key_settings: 'Impostazioni',
