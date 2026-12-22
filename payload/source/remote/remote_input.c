@@ -390,6 +390,31 @@ static void tile_off(bool from_ok) {
     trigger_activity_switch("-1", "PowerOff");
 }
 
+bool remote_confirm_touchscreen_ok(int code, int value) {
+    if (value != 1 || (code != KEY_ENTER && code != KEY_OK) ||
+        g_current_view != VIEW_ACTIVITIES) return false;
+
+    uint64_t now = get_monotonic_ms();
+
+    if (g_theme.footer_navigation && remote_activity_running() &&
+        power_tile_pending(now)) {
+        tile_off(true);
+        return true;
+    }
+
+    if (g_confirm_pending_idx >= 0 &&
+        g_confirm_pending_idx < g_activity_count &&
+        now < g_confirm_pending_deadline_ms) {
+        int idx = g_confirm_pending_idx;
+        ui_clear_activity_confirm();
+        trigger_activity_switch(g_activities[idx].id,
+                                g_activities[idx].name);
+        return true;
+    }
+
+    return false;
+}
+
 static bool stock_power_hit(int idx, int x, int y) {
     /* Only the footer List draws the running row's power icon; Grid and Carousel tiles have none. */
     if (!home_scrolls_continuously() || home_layout_is_grid()) return false;

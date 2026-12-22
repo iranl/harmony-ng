@@ -234,29 +234,21 @@ static void hard_key(int code,int down) {
     if(!down && remote_release_held_rf_key(code)) return;
     if(!down && code==nav_hold) nav_hold=0;
     if(swallowed[code]) {
-        swallowed[code]=false;
-        if(!down) return;
+        swallowed[code]=(down == 2);
+        if(down != 1) return;
     }
     if(input_locked()) return;
-    if(down && (ui_charging_page_dismiss() || ui_key_hint_dismiss())) {
+    if(down == 1 && (ui_charging_page_dismiss() || ui_key_hint_dismiss())) {
         swallowed[code]=true;
         return;
     }
-    if(down) ui_link_panel_dismiss(); /* the key still acts */
+    if(down == 1) ui_link_panel_dismiss(); /* the key still acts */
     if(g_menu_open && down && ui_menu_handle_key(code)) return;
     if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
     if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
-    /* Physical OK confirms a pending touchscreen activity switch. */
-    if(down == 1 && (code == 28 || code == 352) &&
-       g_current_view == VIEW_ACTIVITIES &&
-       g_confirm_pending_idx >= 0 &&
-       g_confirm_pending_idx < g_activity_count &&
-       get_monotonic_ms() < g_confirm_pending_deadline_ms) {
-        int idx = g_confirm_pending_idx;
+    /* Use the same touchscreen confirmation logic as the firmware. */
+    if(remote_confirm_touchscreen_ok(code,down)) {
         swallowed[code] = true;
-        ui_clear_activity_confirm();
-        trigger_activity_switch(g_activities[idx].id,
-                                g_activities[idx].name);
         return;
     }
     if((g_physical_nav_enabled && nav_key(code)) ||
@@ -267,8 +259,8 @@ static void hard_key(int code,int down) {
     }
     uint16_t rf=linux_to_harmony_rf_key(code);
     if(!rf) return;
-    if(down) remote_key_down(rf);
-    else if(!remote_key_trigger(rf)) remote_key_up(rf);
+    if(down == 1) remote_key_down(rf);
+    else if(down == 0 && !remote_key_trigger(rf)) remote_key_up(rf);
 }
 API void key(int code,int down,int cancel) {
     if(code==-1) { /* Explicit simulator Back shortcut. The physical Back key sends RF. */

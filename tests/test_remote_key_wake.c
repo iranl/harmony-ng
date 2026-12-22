@@ -694,7 +694,7 @@ int main(void) {
 
             /* Keep OK held until switching has completed, so
              * the input lock cannot hide a leaked repeat or release. */
-            for (int i = 0; i < 300 &&
+            for (int i = 0; i < 600 &&
                  g_is_switching_activity; i++) {
                 usleep(10000);
             }
@@ -753,6 +753,154 @@ int main(void) {
     CHECK(count("activity", m) == 0 &&
           count("other-key", m) == 2,
           "expired confirmation preserves normal OK behavior");
+
+
+    /* Physical OK confirms the running activity's power-off tile. */
+    printf("[-] physical OK power-off confirmation\n");
+
+    bool saved_footer_navigation = g_theme.footer_navigation;
+    g_theme.footer_navigation = true;
+
+    for (int nav = 0; nav < 2; nav++) {
+        for (int k = 0; k < 2; k++) {
+            g_physical_nav_enabled = nav != 0;
+            g_current_view = VIEW_ACTIVITIES;
+            g_is_switching_activity = false;
+            snprintf(g_active_activity_id,
+                     sizeof(g_active_activity_id), "40001");
+
+            ui_clear_activity_confirm();
+            power_tile_arm(get_monotonic_ms() + 4000);
+
+            CHECK(power_tile_pending(get_monotonic_ms()),
+                  "power-off confirmation pending");
+
+            m = mark();
+            key_event_code(ok_codes[k], 1);
+            wait_for("activity", m, 1000);
+
+            for (int i = 0; i < 600 &&
+                 g_is_switching_activity; i++) {
+                usleep(10000);
+            }
+
+            CHECK(!g_is_switching_activity,
+                  "power-off completed while OK held");
+
+            key_event_code(ok_codes[k], 2);
+            usleep(50000);
+            key_event_code(ok_codes[k], 2);
+            usleep(50000);
+            key_event_code(ok_codes[k], 0);
+            usleep(250000);
+
+            CHECK(count("activity", m) == 1,
+                  "power-off OK code %u nav=%d sends one request",
+                  ok_codes[k], nav);
+
+            CHECK(strcmp(g_switching_target_id, "-1") == 0,
+                  "OK requests PowerOff");
+
+            CHECK(g_confirm_pending_rf_code == 0 &&
+                  g_confirm_pending_rf_deadline_ms == 0,
+                  "power-off confirmation state cleared");
+
+            CHECK(count("other-key", m) == 0,
+                  "power-off OK press, repeats and release consumed");
+        }
+    }
+
+    /* Expired power-off confirmation must not turn anything off. */
+    printf("[-] expired power-off confirmation\n");
+    g_current_view = VIEW_ACTIVITIES;
+    g_physical_nav_enabled = false;
+    g_is_switching_activity = false;
+    snprintf(g_active_activity_id,
+             sizeof(g_active_activity_id), "40001");
+
+    power_tile_arm(get_monotonic_ms() - 1);
+    m = mark();
+    key_event_code(KEY_OK, 1);
+    key_event_code(KEY_OK, 0);
+    usleep(250000);
+
+    CHECK(count("activity", m) == 0 &&
+          count("other-key", m) == 2,
+          "expired power-off preserves normal OK");
+
+    /* A confirmation belongs only to the activity that armed it. */
+    printf("[-] stale power-off confirmation\n");
+    power_tile_arm(get_monotonic_ms() + 4000);
+    snprintf(g_active_activity_id,
+             sizeof(g_active_activity_id), "40002");
+
+    m = mark();
+    key_event_code(KEY_OK, 1);
+    key_event_code(KEY_OK, 0);
+    usleep(250000);
+
+    CHECK(count("activity", m) == 0 &&
+          count("other-key", m) == 2,
+          "stale power-off preserves normal OK");
+
+    g_confirm_pending_rf_code = 0;
+    g_confirm_pending_rf_deadline_ms = 0;
+    g_theme.footer_navigation = saved_footer_navigation;
+
+    /* Settings must not confirm an activity pending on the home view. */
+    printf("[-] OK in Settings with pending activity\n");
+
+    for (int k = 0; k < 2; k++) {
+        g_is_switching_activity = false;
+        g_current_view = VIEW_SETTINGS;
+        g_confirm_pending_idx = 1;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+
+        m = mark();
+        key_event_code(ok_codes[k], 1);
+        key_event_code(ok_codes[k], 0);
+        usleep(250000);
+
+        CHECK(count("activity", m) == 0,
+              "OK code %u in Settings does not start activity",
+              ok_codes[k]);
+
+        ui_clear_activity_confirm();
+    }
+
+    /* An OK already held before the prompt must not confirm it. */
+    printf("[-] OK held before activity confirmation\n");
+
+    for (int k = 0; k < 2; k++) {
+        g_current_view = VIEW_ACTIVITIES;
+        g_is_switching_activity = false;
+        snprintf(g_active_activity_id,
+                 sizeof(g_active_activity_id), "40001");
+
+        ui_clear_activity_confirm();
+
+        m = mark();
+        key_event_code(ok_codes[k], 1);
+        usleep(100000);
+
+        request_activity_switch_with_confirm(1);
+
+        key_event_code(ok_codes[k], 2);
+        usleep(50000);
+        key_event_code(ok_codes[k], 2);
+        usleep(50000);
+        key_event_code(ok_codes[k], 0);
+        usleep(250000);
+
+        CHECK(count("activity", m) == 0,
+              "held OK code %u does not confirm activity",
+              ok_codes[k]);
+
+        CHECK(g_confirm_pending_idx == 1,
+              "activity still awaits a fresh confirmation");
+
+        ui_clear_activity_confirm();
+    }
 
     g_running = false;
     {

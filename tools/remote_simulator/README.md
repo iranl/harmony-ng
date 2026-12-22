@@ -33,6 +33,28 @@ See the [high-speed UI iteration loop guide](../../docs/FIRMWARE_UI_ITERATION_LO
 
 Writing validation evidence needs `pngjs` to decode the independent CLI PNG. The browser test also needs `playwright` and a local Chrome installation (or set `SIM_BROWSER=msedge`). Use existing local modules via NODE_PATH. For a private MCP client use [the example](mcp.example.json) with the absolute path to your compiled executable. For shared access replace its empty args with `["--attach","INSTANCE_UUID"]`. No global config is needed.
 
+### Physical OK confirmation regression
+
+Build the current worktree using a fresh build ID, prepare
+an isolated power-off fixture, and run the targeted regression:
+
+    node build.mjs ../.. ok-review
+    node prepare-ok-power-fixture.mjs ok-review ok-power
+    node test-ok-confirmation.mjs ok-review ok-power
+
+The fixture preparation preserves the original build and firmware,
+adds a synthetic power-off confirmation rule for activity 1, and
+records the modified asset digest. Use fresh build IDs.
+
+The regression exercises KEY_ENTER and KEY_OK with Physical Button
+Nav enabled and disabled. It checks activity and power-off
+confirmation, held-key repeats, release suppression, and restoration
+of normal RF Select behavior.
+
+The complete run performs 64 checks. These targeted tests use the
+local Runtime directly and require no Rust adapter, physical remote
+or Hub. They do not replace the full MCP acceptance suite.
+
 ## Operate a handset
 
 Theme choices come from the selected build. Firmware with the new picker offers Dark, Light, Colourful, Aurora, Dusk, Tide and Classic. In Settings → Display → Theme, open Colour to preview swatches. Changing the theme only affects the current session. The simulated remote never writes its preferences to a physical device or a Hub.

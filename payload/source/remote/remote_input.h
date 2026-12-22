@@ -25,6 +25,10 @@ void remote_haptic_tap(void);
 uint16_t linux_to_harmony_rf_key(int code);
 #define PAIR_COMBO_HOLD_MS 3000
 
+/* A fresh physical OK press confirms a pending touchscreen activity
+ * switch or power-off tile. True means the key was consumed locally. */
+bool remote_confirm_touchscreen_ok(int code, int value);
+
 void handle_navigation_key(int code, int value);
 void pair_combo_key_event(int code, int value);
 bool pair_combo_active(void);

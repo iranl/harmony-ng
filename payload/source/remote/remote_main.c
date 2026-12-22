@@ -1081,20 +1081,10 @@ int main(int argc, char **argv) {
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
-                    /* Physical OK confirms a pending touchscreen activity switch,
-                     * independently of the physical navigation setting.
-                     * Consume the press, repeats and release locally. */
-                    if (ev.value == 1 &&
-                        (ev.code == KEY_ENTER || ev.code == KEY_OK) &&
-                        g_current_view == VIEW_ACTIVITIES &&
-                        g_confirm_pending_idx >= 0 &&
-                        g_confirm_pending_idx < g_activity_count &&
-                        get_monotonic_ms() < g_confirm_pending_deadline_ms) {
-                        int idx = g_confirm_pending_idx;
+                    /* Consume a confirming OK press, repeats and release locally,
+                     * independently of the physical navigation setting. */
+                    if (remote_confirm_touchscreen_ok(ev.code, ev.value)) {
                         key_set_swallowed(ev.code, true);
-                        ui_clear_activity_confirm();
-                        trigger_activity_switch(g_activities[idx].id,
-                                                g_activities[idx].name);
                         continue;
                     }
 
