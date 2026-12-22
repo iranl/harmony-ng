@@ -247,6 +247,13 @@
   background: rgba(255, 209, 102, 0.45) !important;
   box-shadow: 0 0 14px rgba(255, 209, 102, 0.8) !important;
 }
+/* the key the Hub is receiving right now (live key feedback): brighter than selected and mapped */
+.b25-hotspot.pressed {
+  border-color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.6) !important;
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.95) !important;
+  transform: scale(1.1);
+}
 .b25-hotspot.mapped {
   border-color: var(--success);
   background: rgba(6, 214, 160, 0.26);

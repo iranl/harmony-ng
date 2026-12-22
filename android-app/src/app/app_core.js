@@ -364,6 +364,9 @@ export class HarmonyAppCore {
         if (changed && this.currentTab === 'overview') this.loadDashboard();
         if (changed && this.currentTab === 'activities') this.loadActivitiesView();
         this.refreshActivityState();
+      } else if (data.type === 'button') {
+        /* a key of the Bluetooth remote: lit on its page (app_remotes_b25.js) */
+        this.onB25ButtonEvent?.(data);
       } else if (data.type === 'sleep_timer') {
         this.setSleepTimerState(data);
       } else if (data.type === 'snapshot') {

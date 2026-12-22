@@ -592,4 +592,40 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
   }
 
+  // A key of the Bluetooth remote, pushed by the Hub on its WebSocket (docs/API.md 10.13): the key
+  // is lit from its press until its release (a quick tap stays lit long enough to be seen), and a
+  // line names the key the Hub received. Only a Bluetooth remote's keys count; a key the page does
+  // not show (hidden for the chosen model, or none by that name) is named as such, not lit.
+  onB25ButtonEvent(ev) {
+    if (!ev || ev.source !== 'bt_remote' || !ev.button) return;
+    if (ev.action !== 'press' && ev.action !== 'release') return;
+    const spot = [...document.querySelectorAll('.b25-hotspot')].find(b => b.getAttribute('data-btn') === ev.button);
+    const line = document.getElementById('b25LastKey');
+    const shown = Boolean(spot && spot.style.display !== 'none');
+    const lit = this._b25Lit || (this._b25Lit = {});
+    const MIN_LIT_MS = 300;
+    const FAILSAFE_MS = 10000;   // a release that never came
+    if (ev.action === 'press') {
+      if (line) {
+        const note = shown ? '' : ` ${spot ? t('b25_key_hidden') : t('b25_key_unknown')}`;
+        line.textContent = `${t('b25_key_received')} ${ev.button}${note}`;
+      }
+      if (!shown) return;
+      const prev = lit[ev.button];
+      if (prev) clearTimeout(prev.timer);
+      spot.classList.add('pressed');
+      lit[ev.button] = { at: Date.now(), timer: setTimeout(() => this._b25Unlight(ev.button), FAILSAFE_MS) };
+    } else if (lit[ev.button]) {
+      const entry = lit[ev.button];
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => this._b25Unlight(ev.button), Math.max(0, MIN_LIT_MS - (Date.now() - entry.at)));
+    }
+  }
+
+  _b25Unlight(btnId) {
+    delete (this._b25Lit || {})[btnId];
+    document.querySelectorAll('.b25-hotspot').forEach(b => {
+      if (b.getAttribute('data-btn') === btnId) b.classList.remove('pressed');
+    });
+  }
 }
