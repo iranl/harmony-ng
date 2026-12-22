@@ -4710,7 +4710,7 @@ paths:
                 touchSensitivity: {type: integer, default: 2, minimum: 1, maximum: 3}
                 remoteMode: {type: integer, description: "Ignored: always saved and sent as 0"}
                 usbEth: {type: boolean, default: false}
-                physicalNavEnabled: {type: boolean, deprecated: true, description: "Not stored. true gives the default navigation keys (navKeys) to every activity of a map without any"}
+                physicalNavEnabled: {type: boolean, deprecated: true, description: "Not stored, except while its keys cannot be written (the map cannot be read or saved): then kept for the next start of hub_rf, until a POST of false or until the map has navigation keys. true gives the default navigation keys (navKeys) to every activity of a map without any"}
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
                 language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}

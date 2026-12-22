@@ -395,6 +395,78 @@ int main(void) {
           !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
           "the map readable again, the next start migrates the kept switch");
 
+    /* a kept switch (slot 5, map unreadable) ends when it should: turned off by an older client,
+     * or once the map has keys. And a backup reporting it on with the map unreadable stores it. */
+    {
+        char r5[512];
+        const char *p5;
+#define POST5(body_text)                                                                                        \
+    (p5 = (body_text),                                                                                          \
+     snprintf(r5, sizeof(r5), "POST /api/rf/remote-config?slot=5 HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n%s", \
+              strlen(p5), p5),                                                                                  \
+     api_body(r5, body, sizeof(body)))
+        uint8_t b5[25];
+        memcpy(b5, bk, sizeof(b5));
+        const char *bad_map = "{\"activities\": {\"10\":";
+        const char *kept = "{\"physicalNavEnabled\": true, \"layout\": \"grid\"}";
+
+        /* turned off by an older client (the legacy web UI and the Android app send false) */
+        write_file("/data/harmony/remote_slot5_map.json", bad_map);
+        write_file("/data/harmony/remote_slot5_config.json", kept);
+        st = POST5("{\"touchEnabled\":true,\"layout\":\"grid\",\"physicalNavEnabled\":false}");
+        CHECK(st == 200 && !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "a kept switch: a POST of false turns it off");
+        write_file("/data/harmony/remote_slot5_map.json", "{\"activities\": {}}");
+        v0 = g_config_version;
+        CHECK(rf_nav_migrate_at_start() == 0 && strcmp(map_nav(5, "-1", "up"), "") == 0,
+              "and the next start, the map good again, gives no keys");
+
+        /* keys given by a POST of true before the next start: the switch goes, so a later removal
+         * of every navigation key is not undone by a start */
+        write_file("/data/harmony/remote_slot5_config.json", kept);
+        st = POST5("{\"touchEnabled\":true,\"layout\":\"grid\",\"physicalNavEnabled\":true}");
+        CHECK(st == 200 && strcmp(map_nav(5, "-1", "up"), "RockerUp") == 0 &&
+                  !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "a kept switch: a POST of true gives the keys and the switch goes");
+        write_file("/data/harmony/remote_slot5_map.json", "{\"activities\": {}}"); /* the user removes them */
+        CHECK(rf_nav_migrate_at_start() == 0 && strcmp(map_nav(5, "-1", "up"), "") == 0,
+              "and the next start does not put removed keys back");
+
+        /* keys given by the remote's backup (mode 1) */
+        write_file("/data/harmony/remote_slot5_config.json", kept);
+        b5[22] = RF_NAV_KEYS_LEGACY;
+        save_remote_config_backup(5, b5);
+        CHECK(strcmp(map_nav(5, "-1", "up"), "RockerUp") == 0 &&
+                  !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "a kept switch: the backup (mode 1) gives the keys and the switch goes");
+
+        /* a save of other settings once the map has keys (from the button map) drops it too */
+        write_file("/data/harmony/remote_slot5_config.json", kept);
+        st = POST5("{\"touchEnabled\":true,\"layout\":\"grid\"}");
+        CHECK(st == 200 && !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "a kept switch: a settings save once the map has keys drops it");
+        save_remote_config_backup(5, b5); /* map has keys: mode 1 changes nothing */
+        write_file("/data/harmony/remote_slot5_config.json", kept);
+        b5[22] = RF_NAV_KEYS_NONE;
+        save_remote_config_backup(5, b5);
+        CHECK(!file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "a kept switch: a backup (mode 0) once the map has keys drops it");
+
+        /* the other way round: the backup reports the switch on, the map cannot be read and the
+         * settings hold no switch: it is stored, as a POST of true does */
+        write_file("/data/harmony/remote_slot5_map.json", bad_map);
+        write_file("/data/harmony/remote_slot5_config.json", "{\"layout\": \"grid\"}");
+        b5[22] = RF_NAV_KEYS_LEGACY;
+        save_remote_config_backup(5, b5);
+        CHECK(file_has("/data/harmony/remote_slot5_config.json", "physicalNavEnabled"),
+              "a backup (mode 1) whose map cannot be read stores the switch for the next start");
+        write_file("/data/harmony/remote_slot5_map.json", "{\"activities\": {}}");
+        CHECK(rf_nav_migrate_at_start() == 1 && strcmp(map_nav(5, "-1", "up"), "RockerUp") == 0 &&
+                  !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+              "and the next start migrates it");
+#undef POST5
+    }
+
     /* VERSION_REPORT payload[7] (rf_main.c): bits 16..23 of caps, RF_CAP_NAV_KEYS among them; the
      * version file keeps all 32 bits for the next start of hub_rf */
     {

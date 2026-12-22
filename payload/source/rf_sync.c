@@ -133,7 +133,8 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     /* p[22]: the remote's navigation keys. RF_NAV_KEYS_LEGACY is the old Physical Button Nav switch
      * on (an older remote's own setting, or a remote that has not had its keys from this Hub yet):
      * with no navigation keys in the map, every activity gets the switch's keys */
-    if (p[22] == RF_NAV_KEYS_LEGACY && rf_nav_keys_apply_legacy(slot) > 0) rf_config_version_bump();
+    int legacy_rc = p[22] == RF_NAV_KEYS_LEGACY ? rf_nav_keys_apply_legacy(slot) : 0;
+    if (legacy_rc > 0) rf_config_version_bump();
 
     int has_ui_opts = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
                        (g_remote_versions[slot - 1].caps & RF_CAP_ACT_UI_OPTS));
@@ -180,7 +181,10 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (!cJSON_GetObjectItem(root, "fontSize")) cJSON_AddStringToObject(root, "fontSize", "normal");
     if (!cJSON_GetObjectItem(root, "numpadEnabled")) cJSON_AddBoolToObject(root, "numpadEnabled", 1);
     if (!cJSON_GetObjectItem(root, "keyAckEnabled")) cJSON_AddBoolToObject(root, "keyAckEnabled", 0);
-    rf_nav_keep_legacy_switch(slot, root); /* a switch the migration kept stays until it succeeds */
+    /* the switch stays stored while its keys are not in the map: reported on now with a map that
+     * cannot be read or saved (as the settings route does), or one the start's migration kept */
+    if (legacy_rc < 0) cJSON_AddBoolToObject(root, "physicalNavEnabled", 1);
+    rf_nav_keep_legacy_switch(slot, root);
 
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

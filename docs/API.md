@@ -3857,7 +3857,8 @@ every setting each time.
     reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
     ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
     navigation keys to a map without any (7.6). Only while those keys cannot be written yet (the
-    map cannot be read or saved) is it kept, for the next start of `hub_rf`.
+    map cannot be read or saved) is it kept, for the next start of `hub_rf`; a POST of false
+    turns a kept one off, and it goes once the map has navigation keys.
     Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key

@@ -987,7 +987,8 @@ void *api_server_worker(void *arg) {
                             /* the old switch stays stored while its keys are not in the map: one the
                              * start's migration kept, or one posted now whose map could not be saved */
                             if (legacy_rc < 0) cJSON_AddBoolToObject(norm, "physicalNavEnabled", 1);
-                            rf_nav_keep_legacy_switch(slot, norm);
+                            /* a request that names the switch decided it: false turns a kept one off */
+                            if (!jpn) rf_nav_keep_legacy_switch(slot, norm);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);

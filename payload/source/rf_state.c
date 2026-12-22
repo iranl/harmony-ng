@@ -354,6 +354,14 @@ void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg)
     static const char *const fields[] = { "physicalNavEnabled", "physical_nav", "screen_nav_mode", NULL };
     if (!cJSON_IsObject(cfg) || slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     char path[192];
+    /* the switch has done its work once the map has navigation keys (given since, by a POST of
+     * the switch, the remote's backup or the button map): it goes now, not at the next start,
+     * which would put the old keys back after the user removed them */
+    snprintf(path, sizeof(path), "%s/remote_slot%d_map.json", harmony_dir, slot);
+    cJSON *map = nav_read_json(path);
+    int has_keys = cJSON_IsObject(map) && rf_map_has_nav_keys(map);
+    cJSON_Delete(map);
+    if (has_keys) return;
     snprintf(path, sizeof(path), "%s/remote_slot%d_config.json", harmony_dir, slot);
     cJSON *old = nav_read_json(path);
     for (int k = 0; cJSON_IsObject(old) && fields[k]; k++) {

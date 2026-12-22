@@ -178,6 +178,24 @@ int main(void) {
         cJSON_Delete(m3b);
     }
 
+    /* no activities.json at all (a Hub without activities): fine, Off gets the keys and the
+     * switch goes; it is not tried again at every start */
+    {
+        char h4[] = "/tmp/rf_navkeys4_XXXXXX";
+        if (!mkdtemp(h4)) { perror("mkdtemp"); return 1; }
+        put(h4, "remote_slot1_config.json", "{\"physicalNavEnabled\":true,\"layout\":\"grid\"}");
+        put(h4, "remote_slot1_map.json", "{\"activities\":{}}");
+        CHECK(rf_migrate_physical_nav_in(h4) == 1, "no activities.json: the migration changes the slot");
+        cJSON *c4 = get(h4, "remote_slot1_config.json");
+        cJSON *m4 = get(h4, "remote_slot1_map.json");
+        CHECK(m4 && strcmp(nav_of(m4, "-1", "up"), "RockerUp") == 0 && strcmp(nav_of(m4, "-1", "back"), "Ha3") == 0,
+              "no activities.json: Off has the keys");
+        CHECK(c4 && !cJSON_GetObjectItem(c4, "physicalNavEnabled") && cJSON_GetObjectItem(c4, "layout"),
+              "no activities.json: the switch is gone, the other settings stay");
+        cJSON_Delete(c4);
+        cJSON_Delete(m4);
+    }
+
     if (geteuid() != 0) {
         /* a map that may not be opened (EACCES) is not "no file": it is not written over */
         put(h2, "remote_slot5_map.json", "{\"activities\":{\"40001\":{\"VolumeUp\":{}}}}");

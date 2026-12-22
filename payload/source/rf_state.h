@@ -226,7 +226,9 @@ static inline int rf_map_entry_nav_only(const cJSON *aobj) {
 /* The old Physical Button Nav fields a slot's settings file still holds (the migration kept them:
  * the map could not be read or saved) copied into cfg, a new version of that file, so that its
  * writers (the settings route, the remote's backup) do not drop the switch before the next start
- * migrates it */
+ * migrates it. Nothing is copied once the slot's map has navigation keys: the switch is done.
+ * The settings route calls it only when the request names none of the switch's fields (one that
+ * does turns it on or off itself). */
 void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg);
 void rf_nav_keep_legacy_switch(int slot, cJSON *cfg); /* /data/harmony */
 /* whether a context of the map ("activities" -> id, "-1" included) has a navigation key */
