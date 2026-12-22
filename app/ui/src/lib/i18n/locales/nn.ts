@@ -2229,6 +2229,7 @@ const nn: Catalog = {
     next: 'Neste: {step}',
     next_short: 'Neste',
     save: 'Lagre aktivitet',
+    save_changes: 'Lagre endringar',
     name: 'Namn',
     name_required: 'Gi aktiviteten eit namn.',
     order: 'Visingsrekkjefølgje',

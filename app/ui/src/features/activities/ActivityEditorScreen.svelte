@@ -424,23 +424,38 @@
           {t('actions.back')}
         </Button>
       {/if}
-      {#if editing && nextStep}
-        <!-- Short on a phone, where the three buttons share a line. -->
-        <Button variant="outlined" disabled={saving} aria-label={nextLabel} onclick={next}>
-          <span class="short">{t('activity_editor.next_short')}</span>
-          <span class="long">{nextLabel}</span>
+      {#if editing}
+        {#if nextStep}
+          <Button variant="outlined" disabled={saving} aria-label={nextLabel} onclick={next}>
+            {@render label(t('activity_editor.next_short'), nextLabel)}
+          </Button>
+        {/if}
+        <Button
+          loading={saving}
+          disabled={!changed || (step === 'review' && blocking !== undefined)}
+          aria-label={t('activity_editor.save_changes')}
+          onclick={saveNow}
+        >
+          {@render label(t('actions.save'), t('activity_editor.save_changes'))}
+        </Button>
+      {:else}
+        <Button
+          loading={saving}
+          disabled={step === 'review' && blocking !== undefined}
+          onclick={next}
+        >
+          {nextLabel}
         </Button>
       {/if}
-      <Button
-        loading={saving}
-        disabled={(editing && !changed) || (step === 'review' && blocking !== undefined)}
-        onclick={editing ? saveNow : next}
-      >
-        {editing && nextStep ? t('actions.save') : nextLabel}
-      </Button>
     {/snippet}
   </WizardFrame>
 {/if}
+
+<!-- Short on a phone, where Back, Next and Save share a line. -->
+{#snippet label(short: string, long: string)}
+  <span class="short">{short}</span>
+  <span class="long">{long}</span>
+{/snippet}
 
 <Dialog
   open={confirmingDelete}
@@ -463,7 +478,7 @@
     display: none;
   }
 
-  @media (min-width: 600px) {
+  @media (min-width: 840px) {
     .short {
       display: none;
     }

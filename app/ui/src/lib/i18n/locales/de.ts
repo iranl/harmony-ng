@@ -2267,6 +2267,7 @@ const de: Catalog = {
     next: 'Weiter: {step}',
     next_short: 'Weiter',
     save: 'Aktion speichern',
+    save_changes: 'Änderungen speichern',
     name: 'Name',
     name_required: 'Gib der Aktion einen Namen.',
     order: 'Anzeigereihenfolge',

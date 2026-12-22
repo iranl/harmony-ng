@@ -2201,6 +2201,7 @@ const en = {
     next: 'Next: {step}',
     next_short: 'Next',
     save: 'Save activity',
+    save_changes: 'Save changes',
     name: 'Name',
     name_required: 'Give the activity a name.',
     order: 'Display order',

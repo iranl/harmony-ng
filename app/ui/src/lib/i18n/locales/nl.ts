@@ -2249,6 +2249,7 @@ const nl: Catalog = {
     next: 'Volgende: {step}',
     next_short: 'Volgende',
     save: 'Activiteit opslaan',
+    save_changes: 'Wijzigingen opslaan',
     name: 'Naam',
     name_required: 'Geef de activiteit een naam.',
     order: 'Weergavevolgorde',

@@ -195,7 +195,7 @@ test('saves an activity of an older generation without losing a step', async ({ 
   await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.getByText('Steps: 2 on, 0 off')).toBeVisible();
-  await page.getByRole('button', { name: 'Save activity' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page).toHaveURL(/#\/activities$/);
   expect(hub.posts[0].body.startSequence).toEqual([
@@ -210,7 +210,7 @@ test('changes one value of an activity and saves it from its step', async ({ pag
   await page.getByRole('button', { name: 'More for Music' }).click();
   await page.getByRole('menuitem', { name: 'Edit' }).click();
 
-  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const save = page.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeDisabled();
   await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await save.click();
@@ -228,7 +228,7 @@ test('reaches Save with the keyboard, and takes the user to what stops it', asyn
   await page.getByRole('button', { name: 'Add a command' }).click();
   await page.getByRole('button', { name: 'Name and icon' }).click();
 
-  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const save = page.getByRole('button', { name: 'Save changes' });
   await page.getByRole('button', { name: 'Next: Devices and roles' }).focus();
   await page.keyboard.press('Tab');
   await expect(save).toBeFocused();
@@ -242,7 +242,7 @@ test('reaches Save with the keyboard, and takes the user to what stops it', asyn
   expect(hub.posts).toEqual([]);
 });
 
-test('keeps Back, Next and Save on one line of a phone, in every language', async ({ page }) => {
+test('keeps Back, Next and Save on one line, in every language', async ({ page }) => {
   await fakeHub(page);
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto('/#/activities');
@@ -255,8 +255,15 @@ test('keeps Back, Next and Save on one line of a phone, in every language', asyn
 
     const buttons = page.locator('.wizard .bar button');
     await expect(buttons).toHaveCount(3);
-    const boxes = await buttons.evaluateAll((all) => all.map((b) => b.getBoundingClientRect()));
-    expect(new Set(boxes.map(({ top }) => top)).size, `lines in ${locale}`).toBe(1);
+    // The phone, then the narrowest window with the long labels.
+    for (const width of [360, 840]) {
+      await page.setViewportSize({ width, height: 780 });
+      const tops = await buttons.evaluateAll((all) =>
+        all.map((b) => b.getBoundingClientRect().top),
+      );
+      expect(new Set(tops).size, `lines in ${locale} at ${width} px`).toBe(1);
+    }
+    await page.setViewportSize({ width: 360, height: 780 });
   }
 });
 
@@ -290,7 +297,7 @@ test('edits and saves both Power Off sequences', async ({ page }) => {
   await expect(
     page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Save activity' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page).toHaveURL(/#\/activities$/);
   expect(hub.posts[0].body).toMatchObject({

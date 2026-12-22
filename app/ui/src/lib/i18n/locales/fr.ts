@@ -2251,6 +2251,7 @@ const fr: Catalog = {
     next: 'Suivant : {step}',
     next_short: 'Suivant',
     save: 'Enregistrer l’activité',
+    save_changes: 'Enregistrer les modifications',
     name: 'Nom',
     name_required: 'Donnez un nom à l’activité.',
     order: 'Ordre d’affichage',

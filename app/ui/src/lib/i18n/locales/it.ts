@@ -2233,6 +2233,7 @@ const it: Catalog = {
     next: 'Avanti: {step}',
     next_short: 'Avanti',
     save: 'Salva attività',
+    save_changes: 'Salva modifiche',
     name: 'Nome',
     name_required: 'Dai un nome all’attività.',
     order: 'Ordine di visualizzazione',
