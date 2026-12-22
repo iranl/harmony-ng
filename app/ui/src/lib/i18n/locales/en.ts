@@ -136,6 +136,8 @@ const en = {
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',
+    over_remote_limit:
+      '{device} has {count} commands. Its page on a touchscreen remote shows only the first {max}, unless you choose its buttons. The others still work from this app, and from the keys and on-screen buttons you give them.',
     not_found: 'This device is not on the Hub.',
     load_failed: 'The devices could not be read from the Hub: {error}',
     refresh_failed: 'This list may be out of date: the Hub could not be read again.',

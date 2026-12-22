@@ -125,6 +125,8 @@ const fr: Catalog = {
     no_match: 'Aucun appareil ni aucune commande ne correspond à « {query} ».',
     no_command_match: 'Aucune commande ne correspond à « {query} ».',
     no_commands: 'Cet appareil n’a pas encore de commande.',
+    over_remote_limit:
+      '{device} a {count} commandes. Sa page sur une télécommande à écran tactile n’affiche que les {max} premières, sauf si vous choisissez ses boutons. Les autres fonctionnent toujours depuis cette application, et depuis les touches et les boutons à l’écran que vous leur attribuez.',
     not_found: 'Cet appareil n’est pas sur le Hub.',
     load_failed: 'Les appareils n’ont pas pu être lus sur le Hub : {error}',
     refresh_failed: 'Cette liste n’est peut-être plus à jour : le Hub n’a pas pu être relu.',

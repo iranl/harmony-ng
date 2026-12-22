@@ -124,6 +124,8 @@ const es: Catalog = {
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',
+    over_remote_limit:
+      '{device} tiene {count} comandos. Su página en un mando con pantalla táctil solo muestra los primeros {max}, salvo que elija sus botones. Los demás siguen funcionando desde esta aplicación y desde las teclas y los botones en pantalla que les asigne.',
     not_found: 'Este dispositivo no está en el Hub.',
     load_failed: 'No se pudieron leer los dispositivos del Hub: {error}',
     refresh_failed: 'Puede que esta lista no esté al día: no se pudo volver a leer el Hub.',

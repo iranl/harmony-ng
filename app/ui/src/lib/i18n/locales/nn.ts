@@ -125,6 +125,8 @@ const nn: Catalog = {
     no_match: 'Inga eining eller kommando passar til «{query}».',
     no_command_match: 'Ingen kommando passar til «{query}».',
     no_commands: 'Denne eininga har ingen kommandoar enno.',
+    over_remote_limit:
+      '{device} har {count} kommandoar. Sida til eininga på ein fjernkontroll med berøringsskjerm viser berre dei første {max}, med mindre du vel knappane sjølv. Dei andre verkar framleis frå denne appen og frå tastane og skjermknappane du gir dei.',
     not_found: 'Denne eininga finst ikkje på huben.',
     load_failed: 'Einingane kunne ikkje lesast frå huben: {error}',
     refresh_failed: 'Denne lista kan vere utdatert: huben kunne ikkje lesast på nytt.',

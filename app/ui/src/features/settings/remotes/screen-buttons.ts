@@ -8,6 +8,7 @@ import type {
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
 import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
+import { REMOTE_COMMANDS_MAX } from '../../devices/devices';
 import { bindingValueSpec, valueText } from '../../devices/ha-value';
 import { actionKindOf, commandsOf, deviceById, fixedValue, withMinutes } from './button-map';
 
@@ -52,7 +53,7 @@ export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
 export const MAX_SCREEN_BUTTONS = {
   activity: SLOT_SCREEN_ROOM,
   favorites: 48,
-  device: PUSH_ENTRIES,
+  device: REMOTE_COMMANDS_MAX,
 } as const;
 /**
  * The longest label the legacy editor takes, in characters (code points); the field's `maxlength`
