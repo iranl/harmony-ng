@@ -372,7 +372,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
             uint16_t caps = (uint16_t)(f->payload[4] | (f->payload[5] << 8)); /* [5]: 0 from older remotes */
-            uint8_t caps9 = f->payload[9]; /* [9]: 0 from older remotes; [7..8] left untouched */
+            uint8_t caps9 = f->payload[9]; /* [9]: RF_CAP9_*, 0 from older remotes */
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);

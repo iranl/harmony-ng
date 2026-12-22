@@ -195,22 +195,62 @@ static uint16_t resolve_icon_id_and_queue(const char *icon, btn_custom_icon_t *c
     return lookup_stock_icon_id(icon);
 }
 
-/* Return the "icon" string of the command named cmd_name in a device's commands array, or NULL. */
-static const char *find_device_cmd_icon(const cJSON *dev_cmds, const char *cmd_name) {
-    if (!cJSON_IsArray(dev_cmds) || !cmd_name || !cmd_name[0]) return NULL;
+/* Return the "icon" string of a command in a device's commands array, or NULL: the command whose
+ * "id" is cmd_id if one is given, else the first whose name is cmd_name (exact, then ignoring
+ * case, as the Hub matches a press by name). NULL also when that command has no icon. */
+static const char *find_device_cmd_icon(const cJSON *dev_cmds, const char *cmd_id, const char *cmd_name) {
+    if (!cJSON_IsArray(dev_cmds)) return NULL;
     const cJSON *ci = NULL;
-    cJSON_ArrayForEach(ci, dev_cmds) {
-        const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "name"));
-        if (cn && strcasecmp(cn, cmd_name) == 0) {
-            const char *ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "icon"));
-            return (ic && ic[0]) ? ic : NULL;
+    const cJSON *hit = NULL;
+    if (cmd_id && cmd_id[0]) {
+        cJSON_ArrayForEach(ci, dev_cmds) {
+            const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "id"));
+            if (cid && strcmp(cid, cmd_id) == 0) { hit = ci; break; }
         }
     }
-    return NULL;
+    if (!hit && cmd_name && cmd_name[0]) {
+        cJSON_ArrayForEach(ci, dev_cmds) {
+            const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "name"));
+            if (cn && strcmp(cn, cmd_name) == 0) { hit = ci; break; }
+        }
+    }
+    if (!hit && cmd_name && cmd_name[0]) {
+        cJSON_ArrayForEach(ci, dev_cmds) {
+            const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "name"));
+            if (cn && strcasecmp(cn, cmd_name) == 0) { hit = ci; break; }
+        }
+    }
+    if (!hit) return NULL;
+    const char *ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hit, "icon"));
+    return (ic && ic[0]) ? ic : NULL;
+}
+
+/* The icon of the command a binding (an on-screen button, favourite or device-page entry) sends:
+ * the device it names ("deviceId", else "targetDevice"), else page_dev (a device page's own
+ * device, -1 for none), and its "commandId", else "command". NULL if there is none. */
+static const char *find_entry_cmd_icon(const cJSON *item, int page_dev, char dev_full_ids[][32],
+                                       cJSON **dev_cmds, int dev_count) {
+    if (!cJSON_IsObject(item)) return NULL;
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+    if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
+    char dev_id[32] = {0};
+    int d = -1;
+    if (order_entry_id(jdev, dev_id, sizeof(dev_id))) {
+        for (int i = 0; i < dev_count; i++) {
+            if (strcmp(dev_full_ids[i], dev_id) == 0) { d = i; break; }
+        }
+    } else {
+        d = page_dev;
+    }
+    if (d < 0 || d >= dev_count) return NULL;
+    const char *cmd_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
+    const char *cmd_name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "command"));
+    return find_device_cmd_icon(dev_cmds[d], cmd_id, cmd_name);
 }
 
 /* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
- * its own. Returns NULL if the binding has no device/command or the command has no icon. */
+ * its own. Returns NULL if the binding has no device/command or the command has no icon. e->idx
+ * counts only the object entries of the list, as rf_build_button_list_opts() does. */
 static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e,
                                         char dev_full_ids[][32], cJSON **dev_cmds, int dev_count) {
     if (!map || !e || (e->ctype != RF_CTYPE_SCREEN_BTN && e->ctype != RF_CTYPE_FAVORITE)) return NULL;
@@ -218,20 +258,15 @@ static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_
     const cJSON *aobj = cJSON_IsObject(acts) ? cJSON_GetObjectItemCaseSensitive(acts, e->ctx) : NULL;
     const char *key = (e->ctype == RF_CTYPE_FAVORITE) ? "favorites" : "screen_buttons";
     const cJSON *arr = cJSON_IsObject(aobj) ? cJSON_GetObjectItemCaseSensitive(aobj, key) : NULL;
-    const cJSON *item = cJSON_IsArray(arr) ? cJSON_GetArrayItem(arr, e->idx) : NULL;
-    if (!cJSON_IsObject(item)) return NULL;
-    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
-    if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
-    char dev_id[32] = {0};
-    if (!order_entry_id(jdev, dev_id, sizeof(dev_id))) return NULL;
-    const char *cmd_name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "command"));
-    if (!cmd_name || !cmd_name[0]) return NULL;
-    for (int i = 0; i < dev_count; i++) {
-        if (strcmp(dev_full_ids[i], dev_id) == 0) {
-            return find_device_cmd_icon(dev_cmds[i], cmd_name);
-        }
+    if (!cJSON_IsArray(arr)) return NULL;
+    const cJSON *item = NULL;
+    const cJSON *it = NULL;
+    int n = 0;
+    cJSON_ArrayForEach(it, arr) {
+        if (!cJSON_IsObject(it)) continue;
+        if (n++ == e->idx) { item = it; break; }
     }
-    return NULL;
+    return find_entry_cmd_icon(item, -1, dev_full_ids, dev_cmds, dev_count);
 }
 
 typedef struct {
@@ -740,8 +775,7 @@ static void *config_push_once(void *arg) {
                             if (own_ic && own_ic[0]) {
                                 icon = own_ic;
                             } else {
-                                const char *cmd_ref = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "command"));
-                                icon = find_device_cmd_icon(dev_cmds[d], cmd_ref);
+                                icon = find_entry_cmd_icon(cmd, d, dev_full_ids, dev_cmds, dev_count);
                             }
                             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "iconOnly"))) dflags |= RF_BTN_FLAG_ICON_ONLY;
                             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "confirm"))) dflags |= RF_BTN_FLAG_CONFIRM;

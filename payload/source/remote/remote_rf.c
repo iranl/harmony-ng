@@ -781,7 +781,7 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    payload[9] = RF_CAP9_DEVICE_ICONS; /* [7..8] left 0 for fork / PR #946 */
+    payload[9] = RF_CAP9_DEVICE_ICONS;
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 10);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,

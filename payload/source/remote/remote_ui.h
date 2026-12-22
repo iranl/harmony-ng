@@ -300,6 +300,7 @@ void device_browser_back(void);
 bool ui_go_back(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
+bool device_browser_ok_confirm(void);
 
 void trigger_activity_switch(const char *target_id, const char *target_name);
 void trigger_activity_switch_external(const char *id, const char *name);

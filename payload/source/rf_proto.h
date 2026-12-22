@@ -144,10 +144,12 @@
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
-/* 0x37-0x3B reserved (fork / PR #946 Now Playing), 0x40-0x43 IR plan, 0x44-0x45 plugins plan. */
+/* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#682, #351),
+ * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#946), 0x40-0x42 and 0x44-0x45
+ * remote plugins (package transfer, plugin control and data). */
 /* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
- * (ACK'd, not a config chunk). Sent after a device's 0x12 chunks only for entries with an icon or
- * flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
+ * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
+ * with an icon or flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
  * payload[0] = device index (same as 0x12), payload[1] = first command index, payload[2] = n (1..7),
  * payload[3+3k..5+3k] = icon_id LE (stock id, or custom id with 0x8000 as in 0x32), flags. */
 #define RF_MSG_DEVICE_CMD_ICONS    0x46
@@ -257,9 +259,9 @@
 #define RF_LIBC_NONE               0
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
-/* VERSION_REPORT payload[9]: capability byte after bytes 7-8 (reserved for fork / PR #946).
- * Bit 0x01 = IR send, 0x02 = IR receive (reserved), 0x04 = device-page icons (0x46). */
-#define RF_CAP9_DEVICE_ICONS       0x04
+/* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
+ * #682/#351, #875 and #946). 0 from older remotes. */
+#define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

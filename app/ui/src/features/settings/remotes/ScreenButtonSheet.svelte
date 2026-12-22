@@ -143,7 +143,7 @@
       devices,
       t('remotes.action_sleep_timer'),
       at.scope === 'device' ? at.deviceId : undefined,
-      !onActivity && Boolean(selectedCommand?.icon),
+      Boolean(selectedCommand?.icon),
     );
     missing = built === null;
     if (built) onsave(built);
@@ -249,7 +249,7 @@
     />
   {/if}
   <!-- The remote leaves the label out only for a button that has an icon to show. -->
-  {#if form.icon || (!onActivity && selectedCommand?.icon)}
+  {#if form.icon || selectedCommand?.icon}
     <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
   {/if}
   <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />

@@ -1020,7 +1020,8 @@ const en = {
     icon_hide: 'Hide the icons',
     icon_remove: 'No icon',
     uses_command_icon: 'Uses the command’s icon: {icon}',
-    device_icons_update_remote: 'This remote shows icons on device pages after a remote update.',
+    device_icons_update_remote:
+      'Icons, Icon only and Confirm on device pages need a remote update: until then this remote sends the command on the first tap.',
     icon_only: 'Icon only',
     icon_name: 'Icon: {icon}',
     more: 'More for {name}',

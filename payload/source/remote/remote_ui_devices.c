@@ -598,6 +598,17 @@ void device_browser_activate(int n) {
     device_browser_send_cmd(n, 0);
 }
 
+/* OK confirms a device-page entry that asks "Press again to confirm": true when one was pending
+ * (and is now sent), whatever the Physical Nav and touch settings (docs/REMOTE.md, Confirm) */
+bool device_browser_ok_confirm(void) {
+    if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0) return false;
+    if (g_confirm_pending_btn_ctype != 0xFE || g_confirm_pending_btn_idx < 0) return false;
+    if (get_monotonic_ms() >= g_confirm_pending_btn_deadline_ms) return false;
+    if ((g_confirm_pending_btn_idx >> 8) != g_browse_dev) return false;
+    device_browser_activate(g_confirm_pending_btn_idx & 0xFF);
+    return true;
+}
+
 /* Both opening the browser and swiping towards it use this geometry.
  * Drawing the first page doesn't select a device or change browser history. */
 void render_device_list(bool preview) {
