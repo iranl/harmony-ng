@@ -177,7 +177,9 @@
   const lockPaths = phosphorPaths(lockIcon);
 
   const expanded = $derived(windowSize.current === 'expanded');
-  const wide = $derived(router.route?.wide === true || (expanded && !!router.route?.wide));
+  const wide = $derived(
+    !needsHub && (router.route?.wide === true || (expanded && !!router.route?.wide)),
+  );
   // The connect screen and the sign-in card stay in the middle of the window.
   const startAligned = $derived(expanded && !needsHub && !signInShown);
   const compact = $derived(windowSize.current === 'compact');

@@ -313,6 +313,67 @@ for (const [width, height, list, keys] of [
   });
 }
 
+test('gives a window under 480 px high the two columns it had, whatever its width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 450 });
+  await a11yHub(page);
+  await page.goto('/#/remote');
+  await expect.poll(() => column(page)).toEqual({ x: 90, width: 920, overflow: 0 });
+});
+
+test('fills the wide Remote page: the activities to start, More keys beside the keypad', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const hub = await fakeHub(page);
+  await page.goto('/#/remote');
+  const tiles = page.getByRole('list', { name: 'Activities', exact: true });
+  await expect(tiles).toBeVisible();
+  expect((await box(tiles)).width).toBe(1200);
+
+  hub.send(activityState('1001', 2));
+  const moreKeys = page.getByRole('complementary', { name: 'More keys' });
+  await expect(moreKeys).toBeVisible();
+  expect((await box(moreKeys)).width).toBeGreaterThan(440);
+});
+
+test('keeps the forms inside wide pages at 720 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await a11yHub(page);
+  await page.goto('/#/settings/plugins');
+  await page.getByRole('tab', { name: 'Repositories' }).click();
+  const address = page.getByLabel('Repository address');
+  await expect(address).toBeVisible();
+  expect((await box(address)).width).toBeLessThanOrEqual(720);
+});
+
+test('keeps the Bluetooth keyboard and touchpad at 720 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeHub(page, activityState('1001', 2), { bluetooth: true });
+  await page.goto('/#/remote');
+  for (const [mode, field] of [
+    ['Keyboard', page.getByRole('textbox', { name: 'Text to type' })],
+    ['Touchpad', page.getByLabel('Pointer speed')],
+  ] as const) {
+    await page.getByRole('tab', { name: mode }).click();
+    await expect(field).toBeVisible();
+    expect((await box(field)).width).toBeLessThanOrEqual(720);
+  }
+});
+
+for (const path of ['/remote', '/settings/hubs']) {
+  test(`has a wrapped app’s connect screen in the middle, 720 px wide, at ${path}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => Object.assign(window, { __TAURI_INTERNALS__: {} }));
+    await page.goto(`/#${path}`);
+    await expect(page.getByRole('heading', { name: 'Connect to your Hub' })).toBeVisible();
+    expect(await column(page)).toEqual({ x: 360, width: 720, overflow: 0 });
+  });
+}
+
 test('keeps the sign-in card in the middle of a wide window', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await a11yHub(page);
