@@ -368,6 +368,10 @@ static void test_update_rules(void) {
     int status;
     assert(cut > 0 && waitpid(cut, &status, 0) == cut && WIFEXITED(status) && WEXITSTATUS(status) == 42);
     assert(access(UPDATE_DIR, F_OK) && !access(UPDATE_NEW, F_OK) && !access(UPDATE_OLD, F_OK));
+    /* The child stopped the plugin without waiting for its end: still alive, it would not be started
+     * again below, and its pid would go away in the middle of the next case. */
+    for (int i = 0; i < 500 && plugin_mgr_is_running(UPDATE_ID); i++) usleep(20000);
+    assert(!plugin_mgr_is_running(UPDATE_ID));
     assert(!plugin_mgr_init());
     check_installed_version("3");
     no_leftovers();
