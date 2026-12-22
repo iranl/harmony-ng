@@ -296,7 +296,15 @@ static int device_plugin_field_valid(const cJSON *p) {
 static int device_bt_adapter_field_valid(const cJSON *p) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, "btAdapter");
     if (!j || cJSON_IsNull(j)) return 1;
-    return cJSON_IsString(j) && (!j->valuestring[0] || bt_adapter_id_valid(j->valuestring));
+    if (!cJSON_IsString(j)) return 0;
+    if (!j->valuestring[0]) return 1;
+    if (!bt_adapter_id_valid(j->valuestring)) return 0;
+    /* one of bt_adapters.json's: an id it does not list would quietly mean the role's adapter */
+    bt_inst_id_t ids[BT_ADAPTERS_MAX];
+    int n = bt_route_instances(ids);
+    for (int i = 0; i < n; i++)
+        if (strcmp(ids[i], j->valuestring) == 0) return 1;
+    return 0;
 }
 
 /* The Bluetooth identity fields present in the body (bt_identity_fields.h): usable values only,

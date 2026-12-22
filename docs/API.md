@@ -1335,7 +1335,7 @@ The per-host identity is registered when the Hub connects to the host; when the 
 connection itself (a reconnect after the Hub's link dropped), it reads the records registered at
 that moment, which are the defaults.
 `btAdapter`: the Bluetooth adapter whose `hub_btstack` serves the device's host when the Hub has
-more than one (6.10), an adapter id (1 to 8 of `a-z` and `0-9`); left out, `null` or `""`: the
+more than one (6.10), the id of an adapter in `bt_adapters.json`; left out, `null` or `""`: the
 adapter with the `hid_host` role. Anything else answers `400`. When the save moves a device with a
 host to another adapter the answer has `"repair": true`: the link key belongs to the old adapter's
 address, so the host has to be paired again with the new one.
