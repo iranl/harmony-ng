@@ -1,12 +1,35 @@
 # Activity transitions as a state machine
 
-Design document, version 0.9 (2026-12-14). Status: agreed (roadmap task 3.1, discussion #452),
-not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
-device of that transport.
+Design document, version 0.10 (2026-12-22). Status: agreed (roadmap task 3.1, discussion #452),
+partly implemented (status below); section 4.1 (new in 0.10) is proposed. Device names used as
+examples (a TV, a streamer, a soundbar) stand for any device of that transport.
+
+Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
+and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
+and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
+#901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
+command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
+#996). Open: the machine (3, 3.2), the skip table in activity sequences and verified steps
+(5.3, 3.6), step state on the remote (3.9), the editors (3.10, 3.11), the co-simulation
+(3.12) and conditions (4.1, 3.15).
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
-3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
-discussion #351) use the step contract of section 4 and the rules of 7.
+3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
+commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.10: activity sequences get conditions and branches: an `If` step reads the state
+of devices and runs its `then` or its `else` steps (4.1). A condition has three results (true,
+false, unknown) and every `If` says which branch an unknown result takes (`on_unknown`); a
+start snapshot answers "was it on before this activity?"; branches hold no power commands.
+Brought in line with main and made precise where 3.2 and 3.6 need it: a state older than the
+Hub's last power or input command to a device is unknown (5.3); a stop, a switch or a cancel
+ends a wait at once (3); the machine runs every transition, no opt-in per activity (12, 13);
+the per-step field of `activity_progress` is `result` (9); `verify` has no `source` (4); the
+`Delay` after a skipped step goes with it (5.3); the Hub's estimate is defined (5); section 10
+follows Help on main; who may report state (12). After the review on #1000: a power command
+outdates power and input, an input command only input, and a `bt_link` device's link is
+always live (5.3); only a cancel cuts a device-power job or an input menu walk (3); Help sends
+a waiting tail first, as today (3); `assumed` with `wait_ms`, and Power Off's snapshot (4.1).
 
 Changes in 0.9: a reported input that is not one of the device's names no longer refuses the
 device's entry: the entry is applied with the input null and the report's answer names the
@@ -61,12 +84,12 @@ patched with repeated keys and longer delays. The goal is a transition that:
 
 | Channel | Feedback the Hub can get | Today in Harmony-NG |
 |---|---|---|
-| Bluetooth HID (hosts such as an Android TV box or a TV) | Link open and close events with a reason code. Delivery over L2CAP is reliable: a report accepted on an open link reaches the host. Whether the host is ready to act on it is not reported. | `hub_daemon` writes commands to a pipe and a datagram socket; `hub_btstack` queues a report the controller refuses and sends it again (#207), but answers nothing to `hub_daemon` and only counts `sent`. |
+| Bluetooth HID (hosts such as an Android TV box or a TV) | Link open and close events with a reason code. Delivery over L2CAP is reliable: a report accepted on an open link reaches the host. Whether the host is ready to act on it is not reported. | `hub_daemon` writes commands to a pipe and a datagram socket; `hub_btstack` queues a report the controller refuses and sends it again (#207), and answers each command with `ACK` or `NACK` and pushes link events (`docs/API.md` 6.9, #466). |
 | Infrared | Nothing from the device. The Hub's receiver sees its own blaster, so emission can be verified, reception cannot. | `ir_i2s_blast_blob()` returns when the burst is out. |
 | RF remote | Every frame is acknowledged; config version, firmware version and battery reports. | Synchronous at the protocol level already. |
 | Network | A device that is up answers a TCP probe or its own API (a TV's control API, a soundbar's local API, a streamer that is reachable only when awake). | HTTP and TCP devices send commands from a queue on a worker thread (`net_action.c`); the HTTP status reaches the device test, not the orchestrator. |
-| Plugin | A plugin that talks to a device over its own protocol knows whether the device answered and often its power state, input and volume. | Commands go to the plugin as one datagram on a UNIX socket (`docs/PLUGINS.md`), sent with `MSG_DONTWAIT`, no reply. Reply and state datagrams are roadmap 1.4 and 1.5 (5.4). |
-| Home Assistant | Knows the real state of many devices through their own integrations, and can run any service. | The Hub publishes to HA (integration, MQTT, Logitech mode); nothing flows back. Commands from the Hub to HA are roadmap 4.3 to 4.6 (discussion #351). |
+| Plugin | A plugin that talks to a device over its own protocol knows whether the device answered and often its power state, input and volume. | Commands go to the plugin as one datagram on a UNIX socket (`docs/PLUGINS.md`); a plugin may answer with a reply datagram and report its devices' state with state datagrams (5.4, #489). |
+| Home Assistant | Knows the real state of many devices through their own integrations, and can run any service. | The Hub publishes to HA (integration, MQTT, Logitech mode); the integration reports the state of chosen entities (5.1, `docs/API.md` 13) and runs the Hub's Home Assistant commands (`ha_command`, `docs/API.md` 12). |
 
 The stock firmware was not synchronous either: its activity engine ran the command list in
 order with fixed sleeps, checked a result code per command (a Bluetooth device not reachable was
@@ -81,8 +104,8 @@ Running ──stop──> Stopping(step i) ──> WaitAck(i) ──> WaitState(
 any Wait* ──timeout──> Repair(i) ──retry──> Starting/Stopping(i)
                                 ──ask────> (Help question, answer resumes or fails)
                                 ──fail───> Failed(i) ──user──> Idle or Running (last verified)
-Starting ──stop requested──> Stopping (devices already powered on are powered off)
-Starting ──switch requested──> Starting(new target) (built from the devices that are on)
+Starting or any Wait* ──stop requested──> Stopping (devices already powered on are powered off)
+Starting or any Wait* ──switch requested──> Starting(new target) (built from the devices that are on)
 Running ──repair requested──> Repairing(step i) ──> ... ──> Running
 ```
 
@@ -95,16 +118,30 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   until a new transition starts: then the steps not sent yet are dropped (below).
 - One step is active at a time in each track: a step waits for its own criterion before the
   next step of its track. Neither track waits for the other. A tail step without a criterion
-  behaves as today.
+  behaves as today. An `If` step (4.1) is a step of the track it is on: its branch runs on
+  that track, and the `Switched` marker that splits the tracks is never inside a branch.
 - `Starting` and `Stopping` execute the step and move to `WaitAck` when the transport can
   acknowledge, else to `WaitState` when the step has a verification, else to the next step.
 - A stop requested while starting is legal: the machine moves to `Stopping` with the steps
   for the devices the start had already powered on. Today (#105) such a request is queued and
   runs after the start ends; the machine replaces that wait.
+- A step boundary is the moment a step's command is out. A stop, a switch or a cancel does not
+  wait for a step's acknowledgement or verification, nor for a `timed` wait or an `If`'s wait
+  (4.1): it ends the wait at once, the step is recorded as not verified, and what the Hub sent
+  decides its device's state (5.3). A `timed` wait can be 120 s; Power Off must not wait for
+  it.
+- Two things are not cut by a switch or a stop, because a part of them leaves a device in
+  between: an input menu walk (the commands that reach an input of `inputTargets` through
+  `inputSwitching`, 5.3) is one step, and its boundary is after its last command; and a
+  device-power job (`docs/API.md` 4.4b) that a switch or a power off takes over sends all its
+  commands, and only its wait is ended. A cancel (`docs/API.md` 4.5) stops both at once, as
+  today: the commands not sent yet are dropped, and the input of a device whose walk was cut is
+  unknown, as after a Hub restart (`docs/API.md` 4.6a).
 - A switch to another activity requested during a transition takes over at the next step
   boundary as well (the latest request wins). Its steps are built from the devices that are on
   at that moment: the device state where a device has a source, else what the Hub itself sent,
-  including the power-ons of the interrupted start. Devices that are on and belong to the new
+  including the power-ons of the interrupted start; a state from before the Hub's last power
+  command to a device does not count (5.3). Devices that are on and belong to the new
   activity are left alone; devices that are on and do not belong to it are powered off, also
   those the interrupted start powered on that are not in the activity being left; devices of
   the new activity that are off are powered on (with a known state, one already on gets no
@@ -123,7 +160,7 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   new activity's steps select what it needs. Today `orch_take_pending_tail()` sends the waiting
   tail first, before the new sequence; the machine replaces that. A repair of the running
   activity (Help, section 10) is not a new transition: the waiting tail is still right for that
-  activity and keeps running on its track (today Help also sends it first).
+  activity, and it goes out first, as today, so the repair works from the state after it.
 - The target is written to `/tmp/activity_target` from the first step (`hub_btstack` reads it to
   reconnect the right host); the current activity changes at the Switched point, as today
   (#106), so the remotes follow when the activity is usable. A failed or cancelled start clears
@@ -141,7 +178,9 @@ Every step declares how it completes:
 | `verified` | a device-state condition became true within a timeout | any transport, when the device has a state source |
 | `timed` | a fixed wait, declared as such (the old delay) | any transport; the editor marks it as unverified |
 
-`verify` (for `verified`): `{ source: <device state source>, condition: on | off | input=<name> | link_up, timeout_ms }`.
+`verify` (for `verified`): `{ condition: on | off | input=<name> | link_up, timeout_ms }`, read
+from the device's one state source (5). Configurations written with `"source": "device"` load;
+the field is ignored.
 
 `on_fail`: `retry` (once, only for commands whose class allows it, section 6), `ask` (the Help
 flow asks the user, as it does today for power toggles), `abort` (fail the transition and
@@ -153,11 +192,11 @@ streamer and an always-on soundbar:
 ```json
 [
   {"type": "Command", "deviceId": "tv", "command": "PowerOn",
-   "complete": "verified", "verify": {"source": "device", "condition": "on", "timeout_ms": 15000}, "on_fail": "retry"},
+   "complete": "verified", "verify": {"condition": "on", "timeout_ms": 15000}, "on_fail": "retry"},
   {"type": "Command", "deviceId": "streamer", "command": "Home",
    "complete": "acked", "on_fail": "retry"},
   {"type": "Command", "deviceId": "tv", "command": "InputHdmi2",
-   "complete": "verified", "verify": {"source": "device", "condition": "input=HDMI 2", "timeout_ms": 5000}, "on_fail": "ask"}
+   "complete": "verified", "verify": {"condition": "input=HDMI 2", "timeout_ms": 5000}, "on_fail": "ask"}
 ]
 ```
 
@@ -168,6 +207,167 @@ Waiting: the machine runs on its own thread and waits for acknowledgements and s
 timed waits (Linux 6.18 on the Hub has futexes, so condition variables block as they should).
 A key pressed on a remote never waits for an acknowledgement: it is sent, and its result
 arrives as a command event (section 9).
+
+### 4.1 Conditions and branches
+
+An `If` step reads the state of one or more devices when the machine reaches it and runs one of
+two lists of steps. This is for what the skip table of 5.3 cannot know: the table already leaves
+out a power on for a device that is on and an input select for a device on that input, so no
+condition is needed for those. A condition is for a choice the user makes, such as "leave the
+TV alone when it was already on before this activity started" (the user is watching something
+on it), or "set the soundbar's volume only when it was off" (`Volume20` here is a device macro
+of volume keys the user made).
+
+The activity's power steps run before its start sequence, so "was it on?" reads the state from
+the start of the transition (`"at": "start"`), not from the moment the step is reached:
+
+```json
+[
+  {"type": "If",
+   "when": {"deviceId": "tv", "is": "on", "at": "start"},
+   "on_unknown": "else",
+   "then": [],
+   "else": [
+     {"type": "Command", "deviceId": "tv", "command": "InputHdmi2"},
+     {"type": "Command", "deviceId": "tv", "command": "PictureModeMovie"}
+   ]},
+  {"type": "If",
+   "when": {"deviceId": "soundbar", "is": "off", "at": "start"},
+   "on_unknown": "else",
+   "then": [{"type": "Command", "deviceId": "soundbar", "command": "Volume20"}],
+   "else": []}
+]
+```
+
+**Conditions.** `when` holds exactly one of: a leaf, `{"all": [...]}`, `{"any": [...]}` or
+`{"not": ...}`. A leaf is `{"deviceId": <Hub device id>, "is": <state>}`, where `is` is `on`,
+`off`, `available`, `link_up` (a device with a Bluetooth host only) or `input` with
+`"value": <name>` (one of the device's `inputs` names, 5). `input` is true when the device is
+on and on that input, false when it is off or on another input. `available` is false when the
+reporter cannot see the device or has gone silent (5.2), as the state API shows it. Conditions
+read `available`, `power` and `input` only, as every step does (5.2 rule 8): volume, playing,
+app and level stay for the UIs. A leaf reads the state when the `If` is decided, or with
+`"at": "start"` the state of the start snapshot (below).
+
+**Three results.** A leaf is true or false when the device's state is known, and unknown
+otherwise. A state is known when it is measured or reported, fresh (5.2), and not outdated by
+a later command of the Hub to that device (5.3, "State older than the Hub's command"). No
+state source, a stale state, `unknown`, an input that is null, or an outdated state: unknown.
+`not` of unknown is unknown; `all` is false when one part is false, else unknown when one part
+is unknown, else true; `any` is true when one part is true, else unknown when one part is
+unknown, else false (strong Kleene logic).
+
+**Unknown is chosen, not guessed.** Every `If` has `on_unknown`: `then` or `else`, the branch
+that runs when the condition is unknown. There is no default in the format, because no branch
+is safe for every condition: in both examples above `else` is the safe choice, and for "if the
+TV is on HDMI 1, open the guide of the receiver" it would be `then`. The editor asks for it when
+the step is made and shows it on the step. An editor that negates a condition and swaps the
+branches swaps `on_unknown` too. The editor warns where a condition is almost never known: a
+device without a state source (without `"assumed": true`), and a `bt_link` device, which is
+`unknown`, never `off`, once the Hub has closed its link (`docs/API.md` 13.2).
+
+**Assumed state.** A device whose only source is `assumed` (an IR device without a probe) gives
+unknown. A leaf with `"assumed": true` reads the Hub's estimate (5, `assumed`) when the
+device's state is unknown, and the estimate gives unknown when it has none. With `wait_ms` as
+well, the leaf first waits for a known state (Settling, below) and reads the estimate only when
+the wait ends without one. The editor marks such a leaf as unverified, as it marks a `timed`
+wait.
+
+**The start snapshot.** Taken when the machine leaves `Idle` or `Running` for a transition,
+before its first step: `available`, `power` and `input` of every device, each known or unknown
+by the rules above, and the Hub's estimate of each. A switch or a stop that takes over the
+transition, and a retry after `Failed`, keep the snapshot and take no new one: "was the soundbar
+off?" keeps the answer the user means when they switch twice in a row. A Power Off asked for
+while an activity runs leaves `Running` and takes a snapshot of its own; a stop that takes over a
+start keeps the start's. The snapshot lives until
+the machine is back in `Idle` or `Running` and the tails of that transition have ended or were
+dropped. RAM only.
+
+**Settling.** A leaf that reads the state of now may carry `wait_ms` (0 to 30000, default 0;
+refused together with `"at": "start"`). The `If` waits in `WaitState` at most the longest
+`wait_ms` of its leaves for a known state, and decides as soon as the result is known: `all`
+with one false part, or `any` with one true part, needs no more waiting. When a step of the
+same device is still waiting on the other track, the wait first waits for that step to end. A
+TV that has just been switched to HDMI 2 reports its input a moment later; without the wait the
+condition would read unknown. The end of the wait is not a failure: the `If` decides with what
+it has, and an unknown result takes `on_unknown`.
+
+**When it is decided.** Once, when the machine reaches the `If` on its track. The result, the
+branch taken and the state read are kept with the transition, and with the running activity
+afterwards (repair, 10). Steps after an `If` on a tail run at their offsets moved by the branch
+that ran and by its wait.
+
+**What a branch holds.** The steps of an activity sequence, with the step contract of 4 and the
+skip table of 5.3, and `If` steps again: three levels of `If` at most, and a condition of three
+levels and eight leaves at most. Not allowed in a branch:
+
+- a power command: one of the classes `power_on`, `power_off`, `power_toggle` and `wake` of
+  section 6, or a command the Hub counts as power for that device. The engine's power steps and
+  the skip table own the power of the activity's devices; a power command in a branch would
+  leave the Hub's picture of which devices are on wrong for one of the two results. This also
+  keeps a discrete power off out of reach of a condition ("everything off" must work, 5.3);
+- the `Switched` marker (3);
+- `complete`, `verify` or `on_fail` on the `If` itself (its steps have their own).
+
+An `If` with both branches empty is refused, and so are an empty `all` or `any`. The steps of
+every branch and the `If` itself count against the sequence's limit of 64 steps, as if they all
+ran, and against the plan's 128 with macros counted step by step; a save over either limit is
+refused (today the loader cuts the extra steps of a sequence). `If` steps go only in activity
+start and stop sequences, Power Off's steps included, on either track: not in a device's
+`powerOnSequence` or `powerOffSequence`, not in `POST /api/activity-test-sequence` (no
+transition, so no start snapshot), and not in the text form of a sequence. Device macros and
+key presses get no conditions: a macro is a fixed sequence, and a key never waits (4).
+
+**References.** A step inside a branch, and a device or input named in a condition, is a
+reference wherever a top-level step is one: the device list a save builds (`deviceIds`,
+`docs/API.md` 4.6), so a device a branch sends commands to is powered on with the activity and
+off at Power Off whichever branch runs; the refusal of a device or command delete while
+something uses it, and of a rename or an `inputs` edit that drops a name in use; the Home
+Assistant prune of section 7; the Bluetooth link kept open for the start steps that need it;
+the expected input of the Help list (10); and the device list of the Logitech protocol.
+
+**What the Hub believes afterwards.** Power is the activity's device list, as today: a branch
+has no power command, so the branch taken does not change which devices are on. The input
+estimate follows the input commands that went out: an input command in the branch taken moves
+it, and the steps of the branch not taken change nothing. An estimate moved when the plan is
+built would be wrong as soon as a branch is not taken, and the next switch would act on it. For
+the same reason the input walk of `inputTargets` (5.3) is worked out when its step is reached,
+not when the plan is built.
+
+**Steps, progress and the plan.** Steps are numbered over the whole sequence with both branches,
+depth first (the `If`, its `then` steps, its `else` steps), so a number means the same step in
+the dry run, in `activity_progress` and in `device_command` (9), and `total` counts them all.
+The dry run (`docs/API.md` 4.3) lists the branch steps flat, each with the number of its `If`
+(`parent`) and `branch` (`then` or `else`); it reads the state of now, an `at: start` leaf
+included, marks the branch it would take now, and says that the choice is made when the step is
+reached. Its durations count the marked branch. The formats are written in `docs/API.md` 4.3,
+10.9 and 14 by the pull request of roadmap 3.15.
+
+**Remotes.** The step list the remotes get with the configuration (`RF_MSG_STEP_LIST_CHUNK`,
+`docs/HARMONY_RF_PROTOCOL.md`) holds one entry for an `If` (its name is the condition's device,
+cut to the frame's 11 bytes), and none for the steps of its branches. A remote with the step
+state of roadmap 3.9 learns the branch taken and its steps from those frames; a remote without
+them shows the `If` entry and the steps around it on its own timers, as today.
+
+**Old Hubs and unknown fields.** A configuration with an `If` step needs a Hub that reports the
+capability `step_conditions`; the editors offer the step only then. Hubs before that release
+drop an `If` step with both its branches on save, import and load (the step sanitizer keeps
+only command, `Delay` and `Switched` steps): a backup restored on an older Hub, a downgrade or
+an editor that does not check the capability loses them, and only the capability check
+protects them. From the release that brings `If`:
+
+- a save or an import with a step type, a condition key or an `is` value the Hub does not know
+  answers 400 and names the step (`startSequence[3]: unknown step type "Loop"`);
+- at load the file is never refused for it: the sanitizer keeps what it does not know, the
+  activity is kept as stored and listed, its start is refused with that error, and the other
+  activities work.
+
+So conditions on more than device state (14) can come later behind a capability of their own.
+
+**Tests.** The co-simulation of roadmap 3.12 needs: a state that stays old after a command (a
+probe that lags), a reporter that goes silent during a wait, a switch that takes over inside a
+branch and during a wait, an `If` on a tail, an `If` in a stop sequence during a power off, and a
+Hub that restarts between a start and a repair.
 
 ## 5. Device state model
 
@@ -187,13 +387,27 @@ by another party (a reporter) and follow the rules of 5.1 and 5.2. `assumed` is 
 every other source: when a measured or reported state is `unknown`, the machine behaves as it
 does today.
 
-A device's inputs are a list in its configuration, a name and the command that selects it:
+The Hub's estimate, what `assumed` means, has two parts, both in RAM:
+
+- **Power:** the devices of the running activity's device list are on, the others off; a
+  transition that was interrupted adds the devices its start powered on, and a device-power job
+  (`docs/API.md` 4.4b) the device it powered. This is what a switch is built from (3), so a
+  condition and a switch never disagree, and it survives a Hub restart with the stored
+  activity. A toggle and a Help answer do not change it. A device-power job counts only while
+  it runs: once it has ended, or a cancel has cut it (also between its toggle and its input),
+  the device list alone decides again, right or wrong, until a device state says otherwise.
+- **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and
+  `POST /api/input-position`, and from roadmap 3.15 by every command step that a device's
+  `inputs` name. It is unknown until one of them has run since the Hub started.
+
+A device's inputs are a list in its configuration: a name and, when one command selects it
+directly, that command (an entry without one is reached through `inputSwitching`, 5.3):
 
 ```json
 "inputs": [{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]
 ```
 
-Names are 1 to 63 bytes and unique without case; each `command` names a command of the device.
+Names are 1 to 63 bytes and unique without case; a `command` names a command of the device.
 The stock migration fills the list from the stock configuration (`InputFeature.Inputs[]`, a
 name and its actions per input; an input whose earlier commands only close a menu takes the last
 one, the command that selects it, and any other input of several commands that is a fixed sequence
@@ -229,7 +443,7 @@ every entry names a Hub device:
 | `device` | Hub device id | all |
 | `available` | bool: the reporter can see the device | machine, UIs |
 | `power` | `on`, `off`, `unknown` | machine, UIs |
-| `input` | one of the device's `inputs` names (3.2; order is menu order, `command` optional when `inputSwitching` is set), or null; another name is dropped (the entry is applied with input null, the answer says so) | machine, UIs |
+| `input` | one of the device's `inputs` names (`docs/API.md` 3.2; order is menu order, `command` optional when `inputSwitching` is set), or null; another name is dropped (the entry is applied with input null, the answer says so) | machine, UIs |
 | `volume`, `muted`, `playing`, `app` | 0..1, bool, `playing`/`paused`/`idle`, string; each may be null | UIs only |
 | `level` | 0..1: brightness, position or speed; may be null | UIs only |
 | `session`, `seq` | reporter start id, counter per report | ordering |
@@ -270,7 +484,8 @@ from, and the integration reports state by Hub device.
 
 ### 5.3 What state changes in a sequence
 
-Before a step, with a fresh measured or reported state:
+Before a step, with a fresh measured or reported state that is newer than the Hub's last power
+or input command to the device (below):
 
 | Step | State says | Action |
 |---|---|---|
@@ -284,13 +499,32 @@ Before a step, with a fresh measured or reported state:
 | input select | already that input, device on | skipped |
 | any other command | anything | sent |
 
+**State older than the Hub's command.** The Hub keeps, per device and in RAM, two times across
+transitions: of the last power command and of the last input command it sent to it. A power
+command outdates the device's power and input; an input command outdates its input only. A
+state received or measured before the command that outdates it (a report accepted before it, a
+probe round that started before it) is not used by the machine: it counts as unknown, and what
+the Hub sent decides, until a newer state arrives. A `bt_link` device is the exception: its
+link is live and gives no new event while it stays up, so `link_up` always reads the link, and
+its `on` is set aside only after a power off command, until the link goes down or for at most
+30 s (a host takes about 20 s to drop it after `Sleep`, `docs/API.md` 13.2; the rest is margin
+for a slower one); after that a link still up means `on`. A probe runs every 10 s and needs two
+failures for `off`, and a Bluetooth link reads `on` for about 20 s after `Sleep` (`docs/API.md`
+13.2, 13.3): Power Off followed by a start within 20 s would otherwise skip the power on and
+leave the device off. The device-power job on main already leaves nothing out for this reason
+(`docs/API.md` 4.4b). The rule holds for this table, for a switch that takes over (3), for
+`verified` steps and for conditions (4.1).
+
 Two gains over assumed state: a device already in the wanted state is left alone, and a device
 the user switched off with its own remote is switched on again where assumed state would have
 skipped it. A power toggle with a known state becomes as safe as a discrete command.
 
-A skipped step still counts as done, shortens the sequence by its wait, and still emits its
+A skipped step still counts as done. The `Delay` steps right after it go with it, and a device
+that was already on gets no warm-up wait, as in the device-power job (`docs/API.md` 4.4b); a
+skipped step still emits its
 command event (section 9) with the reason, so automations that follow a button or a step run
-either way.
+either way. The table applies inside a branch (4.1) as anywhere else. A step of a branch not
+taken is not skipped: it was never part of the run, and gives no command event.
 
 After a step, the same state is the `verified` criterion of section 4.
 
@@ -301,13 +535,14 @@ estimate otherwise.
 
 ### 5.4 What the plugin protocol needs
 
-The plugin protocol (`docs/PLUGINS.md`) is one way. For a plugin to serve as `acked` transport
-and as `plugin` state source it needs, as optional additions that old plugins can ignore:
+On main since #489 (roadmap 1.4 and 1.5, `docs/PLUGINS.md`, capabilities `plugin_reply` and
+`plugin_state`). For a plugin to serve as `acked` transport and as `plugin` state source it
+uses, as optional additions that old plugins ignore:
 
 - a request id in the command datagram and a reply datagram `{"id", "ok", "reason"}`;
 - a state datagram from the plugin to the Hub, with the object of 5.1 (`reporter` = plugin id).
 
-A plugin that sends neither stays `sent` and `assumed`, which is what every plugin is today.
+A plugin that sends neither stays `sent` and `assumed`.
 
 ## 6. Command names and classes
 
@@ -336,6 +571,8 @@ uses these names for these meanings and puts its own vocabulary in the command's
 - "Fires once" is what stops a held toggle from flipping twice. It applies to every source of a
   press: remote keys, on-screen buttons, the web remotes, the API.
 - Names are matched without case, as today.
+- The "While held" column is what `commandClass` (`auto`, `repeatable`, `fire_once`,
+  `docs/API.md` 3.5) sets on main today; `class` above is the machine's class, a separate field.
 
 ## 7. Command sets that come from outside
 
@@ -415,8 +652,16 @@ the result is `verified`. Home Assistant turns it into an event entity or an eve
 bus, so any Harmony key or activity step can start an automation, also when the command was
 skipped (the skip above is the skip table of 5.3, phase 2).
 
-**Progress.** `activity_progress` carries, per step: `state` (`sent`, `acked`, `verified`,
-`skipped`, `waiting`, `failed`), the criterion, the elapsed time and, on failure, the reason.
+**Progress.** `activity_progress` keeps its `state` (the activity's state, `docs/API.md` 10.9)
+and carries, per step: `result` (the values of `device_command`, `sent`, `acked`, `verified`,
+`skipped`, `failed`, plus `waiting`), the criterion, the elapsed time and, on failure, the
+reason. With the machine, steps after the Switched marker give frames too (`docs/API.md` 14.2,
+which today leaves `step` out for them, changes with 3.2 part 2). An `If` step (4.1)
+gives a frame with `result` `decided`, the condition's value (`true`, `false`, `unknown`), the
+branch taken and what it read for each device (`power`, `input`, `available`, and whether it
+came from the state, the start snapshot or the estimate). A branch not taken gives one frame
+with `result` `not_taken` and the range of its step numbers, and its steps give no command
+event. Step numbers are those of 4.1.
 The remote shows the step state on its start screen; the web UIs and Home Assistant show the
 same.
 
@@ -425,8 +670,10 @@ user the repair of the step, a retry of the transition, or a stop.
 
 ## 10. Repair of a running activity
 
-Today Help re-sends the running activity's commands and asks one question per toggled device.
-With the step contract and device state it becomes a set of small, named repairs:
+On main (#901, #902, `docs/API.md` 4.11): Help follows the device state, asks about a power
+toggle only when the state is unknown, and offers single fixes per device with state hints;
+"everything" re-sends the whole start sequence as from Power Off, leaving out what the state
+says is done. With the step contract the repairs become:
 
 | Repair | What it does |
 |---|---|
@@ -442,6 +689,10 @@ With the step contract and device state it becomes a set of small, named repairs
   state says is not needed is offered dimmed, not hidden: the state can be wrong.
 - The question Help asks for a power toggle is asked only when the device's state is
   `unknown`. With a known state the machine decides (5.3).
+- A repair uses the branch each `If` took at the start (4.1), which the running activity keeps,
+  also for the expected input of the Help list: a repair puts the activity back, it does not
+  make it a different one. Only when the Hub no longer has it (after a restart) is the
+  condition decided again, with `at: start` leaves unknown. The Help list shows the branch.
 - The remote's Help screen, the web UIs and the integration use the same list.
 
 ## 11. Changes by component
@@ -453,12 +704,12 @@ With the step contract and device state it becomes a set of small, named repairs
 | `hw_action.c` | per-transport delivery result instead of 0/-1; command classes; the command event | medium |
 | device state module (new) | sources `bt_link`, `probe`, reported states with the rules of 5.2, the `device_state` event and routes | medium |
 | plugin manager | optional reply and state datagrams (5.4) | small |
-| config schema | step fields `complete`, `verify`, `on_fail`; device fields `stateSource`, `inputs`, per-command `class`; loader maps old steps | medium, with migration |
-| config store | grow-only command sets for sourced devices, reference check on removal, no-op on an unchanged set (7) | small |
+| config schema | step fields `complete`, `verify`, `on_fail`; `If` steps with `when`, `on_unknown`, `then`, `else` (4.1), checked on save (device ids, input names, depth, limits, no power command in a branch); unknown step types kept at load, refused on save; device fields `stateSource`, `inputs`, per-command `class`; loader maps old steps | medium, with migration |
+| config store | grow-only command sets for sourced devices, reference check on removal, no-op on an unchanged set (7); every walker of steps (device delete, `deviceIds`, Help's expected input, the Bluetooth link of a start, the remotes' step list in `rf_config_push.c`, the Logitech device list in `hbus_config.c`) reads branches and conditions too (4.1) | small, medium |
 | Help | the repair list and single repairs of section 10 | medium |
-| web UIs (legacy and new) | step editor and device editor fields; the preview shows criteria; state strip and repair sheet (`UI_DESIGN.md`) | medium |
+| web UIs (legacy and new) | step editor and device editor fields; the `If` step with its condition, its unknown branch and nested steps (new app only); the preview shows criteria and both branches; state strip and repair sheet (`UI_DESIGN.md`) | medium |
 | MQTT and the HA integration | the integration reports chosen entities (5.1) and exposes `device_command` | small, medium |
-| remote | step state on the start screen; repair list on the Help screen | small |
+| remote | step state on the start screen, with the branch taken; repair list on the Help screen | small |
 | docs, OpenAPI, fixtures, tests | mock devices that acknowledge and expose state, so the co-simulation drives the machine end to end | medium |
 
 ## 12. Limits
@@ -467,26 +718,40 @@ With the step contract and device state it becomes a set of small, named repairs
   warm-up is physics, but with a source the wait ends as soon as the device is up and fails if
   it never comes, which is the gain over a fixed delay.
 - A reported source makes those steps depend on the reporter being up. The rule is fixed, not
-  configurable per step: stale or missing state is `unknown`, and `unknown` behaves as today.
-  An activity always starts.
-- Reported state can be forged by anything allowed to call the API. It is accepted only from an
-  authenticated client with the user role or higher, like the commands themselves.
+  configurable per step: stale or missing state is `unknown`, and `unknown` behaves as today,
+  except in a condition, where it runs the branch the user chose (`on_unknown`, 4.1). An
+  activity always starts.
+- Reported state can be forged by anything allowed to report it, and with 4.1 a report chooses
+  which commands go out, not only which ones are left out. A report needs the admin role on
+  REST and WebSocket; MQTT is trusted as admin; while a Home Assistant instance is stored, `ha`
+  reports are taken from the bridge's connection only (`docs/API.md` 13.4).
 - This touches the core of the firmware and the configuration format. The design is agreed
-  (roadmap 3.1, discussion #452), and lands as a series of PRs behind a capability
-  flag (`fsm`), with the old behaviour kept until the user opts in per activity.
+  (roadmap 3.1, discussion #452) and lands as a series of PRs. There is no opt-in per activity
+  (a transition has two activities, so it would have no answer when one opted in and the other
+  did not): the machine runs every transition once it is in, the step fields (`complete`,
+  `verify`, `on_fail`, `If`) change only the activities that use them, and section 13 lists
+  what changes for every configuration. The capability `fsm` says the Hub has the machine.
 
 ## 13. Phasing
 
-1. The machine with Bluetooth acknowledgements: orchestrator rewrite, `hub_btstack` reply
-   protocol, one step at a time, command classes, old configurations unchanged. Over today's
+1. The machine with Bluetooth acknowledgements (the reply protocol is on main, #466): the
+   orchestrator as the machine (3.2 part 1, #990, no change in behaviour), then one step at a
+   time on its own thread, command classes, old configurations unchanged (3.2 part 2,
+   #991). Over today's
    orchestrator (which already closes host links at power off, delays the wake key and queues
    a request made during a transition): a stop interrupts a start, and a Bluetooth step that
-   did not go out is retried or reported instead of counted as sent.
-2. Device state: sources `bt_link` and `probe`; reported state (`ha`, `plugin`) with its
-   rules; `verified` steps, `WaitState` and the skip table; the `device_state` and
-   `device_command` events.
-3. Repair list and single repairs; state strip and repair sheet in the UIs; step state on the
-   remote.
+   did not go out is retried or reported instead of counted as sent. What changes for every
+   configuration: a stop interrupts a start, a switch takes over at the next step boundary, a
+   stop or a switch ends a wait at once (3), and the tail steps not sent yet are dropped when a
+   new transition starts. The co-simulation's recording of today's order and timing (3.12)
+   tells these differences from regressions.
+2. Device state: sources `bt_link` and `probe`, reported state (`ha`, `plugin`) with its rules,
+   the `device_state` and `device_command` events (all on main); `verified` steps, `WaitState`,
+   the skip table in activity sequences and the rule of 5.3 on states older than the Hub's
+   command (3.6, #992).
+3. Repair list and single repairs (on main, #901, #902); state strip and repair sheet in the
+   UIs; step state on the remote (3.9, #993). Conditions and branches (4.1, roadmap 3.15), after
+   3.6: they need the rule of 5.3 on states older than the Hub's command.
 4. Editors, documentation, and a migration that turns delays into verified waits where a
    source exists. Grow-only command sets when the first source that creates devices exists.
 
@@ -497,8 +762,12 @@ With the step contract and device state it becomes a set of small, named repairs
 - Whether `probe` should also drive wake (Wake-on-LAN for devices that support it), or whether
   that belongs in a plugin.
 - How Help's toggle questions integrate with `on_fail: ask` on the remote's screen.
-- The exact shape of the plugin reply and state datagrams (roadmap 1.4 and 1.5, in progress):
-  they should carry the fields of 4 and 5.1 so plugins and Home Assistant share one model.
+- Conditions on more than device state (time of day, who is home, the playing app): rule 8 of
+  5.2 keeps display fields out of the machine today; a new leaf would come behind a capability
+  of its own (4.1).
+- An `Input` step that selects an input by name, so a branch can choose an input that has no
+  direct command (`inputTargets` is per activity and cannot follow a branch).
+- Whether the remote's step screen hides a branch not taken or shows it dimmed.
 - Home Assistant entities as Hub devices (commands sent to HA): answered by roadmap 4.3 to 4.6
   and discussion #351: an `ha` transport whose commands travel as events on the integration's
   connection, with the integration's reply as the step's `acked`; entity state comes in through
