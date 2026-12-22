@@ -94,7 +94,13 @@
         mode === 'save'
           ? undefined
           : {
-              message: t(mode === 'apply' ? 'network.notice_applied' : 'network.notice_restarting'),
+              message: t(
+                answer.trial_seconds
+                  ? 'network.notice_trial'
+                  : mode === 'apply'
+                    ? 'network.notice_applied'
+                    : 'network.notice_restarting',
+              ),
               addresses,
             },
       );

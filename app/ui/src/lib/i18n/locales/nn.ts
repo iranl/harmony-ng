@@ -2658,6 +2658,14 @@ const nn: Catalog = {
     way_back_router: 'Finn adressa i lista over einingar på ruteren.',
     notice_applied:
       'IP-innstillingane er tekne i bruk. Viss denne sida sluttar å svare, opne huben på den nye adressa.',
+    notice_trial:
+      'Huben prøver denne adressa. Om ingenting når han der innan 2 minutt, går han tilbake til dei førre innstillingane.',
+    reverted_no_answer:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: ingenting nådde han på {ip}.',
+    reverted_in_use:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: ei anna eining bruker {ip}.',
+    reverted_interrupted:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: straumen vart borte medan han prøvde {ip}.',
     notice_restarting:
       'Huben startar på nytt med dei nye innstillingane: tilbake om om lag eitt minutt.',
     notice_joined: 'Huben er på {ssid}. Viss han fekk ei anna adresse, sluttar denne sida å svare.',

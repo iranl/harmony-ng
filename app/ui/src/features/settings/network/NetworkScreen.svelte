@@ -37,12 +37,23 @@
   // Bumped by each save: the forms start again from what the Hub stored. A refresh keeps them.
   let saves = $state(0);
 
+  // The user closed the notice of an address the Hub gave up.
+  let revertSeen = $state(false);
+
+  const reverted = $derived(status?.eth_trial?.state === 'reverted' ? status.eth_trial : null);
   const hubInfo = $derived(hub.snapshot?.hub);
 
   async function load(): Promise<void> {
     loadError = '';
     try {
-      status = await getNetworkStatus(http);
+      const next = await getNetworkStatus(http);
+      if (next.eth_trial?.state === 'reverted' && status?.eth_trial?.state !== 'reverted') {
+        // The settings a form may still show are gone, and so is the address the notice gives.
+        saves += 1;
+        notice = null;
+        revertSeen = false;
+      }
+      status = next;
     } catch (error) {
       loadError = errorMessage(error);
     }
@@ -74,6 +85,13 @@
     <p class="note" role="status">{t('app.loading')}</p>
   {/if}
 {:else}
+  {#if reverted && !revertSeen}
+    <Banner
+      tone="warning"
+      message={t(`network.reverted_${reverted.reason ?? 'no_answer'}`, { ip: reverted.ip })}
+      dismiss={{ label: t('actions.close'), onclick: () => (revertSeen = true) }}
+    />
+  {/if}
   {#if notice}
     <Banner
       tone="warning"

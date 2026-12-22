@@ -2666,6 +2666,12 @@ const es: Catalog = {
     way_back_router: 'Busca su dirección en la lista de dispositivos de tu router.',
     notice_applied:
       'Los ajustes IP están aplicados. Si esta página deja de responder, abre el Hub en su nueva dirección.',
+    notice_trial:
+      'El Hub prueba esta dirección. Si nada lo alcanza allí en 2 minutos, vuelve a sus ajustes anteriores.',
+    reverted_no_answer: 'El Hub ha vuelto a sus ajustes IP anteriores: nada lo alcanzó en {ip}.',
+    reverted_in_use: 'El Hub ha vuelto a sus ajustes IP anteriores: otro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'El Hub ha vuelto a sus ajustes IP anteriores: se quedó sin corriente mientras probaba {ip}.',
     notice_restarting:
       'El Hub se reinicia con los nuevos ajustes: vuelve en un minuto aproximadamente.',
     notice_joined:

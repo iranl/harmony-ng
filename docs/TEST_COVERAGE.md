@@ -118,7 +118,7 @@ The number is the section of API.md.
 | 8.1 MQTT | `test_mqtt_v2.py`, `test_mqtt_client_io.c`, `test_mqtt_sequencer_sends.py`, `test_mqtt_ha_template.py` | asserted | |
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
 | 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
-| 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | partly | a wrong static address that is well formed is saved: nothing goes back to DHCP, and no test says so |
+| 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | asserted | |
 | 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
 | 9.2 Import: does not lock the owner out (network, accounts) | `test_import_lockout.py` | partly | an `auth` text section with only a `user` account |
@@ -224,26 +224,23 @@ For the hardware checklist of a release (roadmap 0.8). The tests above pass with
 - **Bluetooth**: pairing, reconnection and wake of a real television, console and computer; the
   Bluetooth remote's scan and pairing.
 - **Network**: joining a real Wi-Fi network, a wrong password that falls back, a restored network,
-  USB Ethernet adapters, two bands, a router that restarts.
+  USB Ethernet adapters, two bands, a router that restarts, a wrong fixed address that goes back.
 - **Remote**: battery life, sleep and wake on the cradle and off it, the touch panel, the vibration,
   what the screen looks like.
 - **USB**: the root and deploy tools on Windows, macOS and Linux with a real device in each mode.
 
 ## 6. Gaps, worst first
 
-1. **A static Ethernet address that is wrong but well formed** can leave a Hub without Wi-Fi out of
-   reach. The Wi-Fi settings are tested before they are kept and go back by themselves; the
-   Ethernet ones are not, and no test describes what happens (8.3).
-2. **A whole pairing** between the real `hub_rf` and the real `remote_ui`: each side is tested
+1. **A whole pairing** between the real `hub_rf` and the real `remote_ui`: each side is tested
    against a script, never against the other (7.2, section 2).
-3. **A cancel in the middle of an activity switch**: which commands still go out (4.5).
-4. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
-5. **The remote's own factory reset**: the confirmation in its menu (section 2).
-6. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
+2. **A cancel in the middle of an activity switch**: which commands still go out (4.5).
+3. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
+4. **The remote's own factory reset**: the confirmation in its menu (section 2).
+5. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
    turns authentication on without an admin (9.2).
-7. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
+6. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
    service off (1.6, 7.3, 7.4, 7.5).
-8. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
+7. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
    (section 4).
-9. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
-10. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
+8. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
+9. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.

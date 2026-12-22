@@ -2667,6 +2667,14 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
+    notice_trial:
+      'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro 2 minuti, torna alle impostazioni precedenti.',
+    reverted_no_answer:
+      'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
+    reverted_in_use:
+      'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'L’Hub è tornato alle impostazioni IP precedenti: è mancata la corrente mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',

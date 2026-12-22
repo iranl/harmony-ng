@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <time.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
 
 static int parse_ipv4(const char *s, uint32_t *out) {
     struct in_addr a;
@@ -60,7 +61,7 @@ static const char *ifconfig_path(void) {
     return "/sbin/ifconfig";
 }
 
-/* RAM files of the background jobs (/tmp; the test build: HARMONY_TEST_TMP_DIR) */
+/* RAM files of the background jobs and of network_manager.sh (/tmp; the test build: HARMONY_TEST_TMP_DIR) */
 static const char *job_path(char *buf, size_t sz, const char *name) {
     const char *dir = "/tmp";
 #ifdef TEST_HARNESS
@@ -69,6 +70,65 @@ static const char *job_path(char *buf, size_t sz, const char *name) {
 #endif
     snprintf(buf, sz, "%s/%s", dir, name);
     return buf;
+}
+
+/* The trial of a fixed address: network_manager.sh runs it and describes these files
+ * (CONF_PREV, TRIAL_FILE, TRIAL_CONTACT, TRIAL_SECONDS) */
+#define ETH_CONF_PREV "ethernet.conf.prev"
+#define ETH_TRIAL_FILE "harmony_eth_trial"
+#define ETH_TRIAL_CONTACT "harmony_eth_contact"
+#define ETH_TRIAL_SECONDS 120
+
+struct eth_trial {
+    char state[16]; /* trying, reverting or reverted */
+    char ip[16];
+    char reason[16]; /* reverting, reverted: no_answer, in_use or interrupted */
+};
+
+/* 1 when an address is on trial, or was given up since the Hub started */
+static int eth_trial_read(struct eth_trial *t) {
+    char path[256];
+    memset(t, 0, sizeof(*t));
+    FILE *f = fopen(job_path(path, sizeof(path), ETH_TRIAL_FILE), "r");
+    if (!f) return 0;
+    int n = fscanf(f, "%15s %15s %15s", t->state, t->ip, t->reason);
+    fclose(f);
+    return n >= 2;
+}
+
+static int eth_trial_running(const struct eth_trial *t) {
+    return strcmp(t->state, "trying") == 0 || strcmp(t->state, "reverting") == 0;
+}
+
+void eth_trial_contact(int client_fd) {
+    struct eth_trial t;
+    char path[256];
+    if (!eth_trial_read(&t) || strcmp(t.state, "trying") != 0) return;
+    struct sockaddr_in local, peer;
+    socklen_t len = sizeof(local);
+    if (getsockname(client_fd, (struct sockaddr *)&local, &len) != 0) return;
+    len = sizeof(peer);
+    if (getpeername(client_fd, (struct sockaddr *)&peer, &len) != 0) return;
+    struct in_addr ip;
+    if (inet_pton(AF_INET, t.ip, &ip) != 1 || local.sin_addr.s_addr != ip.s_addr) return;
+    if (peer.sin_addr.s_addr == ip.s_addr) return; /* the Hub itself */
+    FILE *f = fopen(job_path(path, sizeof(path), ETH_TRIAL_CONTACT), "w");
+    if (f) fclose(f);
+}
+
+/* Before new Ethernet settings replace the stored ones: with a new fixed address, keeps the stored
+ * ones in ethernet.conf.prev, so network_manager.sh tries the address and can go back. Settings
+ * already kept there stay: those in ethernet.conf were never tried. address: the ETH_MODE to
+ * ETH_GATEWAY lines of the new settings. Returns 1 when the address will be tried, 0 when it is
+ * the stored one, -1 when the copy could not be written. */
+static int eth_trial_keep_previous(const char *address) {
+    if (access(config_store_path(ETH_CONF_PREV), F_OK) == 0) return 1;
+    size_t len = 0;
+    char *stored = read_file_text_alloc(config_store_path("ethernet.conf"), 4096, &len);
+    int same = stored && strstr(stored, address) != NULL;
+    int rc = same ? 0 : write_file_content(config_store_path(ETH_CONF_PREV), stored && len ? stored : "ETH_MODE=\"dhcp\"\n") == 0 ? 1 : -1;
+    free(stored);
+    return rc;
 }
 
 /* The script for data and cache on a USB stick (the Linux 6.18 root file system's) */
@@ -492,6 +552,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON *fba = cJSON_AddArrayToObject(st, "wifi_fallbacks");
         for (int i = 0; i < nfb && fba; i++) cJSON_AddItemToArray(fba, cJSON_CreateString(fallbacks[i]));
         cJSON_AddItemToObject(st, "config", cfg);
+        struct eth_trial trial;
+        if (eth_trial_read(&trial)) {
+            cJSON *tr = cJSON_AddObjectToObject(st, "eth_trial");
+            cJSON_AddStringToObject(tr, "state", eth_trial_running(&trial) ? "trying" : "reverted");
+            cJSON_AddStringToObject(tr, "ip", trial.ip);
+            if (!eth_trial_running(&trial)) cJSON_AddStringToObject(tr, "reason", trial.reason);
+        }
 
         /* The ifconfig text is only shown in the web UI: a program that hangs, or is slow to
          * start, must not hold back the answer, so it gets IFCONFIG_MAX_MS and is then killed
@@ -911,7 +978,14 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
     if ((strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/api/ethernet-save") == 0) && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
         if (params) {
-            char conf_buf[1024];
+            struct eth_trial trial;
+            if (eth_trial_read(&trial) && eth_trial_running(&trial)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 409, "The Hub is trying a new address, try again in a few seconds");
+                close(client_fd);
+                return 1;
+            }
+            char conf_buf[1024], address[256];
             cJSON *p_en = cJSON_GetObjectItemCaseSensitive(params, "eth_enabled");
             cJSON *p_fb = cJSON_GetObjectItemCaseSensitive(params, "eth_fallback_wifi");
             cJSON *p_mode = cJSON_GetObjectItemCaseSensitive(params, "eth_mode");
@@ -975,8 +1049,8 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             const char *valid_gw = is_safe_ipv4(raw_gw) ? raw_gw : "";
             const char *valid_dns = (is_safe_param(raw_dns, ". ,") && strlen(raw_dns) < 64) ? raw_dns : "";
 
-            /* A static address is applied to Ethernet and Wi-Fi with no way back: refuse values
-             * that cannot work instead of saving them (dhcp mode keeps the old lenient handling) */
+            /* A static address is applied to Ethernet and Wi-Fi: refuse values that cannot work
+             * instead of trying them (dhcp mode keeps the old lenient handling) */
             if (strcmp(mode_val, "static") == 0) {
                 const char *bad = static_address_error(raw_ip, raw_mask, raw_gw, raw_dns);
                 if (bad) {
@@ -987,24 +1061,33 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 }
             }
 
-            snprintf(conf_buf, sizeof(conf_buf),
-                "ETH_ENABLED=%d\n"
-                "ETH_FALLBACK_WIFI=%d\n"
+            snprintf(address, sizeof(address),
                 "ETH_MODE=\"%s\"\n"
                 "ETH_IP=\"%s\"\n"
                 "ETH_NETMASK=\"%s\"\n"
-                "ETH_GATEWAY=\"%s\"\n"
+                "ETH_GATEWAY=\"%s\"\n",
+                mode_val, valid_ip, valid_mask, valid_gw);
+            snprintf(conf_buf, sizeof(conf_buf),
+                "ETH_ENABLED=%d\n"
+                "ETH_FALLBACK_WIFI=%d\n"
+                "%s"
                 "ETH_DNS=\"%s\"\n"
                 "USB_WIFI_SETUP=%d\n"
                 "USB_WIFI_ADAPTER=%d\n",
-                eth_en, eth_fb, mode_val, valid_ip, valid_mask, valid_gw, valid_dns, usb_wifi, usb_adapter);
+                eth_en, eth_fb, address, valid_dns, usb_wifi, usb_adapter);
 
-            if (write_file_content(config_store_path("ethernet.conf"), conf_buf) != 0) {
+            int is_static = strcmp(mode_val, "static") == 0;
+            int on_trial = is_static ? eth_trial_keep_previous(address) : 0;
+            if (on_trial < 0 || write_file_content(config_store_path("ethernet.conf"), conf_buf) != 0) {
                 cJSON_Delete(params);
                 send_json_error(client_fd, 500, "Could not save the Ethernet settings (flash full?)");
                 close(client_fd);
                 return 1;
             }
+
+            if (!is_static) unlink(config_store_path(ETH_CONF_PREV)); /* an address saved but never tried */
+            char trial_path[256];
+            unlink(job_path(trial_path, sizeof(trial_path), ETH_TRIAL_FILE)); /* the last address given up */
 
             cJSON *p_app = cJSON_GetObjectItemCaseSensitive(params, "apply");
             if (p_app && cJSON_IsString(p_app) && (strcmp(p_app->valuestring, "apply") == 0 || strcmp(p_app->valuestring, "1") == 0 || strcmp(p_app->valuestring, "reconfigure") == 0 || strcmp(p_app->valuestring, "restart") == 0)) {
@@ -1020,6 +1103,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *resp = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp, "ok", 1);
             cJSON_AddStringToObject(resp, "message", "Ethernet configuration saved");
+            if (on_trial) cJSON_AddNumberToObject(resp, "trial_seconds", ETH_TRIAL_SECONDS);
             if (pkg_started) cJSON_AddBoolToObject(resp, "package_install", 1);
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);

@@ -2652,6 +2652,14 @@ const nb: Catalog = {
     way_back_router: 'Finn adressen i ruterens liste over enheter.',
     notice_applied:
       'IP-innstillingene er tatt i bruk. Hvis denne siden slutter å svare, åpne huben på den nye adressen.',
+    notice_trial:
+      'Huben prøver denne adressen. Hvis ingenting når den der innen 2 minutter, går den tilbake til de forrige innstillingene.',
+    reverted_no_answer:
+      'Huben gikk tilbake til de forrige IP-innstillingene: ingenting nådde den på {ip}.',
+    reverted_in_use:
+      'Huben gikk tilbake til de forrige IP-innstillingene: en annen enhet bruker {ip}.',
+    reverted_interrupted:
+      'Huben gikk tilbake til de forrige IP-innstillingene: strømmen ble borte mens den prøvde {ip}.',
     notice_restarting:
       'Huben starter på nytt med de nye innstillingene: tilbake om omtrent ett minutt.',
     notice_joined:

@@ -2690,6 +2690,14 @@ const fr: Catalog = {
     way_back_router: 'Cherchez son adresse dans la liste des appareils de votre routeur.',
     notice_applied:
       'Les réglages IP sont appliqués. Si cette page ne répond plus, ouvrez le Hub à sa nouvelle adresse.',
+    notice_trial:
+      'Le Hub essaie cette adresse. Si rien ne l’y joint dans les 2 minutes, il revient à ses réglages précédents.',
+    reverted_no_answer:
+      'Le Hub est revenu à ses réglages IP précédents : rien ne l’a joint à l’adresse {ip}.',
+    reverted_in_use:
+      'Le Hub est revenu à ses réglages IP précédents : un autre appareil utilise {ip}.',
+    reverted_interrupted:
+      'Le Hub est revenu à ses réglages IP précédents : le courant a été coupé pendant l’essai de {ip}.',
     notice_restarting:
       'Le Hub redémarre avec les nouveaux réglages : de retour dans une minute environ.',
     notice_joined:

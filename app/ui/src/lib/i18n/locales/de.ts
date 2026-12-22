@@ -2710,6 +2710,14 @@ const de: Catalog = {
     way_back_router: 'Seine Adresse steht in der Geräteliste Ihres Routers.',
     notice_applied:
       'Die IP-Einstellungen sind angewendet. Wenn diese Seite nicht mehr antwortet, öffnen Sie den Hub unter seiner neuen Adresse.',
+    notice_trial:
+      'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von 2 Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    reverted_no_answer:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Unter {ip} wurde er nicht erreicht.',
+    reverted_in_use:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
+    reverted_interrupted:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Beim Ausprobieren von {ip} fiel der Strom aus.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:

@@ -118,6 +118,50 @@ describe('NetworkScreen', () => {
     expect(appSnackbar().current?.message).toBe('Saved and applied.');
   });
 
+  it('says that a new fixed address is tried, then that the Hub gave it up', async () => {
+    const { http, state } = fakeHub();
+    http.post.mockImplementation(async (_path, body) => {
+      Object.assign(state.status.config!, body as object);
+      return { ok: true, trial_seconds: 120 };
+    });
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save and apply' })[0]);
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save and apply' }),
+    );
+    expect(await screen.findByText(/^The Hub tries this address\./)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Fixed address/ })).toBeChecked();
+
+    Object.assign(state.status, {
+      config: structuredClone(networkStatusFixture.config),
+      eth_trial: { state: 'reverted', ip: '192.0.2.50', reason: 'no_answer' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    const message =
+      'The Hub went back to its previous IP settings: nothing reached it at 192.0.2.50.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/^The Hub tries this address\./)).toBeNull();
+    // The form shows what the Hub stores again.
+    expect(screen.getByRole('radio', { name: /Automatic/ })).toBeChecked();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it.each([
+    ['in_use', 'another device uses 192.0.2.50.'],
+    ['interrupted', 'it lost power while it tried 192.0.2.50.'],
+  ] as const)('says why the Hub gave an address up: %s', async (reason, text) => {
+    const status: NetworkStatus = structuredClone(networkStatusFixture);
+    status.eth_trial = { state: 'reverted', ip: '192.0.2.50', reason };
+    renderScreen(fakeHub(status).http);
+    expect(
+      await screen.findByText(`The Hub went back to its previous IP settings: ${text}`),
+    ).toBeInTheDocument();
+  });
+
   it('restarts the Hub itself after an Ethernet save, which never does', async () => {
     const { http } = fakeHub();
     renderScreen(http);

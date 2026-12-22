@@ -1178,6 +1178,14 @@ export interface EthernetConfig {
   usb_wifi_adapter?: boolean;
 }
 
+/** A new fixed address the Hub tries, or gave up since it started (docs/API.md 8.3). */
+export interface EthernetTrial {
+  state: 'trying' | 'reverted';
+  ip: string;
+  /** With `reverted`. */
+  reason?: 'no_answer' | 'in_use' | 'interrupted';
+}
+
 /** docs/API.md 1.5 `GET /api/network-status`. */
 export interface NetworkStatus {
   ok: boolean;
@@ -1214,6 +1222,7 @@ export interface NetworkStatus {
   /** The stored Wi-Fi country (`DE`), `""` for the world default; left out by an older Hub. */
   wifi_country?: string;
   config?: EthernetConfig;
+  eth_trial?: EthernetTrial;
   /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
   ifconfig?: string;
 }
@@ -1238,6 +1247,8 @@ export interface EthernetSaveResponse {
   ok: boolean;
   message?: string;
   package_install?: boolean;
+  /** The Hub tries the new fixed address this long, and goes back when nothing reaches it there. */
+  trial_seconds?: number;
 }
 
 /** One access point of `GET /api/wifi-scan` (docs/API.md 8.2). */
