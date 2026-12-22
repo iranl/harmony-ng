@@ -700,7 +700,7 @@ integration is needed.
   | --- | --- |
   | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`) |
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
-  | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
+  | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and takes over from it (REST 4.3): its frames follow, and the request it took over gets no `startActivityFinished` |
   | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
   | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one; `403` when a digit is an `ha` command of that device (a Combined device, 12.1), nothing sent |
   | `setup.sync?None` | `{}` |
@@ -1989,9 +1989,10 @@ Returns active activity and orchestration status.
   - `state`: `0` = Idle / Stopped, `1` = Starting, `2` = Running, `3` = Stopping.
   - `busy`: an activity change holds the interlock. It ends when the activity counts as switched, which can be before its last commands are sent.
   - `sending`: commands of the last activity change or Help, including background steps, are still to be sent, or the steps of a device power request (4.4b).
-  - `queued`: the activity start or power off waiting for the running transition, or for the
-    commands of a device power request (then `busy` is `false` and `sending` `true`; it starts
-    when the request's warm-up begins, 4.4b).
+  - `queued`: the activity start or power off waiting for the next step boundary (4.3): the end of
+    the command that goes out or of an input menu walk, or of the commands of a device power
+    request (then `busy` is `false` and `sending` `true`; it starts when the request's warm-up
+    begins, 4.4b).
 
 ### 4.3 Start Activity
 #### `POST /api/activity` or `POST /api/activity-start`
@@ -2011,8 +2012,26 @@ Switches to or starts the target activity sequence.
     "state": "starting"
   }
   ```
-- While a transition runs, the request is queued and starts when that transition has completed:
-  the reply is `{"ok": true, "success": true, "state": "queued"}`. One request is queued at a time, the latest
+- **While a transition runs**, the request takes over from it at the next step boundary, the moment
+  the command of the current step is out: the steps not sent yet are dropped, waits (a `Delay`, a
+  warm-up) end at once, a key held by a step is released, and the steps of the new activity are
+  built from the devices that are on:
+  - a device that is on and belongs to the new activity is left alone, also when the interrupted
+    start powered it on (the rest of its warm-up is waited for); one that is on and does not belong
+    to it is powered off; one that is off is powered on. So no power toggle is sent a second time;
+  - whether a device is on: its device state (13) when it has one that is newer than the last power
+    command of the Hub to it, else what the Hub sent;
+  - of the leaving activity's stop sequence, the steps already sent are not sent again;
+  - the steps after a `Switched` marker that have not gone out yet are dropped in the same way, by a
+    start and by a power off, also when the transition itself has completed. Only Help (4.11)
+    sends them first.
+
+  A request for the running transition's own target changes nothing, and one for the activity the
+  Hub is in (no transition running) sends nothing and drops nothing.
+- When the boundary is not reached yet, the request is queued: the reply is
+  `{"ok": true, "success": true, "state": "queued"}`. That is while a command goes out (up to a few
+  hundred ms), during an input menu walk (3.2 `inputSwitching`), and while the commands of a device power
+  request go out (4.4b): a start or a power off cuts neither (a cancel, 4.5, stops both at once). One request is queued at a time, the latest
   replaces an earlier one, and a request for the running transition's own target drops the queue.
   `GET /api/activity` shows the queued id in `queued` (`null` when none), and so does the
   `activity_state` event (10.8), sent whenever the queue changes.
@@ -2081,8 +2100,10 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
     "state": "stopping"
   }
   ```
-- While a transition runs, the power off is queued like a start (4.3):
-  `{"ok": true, "success": true, "state": "queued"}`.
+- While a transition runs, the power off takes over from it like a start (4.3): no further step of
+  the start is sent, and every device that is on is powered off, those the start had already powered
+  on included. When a command is just going out the answer is
+  `{"ok": true, "success": true, "state": "queued"}`, and the power off starts when it is out.
 - With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
   a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
@@ -2256,7 +2277,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     behind them (`queued` in 4.2, in the reply and in the `activity_state` event) and starts as
     soon as the job's warm-up begins, or when the job ends if it has none (or its power command
     could not be sent); one asked during the
-    warm-up starts at once. Either way the switch takes the job over (design 0.8: a new
+    warm-up starts at once. Either way the switch takes the job over (4.3: a new
     transition takes over at the next step boundary): the devices the job (and the jobs it took
     over) powered count as on or off, so their power commands are not sent again (a second
     toggle would switch a device back; a power command that could not be sent does not count):
@@ -2268,8 +2289,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
       before the start sequence;
     - a device powered off: its power off is not sent again (neither the switch's own power steps
       for it, nor the power steps of the stop sequence or of a configured PowerOff activity's
-      start sequence); its Bluetooth link is still closed. An activity that uses it and that the
-      activity left did not use powers it on;
+      start sequence); its Bluetooth link is still closed. An activity that uses it powers it on,
+      also when the activity left used it too;
     - a device the activity does not use is left as it is. A dry run of the switch during the
       warm-up lists these steps. While a switch waits behind a job, no other
     device's request is taken over: it gets `409`. Asking for the activity the Hub is already in
@@ -2278,7 +2299,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     warm-up included. The update's answer says `"status": "activity_switch"` and "An activity
     switch is running": during a device-power job that means the job's commands or warm-up;
   - a cancel (4.5) drops the steps not sent yet and sends its `Sequence cancelled` frame (10.9) as
-    for an activity;
+    for an activity; the job has ended then, and as after any job the next switch powers the device by
+    its own lists;
   - a remote key or another command (5.1) is not part of the queue: it can go out between two
     steps of the job, as it can between two steps of an activity switch;
   - a dry run, and a request that sends nothing (`nothing_to_send`), answer at any time.
@@ -2327,9 +2349,16 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
 Forcibly clears stuck orchestrator step queues: the steps not sent yet and the queued request (4.3)
-are dropped, and an infrared send in progress is stopped. The Hub stays in the activity it was in:
-a cancelled start goes back to the activity before it (running, or idle when there was none); only
-a cancelled power off ends as PowerOff (`-1`, idle).
+are dropped, and an infrared send in progress is stopped. An input menu walk (3.2 `inputSwitching`)
+is cut too: the input of its device is then unknown. The Hub stays in
+the activity it was in: a cancelled start goes back to the activity before it (running, or idle when
+there was none); only a cancelled power off ends as PowerOff (`-1`, idle).
+
+The Hub remembers which devices the cancelled transition had switched, until the next one or a
+restart: the next start or power off is built from the devices that are on, as when it takes over from
+a running transition (4.3). So starting the same activity again sends no power toggle a second time,
+and a power off switches off what is on, also when the Hub counts as off. When only the steps after a
+`Switched` marker were cancelled, the activity runs, and asking for it again does nothing.
 - **Response `200 OK`**: `{"ok": true, "success": true, "message": "Activity cancelled / interlock reset"}`
 
 ### 4.6 Save Activity
@@ -4520,8 +4549,8 @@ Reply on `<base>/cmd/response`:
 {"type": "cmd_response", "id": "c7d2", "action": "get_state", "ok": true, "activity_state": {...}}
 ```
 Codes and errors equal the REST ones (400 bad input, 404 not found, 409 busy for the update check,
-503 a service is not running); `start_activity` and `stop_activity` during a transition are queued
-(`state` `queued`), as in REST 4.3. An ack carries the fields of the REST reply as well (`count` and `duration_ms` for
+503 a service is not running); `start_activity` and `stop_activity` during a transition take over
+from it, at once or at the next step boundary (`state` `queued`), as in REST 4.3. An ack carries the fields of the REST reply as well (`count` and `duration_ms` for
 `ir_raw`, the update and Help fields), on MQTT next to `ok`:
 ```json
 {"type": "cmd_response", "id": "u1", "action": "update_check", "ok": true, "current_version": "2.3.0", "remote_version": "2.4.0", "update_available": true, "updating": false, "message": "Update available: v2.4.0 (Current: v2.3.0)", "...": "..."}
@@ -4985,7 +5014,7 @@ a `value` while a job runs is queued behind it and acked at once (`"state": "que
 ```
 `activity` names the activity (`id` is taken only when there is no `activity` and it names a
 configured activity; as the request id it is then also echoed in the reply). `state` is `queued`
-while another transition runs (REST 4.3). Errors: `400` `activity required`, `404`
+when the start waits for the next step boundary (REST 4.3). Errors: `400` `activity required`, `404`
 `Activity not found` for an unknown activity, `500` `could not build the transition`.
 
 #### 10.5 Stop Activity / Power Off
@@ -5006,7 +5035,7 @@ while another transition runs (REST 4.3). Errors: `400` `activity required`, `40
   "state": "stopping"
 }
 ```
-`state` is `queued` while another transition runs.
+`state` is `queued` when the power off waits for the next step boundary (REST 4.3).
 
 #### 10.6 Cancel Activity / Interlock Reset
 ```json
@@ -5290,8 +5319,8 @@ a client that connects later: it fetches the current state over REST (or the `sn
 #### 10.8 Activity State
 Sent on every change of the orchestrator state, of the current activity or of the queued request
 (4.3), including cancel and dry runs, and once at daemon start. Same shape as the `get_state` reply
-and `GET /api/activity`. `queued` is the id of the request waiting behind the running transition,
-`null` when none: a start or power off asked while `busy` is true sets it, the next request replaces
+and `GET /api/activity`. `queued` is the id of the request waiting for the next step boundary (4.3),
+`null` when none: a start or power off that cannot take over at once sets it, the next request replaces
 it, and it goes back to `null` when the queued request starts (the following event is its `starting`
 or `stopping`) or is dropped.
 ```json
@@ -5319,8 +5348,10 @@ required or out of range, as for an option a later catalog dropped; `400` for a 
 with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
 code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
 as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
-the number of such steps. A new request no longer drops the commands that follow the Switched
-marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
+the number of such steps. A transition that is taken over (4.3) sends no `Transition completed`
+frame: the frames of the new one follow, with its own `activity`, `step` and `total`. The commands
+that follow the Switched marker of the last transition and have not gone out yet are dropped by a new
+one; Help sends them first, as steps named `Tail of the last switch:`.
 The commands after the Switched marker give no frame; when many are due together, at most 16 go out
 at once and the rest when the bus has room (14.6).
 ```json

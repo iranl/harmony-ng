@@ -36,6 +36,7 @@
 #define PRIMARY_CURRENT_ACT_FILE "/data/harmony/current_activity"
 
 static int activity_known(const char *id);
+static int switch_activity_locked(const char *target_activity_id, int dry_run, char *preview_json, size_t preview_len);
 
 static orch_state_t g_state = ORCH_STATE_IDLE;
 static char g_current_act[32] = ORCH_POWEROFF_ID;
@@ -114,14 +115,17 @@ static void send_end(void) {
     AT_SET(g_sender, SENDER_NONE);
 }
 
-/* A start or power off asked while a transition runs: it starts when that one has completed.
- * One slot, the latest request wins (the user's last word), the running target is never queued. */
+/* A start or power off asked while a command goes out, or in the middle of an input menu walk or of
+ * a device-power job's commands: it takes over at the next step boundary (at_boundary()), a few ms
+ * later for one command. One slot, the latest request wins (the user's last word), the running
+ * target is never queued. */
 static char g_queued_act[32];
 
 /* A device-power job (POST /api/device-power, orch_power_device): the device whose power steps
  * the main queue runs, "" when the queue runs an activity's (or nothing). It runs in the activity
  * the Hub is in and changes neither the activity nor the state: an activity switch asked while
- * it runs waits behind it (g_queued_act), Help and another device-power job are refused. No
+ * it sends its commands waits behind them (g_queued_act), one asked during its closing wait takes
+ * over, Help and another device-power job are refused. No
  * activity_progress frames for its steps (they would name an activity that is not switching).
  * Written and read under the queue lock. */
 static char g_device_job[32];
@@ -142,33 +146,70 @@ static size_t g_job_warm_from;
  * device is not counted as powered (no "running" answer, not in g_warm) */
 static size_t g_job_cmd_end;
 static int g_job_failed;
+static int g_job_sent; /* a command of it went out */
 /* what g_warm had for the running job's device before this job (a job it took over powered it):
  * put back when its power command could not be sent, so the device keeps what the chain counted
  * (a power off that failed during the warm-up of its power on leaves it counted as on) */
 static int g_job_prev_had;
 static int g_job_prev_on;
 static uint64_t g_job_prev_ready;
-/* The devices the running job and the jobs it took over have powered, and which way: on (ready_ms:
- * the end of its warm-up, 0 without one) or off. The job is in its warm-up while a device's
- * warm-up is not over and only warm-up delays are left. A request for another device, or an
- * activity switch, takes over a job in its warm-up; the switch that takes the job over (in its
- * warm-up, or queued behind it, at its end) counts these devices as on or off, so their power
- * steps are not sent again. Only a job that sends some of its device's power steps lists it (not
- * one that only closes the Bluetooth link). Cleared when the job ends, is cancelled or is taken
- * over by a switch.
+/* The devices the Hub knows to be on or off, whatever the current activity says: those the running
+ * device-power job and the jobs it took over have powered, and those the running transition (or
+ * its waiting tail) switches. On (ready_ms: the end of its warm-up, 0 without one) or off.
+ * A job is in its warm-up while a device's warm-up is not over and only warm-up delays are left. A
+ * request for another device takes over a job in its warm-up; the switch that takes a job over
+ * counts these devices as on or off, so their power steps are not sent again. Only a job that sends
+ * some of its device's power steps lists it (not one that only closes the Bluetooth link).
+ * A transition lists every device it switches (seq): as it was when the transition began (a device
+ * to be switched on is off, one to be switched off is on), and the other way once its power
+ * command went out; link: its Bluetooth link is still to be closed. So a transition that takes over
+ * is built from the devices that are on. Cleared when nothing is left to send, unless the transition
+ * ended on the way (g_left_act).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
     uint64_t ready_ms;
     int on;
+    uint8_t seq;
+    uint8_t link;
 } g_warm[ORCH_WARM_MAX];
 static size_t g_warm_n;
+/* The Hub's last power command to each device: when it went out (CLOCK_MONOTONIC), and which way. A
+ * device state from before it does not count (design 5.3). Kept across transitions, in RAM. Only
+ * the steps of activities, Help and device-power jobs. Queue lock. */
+static struct {
+    char id[32];
+    uint64_t ms;
+    int on;
+} g_power_cmd[ORCH_WARM_MAX];
+static size_t g_power_cmd_n;
+/* How many steps of the current activity's stop sequence the running transition, and those it took
+ * over, sent (ORCH_STOP_ALL: its Switched marker was reached, the rest is the tail) */
+static int g_stop_done;
+/* The last transition ended on the way, by a cancel: where it went, "" when none did. What it
+ * switched stays known (g_warm, g_stop_done), and the next request is built as a takeover from it:
+ * no power toggle twice, and a power off reaches what is on. g_left_tail: it was only its tail, or
+ * Help: the Hub is in that activity, and asking for it again has nothing to do. Queue lock. */
+static char g_left_act[32];
+static int g_left_tail;
+static void left_set(const char *activity_id, int tail) {
+    snprintf(g_left_act, sizeof(g_left_act), "%s", activity_id);
+    g_left_tail = tail;
+}
+static int transition_left(void) { return g_left_act[0] && !g_left_tail; }
 static int job_in_warmup(uint32_t *left_ms);
+static void job_power_failed(void);
+static int tail_waiting(void);
+static int job_commands_out(void);
+static void job_warm_exact(void);
+static int at_boundary(void);
 static int warm_find(const char *id);
-static void warm_set(const char *id, int on, uint64_t ready_ms);
+static int warm_set(const char *id, int on, uint64_t ready_ms);
 static void warm_remove(const char *id);
 static size_t warm_hint(orch_warm_t *hint);
-static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
+static void job_hand_over(const char *activity_id);
+static void step_power_sent(const orch_step_t *step, uint32_t job);
+static void warm_end(void);
 
 /*
  * The activity transition as a state machine (docs/ACTIVITY_FSM_DESIGN.md 3). The activity's
@@ -183,13 +224,18 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
  *       that stopped, or of an input menu walk that failed)
  *     Due(i), Switched marker ──anchors its tail──> Due(i+1) at the next pass
  *       (the start's marker also changes the activity; the stop's only anchors its tail)
- *     Due(past the last step) ──the transition ends (Running or Idle)──> None,
- *       or Due(0) of the queued request when one starts
+ *     Due(past the last step) ──the transition ends (Running or Idle)──> None
+ *     Due(i), Timed(i) ──a new transition takes over──> Due(0) of its own steps
  *     any ──cancel──> None
  *
  *   tail track (g_bg_queue, the steps after the two Switched markers, each on its own):
  *     Anchor ──its marker is reached──> Timed ──its time──> Due ──sent──> Sent
- *     Anchor, Timed ──a new transition takes it (orch_take_pending_tail)──> Sent
+ *     Anchor, Timed ──Help takes it (orch_take_pending_tail)──> Sent
+ *     any ──a new transition──> dropped
+ *
+ * A new transition (a start, a switch, a power off) takes over at a step boundary (at_boundary()):
+ * the command that goes out is the last one, and every wait ends at once. Its steps are built from
+ * the devices that are on (g_warm, orch_build_set_takeover()).
  *
  * Part 2 of roadmap 3.2 adds WaitAck after a send, Repair and Failed; roadmap 3.6 adds WaitState.
  */
@@ -447,6 +493,8 @@ static void orch_config_sink(const hub_event_t *ev, void *user) {
 
 int orch_init(void) {
     main_track_clear();
+    left_set("", 0);
+    g_warm_n = 0;
     g_next_deadline_ms = 0;
     g_bg_len = 0;
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -539,7 +587,7 @@ static void current_act_copy(char *buf, size_t len) {
     pthread_mutex_unlock(&g_act_lock);
 }
 
-/* After a transition completed: start the queued request, if any */
+/* At a step boundary: start the queued request, if any */
 static void orch_start_queued(void) {
     char next[32];
     pthread_mutex_lock(&g_act_lock);
@@ -557,7 +605,7 @@ static void orch_start_queued(void) {
     char cur[sizeof(g_current_act)];
     snprintf(cur, sizeof(cur), "%s", g_current_act);
     pthread_mutex_unlock(&g_act_lock);
-    if (strcmp(next, cur) == 0) {
+    if (strcmp(next, cur) == 0 && !orch_is_busy() && !transition_left()) {
         ORCH_LOG("Orch: queued request %s is the activity reached, nothing to do", next);
         pthread_mutex_lock(&g_act_lock);
         g_queued_act[0] = '\0';
@@ -571,7 +619,7 @@ static void orch_start_queued(void) {
     const char *d = getenv("HARMONY_TEST_HANDOFF_DELAY_MS");
     if (d && *d) usleep((useconds_t)strtoul(d, NULL, 10) * 1000);
 #endif
-    if (orch_switch_activity(next, 0, NULL, 0) < 0) {
+    if (switch_activity_locked(next, 0, NULL, 0) < 0) {
         /* deleted since it was queued (its id is still in the queue), or its transition cannot
          * be built (the queue was emptied, not published yet) */
         pthread_mutex_lock(&g_act_lock);
@@ -614,15 +662,38 @@ int orch_input_position(const char *id, const char *set, char current[64]) {
     return status;
 }
 
+/* Help runs: its steps, or the tail they follow (queue lock held) */
+static int help_runs(void) {
+    int help = 0;
+    for (size_t i = 0; i < g_queue_len && !help; i++) help = g_queue[i].repair;
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len && !help; b++) help = g_bg_queue[b].step.repair;
+    pthread_mutex_unlock(&g_bg_lock);
+    return help;
+}
+
 /* The steps end at once, whatever is being sent: the command that is going out is the last one.
- * The held keys are released here, or by the thread that sends when its send ends. */
+ * The held keys are released here, or by the thread that sends when its send ends. What a transition
+ * had switched stays known (g_left_act); a device-power job just ends. */
 void orch_cancel(void) {
     queue_lock();
     g_gen++;
+    if (g_device_job[0]) {
+        /* its device counts from the start of the job: not when nothing went out */
+        if (!g_job_sent && g_sender != SENDER_MACHINE) job_power_failed();
+    } else if (help_runs()) {
+        if (!g_left_act[0]) left_set(g_target_act, 1);
+    } else if (orch_is_busy()) {
+        left_set(g_target_act, 0);
+        /* the Hub ends in PowerOff: the stop sequence is that of the activity it was in */
+        if (g_state == ORCH_STATE_STOPPING) g_stop_done = 0;
+    } else if (tail_waiting() && !g_left_act[0]) {
+        /* a power off asked again after its tail was cut has something to do */
+        left_set(g_target_act, strcmp(g_target_act, ORCH_POWEROFF_ID) != 0);
+    }
     /* empty the queues first, so the state event below says nothing is being sent */
     main_track_clear();
     g_device_job[0] = '\0';
-    g_warm_n = 0;
     pthread_mutex_lock(&g_bg_lock);
     AT_SET(g_bg_len, 0);
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -660,6 +731,7 @@ void orch_cancel(void) {
     snprintf(cur, sizeof(cur), "%s", g_current_act);
     orch_state_t st = g_state;
     pthread_mutex_unlock(&g_act_lock);
+    warm_end();
     if (g_progress_cb) g_progress_cb(cur, st, 0, 0, "Sequence cancelled", 0, -1, g_cb_user_data);
     queue_unlock_wake();
 }
@@ -689,9 +761,9 @@ static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) 
 /*
  * The background steps of the last transition that have not gone out yet (the commands after its
  * Switched markers: the input a start selects, the devices a stop tail switches off), as main
- * steps for the front of the next transition, in the order they were due and with the same gaps
- * (a leading delay when the first one is not due yet). A new request used to drop them. The
- * steps taken are marked sent, so the machine does not send them as well. Returns the count.
+ * steps for the front of Help's, in the order they were due and with the same gaps (a leading delay
+ * when the first one is not due yet): Help repairs the activity they belong to. The steps taken are
+ * marked sent, so the machine does not send them as well. Returns the count.
  */
 static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     size_t n = 0;
@@ -1075,6 +1147,19 @@ static int send_main_step(const orch_step_t *step, const step_from_t *from) {
     return 0;
 }
 
+/* A power command of the running device-power job could not be sent: its device is not counted as
+ * powered (a retry is not answered "running", a switch sends its power on). Only a power command
+ * counts (power_cmd, set by orch_build_device_power(): by class): a failed input after the toggle
+ * leaves the device counted (the toggle went out, sending it again would switch the device back).
+ * Queue lock held. */
+static void job_power_failed(void) {
+    if (g_job_failed) return;
+    g_job_failed = 1;
+    if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
+    else warm_remove(g_device_job);
+    g_job_warm_idx = SIZE_MAX;
+}
+
 /* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
  * nr: the number of its frame, 0 for a tail step. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
@@ -1086,10 +1171,16 @@ static int send_step(const orch_step_t *step, int nr, int *rc) {
     from.nr = nr;
     snprintf(from.request_id, sizeof(from.request_id), "%s", g_job_request_id);
     unsigned gen = g_gen;
+    uint32_t job = g_device_job[0] ? g_job_id : 0;
     send_begin(SENDER_MACHINE);
     *rc = nr ? send_main_step(step, &from) : execute_step(step, &from);
     send_end();
+    if (*rc == 0) {
+        if (job && step->type != STEP_ACT_DELAY) g_job_sent = 1;
+        step_power_sent(step, job);
+    }
     if (gen == g_gen) return 1;
+    warm_end();
     hold_service(get_now_ms()); /* the key this step may have pressed goes too (g_release_held) */
     publish_at_rest();
     return 0;
@@ -1190,6 +1281,7 @@ static void tail_track_run(uint64_t now) {
             pthread_mutex_unlock(&g_bg_lock);
             if (g_step_state == ORCH_STEP_NONE) {
                 /* the last background step went out: publish sending false */
+                warm_end();
                 pthread_mutex_lock(&g_act_lock);
                 set_state(g_state);
                 pthread_mutex_unlock(&g_act_lock);
@@ -1208,6 +1300,7 @@ static void tail_track_run(uint64_t now) {
 static void step_marker(const orch_step_t *step, uint64_t now) {
     if (step->type == STEP_ACT_STOP_SWITCHED) {
         tail_anchor(1, now);
+        g_stop_done = ORCH_STOP_ALL;
         main_track_next();
         return;
     }
@@ -1227,8 +1320,8 @@ static void step_marker(const orch_step_t *step, uint64_t now) {
 }
 
 /* Due past the last step: the main track ends. An activity transition ends in its target
- * (Running or Idle, "Transition completed"), a device-power job in the activity it ran in; then
- * the request queued behind it starts. Returns 1 while something is still to be sent. */
+ * (Running or Idle, "Transition completed"), a device-power job in the activity it ran in.
+ * Returns 1 while something is still to be sent. */
 static int sequence_end(void) {
     /* the main queue is done: empty it before the state event, so the event says whether
      * background steps are still to be sent */
@@ -1249,10 +1342,7 @@ static int sequence_end(void) {
             g_recheck_current = 0;
             orch_check_current_known();
         }
-        /* a switch queued behind the job takes over the devices it powered (g_warm, kept until
-         * here: switch_activity_locked() counts them as on or off), then the list ends */
-        orch_start_queued();
-        g_warm_n = 0;
+        warm_end();
         return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
     }
     pthread_mutex_lock(&g_act_lock);
@@ -1279,12 +1369,12 @@ static int sequence_end(void) {
         g_recheck_current = 0;
         orch_check_current_known();
     }
-    orch_start_queued();
+    warm_end();
     return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
 }
 
 /* One pass of the machine (queue lock held once; released for each send): the held keys, then the
- * tail track, then at most one move of the main track: at Due(i) a Switched marker, or a command or
+ * tail track, then the start of a queued request, or at most one move of the main track: at Due(i) a Switched marker, or a command or
  * a delay that goes out (then Timed for its hold and delay); at Due past the last step, the end.
  * One caller at a time (the machine's thread, or a test). Returns 1 while something is still to be
  * sent. */
@@ -1295,11 +1385,12 @@ static int orch_tick_locked(void) {
 
     tail_track_run(now);
 
-    if (g_step_state == ORCH_STEP_NONE) {
-        /* a switch asked during a send while no transition ran */
-        if (g_queued_act[0] && !orch_is_busy() && !g_device_job[0]) orch_start_queued();
+    /* asked during a send of this pass, or of the last one */
+    if (g_queued_act[0] && at_boundary()) {
+        orch_start_queued();
         return (g_bg_len > 0 || g_queue_len > 0 || holding) ? 1 : 0;
     }
+    if (g_step_state == ORCH_STEP_NONE) return (g_bg_len > 0 || holding) ? 1 : 0;
 
     if (g_step_state == ORCH_STEP_TIMED) {
         if (now < g_next_deadline_ms) return 1;
@@ -1319,18 +1410,8 @@ static int orch_tick_locked(void) {
         int step_rc = 0;
         if (!send_step(&out, (int)g_current_step + 1, &step_rc)) return 1; /* cancelled */
         if (step_rc != 0) g_failed_steps++;
-        /* a power command of a device-power job could not be sent: its device is not counted as
-         * powered (a retry is not answered "running", a switch sends its power on). Only a power
-         * command counts (power_cmd, set by orch_build_device_power(): by name, and for a
-         * HomeAssistant device by class): a failed input after the toggle leaves the device
-         * counted (the toggle went out, sending it again would switch the device back). */
-        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed &&
-            step->power_cmd) {
-            g_job_failed = 1;
-            if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
-            else warm_remove(g_device_job);
-            g_job_warm_idx = SIZE_MAX;
-        }
+        if (step->stop_idx > g_stop_done) g_stop_done = step->stop_idx;
+        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && step->power_cmd) job_power_failed();
 
         /* The delay runs from the end of the step: a send blocks for the length of its signal,
          * and counting from before it shortened the gap to the next step (two equal commands
@@ -1367,54 +1448,104 @@ static int orch_tick_locked(void) {
                 g_current_step++;
         }
         g_current_step++;
-        /* a device-power job whose commands are out and whose warm-up has begun: an activity
-         * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
-         * transition takes over at the next step boundary) */
-        if (g_device_job[0] && g_queued_act[0]) {
-            uint32_t left = 0;
-            if (job_in_warmup(&left)) orch_start_queued();
-        }
+        /* the step boundary: a request that waited for it takes over now, without the delay */
+        if (g_queued_act[0] && at_boundary()) orch_start_queued();
         return 1;
     }
     return sequence_end();
 }
 
-static int orch_compile_transition(const char *target_id) {
-    orch_step_t *main_steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
-    orch_bg_step_t *bg_steps = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
-    if (!main_steps || !bg_steps) {
-        free(main_steps);
-        free(bg_steps);
+/* A transition's steps: built whole before anything changes, so a plan that cannot be built leaves
+ * what runs as it is */
+typedef struct {
+    orch_step_t *main;
+    orch_bg_step_t *bg;
+    size_t nmain, nbg;
+    uint32_t switched_ms, end_ms;
+} orch_plan_t;
+
+static void plan_free(orch_plan_t *p) {
+    free(p->main);
+    free(p->bg);
+    memset(p, 0, sizeof(*p));
+}
+
+/* Tail steps of the last transition still wait */
+static int tail_waiting(void) {
+    int waiting = 0;
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len && !waiting; b++) waiting = !g_bg_queue[b].executed;
+    pthread_mutex_unlock(&g_bg_lock);
+    return waiting;
+}
+
+/* A device state read at read_ms is newer than the Hub's last power command to the device (design
+ * 5.3). A Bluetooth link says on as long as it is up, so its on is set aside only after a power
+ * off, until it changes or for the time a host takes to drop it (about 20 s after Sleep, docs/API.md
+ * 13.2), with a margin for a slower one. */
+#define ORCH_LINK_DROP_MS 30000
+static int state_fresh(const char *device_id, int on, long long read_ms, int link) {
+    size_t i = 0;
+    while (i < g_power_cmd_n && strcmp(g_power_cmd[i].id, device_id) != 0) i++;
+    if (i == g_power_cmd_n || read_ms > (long long)g_power_cmd[i].ms) return 1;
+    return link && on && (g_power_cmd[i].on || get_now_ms() - g_power_cmd[i].ms >= ORCH_LINK_DROP_MS);
+}
+
+/* Builds the plan from the activity the Hub is in to target_id, with the devices known to be on or
+ * off; it takes over a transition that runs, and drops a tail that waits (queue lock held) */
+static int plan_build(const char *target_id, orch_plan_t *p) {
+    /* static: room for every device, under the queue lock (not on a request thread's stack) */
+    static orch_warm_t hint[ORCH_WARM_MAX];
+    memset(p, 0, sizeof(*p));
+    p->main = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    p->bg = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
+    if (!p->main || !p->bg) {
+        plan_free(p);
         return -1;
     }
-    size_t main_count = 0, bg_count = 0;
-    uint32_t sw_ms = 0, end_ms = 0;
     char cur[sizeof(g_current_act)];
     current_act_copy(cur, sizeof(cur));
-    if (orch_build_steps(cur, target_id, main_steps, ORCH_MAX_STEPS, &main_count,
-                         bg_steps, ORCH_MAX_STEPS, &bg_count, &sw_ms, &end_ms) != 0) {
-        free(main_steps);
-        free(bg_steps);
-        return -1;
+    /* a transition that ended on the way is taken over as one that runs */
+    int busy = orch_is_busy() || transition_left();
+    const char *cut = orch_is_busy() ? g_target_act : g_left_act;
+    orch_takeover_t take = {.interrupted = busy && strcmp(cut, cur) != 0 ? cut : NULL,
+                            .stop_done = busy ? g_stop_done : 0,
+                            .fresh = state_fresh};
+    orch_build_set_warm(hint, warm_hint(hint));
+    if (busy || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
+    int rc = orch_build_steps(cur, target_id, p->main, ORCH_MAX_STEPS, &p->nmain,
+                              p->bg, ORCH_MAX_STEPS, &p->nbg, &p->switched_ms, &p->end_ms);
+    orch_build_set_takeover(NULL);
+    orch_build_set_warm(NULL, 0);
+    if (rc != 0) plan_free(p);
+    return rc != 0 ? -1 : 0;
+}
+
+/* The devices the plan switches, as they are now (g_warm): one it switches on is off until its
+ * command goes out, one it switches off is on */
+static void plan_note_power(const orch_step_t *s) {
+    if (!s->power_dev[0]) return;
+    int i = warm_find(s->power_dev);
+    if (s->power_dir == ORCH_DIR_LINK) {
+        if (i < 0) i = warm_set(s->power_dev, 1, 0);
+        if (i >= 0) g_warm[i].link = 1;
+    } else {
+        int on = s->power_dir == ORCH_DIR_OFF;
+        if (i < 0 || g_warm[i].on != on) i = warm_set(s->power_dev, on, 0);
     }
-    /* The tail of the last transition still waiting goes out first (see orch_take_pending_tail) */
-    orch_step_t *all = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
-    if (!all) {
-        free(main_steps);
-        free(bg_steps);
-        return -1;
-    }
-    size_t tail = orch_take_pending_tail(all, ORCH_MAX_STEPS - main_count);
-    memcpy(all + tail, main_steps, main_count * sizeof(orch_step_t));
+    if (i >= 0) g_warm[i].seq = 1;
+}
+
+/* The plan becomes what runs: the steps of the transition it takes over, and a waiting tail, are
+ * dropped */
+static int plan_start(const orch_plan_t *p) {
+    if (tail_waiting()) ORCH_LOG("Orch: the steps of the last switch not sent yet are dropped");
+    for (size_t i = 0; i < p->nmain; i++) plan_note_power(&p->main[i]);
+    for (size_t i = 0; i < p->nbg; i++) plan_note_power(&p->bg[i].step);
     g_failed_steps = 0;
-    int rc = orch_enqueue_steps(all, tail + main_count);
-    if (rc == 0) {
-        orch_enqueue_bg_steps(bg_steps, bg_count);
-    }
-    free(all);
-    free(main_steps);
-    free(bg_steps);
-    return rc;
+    if (orch_enqueue_steps(p->main, p->nmain) != 0) return -1;
+    orch_enqueue_bg_steps(p->bg, p->nbg);
+    return 0;
 }
 
 /* 1 when the run will skip the step: its command (looked up as the run does, by commandId, then
@@ -1501,9 +1632,6 @@ static void orch_format_preview_json(const char *target_id,
     cJSON_Delete(pj);
 }
 
-static int switch_activity_locked(const char *target_activity_id, int dry_run,
-                                  char *preview_json, size_t preview_len);
-
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len) {
     queue_lock();
@@ -1522,48 +1650,42 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
     /* the queue is read and cleared by the machine (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
-    /* A command goes out while no transition runs (a tail step, a held key), or a cancel releases
-     * the held keys: the switch starts when that send has ended, a few ms later. A request for the
-     * activity that runs changes nothing and is answered below. */
-    if (!dry_run && (g_sender == SENDER_CANCEL ||
-                     (g_sender == SENDER_MACHINE && !orch_is_busy() && !g_device_job[0] &&
-                      strcmp(target_activity_id, g_current_act) != 0))) {
-        snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
-        set_state(g_state);
+    int busy = orch_is_busy();
+    if (busy && dry_run) {
         pthread_mutex_unlock(&g_act_lock);
-        return 1;
+        return -2;
     }
-    if (orch_is_busy()) {
-        if (dry_run) {
-            pthread_mutex_unlock(&g_act_lock);
-            return -2;
-        }
-        if (strcmp(target_activity_id, g_target_act) == 0) {
-            g_queued_act[0] = '\0'; /* the running transition already goes there */
-            set_state(g_state);     /* publishes the emptied queue (no event when it was empty) */
-            pthread_mutex_unlock(&g_act_lock);
-            return 0;
-        }
+    if (busy && strcmp(target_activity_id, g_target_act) == 0 && g_sender != SENDER_CANCEL) {
+        g_queued_act[0] = '\0'; /* the running transition already goes there */
+        set_state(g_state);     /* publishes the emptied queue (no event when it was empty) */
+        pthread_mutex_unlock(&g_act_lock);
+        return 0;
+    }
+    int same = !busy && !transition_left() && g_sender != SENDER_CANCEL &&
+               strcmp(target_activity_id, g_current_act) == 0;
+    /* It takes over at the next step boundary: now, or when the command that goes out has gone, the
+     * input menu walk has ended, or the device-power job has sent its commands (so the two never
+     * send at the same time). The latest request wins. */
+    if (!dry_run && !same && !at_boundary()) {
         int changed = (strcmp(g_queued_act, target_activity_id) != 0);
         if (changed) {
-            strncpy(g_queued_act, target_activity_id, sizeof(g_queued_act) - 1);
-            g_queued_act[sizeof(g_queued_act) - 1] = '\0';
+            snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
             set_state(g_state); /* same state and activity: the event carries the new queued id */
         }
-        char running[32];
-        snprintf(running, sizeof(running), "%s", g_target_act);
+        char what[64] = "a command goes out";
+        if (g_device_job[0]) snprintf(what, sizeof(what), "device %s is being powered", g_device_job);
+        else if (busy) snprintf(what, sizeof(what), "switching to %s", g_target_act);
         pthread_mutex_unlock(&g_act_lock);
         if (changed) {
-            printf("[*] Orch: %s requested while switching to %s, queued\n", target_activity_id, running);
+            printf("[*] Orch: %s requested while %s, queued\n", target_activity_id, what);
             fflush(stdout);
         }
         return 1;
     }
-    /* The activity the Hub is already in, and no transition runs: nothing to do. Going on cleared
-     * the background queue below, so a second press right after the Switched marker dropped the
-     * tail of the sequence that had just run (the input selection after a start, the devices the
-     * stop tail switches off), and a power off while off sent stop_reconnect again. */
-    if (!dry_run && strcmp(target_activity_id, g_current_act) == 0) {
+    /* The activity the Hub is already in, and no transition runs: nothing to do, and no transition.
+     * The tail of the sequence that has just run (the input selection after a start, the devices
+     * the stop tail switches off) still belongs to it and goes on. */
+    if (!dry_run && same) {
         /* the latest request wins: a switch queued behind a device-power job is dropped */
         g_queued_act[0] = '\0';
         /* The events stay those of an empty transition (starting or stopping, then running or
@@ -1582,69 +1704,48 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         }
         return 0;
     }
-    /* A device-power job in its warm-up: the switch takes it over now (design 0.8: a new
-     * transition takes over at the next step boundary), as a request for another device does;
-     * a switch queued behind a job that has just ended takes it over too. The devices the job
-     * powered count as on or off: their power commands are not sent again, and the switch waits
-     * the rest of a warm-up when the activity uses the device. A dry run lists what such a
-     * switch sends, and touches nothing. */
-    /* static: room for every device, under the queue lock (not on a request thread's stack) */
-    static orch_warm_t hint[ORCH_WARM_MAX];
-    size_t hint_n = 0;
-    uint32_t job_left = 0;
-    if (g_device_job[0] && job_in_warmup(&job_left)) {
-        hint_n = dry_run ? warm_hint(hint) : job_hand_over(target_activity_id, hint);
-    } else if (!dry_run && !g_device_job[0] && g_warm_n > 0) {
-        /* the switch queued behind a job that has just ended (orch_tick_locked) */
-        hint_n = job_hand_over(target_activity_id, hint);
-    }
-    /* A device-power job sends its commands: the switch waits behind it, as behind a transition
-     * (the latest request wins), so the two never send at the same time and the job's steps are
-     * not dropped; it starts when the job's warm-up begins (orch_tick_locked). A dry run does not
-     * touch the queue. */
-    if (!dry_run && g_device_job[0]) {
-        int changed = (strcmp(g_queued_act, target_activity_id) != 0);
-        if (changed) {
-            snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
-            set_state(g_state); /* the event carries the queued id */
-        }
-        char job[sizeof(g_device_job)];
-        snprintf(job, sizeof(job), "%s", g_device_job);
-        pthread_mutex_unlock(&g_act_lock);
-        if (changed) {
-            printf("[*] Orch: %s requested while device %s is being powered, queued\n", target_activity_id, job);
-            fflush(stdout);
-        }
-        return 1;
-    }
     pthread_mutex_unlock(&g_act_lock);
 
     if (dry_run) {
         if (preview_json && preview_len > 0) {
-            orch_step_t *main_steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
-            orch_bg_step_t *bg_steps = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
-            if (main_steps && bg_steps) {
-                size_t main_count = 0, bg_count = 0;
-                uint32_t sw_ms = 0, end_ms = 0;
-                char cur[sizeof(g_current_act)];
-                current_act_copy(cur, sizeof(cur));
-                orch_build_set_warm(hint, hint_n);
-                orch_build_steps(cur, target_activity_id, main_steps, ORCH_MAX_STEPS, &main_count,
-                                 bg_steps, ORCH_MAX_STEPS, &bg_count, &sw_ms, &end_ms);
-                orch_build_set_warm(NULL, 0);
-                orch_format_preview_json(target_activity_id, main_steps, main_count,
-                                         bg_steps, bg_count, sw_ms, end_ms,
-                                         preview_json, preview_len);
-                /* Every switch built to another activity has its Switched marker: a plan without
-                 * it could not be built (no memory for the inventories). No plan then, not an
-                 * empty one (the caller answers an error). */
-                if (main_count == 0 && strcmp(cur[0] ? cur : ORCH_POWEROFF_ID, target_activity_id) != 0)
-                    preview_json[0] = '\0';
-            }
-            free(main_steps);
-            free(bg_steps);
+            /* The steps the switch would send now. A device-power job that still sends its
+             * commands: as if it had not begun. */
+            size_t warm_n = g_warm_n;
+            if (g_device_job[0] && !job_commands_out()) g_warm_n = 0;
+            orch_plan_t plan;
+            int built = plan_build(target_activity_id, &plan) == 0;
+            g_warm_n = warm_n;
+            char cur[sizeof(g_current_act)];
+            current_act_copy(cur, sizeof(cur));
+            orch_format_preview_json(target_activity_id, plan.main, plan.nmain, plan.bg, plan.nbg,
+                                     plan.switched_ms, plan.end_ms, preview_json, preview_len);
+            /* Every switch built to another activity has its Switched marker: a plan without it
+             * could not be built (no memory for the inventories). No plan then, not an empty one
+             * (the caller answers an error). */
+            if (plan.nmain == 0 && strcmp(cur[0] ? cur : ORCH_POWEROFF_ID, target_activity_id) != 0)
+                preview_json[0] = '\0';
+            if (built) plan_free(&plan);
         }
         return 0;
+    }
+
+    /* The switch takes over: from a transition that runs, from the waiting tail of the last one, or
+     * from a device-power job whose commands are out. The devices those switched count as on or off:
+     * their power commands are not sent again, and the switch waits the rest of a warm-up when the
+     * activity uses the device. */
+    job_warm_exact();
+    orch_plan_t plan;
+    if (plan_build(target_activity_id, &plan) != 0) return -1; /* what runs goes on */
+    if (g_device_job[0]) job_hand_over(target_activity_id);
+    if (busy || transition_left()) {
+        ORCH_LOG("Orch: %s takes over the switch to %s%s", target_activity_id,
+                 busy ? g_target_act : g_left_act, busy ? "" : ", which ended on the way");
+        /* back in the activity whose stop sequence had begun: a later stop runs it whole */
+        char cur[sizeof(g_current_act)];
+        current_act_copy(cur, sizeof(cur));
+        if (strcmp(cur, target_activity_id) == 0) g_stop_done = 0;
+    } else {
+        g_stop_done = 0;
     }
 
     /* busy from here on; the event follows once the steps are queued. A request queued behind
@@ -1663,17 +1764,9 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         hub_send_btstack_cmd("stop_reconnect\n");
     }
 
-    orch_build_set_warm(hint, hint_n);
-    int rc = orch_compile_transition(target_activity_id);
-    orch_build_set_warm(NULL, 0);
-    if (rc != 0) {
-        clear_activity_target();
-        pthread_mutex_lock(&g_act_lock);
-        set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
-        write_activity_mirror(g_current_act);
-        pthread_mutex_unlock(&g_act_lock);
-        return -1;
-    }
+    left_set("", 0);
+    plan_start(&plan);
+    plan_free(&plan);
 
     if (g_queue_len == 0) {
         pthread_mutex_lock(&g_act_lock);
@@ -1747,13 +1840,51 @@ static void warm_remove(const char *id) {
     g_warm[i] = g_warm[--g_warm_n];
 }
 
-static void warm_set(const char *id, int on, uint64_t ready_ms) {
+/* Returns the entry, -1 when there is no room */
+static int warm_set(const char *id, int on, uint64_t ready_ms) {
     int i = warm_find(id);
-    if (i < 0 && g_warm_n < ORCH_WARM_MAX) i = (int)g_warm_n++;
-    if (i < 0) return;
+    if (i < 0 && g_warm_n < ORCH_WARM_MAX) {
+        i = (int)g_warm_n++;
+        memset(&g_warm[i], 0, sizeof(g_warm[i]));
+    }
+    if (i < 0) return -1;
     snprintf(g_warm[i].id, sizeof(g_warm[i].id), "%s", id);
     g_warm[i].on = on;
     g_warm[i].ready_ms = on ? ready_ms : 0;
+    return i;
+}
+
+/* Nothing is left to send: from here on the activity says which devices are on, as before; not after
+ * a transition that ended on the way */
+static void warm_end(void) {
+    if (g_queue_len == 0 && g_bg_len == 0 && !g_device_job[0] && !orch_is_busy() && !g_queued_act[0] &&
+        !g_left_act[0]) g_warm_n = 0;
+}
+
+/* The step went out: what it changed at its device. A device-power job (job: its id) keeps its own
+ * list (its device counts from the start of the job, a command that fails takes it off). Queue lock
+ * held. */
+static void step_power_sent(const orch_step_t *step, uint32_t job) {
+    if (!step->power_dev[0]) return;
+    uint64_t now = get_now_ms();
+    int on = step->power_dir == ORCH_DIR_ON;
+    if (step->power_dir != ORCH_DIR_LINK) {
+        size_t i = 0;
+        while (i < g_power_cmd_n && strcmp(g_power_cmd[i].id, step->power_dev) != 0) i++;
+        if (i == g_power_cmd_n) { /* a device that is not listed takes a new place, or the oldest one's */
+            if (g_power_cmd_n < ORCH_WARM_MAX) g_power_cmd_n++;
+            else for (size_t k = i = 0; k < ORCH_WARM_MAX; k++) if (g_power_cmd[k].ms < g_power_cmd[i].ms) i = k;
+        }
+        snprintf(g_power_cmd[i].id, sizeof(g_power_cmd[i].id), "%s", step->power_dev);
+        g_power_cmd[i].ms = now;
+        g_power_cmd[i].on = on;
+    }
+    if (job) return;
+    int i = step->power_dir == ORCH_DIR_LINK ? warm_find(step->power_dev)
+                                             : warm_set(step->power_dev, on, on && step->ready_ms ? now + step->ready_ms : 0);
+    if (i < 0) return;
+    if (step->power_dir == ORCH_DIR_LINK) g_warm[i].link = 0;
+    else g_warm[i].seq = 1;
 }
 
 /* The time the running job still runs: what is left of the step that runs, and every step after
@@ -1784,15 +1915,47 @@ static int job_in_warmup(uint32_t *left_ms) {
     return 1;
 }
 
-/* A switch takes over the running job in its warm-up (the job ends now: its remaining delays are
- * dropped when the switch's steps are queued), or the job that has just ended: the switch counts
- * the devices the job (and the jobs it took over) powered as on, with the rest of their warm-up,
- * or as off. Fills hint (the builder's list). Queue lock held. */
+/* The running device-power job has sent its commands: only waits are left, its warm-up or the closing
+ * Delay of its sequence. Queue lock held. */
+static int job_commands_out(void) {
+    if (!g_device_job[0] || g_current_step == 0 || g_current_step > g_queue_len) return 0;
+    for (size_t i = g_current_step; i < g_queue_len; i++) {
+        if (g_queue[i].type != STEP_ACT_DELAY) return 0;
+    }
+    return 1;
+}
+
+/* A new transition can take over now: no command is going out, and nothing runs that is never cut
+ * (design 3): an input menu walk, or the commands of a device-power job. Queue lock held. */
+static int at_boundary(void) {
+    if (g_sender != SENDER_NONE) return 0;
+    if (g_device_job[0]) return job_commands_out();
+    if (g_current_step == 0 || g_current_step >= g_queue_len) return 1;
+    const orch_step_t *last = &g_queue[g_current_step - 1];
+    return !(last->input_revision && !last->input_end &&
+             g_queue[g_current_step].input_revision == last->input_revision);
+}
+
+/* The device's ready time when the job is taken over before its own warm-up step began: after the
+ * waits before that step. Queue lock held. */
+static void job_warm_exact(void) {
+    if (!g_device_job[0] || g_job_failed || g_job_warm_idx == SIZE_MAX || g_current_step > g_job_warm_idx) return;
+    uint64_t now = get_now_ms(), ready = now + g_job_warm_ms;
+    if (g_step_state == ORCH_STEP_TIMED && g_next_deadline_ms > now) ready += g_next_deadline_ms - now;
+    for (size_t i = g_current_step; i < g_job_warm_idx; i++) ready += g_queue[i].delay_ms ? g_queue[i].delay_ms : 50;
+    warm_set(g_device_job, 1, ready);
+}
+
+/* The devices known to be on, with the rest of their warm-up, or off, for the builder. Queue lock
+ * held. */
 static size_t warm_hint(orch_warm_t *hint) {
     uint64_t now = get_now_ms();
     size_t n = 0;
     for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++, n++) {
+        memset(&hint[n], 0, sizeof(hint[n]));
         snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
+        hint[n].seq = g_warm[i].seq;
+        hint[n].link = g_warm[i].link;
         hint[n].off = !g_warm[i].on;
         hint[n].rest_ms = g_warm[i].on && g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : 0;
     }
@@ -1825,22 +1988,21 @@ static int caller_refusal(const orch_step_t *steps, size_t n) {
     return 0;
 }
 
-static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
-    size_t n = warm_hint(hint);
-    if (g_device_job[0]) {
-        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; activity %s takes over its warm-up",
-                 g_device_job, g_device_job_on ? "on" : "off", g_failed_steps, activity_id);
-    } else {
-        ORCH_LOG("Orch: activity %s takes over the devices the device-power job powered", activity_id);
-    }
-    for (size_t i = 0; i < n; i++) {
-        if (hint[i].off) ORCH_LOG("Orch: device %s counted as off", hint[i].device_id);
-        else ORCH_LOG("Orch: device %s counted as on, %u ms of its warm-up left", hint[i].device_id, hint[i].rest_ms);
+/* A switch takes over the running job, whose commands are out: the job ends now (its delays are
+ * dropped when the switch's steps are queued). The devices it powered stay listed. */
+static void job_hand_over(const char *activity_id) {
+    uint64_t now = get_now_ms();
+    uint32_t left = 0;
+    ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; activity %s takes over its %s",
+             g_device_job, g_device_job_on ? "on" : "off", g_failed_steps, activity_id,
+             job_in_warmup(&left) || warm_last_ready(now, NULL) ? "warm-up" : "wait");
+    for (size_t i = 0; i < g_warm_n; i++) {
+        if (!g_warm[i].on) ORCH_LOG("Orch: device %s counted as off", g_warm[i].id);
+        else ORCH_LOG("Orch: device %s counted as on, %u ms of its warm-up left", g_warm[i].id,
+                      g_warm[i].ready_ms > now ? (unsigned)(g_warm[i].ready_ms - now) : 0);
     }
     g_device_job[0] = '\0';
     g_job_id = 0;
-    g_warm_n = 0;
-    return n;
 }
 
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
@@ -1966,6 +2128,7 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
             g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
             g_job_cmd_end = info->power_steps;
             g_job_failed = 0;
+            g_job_sent = 0;
             int pi = warm_find(device_id);
             g_job_prev_had = pi >= 0;
             g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
@@ -2117,6 +2280,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
         m += tail;
         strncpy(g_target_act, act_id, sizeof(g_target_act) - 1);
         g_failed_steps = 0;
+        g_stop_done = 0;
         orch_enqueue_steps(all ? all : main_steps, m);
         orch_enqueue_bg_steps(bg_steps, b);
         free(all);
@@ -2162,7 +2326,7 @@ static uint64_t next_move_ms(uint64_t now) {
         if (!g_bg_queue[b].executed && g_bg_queue[b].target_time_ms) ORCH_SOONER(g_bg_queue[b].target_time_ms);
     }
     pthread_mutex_unlock(&g_bg_lock);
-    if (g_step_state == ORCH_STEP_DUE) ORCH_SOONER(now);
+    if (g_step_state == ORCH_STEP_DUE || (g_queued_act[0] && at_boundary())) ORCH_SOONER(now);
     if (g_step_state == ORCH_STEP_TIMED) ORCH_SOONER(g_next_deadline_ms);
 #undef ORCH_SOONER
     return next;

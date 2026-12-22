@@ -1,0 +1,849 @@
+/*
+ * A transition that takes over from another one (docs/ACTIVITY_FSM_DESIGN.md 3, roadmap 3.2): what
+ * the new plan sends. The real builder (orchestrator_queue.c) and the real machine, on a simulated
+ * clock, with a configuration written here:
+ *
+ *  1. a stop during a start powers off what the start had powered on, and nothing else; a power
+ *     command that could not be sent does not count
+ *  2. a switch during a start: a device that is on and that the new activity uses is left alone (a
+ *     toggle is never sent twice), with the rest of its warm-up; one that is on and not used is
+ *     powered off, one still off is powered on
+ *  3. the stop sequence of the activity being left goes on where it was, and back to that activity
+ *     it does not run at all; the devices powered off meanwhile are powered on again
+ *  4. several takeovers in a row
+ *  5. the waiting tail of the last switch is dropped, its power steps come from the new plan; the
+ *     same activity again keeps the tail; Help sends it first
+ *  6. a Bluetooth link still to be closed is closed by the next plan
+ *  7. an input menu walk is never cut: the request takes over right after its last command
+ *  8. a device state newer than the Hub's last power command decides; an older one does not, with
+ *     the exception of a Bluetooth link (5.3)
+ *  9. a device-power job sends all its commands, only its wait ends
+ * 10. a plan that cannot be built changes nothing; a dry run while a tail waits lists what the switch
+ *     would send
+ * 11. a request during a power off: a start, a start of the activity being left, another power off
+ * 12. the order of the files and events other daemons read: /tmp/activity_target before
+ *     /tmp/activity_switches, the files of the Switched step before its activity_state event
+ * 13. the activity and the step number every command carries (docs/API.md 14.2), a held key's
+ *     release included, when another transition has taken over meanwhile
+ * 14. a cancel keeps what the interrupted transition had switched: the next start sends no toggle
+ *     twice, a power off reaches what is on
+ */
+#include <time.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <string.h>
+#include <strings.h>
+
+/* the simulated clock: it moves only in run_*() below */
+static uint64_t s_now_ms = 1000000;
+static int sim_clock_gettime(clockid_t id, struct timespec *ts) {
+    (void)id;
+    ts->tv_sec = (time_t)(s_now_ms / 1000);
+    ts->tv_nsec = (long)(s_now_ms % 1000) * 1000000L;
+    return 0;
+}
+#define clock_gettime sim_clock_gettime
+/* every state file as it is written, in the record with the sends and the events */
+#include "../payload/source/atomic_file.h"
+static int rec_file(const char *path, const char *text);
+#define atomic_file_write_str rec_file
+#include "../payload/source/orchestrator.c"
+#include "../payload/source/orchestrator_queue.c"
+#define ORCH_STUBS_BUILDER 0
+#include "orch_stubs.h"
+#undef atomic_file_write_str
+static int rec_file(const char *path, const char *text) {
+    char line[80];
+    snprintf(line, sizeof(line), "%.*s", (int)strcspn(text, "\n"), text);
+    rec("file %s %s", path, line);
+    return atomic_file_write_str(path, text);
+}
+
+static char s_ctx[1024]; /* "tv/PowerOn=A#1 ": each command with its activity and step number */
+static const char *s_fail_cmd = ""; /* "device/command" that cannot be sent */
+int stub_send(const char *device, const char *command, int action) {
+    char what[128];
+    snprintf(what, sizeof(what), "%s/%s", device, command);
+    size_t l = strlen(s_ctx);
+    if (action != HW_BTN_ACTION_REPEAT)
+        snprintf(s_ctx + l, sizeof(s_ctx) - l, "%s%s%s=%s#%d", l ? " " : "",
+             action == HW_BTN_ACTION_PRESS ? "press " : action == HW_BTN_ACTION_RELEASE ? "release " : "", what,
+                 g_ha_ctx && g_ha_ctx->activity ? g_ha_ctx->activity : "?", g_ha_ctx ? g_ha_ctx->step : -1);
+    return strcmp(what, s_fail_cmd) == 0 ? -1 : 0;
+}
+
+/* ---- the configuration -------------------------------------------------------------------------- */
+/* tv: discrete power, warm-up 3 s. amp: a toggle, warm-up 1.5 s. box: Bluetooth, its power by its own
+ * sequences. spk: Bluetooth, always on. lamp: a toggle, no warm-up. menu: always on, its input is
+ * reached through its menu. */
+static struct ir_command c_tv[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Hdmi1"}, {.name = "Hdmi2"}};
+static struct ir_command c_amp[] = {{.name = "PowerToggle"}, {.name = "Tuner"}, {.name = "Mute"}};
+static struct ir_command c_box[] = {{.name = "Home"}, {.name = "Sleep"}, {.name = "Select"}};
+static struct ir_command c_lamp[] = {{.name = "PowerToggle"}};
+static struct ir_command c_menu[] = {{.name = "Source"}, {.name = "Down"}, {.name = "Ok"}};
+static struct activity_step s_box_on[] = {{.type = "Command", .device_id = "box", .command = "Home", .delay_ms = 400}};
+static struct activity_step s_box_off[] = {{.type = "Command", .device_id = "box", .command = "Sleep", .delay_ms = 600}};
+#define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+int load_ir_inventory(struct ir_inventory *inv) {
+    struct ir_device d[] = {
+        {.id = "tv", .name = "tv", .command_count = N(c_tv), .commands = c_tv, .power_on_delay = 3000, .inter_device_delay = 100},
+        {.id = "amp", .name = "amp", .command_count = N(c_amp), .commands = c_amp, .power_on_delay = 1500, .inter_device_delay = 100},
+        {.id = "box", .name = "box", .command_count = N(c_box), .commands = c_box, .power_on_count = 1, .power_on_steps = s_box_on,
+         .power_off_count = 1, .power_off_steps = s_box_off},
+        {.id = "spk", .name = "spk", .is_power_always_on = 1},
+        {.id = "lamp", .name = "lamp", .command_count = N(c_lamp), .commands = c_lamp, .inter_device_delay = 100},
+        {.id = "menu", .name = "menu", .command_count = N(c_menu), .commands = c_menu, .is_power_always_on = 1},
+    };
+    inv->device_count = N(d);
+    memcpy(inv->devices, d, sizeof(d));
+    return 0;
+}
+void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
+
+static struct activity_item *act(struct activity_inventory *inv, const char *id, const char *d1, const char *d2, const char *d3) {
+    struct activity_item *a = &inv->items[inv->count++];
+    memset(a, 0, sizeof(*a));
+    snprintf(a->id, sizeof(a->id), "%s", id);
+    const char *d[] = {d1, d2, d3};
+    for (int i = 0; i < 3 && d[i]; i++) snprintf(a->device_ids[a->device_count++], 32, "%s", d[i]);
+    return a;
+}
+static void step(struct activity_step *steps, int *n, const char *type, const char *dev, const char *cmd, int delay) {
+    struct activity_step *s = &steps[(*n)++];
+    memset(s, 0, sizeof(*s));
+    snprintf(s->type, sizeof(s->type), "%s", type);
+    snprintf(s->device_id, sizeof(s->device_id), "%s", dev);
+    snprintf(s->command, sizeof(s->command), "%s", cmd);
+    s->delay_ms = delay;
+}
+#define START(...) step(a->start_steps, &a->start_count, __VA_ARGS__)
+#define STOP(...) step(a->stop_steps, &a->stop_count, __VA_ARGS__)
+
+static int s_no_inventory;
+static const char *s_deleted; /* an activity that is gone from the configuration */
+int load_activity_inventory(struct activity_inventory *inv) {
+    if (s_no_inventory) return -1;
+    memset(inv, 0, sizeof(*inv));
+    struct activity_item *a = act(inv, "A", "tv", "amp", NULL);
+    START("Command", "tv", "Hdmi1", 200);
+    STOP("Command", "amp", "Mute", 200);
+    STOP("Command", "tv", "Hdmi2", 200);
+    STOP("Switched", "", "", 0);
+    STOP("Delay", "", "", 5000);
+    STOP("Command", "tv", "PowerOff", 100);
+    STOP("Command", "amp", "PowerToggle", 100);
+    a = act(inv, "B", "tv", "box", NULL);
+    START("Command", "box", "Select", 200);
+    START("Switched", "", "", 0);
+    START("Delay", "", "", 4000);
+    START("Command", "tv", "Hdmi2", 100);
+    a = act(inv, "C", "amp", "lamp", NULL);
+    START("Command", "amp", "Tuner", 200);
+    a = act(inv, "S", "spk", "amp", NULL); /* its start sequence powers the amp itself */
+    START("Command", "amp", "PowerToggle", 300);
+    START("Command", "amp", "Tuner", 200);
+    a = act(inv, "M", "menu", NULL, NULL);
+    snprintf(a->input_targets[0].id, sizeof(a->input_targets[0].id), "menu");
+    snprintf(a->input_targets[0].name, sizeof(a->input_targets[0].name), "Three");
+    a->input_count = 1;
+    a = act(inv, "H", "spk", NULL, NULL); /* a held key */
+    START("Command", "tv", "Hdmi1", 100);
+    START("Command", "tv", "Hdmi2", 100);
+    a->start_steps[a->start_count - 1].hold_ms = 2000;
+    START("Command", "spk", "Volume", 100);
+    for (int i = 0; s_deleted && i < inv->count; i++)
+        if (strcmp(inv->items[i].id, s_deleted) == 0) inv->items[i] = inv->items[--inv->count];
+    return 0;
+}
+
+static cJSON *s_inputs, *s_profile;
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
+    if (strcmp(id, "menu") != 0) return NULL;
+    *revision = 7;
+    *position = 0;
+    *inputs_out = s_inputs;
+    return s_profile;
+}
+int input_index(const cJSON *inputs, const char *name) {
+    for (int i = 0; i < cJSON_GetArraySize(inputs); i++) {
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(inputs, i), "name"));
+        if (n && strcasecmp(n, name) == 0) return i;
+    }
+    return -1;
+}
+void config_store_lock(void) {}
+void config_store_unlock(void) {}
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return NULL;
+}
+int hw_macro_parse_steps(const cJSON *cmd, hw_macro_step_t *steps, int max) { (void)cmd; (void)steps; (void)max; return 0; }
+int hw_device_bt_host(const char *id, char *out, size_t len) {
+    if (strcmp(id, "box") != 0 && strcmp(id, "spk") != 0) return 0;
+    snprintf(out, len, "00:11:22:33:44:55");
+    return 1;
+}
+int hw_device_bt_disconnect(const char *id) { rec("send %s/close", id); return 0; }
+
+/* what the state source of one device says */
+static struct { const char *id; int on; uint64_t read_ms; int link; } s_state;
+int device_state_power(const char *device, long long *read_ms, int *link) {
+    *read_ms = (long long)s_state.read_ms;
+    *link = s_state.link;
+    return s_state.id && strcmp(s_state.id, device) == 0 ? s_state.on : -1;
+}
+cJSON *device_state_entries(const char *device) { (void)device; return cJSON_CreateArray(); }
+
+/* ---- driving ------------------------------------------------------------------------------------- */
+static int busy_or_sending(void) { return orch_is_busy() || orch_is_sending(); }
+
+/* passes until text was recorded (its command is out), or for ms */
+static void run_to(const char *text) {
+    int had = count(text);
+    for (int i = 0; i < 60000 && count(text) == had; i++) {
+        orch_tick();
+        if (count(text) == had) s_now_ms++;
+    }
+}
+static void run_ms(int ms) {
+    while (ms-- > 0) {
+        orch_tick();
+        s_now_ms++;
+    }
+}
+static void run_out(void) {
+    for (int i = 0; i < 60000 && busy_or_sending(); i++) run_ms(1);
+}
+
+static void state(const char *id, int on) {
+    s_state.id = id;
+    s_state.on = on;
+    s_state.read_ms = s_now_ms + 1; /* newer than what the Hub has sent */
+    run_ms(5);
+}
+
+static void from(const char *act_id) {
+    orch_cancel();
+    orch_tick();
+    forget();
+    s_now_ms += 100000;
+    memset(&s_state, 0, sizeof(s_state));
+    s_fail_cmd = "";
+    s_ctx[0] = '\0';
+    snprintf(g_current_act, sizeof(g_current_act), "%s", act_id);
+    set_state(strcmp(act_id, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
+    rec_clear();
+}
+static int go(const char *act_id) { return orch_switch_activity(act_id, 0, NULL, 0); }
+static int in(const char *act_id) { return strcmp(orch_get_current_activity(), act_id) == 0; }
+
+/* ---- the scenarios -------------------------------------------------------------------------------- */
+static void t_stop_during_start(void) {
+    printf("[-] 1. a stop during a start\n");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    check(go("-1") == 0, "a power off after the TV's power on: started");
+    run_out();
+    check_sends("send tv/PowerOn | send tv/PowerOff", "the TV goes off, the amp was never on: no toggle");
+    check(in("-1") && orch_get_state() == ORCH_STATE_IDLE, "PowerOff");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    run_ms(1000); /* in the warm-up */
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/PowerToggle",
+                "both were on: both go off, without the rest of the warm-up");
+    check(at("send tv/PowerOff") == at("send amp/PowerToggle") + 1000, "at once");
+    from("-1");
+    s_fail_cmd = "amp/PowerToggle";
+    go("A");
+    run_to("send amp/PowerToggle");
+    s_fail_cmd = "";
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff",
+                "a toggle that could not be sent does not count: no second one");
+    from("-1");
+    go("S");
+    run_to("send amp/PowerToggle");
+    go("-1");
+    run_out();
+    check_sends("send amp/PowerToggle | send spk/close | send amp/PowerToggle",
+                "a power command of the start sequence counts too; the always-on device's link is closed");
+}
+
+static void t_switch_during_start(void) {
+    printf("[-] 2. a switch during a start\n");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    run_ms(500);
+    check(go("C") == 0, "A to C in the warm-up: started");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send lamp/PowerToggle | send amp/Tuner",
+                "the amp stays on, the TV goes off, the lamp comes on");
+    check(in("C"), "in C");
+    check(at("send amp/Tuner") - at("send amp/PowerToggle") >= 1500, "the amp's own warm-up is waited for");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    go("S");
+    run_out();
+    check_sends("send tv/PowerOn | send tv/PowerOff | send amp/PowerToggle | send amp/Tuner",
+                "the amp was still off: S's own sequence powers it");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    go("S");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/Tuner",
+                "the amp is on: the toggle in S's own sequence is left out");
+}
+
+static void t_leaving(void) {
+    printf("[-] 3. the stop sequence of the activity being left\n");
+    from("A");
+    go("B");
+    run_to("send amp/Mute");
+    go("C");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send box/close | send lamp/PowerToggle | send amp/Tuner | send tv/PowerOff",
+                "A's stop sequence goes on (amp/Mute once), its tail for C: the TV off, the amp used by C; B's box, "
+                "never powered, may have connected already: its link is closed");
+    from("A");
+    go("B");
+    run_to("send box/Home");
+    go("C");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send box/Home | send tv/PowerOff | send box/Sleep | send box/close | "
+                "send lamp/PowerToggle | send amp/Tuner",
+                "the stop sequence was done: not again; what is on and not in C goes off, B's box too");
+    from("A");
+    go("C");
+    run_to("send lamp/PowerToggle");
+    go("A");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send lamp/PowerToggle | send lamp/PowerToggle | send tv/Hdmi1",
+                "back to A: no stop sequence, its devices are still on, C's lamp goes off");
+    check(in("A"), "in A");
+    rec_clear();
+    go("C");
+    run_to("send amp/Mute");
+    check(count("send amp/Mute") == 1, "a later stop of A runs its stop sequence from the start");
+    from("A");
+    go("B");
+    run_to("send box/Home");
+    go("A");
+    run_to("send box/Sleep");
+    go("C");
+    run_out();
+    check(count("send amp/Mute") == 2 && count("send tv/Hdmi2") == 2, "also one that comes while the way back runs");
+    from("A");
+    go("B");
+    run_to("send box/Home");
+    s_deleted = "A"; /* a restored configuration */
+    go("C");
+    run_out();
+    s_deleted = NULL;
+    check(count("send tv/PowerOff") == 1, "A is gone meanwhile: the TV, on under A and B, goes off");
+    from("A");
+    go("-1");
+    run_to("send tv/PowerOff"); /* the tail, after 5 s: the power off has ended */
+    check(in("-1") && orch_is_sending(), "the stop tail still sends");
+    go("A");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send tv/PowerOff | send tv/PowerOn | send tv/Hdmi1",
+                "a start during the stop tail: the TV is off and comes on, the amp was still on");
+}
+
+static void t_chain(void) {
+    printf("[-] 4. several takeovers in a row\n");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    go("B");
+    run_to("send amp/PowerToggle"); /* off again */
+    go("C");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send amp/PowerToggle | send tv/PowerOff | "
+                "send box/close | send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner",
+                "A, B, C: every device ends as C wants it, no toggle too many");
+    check(in("C"), "in C");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    go("C");
+    go("A");
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/PowerToggle",
+                "requests one after the other with nothing sent between: the last one from what is on");
+}
+
+static void t_tail(void) {
+    printf("[-] 5. the waiting tail\n");
+    from("A");
+    go("B");
+    run_to("send box/Select");
+    run_ms(500);
+    check(in("B") && !orch_is_busy(), "B runs, the amp's toggle of A's stop tail waits");
+    check(go("C") == 0, "B to C");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send box/Home | send box/Select | send tv/PowerOff | send box/Sleep | "
+                "send box/close | send lamp/PowerToggle | send amp/Tuner",
+                "the amp is still on and C uses it: neither the tail nor C toggles it");
+    from("A");
+    go("B");
+    run_to("send box/Select");
+    run_ms(500);
+    go("-1");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send box/Home | send box/Select | send tv/PowerOff | send box/Sleep | "
+                "send box/close | send amp/PowerToggle",
+                "power off: A's amp, left on by the dropped tail, goes off too");
+    from("A");
+    go("B");
+    run_to("send box/Select");
+    run_ms(500);
+    check(go("B") == 0 && orch_is_sending(), "B again: nothing to do, the tail stays");
+    check(count("state starting B busy=1 sending=1 queued=null") == 1 && count("state running B*") >= 2,
+          "the events of an empty transition go out");
+    run_out();
+    check(count("send amp/PowerToggle") == 1 && count("send tv/Hdmi2") == 2, "the whole tail went out");
+    from("-1");
+    go("B");
+    run_to("send box/Select");
+    run_ms(500);
+    orch_toggle_t tg[4];
+    size_t n = 0;
+    rec_clear();
+    check(orch_repair_activity("B", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0) == 0, "Help while B's start tail waits");
+    run_to("send box/Home");
+    check_sends("send tv/Hdmi2 | send tv/PowerOn | send box/Home", "the tail goes out first");
+    go("C");
+    run_out();
+    check(count("send tv/PowerOff") == 1 && count("send box/Sleep") == 1, "a switch during Help: B's devices are on, they go off");
+}
+
+static void t_link(void) {
+    printf("[-] 6. a Bluetooth link still to be closed\n");
+    from("B");
+    go("C");
+    run_to("send box/Sleep");
+    go("A");
+    run_out();
+    check_sends("send tv/PowerOff | send box/Sleep | send box/close | send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1",
+                "the box went to sleep under C, A closes its link");
+    from("B");
+    go("A");
+    run_to("send box/Sleep");
+    go("B");
+    run_out();
+    check(count("send box/close") == 1 && at("send box/close") < at("send box/Home"),
+          "back to B: the link is closed before the key that wakes the box");
+    from("A");
+    go("B");
+    run_to("send box/Home");
+    go("C");
+    run_to("send box/Sleep");
+    go("-1");
+    run_out();
+    check(count("send box/close") == 1, "a box neither A nor C uses: the third request closes its link");
+    from("S");
+    go("C");
+    run_to("send spk/close");
+    go("-1");
+    run_out();
+    check(count("send spk/close") == 2, "a link of the activity being left is closed again at a power off (harmless)");
+}
+
+static void t_walk(void) {
+    printf("[-] 7. an input menu walk is never cut\n");
+    from("-1");
+    go("M");
+    run_to("send menu/Source");
+    check(go("C") == 1, "a switch in the middle of the walk: queued (1)");
+    char q[32];
+    check(orch_get_queued_activity(q, sizeof(q)) && strcmp(q, "C") == 0, "C waits");
+    check(go("A") == 1 && go("C") == 1, "the latest one counts");
+    run_out();
+    check_sends("send menu/Source | send menu/Down | send menu/Down | send menu/Ok | send amp/PowerToggle | "
+                "send lamp/PowerToggle | send amp/Tuner",
+                "the walk goes to its last command, then C");
+    check(at("send amp/PowerToggle") - at("send menu/Ok") <= 1, "without the wait after the walk");
+    from("-1");
+    g_dry_run = 0; /* a dry run keeps the estimate */
+    go("M");
+    run_to("send menu/Down");
+    orch_cancel();
+    run_out();
+    g_dry_run = 1;
+    check_sends("send menu/Source | send menu/Down", "a cancel stops it there, as before");
+    check(count("input menu -1") >= 1 && count("input menu 2") == 0, "the menu's input is then unknown");
+}
+
+static void t_state(void) {
+    printf("[-] 8. the device state\n");
+    from("-1");
+    go("C");
+    run_to("send amp/PowerToggle");
+    s_state.id = "tv";
+    s_state.on = 1;
+    s_state.read_ms = s_now_ms - 50000;
+    go("A");
+    run_out();
+    check_sends("send amp/PowerToggle | send tv/Hdmi1", "a TV its source shows on: no power on (the Hub sent it nothing)");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    run_ms(10);
+    go("-1");
+    run_to("send tv/PowerOff");
+    s_state.id = "tv";
+    s_state.on = 1;
+    s_state.read_ms = s_now_ms - 5; /* before the power off */
+    go("A");
+    run_out();
+    check(count("send tv/PowerOn") == 2, "an on from before the Hub's power off does not count");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    run_ms(10);
+    s_state.id = "amp";
+    s_state.on = 0;
+    s_state.read_ms = s_now_ms;
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff",
+                "an amp its source shows off since: no toggle");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    run_ms(10);
+    s_state.id = "tv";
+    s_state.on = 0;
+    s_state.read_ms = s_now_ms;
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send tv/PowerOff", "a discrete power off is sent whatever the state says");
+    from("-1");
+    s_state.id = "tv";
+    s_state.on = 1;
+    s_state.read_ms = s_now_ms;
+    go("A");
+    run_out();
+    check(count("send tv/PowerOn") == 1, "a switch that takes nothing over follows the activities, as before");
+    /* devices a switch before the last one left on: the state decides for them too */
+    for (int k = 0; k < 2; k++) {
+        from("A");
+        go("B");
+        run_to("send box/Select");
+        run_ms(500);
+        state("amp", 0);
+        go(k ? "H" : "-1");
+        run_out();
+        check(count("send amp/PowerToggle") == 0, k ? "nor does a switch to a third activity"
+                                                    : "A's amp, left on by B and then off by hand: Power Off does not toggle it");
+    }
+    from("A");
+    go("B");
+    run_to("send box/Home");
+    go("C");
+    run_to("send box/close");
+    state("box", 1);
+    go("A");
+    run_out();
+    check(count("send box/Sleep") == 2, "B's box, on again after its power off: it goes off with the next switch");
+    from("A");
+    go("C");
+    run_to("send amp/Tuner");
+    run_ms(500); /* A's stop tail, with the TV's power off, waits */
+    state("tv", 0);
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 1, "a discrete power off goes out all the same");
+    /* the times themselves; the Hub's last command to tv was a power on, to amp a toggle to off */
+    from("A");
+    go("-1");
+    run_out();
+    long long cmd = (long long)s_t0 + at("send tv/PowerOff");
+    check(state_fresh("tv", 1, cmd + 1, 0) && !state_fresh("tv", 1, cmd, 0) && !state_fresh("tv", 0, cmd - 1, 0),
+          "a state read after the command counts, one read before it does not");
+    check(state_fresh("nobody", 1, 1, 0), "a device the Hub never powered: any state counts");
+    uint64_t keep = s_now_ms;
+    s_now_ms = (uint64_t)cmd + 29999;
+    check(!state_fresh("tv", 1, cmd - 5000, 1), "a link still up 30 s after a power off is not on yet");
+    s_now_ms = (uint64_t)cmd + 30000;
+    check(state_fresh("tv", 1, cmd - 5000, 1), "after 30 s it is");
+    s_now_ms = keep;
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    cmd = (long long)s_now_ms;
+    check(state_fresh("tv", 1, cmd - 5000, 1) && !state_fresh("tv", 0, cmd - 5000, 1),
+          "after a power on: a link up is on, a link down since before is not off");
+}
+
+static void t_job(void) {
+    printf("[-] 9. a device-power job\n");
+    from("-1");
+    orch_device_power_info_t info;
+    check(orch_power_device("amp", 1, 0, &info, NULL) == 0, "the amp on");
+    check(go("C") == 1, "a switch before its command: queued");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner", "the command goes out, C does not send it again");
+    check(at("send lamp/PowerToggle") - at("send amp/PowerToggle") <= 1, "C starts right after it");
+    check(at("send amp/Tuner") - at("send amp/PowerToggle") >= 1600, "and waits for the amp's warm-up");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/PowerToggle");
+    go("C");
+    run_to("send lamp/PowerToggle");
+    go("A");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "a takeover of that switch still knows the amp is on");
+    from("B");
+    orch_power_device("box", 0, 0, &info, NULL);
+    check(go("-1") == 1, "a power off during a job of two commands: queued");
+    run_out();
+    check_sends("send box/Sleep | send box/close | send tv/PowerOff | send box/close",
+                "both go out, then the power off, which does not send Sleep again");
+    from("A");
+    orch_power_device("tv", 0, 0, &info, NULL);
+    check(go("B") == 1, "the TV off, then a switch to B, which uses it as A does");
+    run_out();
+    check_sends("send tv/PowerOff | send amp/Mute | send tv/Hdmi2 | send tv/PowerOn | send box/Home | send box/Select | "
+                "send amp/PowerToggle | send tv/Hdmi2",
+                "B powers it on");
+}
+
+static void t_rest(void) {
+    printf("[-] 10. a plan that cannot be built, a dry run\n");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    s_no_inventory = 1;
+    check(go("C") == -1, "a plan that cannot be built: an error");
+    s_no_inventory = 0;
+    check(orch_is_busy() && strcmp(g_target_act, "A") == 0 && !g_queued_act[0], "the start goes on");
+    run_out();
+    check(in("A") && count("send tv/Hdmi1") == 1, "and ends in A");
+    check(g_warm_n == 0, "nothing left to send: the activity says what is on");
+    from("A");
+    go("B");
+    run_to("send box/Select");
+    run_ms(500);
+    static char js[16384];
+    check(orch_switch_activity("C", 1, js, sizeof(js)) == 0, "a dry run while the tail waits");
+    check(strstr(js, "Power off tv") && !strstr(js, "Power on amp") && strstr(js, "Power on lamp"),
+          "it lists what the switch would send: the amp is still on");
+    check(orch_switch_activity("B", 1, js, sizeof(js)) == 0 && strstr(js, "\"steps\":[]"), "for the running activity: nothing");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "and touches nothing: the tail goes out");
+}
+
+static void t_during_stop(void) {
+    printf("[-] 11. a request during a power off\n");
+    from("C");
+    go("-1");
+    run_to("send amp/PowerToggle");
+    check(orch_get_state() == ORCH_STATE_STOPPING, "stopping");
+    check(go("A") == 0 && orch_get_state() == ORCH_STATE_STARTING, "a start: takes over at once");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle | send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1",
+                "the amp, off already, comes on again; the lamp, still on and not in A, goes off");
+    check(in("A") && count("state idle*") == 0, "in A, never idle in between");
+    from("C");
+    go("-1");
+    run_to("send amp/PowerToggle");
+    check(go("C") == 0, "a start of the activity being left");
+    run_out();
+    check_sends("send amp/PowerToggle | send amp/PowerToggle | send amp/Tuner", "the amp comes on again, the lamp was never off");
+    check(in("C"), "in C");
+    from("C");
+    go("-1");
+    run_to("send amp/PowerToggle");
+    check(go("-1") == 0, "another power off: the one that runs goes on");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle", "each device goes off once");
+    check(in("-1") && count("state stopping*") == 1, "one power off");
+}
+
+/* the first record that starts with text, from record i on; -1 none */
+static int first(const char *text, int i) {
+    for (; i < s_nrec; i++)
+        if (strncmp(s_rec[i].text, text, strlen(text)) == 0) return i;
+    return -1;
+}
+
+static void t_files(void) {
+    printf("[-] 12. the state files\n");
+    from("-1");
+    go("A");
+    run_to("send tv/PowerOn");
+    go("C");
+    for (int i = 0, n = 0; n < 2; n++, i++) {
+        int st = first("file /tmp/activity_state starting", i), to = first("file /tmp/activity_target ", i),
+            cn = first("file /tmp/activity_switches ", i);
+        check(st >= 0 && to > st && cn > to, n ? "the takeover: state, target, then the count" : "a start: state, target, then the count");
+        check(first(n ? "file /tmp/activity_target C" : "file /tmp/activity_target A", i) == to, "the target is the new activity");
+        i = cn;
+    }
+    run_to("state running C*");
+    int ev = first("state running C", 0), cur = first("file /tmp/current_activity C", 0), run = first("file /tmp/activity_state running", 0);
+    if (cur < 0) cur = first("file " PRIMARY_CURRENT_ACT_FILE " C", 0);
+    check(ev > 0 && cur >= 0 && cur < ev && run >= 0 && run < ev, "the Switched step: its files before its activity_state event");
+    check(access("/tmp/activity_target", F_OK) != 0, "and the target is gone");
+}
+
+static void t_context(void) {
+    printf("[-] 13. the activity and the step number of each command\n");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    go("C");
+    run_out();
+    check(strcmp(s_ctx, "tv/PowerOn=A#1 amp/PowerToggle=A#2 tv/PowerOff=C#1 lamp/PowerToggle=C#2 amp/Tuner=C#4") == 0,
+          "each names the transition's target and its own frame");
+    printf("      %s\n", s_ctx);
+    from("-1");
+    go("H");
+    run_out();
+    check(strcmp(s_ctx, "tv/Hdmi1=H#1 press tv/Hdmi2=H#2 release tv/Hdmi2=H#2 spk/Volume=H#3") == 0, "a held key's release: as its press");
+    printf("      %s\n", s_ctx);
+    from("-1");
+    go("H");
+    run_to("press tv/Hdmi2");
+    check(go("C") == 0, "a switch while the key is held: at once");
+    run_out();
+    check(strncmp(s_ctx, "tv/Hdmi1=H#1 press tv/Hdmi2=H#2 release tv/Hdmi2=H#2 ", 53) == 0 && strstr(s_ctx, "=C#"),
+          "the key is released first, still as H's step 2");
+    printf("      %s\n", s_ctx);
+}
+
+static void cancel_after(const char *from_act, const char *to, const char *text) {
+    from(from_act);
+    go(to);
+    run_to(text);
+    run_ms(5);
+    orch_cancel();
+    orch_tick();
+    check(!busy_or_sending() && next_move_ms(s_now_ms) == 0, "cancelled: nothing runs");
+    s_now_ms += 20000;
+}
+
+static void t_cancel(void) {
+    printf("[-] 14. a cancel\n");
+    orch_device_power_info_t info;
+    cancel_after("-1", "A", "send amp/PowerToggle");
+    check(in("-1") && orch_get_state() == ORCH_STATE_IDLE, "in PowerOff");
+    check(go("A") == 0, "the same start again");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1", "no power command twice");
+    check(in("A") && g_warm_n == 0, "in A, and from here on A says what is on");
+    cancel_after("-1", "A", "send amp/PowerToggle");
+    check(go("-1") == 0 && orch_is_busy(), "a power off, although the Hub counts as off");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/PowerToggle", "what is on goes off");
+    rec_clear();
+    go("-1");
+    run_out();
+    check_sends("", "once");
+    cancel_after("-1", "A", "send tv/PowerOn");
+    go("C");
+    run_out();
+    check_sends("send tv/PowerOn | send tv/PowerOff | send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner",
+                "another activity: the TV goes off, the amp was not on yet");
+    cancel_after("A", "C", "send lamp/PowerToggle");
+    check(in("A") && go("A") == 0, "a cancelled switch, then back to A");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send lamp/PowerToggle | send lamp/PowerToggle | send tv/Hdmi1",
+                "the lamp goes off, A's devices were on all the time");
+    cancel_after("C", "-1", "send amp/PowerToggle");
+    check(in("-1"), "a cancelled power off ends in PowerOff");
+    go("-1");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle", "asked again: only the lamp is still on");
+    cancel_after("A", "-1", "send tv/Hdmi2");
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 1 && count("send amp/PowerToggle") == 1, "a power off cancelled before its power steps, again");
+    cancel_after("A", "-1", "state idle -1 busy=0 sending=1 queued=null");
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 1 && count("send amp/PowerToggle") == 1, "and one whose tail was still to come");
+    cancel_after("A", "B", "state running B busy=0 sending=1 queued=null");
+    check(in("B") && go("B") == 0 && !orch_is_sending(), "the tail of a switch: B runs, asking for it does nothing");
+    go("-1");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "A's amp, which that tail left on, goes off with the next power off");
+    cancel_after("B", "C", "send box/Sleep");
+    go("A");
+    run_out();
+    check(count("send box/close") == 1, "a link still to be closed is closed by the next start");
+
+    from("A");
+    orch_toggle_t tg[4];
+    size_t n = 0;
+    orch_repair_activity("A", 0, tg, 4, &n, NULL, 0, NULL, NULL, 0);
+    run_to("send tv/PowerOn");
+    orch_cancel();
+    check(in("A") && go("A") == 0 && !orch_is_busy(), "a cancelled Help: A runs, asking for it does nothing");
+    go("-1");
+    run_out();
+    check(count("send tv/PowerOff") == 1 && count("send amp/PowerToggle") == 1, "a power off after it: both go off");
+
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    orch_cancel();
+    check(g_warm_n == 0, "a cancelled device-power job has ended: the activity says what is on");
+    cancel_after("-1", "A", "send tv/PowerOn");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    orch_cancel(); /* before its command */
+    go("A");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1", "a job cancelled before its command changed nothing");
+    cancel_after("-1", "A", "send tv/PowerOn");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    go("A");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1", "a job after a cancelled start: both are known to be on");
+}
+
+int main(void) {
+    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"}]}");
+    s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
+    s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
+    t_stop_during_start();
+    t_switch_during_start();
+    t_leaving();
+    t_chain();
+    t_tail();
+    t_link();
+    t_walk();
+    t_state();
+    t_job();
+    t_rest();
+    t_during_stop();
+    t_files();
+    t_context();
+    t_cancel();
+    orch_cancel();
+    unlink("/tmp/activity_target");
+    unlink("/tmp/activity_state");
+    unlink("/tmp/current_activity");
+    unlink("/tmp/activity_switches");
+    cJSON_Delete(s_acts);
+    cJSON_Delete(s_inputs);
+    cJSON_Delete(s_profile);
+    if (g_fails) {
+        printf("[!] %d check(s) failed\n", g_fails);
+        return 1;
+    }
+    printf("[+] Transitions that take over: all checks passed\n");
+    return 0;
+}

@@ -93,6 +93,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     return -1;
 }
 void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state) {
     (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;

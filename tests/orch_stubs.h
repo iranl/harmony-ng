@@ -2,7 +2,8 @@
  * later ones): plans the test writes itself, and a record of every send, event and frame with its
  * time. The test includes orchestrator.c first, then this file, and defines
  *   int stub_send(const char *device, const char *command, int action)
- * the send itself: how long it takes and its result. */
+ * the send itself: how long it takes and its result. With ORCH_STUBS_BUILDER 0 the test brings the
+ * plans, and the functions they need, itself (test_orch_takeover.c: orchestrator_queue.c). */
 #ifndef ORCH_STUBS_H
 #define ORCH_STUBS_H
 
@@ -10,6 +11,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+#ifndef ORCH_STUBS_BUILDER
+#define ORCH_STUBS_BUILDER 1
+#endif
 
 int stub_send(const char *device, const char *command, int action);
 
@@ -25,13 +30,11 @@ const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
     return s_acts;
 }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
-int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 1; }
+static void rec(const char *fmt, ...);
+/* "input menu 2": the estimate moves; -1: unknown */
+int config_input_position(const char *id, unsigned rev, int pos) { (void)rev; rec("input %s %d", id, pos); return 1; }
 int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 1; }
-int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
-void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
-int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
-int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     (void)target; (void)match_mode; (void)command;
     return 0;
@@ -68,6 +71,11 @@ int run_bt_saved_script(const char *type, const char *bdaddr, const char *script
     (void)type; (void)bdaddr; (void)script; (void)gap_ms; (void)out; (void)outlen;
     return 0;
 }
+#if ORCH_STUBS_BUILDER
+int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
+void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
+int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
     (void)inv; (void)s;
     return ORCH_POWER_NONE;
@@ -76,6 +84,7 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     (void)device_id;
     if (len) out[0] = '\0';
 }
+#endif
 
 /* ---- the record --------------------------------------------------------------------------- */
 #define REC_MAX 1024
@@ -133,6 +142,7 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) {
     cJSON_Delete(payload);
 }
 
+#if ORCH_STUBS_BUILDER
 /* ---- the plans ------------------------------------------------------------------------------ */
 typedef struct {
     const char *from, *to;
@@ -179,6 +189,7 @@ static orch_step_t *tail_step(plan_t *p, int anchor, uint32_t offset, const char
 }
 
 void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_steps(const char *current_id, const char *target_id, orch_step_t *main_steps, size_t max_main,
                      size_t *main_count_out, orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms) {
@@ -210,6 +221,17 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     info->warmup_ms = on ? 50 : 0;
     info->duration_ms = 60;
     return 0;
+}
+#endif
+
+/* the devices are as the activity says: what the last scenario switched is forgotten, which a cancel
+ * does not do */
+static __attribute__((unused)) void forget(void) {
+    queue_lock();
+    left_set("", 0);
+    g_warm_n = 0;
+    g_stop_done = 0;
+    queue_unlock();
 }
 
 /* ---- checks ----------------------------------------------------------------------------------- */

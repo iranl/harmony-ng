@@ -1984,7 +1984,7 @@ paths:
       tags:
         - Activities
       summary: Current activity and state
-      description: Returns active activity ID, state, busy status (interlock held), sending flag (pending command transmission) and the request queued behind the running transition (null when none). Also available under /api/current_activity.
+      description: Returns active activity ID, state, busy status (interlock held), sending flag (pending command transmission) and the request that waits for the next step boundary (null when none). Also available under /api/current_activity.
       responses:
         '200':
           description: Current activity ID and orchestrator state
@@ -2000,7 +2000,7 @@ paths:
       tags:
         - Activities
       summary: Start or switch activity
-      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but queued behind it (state queued). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
+      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
       requestBody:
         required: true
         content:
@@ -2016,7 +2016,7 @@ paths:
               dry_run: false
       responses:
         '200':
-          description: Transition initiated (state starting) or queued behind the running one (state queued). With dry_run the step preview instead.
+          description: Transition initiated (state starting) or waiting for the next step boundary (state queued). With dry_run the step preview instead.
           content:
             application/json:
               examples:
@@ -2533,7 +2533,7 @@ paths:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs the request is queued behind it (state queued). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
+      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
       requestBody:
         required: false
         content:
@@ -2546,7 +2546,7 @@ paths:
               dry_run: false
       responses:
         '200':
-          description: Power-off sequence initiated (state stopping) or queued behind the running transition (state queued). With dry_run the step preview instead.
+          description: Power-off sequence initiated (state stopping) or waiting for the next step boundary (state queued). With dry_run the step preview instead.
           content:
             application/json:
               examples:

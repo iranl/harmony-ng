@@ -64,6 +64,13 @@ typedef struct {
      * sent the rest of its group is not sent either */
     uint16_t macro_group;
     uint8_t macro_stop;
+    /* what the step changes at a device, for a transition that takes over from this one: power_dev
+     * is on, or off, once the step went out, or its Bluetooth link is closed (ORCH_DIR_*); "" for
+     * any other step. on: the device is up ready_ms after the step went out. */
+    char power_dev[32];
+    uint8_t power_dir;
+    uint32_t ready_ms;
+    uint16_t stop_idx; /* a step of the leaving activity's stop sequence: its place there, from 1 */
 } orch_step_t;
 
 typedef struct {
@@ -79,6 +86,9 @@ typedef struct {
     char device_id[32];
     char command[64];
 } orch_toggle_t;
+
+/* orch_step_t.power_dir */
+enum { ORCH_DIR_NONE = 0, ORCH_DIR_ON, ORCH_DIR_OFF, ORCH_DIR_LINK };
 
 /* How a step or a device powers on: not at all, a discrete power on, a toggle */
 enum { ORCH_POWER_NONE = 0, ORCH_POWER_ON = 1, ORCH_POWER_TOGGLE = 2 };
@@ -161,9 +171,10 @@ const char *orch_get_current_activity(void);
 orch_state_t orch_get_state(void);
 
 /*
- * Switch activity. While a transition runs, a new request is queued and starts when the running
- * one has completed (a later request replaces a queued one; the running transition's own target
- * is not queued). If dry_run != 0, does not execute; populates preview_json with the step list
+ * Switch activity. A transition that runs is taken over at the next step boundary, the moment the
+ * command of its step is out, with a plan built from the devices that are on; until then the request
+ * is queued (a later request replaces it; the running transition's own target is not queued). An
+ * input menu walk and the commands of a device-power job are never cut. If dry_run != 0, does not execute; populates preview_json with the step list
  * (dry runs are refused while busy).
  * Returns 0 when started (or already in that activity), 1 when queued, -2 when a dry run finds the
  * orchestrator busy, ORCH_ERR_UNKNOWN_ACTIVITY when no activity has that id (nothing is sent or
@@ -173,7 +184,7 @@ orch_state_t orch_get_state(void);
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
 
-/* Copies the activity id queued behind the running transition into buf; returns 1 when there
+/* Copies the activity id that waits for the next step boundary into buf; returns 1 when there
  * is one, 0 when the queue is empty (buf is then ""). */
 int orch_get_queued_activity(char *buf, size_t len);
 
@@ -198,7 +209,7 @@ int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
 
 /* Power off, only while the Hub is in act_id or going to it (a Help re-send) with no other
  * activity queued: the check and the start are one step, so a switch that begins at the same
- * moment is not followed by a power off queued behind it. Returns as orch_power_off(), or -3
+ * moment is not followed by a power off that takes over from it. Returns as orch_power_off(), or -3
  * when the Hub is elsewhere (nothing done). The sleep timer's expiry. */
 int orch_power_off_if_in(const char *act_id);
 
@@ -221,7 +232,8 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
  * (orch_build_device_power: its power sequence or the fallback commands, the warm-up, the close
  * of a Bluetooth link). The steps run through the main queue in the activity the Hub is in: the
  * activity and the state do not change, and no activity_progress frames are sent for them. An
- * activity switch requested meanwhile waits behind the job (queued as during a transition).
+ * activity switch requested meanwhile waits until the job's commands are out, then takes over its
+ * waits (its warm-up counts for the switch).
  * With dry_run nothing is sent, at any time. steps_out (may be NULL) receives the steps as the
  * dry runs list them (the caller deletes it).
  * Returns 0 (queued, or nothing to send: info->step_count 0, info->reason), -5 unknown device,
@@ -276,7 +288,8 @@ int orch_thread_start(unsigned (*bus_waiting)(void));
 void orch_thread_stop(void);
 
 /*
- * Cancel running sequence immediately.
+ * Cancel running sequence immediately. What a transition had switched stays known: the next one is
+ * built from the devices that are on.
  */
 void orch_cancel(void);
 

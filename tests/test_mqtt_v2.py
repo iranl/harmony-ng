@@ -232,10 +232,10 @@ def main():
             cmd.publish(BASE + "/cmd", json.dumps({"id": "c3", "action": "start_activity", "activity": "11"}), qos=1)
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c3")
             r = jload(m[1]) if m else {}
-            check(m is not None and r.get("ok") is True and r.get("state") == "queued", "start during a start: queued", str(r))
-            m = sub.wait_for(BASE + "/activity_state", 10, lambda p: (jload(p) or {}).get("state") == 2 and (jload(p) or {}).get("activity") == "10")
+            check(m is not None and r.get("ok") is True and r.get("state") in ("starting", "queued"),
+                  "start during a start: takes over at once or at the next step boundary", str(r))
             m = sub.wait_for(BASE + "/activity_state", 15, lambda p: (jload(p) or {}).get("state") == 2 and (jload(p) or {}).get("activity") == "11")
-            check(m is not None, "the queued 11 starts after 10 completed", str(m))
+            check(m is not None, "11 takes over from the start of 10", str(m))
             cmd.publish(BASE + "/cmd", json.dumps({"id": "c4", "action": "get_snapshot"}), qos=1)
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c4")
             r = jload(m[1]) if m else {}
