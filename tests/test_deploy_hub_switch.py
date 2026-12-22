@@ -35,7 +35,7 @@ FINISH = (REPO_DIR / "payload" / "scripts" / "finish_install.sh").read_text()
 REAL_RUN = subprocess.run
 # How the commands start that run for real; no other one may (the stop command kills by name)
 RUN_FOR_REAL = ("s='/", "[ -e /data/harmony/install_switch ]", "f=/data/harmony/finish_install.sh;",
-                "md5sum /data/", "mkdir -p /data/harmony/bin", "rm -f '/data/")
+                "md5sum /data/", "mkdir -p /data/harmony/bin", "rm -f '/data/", deploy_hub.END_TRIAL)
 # A mv that kills the whole switch once rename number $CUT is done
 CUT_MV = """#!/bin/sh
 /bin/mv "$@" || exit 1
@@ -241,6 +241,19 @@ class DeploySwitch(unittest.TestCase):
         ok, out = self.deploy()
         self.assertTrue(ok, out)
         self.assertEqual(self.scp, [])
+
+    def test_the_trial_of_an_update_ends_before_the_uploads(self):
+        """Its watcher would go back to the previous version while the services are stopped"""
+        trial = self.hub("/data/harmony/update_prev")
+        for name in ("list", "files/data/harmony/bin/hub_rf"):
+            self.write(trial / name, "")
+        self.assertTrue(self.deploy(dry_run=True)[0])
+        self.assertTrue((trial / "list").exists())
+        self.cut_scp = 1
+        self.assertFalse(self.deploy()[0])
+        self.assertFalse(trial.exists())
+        stop = next(i for i, c in enumerate(self.ssh) if "init.sh stop" in c)
+        self.assertEqual(self.ssh[stop + 1], deploy_hub.END_TRIAL)
 
     @on_each_hub
     def test_upload_cut(self, older):
