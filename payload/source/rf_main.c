@@ -371,7 +371,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            uint16_t caps = (uint16_t)(f->payload[4] | (f->payload[5] << 8)); /* [5]: 0 from older remotes */
+            /* [5] and [7]: 0 from older remotes ([6] is the C library, not a capability) */
+            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[7] << 16);
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
@@ -401,8 +402,8 @@ void handle_rf_frame(const rf_frame_t *f) {
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X, libc %u\n", slot,
-                   g_remote_versions[idx].sw_version, cfg_ver, caps, g_remote_versions[idx].libc);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06X, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);

@@ -101,7 +101,7 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
+    uint32_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT: payload[4], payload[5] bits 8-15, payload[7] bits 16-23 */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
     uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next
@@ -169,7 +169,7 @@ bool rf_any_slot_active(void);
 /* The Hub's remote image (built for the Hub's own platform, ota_source.h) runs on the remote in
  * this slot: a "v4-time64" image only on a remote that reports RF_CAP_TIME64_KERNEL (a stock
  * 2.6.37 kernel has no 64-bit time system calls: the image would not start there) */
-bool rf_image_runs_on(const char *platform, uint16_t caps);
+bool rf_image_runs_on(const char *platform, uint32_t caps);
 bool rf_remote_can_run_image(uint8_t slot);
 /* The platform of the Hub's remote images: HARMONY_OTA_PLATFORM (ota_source.h); tests set it */
 extern const char *g_rf_image_platform;
@@ -179,7 +179,7 @@ extern uint8_t g_rf_image_libc;
  * remote image (RF_OTA_SHARED_IMAGE, rf_ota.h) of a Hub of this platform built for image_libc:
  * a v4-time64 Hub, a remote on the Linux 6.18 kernel (RF_CAP_TIME64_KERNEL) whose library is
  * exactly that one (another uClibc-ng version may lack a symbol the image needs) */
-bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc);
+bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint32_t caps, uint8_t libc);
 /* The remote in this slot takes the shared-library image, the smaller one to send */
 bool rf_remote_takes_shared_image(uint8_t slot);
 /* An update of the slot's remote ended: refused is true when it could not install the shared-library
@@ -215,6 +215,10 @@ int rf_map_has_nav_keys(const cJSON *map);
  * navigation keys, else RF_NAV_KEYS_NONE */
 int rf_slot_nav_mode_in(const char *harmony_dir, int slot);
 int rf_slot_nav_mode(int slot); /* /data/harmony */
+/* What SETTINGS_PUSH payload[23] tells this remote: the map's mode for a remote that reports
+ * RF_CAP_NAV_KEYS, else RF_NAV_KEYS_NONE. An older remote takes any value but 0 for the old switch,
+ * which would give the rocker and home keys to the screen in every activity. */
+int rf_remote_nav_mode(int slot);
 /* The old Physical Button Nav switch turned on (by an older client, or on an older remote): when
  * the slot's map has no navigation key yet, every context (no activity, and each activity of
  * config/activities.json) gets the switch's keys (rf_nav_legacy_key_name()). 1 when the map changed. */

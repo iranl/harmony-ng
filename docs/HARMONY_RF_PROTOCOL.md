@@ -318,7 +318,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x80` (`RF_CAP_BUTTON_LABELS`, `0x8000`): accepts kind 2 of `RF_MSG_NAME_TAIL_CHUNK`,
     extending on-screen/favourite labels to 64 UTF-8 bytes plus NUL.
 
-  The Hub stores both bytes as one 16-bit `caps` (32-bit once it reads `payload[7]`, 5.3).
+  The Hub stores these bytes and `payload[7]` as one 32-bit `caps` (bits 0 to 23).
 - `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
   with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
   read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
@@ -332,7 +332,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
   in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 - `payload[7]`: Capabilities, third byte (bits 16 to 23 of `RF_CAP_*`), since `payload[5]` is
-  full and `payload[6]` is the library above. Not sent yet: today's remotes send 7 bytes, and the
+  full and `payload[6]` is the library above. Remotes before navigation keys send 7 bytes, and the
   frame is zero-filled, so they read as `0x00`; an older Hub does not read it.
   - `0x01`, `0x02`: reserved for proposals not on main yet (patykolak's: the remote's IR emitter,
     the state on the remote's screen); not to be used for anything else.
@@ -340,6 +340,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
+  - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
+    (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
+    `payload[23]`. Only such a remote gets `2`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -533,8 +536,10 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Navigation keys (`RF_NAV_KEYS_*`): `0` none, `1` the default keys in every
   activity (the former Physical Button Nav switch), `2` per activity, from `RF_MSG_ACT_FLAGS`. The
-  Hub sends `2` when the slot's map has `navKeys`, else `0`. A remote whose software predates `2`
-  reads any value other than `0` as the switch on
+  Hub sends `2` when the slot's map has `navKeys` and the remote reports `RF_CAP_NAV_KEYS`, else
+  `0`. A remote whose software predates `2` reads any value other than `0` as the switch on, which
+  would give the default keys to the screen in every activity: it gets `0`, and sends its keys to
+  the Hub as before until it is updated
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
   (bit 2, `0x04` `RF_SET_NUMPAD_DISABLED`), Key Delivery ACK (bit 3, `0x08`
   `RF_SET_KEY_ACK_ENABLED`: `1` asks `RF_CAP_KEY_ACK` remotes to set `RF_FLAG_ACK_REQ` and retry

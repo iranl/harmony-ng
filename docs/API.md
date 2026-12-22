@@ -3803,7 +3803,8 @@ every setting each time.
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
     `colourful`, `aurora`, `dusk`, `tide`), and `layout` (`theme`, `list`, `grid`, `carousel`;
     stored as `list` while the slot's map has `navKeys`). All false, `en` and not set when left out.
-    The GET adds `navKeysActive` (true while the slot's map gives a navigation key, 7.6); the POST
+    The GET adds `navKeysActive` (true while the slot's map gives a navigation key and its remote
+    reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
     ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
     navigation keys to a map without any (7.6).
     Older remotes keep the current theme if they do not recognise its ID.
@@ -3924,8 +3925,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity without an entry of its own or with no activity running, the
-  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  activity (or, for an activity whose entry has neither `numpadDevice` nor `numpadDisabled`, such
+  as one with only navigation keys, or with no activity running, the fallback entry `"-1"`,
+  `"default"` or the only activity) has a `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`

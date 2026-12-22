@@ -285,6 +285,10 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
+/* VERSION_REPORT payload[7]: bits 16 to 23. 0x01, 0x02 and 0x08 are promised to proposals not on main
+ * (#682/#351, #959) and 0x04 to Home Assistant devices (#875, docs/HARMONY_RF_PROTOCOL.md). */
+#define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
+                                                SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub

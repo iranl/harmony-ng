@@ -794,7 +794,7 @@ void *api_server_worker(void *arg) {
                     cJSON *cj = cJSON_Parse(res_body);
                     if (cJSON_IsObject(cj)) {
                         cJSON_DeleteItemFromObjectCaseSensitive(cj, "navKeysActive");
-                        cJSON_AddBoolToObject(cj, "navKeysActive", rf_slot_nav_mode(slot) != RF_NAV_KEYS_NONE);
+                        cJSON_AddBoolToObject(cj, "navKeysActive", rf_remote_nav_mode(slot) != RF_NAV_KEYS_NONE);
                         char *out = cJSON_PrintUnformatted(cj);
                         if (out && strlen(out) < sizeof(res_body)) snprintf(res_body, sizeof(res_body), "%s", out);
                         free(out);
@@ -873,7 +873,7 @@ void *api_server_worker(void *arg) {
                             if (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0)) &&
                                 rf_nav_keys_apply_legacy(slot))
                                 rf_config_version_bump();
-                            int physical_nav = rf_slot_nav_mode(slot);
+                            int physical_nav = rf_remote_nav_mode(slot);
                             if (physical_nav) layout = rf_layout_id("list");
                             cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
                             if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");

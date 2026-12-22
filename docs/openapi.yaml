@@ -4624,7 +4624,7 @@ paths:
         night_end, nav_key, nav_mode, usbeth, confirm_act, touch_sensitivity, remote_mode,
         no_screen, debug_logging, power_debug). theme and layout are present only when set.
         navKeysActive is added: true while the slot's button map gives a navigation key
-        (navKeys, the home layout is then a list).
+        (navKeys, the home layout is then a list) and its remote reports that it takes them.
         For a Companion slot the reply is
         {"slot": N, "model": "companion", "has_screen": false, "supports_ota": false, "in_sync": true}.
       parameters:

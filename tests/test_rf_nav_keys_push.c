@@ -4,7 +4,8 @@
  *   big-endian codes in payload[13..24], a 25-byte frame), "-1" falling back to "default"; an
  *   entry without keys and options sends no frame; a remote without RF_CAP_ACT_UI_OPTS gets none;
  * - its RF_MSG_SETTINGS_PUSH carries the mode in payload[23] (RF_NAV_KEYS_PER_ACTIVITY with keys,
- *   the home layout then the list; RF_NAV_KEYS_NONE without), rf_build_settings_push_ex keeps
+ *   the home layout then the list; RF_NAV_KEYS_NONE without, and always to a remote that does not
+ *   report RF_CAP_NAV_KEYS, which reads any value but 0 as the old switch), rf_build_settings_push_ex keeps
  *   0..2 and sends 0 for anything else;
  * - a settings backup reporting RF_NAV_KEYS_LEGACY gives a map without keys the old keys (and
  *   bumps the config version), leaves a map with keys alone, and stores no physicalNav field;
@@ -206,8 +207,9 @@ int main(void) {
         g_paired_remotes[i].equad_id = RF_EQUAD_JUNIPER;
         g_paired_remotes[i].rf_addr[0] = (uint8_t)(0x10 + i);
     }
-    g_remote_versions[0].caps = RF_CAP_LONG_NAMES | RF_CAP_ACT_UI_OPTS;
+    g_remote_versions[0].caps = RF_CAP_LONG_NAMES | RF_CAP_ACT_UI_OPTS | RF_CAP_NAV_KEYS;
     g_remote_versions[1].caps = RF_CAP_LONG_NAMES;
+    g_remote_versions[2].caps = RF_CAP_LONG_NAMES | RF_CAP_ACT_UI_OPTS | RF_CAP_NAV_KEYS;
     g_has_paired_device = true;
     g_remote_slot = 1;
     g_config_version = 7;
@@ -232,7 +234,12 @@ int main(void) {
     const seen_t *set1 = settings_push(1), *set2 = settings_push(2);
     CHECK(set1 && set1->p[23] == RF_NAV_KEYS_PER_ACTIVITY && set1->p[22] == rf_layout_id("list"),
           "settings push: a map with keys sends RF_NAV_KEYS_PER_ACTIVITY and the list layout");
-    CHECK(set2 && set2->p[23] == RF_NAV_KEYS_PER_ACTIVITY, "the mode goes to an older remote too (it reads it as on)");
+    CHECK(set2 && set2->p[23] == RF_NAV_KEYS_NONE && set2->p[22] == rf_layout_id("grid"),
+          "a remote without RF_CAP_NAV_KEYS gets RF_NAV_KEYS_NONE and its own layout (it would read 2 as the old switch)");
+    CHECK(rf_remote_nav_mode(1) == RF_NAV_KEYS_PER_ACTIVITY && rf_remote_nav_mode(2) == RF_NAV_KEYS_NONE &&
+          rf_slot_nav_mode(2) == RF_NAV_KEYS_PER_ACTIVITY,
+          "rf_remote_nav_mode: the map's mode only for a remote with RF_CAP_NAV_KEYS");
+    g_remote_versions[1].caps |= RF_CAP_NAV_KEYS;
 
     write_file("/data/harmony/remote_slot2_map.json", "{\"activities\": {\"-1\": {}}}");
     run_push();
@@ -288,6 +295,13 @@ int main(void) {
     st = api_body("GET /api/rf/remote-config?slot=2 HTTP/1.1\r\nHost: x\r\n\r\n", body, sizeof(body));
     j = cJSON_Parse(body);
     CHECK(st == 200 && cJSON_IsFalse(cJSON_GetObjectItem(j, "navKeysActive")), "GET: navKeysActive false without keys");
+    cJSON_Delete(j);
+    g_remote_versions[0].caps &= ~(uint32_t)RF_CAP_NAV_KEYS;
+    st = api_body("GET /api/rf/remote-config?slot=1 HTTP/1.1\r\nHost: x\r\n\r\n", body, sizeof(body));
+    j = cJSON_Parse(body);
+    CHECK(st == 200 && cJSON_IsFalse(cJSON_GetObjectItem(j, "navKeysActive")),
+          "GET: navKeysActive false for a remote without RF_CAP_NAV_KEYS, keys in the map or not");
+    g_remote_versions[0].caps |= RF_CAP_NAV_KEYS;
     cJSON_Delete(j);
     write_file("/data/harmony/remote_slot3_map.json", "{\"activities\": {}}");
     g_paired_remotes[2].slot = 3;

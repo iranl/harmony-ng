@@ -1305,8 +1305,9 @@ static void *config_push_once(void *arg) {
                 int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                 cJSON *jlayout = cJSON_GetObjectItem(sroot, "layout");
                 int layout = cJSON_IsString(jlayout) ? rf_layout_id(jlayout->valuestring) : 0;
-                /* the navigation keys are the map's (navKeys); with any, the home layout is the list */
-                int physical_nav = rf_slot_nav_mode(target_slot);
+                /* the navigation keys are the map's (navKeys); with any, the home layout is the list (only for
+                 * a remote that reports RF_CAP_NAV_KEYS: rf_remote_nav_mode()) */
+                int physical_nav = rf_remote_nav_mode(target_slot);
                 if (physical_nav) layout = rf_layout_id("list");
                 int font_size = RF_FONT_NORMAL;
                 cJSON *jfs = cJSON_GetObjectItem(sroot, "fontSize");
