@@ -46,7 +46,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           includeDependenciesRecursively: false,
-          groups: [{ name: 'settings-views', test: /features\/settings\// }],
+          groups: [{ name: 'settings-views', test: /features\/settings\/[^/]+\// }],
         },
       },
     },
