@@ -36,7 +36,7 @@ Write `ok`, `fail` or `skip` for each check. Something that works only on the se
 
 | Id | Do | Must happen | Risk |
 |---|---|---|---|
-| A1 | Settings, Hub, Versions | Hub software, web app and remote show the version under test | An update that stopped half way (#824, #917) |
+| A1 | Settings, Hub, Versions | Hub software, web app and remote show the version under test (a remote names only the first three numbers of a nightly) | An update that stopped half way (#824, #917) |
 | A2 | Settings, System: write down the free storage and "Running for" | "Running for" matches the last restart you know of | A Hub that restarts by itself (#426); a full flash (#917) |
 | A3 | Settings, Remotes: press a key on the remote, then Refresh | The remote has a battery level and was just seen; no slot holds a remote you do not have | RF receiver not started (#410); ghost remotes (#935) |
 | A4 | Settings, Bluetooth | The service runs and your hosts are listed | Bluetooth does not start on 6.18 (#602) |
