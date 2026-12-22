@@ -1748,9 +1748,13 @@ static cJSON *ir_learned_load(void) {
     cJSON *a = NULL;
     FILE *f = fopen(IR_LEARNED_FILE, "r");
     if (f) {
-        char *buf = malloc(IR_LEARNED_MAX * (IR_LEARNED_CODE_MAX + 256) + 64);
+        /* sized by the file, at most the newest IR_LEARNED_MAX codes of the longest kind */
+        struct stat st;
+        size_t cap = IR_LEARNED_MAX * (IR_LEARNED_CODE_MAX + 256);
+        size_t want = fstat(fileno(f), &st) == 0 && st.st_size > 0 && (size_t)st.st_size < cap ? (size_t)st.st_size : cap;
+        char *buf = malloc(want + 1);
         if (buf) {
-            size_t n = fread(buf, 1, IR_LEARNED_MAX * (IR_LEARNED_CODE_MAX + 256), f);
+            size_t n = fread(buf, 1, want, f);
             buf[n] = '\0';
             a = cJSON_Parse(buf);
             free(buf);

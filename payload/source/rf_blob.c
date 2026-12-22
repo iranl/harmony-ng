@@ -244,6 +244,7 @@ static struct {
     uint32_t size, crc, chunks;
     uint8_t *have;          /* a byte per chunk */
     uint8_t end_status;     /* the answer to the last END, for a repeat */
+    bool ended;             /* end_status belongs to a blob of this run of hub_rf */
 } s_rx[MAX_PAIRED_REMOTES];
 
 static void rx_free(int i) {
@@ -289,6 +290,7 @@ void rf_blob_handle_frame(uint8_t slot, uint8_t type, uint8_t seq, uint8_t flags
             return;
         }
         rx_free(i);
+        s_rx[i].ended = false;
         s_rx[i].chunks = (size + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES;
         s_rx[i].buf = malloc(size);
         s_rx[i].have = calloc(s_rx[i].chunks, 1);
@@ -313,8 +315,9 @@ void rf_blob_handle_frame(uint8_t slot, uint8_t type, uint8_t seq, uint8_t flags
         if (want_ack) blob_ack(slot, seq, ok ? RF_BLOB_OK : RF_BLOB_BUSY, ok ? rx_contig(i) : 0);
     } else if (type == RF_MSG_BLOB_END) {
         if (!s_rx[i].buf) {
-            /* END again after its ACK was lost: the same answer */
-            if (want_ack) blob_ack(slot, seq, s_rx[i].end_status ? s_rx[i].end_status : RF_BLOB_OK, 0);
+            /* END again after its ACK was lost: the same answer. With no blob (hub_rf restarted
+             * during the transfer) it is no success: the remote sends the code again */
+            if (want_ack) blob_ack(slot, seq, s_rx[i].ended ? s_rx[i].end_status : RF_BLOB_BUSY, 0);
             return;
         }
         uint8_t digest[32];
@@ -325,6 +328,7 @@ void rf_blob_handle_frame(uint8_t slot, uint8_t type, uint8_t seq, uint8_t flags
         bool ok = p[0] == 1 && rx_contig(i) == s_rx[i].chunks && rf_crc32(s_rx[i].buf, s_rx[i].size) == s_rx[i].crc &&
                   memcmp(digest, &p[1], 20) == 0;
         s_rx[i].end_status = ok ? RF_BLOB_OK : RF_BLOB_BAD_DIGEST;
+        s_rx[i].ended = true;
         if (want_ack) blob_ack(slot, seq, s_rx[i].end_status, 0);
         if (ok) rf_ir_learned_received(slot, s_rx[i].buf, s_rx[i].size);
         rx_free(i);

@@ -684,31 +684,58 @@ int rf_ir_play_api(const char *body, char **out) {
 /* ---- learned codes, remote to Hub ---- */
 
 /* The learned code to hub_daemon, which keeps the inbox (POST /api/ir-learned, local) */
+typedef struct {
+    uint8_t slot;
+    char *code;
+} learned_job_t;
+
+/* The inbox POST, on a thread of its own: the RF receive loop does not wait for the daemon */
+static void *learned_post_thread(void *arg) {
+    learned_job_t *job = arg;
+    cJSON *o = cJSON_CreateObject();
+    if (o) {
+        cJSON_AddNumberToObject(o, "slot", job->slot);
+        cJSON_AddStringToObject(o, "code", job->code);
+        char *body = cJSON_PrintUnformatted(o);
+        if (body) {
+            int st = http_request_local(DAEMON_PORT, "POST", "/api/ir-learned", body, NULL, 0, 2000);
+            printf("[*] Learned code from slot %u (%zu bytes) to the inbox: HTTP %d\n", (unsigned)job->slot,
+                   strlen(job->code), st);
+            free(body);
+        }
+        cJSON_Delete(o);
+    }
+    free(job->code);
+    free(job);
+    return NULL;
+}
+
 void rf_ir_learned_received(uint8_t slot, const uint8_t *code, size_t len) {
     char *s = malloc(len + 1);
     if (!s) return;
     memcpy(s, code, len);
     s[len] = '\0';
     for (size_t i = 0; i < len; i++) {
-        if (!strchr("0123456789abcdefABCDEFPpSs", s[i]) && !(i == 0 && (s[i] == 'F' || s[i] == 'f'))) {
+        /* a NUL byte would match strchr()'s terminator */
+        if (!s[i] || !strchr("0123456789abcdefABCDEFPpSs", s[i])) {
             printf("[-] Learned code from slot %u is not a raw code: dropped\n", (unsigned)slot);
             free(s);
             return;
         }
     }
-    cJSON *o = cJSON_CreateObject();
-    if (o) {
-        cJSON_AddNumberToObject(o, "slot", slot);
-        cJSON_AddStringToObject(o, "code", s);
-        char *body = cJSON_PrintUnformatted(o);
-        if (body) {
-            int st = http_request_local(DAEMON_PORT, "POST", "/api/ir-learned", body, NULL, 0, 2000);
-            printf("[*] Learned code from slot %u (%zu bytes) to the inbox: HTTP %d\n", (unsigned)slot, len, st);
-            free(body);
-        }
-        cJSON_Delete(o);
+    learned_job_t *job = malloc(sizeof(*job));
+    pthread_t th;
+    pthread_attr_t attr;
+    if (!job) {
+        free(s);
+        return;
     }
-    free(s);
+    job->slot = slot;
+    job->code = s;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&th, &attr, learned_post_thread, job) != 0) learned_post_thread(job);
+    pthread_attr_destroy(&attr);
 }
 
 void rf_ir_status_json(uint8_t slot, cJSON *obj) {

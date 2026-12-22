@@ -440,11 +440,15 @@ static uint8_t install_blob(const char *path, const char *keep, size_t max, int 
     int ok = read_file(path, &buf, &len, max) == 0;
     unlink(path);
     if (!ok) return RF_BLOB_INSTALL_FAILED;
-    int kept = write_file(keep, buf, len) == 0;
+    /* saved only once taken: a refused blob leaves the saved one for the next start */
+    uint8_t *copy = malloc(len);
+    if (copy) memcpy(copy, buf, len);
     if (take(buf, len) != 0) { /* takes buf */
-        unlink(keep);
+        free(copy);
         return RF_BLOB_INSTALL_FAILED;
     }
+    int kept = copy && write_file(keep, copy, len) == 0;
+    free(copy);
     if (!kept) printf("[!] IR: %s not saved: kept until the next restart\n", keep);
     return RF_BLOB_OK;
 }
