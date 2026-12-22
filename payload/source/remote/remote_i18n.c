@@ -388,6 +388,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "Your settings will be saved.", "יישמרו לאחר ההפעלה." },
     /* STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS */
     { "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "This takes a few seconds.", "השלט יאתחל בעוד כמה שניות." },
+    /* STR_DETAIL_BATTERY_NO_FULL_RESTART */
+    { "On battery: no full restart.", "Akku: kein voller Neustart.", "Batterie: redemarrage partiel.", "Batterij: geen volle herstart.", "Con bateria: reinicio parcial.", "A batteria: riavvio parziale.", "בסוללה: ללא אתחול מלא." },
     /* STR_DETAIL_SUSPEND_TO_RAM */
     { "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "Deep sleep", "כניסה לשינה" },
     /* STR_DETAIL_SUSPENDS_LINUX_KERNEL_TO_RAM */

@@ -436,7 +436,7 @@ pub struct UsbNetState { pub adapter: Option<String>, pub host_address: Option<I
 pub fn usbnet_state() -> UsbNetState;
 pub fn usbnet_prepare(state: &UsbNetState) -> Result<UsbNetState, RemoteError>;  // an elevated action on Windows (6.2 item 1)
 
-pub enum PowerSource { Usb, Cradle, Battery, Unknown(String) }
+pub enum PowerSource { Usb, UsbCharge, WallAdapter, Cradle, Battery, Unknown(String) }
 pub fn power_source(s: &Session) -> Result<PowerSource, RemoteError>;
 
 pub fn stock_backup(s: &Session, dest: &BackupDir) -> Result<RemoteBackup, RemoteError>;
@@ -528,7 +528,7 @@ These hold in every command the library sends (`.agents/rules/embedded_devices.m
 1. The remote has a hardware watchdog (DaVinci) with a **10 s heartbeat that cannot be stopped once armed**. `remote_ui` feeds it. While files are uploaded, `remote_ui` keeps running; the runtime is stopped and started in **one short command** at the end, so the watchdog goes unfed for a few seconds only (`deploy_remote.py:487-491`, `:624-640`).
 2. If anything still holds `/dev/watchdog` after the stop (an old `remote_ui` let `dropbear` inherit it), a new `remote_ui` cannot open it and the board resets a few seconds later: the deploy reboots cleanly instead (`:636-640`). The library keeps this test (any process with `watchdog` among its open files).
 3. A deploy that failed half way never restarts the runtime: the running `remote_ui` keeps feeding the watchdog, and a second run uploads what still differs (`:555-560`).
-4. **No reboot on battery**: a hardware reset on battery switches the remote off (`docs/REMOTE.md:485-486`). Before any reboot the library reads `/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource` (`payload/source/remote/remote_power.c:98`) and reboots only on `usb` or `cradle`; otherwise it restarts `remote_ui` or stops and asks for the cable. A remote on the USB cable is normally on `usb`; the check stays because the value is what decides.
+4. **No reboot on battery**: a hardware reset on battery switches the remote off (`docs/REMOTE.md:485-486`). Before any reboot the library reads `/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource` (`payload/source/remote/remote_power.c:98`) and reboots only on external power (`cradle`, `usb`, `wall_adapter` or `usb_charge`); otherwise it restarts `remote_ui` or stops and asks for the cable. A remote on the USB cable is normally on `usb`; the check stays because the value is what decides.
 5. On battery the remote suspends 2 s after its screen blanks by default (`docs/REMOTE.md:274-276`); on USB it does not. A flow that loses the remote's network while it is on battery reports "the remote may be asleep: press a key", not a failure of the device.
 
 #### 7.2.7 Addresses
@@ -796,7 +796,7 @@ pub fn write(s: &Session, plan: &ImportPlan) -> Result<WriteOutcome, ImportError
 
 **M5.6 `remote_deploy`**
 - Preconditions: M5.5 done; an Ed25519 key in root's `authorized_keys`; `/data` has room.
-- Run: hash, upload beside the old files and move into place while `remote_ui` runs (7.2.6); flush; then stop and start the runtime in one command (**no checkpoint** from the stop to the start); reboot instead when the watchdog is still held, and only on USB or cradle power.
+- Run: hash, upload beside the old files and move into place while `remote_ui` runs (7.2.6); flush; then stop and start the runtime in one command (**no checkpoint** from the stop to the start); reboot instead when the watchdog is still held, and only on external power (cradle, USB port or wall charger).
 - Verify: a new `remote_ui` runs (or the remote is back after the reboot with a shorter uptime), and the same `remote_ui` process is still running after the watchdog's 10 s window (7.7.4), and that process runs the deployed program: `/proc/<pid>/exe` is `/data/remote_ui`. `remote_watchdog.sh` restarts a crashed `remote_ui` after 2 s and, after 3 or 4 crashes, starts `/data/remote_ui.bak` or `/data/remote_ui.static` through a link named `remote_ui`, so a crash does not always reset the remote, and `pidof remote_ui` alone does not tell the deployed program from a fallback. `remote_ui` has no socket or ready file to ask.
 - Writes: `device`; the journal names each file replaced.
 - Observe: every file of the plan has the release's MD5 on the remote.
