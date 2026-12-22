@@ -137,5 +137,42 @@ class NamedInstances(unittest.TestCase):
             proc.wait()
 
 
+class UartHci(unittest.TestCase):
+    """bt_uart_hci: the hciN of the Hub's own radio, the one on the UART"""
+
+    def run_in(self, links: dict[str, str]) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            cls = root / "sys" / "class" / "bluetooth"
+            cls.mkdir(parents=True)
+            for hci, dev in links.items():
+                (cls / hci).mkdir()
+                if dev:
+                    target = root / dev.lstrip("/")
+                    target.mkdir(parents=True)
+                    os.symlink(target, cls / hci / "device")
+            text = INIT.read_text()
+            start = text.index("    bt_uart_hci() {")
+            body = text[start:text.index("\n    }\n", start) + len("\n    }\n")]
+            body = re.sub(r"(?<![\w./$-])/sys/", f"{root}/sys/", body)
+            return subprocess.run(["sh", "-c", body + "bt_uart_hci\n"], capture_output=True, text=True,
+                                  check=True, timeout=10).stdout.strip()
+
+    def test_usb_first(self):
+        """A dongle at boot is hci0, the CSR chip on the UART hci1: hci1"""
+        self.assertEqual(self.run_in({
+            "hci0": "/sys/devices/platform/ahb/1b000000.usb/ci_hdrc.0/usb1/1-1/1-1:1.0",
+            "hci1": "/sys/devices/platform/ahb/ahb:apb/18020000.serial/18020000.serial:0/tty/ttyATH0"}), "hci1")
+
+    def test_uart_not_attached(self):
+        """Only the dongle: the radio is not attached, hci0 is not taken for it"""
+        self.assertEqual(self.run_in({"hci0": "/sys/devices/platform/ahb/1b000000.usb/usb1/1-1/1-1:1.0"}), "hci-none")
+
+    def test_nothing_says(self):
+        """No device links (no sysfs, or a test): hci0, as before"""
+        self.assertEqual(self.run_in({}), "hci0")
+        self.assertEqual(self.run_in({"hci0": ""}), "hci0")
+
+
 if __name__ == "__main__":
     unittest.main()
