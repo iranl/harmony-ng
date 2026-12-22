@@ -67,6 +67,7 @@ import ssh_hostkeys  # noqa: E402
 from install_kernel6 import Hub, find_key, md5_file  # noqa: E402
 import backup_location  # noqa: E402
 import backup_skip  # noqa: E402
+import progress  # noqa: E402
 import uncut  # noqa: E402
 
 # Decided by where this file is: backups/ of the checkout or release bundle as before
@@ -688,6 +689,10 @@ class Installer:
 
     def wait_back(self) -> None:
         print("=== Waiting for the remote ===")
+        with progress.waiting(20 + 300):   # the pause, then the tries: the first boot's limit
+            self._wait_back()
+
+    def _wait_back(self) -> None:
         time.sleep(20)
         end = time.time() + 300
         while time.time() < end:

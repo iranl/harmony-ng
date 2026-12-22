@@ -311,7 +311,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "es": [
     "start.title",
@@ -624,7 +629,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "fr": [
     "start.title",
@@ -937,7 +947,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "it": [
     "start.title",
@@ -1250,7 +1265,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "nl": [
     "start.title",
@@ -1563,7 +1583,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "nb": [
     "start.title",
@@ -1876,7 +1901,12 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ],
   "nn": [
     "start.title",
@@ -2189,6 +2219,11 @@
     "stop.confirm_uncut",
     "script.kernel6.remote_unchanged",
     "script.stop.uncut",
-    "script.stop.uncut_ended"
+    "script.stop.uncut_ended",
+    "progress.amount",
+    "progress.stalled",
+    "progress.left",
+    "progress.left_soon",
+    "progress.waited"
   ]
 }

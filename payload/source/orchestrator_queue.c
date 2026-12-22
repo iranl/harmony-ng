@@ -916,26 +916,18 @@ int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s
     return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
 }
 
-int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+/* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
+static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
+                                  orch_step_t *steps, size_t max, size_t *count_out,
+                                  orch_device_power_info_t *info, int use_state) {
     if (count_out) *count_out = 0;
     if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
     memset(info, 0, sizeof(*info));
-    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
-    if (!ir_inv) return -1;
-    if (load_ir_inventory(ir_inv) != 0) {
-        free(ir_inv);
-        return -1;
-    }
     const struct ir_device *dev = NULL;
     for (int j = 0; j < ir_inv->device_count && !dev; j++) {
         if (strcmp(ir_inv->devices[j].id, device_id) == 0) dev = &ir_inv->devices[j];
     }
-    if (!dev) {
-        free_ir_inventory(ir_inv);
-        free(ir_inv);
-        return -5;
-    }
+    if (!dev) return -5;
     snprintf(info->name, sizeof(info->name), "%s", dev->name);
     orch_device_power_state(dev->id, info->power_state, sizeof(info->power_state));
 
@@ -1007,8 +999,38 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         total += steps[i].delay_ms + steps[i].hold_ms;
     }
     info->duration_ms = total;
-    free_ir_inventory(ir_inv);
-    free(ir_inv);
     *count_out = count;
     return 0;
+}
+
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    if (count_out) *count_out = 0;
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    if (!ir_inv) return -1;
+    if (load_ir_inventory(ir_inv) != 0) {
+        free(ir_inv);
+        return -1;
+    }
+    int rc = build_device_power_inv(ir_inv, device_id, on, steps, max, count_out, info, use_state);
+    free_ir_inventory(ir_inv);
+    free(ir_inv);
+    return rc;
+}
+
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id) {
+    if (!inv || !device_id || !inv_device(inv, device_id)) return -1;
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    orch_device_power_info_t info;
+    size_t n = 0;
+    int kind = -1;
+    if (steps && build_device_power_inv(inv, device_id, 1, steps, ORCH_MAX_STEPS, &n, &info, 0) == 0) {
+        kind = ORCH_POWER_NONE;
+        for (size_t i = 0; i < n && kind != ORCH_POWER_TOGGLE; i++) {
+            int k = orch_step_power_on_kind(inv, &steps[i]);
+            if (k > kind) kind = k;
+        }
+    }
+    free(steps);
+    return kind;
 }

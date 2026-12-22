@@ -49,6 +49,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
         break
 import backup_skip  # noqa: E402
 import link_speed  # noqa: E402
+import progress  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 from tools import backup_location  # noqa: E402
 
@@ -489,10 +490,14 @@ def follow_stream(proc: subprocess.Popen, part: pathlib.Path) -> int | None:
     """The exit status of the backup stream proc that writes part; None when a skip was asked
     (--skip-file) and allowed. A stall of BACKUP_STALL seconds ends it with an error (OSError)."""
     size, moved = 0, time.monotonic()
+    meter = progress.Meter(None)   # a tar of files: its size is known once it ends
     try:
         while True:
             try:
-                return proc.wait(0.5)
+                rc = proc.wait(0.5)
+                meter.update(part.stat().st_size)
+                meter.end()
+                return rc
             except subprocess.TimeoutExpired:
                 pass
             if BACKUP_SKIP():
@@ -502,6 +507,7 @@ def follow_stream(proc: subprocess.Popen, part: pathlib.Path) -> int | None:
                     return None
             if (now_size := part.stat().st_size) != size:
                 size, moved = now_size, time.monotonic()
+                meter.update(size)
             elif time.monotonic() - moved > BACKUP_STALL:
                 raise OSError(f"the stream stalled at {size} bytes")
     finally:
@@ -637,15 +643,14 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
         print(f"[+] Self-extracting ARM Dropbear payload built: {len(payload):,} bytes")
         print(f"[*] Staging Dropbear payload to /sys/dropbear ({len(payload):,} bytes)...")
         t0 = time.time()
-
-        def progress(sent: int, total: int) -> None:
-            pct = int(sent / total * 100)
-            print(f"\r    Uploaded {sent:,} / {total:,} bytes ({pct}%)", end="", flush=True)
-
-        if not hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5, progress_callback=progress):
-            print("\n[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
+        meter = progress.Meter(len(payload))
+        staged = hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5,
+                                     progress_callback=lambda sent, _total: meter.update(sent))
+        meter.end()
+        if not staged:
+            print("[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
             return False
-        print(f"\n[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
+        print(f"[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
 
         print("[*] Arming boot trigger (/tde/enable -> /etc/tdeenable)...")
         if hid.set_tde_enable(True):
@@ -939,12 +944,12 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     print(f"[*] Uploading musl Dropbear binary ({expected_sz:,} bytes in {total_chunks} chunks)...")
     rce("rm -f /tmp/dropbear.b64 /data/dropbearmulti")
     t0 = time.time()
+    meter = progress.Meter(len(db_b64))   # the base64 text sent, which the remote decodes
     for i in range(total_chunks):
         chunk = db_b64[i * chunk_sz : (i + 1) * chunk_sz]
         rce(f"echo -n '{chunk}' >> /tmp/dropbear.b64")
-        if (i + 1) % 15 == 0 or (i + 1) == total_chunks:
-            pct = int((i + 1) / total_chunks * 100)
-            print(f"    Uploaded {i + 1}/{total_chunks} chunks ({pct}%)")
+        meter.add(len(chunk))
+    meter.end()
 
     # 4. Decode binary on device in milliseconds
     print("[*] Decoding binary with native ARM decoder...")

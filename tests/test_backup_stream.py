@@ -9,7 +9,8 @@ script (macOS has none). Each login is written to a log.
 
 from __future__ import annotations
 
-import hashlib
+import contextlib
+import io
 import os
 import pathlib
 import sys
@@ -99,7 +100,7 @@ class PullVolumes(unittest.TestCase):
             self.hub.pull_volumes([(str(fifo), 100, self.d / "out" / "stalled.img")])
         self.assertIn("stalled", str(cm.exception.code))
 
-    def test_progress_says_the_rate_and_the_time_left(self):
+    def test_the_whole_stream_is_counted_as_one_transfer(self):
         fifo = self.d / "growing"
         os.mkfifo(fifo)
 
@@ -111,11 +112,14 @@ class PullVolumes(unittest.TestCase):
                     time.sleep(0.6)
 
         threading.Thread(target=feed, daemon=True).start()
-        with mock.patch.object(install_kernel6, "BACKUP_PROGRESS_STEP", 2**20), \
-                mock.patch("builtins.print") as shown:
-            self.hub.pull_volumes([(str(fifo), 4 * 2**20, self.d / "out" / "growing.img")])
-        lines = [str(c.args[0]) for c in shown.call_args_list]
-        self.assertTrue(lines and all("KB/s" in ln and "min left" in ln for ln in lines), lines)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.hub.pull_volumes([self.volume("ubi0_0", b"k" * 1000),
+                                   (str(fifo), 4 * 2**20, self.d / "out" / "growing.img")])
+        counts = [install_kernel6.progress.parse(ln) for ln in out.getvalue().splitlines()]
+        total = 4 * 2**20 + 1000
+        self.assertTrue(len(counts) > 1 and all(c and c[2] == total for c in counts), out.getvalue())
+        self.assertEqual(counts[-1][1], total)
 
 if __name__ == "__main__":
     unittest.main()

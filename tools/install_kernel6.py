@@ -65,6 +65,7 @@ import ssh_hostkeys  # noqa: E402
 import ssh_session  # noqa: E402
 import link_speed  # noqa: E402
 import backup_location  # noqa: E402
+import progress  # noqa: E402
 import uncut  # noqa: E402
 
 # Decided by where this file is: backups/ of the checkout or release bundle as before
@@ -235,7 +236,6 @@ def find_key(explicit: str | None) -> str | None:
 BACKUP_STREAM_TIMEOUT = 900
 BACKUP_BLOCK_BYTES = 1024 * 1024
 BACKUP_BLOCK_TIMEOUT = 120
-BACKUP_PROGRESS_STEP = 2 * 1024 * 1024
 # seconds without a byte of a backup stream (pull_volumes): taken as dead
 BACKUP_STALL = 120
 
@@ -284,22 +284,27 @@ class Hub:
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900)
+        meter = progress.Meter(len(data))
+        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+        meter.end()
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
+        """Copies a file or a partition (/dev/mtdN, whose size the Hub says) from the device and
+        checks its MD5. size: the bytes it holds, when the caller knows them (a progress count)."""
         # Never let a short final transfer make an incomplete set look complete.
         part = local.with_suffix(local.suffix + ".partial")
         f = part.open("xb")
+        mtd = re.fullmatch(r"/dev/mtd[0-9]+", remote)
         try:
             try:
-                r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE,
-                                   stdin=subprocess.DEVNULL, timeout=BACKUP_STREAM_TIMEOUT)
+                meter = progress.Meter(self.mtd_size(remote) if mtd else size)
+                r = progress.stream(self._cmd(f"cat '{remote}'"), f, meter, BACKUP_STREAM_TIMEOUT)
             except subprocess.TimeoutExpired:
-                if not re.fullmatch(r"/dev/mtd[0-9]+", remote):
+                if not mtd:
                     raise
                 if BACKUP_BLOCK_BYTES >= 1024 * 1024 and BACKUP_BLOCK_BYTES % (1024 * 1024) == 0:
                     block_label = f"{BACKUP_BLOCK_BYTES // (1024 * 1024)} MiB"
@@ -353,7 +358,7 @@ class Hub:
         reader = threading.Thread(target=copy, daemon=True)
         reader.start()
         threading.Thread(target=errors, daemon=True).start()
-        moved, moved_at, shown, started = 0, time.monotonic(), 0, None
+        moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
         try:
             while reader.is_alive():
                 reader.join(0.5)
@@ -362,15 +367,12 @@ class Hub:
                 now, have = time.monotonic(), done[0]
                 if have != moved:
                     moved, moved_at = have, now
-                    started = started or (now, have)
+                    meter.update(have)
                 elif now - moved_at > BACKUP_STALL:
                     raise SystemExit(f"Error: the backup stream stalled ({have} of {total} bytes). Backup "
                                      "incomplete. Check the connection and retry.")
-                if have - shown >= BACKUP_PROGRESS_STEP and now > started[0]:
-                    rate = (have - started[1]) / (now - started[0])
-                    print(f"  {have / 2**20:.1f} / {total / 2**20:.1f} MiB, {rate / 1024:.0f} KB/s, "
-                          f"about {(total - have) / max(rate, 1) / 60:.0f} min left", flush=True)
-                    shown = have
+            meter.update(done[0])
+            meter.end()
         finally:
             proc.kill()
             proc.wait()
@@ -384,24 +386,27 @@ class Hub:
         return [dev for dev, _, local in parts
                 if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 
-    def _pull_blocks(self, remote, out):
+    def mtd_size(self, remote: str) -> int:
+        """The bytes of partition /dev/mtdN, as the Hub's /proc/mtd says"""
         device = remote.removeprefix("/dev/")
         sizes = [int(row[1], 16) for line in self.run("cat /proc/mtd").splitlines()
                  if len(row := line.split()) >= 2 and row[0] == device + ":" and re.fullmatch("[0-9a-fA-F]{1,8}", row[1])]
         if len(sizes) != 1 or not 0 < sizes[0] <= 128 * 1024 * 1024 or sizes[0] % 4096:
             raise SystemExit(f"Error: cannot verify the size of {remote}")
-        last_printed = 0
-        for start in range(0, sizes[0], BACKUP_BLOCK_BYTES):
-            length = min(BACKUP_BLOCK_BYTES, sizes[0] - start)
+        return sizes[0]
+
+    def _pull_blocks(self, remote, out):
+        size = self.mtd_size(remote)
+        meter = progress.Meter(size)
+        for start in range(0, size, BACKUP_BLOCK_BYTES):
+            length = min(BACKUP_BLOCK_BYTES, size - start)
             cmd = f"dd if={remote} bs=4096 skip={start // 4096} count={length // 4096}"
             r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=BACKUP_BLOCK_TIMEOUT)
             if r.returncode or len(r.stdout) != length:
                 raise SystemExit(f"Error: incomplete read of {remote} at byte {start}")
             out.write(r.stdout)
-            done = start + length
-            if sizes[0] > BACKUP_BLOCK_BYTES and (done == sizes[0] or done - last_printed >= BACKUP_PROGRESS_STEP):
-                print(f"  {done / (1024 * 1024):.1f} / {sizes[0] / (1024 * 1024):.1f} MiB", flush=True)
-                last_printed = done
+            meter.add(length)
+        meter.end()
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
@@ -820,6 +825,10 @@ class Installer:
 
     def wait_back(self) -> None:
         print("=== Waiting for the Hub (the first boot writes the root file system: a few minutes) ===")
+        with progress.waiting(20 + 600):   # the pause, then the tries: the first boot's limit
+            self._wait_back()
+
+    def _wait_back(self) -> None:
         orig_ip = self.hub.host
         pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
         announced_scan = False

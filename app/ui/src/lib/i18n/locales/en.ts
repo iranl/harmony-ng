@@ -173,6 +173,11 @@ const en = {
       one: '{shown} of {count} command',
       other: '{shown} of {count} commands',
     },
+    hidden_on_remote: 'Hidden on remote',
+    more: 'More for {name}',
+    move_up: 'Move up',
+    move_down: 'Move down',
+    move_failed: 'Could not move {name}: {error}',
   },
   ha_value: {
     level: 'Value (%)',
@@ -904,6 +909,16 @@ const en = {
     preview_show: 'Show the screen',
     preview_label: "The remote's screen, as the remote draws it with this key map",
     preview_unavailable: 'The screen preview could not be loaded from the Hub.',
+    device_order: 'Device list on this remote',
+    device_order_help:
+      "The order of the devices on this remote. Moving one gives this remote an order of its own; the web app and the other remotes keep the Devices tab's order.",
+    device_order_reset: "Use the Devices tab's order",
+    device_order_none: 'No device is sent to this remote.',
+    activity_devices: 'Devices on the activity card',
+    activity_devices_help:
+      "The order of this activity's devices on the remote's activity card. The order they are turned on in stays the activity's.",
+    activity_devices_reset: "Use the activity's order",
+    activity_devices_none: 'This activity uses no device shown on the remote.',
     view_bar: 'Screen shown',
     view_activities: 'Activities',
     view_buttons: 'Buttons',
@@ -912,6 +927,12 @@ const en = {
     numpad_hint: "A page of the activity's screen: on the remote, swipe left on it.",
     numpad_on: 'Number pad in this activity',
     numpad_off_remote: "Off in the remote's settings, for every activity.",
+    start_page: 'Opens on',
+    start_page_hint:
+      'The page the activity starts on. Swipes keep their order (commands, number pad, favourites); a page that is off or empty opens the commands.',
+    start_page_commands: 'Commands',
+    start_page_numpad: 'Number pad',
+    start_page_favorites: 'Favourites',
     numpad_device: 'Number keys go to',
     numpad_device_hint:
       "A key bound here wins; the others send the device's command of the same name.",
@@ -1974,6 +1995,16 @@ const en = {
     bt_reconnect: 'Reconnect',
     bt_auto_reconnect: 'Reconnect by itself',
     bt_auto_reconnect_detail: 'The Hub connects to the host again when a command wakes it.',
+    bt_identity: 'Advertised identity',
+    bt_identity_help:
+      'What the Hub shows the host when it connects as a keyboard: its Bluetooth name and the vendor and product ids of its SDP Device ID record. Leave a field empty for the Hub default. Set them before pairing or connecting the host to the device.',
+    bt_name: 'Bluetooth name',
+    bt_name_hint: 'Default: Harmony Keyboard',
+    bt_vendor_id: 'Vendor ID',
+    bt_product_id: 'Product ID',
+    bt_id_hint: 'Hex, 0x0000 to 0xFFFF',
+    bt_name_invalid: 'The Bluetooth name must be 1 to 63 characters, without control characters.',
+    bt_id_invalid: 'A vendor or product ID is 1 to 4 hex digits, such as 0x000D.',
     bt_trigger: 'Reconnect after',
     bt_trigger_hint:
       'The command that wakes the host, such as the PowerOn of the smart plug it is on.',
@@ -2689,6 +2720,35 @@ const en = {
     rediscover_sent: 'Asked the Hub to publish its entities again.',
     rediscover_failed: 'Not sent: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant bridge',
+    state: 'Bridge',
+    connected: 'Connected',
+    disconnected: 'Not connected',
+    connected_since: 'Connected since {time}',
+    left_at: 'Left at {time}',
+    instance: 'Instance',
+    none_linked: 'None linked',
+    link_hint:
+      'No Home Assistant instance is linked. To link one, turn sign-in on, make an access token with the Administrator role under Users and access, and add the Harmony-NG integration in Home Assistant.',
+    copy_id: 'Copy instance ID',
+    devices: 'Devices',
+    devices_count: {
+      one: '{count} device',
+      other: '{count} devices',
+    },
+    not_exported: {
+      one: '{count} no longer exported',
+      other: '{count} no longer exported',
+    },
+    load_failed: 'The Hub did not send the bridge status: {error}',
+    forget: 'Forget instance',
+    forget_title: 'Forget Home Assistant instance?',
+    forget_message:
+      'The stored instance is forgotten and the bridge disconnected. Devices nothing refers to are removed; the others stay no longer exported until their references are gone.',
+    forgotten: 'Instance forgotten: {removed} removed, {kept} kept.',
+    forget_failed: 'Not forgotten: {error}',
+  },
   logitech: {
     title: 'Logitech-compatible mode',
     label: 'Answer as a Logitech Hub',
@@ -2840,6 +2900,10 @@ const en = {
     log_remote_disconnected: 'Bluetooth remote disconnected',
   },
   b25: {
+    typing: 'BLE keyboard target',
+    typing_off: 'Off',
+    typing_hint:
+      'Pair a BLE keyboard here instead of a remote. Choosing a target switches this keyboard from mapped buttons to typing. Only activities with a target receive keys.',
     status: 'Remote',
     not_paired: 'Not paired',
     link_connected: 'Connected',

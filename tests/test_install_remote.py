@@ -33,6 +33,7 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_core  # noqa: E402
 import install_remote as ir  # noqa: E402
+from test_progress import COUNTS, check_counts  # noqa: E402
 
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
@@ -83,7 +84,9 @@ def check_event(obj: dict) -> None:
     assert obj.get("v") == 1, obj
     t, have = obj.get("type"), set(obj) - {"v", "type"}
     if t == "step":
-        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut"}, obj
+        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut",
+                                                              "percent", *COUNTS}, obj
+        check_counts(obj)
         assert obj["id"] in ir.STEPS and obj["status"] in {"start", "progress", "done", "skipped", "failed"}, obj
         assert obj.get("uncut", True) is True and ("uncut" not in obj or obj["status"] == "progress"), obj
         check_keyed(obj)
@@ -98,7 +101,8 @@ def check_event(obj: dict) -> None:
     elif t == "result":
         assert {"status"} <= have <= {"status", "remote", "backup", "rollback", "speed", "error"}, obj
         assert obj.get("rollback", "none") == "none", obj
-        assert set(obj.get("speed", {"up_kbps": 1, "down_kbps": 1, "slow": False})) == {"up_kbps", "down_kbps", "slow"}, obj
+        assert "speed" not in obj or (set(obj["speed"]) == {"up_kbps", "down_kbps", "slow"}
+                                      and isinstance(obj["speed"]["slow"], bool)), obj
         assert ("remote" in obj) == (obj["status"] == "ok") == ("error" not in obj), obj
         if "remote" in obj:
             assert obj["remote"]["address"] == IP and isinstance(obj["remote"]["paired"], bool), obj
@@ -929,6 +933,11 @@ class SkippedBackups(Base):
         self.run_json(answers=SWITCH)
         self.assertEqual(self.result["rollback"], "none")
 
+    def test_a_failure_after_the_skip_says_it_too(self):
+        self.remote.kernel6_out, self.remote.kernel6_rc = ir.backup_skip.SKIPPED_NONE + "\n", 1
+        self.assertEqual(self.run_json(answers=SWITCH), 1)
+        self.assertEqual(self.result["rollback"], "none")
+
     def test_text_mode_says_there_is_no_way_back(self):
         self.remote.kernel6_out = ir.backup_skip.SKIPPED_NONE + "\n"
         rc, out = self.run_text("--yes")
@@ -955,6 +964,12 @@ class LinkSpeed(Base):
         self.assertTrue(self.result["speed"]["slow"])
         warn = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
         self.assertTrue(any("20 KB/s" in m and "not a hub, dock or monitor" in m for m in warn), warn)
+
+    def test_speed_comes_with_a_failure_too(self):
+        self.remote.root_out = "[+] SUCCESS\nLink speed: up 20 KB/s, down 21 KB/s\n"
+        self.remote.kernel6_rc = 1
+        self.assertEqual(self.run_json(answers=SWITCH), 1)
+        self.assertEqual(self.result["speed"], {"up_kbps": 20, "down_kbps": 21, "slow": True})
 
     def test_no_measure_no_speed(self):
         self.run_json(answers=SWITCH)

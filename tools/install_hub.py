@@ -760,7 +760,7 @@ def install(ui: Ui, installer: Installer) -> int:
     except BaseException as e:
         status, code, message = stop_result(ui, installer, e)
         # the address once known: the window retries with --hub-ip, which a USB-rooted Hub needs
-        ui.result(status, hub={"address": installer.ip} if installer.ip else None,
+        ui.result(status, hub={"address": installer.ip} if installer.ip else None, rollback=installer.rollback,
                   error={"step": installer.current, "code": code, "message": message,
                          "hint": getattr(e, "hint", None) or installer.rerun_hint()})
         return 1 if status == "failed" else 2

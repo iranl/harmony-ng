@@ -72,6 +72,13 @@ const fr: InstallerCatalog = {
     skipped: 'Ignoré',
     failed: 'Échec',
   },
+  progress: {
+    amount: '{done} sur {total}',
+    stalled: 'aucune donnée depuis {time}',
+    left: 'environ {time} restantes',
+    left_soon: 'moins d’une minute restante',
+    waited: '{elapsed} sur {limit} au plus',
+  },
   run: {
     title: 'Installation de Harmony-NG',
     writing: 'Le Hub est en cours d’écriture : laissez-le branché.',

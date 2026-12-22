@@ -72,6 +72,13 @@ const nl: InstallerCatalog = {
     skipped: 'Overgeslagen',
     failed: 'Mislukt',
   },
+  progress: {
+    amount: '{done} van {total}',
+    stalled: 'al {time} geen gegevens',
+    left: 'nog ongeveer {time}',
+    left_soon: 'nog minder dan een minuut',
+    waited: '{elapsed} van hoogstens {limit}',
+  },
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
     writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',

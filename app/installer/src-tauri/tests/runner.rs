@@ -189,6 +189,12 @@ fn runs_a_whole_install_with_its_prompts() {
     fake.reply("battery", yes());
     let outputs = fake.rest();
     assert_eq!(result(&outputs).status, ResultStatus::Ok);
+    // The first boot's time against its limit reaches the window as it came.
+    assert!(outputs.iter().any(|output| matches!(
+        output,
+        Output::Event { event: Event::Step(step) }
+            if step.id == StepId::Kernel6 && step.elapsed_s == Some(42) && step.limit_s == Some(600)
+    )));
 
     // The fake's own report proves the password reached its stdin...
     assert!(

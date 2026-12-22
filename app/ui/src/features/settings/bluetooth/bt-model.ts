@@ -57,6 +57,15 @@ export function allowedPages(host: BtHost): BtPage[] {
   return paired.length ? BT_PAGES.filter((page) => paired.includes(page)) : [...BT_PAGES];
 }
 
+export function canReceiveTyping(host: BtHost | undefined): boolean {
+  return (
+    host?.paired === true &&
+    host.profile === 'keyboard' &&
+    hostPages(host).includes('keyboard') &&
+    allowedPages(host).includes('keyboard')
+  );
+}
+
 export function samePages(a: readonly BtPage[], b: readonly BtPage[]): boolean {
   return BT_PAGES.every((page) => a.includes(page) === b.includes(page));
 }

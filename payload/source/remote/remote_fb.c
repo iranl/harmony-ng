@@ -139,6 +139,26 @@ void fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
     }
 }
 
+void fb_glass_card(int x, int y, int w, int h, uint16_t tint) {
+    static const int inset[] = {7, 5, 3, 2, 2, 1, 1};
+    if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
+        x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
+    for (int r = 0; r < h; ++r) {
+        int py = y + r;
+        if (py < g_clip_y0 || py >= g_clip_y1) continue;
+        int edge = r < h - r - 1 ? r : h - r - 1;
+        int pad = edge < 7 ? inset[edge] : 0;
+        int start = x + pad, end = x + w - pad;
+        if (start < 0) start = 0;
+        if (end > FB_WIDTH) end = FB_WIDTH;
+        uint16_t *line = g_backbuffer + py * FB_WIDTH;
+        for (int col = start; col < end; ++col) {
+            uint16_t pixel = fb_mix(line[col], tint, 19);
+            line[col] = r == 0 ? fb_mix(pixel, 0xffff, 4) : pixel;
+        }
+    }
+}
+
 void fb_draw_rect(int x, int y, int w, int h, uint16_t color) {
     fb_fill_rect(x, y, w, 1, color);
     fb_fill_rect(x, y + h - 1, w, 1, color);

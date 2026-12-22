@@ -163,6 +163,11 @@ const nl: Catalog = {
       one: '{shown} van {count} opdracht',
       other: '{shown} van {count} opdrachten',
     },
+    hidden_on_remote: 'Verborgen op afstandsbediening',
+    more: 'Meer voor {name}',
+    move_up: 'Omhoog',
+    move_down: 'Omlaag',
+    move_failed: '{name} kon niet worden verplaatst: {error}',
   },
   ha_value: {
     level: 'Waarde (%)',
@@ -911,6 +916,17 @@ const nl: Catalog = {
     preview_label:
       'Het scherm van de afstandsbediening, zoals zij het met deze toetsindeling tekent',
     preview_unavailable: 'Het schermvoorbeeld kon niet van de Hub worden geladen.',
+    device_order: 'Apparatenlijst op deze afstandsbediening',
+    device_order_help:
+      'De volgorde van de apparaten op deze afstandsbediening. Door er een te verplaatsen krijgt deze afstandsbediening een eigen volgorde; de web-app en de andere afstandsbedieningen houden de volgorde van het tabblad Apparaten.',
+    device_order_reset: 'Volgorde van het tabblad Apparaten gebruiken',
+    device_order_none: 'Er wordt geen apparaat naar deze afstandsbediening gestuurd.',
+    activity_devices: 'Apparaten op de activiteitskaart',
+    activity_devices_help:
+      'De volgorde van de apparaten van deze activiteit op de activiteitskaart van de afstandsbediening. De volgorde waarin ze worden ingeschakeld blijft die van de activiteit.',
+    activity_devices_reset: 'Volgorde van de activiteit gebruiken',
+    activity_devices_none:
+      'Deze activiteit gebruikt geen apparaat dat op de afstandsbediening wordt getoond.',
     view_bar: 'Getoond scherm',
     view_activities: 'Activiteiten',
     view_buttons: 'Knoppen',
@@ -919,6 +935,12 @@ const nl: Catalog = {
     numpad_hint: 'Een pagina van het activiteitsscherm: veeg op de afstandsbediening naar links.',
     numpad_on: 'Numeriek toetsenblok in deze activiteit',
     numpad_off_remote: 'Uit in de instellingen van de afstandsbediening, voor elke activiteit.',
+    start_page: 'Opent op',
+    start_page_hint:
+      'De pagina waarop de activiteit begint. Vegen houdt de volgorde (opdrachten, numeriek toetsenblok, favorieten); een pagina die uit of leeg is, opent de opdrachten.',
+    start_page_commands: 'Opdrachten',
+    start_page_numpad: 'Numeriek toetsenblok',
+    start_page_favorites: 'Favorieten',
     numpad_device: 'Cijfertoetsen gaan naar',
     numpad_device_hint:
       'Een hier toegewezen toets gaat voor; de andere sturen het gelijknamige commando van het apparaat.',
@@ -2015,6 +2037,17 @@ const nl: Catalog = {
     bt_reconnect: 'Opnieuw verbinden',
     bt_auto_reconnect: 'Zelf opnieuw verbinden',
     bt_auto_reconnect_detail: 'De Hub verbindt weer met de host als een commando die wekt.',
+    bt_identity: 'Getoonde identiteit',
+    bt_identity_help:
+      'Wat de Hub aan de host laat zien wanneer hij als toetsenbord verbindt: zijn Bluetooth-naam en de vendor- en product-id’s van zijn SDP Device ID-record. Laat een veld leeg voor de standaardwaarde van de Hub. Wijzig ze voordat u een host aan het apparaat koppelt of verbindt.',
+    bt_name: 'Bluetooth-naam',
+    bt_name_hint: 'Standaard: Harmony Keyboard',
+    bt_vendor_id: 'Vendor-ID',
+    bt_product_id: 'Product-ID',
+    bt_id_hint: 'Hexadecimaal, 0x0000 tot 0xFFFF',
+    bt_name_invalid: 'De Bluetooth-naam moet 1 tot 63 tekens lang zijn, zonder stuurtekens.',
+    bt_id_invalid:
+      'Een vendor- of product-ID heeft 1 tot 4 hexadecimale cijfers, bijvoorbeeld 0x000D.',
     bt_trigger: 'Opnieuw verbinden na',
     bt_trigger_hint:
       'Het commando dat de host wekt, zoals de PowerOn van de slimme stekker waar hij aan hangt.',
@@ -2752,6 +2785,35 @@ const nl: Catalog = {
     rediscover_sent: 'De Hub is gevraagd zijn entiteiten opnieuw te publiceren.',
     rediscover_failed: 'Niet gestuurd: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant-bridge',
+    state: 'Bridge',
+    connected: 'Verbonden',
+    disconnected: 'Niet verbonden',
+    connected_since: 'Verbonden sinds {time}',
+    left_at: 'Vertrokken op {time}',
+    instance: 'Instantie',
+    none_linked: 'Geen gekoppeld',
+    link_hint:
+      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een toegangstoken met de rol Beheerder aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant.',
+    copy_id: 'Instantie-ID kopiëren',
+    devices: 'Apparaten',
+    devices_count: {
+      one: '{count} apparaat',
+      other: '{count} apparaten',
+    },
+    not_exported: {
+      one: '{count} niet meer geëxporteerd',
+      other: '{count} niet meer geëxporteerd',
+    },
+    load_failed: 'De Hub heeft de bridgestatus niet verzonden: {error}',
+    forget: 'Instantie vergeten',
+    forget_title: 'Home Assistant-instantie vergeten?',
+    forget_message:
+      'De opgeslagen instantie wordt vergeten en de bridge verbroken. Apparaten zonder verwijzingen worden verwijderd; de andere blijven staan als niet meer geëxporteerd totdat hun verwijzingen weg zijn.',
+    forgotten: 'Instantie vergeten: {removed} verwijderd, {kept} behouden.',
+    forget_failed: 'Niet vergeten: {error}',
+  },
   logitech: {
     title: 'Logitech-compatibele modus',
     label: 'Antwoorden als een Logitech Hub',
@@ -2904,6 +2966,10 @@ const nl: Catalog = {
     log_remote_disconnected: 'Bluetooth-afstandsbediening losgekoppeld',
   },
   b25: {
+    typing: 'Doel voor BLE-toetsenbord',
+    typing_off: 'Uit',
+    typing_hint:
+      'Koppel hier een BLE-toetsenbord in plaats van een afstandsbediening. Kies een doel om over te schakelen van toegewezen knoppen naar typen. Alleen activiteiten met een doel ontvangen toetsaanslagen.',
     status: 'Afstandsbediening',
     not_paired: 'Niet gekoppeld',
     link_connected: 'Verbonden',

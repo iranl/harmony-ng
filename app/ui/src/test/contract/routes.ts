@@ -34,6 +34,7 @@ import { btStatusFixture } from '../fixtures/btStatus';
 import { buttonFixture } from '../fixtures/button';
 import { configChangedFixture } from '../fixtures/configChanged';
 import { deviceStateEventFixture } from '../fixtures/deviceState';
+import { haBridgeConnectedFixture } from '../fixtures/haBridge';
 import { hubStatusFixture } from '../fixtures/hubStatus';
 import { customIconsFixture, iconNamesFixture } from '../fixtures/icons';
 import { inventoryFixture } from '../fixtures/inventory';
@@ -266,6 +267,7 @@ export const EVENT_FIXTURES = {
   bt_status: btStatusFixture,
   rf_status: rfStatusFixture,
   mqtt_status: mqttStatusFixture,
+  ha_bridge: haBridgeConnectedFixture,
   ir_received: irReceivedFixture,
   ir_capture: irCaptureFixture,
   device_state: deviceStateEventFixture,

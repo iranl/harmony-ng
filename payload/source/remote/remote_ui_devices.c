@@ -358,7 +358,12 @@ void render_devices_screen(void) {
         if (confirming) {
             ui_confirm_key(x, y, w, h);
         } else {
-            ui_cell(x, y, w, h, is_sel || is_held, is_held || ui_pressed(x, y, w, h));
+            if (g_theme.glass_rows) {
+                bool active = is_sel || is_held || ui_pressed(x, y, w, h);
+                fb_glass_card(x, y + 1, w, h - 2, active ? RGB_CARD_SEL : RGB_CARD);
+            } else {
+                ui_cell(x, y, w, h, is_sel || is_held, is_held || ui_pressed(x, y, w, h));
+            }
             if (is_held) ui_draw_hold_feedback(x, y, w, h, hold_pulse);
         }
 
@@ -371,11 +376,13 @@ void render_devices_screen(void) {
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
-        if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
+        if((g_theme.flat_rows || g_theme.glass_rows) && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
             char fit[64];
-            if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
-            fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            int pad = g_theme.glass_rows ? 10 : 0;
+            if (!confirming && has_btn_icon)
+                blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
+            fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -591,7 +598,8 @@ void render_device_list(bool preview) {
         bool pressed = !preview && ui_pressed(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h);
         const char *label = g_rf_devices[idx].name;
         char dev_icon_path[128] = {0};
-        ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, idx + 1 < total);
+        if (g_theme.glass_rows) fb_glass_card(6, y + 1, FB_WIDTH - 12, card_h - 2, (is_sel || pressed) ? RGB_CARD_SEL : RGB_CARD);
+        else ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, idx + 1 < total);
         int icon_size = 32;
         bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon,
                         label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&

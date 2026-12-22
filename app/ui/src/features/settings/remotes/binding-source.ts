@@ -20,8 +20,20 @@ export const FAVORITES_OPTIONS = {
   iconOnly: ['favoritesIconOnly', 'favorites_icon_only'],
 } as const;
 
-/** An activity's own fields, which the Hub sends for each entry: its lists and the grid's switches. */
-const OWN_FIELDS = ['screen_buttons', 'favorites', ...Object.values(FAVORITES_OPTIONS).flat()];
+/** The page a touch remote opens an activity on: its commands, its number pad or its favourites. */
+export type StartPage = 'commands' | 'numpad' | 'favorites';
+
+/**
+ * An activity's own fields, which the Hub sends for each entry: its lists, the grid's switches and
+ * the page it opens on.
+ */
+const OWN_FIELDS = [
+  'screen_buttons',
+  'favorites',
+  ...Object.values(FAVORITES_OPTIONS).flat(),
+  'startPage',
+  'numpadFirst',
+];
 
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */
 export const OFF_ID = '-1';
@@ -108,6 +120,37 @@ export function withActivityKey(
   let activities = edit(map.activities);
   if (fallbackId(activities) !== before) activities = edit(withExplicitFallback(map.activities));
   return { ...map, activities };
+}
+
+/**
+ * The page an activity opens on (`startPage`, docs/API.md): `numpad` or `favorites`, else its
+ * commands. A map saved before `startPage` has `numpadFirst: true` for the number pad, read the
+ * same way as the Hub does (rf_config_push.c).
+ */
+export function startPageOf(map: RemoteSlotMap, activityId: string): StartPage {
+  const entry = map.activities[activityId];
+  if (!isEntry(entry)) return 'commands';
+  const page = entry['startPage'];
+  if (typeof page === 'string')
+    return page === 'numpad' || page === 'favorites' ? page : 'commands';
+  return entry['numpadFirst'] === true ? 'numpad' : 'commands';
+}
+
+/**
+ * The map with the activity opening on `page`: `startPage` set, or removed for its commands, and
+ * the older `numpadFirst` dropped.
+ */
+export function withStartPage(
+  map: RemoteSlotMap,
+  activityId: string,
+  page: StartPage,
+): RemoteSlotMap {
+  const entry = map.activities[activityId];
+  const cleared =
+    isEntry(entry) && 'numpadFirst' in entry
+      ? withActivityKey(map, activityId, 'numpadFirst', null)
+      : map;
+  return withActivityKey(cleared, activityId, 'startPage', page === 'commands' ? null : page);
 }
 
 /**

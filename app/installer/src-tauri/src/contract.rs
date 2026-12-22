@@ -58,6 +58,18 @@ pub struct StepEvent {
     /// 0 to 100, only with `progress`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
+    /// Only with `progress`: the bytes a transfer (a backup, an upload, a flash write) has moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_bytes: Option<u64>,
+    /// With `done_bytes`, when the tool knows how many bytes the transfer moves in all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+    /// Only with `progress`: the seconds a wait (the first boot) has run, never with `done_bytes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_s: Option<u64>,
+    /// With `elapsed_s`: the seconds the tool waits at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_s: Option<u64>,
     /// Only with `progress`: the step's tool runs a part a stop must not cut (a kernel write), until
     /// the step's next event. Nothing ends the run meanwhile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -151,6 +163,22 @@ pub struct HubAddress {
     pub web_ui: Option<String>,
 }
 
+/// The way back to the original system once the run is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rollback {
+    /// No backup of this device is on the computer: no way back to the original system.
+    None,
+}
+
+/// A USB link's measured speed, in KB/s each way; `slow` below 250 KB/s either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkSpeed {
+    pub up_kbps: u64,
+    pub down_kbps: u64,
+    pub slow: bool,
+}
+
 /// The remote `install_remote.py` installed: every remote answers at the same address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteAddress {
@@ -190,6 +218,12 @@ pub struct ResultEvent {
     /// Where the verified stock backup was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// `none`: a backup that is the way back was skipped, and none is on the computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<Rollback>,
+    /// The remote's USB link, as the first tool that backed up measured it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<LinkSpeed>,
     /// Boxed: with its texts and keys, it would make every event as large as a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Box<ResultError>>,
@@ -265,18 +299,43 @@ pub fn parse_line(line: &str) -> Result<Event, LineError> {
     Ok(event)
 }
 
+/// The rules of a step's progress fields: each only with `progress`, a total only with what it
+/// totals, never more done than the total, and a transfer or a wait, not both.
+fn check_step(step: &StepEvent) -> Result<(), &'static str> {
+    let progress = step.status == StepStatus::Progress;
+    let measured = step.percent.is_some()
+        || step.uncut
+        || step.done_bytes.is_some()
+        || step.elapsed_s.is_some()
+        || step.total_bytes.is_some()
+        || step.limit_s.is_some();
+    if measured && !progress {
+        return Err("\"percent\", \"uncut\" and the counts are only sent with \"progress\"");
+    }
+    if step.percent.is_some_and(|percent| percent > 100) {
+        return Err("\"percent\" is over 100");
+    }
+    match (step.done_bytes, step.total_bytes) {
+        (None, Some(_)) => return Err("\"total_bytes\" comes without \"done_bytes\""),
+        (Some(done), Some(total)) if done > total => {
+            return Err("\"done_bytes\" is over \"total_bytes\"");
+        }
+        _ => {}
+    }
+    match (step.elapsed_s, step.limit_s) {
+        (None, Some(_)) => return Err("\"limit_s\" comes without \"elapsed_s\""),
+        (Some(_), Some(0)) => return Err("\"limit_s\" is 0"),
+        _ => {}
+    }
+    if step.done_bytes.is_some() && step.elapsed_s.is_some() {
+        return Err("a step sends \"done_bytes\" or \"elapsed_s\", not both");
+    }
+    Ok(())
+}
+
 fn check(event: &Event) -> Result<(), &'static str> {
     match event {
-        Event::Step(step) => match step.percent {
-            Some(_) if step.status != StepStatus::Progress => {
-                Err("\"percent\" is only sent with \"progress\"")
-            }
-            Some(percent) if percent > 100 => Err("\"percent\" is over 100"),
-            _ if step.uncut && step.status != StepStatus::Progress => {
-                Err("\"uncut\" is only sent with \"progress\"")
-            }
-            _ => Ok(()),
-        },
+        Event::Step(step) => check_step(step),
         Event::Prompt(prompt) if prompt.kind == PromptKind::Choice && prompt.choices.is_empty() => {
             Err("a \"choice\" prompt has no choices")
         }
@@ -425,9 +484,38 @@ mod tests {
                 key: None,
                 params: None,
                 percent: Some(40),
+                done_bytes: None,
+                total_bytes: None,
+                elapsed_s: None,
+                limit_s: None,
                 uncut: false,
             })
         );
+        let transfer = parse_line(
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","percent":42,"done_bytes":18200000,"total_bytes":43000000}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            transfer,
+            Event::Step(StepEvent {
+                percent: Some(42),
+                done_bytes: Some(18_200_000),
+                total_bytes: Some(43_000_000),
+                ..
+            })
+        ));
+        let wait = parse_line(
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","elapsed_s":120,"limit_s":600}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            wait,
+            Event::Step(StepEvent {
+                elapsed_s: Some(120),
+                limit_s: Some(600),
+                ..
+            })
+        ));
         let uncut = parse_line(
             r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","uncut":true}"#,
         )
@@ -538,12 +626,23 @@ mod tests {
             r#"{"v":1,"type":"step","id":"kernel6","status":"start","message":"m","uncut":true}"#,
             r#"{"v":1,"type":"step","id":"kernel6","status":"done","message":"m","uncut":true}"#,
             r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","uncut":1}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"start","message":"m","done_bytes":1}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"done","message":"m","done_bytes":9,"total_bytes":9}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","total_bytes":9}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","done_bytes":10,"total_bytes":9}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","done_bytes":-1}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","limit_s":600}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","elapsed_s":5,"limit_s":0}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"start","message":"m","elapsed_s":5}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","elapsed_s":5,"done_bytes":5}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"l","default":"true"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"l","default":false}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"secret","label":"l","default":"hunter2"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","rollback":"maybe"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","speed":{"up_kbps":1,"slow":false}}"#,
             r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h"}}"#,
             r#"{"v":1,"type":"result","status":"ok"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
@@ -565,6 +664,15 @@ mod tests {
         assert!(parse_line(full).is_ok());
         let no_percent = r#"{"v":1,"type":"step","id":"deploy","status":"progress","message":"m"}"#;
         assert!(parse_line(no_percent).is_ok());
+        // A transfer whose total the tool does not know, one that has ended, a wait past its limit.
+        for line in [
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","done_bytes":0}"#,
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","percent":100,"done_bytes":9,"total_bytes":9}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","elapsed_s":700,"limit_s":600}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","elapsed_s":3}"#,
+        ] {
+            assert!(parse_line(line).is_ok(), "refused {line}");
+        }
         let cancelled = r#"{"v":1,"type":"result","status":"cancelled"}"#;
         assert!(parse_line(cancelled).is_ok());
         // Once the address is known, failed and cancelled results name the Hub without a web UI.
@@ -572,6 +680,20 @@ mod tests {
         assert!(parse_line(failed).is_ok());
         let stopped = r#"{"v":1,"type":"result","status":"cancelled","hub":{"address":"h"}}"#;
         assert!(parse_line(stopped).is_ok());
+        // A skipped backup with no way back, and the remote's link speed.
+        let unsafe_ok = r#"{"v":1,"type":"result","status":"ok","remote":{"address":"r","paired":false},"rollback":"none","speed":{"up_kbps":180,"down_kbps":900,"slow":true}}"#;
+        let Ok(Event::Result(result)) = parse_line(unsafe_ok) else {
+            panic!("refused {unsafe_ok}")
+        };
+        assert_eq!(result.rollback, Some(Rollback::None));
+        assert_eq!(
+            result.speed,
+            Some(LinkSpeed {
+                up_kbps: 180,
+                down_kbps: 900,
+                slow: true
+            })
+        );
         // As install_hub.py sends them: a boolean default for a confirm, a value for a choice.
         let confirm = r#"{"v":1,"type":"prompt","id":"battery","kind":"confirm","label":"l","default":false}"#;
         assert!(parse_line(confirm).is_ok());

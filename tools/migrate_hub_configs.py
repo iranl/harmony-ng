@@ -120,6 +120,15 @@ STOCK_NUMPAD_GROUP = 2
 STOCK_NUMPAD_KEYS = {str(d): f"Number{d}" for d in range(10)}
 STOCK_NUMPAD_KEYS.update({n: "NumberPlus" for n in ("-", ".", "*", "numberplus")})
 STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#", "ent")})
+# An activity's StartScreen in the stock ActivityList: the page the stock touchscreen remote opens
+# it on. "Commands" (the usual one) is its commands; "Favorites" (a Watch TV activity) its
+# favourite channels, which are its number pad when it has none. The remote map's "startPage"
+# keeps that page: "favorites" when the activity's map has favourites, else "numpad" when its
+# number pad came from its own soft buttons (the stock favourite channels are not imported, so a
+# migrated Watch TV opens on its pad); an activity with neither opens on its commands. Real configs
+# show "Commands" and "Favorites"; the pad names are taken as well.
+STOCK_FAVORITES_START_SCREENS = {"favorites"}
+STOCK_PAD_START_SCREENS = {"favorites", "numpad", "numberpad"}
 # The same names in the stock remote's order, for the default keys of an activity without a map
 STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
 STOCK_NUMPAD_ENTER = ["Enter", "NumberEnter", "#", "ENT"]
@@ -1002,6 +1011,23 @@ def stock_activity_roles(activity_list_path: str, id_map: Dict[str, str]) -> Dic
     return out
 
 
+def stock_activity_start_screens(activity_list_path: str, id_map: Dict[str, str]) -> Dict[str, str]:
+    """Return {new_activity_id: StartScreen} from ActivityList.json (the activities that have one)."""
+    with open(activity_list_path, "r", encoding="utf-8") as f:
+        stock = json.load(f)
+    arr = stock.get("Activities") or (stock if isinstance(stock, list) else [])
+    out: Dict[str, str] = {}
+    for entry in arr:
+        a = entry.get("Activity") if isinstance(entry, dict) and "Activity" in entry else entry
+        if not isinstance(a, dict):
+            continue
+        new_id = id_map.get(str(a.get("Id-") or a.get("Id") or "").strip())
+        screen = a.get("StartScreen")
+        if new_id and isinstance(screen, str) and screen:
+            out[new_id] = screen
+    return out
+
+
 def _stock_activity_actions(actions: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     """The Hub runs steps in array order. Stock exports can list them in creation order."""
     def run_order(item):
@@ -1352,7 +1378,8 @@ def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, 
 
 
 def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], dev_map: Dict[str, str],
-                               act_map: Dict[str, str], warnings: List[str]) -> List[Dict[str, Any]]:
+                               act_map: Dict[str, str], warnings: List[str],
+                               start_screens: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
 
     Activity maps become activities -> id -> button, device maps (device browser) become
@@ -1367,6 +1394,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     name (SwipeUp, SwipeDown, SwipeLeft, SwipeRight, Tap: the remote's gesture screen). hub_rf has
     no long press or double press (also a gesture's hold and double tap), so those are reported and
     dropped.
+    An activity the stock remote opened on its favourite channels or number pad (start_screens,
+    {new activity id: stock StartScreen}, see STOCK_PAD_START_SCREENS) gets a "startPage":
+    "favorites" when its map has favourites, else "numpad" when its digit keys came from its
+    number pad buttons.
     Maps are returned with the remote that has screen buttons first.
     """
     with open(map_list_path, "r", encoding="utf-8") as f:
@@ -1468,13 +1499,20 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         # last one wins, as on the stock pad (each match replaces the one before). A button that
         # gets no key stays an on-screen button, so no command is lost.
         pad_keys = 0
+        pad_digits = False
         for pad_key, pad_entry, on_screen in reversed(numpad):
             if pad_key in target:
                 soft.append(on_screen)
             else:
                 target[pad_key] = pad_entry
                 pad_keys += 1
+                pad_digits = pad_digits or pad_key[-1:].isdigit()
         rmap["_pad_count"] = rmap.get("_pad_count", 0) + pad_keys
+        start_screen = str((start_screens or {}).get(ctx) or "").lower() if kind == "Activity" else ""
+        if start_screen in STOCK_FAVORITES_START_SCREENS and target.get("favorites"):
+            target["startPage"] = "favorites"
+        elif start_screen in STOCK_PAD_START_SCREENS and pad_digits:
+            target["startPage"] = "numpad"
         if soft:
             soft.sort(key=lambda x: x[0])
             rmap["_screen"][ctx] = [e for _, e in soft]
@@ -2130,8 +2168,9 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
                  for aid, r in stock_activity_roles(os.path.join(res_dir, "ActivityList.json"), id_map).items()}
         map_list = os.path.join(res_dir, "MapList.json")
         if os.path.isfile(map_list):
+            start_screens = stock_activity_start_screens(os.path.join(res_dir, "ActivityList.json"), id_map)
             stock_maps = fit_stock_remote_maps(
-                generate_stock_remote_maps(map_list, devices_obj, dev_map, id_map, warnings), warnings)
+                generate_stock_remote_maps(map_list, devices_obj, dev_map, id_map, warnings, start_screens), warnings)
 
     # Write devices.json and activities.json
     if devices_from_stock and devices_obj:

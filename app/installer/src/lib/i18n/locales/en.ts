@@ -75,6 +75,13 @@ const en = {
     skipped: 'Skipped',
     failed: 'Failed',
   },
+  progress: {
+    amount: '{done} of {total}',
+    stalled: 'no data for {time}',
+    left: 'about {time} left',
+    left_soon: 'less than a minute left',
+    waited: '{elapsed} of at most {limit}',
+  },
   run: {
     title: 'Installing Harmony-NG',
     writing: 'The Hub is being written: keep it plugged in.',

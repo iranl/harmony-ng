@@ -370,12 +370,17 @@ void orch_get_status(orch_status_t *st) {
     pthread_mutex_unlock(&g_act_lock);
 }
 
-/* True when id names a configured activity (PowerOff's "-1" included) */
-static int activity_known(const char *id) {
+/* 1 when id names a configured activity (PowerOff's "-1" included), 0 when it does not, -1 when
+ * the activities could not be loaded */
+static int activity_lookup(const char *id) {
     if (strcmp(id, ORCH_POWEROFF_ID) == 0) return 1;
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_activities_acquire(&snap);
-    const cJSON *list = root ? (cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities")) : NULL;
+    if (!root) {
+        config_store_release(&snap);
+        return -1;
+    }
+    const cJSON *list = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities");
     const cJSON *a = NULL;
     int found = 0;
     cJSON_ArrayForEach(a, list) {
@@ -390,6 +395,10 @@ static int activity_known(const char *id) {
     }
     config_store_release(&snap);
     return found;
+}
+
+static int activity_known(const char *id) {
+    return activity_lookup(id) == 1;
 }
 
 /* g_current_act copied under g_act_lock, for code that reads it without holding the lock: the
@@ -1258,7 +1267,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
     if (!target_activity_id || !target_activity_id[0]) return -1;
     /* an unknown id fails here, whether it would run now or be queued (a dry run keeps its
      * empty preview) */
-    if (!dry_run && !activity_known(target_activity_id)) return -1;
+    int known = dry_run ? 1 : activity_lookup(target_activity_id);
+    if (known != 1) return known == 0 ? ORCH_ERR_UNKNOWN_ACTIVITY : -1;
     /* the queue is read and cleared by the main loop (orch_start_queued) and written from the
      * request threads: the busy check and the queue update are one step under the lock */
     pthread_mutex_lock(&g_act_lock);
@@ -1574,6 +1584,11 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
 
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
                       cJSON **steps_out) {
+    return orch_power_device_ex(device_id, on, dry_run, info, steps_out, 1);
+}
+
+int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                         cJSON **steps_out, int use_state) {
     if (steps_out) *steps_out = NULL;
     if (!info) return -1;
     memset(info, 0, sizeof(*info));
@@ -1586,7 +1601,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
      * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
      * nothing out here; the rules below decide (running, 409, takeover). */
     int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
-    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
+    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, use_state && !in_job);
     if (rc == 0) info->step_count = n;
     /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
      * request is refused where a direct command from there would be (12.1); a dry run sends

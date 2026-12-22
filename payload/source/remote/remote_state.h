@@ -145,7 +145,7 @@ typedef struct {
     uint16_t icon_id;
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
-    uint8_t ui_flags;             /* RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_* */
+    uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
 } rf_activity_t;
 
 typedef struct {
@@ -473,6 +473,9 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
+/* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
+   caller falls back to the commands when that page is off */
+uint8_t activity_start_page(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);

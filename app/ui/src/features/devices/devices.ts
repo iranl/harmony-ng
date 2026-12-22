@@ -10,6 +10,7 @@ import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
 import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
 import { flagOn } from './plugin-config';
 import type {
@@ -234,6 +235,21 @@ export function commandTransport(device: Device, command: DeviceCommand): Device
 }
 
 /**
+ * Which network protocol (`http` or `tcp`) a command uses, or `null` when it is not a network
+ * command. On a Combined device, follows `command.transport`, else the device's first listed
+ * transport (docs/API.md 3.10).
+ */
+export function commandNetTransport(device: Device, command: DeviceCommand): NetTransport | null {
+  if (commandTransport(device, command) !== 'network') return null;
+  if (device.type === 'Combined') {
+    if (command.transport === 'http' || command.transport === 'tcp') return command.transport;
+    const first = (device.transports ?? []).find((name) => combinedTransport(name));
+    return first === 'tcp' ? 'tcp' : 'http';
+  }
+  return device.type === 'TCP' ? 'tcp' : 'http';
+}
+
+/**
  * Whether the Hub picks the sender of the device's commands by their code (an infrared device
  * that is not Combined): a command changes kind with its code. A combined device stores each
  * command's transport instead.
@@ -448,6 +464,33 @@ export function deviceCommands(device: Device): CommandMatch[] {
 /** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+/**
+ * The full Hub order with the shown device at `index` moved one shown place up (-1) or down
+ * (+1), as the ids `/api/devices-reorder` takes. The moved device is put beside its shown
+ * neighbour in the full order — before it when moving up, after it when moving down — so a
+ * hidden device between the two never leaves the move invisible. Null when there is no shown
+ * neighbour that way, or the shown device is not in the full order.
+ */
+export function movedDeviceOrder(
+  all: readonly Device[],
+  shown: readonly Device[],
+  index: number,
+  delta: -1 | 1,
+): string[] | null {
+  const moved = shown[index];
+  const neighbour = shown[index + delta];
+  if (!moved || !neighbour) return null;
+  const order = all.map((device) => device.id);
+  const from = order.indexOf(moved.id);
+  const at = order.indexOf(neighbour.id);
+  if (from < 0 || at < 0) return null;
+  order.splice(from, 1);
+  // Removing the moved device shifts its neighbour by one when it sat above it.
+  const target = (from < at ? at - 1 : at) + (delta === 1 ? 1 : 0);
+  order.splice(target, 0, moved.id);
+  return order;
 }
 
 /**

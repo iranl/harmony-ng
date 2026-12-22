@@ -210,8 +210,14 @@ def main():
                     st_a, r_a = hub.http_post("/api/activity", {"activity": "20", "dry_run": True})
                     st_p, r_p = hub.http_post("/api/poweroff", {"dry_run": True})
                     st_h, r_h = hub.http_post("/api/activity/help", {"activity": "20", "dry_run": True})
+                    if min_size == INVENTORY_ONLY:
+                        st_s, r_s = hub.http_post("/api/activity", {"activity": "20"})
                 finally:
                     os.unlink(flag)
+                if min_size == INVENTORY_ONLY:
+                    check(st_s == 500 and error_of(r_s) == "Could not build the transition",
+                          "no memory for %s: a start is a 500, not the 404 of an unknown activity" % what,
+                          "HTTP %s %s" % (st_s, r_s))
                 st_ok, r_ok = hub.http_post("/api/activity", {"activity": "20", "dry_run": True})
                 check(running and st_a == 500 and error_of(r_a) == NO_PLAN,
                       "no memory for %s: start dry run 500 (%s)" % (what, NO_PLAN), "HTTP %s %s" % (st_a, r_a))

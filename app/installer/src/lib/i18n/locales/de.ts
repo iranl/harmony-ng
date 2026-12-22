@@ -73,6 +73,13 @@ const de: InstallerCatalog = {
     skipped: 'Übersprungen',
     failed: 'Fehlgeschlagen',
   },
+  progress: {
+    amount: '{done} von {total}',
+    stalled: 'seit {time} keine Daten',
+    left: 'noch etwa {time}',
+    left_soon: 'noch weniger als eine Minute',
+    waited: '{elapsed} von höchstens {limit}',
+  },
   run: {
     title: 'Harmony-NG wird installiert',
     writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',

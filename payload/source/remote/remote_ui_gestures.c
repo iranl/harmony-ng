@@ -47,6 +47,9 @@ static char s_activity[sizeof(g_active_activity_id)];
 
 /* The touch the gesture code took (gestures_touch_down() returned true) */
 static struct {
+    bool help;
+    ui_view_t help_view;
+    char help_activity[sizeof(g_active_activity_id)];
     bool tracking;   /* a touch is down and belongs here */
     bool pull;       /* it began on the activity screen's handle */
     bool moved;      /* moving a handle then pulling back cancels the drag */
@@ -67,7 +70,7 @@ static bool s_wake_touch;
 #define GESTURE_HELD_AWAKE_MAX_MS (60 * 1000)
 
 bool gestures_available(void) {
-    return g_touch_enabled && remote_activity_running();
+    return !g_theme.footer_help && g_touch_enabled && remote_activity_running();
 }
 
 bool gestures_open(void) {
@@ -151,13 +154,18 @@ static bool on_pad(void) {
 bool gestures_touch_down(int x, int y) {
     bool woke = s_wake_touch;
     s_wake_touch = false;
-    s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = s_touch.moved = false;
+    s_touch.help = s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = s_touch.moved = false;
     if (touch_blocked()) return false;
     if (g_current_view == VIEW_GESTURES) {
         if (y < UI_CONTENT_Y) return false; /* the status bar: gear, link panel, update badge */
         s_touch.top = y < GESTURE_PAD_Y;
         /* the touch that woke the screen only wakes it: on the pad it would be a key (Tap) */
         s_touch.ignore = woke && !s_touch.top;
+    } else if (g_theme.footer_help && ui_footer_visible() && footer_gesture_area(x, y)) {
+        s_touch.help = true;
+        s_touch.ignore = woke || !g_touch_enabled || !remote_activity_running();
+        s_touch.help_view = g_current_view;
+        snprintf(s_touch.help_activity, sizeof(s_touch.help_activity), "%s", g_active_activity_id);
     } else if (gestures_pull_handle_at(x, y)) {
         s_touch.pull = true;
     } else {
@@ -179,9 +187,10 @@ bool gestures_touch_move(int x, int y) {
         s_touch.y = y;
         g_screen_dirty = true;
     }
-    if (s_touch.pull || s_touch.top) {
+    if (s_touch.help || s_touch.pull || s_touch.top) {
         int dx = x - s_touch.x0, dy = y - s_touch.y0;
         if (abs(dy) > tap_slop() || abs(dx) > tap_slop()) s_touch.moved = true;
+        if (s_touch.help) return true;
         /* Neither handle is a key. The view changes only on release, even
          * when the complete pad has already been pulled into view. */
         bool toward = (s_touch.pull ? dy < 0 : dy > 0) && abs(dy) >= abs(dx);
@@ -218,6 +227,15 @@ bool gestures_touch_up(int x, int y) {
     }
     int dx = x - s_touch.x0, dy = y - s_touch.y0;
     bool tap = !s_touch.moved && abs(dx) <= tap_slop() && abs(dy) <= tap_slop();
+    if (s_touch.help) {
+        if (tap && !touch_blocked() && g_touch_enabled && g_theme.footer_help &&
+            ui_footer_visible() && footer_gesture_area(x, y) && g_current_view == s_touch.help_view &&
+            remote_activity_running() && !strcmp(s_touch.help_activity, g_active_activity_id)) {
+            ui_help_start();
+            g_screen_dirty = true;
+        }
+        return true;
+    }
     int t = gestures_threshold();
 
     if (s_touch.held >= 0 || s_touch.shown >= 0) {

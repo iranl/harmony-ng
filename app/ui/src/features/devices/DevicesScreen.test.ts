@@ -1,3 +1,4 @@
+import eyeSlash from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
 import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
@@ -6,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { phosphorPaths } from '../../lib/icons/phosphor';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
-import { HubError } from '../../lib/services/http';
+import { HubError, type HubHttpClient } from '../../lib/services/http';
 import type { UserRole } from '../../lib/services/types';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
@@ -15,7 +16,14 @@ import DevicesScreen from './DevicesScreen.svelte';
 function renderScreen(tab = devicesTab(), role: UserRole = 'admin') {
   const router = createRouter();
   render(DevicesScreen, {
-    props: { inventory: tab.inventory, hub: tab.hub, sender: tab.sender, session: { role } },
+    props: {
+      http: tab.http as unknown as HubHttpClient,
+      inventory: tab.inventory,
+      hub: tab.hub,
+      sender: tab.sender,
+      session: { role },
+      snackbar: tab.snackbar,
+    },
     context: routerContext(router),
   });
   return { ...tab, router };
@@ -45,6 +53,22 @@ describe('DevicesScreen', () => {
     renderScreen();
 
     expect(within(await deviceList()).queryByText('Projector')).toBeNull();
+  });
+
+  it('marks a device hidden on the remote with an eye-slash pill, and no other', async () => {
+    renderScreen(
+      devicesTab(
+        inventoryFixture.devices.map((d) =>
+          d.name === 'Receiver' ? { ...d, hideOnRemote: true } : d,
+        ),
+      ),
+    );
+
+    const rows = within(await deviceList()).getAllByRole('link');
+    const receiver = rows.find((row) => row.textContent?.includes('Receiver'));
+    const pill = within(receiver!).getByText('Hidden on remote');
+    expect(pill.querySelector('svg path')?.getAttribute('d')).toBe(phosphorPaths(eyeSlash)[0]);
+    expect(rows.filter((row) => row.textContent?.includes('Hidden on remote'))).toHaveLength(1);
   });
 
   it('says so when every device is hidden', async () => {
@@ -221,5 +245,133 @@ describe('DevicesScreen', () => {
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
     ).toEqual([expect.stringMatching(/^IR lab/), expect.stringMatching(/^Bluetooth keyboard/)]);
+  });
+
+  it('offers admins a Move up / Move down menu on each device row', async () => {
+    renderScreen();
+    await deviceList();
+
+    expect(screen.getByRole('button', { name: 'More for TV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More for Lamp' })).toBeTruthy();
+    // The rows stay links: the menu sits beside the row, not inside its action.
+    expect(screen.getByRole('link', { name: /TV On/ })).toHaveAttribute('href', '#/devices/2001');
+  });
+
+  it('gives the user role no move menu', async () => {
+    renderScreen(devicesTab(), 'user');
+    await deviceList();
+
+    expect(screen.queryByRole('button', { name: /More for/ })).toBeNull();
+  });
+
+  it('hides the move menu while searching', async () => {
+    renderScreen();
+    await deviceList();
+
+    await userEvent.type(screen.getByRole('searchbox'), 'TV');
+
+    expect(screen.queryByRole('button', { name: /More for/ })).toBeNull();
+  });
+
+  it('gives every row a chevron that navigates like the row itself', async () => {
+    renderScreen();
+    const list = await deviceList();
+
+    const chevrons = list.querySelectorAll('a.row-chevron');
+    expect(chevrons.length).toBe(4);
+    expect(chevrons[0]).toHaveAttribute('href', '#/devices/2001');
+    // The row's link is the accessible path: the chevron is a mouse affordance for it,
+    // hidden from assistive technology and out of the tab order.
+    expect(chevrons[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(chevrons[0]).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('keeps the chevron on rows without the move menu', async () => {
+    renderScreen(devicesTab(), 'user');
+    const list = await deviceList();
+
+    expect(screen.queryByRole('button', { name: /More for/ })).toBeNull();
+    expect(list.querySelectorAll('a.row-chevron').length).toBe(4);
+  });
+
+  it('disables Move up on the first row and Move down on the last', async () => {
+    renderScreen();
+    await deviceList();
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for TV' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'More for TV' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for Lamp' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeDisabled();
+  });
+
+  it('moves a device up, posting the full order including hidden devices', async () => {
+    const { http } = renderScreen();
+    await deviceList();
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for Media Player' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/devices-reorder', {
+        order: ['2002', '2001', '2003', '2004', '2005'],
+      }),
+    );
+  });
+
+  it('moves a device down past a hidden device, beside its shown neighbour, and reads the list again', async () => {
+    const tab = devicesTab();
+    const { http, inventoryHttp } = renderScreen(tab);
+    await deviceList();
+    expect(inventoryHttp.get).toHaveBeenCalledTimes(1);
+    // The Hub stores the new order, so the read after the move returns it.
+    inventoryHttp.get.mockImplementationOnce(async () => ({
+      devices: ['2001', '2003', '2004', '2002', '2005'].map((id) =>
+        inventoryFixture.devices.find((device) => device.id === id)!,
+      ),
+    }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for Media Player' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/devices-reorder', {
+        order: ['2001', '2003', '2004', '2002', '2005'],
+      }),
+    );
+    await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+    const rows = within(await deviceList()).getAllByRole('link');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('TV'),
+      expect.stringContaining('Receiver'),
+      expect.stringContaining('Media Player'),
+      expect.stringContaining('Lamp'),
+    ]);
+  });
+
+  it('reports a refused move and reads the list again', async () => {
+    const tab = devicesTab();
+    tab.http.post.mockRejectedValueOnce(
+      new HubError('http', 'Device set changed', { status: 400 }),
+    );
+    renderScreen(tab);
+    await deviceList();
+    expect(tab.inventoryHttp.get).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for Media Player' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+
+    await waitFor(() =>
+      expect(tab.snackbar.show).toHaveBeenCalledWith(
+        'Could not move Media Player: Device set changed',
+        {
+          duration: 8000,
+        },
+      ),
+    );
+    await waitFor(() => expect(tab.inventoryHttp.get).toHaveBeenCalledTimes(2));
   });
 });

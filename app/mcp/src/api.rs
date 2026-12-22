@@ -992,7 +992,7 @@ fn sanitize_binding_map(v: &Value) -> Value {
             Value::Bool(b) => {
                 out.insert(ck, json!(b));
             }
-            Value::String(_) if ck == "numpadDevice" => {
+            Value::String(_) if matches!(ck.as_str(), "numpadDevice" | "startPage") => {
                 out.insert(ck, json!(text(val)));
             }
             Value::Object(_) => {

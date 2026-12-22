@@ -163,6 +163,11 @@ const nn: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoar',
     },
+    hidden_on_remote: 'Gøymd på fjernkontrollen',
+    more: 'Meir for {name}',
+    move_up: 'Flytt opp',
+    move_down: 'Flytt ned',
+    move_failed: 'Kunne ikkje flytte {name}: {error}',
   },
   ha_value: {
     level: 'Verdi (%)',
@@ -914,6 +919,16 @@ const nn: Catalog = {
     preview_label:
       'Skjermen på fjernkontrollen, slik fjernkontrollen teiknar han med denne tastetilordninga',
     preview_unavailable: 'Førehandsvisinga av skjermen kunne ikkje lastast frå huben.',
+    device_order: 'Einingsliste på denne fjernkontrollen',
+    device_order_help:
+      'Rekkjefølgja på einingane på denne fjernkontrollen. Flyttar du ei, får denne fjernkontrollen si eiga rekkjefølgje; webappen og dei andre fjernkontrollane held på rekkjefølgja frå fana Einingar.',
+    device_order_reset: 'Bruk rekkjefølgja frå fana Einingar',
+    device_order_none: 'Inga eining blir send til denne fjernkontrollen.',
+    activity_devices: 'Einingar på aktivitetskortet',
+    activity_devices_help:
+      'Rekkjefølgja på einingane i denne aktiviteten på aktivitetskortet til fjernkontrollen. Rekkjefølgja dei blir slått på i, held seg som i aktiviteten.',
+    activity_devices_reset: 'Bruk rekkjefølgja til aktiviteten',
+    activity_devices_none: 'Denne aktiviteten brukar inga eining som blir vist på fjernkontrollen.',
     view_bar: 'Skjerm som blir vist',
     view_activities: 'Aktivitetar',
     view_buttons: 'Knappar',
@@ -922,6 +937,12 @@ const nn: Catalog = {
     numpad_hint: 'Ei side av aktivitetsskjermen: sveip til venstre på henne på fjernkontrollen.',
     numpad_on: 'Taltastatur i denne aktiviteten',
     numpad_off_remote: 'Av i innstillingane for fjernkontrollen, for alle aktivitetar.',
+    start_page: 'Opnast på',
+    start_page_hint:
+      'Sida aktiviteten startar på. Sveipa held rekkjefølgja (kommandoar, taltastatur, favorittar); ei side som er av eller tom, opnar kommandoane.',
+    start_page_commands: 'Kommandoar',
+    start_page_numpad: 'Taltastatur',
+    start_page_favorites: 'Favorittar',
     numpad_device: 'Taltastane går til',
     numpad_device_hint:
       'Ein tast som er tilordna her, vinn; dei andre sender kommandoen til eininga med same namn.',
@@ -1999,6 +2020,17 @@ const nn: Catalog = {
     bt_reconnect: 'Kople til att',
     bt_auto_reconnect: 'Kople til att automatisk',
     bt_auto_reconnect_detail: 'Huben koplar seg til verten att når ein kommando vekkjer han.',
+    bt_identity: 'Annonsert identitet',
+    bt_identity_help:
+      'Det Huben viser verten når han koplar til som tastatur: Bluetooth-namnet og leverandør- og produkt-ID-en i SDP Device ID-oppføringa. La eit felt stå tomt for standardverdien til Huben. Endre dei før du parar eller koplar ein vert til eininga.',
+    bt_name: 'Bluetooth-namn',
+    bt_name_hint: 'Standard: Harmony Keyboard',
+    bt_vendor_id: 'Leverandør-ID',
+    bt_product_id: 'Produkt-ID',
+    bt_id_hint: 'Heksadesimalt, 0x0000 til 0xFFFF',
+    bt_name_invalid: 'Bluetooth-namnet må vere 1 til 63 teikn, utan kontrollteikn.',
+    bt_id_invalid:
+      'Ein leverandør- eller produkt-ID har 1 til 4 heksadesimale siffer, til dømes 0x000D.',
     bt_trigger: 'Kople til att etter',
     bt_trigger_hint:
       'Kommandoen som vekkjer verten, til dømes PowerOn for smartpluggen han står i.',
@@ -2722,6 +2754,35 @@ const nn: Catalog = {
     rediscover_sent: 'Bad huben publisere entitetane sine på nytt.',
     rediscover_failed: 'Ikkje sendt: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant-bru',
+    state: 'Bru',
+    connected: 'Tilkopla',
+    disconnected: 'Ikkje tilkopla',
+    connected_since: 'Tilkopla sidan {time}',
+    left_at: 'Kopla frå {time}',
+    instance: 'Instans',
+    none_linked: 'Ingen kopla til',
+    link_hint:
+      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit tilgangstoken med rolla Administrator under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+    copy_id: 'Kopier instans-ID',
+    devices: 'Einingar',
+    devices_count: {
+      one: '{count} eining',
+      other: '{count} einingar',
+    },
+    not_exported: {
+      one: '{count} ikkje lenger eksportert',
+      other: '{count} ikkje lenger eksportert',
+    },
+    load_failed: 'Huben sende ikkje brustatusen: {error}',
+    forget: 'Gløym instans',
+    forget_title: 'Gløyme Home Assistant-instansen?',
+    forget_message:
+      'Den lagra instansen blir gløymd og brua kopla frå. Einingar utan referansar blir fjerna; dei andre blir ståande som ikkje lenger eksporterte til referansane er borte.',
+    forgotten: 'Instans gløymd: {removed} fjerna, {kept} behaldne.',
+    forget_failed: 'Ikkje gløymd: {error}',
+  },
   logitech: {
     title: 'Logitech-kompatibel modus',
     label: 'Svar som ein Logitech-hub',
@@ -2874,6 +2935,10 @@ const nn: Catalog = {
     log_remote_disconnected: 'Bluetooth-fjernkontroll kopla frå',
   },
   b25: {
+    typing: 'Mål for BLE-tastatur',
+    typing_off: 'Av',
+    typing_hint:
+      'Kople til eit BLE-tastatur her i staden for ein fjernkontroll. Vel eit mål for å byte frå tilordna knappar til skriving. Berre aktivitetar med eit mål får tastetrykk.',
     status: 'Fjernkontroll',
     not_paired: 'Ikkje para',
     link_connected: 'Tilkopla',

@@ -355,6 +355,11 @@ bool activity_numpad_enabled(void) {
     return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
 }
 
+uint8_t activity_start_page(void) {
+    const rf_activity_t *a = active_rf_act();
+    return a ? (uint8_t)(a->ui_flags & RF_ACT_START_PAGE_MASK) : RF_ACT_START_COMMANDS;
+}
+
 bool activity_favorites_enabled(void) {
     const rf_activity_t *a = active_rf_act();
     if (!a) return false;

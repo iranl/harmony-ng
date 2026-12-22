@@ -258,6 +258,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 | 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
 | 7.2.18 | Inputs: a command that is a sequence (a macro, `"transport": "macro"`) is marked as one in the command list ("Input FM (sequence)"), and a hint says that an input reached by several commands names a sequence made with "+ Sequence / Macro" | `app/device_inputs.js` (`macroCommandNames`), `app/app_devices_studio.js` (`#devInputsMacroHint`) | ❌ | 7.5 | ☐ |
+| 7.2.19 | Bluetooth host identity: the name and SDP Device ID (vendor and product id) the Hub advertises to this host, stored as `btName`, `btVendorId`, `btProductId`; empty leaves the Hub default, checked like the Hub (1 to 63 printable characters, ids 0x0000 to 0xFFFF); the pairing form offers the device's name as its default | none (new, #893) | ❌ | 7.5 | ☑ |
 
 ### 7.3 Commands of a device
 
@@ -398,7 +399,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☑ slot page: #540 (per activity, hidden in Off / idle, the note and no boxes when the slot's remote reports no gesture screen); tested: #647 |
 | 11.3.18 | Clear Map: empties the slot's map in the editor after a confirmation, written by Save all (#342) | `clearAllRemoteMappings` | ✅ | 7.4 | ☑ "Clear the map", confirmed, empties the editor's copy; Save writes it, Revert brings the Hub's back: #658 |
 | 11.3.19 | Sleep timer action on a key or a screen button: open the remote's sleep timer screen, start it for 15 min to 4 h, or cancel it (#346) | `app/app_remotes_screen.js` `sleepTimerOptions` | ❌ | 7.4 | ☑ keys: #506; screen buttons: #619 |
-| 11.3.20 | Number pad per activity: on or off, the device its keys control (#421) | `#remoteActNumpadEnabled`, `#remoteActNumpadDevice` | ❌ | 7.4 | ☑ #540 |
+| 11.3.20 | Number pad per activity: on or off, the device its keys control (#421); the page the activity opens on: its commands, its number pad or its favourites (`startPage`, #832) | `#remoteActNumpadEnabled`, `#remoteActNumpadDevice`, `#remoteActStartPage` | ❌ | 7.4 | ☑ #540; the page it opens on: #905 |
 | 11.3.21 | Favorites grid per activity (3×4, scrolls past 12): on or off, icon only, add, label, icon, command, confirm (#421) | `#remoteSectionFavorites` | ❌ | 7.4 | ☑ the binding of a saved favorite: #540; the grid on or off, icons only, add, label, icon, command, confirm, move and remove, at most 48, on a running activity of a touch remote: #661 |
 | 11.3.22 | Screen buttons: width (full, half, third), icon only, confirm with a second press (#421) | `renderRemoteScreenButtons` | ❌ | 7.4 | ☑ #619 |
 | 11.3.23 | Long press and double press of a key, each with its own binding; long press time and double press window (#497) | `app/app_remotes_screen.js` | ❌ | 7.4 | ☑ #506, #540 |
@@ -415,6 +416,7 @@ Legacy: `#view-mqtt`, `app/app_settings_system.js`. `frontend/`: `views/setup/mq
 | 12.03 | `scripts.yaml` example for `harmony_send_command` | `index.html` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.04 | Action builder: device, commands queue (move, remove, clear), delay, hold, repeats, indent, device id; YAML preview, copy, test on the Hub | `#haActionBuilderCard` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.05 | Live status from `mqtt_status` events | `onLiveState` | ✅ | 9 | ☑ #515 |
+| 12.06 | Home Assistant bridge card: state, instance name and ID (copy), connected since or left at, devices and those no longer exported, live from `ha_bridge`, and Forget instance (admin only, asks first, reports removed and kept) | — (new app only; legacy work dropped on #633) | ❌ | 7.6 Integrations | ☑ #877 |
 
 ## 13. Network
 
@@ -486,7 +488,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.17 | Check updates, show versions (Hub, web UI, daemon, commit, build, remotes) | `checkSoftwareUpdate`, `showSoftwareVersions` | 🟡 check only | 7.6 Hub | ☑ #507 |
 | 16.18 | Install update, follow it, reconnect after the restart | `installSoftwareUpdate`, `watchHubUpdate` | ❌ | 7.6 Hub | ☑ #507 |
 | 16.19 | Release-bundle-only notice with link | `showBundleNotice` | ❌ | 7.6 Hub | ☑ #507 |
-| 16.20 | 📱 Icon pack: cache state, sync from Hub, download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ waits for the wrapped app and for icons drawn from the cache (the app draws Phosphor icons). No update source publishes the archive (docs/API.md 2.1): the legacy download button only ever gets a 404 |
+| 16.20 | 📱 Icon pack: cache state, sync from Hub (native HTTP for Android LAN archives and individual icons), download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ waits for the wrapped app and for icons drawn from the cache (the app draws Phosphor icons). No update source publishes the archive (docs/API.md 2.1): the legacy download button only ever gets a 404 |
 | 16.21 | USB storage for icons: state, set up, scan, disable | `refreshUsbStorage` | ✅ | ? 7.6 System | ☑ #546 |
 | 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #515 |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☑ #507 |

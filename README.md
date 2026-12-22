@@ -313,7 +313,43 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
+4. **Bluetooth keyboards and BLE remotes as inputs**:
+   - The Hub has one BLE input slot, the Bluetooth remote slot. Put the BLE remote or keyboard in pairing mode, open **Settings → Bluetooth → Bluetooth remote**, choose **Scan for remotes**, pick the device and pair it. Its buttons are mapped per activity under **Key mapping**.
+   - Consumer Control usages (page `0x0C`) that the Hub has no name for are kept as `consumer_0x00ab` (four lower-case hex digits). Map one to a command like any other button, or receive it from Home Assistant or a plugin. Known usages keep their usual names (`home`, `back`, `select`, `play_pause`, `vol_up`, ...).
+   - A BLE keyboard paired in this slot sends key reports; only the keys the Hub maps are acted on (text forwarding to a Bluetooth host is not part of this input mode). A keyboard that needs a passkey, Classic Bluetooth input and USB receivers are not supported in this slot.
+   - The reverse direction, the Hub typing into a Bluetooth host, is under **Device settings → Bluetooth → Advertised identity**: a host may receive its own Bluetooth name and SDP Device ID (vendor and product id). A host usually keeps what it read while pairing, so pair it again after changing them.
+
 ---
+
+### Type with a BLE keyboard
+
+The Hub has one BLE input slot. A keyboard uses the same slot as the Bluetooth remote.
+Keep your remote mappings and layers saved while using the keyboard.
+
+1. In **Settings → Bluetooth**, pair the Hub as a keyboard with each receiving host.
+   Enable the keyboard page, link each host to a Bluetooth device and include that
+   device in the activity that uses it. A paired host can be selected while
+   disconnected. Connect it before typing.
+2. Open **Bluetooth remote**, put the BLE keyboard into pairing mode, choose
+   **Scan for remotes**, select the keyboard and pair it.
+3. Under **Key mapping**, choose an activity, then its **BLE keyboard target**.
+   Repeat for each activity and choose **Save mappings**. The choices survive restart.
+   Choosing **Off** for every target and saving restores normal button mapping.
+4. Start an activity, focus a search field and type. The host controls layout and
+   key repeat. Release all keys after changing activity or reconnecting. If the
+   keyboard disconnected during a hold, tap and release Shift before typing again.
+
+Use a BLE HID keyboard with a stable address and a standard eight-byte report
+(modifiers, reserved byte, six key slots, HIDS report ID 0 or 1). The bonded
+notification path expects the eight bytes without an ID. Composite devices with
+other eight-byte notifications, custom layouts, NKRO, media keys, keyboards requiring
+passkey entry, Classic Bluetooth input and USB receivers are outside this mode.
+Typing bypasses mapped buttons, key layers and button events for this input.
+Only a running activity with a selected, connected keyboard host receives typing.
+While a key is held, the Hub ignores other keyboard commands for that host.
+The optional Bluetooth packet dump omits ACL data in both directions, including
+when forwarding is off, so it cannot capture typing during a settings change.
+A busy controller can drop a keystroke. The Hub never queues typing for reconnect.
 
 ## Repository Structure
 

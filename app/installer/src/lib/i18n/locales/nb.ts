@@ -72,6 +72,13 @@ const nb: InstallerCatalog = {
     skipped: 'Hoppet over',
     failed: 'Mislyktes',
   },
+  progress: {
+    amount: '{done} av {total}',
+    stalled: 'ingen data på {time}',
+    left: 'omtrent {time} igjen',
+    left_soon: 'mindre enn ett minutt igjen',
+    waited: '{elapsed} av høyst {limit}',
+  },
   run: {
     title: 'Installerer Harmony-NG',
     writing: 'Det skrives til Huben: la den være tilkoblet.',

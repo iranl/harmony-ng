@@ -346,8 +346,8 @@ python tools/install_remote_kernel6.py
 On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB),
 then copies the files and writes the kernel. The backup is one SSH stream for all the volumes; it
 takes 10 to 40 minutes, as the remote's own processor sets the pace (raw volume reads and the
-encryption of the stream, 40 to 70 KB/s measured on a busy Elite), and its progress lines give the
-rate and the time left. It is named `remote-<date>.partial` until every volume is read and checked,
+encryption of the stream, 40 to 70 KB/s measured on a busy Elite), and its progress lines count
+the bytes read of the total. It is named `remote-<date>.partial` until every volume is read and checked,
 and deleted when it fails, is stopped or skipped, so a stopped backup never looks complete. The
 backup is the only copy of the remote's original `kernel2`, which the switch replaces: when a
 complete backup of this remote is on the computer already (a `remote-<date>/` folder whose `mfg`

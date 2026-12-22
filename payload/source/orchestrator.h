@@ -80,6 +80,9 @@ typedef struct {
     char command[64];
 } orch_toggle_t;
 
+/* How a step or a device powers on: not at all, a discrete power on, a toggle */
+enum { ORCH_POWER_NONE = 0, ORCH_POWER_ON = 1, ORCH_POWER_TOGGLE = 2 };
+
 /* What Help did with a device's power-on step, from its state (docs/ACTIVITY_FSM_DESIGN.md 10
  * and 5.3) */
 typedef enum {
@@ -163,8 +166,10 @@ orch_state_t orch_get_state(void);
  * is not queued). If dry_run != 0, does not execute; populates preview_json with the step list
  * (dry runs are refused while busy).
  * Returns 0 when started (or already in that activity), 1 when queued, -2 when a dry run finds the
- * orchestrator busy, -1 on error.
+ * orchestrator busy, ORCH_ERR_UNKNOWN_ACTIVITY when no activity has that id (nothing is sent or
+ * queued; a dry run does not check it), -1 on error.
  */
+#define ORCH_ERR_UNKNOWN_ACTIVITY (-4)
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
 
@@ -229,6 +234,19 @@ int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles
  */
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
                       cJSON **steps_out);
+/* As orch_power_device; use_state 0: the device state leaves no power step out (it is still
+ * reported in info). Help's power fix for one device (roadmap 3.8): the user says the device is
+ * off, which overrides a state that says on (it can lag the device or be wrong). */
+int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                         cJSON **steps_out, int use_state);
+
+/* How the device's own power-on steps (its power-on sequence, else PowerOn, else the toggle)
+ * switch it on, for the Help list (roadmap 3.8): ORCH_POWER_TOGGLE when one of them is a toggle,
+ * ORCH_POWER_ON when one is a discrete power on, else ORCH_POWER_NONE (orchestrator_queue.h);
+ * -1 for an unknown device or on error. inv: the IR inventory already loaded (load_ir_inventory),
+ * so the Help list loads it once per request, not once per device */
+struct ir_inventory;
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id);
 
 /* Whether the Hub logs in to the broker now (hub_mqtt_broker_has_login): read when each step of
  * a device-power job asked over MQTT goes out, as for a queued MQTT job and a macro. NULL (the

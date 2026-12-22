@@ -607,7 +607,7 @@ def install(ui: Ui, installer: Installer) -> int:
         installer.run()
     except BaseException as e:
         status, code, message = stop_result(ui, installer, e)
-        ui.result(status, error={"step": installer.current, "code": code, "message": message,
+        ui.result(status, rollback=installer.rollback, speed=installer.speed, error={"step": installer.current, "code": code, "message": message,
                                  "hint": getattr(e, "hint", None) or installer.rerun_hint()})
         return 1 if status == "failed" else 2
     version = release_version()

@@ -16,6 +16,8 @@ python3 "$SCRIPT_DIR/test_request_body_limit.py"
 python3 "$SCRIPT_DIR/test_activity_help_answer.py"
 # 3.8: Help asks only about toggles whose power state is unknown
 python3 "$SCRIPT_DIR/test_activity_help_state.py"
+# 3.8: Help's list of single fixes and one device's fix
+python3 "$SCRIPT_DIR/test_activity_help_fix.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
 # tools/hub_discovery.py against the daemon's own mDNS and SSDP responders
 python3 "$SCRIPT_DIR/test_hub_discovery_daemon.py"

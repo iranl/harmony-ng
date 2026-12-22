@@ -216,6 +216,29 @@ test('pairs a host with a PIN, links a device to it and forgets it', async ({ pa
   ]);
 });
 
+test('saves a BLE keyboard target only for the selected activity', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const source = '11:22:33:44:55:66';
+  hub.remote = { ...hub.remote, name: 'BLE Keyboard', bdaddr: source };
+  await page.goto('/#/settings/remotes/b25');
+  const activity = page.getByLabel('Activity', { exact: true });
+  const target = page.getByLabel('BLE keyboard target');
+  await expect(target).toHaveCount(0);
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('');
+  await expect(target.locator('option')).toHaveCount(2);
+  await target.selectOption('3001');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.map.keyboard).toEqual({ source, targets: { '4001': '3001' } });
+  await page.reload();
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('3001');
+  await target.selectOption('');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect.poll(() => hub.map.keyboard).toBeUndefined();
+});
+
 test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings/bluetooth');
