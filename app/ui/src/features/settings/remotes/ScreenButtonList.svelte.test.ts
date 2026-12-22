@@ -268,8 +268,11 @@ describe('ScreenButtonList', () => {
     state.map = withScreenButtons({ activities: {}, devices: {} }, lampPage, [toggle]);
 
     await userEvent.click(await screen.findByRole('button', { name: /^Toggle/ }));
-    // The remote sends a device page's command on the first tap and finds its icon by name.
-    expect(within(sheet()).queryByRole('switch')).toBeNull();
+    // Device pages now expose Icon only and Confirm (width stays activity-only).
+    expect(within(sheet()).getByRole('switch', { name: 'Icon only' })).toBeChecked();
+    expect(
+      within(sheet()).getByRole('switch', { name: 'Require second press to confirm' }),
+    ).toBeChecked();
     expect(within(sheet()).getByText(/A device page shows 22 characters at most/)).toBeVisible();
     await userEvent.clear(within(sheet()).getByLabelText('Label'));
     await userEvent.type(within(sheet()).getByLabelText('Label'), 'Lamp');

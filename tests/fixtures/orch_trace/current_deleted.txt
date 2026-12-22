@@ -1,0 +1,24 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > delete movie
+      0 file /tmp/current_activity: -1
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
+      0 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > delete movie
+      0 file /tmp/current_activity: -1
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
+      0 end in -1

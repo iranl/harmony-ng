@@ -204,15 +204,39 @@ static inline int ota_dev_keys_built_in(void) {
     return n;
 }
 
-/* Fields of a plain version (digits and dots, an optional leading v), 0 when it is not one */
+/* The revision of x.y.z-N (N, 1 or more digits, not 0): N; 0 without one; -1 when what follows the
+ * '-' is not one */
+static inline long ota_version_revision(const char *v) {
+    const char *d = v ? strchr(v, '-') : NULL;
+    if (!d) return 0;
+    d++;
+    if (!d[0] || strlen(d) > 9 || strspn(d, "0123456789") != strlen(d) || d[0] == '0') return -1;
+    return strtol(d, NULL, 10);
+}
+
+/* Fields of a plain version (digits and dots, an optional leading v; a release, x.y.z, may carry a
+ * revision, x.y.z-N, which is not counted), 0 when it is not one */
 static inline int ota_version_fields(const char *v) {
     if (!v) return 0;
     while (*v == 'v' || *v == 'V') v++;
-    if (!v[0] || v[0] == '.' || strspn(v, "0123456789.") != strlen(v) || v[strlen(v) - 1] == '.' || strstr(v, ".."))
-        return 0;
+    long rev = ota_version_revision(v);
+    if (rev < 0) return 0;
+    size_t len = rev ? (size_t)(strchr(v, '-') - v) : strlen(v);
+    if (!len || v[0] == '.' || strspn(v, "0123456789.") != len || v[len - 1] == '.') return 0;
     int n = 1;
-    for (; *v; v++) if (*v == '.') n++;
-    return n;
+    for (size_t i = 0; i < len; i++) {
+        if (v[i] == '.' && v[i + 1] == '.') return 0;
+        if (v[i] == '.') n++;
+    }
+    return rev && n != 3 ? 0 : n;
+}
+
+/* harmony_version_compare, then the revision (none is 0): what the offer rule compares */
+static inline int ota_version_compare(const char *a, const char *b) {
+    int c = harmony_version_compare(a, b); /* stops each field at its '-': the revision is not read */
+    if (c) return c;
+    long ra = ota_version_revision(a), rb = ota_version_revision(b);
+    return (ra > rb) - (ra < rb);
 }
 
 /* A development build's version has a fourth field (x.y.z.N, N = the dev workflow's run) */
@@ -227,7 +251,7 @@ static inline void ota_version_base(const char *v, char *out, size_t sz) {
     while (*v == 'v' || *v == 'V') v++;
     size_t i = 0;
     int dots = 0;
-    for (; v[i] && i + 1 < sz; i++) {
+    for (; v[i] && v[i] != '-' && i + 1 < sz; i++) {
         if (v[i] == '.' && ++dots == 3) break;
         out[i] = v[i];
     }
@@ -238,7 +262,8 @@ enum { OTA_OFFER_NO = 0, OTA_OFFER_NEWER, OTA_OFFER_RETURN, OTA_OFFER_SWITCH };
 
 /* Whether candidate is offered over installed, and installed by update.sh (which also needs the
  * manifest's key class for OTA_OFFER_SWITCH, see there):
- *   OTA_OFFER_NEWER   candidate is newer (all fields: 4.0.0 < 4.0.0.57 < 4.0.1);
+ *   OTA_OFFER_NEWER   candidate is newer (all fields, then a revision: 4.0.0 < 4.0.0.57 < 4.0.1,
+ *                     4.0.1 < 4.0.1-1 < 4.0.2);
  *   OTA_OFFER_RETURN  back from a development build: installed has four fields, the channel is
  *                     stable or beta, and candidate is a release not older than installed's first
  *                     three fields (4.0.0 over 4.0.0.57). No stored state: the channel is the
@@ -246,18 +271,19 @@ enum { OTA_OFFER_NO = 0, OTA_OFFER_NEWER, OTA_OFFER_RETURN, OTA_OFFER_SWITCH };
  *   OTA_OFFER_SWITCH  a build of a development channel chosen right after the change (the
  *                     marker names it): any other version, also an older one;
  *   OTA_OFFER_NO      anything else (an older build, the same one).
- * The same rule is in payload/scripts/update.sh (update_offered). */
+ * The same rule is in payload/scripts/update.sh (update_offered), except x.y.z-N: only host builds
+ * (PLATFORM_OTA_REVISION) have those, and they bring their own updater, not update.sh. */
 static inline int ota_offer_rule(const char *installed, const char *candidate, int kind, int switch_matches) {
     if (!ota_version_fields(candidate)) return OTA_OFFER_NO;
-    if (!ota_version_fields(installed) || harmony_version_compare(candidate, installed) > 0) return OTA_OFFER_NEWER;
+    if (!ota_version_fields(installed) || ota_version_compare(candidate, installed) > 0) return OTA_OFFER_NEWER;
     if (ota_version_is_dev(installed) && (kind == OTA_CH_STABLE || kind == OTA_CH_BETA) &&
         ota_version_fields(candidate) <= 3) {
         char base[48];
         ota_version_base(installed, base, sizeof(base));
-        if (harmony_version_compare(candidate, base) >= 0) return OTA_OFFER_RETURN;
+        if (ota_version_compare(candidate, base) >= 0) return OTA_OFFER_RETURN;
     }
     if (switch_matches && (kind == OTA_CH_NIGHTLY || kind == OTA_CH_PR || kind == OTA_CH_BRANCH) &&
-        harmony_version_compare(candidate, installed) != 0)
+        ota_version_compare(candidate, installed) != 0)
         return OTA_OFFER_SWITCH;
     return OTA_OFFER_NO;
 }

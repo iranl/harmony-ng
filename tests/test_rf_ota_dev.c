@@ -16,6 +16,8 @@
 #include "rf_sync.h"
 #include "rf_ota.h"
 #include "rf_spi.h"
+#define RF_PLUGIN_STUBS_BUSY_ONLY
+#include "rf_plugin_stubs.h"
 #include "rf_keymap.h"
 #include "timezone_db.h"
 #include "hub_led.h"

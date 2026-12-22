@@ -275,6 +275,10 @@ build_daemon() {
         payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
+        payload/source/http_api_remote_plugins.c \
+        payload/source/remote_plugin_pkg.c \
+        payload/source/remote_plugin_catalog.c \
+        payload/source/remote_plugin_gateway.c \
         payload/source/plugin_mgr.c \
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
@@ -285,6 +289,7 @@ build_daemon() {
         payload/source/orchestrator_queue.c \
         payload/source/sleep_timer.c \
         payload/source/hub_mqtt.c \
+        payload/source/hub_mqtt_topics.c \
         payload/source/hub_mqtt_ha.c \
         payload/source/hub_ws.c \
         payload/source/hub_ntp.c \
@@ -348,7 +353,7 @@ build_sync() {
 
 build_rf() {
     echo "[-] Building hub_rf..."
-    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
+    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_plugin.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
     "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_rf" $RF_SRCS payload/source/cJSON.c payload/source/uclibc_static_locks.c $COMPAT_SRC -lpthread -lm
 }
 
@@ -395,7 +400,7 @@ build_remote() {
     "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
     cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -419,7 +424,7 @@ build_remote() {
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
         ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
-        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
+        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)
         for b in remote_ui remote_sync; do

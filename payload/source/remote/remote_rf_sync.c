@@ -5,6 +5,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
+#include "remote_plugin.h"
 #include "remote_ui.h"
 
 #include <stdio.h>
@@ -88,7 +89,7 @@ static void stream_start(void) {
 void remote_stream_tick(uint64_t now_ms) {
     if (!s_stream_active || ms_since(now_ms, s_stream_last_ms) < STREAM_QUIET_MS) return;
     s_stream_active = false;
-    if (!g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
+    if (!g_is_ota_updating && !remote_plugin_blob_active()) remote_rf_set_power_mode(RF_PM_ACTIVE);
     printf("[*] Streamed config push ended (%u frames in order)\n", (unsigned)s_stream_contig);
 }
 
@@ -103,6 +104,7 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     pthread_mutex_unlock(&g_ota_lock);
     if (ota_frame) return;
     if (handle_icon_frame(f)) return;
+    if (remote_plugin_handle_frame(f)) return;
 
     if (f->flags & RF_FLAG_STREAM) {
         if (!s_stream_active) return; /* left over from a push that ended */
@@ -286,6 +288,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_button_count = 0;
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
+                memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
                 init_act_triggers();
                 pthread_mutex_unlock(&g_sync_lock);
                 g_screen_dirty = true;
@@ -367,6 +370,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_activities[idx].icon_id = icon_id;
                 g_rf_activities[idx].dev_count = 0; /* RF_MSG_ACT_DEVICES_CHUNK follows on Hubs that send it */
                 g_rf_activities[idx].ui_flags = 0;
+                memset(g_rf_activities[idx].nav_keys, 0, sizeof(g_rf_activities[idx].nav_keys));
                 map_icon_type_to_str(itype, g_rf_activities[idx].name, g_rf_activities[idx].icon, sizeof(g_rf_activities[idx].icon));
                 if (idx >= g_rf_activity_count) g_rf_activity_count = idx + 1;
                 printf("[*] Activity chunk %d: %s (%s, icon=%s, icon_id=0x%04X)\n", idx, g_rf_activities[idx].name, g_rf_activities[idx].id, g_rf_activities[idx].icon, icon_id);
@@ -511,6 +515,34 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_DEVICE_CMD_ICONS: {
+            /* [0] device index, [1] first command index, [2] count (1..7),
+             * [3+3k..5+3k] icon_id LE, flags (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM) */
+            sync_touch_chunk();
+            uint8_t dev_idx = f->payload[0];
+            uint8_t first = f->payload[1];
+            uint8_t count = f->payload[2];
+            if (dev_idx < MAX_RF_DEVICES && count >= 1 && count <= RF_DEVICE_CMD_ICONS_MAX &&
+                (int)first + (int)count <= 256) {
+                for (int k = 0; k < count; k++) {
+                    uint8_t cidx = (uint8_t)(first + k);
+                    uint16_t icid = (uint16_t)(f->payload[3 + 3 * k] | (f->payload[4 + 3 * k] << 8));
+                    uint8_t dflags = (uint8_t)(f->payload[5 + 3 * k] & (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM));
+                    for (int j = 0; j < g_rf_dev_cmd_count; j++) {
+                        if (g_rf_dev_cmds[j].dev_idx == dev_idx && g_rf_dev_cmds[j].cmd_idx == cidx) {
+                            g_rf_dev_cmds[j].icon_id = icid;
+                            g_rf_dev_cmds[j].flags = dflags;
+                            break;
+                        }
+                    }
+                }
+            }
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
         case RF_MSG_BUTTON_LIST_CHUNK: {
             sync_touch_chunk();
             uint8_t idx = f->payload[0];
@@ -546,10 +578,18 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             char ctx[13] = {0};
             memcpy(ctx, f->payload, 12);
             sanitize_ascii(ctx, sizeof(ctx));
-            for (int i = 0; i < g_rf_activity_count; i++) {
+            uint16_t *nav = NULL;
+            if (strcmp(ctx, "-1") == 0) nav = g_off_nav_keys;
+            for (int i = 0; !nav && i < g_rf_activity_count; i++) {
                 if (strcmp(g_rf_activities[i].id, ctx) == 0) {
                     g_rf_activities[i].ui_flags = f->payload[12];
-                    break;
+                    nav = g_rf_activities[i].nav_keys;
+                }
+            }
+            if (nav) {
+                bool has_nav = (f->payload[12] & RF_ACT_FLAG_NAV_KEYS) != 0;
+                for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+                    nav[r] = has_nav ? (uint16_t)((f->payload[13 + 2 * r] << 8) | f->payload[14 + 2 * r]) : 0;
                 }
             }
             rf_frame_t ack;
@@ -649,8 +689,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_language = (remote_lang_t)f->payload[20];
             }
             if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
-            g_physical_nav_enabled = (f->payload[23] != 0);
-            if (g_physical_nav_enabled) {
+            g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
+            g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
+            if (nav_keys_lock_list()) {
                 g_home_layout = HOME_LAYOUT_LIST;
                 g_selected_activity = 0;
                 home_select_running();
@@ -1037,7 +1078,11 @@ void *rf_rx_worker(void *arg) {
            where a typed frame has its type is part of the chunk index, and rf_is_valid_frame()
            below would take it for an unpair notice, a settings push or a sleep request. */
         if (n >= 32 && pkt[0] == 0x20 && RF_IS_HUB_SUBID(pkt[2]) && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
-            if (g_is_ota_updating) {
+            if (!g_is_ota_updating && remote_plugin_blob_active()) {
+                /* the same frames carry a plugin package (RF_MSG_BLOB_START) */
+                g_last_hub_frame_ms = get_monotonic_ms();
+                remote_plugin_blob_data(pkt);
+            } else if (g_is_ota_updating) {
                 g_last_hub_frame_ms = get_monotonic_ms();
                 pthread_mutex_lock(&g_ota_lock);
                 handle_ota_data_frame(pkt);
@@ -1135,6 +1180,7 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    (f.msg_type >= RF_MSG_BLOB_START && f.msg_type <= RF_MSG_PLUGIN_DATA) ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();
                     if (!g_rf_link_connected) {

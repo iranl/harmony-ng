@@ -1368,6 +1368,11 @@ each of the two keys a command leaves out keeps the value the device's command o
 `default_commands` or `optional_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
 `repeats`; other plugin commands store neither.
 
+Any command in a `commands` list may carry `icon` (3.5, `command-save`): a command that leaves it
+out keeps the icon of the device's stored command with its `id` (else its name), so an older client
+loses none; `null` or `""` removes it, and an invalid name refuses the save (`400`, `"icon must be a
+valid icon name ..."`).
+
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
 name or IP address: letters, digits, `.`, `-`, `_`, `:`), `netPort` (1 to 65535; an HTTP device
 without one uses 80, or 443 with TLS), `netTls` (bool), `netTlsVerify` (`verify`, the default,
@@ -1641,6 +1646,11 @@ Adds or updates a single command for a device.
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override. The class is for a key kept pressed: a hold with a time of its
     own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
+  - `icon`: optional stock or uploaded icon name (`1..63` chars: `[A-Za-z0-9._-]`, no leading `.`
+    or `..`). Absent leaves the stored icon unchanged; `null` or `""` removes it; invalid returns
+    `400`. Used on device pages (when the entry has no icon of its own) and as the fallback for
+    activity on-screen buttons and favourites with no icon of their own. Also accepted on
+    `commands-batch` and preserved by `device-save` when omitted from a command entry.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -1835,8 +1845,8 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
   `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
   `ha` may not be first (`400`).
-- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else:
-  `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else
+  but its own `icon` (3.5): `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
   `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
   `HomeAssistant` device with that command (`400`), and a new one must point at an exported
   command (`400` "not exported by Home Assistant"). It is sent through that `HomeAssistant`
@@ -3676,6 +3686,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16417,
         "has_screen": true,
         "gestures": true,
+        "device_icons": true,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -3702,6 +3713,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16422,
         "has_screen": false,
         "gestures": false,
+        "device_icons": false,
         "supports_ota": false,
         "active": true,
         "in_sync": true,
@@ -3749,6 +3761,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
   software and for a remote without a screen.
+  `device_icons`: the remote shows icons, Icon only and Confirm on device pages (it reported
+  `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]`, `docs/HARMONY_RF_PROTOCOL.md`); an
+  older remote shows the labels only and sends an entry on its first tap. `false` for a remote
+  without a screen.
 - `slots[].link`: RF traffic with the remote since `hub_rf` started: protocol frames received, frames sent that wait for an ACK (resends included) and how many were ACKed, resends, sends the Hub's CC2544 refused (NAK), and seconds since the last frame from the remote (`-1` before the first).
 - `slots[].link.key_*`: key frames of a touchscreen remote since `hub_rf` started. A key frame is sent once, with no acknowledgement and no resend; a remote that numbers its key frames (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BUTTON_PRESS`) lets the Hub count the ones that did not arrive. `key_events`: key frames received that carry a number. `key_events_lost`: numbers missing between them. The lost ones are split by what the frames around the gap show: `key_lost_press` (a hold or release arrived for a key whose press was not seen: the key did nothing or started late), `key_lost_release` (a key frame arrived while the key before it was still down: that key stayed down), `key_lost_other` (holds, or nothing to tell them by); the three add up to `key_events_lost`. All stay `0` for a remote that does not number its key frames (older remote software, Companion, Smart Control). Each gap is also one line in the Hub log: `[!] RF key events lost: slot 1, 2 missing before #57 (release DirectionRight)`. Like the other link counters they are read on request: a change does not send an `rf_status` event.
 
@@ -3884,8 +3900,14 @@ every setting each time.
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
-    `colourful`, `aurora`, `dusk`, `tide`), `layout` (`theme`, `list`, `grid`, `carousel`) and
-    `physicalNavEnabled` (true forces `layout` `list`). All false, `en` and not set when left out.
+    `colourful`, `aurora`, `dusk`, `tide`), and `layout` (`theme`, `list`, `grid`, `carousel`;
+    stored as `list` while the slot's map has `navKeys` and its remote reports `RF_CAP_NAV_KEYS`). All false, `en` and not set when left out.
+    The GET adds `navKeysActive` (true while the slot's map gives a navigation key and its remote
+    reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
+    ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
+    navigation keys to a map without any (7.6). Only while those keys cannot be written yet (the
+    map cannot be read or saved) is it kept, for the next start of `hub_rf`; a POST of false
+    turns a kept one off, and it goes once the map has navigation keys.
     Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
@@ -3897,7 +3919,7 @@ every setting each time.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
-    `usbeth`, `cap_buttons`, `no_screen`, `debug_logging`, `language_id`, `physical_nav`).
+    `usbeth`, `cap_buttons`, `no_screen`, `debug_logging`, `language_id`).
 - **Response `200 OK`**: `{"status": "saved_and_pushed", "ok": true}`. The answer is the same when
   the remote did not acknowledge the push (asleep or out of range): the settings are stored, the
   change is recorded as pending (`sync_pending` in the status, 7.1) and reaches the remote with
@@ -4004,8 +4026,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity without an entry of its own or with no activity running, the
-  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
+  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
+  `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4024,7 +4047,28 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
   remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
   own `confirm`.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Navigation keys (`navKeys`)**, touchscreen remotes only: an activity's entry, or the `"-1"`
+  entry for Off (no activity running; `"default"` when the map has no `"-1"`), may give the six
+  screen actions a hard key each, by its key name:
+  `"navKeys": {"up": "RockerUp", "down": "RockerDown", "left": "Ha2", "right": "Ha4", "select": "Ha1", "back": "Ha3"}`
+  (`left` is the previous page, `right` the next one). Any role may be left out; a key does one
+  role. A key with a role drives the remote's screen while that activity runs and is not sent to
+  the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
+  one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
+  `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
+  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
+  docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
+  remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
+  the remote uses the keys above for a role left without a key, unless another role has that key.
+  These replace the remote setting `physicalNavEnabled`: at its start the Hub gives the keys above
+  to every activity and to Off of a slot that had it on, and removes the setting; a POST of the
+  remote settings with `physicalNavEnabled: true` does the same for a map without `navKeys`. A map
+  or an `activities.json` that cannot be read, or a map that cannot be saved, is left as it is: the
+  setting then stays (also through the remote's settings backup and a save of the remote settings)
+  until a later start can give the keys, and no new config version is made. An older map with its
+  activities at the top level gets an `"activities"` object first.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
@@ -4139,7 +4183,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
   entry has `has_screen` false, a Companion or Smart Control, has none).
 - To a destination without a screen, the mappings lose what only a screen remote uses (each
-  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, `deviceOrder`,
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, `navKeys`, `deviceOrder`,
   the gesture keys `SwipeUp`..`Tap` and `icon`, the `devices` pages and the top-level
   `deviceOrder`), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
@@ -4177,6 +4221,93 @@ the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the q
 as waiting for a push (`sync_pending`, 7.1).
 
 ---
+
+### 7.7 Remote Plugins (themes and apps on Linux 6.18 touchscreen remotes)
+
+Packages for the screen remotes (docs/REMOTE_PLUGINS.md): themes (data only) and apps (a program
+that runs on the remote beside `remote_ui`). Only remotes on the Linux 6.18 system take them: such
+a remote reports `theme_api` and `plugin_api` above 0 in `GET /api/rf/status` (`slots[]`), from
+bytes 10 and 11 of its version report. All routes are admin only. Installing an app also needs
+authentication on (`403` otherwise), as a Hub plugin does: an app reaches the Hub through its
+permissions. One install runs at a time.
+
+The Hub keeps the list of what it installed on each remote in `/data/harmony/remote_plugins.json`,
+by the remote's unit id (`remote_id`), so a slot change does not mix up two remotes.
+
+#### GET `/api/remote-plugins?slot=N[&live=1]`
+```json
+{"ok": true, "slot": 1,
+ "remote": {"found": true, "active": true, "model": "elite", "remote_id": "...", "plugin_api": 1,
+            "theme_api": 1, "themes": true, "apps": true},
+ "installed": [{"id": "neon", "type": "theme", "name": "Neon", "version": "1.0.0", "sha256": "...",
+                "installed_at": 1766400000}],
+ "on_remote": [{"id": "neon", "type": "theme", "version": "1.0.0", "active": true, "day": false, "night": false}],
+ "app": {"id": "snake", "state": "running"},
+ "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 5120}}
+```
+`installed` is the Hub's record. `live=1` also asks the remote over the radio for its own list
+(`on_remote`, `null` when it does not answer within a few seconds), the app it runs (`app`) and its
+room for plugins (`space`, in KB, left out when the remote's firmware does not report it): free on
+`/data`, what an install keeps free there, free in `/tmp` and what a package needs in `/tmp` besides
+its own size. A plugin fits when its unpacked size plus `data_keep_kb` is at most `data_free_kb`.
+`remote.reason` explains why a remote takes no plugins.
+
+#### POST `/api/remote-plugins/install`
+Body: `{"slot": 1, "archive_base64": "...", "sha256": "<64 hex>"}` (an upload; `"dev": true` instead
+of `sha256` for a local build), or `{"slot": 1, "catalog_id": "neon"}` (from the catalog, checked
+against the signed catalog's SHA-256). `"accept_permissions": true` accepts an app's permissions.
+
+The Hub checks the package as the remote will (manifest, ids, reserved theme names, file names,
+counts and sizes, PNG dimensions, fonts, the files `theme.json` names; an app's platform and C
+library against the remote's), stages it in `/tmp`, and hub_rf sends it over the radio. Answers:
+- `202` `{"ok": true, "status": "started", "id", "name", "type", "version", "size", "unpacked",
+  "expected_seconds"}`: follow it with `GET /api/remote-plugins/progress`.
+- `409` `{"status": "needs_acceptance", "permissions": [...], "sensitive": [...]}`: an app asks for
+  permissions; show them and send again with `accept_permissions`.
+- `400` a package the checks refuse (`error` says which; an archive with a link, a `../` or an
+  absolute name is refused before the Hub unpacks it), `403` an app with authentication off,
+  `409` the remote cannot take it (stock kernel, older firmware, another transfer), or a catalog
+  install whose package id is not the entry's, or an added repository's entry under an official
+  id (also while the official catalog cannot be read; docs/REMOTE_PLUGINS.md 4), `413` larger
+  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
+  (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
+
+#### GET `/api/remote-plugins/progress`
+```json
+{"ok": true, "state": "sending", "slot": 1, "id": "neon", "total_bytes": 180000, "sent_bytes": 52000,
+ "remote_status": 0, "remote_error": 0, "error": "", "elapsed_ms": 8000,
+ "result": {"state": "running", "id": "neon", "name": "Neon", "version": "1.0.0", "slot": 1}}
+```
+`state`: `idle`, `preparing`, `sending`, `installing` (the remote unpacks and checks), `done`,
+`failed` (`error`; `remote_error` is the remote's reason, an `RF_PLUGIN_ERR_*`). `result` is the
+install as hub_daemon saw it end; the Hub's record is updated when it is `done`.
+
+#### POST `/api/remote-plugins/remove`
+`{"slot": 1, "id": "neon"}`. A theme in use (now, by day or by night) becomes Classic first. An
+app's Hub storage for that remote (gateway `storage.*`) is deleted with its record. `200`
+`{"ok": true, "message": "removed"}`; `409` with `remote_error` (`10` not installed, `4` a built-in
+theme); `504` the remote did not answer.
+
+#### POST `/api/remote-plugins/theme`
+`{"slot": 1, "id": "neon", "for": "now" | "day" | "night"}`: a plugin theme or a built-in one by
+name. A settings push sends built-in themes by number and leaves any other name alone, so the Hub
+also saves the name as the remote's `theme` (`/api/rf/remote-config`).
+
+#### POST `/api/remote-plugins/launch`, POST `/api/remote-plugins/stop`
+`{"slot": 1, "id": "snake"}` starts an app on the remote (it opens there at once); `stop` ends the
+running app (`id` optional).
+
+#### GET `/api/remote-plugins/catalog[?refresh=1]`, POST `/api/remote-plugins/repositories`
+The signed remote plugin catalog, official repository first (`plugins`, `repositories`), and
+adding or removing a repository (`{"action": "add" | "remove", "url"}`, authentication on). The
+catalog's signature carries `"catalog": "remote-plugins"`, so a signed Hub plugin catalog is not
+taken as this one.
+
+#### Internal routes
+`POST /api/rf/plugin-message` (hub_rf to hub_daemon, loopback only) carries a gateway message of
+an app (`{"slot", "plugin", "message"}`). hub_rf's own `/api/rf/plugin-install`,
+`/api/rf/plugin-status`, `/api/rf/plugin-ctrl`, `/api/rf/plugin-list` and `/api/rf/plugin-send` are
+called by hub_daemon on the loopback; the `/api/rf/` proxy answers `404` to them.
 
 ## 8. Network & Broker Configuration
 

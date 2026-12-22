@@ -33,6 +33,7 @@ const OWN_FIELDS = [
   ...Object.values(FAVORITES_OPTIONS).flat(),
   'startPage',
   'numpadFirst',
+  'navKeys',
 ];
 
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */
@@ -213,13 +214,17 @@ function fromDevice(map: RemoteSlotMap, devices: readonly Device[], deviceId: st
     : { source: 'none' as const, binding: null };
 }
 
-/**
- * A number key's device: the `numpadDevice` of the activity's own entry, or of the fallback
- * entry when the activity has none, unless that entry turns the number pad off.
- */
+/** An entry holding only its navigation keys binds nothing of its own (rf_map_entry_nav_only()). */
+function navOnly(entry: Entry): boolean {
+  const keys = Object.keys(entry);
+  return keys.length > 0 && keys.every((k) => k === 'navKeys');
+}
+
+/** The activity's number pad device, as hub_rf finds it: its own entry, or the fallback's when it has
+ * none or one with only navigation keys. */
 function numpadDeviceOf(activities: Activities, activityId: string): string | null {
   const own = activities[activityId];
-  const entry = isEntry(own) ? own : fallbackEntry(activities);
+  const entry = isEntry(own) && !navOnly(own) ? own : fallbackEntry(activities);
   if (!entry || entry['numpadDisabled']) return null;
   const device = entry['numpadDevice'];
   return typeof device === 'string' && device ? device : null;
