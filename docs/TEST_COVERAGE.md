@@ -201,7 +201,7 @@ The sections are those of HARMONY_RF_PROTOCOL.md.
 | Install a Hub (one command, resume, order) | `test_install_hub.py` | asserted | |
 | Root over USB, over the LAN | `test_root_hub_usb_lan_address.py`, `test_root_hub_skin.py`, `test_root_hub_lan.py`, `test_root_boot_scripts.py`, `test_hid_usbfs.py` | asserted | |
 | Stock backup before anything is written | `test_root_hub_stock_backup.py`, `test_backup_hub_check.py`, `test_hub_tools_target.py` | asserted | |
-| Deploy a Hub | `test_deploy_hub_restart.py`, `test_deploy_hub_kernel_check.py`, `test_deploy_hub_space.py`, `test_deploy_hub_ssh_guard.py`, `test_deploy_hub_webui_archive.py` | asserted | |
+| Deploy a Hub | `test_deploy_hub_restart.py`, `test_deploy_hub_kernel_check.py`, `test_deploy_hub_space.py`, `test_deploy_hub_switch.py`, `test_deploy_hub_ssh_guard.py`, `test_deploy_hub_webui_archive.py` | asserted | |
 | Linux 6.18 on a Hub, and back | `test_install_kernel6.py`, `test_check_fallback_modules.py`, `test_modprobe_sh.py`, `test_init_keep_pskeys.c` | asserted | |
 | Install a remote, root it, deploy it | `test_install_remote.py`, `test_deploy_remote_failures.py`, `test_setup_remote_issue_483.py`, `test_usb_state.py`, `test_usb_state_adapter.py` | asserted | |
 | Linux 6.18 on a remote, and back | `test_install_remote_kernel6.py` | asserted | |

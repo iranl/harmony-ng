@@ -1056,7 +1056,8 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
-  `update.sh`, so this protects the updates after the one that brings it.
+  `update.sh`, so this protects the updates after the one that brings it. `build/deploy_hub.py`
+  switches the programs the same way, also on a Hub whose version has no `finish_install.sh` yet.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json

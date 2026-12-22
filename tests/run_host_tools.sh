@@ -22,6 +22,8 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+# build/deploy_hub.py: a cut upload or switch leaves all old or all new programs (fake Hub, issue #917)
+python3 "$SCRIPT_DIR/test_deploy_hub_switch.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
