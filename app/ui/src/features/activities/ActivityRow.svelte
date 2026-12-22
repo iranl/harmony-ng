@@ -15,7 +15,8 @@
 
   /**
    * One activity of the list (docs/UI_INVENTORY.md 6.03, 6.04): its devices and steps, Start or,
-   * while it runs, Turn off, and for admins the menu of what can be done with it.
+   * while it runs, Turn off, and for admins what can be done with it: the main actions as icons
+   * on an expanded window, away from Start, and the rest in the menu; elsewhere all in the menu.
    */
   interface Props {
     activity: Activity;
@@ -23,6 +24,8 @@
     running: boolean;
     busy: boolean;
     canEdit: boolean;
+    /** Whether the row has room for its main actions beside the menu. */
+    expanded: boolean;
     /** Whether a Harmony remote is paired, whose keys the Buttons entry edits. */
     hasRemote: boolean;
     first: boolean;
@@ -38,6 +41,7 @@
     running,
     busy,
     canEdit,
+    expanded,
     hasRemote,
     first,
     last,
@@ -61,16 +65,44 @@
       .join(' · ');
   });
 
-  const items = $derived<MenuItem[]>([
-    { id: 'edit', label: t('activities.edit') },
+  const others = $derived<MenuItem[]>([
     ...(hasRemote ? [{ id: 'buttons', label: t('activities.buttons') }] : []),
     { id: 'icon', label: t('activities.change_icon') },
+  ]);
+  const everything = $derived<MenuItem[]>([
+    { id: 'edit', label: t('activities.edit') },
+    ...others,
     { id: 'duplicate', label: t('activities.duplicate') },
     { id: 'up', label: t('activities.move_up'), disabled: first },
     { id: 'down', label: t('activities.move_down'), disabled: last },
     { id: 'delete', label: t('actions.delete') },
   ]);
 </script>
+
+<!-- A move at the end of the list stays focusable: the row that gets there keeps the focus. -->
+{#snippet tool(action: 'edit' | 'up' | 'down' | 'duplicate', label: string, unavailable = false)}
+  <IconButton
+    variant="ghost"
+    aria-label={label}
+    title={label}
+    aria-disabled={unavailable || undefined}
+    onclick={() => {
+      if (!unavailable) onaction(action);
+    }}
+  >
+    {#snippet icon()}<Icon paths={ROW_ICONS[action]} size={20} />{/snippet}
+  </IconButton>
+{/snippet}
+
+{#snippet menu(items: MenuItem[])}
+  <Menu
+    label={t('activities.more', { name: activity.name })}
+    {items}
+    onselect={(id) => onaction(id as ActivityAction)}
+  >
+    {#snippet trigger()}<Icon paths={ROW_ICONS.menu} size={20} />{/snippet}
+  </Menu>
+{/snippet}
 
 <ListRow title={activity.name} {subtitle}>
   {#snippet leading()}
@@ -82,6 +114,7 @@
     {#if running}
       <IconButton
         aria-label={t('activities.turn_off_name', { name: activity.name })}
+        title={t('activities.turn_off_name', { name: activity.name })}
         class="power"
         disabled={busy}
         onclick={onturnoff}
@@ -91,20 +124,46 @@
     {:else}
       <IconButton
         aria-label={t('activities.start_name', { name: activity.name })}
+        title={t('activities.start_name', { name: activity.name })}
         disabled={busy}
         onclick={onstart}
       >
         {#snippet icon()}<Icon paths={ROW_ICONS.play} size={20} />{/snippet}
       </IconButton>
     {/if}
-    {#if canEdit}
-      <Menu
-        label={t('activities.more', { name: activity.name })}
-        {items}
-        onselect={(id) => onaction(id as ActivityAction)}
+    {#if canEdit && expanded}
+      <span class="tools">
+        {@render tool('edit', t('activities.edit_name', { name: activity.name }))}
+        {@render tool('up', t('activities.move_up_name', { name: activity.name }), first)}
+        {@render tool('down', t('activities.move_down_name', { name: activity.name }), last)}
+        {@render tool('duplicate', t('activities.duplicate_name', { name: activity.name }))}
+        {@render menu(others)}
+      </span>
+      <IconButton
+        aria-label={t('activities.delete_name', { name: activity.name })}
+        title={t('activities.delete_name', { name: activity.name })}
+        class="power"
+        onclick={() => onaction('delete')}
       >
-        {#snippet trigger()}<Icon paths={ROW_ICONS.menu} size={20} />{/snippet}
-      </Menu>
+        {#snippet icon()}<Icon paths={ROW_ICONS.delete} size={20} />{/snippet}
+      </IconButton>
+    {:else if canEdit}
+      {@render menu(everything)}
     {/if}
   {/snippet}
 </ListRow>
+
+<style>
+  /* Room on both sides: a click that misses an icon neither starts the activity nor deletes it. */
+  .tools {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 var(--space-5);
+  }
+
+  .tools :global([aria-disabled='true']) {
+    background: transparent;
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+</style>

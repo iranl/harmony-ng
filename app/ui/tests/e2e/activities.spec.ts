@@ -265,8 +265,7 @@ test('deletes an activity once confirmed', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
-  await page.getByRole('button', { name: 'More for Music' }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete Music' }).click();
   await page
     .getByRole('alertdialog', { name: 'Delete Music?' })
     .getByRole('button', {
@@ -278,11 +277,96 @@ test('deletes an activity once confirmed', async ({ page }) => {
   expect(hub.posts).toEqual([{ path: 'activity-delete', body: { id: '2' } }]);
 });
 
+/** Two more activities after Music, the first with a name as long as names get. */
+function addActivities(hub: Awaited<ReturnType<typeof fakeHub>>) {
+  const [music] = hub.activities;
+  hub.activities.push(
+    { ...music!, id: '3', name: 'Watch a film in the living room', order: 2 },
+    { ...music!, id: '4', name: 'Radio', order: 3 },
+  );
+}
+
+for (const width of [840, 1300, 1728]) {
+  test(`has room for each activity's icons at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    addActivities(await fakeHub(page));
+    await page.goto('/#/activities');
+
+    const rows = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
+    await expect(rows).toHaveCount(3);
+    for (const row of await rows.all()) {
+      const buttons = row.getByRole('button');
+      await expect(buttons).toHaveCount(7);
+      const boxes = await Promise.all(
+        (await buttons.all()).map(async (button) => (await button.boundingBox())!),
+      );
+      for (const { width, height } of boxes) {
+        expect(Math.round(width)).toBeGreaterThanOrEqual(48);
+        // The menu's button draws 40 px, with a 48 px target (Button).
+        expect(Math.round(height)).toBeGreaterThanOrEqual(40);
+      }
+      // On one line, with room between Start, the harmless icons and Delete.
+      expect(new Set(boxes.map(({ y, height }) => Math.round(y + height / 2))).size).toBe(1);
+      const gap = (index: number) => boxes[index + 1]!.x - boxes[index]!.x - boxes[index]!.width;
+      expect(gap(0)).toBeGreaterThanOrEqual(24);
+      expect(gap(5)).toBeGreaterThanOrEqual(24);
+    }
+  });
+}
+
+test('moves an activity several places by keyboard without losing the focus', async ({ page }) => {
+  const hub = await fakeHub(page);
+  addActivities(hub);
+  await page.goto('/#/activities');
+
+  const down = page.getByRole('button', { name: 'Move Music down' });
+  await down.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+
+  await expect(down).toBeFocused();
+  await expect(down).toHaveAttribute('aria-disabled', 'true');
+  const order = () =>
+    [...hub.activities].sort((a, b) => a.order - b.order).map((activity) => activity.name);
+  await expect.poll(order).toEqual(['Watch a film in the living room', 'Radio', 'Music']);
+  await expect(page.getByRole('button', { name: 'Start Music' })).toBeEnabled();
+  await expect(down).toBeFocused();
+
+  // And back up by one, from the button beside it.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Move Music up' })).toBeFocused();
+  await expect.poll(order).toEqual(['Watch a film in the living room', 'Music', 'Radio']);
+  expect(hub.posts.filter(({ path }) => path !== 'activity-save')).toEqual([]);
+});
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 839, height: 900 },
+  { width: 844, height: 390 },
+])
+  test(`keeps the whole menu at ${size.width} × ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await fakeHub(page);
+    await page.goto('/#/activities');
+
+    const row = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
+    await expect(row.getByRole('button')).toHaveCount(2);
+    await row.getByRole('button', { name: 'More for Music' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Edit',
+      'Change icon',
+      'Duplicate',
+      'Move up',
+      'Move down',
+      'Delete',
+    ]);
+  });
+
 test('asks before leaving the editor with unsaved changes', async ({ page }) => {
   await fakeHub(page);
   await page.goto('/#/activities');
-  await page.getByRole('button', { name: 'More for Music' }).click();
-  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit Music' }).click();
 
   await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('link', { name: 'Devices' }).first().click();

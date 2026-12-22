@@ -179,6 +179,7 @@
     aria-expanded={open}
     aria-controls={open ? menuId : undefined}
     aria-label={triggerHasText ? undefined : label}
+    title={triggerHasText ? undefined : label}
     onclick={toggle}
     onkeydown={onTriggerKeydown}
   >
