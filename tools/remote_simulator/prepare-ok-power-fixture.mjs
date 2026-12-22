@@ -9,7 +9,7 @@ const [sourceId, targetId] = process.argv.slice(2)
 
 for (const id of [sourceId, targetId]) {
   assert(
-    id && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(id),
+    id && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(id),
     'A valid build ID is required'
   )
 }

@@ -865,6 +865,10 @@ int main(void) {
               "OK code %u in Settings does not start activity",
               ok_codes[k]);
 
+        CHECK(count("other-key", m) == 2,
+              "OK code %u in Settings preserves normal RF Select",
+              ok_codes[k]);
+
         ui_clear_activity_confirm();
     }
 
