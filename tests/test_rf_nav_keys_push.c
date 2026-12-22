@@ -10,7 +10,10 @@
  * - a settings backup reporting RF_NAV_KEYS_LEGACY gives a map without keys the old keys (and
  *   bumps the config version), leaves a map with keys alone, and stores no physicalNav field;
  * - GET /api/rf/remote-config adds navKeysActive; a POST of physicalNavEnabled true gives a map
- *   without keys the old keys and stores no physicalNav field, the layout then the list. */
+ *   without keys the old keys and stores no physicalNav field, the layout then the list;
+ * - rf_nav_migrate_at_start() (hub_rf's start) migrates the switch and raises the config version;
+ *   with a map that cannot be read the switch stays through the start, the remote's backup and a
+ *   save of the settings, nothing raises the config version, and a later start migrates it. */
 #undef main
 #include <stdio.h>
 #include <stdlib.h>
@@ -340,6 +343,57 @@ int main(void) {
     CHECK(st == 200 && strcmp(map_nav(3, "10", "select"), "Select") == 0 && strcmp(map_nav(3, "10", "up"), "") == 0 &&
           strcmp(map_nav(3, "-1", "up"), "") == 0,
           "POST physicalNavEnabled true: a map with keys stays as it is");
+
+    /* At hub_rf's start (rf_nav_migrate_at_start(), rf_main.c): the switch of slot 4 becomes keys
+     * and the config version rises */
+    write_file("/data/harmony/remote_slot4_map.json",
+               "{\"activities\": {\"10\": {\"VolumeUp\": {\"type\": \"command\", \"deviceId\": \"1\", \"command\": \"VolumeUp\"}}}}");
+    write_file("/data/harmony/remote_slot4_config.json", "{\"physicalNavEnabled\": true}");
+    v0 = g_config_version;
+    CHECK(rf_nav_migrate_at_start() == 1 && g_config_version != v0 && strcmp(map_nav(4, "10", "up"), "RockerUp") == 0 &&
+          !file_has("/data/harmony/remote_slot4_config.json", "physicalNav"),
+          "at the start the switch becomes keys, the switch goes and the config version rises");
+
+    /* slot 5: a map that cannot be read. The switch stays, through the start, the remote's backup
+     * and a save of the settings, and nothing raises the config version */
+    g_paired_remotes[4].slot = 5;
+    g_paired_remotes[4].active = true;
+    g_paired_remotes[4].model = REMOTE_MODEL_JUNIPER;
+    g_paired_remotes[4].equad_id = RF_EQUAD_JUNIPER;
+    write_file("/data/harmony/remote_slot5_map.json", "{\"activities\": {\"10\":");
+    write_file("/data/harmony/remote_slot5_config.json", "{\"physicalNavEnabled\": true, \"layout\": \"grid\"}");
+    v0 = g_config_version;
+    CHECK(rf_nav_migrate_at_start() == 0 && g_config_version == v0 &&
+          file_has("/data/harmony/remote_slot5_config.json", "physicalNavEnabled"),
+          "start, map unreadable: the switch stays, no config version");
+    {
+        uint8_t b5[25];
+        memcpy(b5, bk, sizeof(b5));
+        b5[22] = RF_NAV_KEYS_LEGACY;
+        save_remote_config_backup(5, b5);
+    }
+    CHECK(g_config_version == v0 && file_has("/data/harmony/remote_slot5_config.json", "physicalNavEnabled"),
+          "the remote's backup (mode 1) on that slot: the switch stays, no config version");
+    {
+        const char *p5 = "{\"touchEnabled\":true,\"layout\":\"grid\"}";
+        char r5[512];
+        snprintf(r5, sizeof(r5), "POST /api/rf/remote-config?slot=5 HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n%s",
+                 strlen(p5), p5);
+        st = api_body(r5, body, sizeof(body));
+        CHECK(st == 200 && file_has("/data/harmony/remote_slot5_config.json", "physicalNavEnabled") && g_config_version == v0,
+              "a save of the settings without the switch keeps the one the start kept");
+        write_file("/data/harmony/remote_slot5_config.json", "{\"layout\": \"grid\"}");
+        p5 = "{\"touchEnabled\":true,\"layout\":\"grid\",\"physicalNavEnabled\":true}";
+        snprintf(r5, sizeof(r5), "POST /api/rf/remote-config?slot=5 HTTP/1.1\r\nHost: x\r\nContent-Length: %zu\r\n\r\n%s",
+                 strlen(p5), p5);
+        st = api_body(r5, body, sizeof(body));
+        CHECK(st == 200 && file_has("/data/harmony/remote_slot5_config.json", "physicalNavEnabled") && g_config_version == v0,
+              "a POST of the switch whose map cannot be saved: stored for the next start, no config version");
+    }
+    write_file("/data/harmony/remote_slot5_map.json", "{\"activities\": {}}");
+    CHECK(rf_nav_migrate_at_start() == 1 && g_config_version != v0 && strcmp(map_nav(5, "-1", "up"), "RockerUp") == 0 &&
+          !file_has("/data/harmony/remote_slot5_config.json", "physicalNav"),
+          "the map readable again, the next start migrates the kept switch");
 
     /* VERSION_REPORT payload[7] (rf_main.c): bits 16..23 of caps, RF_CAP_NAV_KEYS among them; the
      * version file keeps all 32 bits for the next start of hub_rf */

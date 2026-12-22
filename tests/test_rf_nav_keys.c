@@ -152,7 +152,42 @@ int main(void) {
           strcmp(nav_of(flat, "40001", "select"), "Ha1") == 0 && strcmp(nav_of(flat, "-1", "up"), "RockerUp") == 0,
           "slot 2: a flat map's activities move into \"activities\" with their bindings, devices and layers stay");
     cJSON_Delete(flat);
+    /* an empty map file holds nothing to keep: it gets the keys like a missing one */
+    put(h2, "remote_slot4_map.json", "");
+    CHECK(rf_nav_keys_apply_legacy_in(h2, 4) == 1, "an empty map file is written with the keys, as a missing one");
+    cJSON *em = get(h2, "remote_slot4_map.json");
+    CHECK(strcmp(nav_of(em, "40001", "select"), "Ha1") == 0, "slot 4: the empty map now has the keys");
+    cJSON_Delete(em);
+
+    /* activities.json there but not readable: a failure, the switch stays for the next start */
+    {
+        char h3[] = "/tmp/rf_navkeys3_XXXXXX";
+        if (!mkdtemp(h3)) { perror("mkdtemp"); return 1; }
+        char cfg3[300]; snprintf(cfg3, sizeof(cfg3), "%s/config", h3);
+        mkdir(cfg3, 0755);
+        put(cfg3, "activities.json", "{\"activities\":[{\"id\":10,");
+        put(h3, "remote_slot1_config.json", "{\"physicalNavEnabled\":true}");
+        put(h3, "remote_slot1_map.json", "{\"activities\":{\"10\":{\"VolumeUp\":{\"deviceId\":\"1\",\"command\":\"V\"}}}}");
+        CHECK(rf_nav_keys_apply_legacy_in(h3, 1) < 0, "an activities.json that cannot be read is a failure");
+        CHECK(rf_migrate_physical_nav_in(h3) == 0, "so the migration changes nothing");
+        cJSON *c3 = get(h3, "remote_slot1_config.json");
+        cJSON *m3b = get(h3, "remote_slot1_map.json");
+        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(c3, "physicalNavEnabled")) && strcmp(nav_of(m3b, "-1", "up"), "") == 0,
+              "the switch stays and the map is not written (not Off alone)");
+        cJSON_Delete(c3);
+        cJSON_Delete(m3b);
+    }
+
     if (geteuid() != 0) {
+        /* a map that may not be opened (EACCES) is not "no file": it is not written over */
+        put(h2, "remote_slot5_map.json", "{\"activities\":{\"40001\":{\"VolumeUp\":{}}}}");
+        char mp[300]; snprintf(mp, sizeof(mp), "%s/remote_slot5_map.json", h2);
+        chmod(mp, 0200);
+        CHECK(rf_nav_keys_apply_legacy_in(h2, 5) < 0, "a map that may not be opened is a failure, not a missing map");
+        chmod(mp, 0644);
+        cJSON *pm = get(h2, "remote_slot5_map.json");
+        CHECK(pm && strcmp(nav_of(pm, "-1", "up"), "") == 0, "and it is left as it was");
+        cJSON_Delete(pm);
         /* a map that cannot be saved (folder read-only): the switch stays */
         char ro[300]; snprintf(ro, sizeof(ro), "%s/ro", h2);
         mkdir(ro, 0755);

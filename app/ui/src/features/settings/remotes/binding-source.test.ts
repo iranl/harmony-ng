@@ -185,6 +185,9 @@ describe('binding-source', () => {
     // An entry that binds a key of its own has no pad unless it names one, as before.
     const own = map({ '-1': pad, '10': { VolumeUp: amp, navKeys: { select: 'Select' } } });
     expect(resolveBinding(own, inActivity('10'), 'Number5', devices).source).toBe('none');
+    // An empty entry is not "only navigation keys": it ends the number pad, as hub_rf does.
+    const empty = map({ '-1': pad, '10': {} });
+    expect(resolveBinding(empty, inActivity('10'), 'Number5', devices).source).toBe('none');
   });
 
   it('keeps the fallback where it was when an edit would move it', () => {

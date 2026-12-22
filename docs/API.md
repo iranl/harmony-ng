@@ -3856,7 +3856,8 @@ every setting each time.
     The GET adds `navKeysActive` (true while the slot's map gives a navigation key and its remote
     reports that it takes them, 7.6; a remote not yet updated gets no keys); the POST
     ignores it. `physicalNavEnabled` (`physical_nav`) is no longer stored: true gives the default
-    navigation keys to a map without any (7.6).
+    navigation keys to a map without any (7.6). Only while those keys cannot be written yet (the
+    map cannot be read or saved) is it kept, for the next start of `hub_rf`.
     Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
@@ -3975,9 +3976,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity whose entry has neither `numpadDevice` nor `numpadDisabled`, such
-  as one with only navigation keys, or with no activity running, the fallback entry `"-1"`,
-  `"default"` or the only activity) has a `numpadDevice` and no
+  activity (or, for an activity with no entry or an entry that holds nothing but `navKeys`, or
+  with no activity running, the fallback entry `"-1"`, `"default"` or the only activity) has a
+  `numpadDevice` and no
   `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
   command of the key's name in `devices.json` (case not significant) or of an alias of it
   (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
@@ -4005,7 +4006,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   the Hub there; `PowerOffActivity` (`PwrOff`) and the gestures (`SwipeUp` ... `Tap`) cannot have
   one. The Hub ignores those, and a key named for a second role keeps only the first (in the order
   `up`, `down`, `left`, `right`, `select`, `back`). An entry that holds nothing but `navKeys`
-  binds no key of its own: its number keys still go to the `"-1"` entry's `numpadDevice`. `navKeys` is not inherited: an activity
+  binds no key of its own: its number keys still go to the fallback entry's `numpadDevice`. `navKeys` is not inherited: an activity
   without it sends all its keys to the Hub. Sent with `RF_MSG_ACT_FLAGS` (bit `0x20`,
   docs/HARMONY_RF_PROTOCOL.md) to a remote whose software reports `RF_CAP_ACT_UI_OPTS`. With the
   remote's touchscreen off every activity and Off should have all six (the web UI asks for them);
@@ -4013,8 +4014,10 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   These replace the remote setting `physicalNavEnabled`: at its start the Hub gives the keys above
   to every activity and to Off of a slot that had it on, and removes the setting; a POST of the
   remote settings with `physicalNavEnabled: true` does the same for a map without `navKeys`. A map
-  that cannot be read is left as it is (the setting then stays until it can be), and an older map
-  with its activities at the top level gets an `"activities"` object first.
+  or an `activities.json` that cannot be read, or a map that cannot be saved, is left as it is: the
+  setting then stays (also through the remote's settings backup and a save of the remote settings)
+  until a later start can give the keys, and no new config version is made. An older map with its
+  activities at the top level gets an `"activities"` object first.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 #include <pthread.h>
 #include "cJSON.h"
 #include "rf_proto.h"
@@ -211,7 +212,23 @@ void rf_migrate_legacy_names(void); /* /data/harmony and /cache */
 int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]);
 /* whether the map entry aobj holds nothing but its navKeys: it binds nothing of its own, so the
  * number pad still comes from the fallback entry (rf_keymap.c) */
-int rf_map_entry_nav_only(const cJSON *aobj);
+static inline int rf_map_entry_nav_only(const cJSON *aobj) {
+    /* inline: rf_keymap.c uses it, and several tests link rf_keymap.c without rf_state.c */
+    const cJSON *c = NULL;
+    int n = 0;
+    if (!cJSON_IsObject(aobj)) return 0;
+    cJSON_ArrayForEach(c, aobj) {
+        if (!c->string || strcmp(c->string, "navKeys") != 0) return 0;
+        n++;
+    }
+    return n > 0;
+}
+/* The old Physical Button Nav fields a slot's settings file still holds (the migration kept them:
+ * the map could not be read or saved) copied into cfg, a new version of that file, so that its
+ * writers (the settings route, the remote's backup) do not drop the switch before the next start
+ * migrates it */
+void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg);
+void rf_nav_keep_legacy_switch(int slot, cJSON *cfg); /* /data/harmony */
 /* whether a context of the map ("activities" -> id, "-1" included) has a navigation key */
 int rf_map_has_nav_keys(const cJSON *map);
 /* SETTINGS_PUSH payload[23] for a slot: RF_NAV_KEYS_PER_ACTIVITY when its map in harmony_dir has

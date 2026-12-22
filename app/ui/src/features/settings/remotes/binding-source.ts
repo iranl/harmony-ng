@@ -214,10 +214,6 @@ function fromDevice(map: RemoteSlotMap, devices: readonly Device[], deviceId: st
     : { source: 'none' as const, binding: null };
 }
 
-/**
- * A number key's device: the `numpadDevice` of the activity's own entry, or of the fallback
- * entry when the activity has none, unless that entry turns the number pad off.
- */
 /** An entry holding only its navigation keys binds nothing of its own (rf_map_entry_nav_only()). */
 function navOnly(entry: Entry): boolean {
   const keys = Object.keys(entry);

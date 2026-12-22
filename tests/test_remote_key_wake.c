@@ -214,6 +214,27 @@ void __wrap_handle_navigation_key(int code, int value) {
     __real_handle_navigation_key(code, value);
 }
 
+/* What the overlays get from the main loop: the code each handler is given. Help is made active
+ * by s_force_help (its question needs the Hub's answers) and takes the keys its handler takes */
+static int s_ov_code = -1;
+static bool s_force_help;
+bool __real_ui_menu_handle_key(int code);
+bool __wrap_ui_menu_handle_key(int code) { s_ov_code = code; return __real_ui_menu_handle_key(code); }
+bool __real_ui_sleep_handle_key(int code);
+bool __wrap_ui_sleep_handle_key(int code) { s_ov_code = code; return __real_ui_sleep_handle_key(code); }
+bool __real_ui_help_active(void);
+bool __wrap_ui_help_active(void) { return s_force_help || __real_ui_help_active(); }
+bool __real_ui_help_handle_key(int code);
+bool __wrap_ui_help_handle_key(int code) {
+    s_ov_code = code;
+    if (!s_force_help) return __real_ui_help_handle_key(code);
+    switch (code) { /* a question on screen: ui_help_handle_key()'s keys */
+        case 105: case 106: case 103: case 108: case 78: case 74:
+        case 28: case 352: case 148: case 158: case 202: case 174: return true;
+        default: return false;
+    }
+}
+
 void __real_render_screen(void);
 void __wrap_render_screen(void) {
     if (g_fb_mem && g_screen_on) { /* otherwise render_screen() returns without drawing */
@@ -769,6 +790,64 @@ int main(void) {
         CHECK(count("nav-select", m) == 0 && count("other-key", m) == 0,
               "with the menu open, Play as Select goes to the menu, not to the page behind or the Hub");
         if (g_menu_open) ui_menu_close();
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
+    }
+    /* 10. Each role with each overlay open (menu, Help, Sleep Timer), the D-pad, OK and Back as
+     *     the six keys: the overlay gets the role's code (Left and Right as the D-pad's, which
+     *     move between columns), nothing steps the page behind, nothing goes to the Hub */
+    {
+        static const struct { int linux_code; int role; int ov; const char *name; } roles[] = {
+            { 103, RF_NAV_ROLE_UP, 78, "Up" },        { 108, RF_NAV_ROLE_DOWN, 74, "Down" },
+            { 105, RF_NAV_ROLE_LEFT, 105, "Left" },   { 106, RF_NAV_ROLE_RIGHT, 106, "Right" },
+            { 28, RF_NAV_ROLE_SELECT, 148, "Select" }, { 158, RF_NAV_ROLE_BACK, 158, "Back" },
+        };
+        static const char *const ovs[] = { "menu", "Help", "Sleep Timer" };
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++)
+            g_rf_activities[0].nav_keys[roles[i].role] = linux_to_harmony_rf_key(roles[i].linux_code);
+        ui_view_t view = g_current_view;
+        for (int o = 0; o < 3; o++) {
+            for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+                if (o == 0) ui_menu_open();
+                else if (o == 1) s_force_help = true;
+                else ui_sleep_open();
+                bool open = o == 0 ? g_menu_open : o == 1 ? true : ui_sleep_active();
+                m = mark();
+                s_last_nav_step = -1;
+                s_ov_code = -1;
+                struct input_event ev[4];
+                fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+                fill_event(&ev[1], EV_SYN, 0, 0);
+                fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+                fill_event(&ev[3], EV_SYN, 0, 0);
+                if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+                usleep(150000);
+                CHECK(open && s_ov_code == roles[i].ov && s_last_nav_step == -1 && count("other-key", m) == 0 &&
+                          count("press", m) == 0,
+                      "%s open: the %s key gives it code %d (got %d), no page step (got %d), nothing to the Hub",
+                      ovs[o], roles[i].name, roles[i].ov, s_ov_code, s_last_nav_step);
+                s_force_help = false;
+                if (g_menu_open) ui_menu_close();
+                ui_sleep_close();
+                g_current_view = view;
+            }
+        }
+        /* a key without a role still acts with the menu open: Volume Up goes to the Hub */
+        ui_menu_open();
+        m = mark();
+        {
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, KEY_VOLUMEUP_CODE, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, KEY_VOLUMEUP_CODE, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+        }
+        usleep(200000);
+        CHECK(count("press", m) == 1, "with the menu open, Volume Up (no role) still goes to the Hub");
+        if (g_menu_open) ui_menu_close();
+        g_current_view = view;
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = up_rf;
         g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] = ok_rf;
     }
     g_nav_keys_per_activity = false;

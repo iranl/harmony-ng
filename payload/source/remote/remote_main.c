@@ -231,6 +231,14 @@ static int nav_role_step(int role) {
     }
 }
 
+/* The code the overlays (menu, Help, Sleep Timer) take for a navigation role: the D-pad's for
+ * Left and Right (they move between columns there), the step code for the others */
+static int nav_role_overlay_code(int role) {
+    if (role == RF_NAV_ROLE_LEFT) return 105;  /* KEY_LEFT */
+    if (role == RF_NAV_ROLE_RIGHT) return 106; /* KEY_RIGHT */
+    return nav_role_step(role);
+}
+
 static void nav_key_event(int code, int role, int value) {
     int step = nav_role_step(role);
     if (step == 78 || step == 74) {
@@ -1098,9 +1106,12 @@ int main(int argc, char **argv) {
                     /* A key with a navigation role (below) is that role's step for the overlays too:
                      * with Select on Play, Play is OK in the open menu, not a key for the page behind */
                     int nav_role = nav_role_of_key(rf_code);
-                    int ov_code = nav_role >= 0 ? nav_role_step(nav_role) : ev.code;
-                    /* The open menu takes the D-pad, OK and Back; releases pass through */
-                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ov_code)) continue;
+                    int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    /* The open menu takes the D-pad, OK and Back; releases pass through. Left and
+                     * Right as navigation keys do nothing there, not a step of the page behind */
+                    if (g_menu_open && ev.value != 0 &&
+                        (ui_menu_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
+                        continue;
                     /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
                     if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
                     /* The Sleep Timer screen too */

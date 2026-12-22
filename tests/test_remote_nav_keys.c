@@ -178,6 +178,51 @@ int main(void) {
         while (read(p[0], r, sizeof(r)) > 0) {}
     }
 
+    /* The list is locked in the per-activity mode too, and a switch armed by a key whose context
+     * has no Select key asks to press again */
+    g_nav_keys_per_activity = true;
+    g_physical_nav_enabled = false;
+    CHECK(nav_keys_lock_list(), "per-activity keys lock the list (not only the old switch)");
+    {
+        static const uint16_t no_select[RF_NAV_ROLE_COUNT] = { 0x0052, 0x0051, 0, 0, 0, 0x0225 };
+        g_current_view = VIEW_ACTIVITIES;
+        run("-1");
+        hub_act_flags("-1", no_select);
+        g_confirm_pending_idx = 1;
+        g_confirm_by_key = true;
+        CHECK(strcmp(activity_confirm_prompt(), "Press again to confirm") == 0,
+              "armed by a key with no Select key: the prompt asks to press again");
+        ui_clear_activity_confirm();
+    }
+
+    /* Keys of an earlier config do not stay: flags without RF_ACT_FLAG_NAV_KEYS, an activity sent
+     * again, and the start of a push each clear them */
+    {
+        hub_act_flags("40001", dpad);
+        hub_act_flags("40001", NULL);
+        CHECK(g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] == 0 && g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] == 0,
+              "flags without the nav-keys bit clear the activity's keys");
+        hub_act_flags("40001", dpad);
+        static uint8_t seq = 0x60;
+        uint8_t ap[25] = {0};
+        ap[0] = 0;
+        memcpy(&ap[2], "40001", 5);
+        memcpy(&ap[12], "Watch TV", 8);
+        rf_frame_t f;
+        rf_build_frame(&f, 1, RF_MSG_ACTIVITY_LIST_CHUNK, seq++, RF_FLAG_ACK_REQ, ap, 25);
+        handle_hub_frame_remote(&f);
+        g_is_syncing_config = false;
+        CHECK(strcmp(g_rf_activities[0].id, "40001") == 0 && g_rf_activities[0].nav_keys[RF_NAV_ROLE_SELECT] == 0,
+              "an activity sent again starts without keys until its flags come");
+        hub_act_flags("-1", dpad);
+        uint8_t cp[25] = {0}; /* CONFIG_END phase 0: a push starts */
+        rf_build_frame(&f, 1, RF_MSG_CONFIG_END, seq++, RF_FLAG_ACK_REQ, cp, 25);
+        handle_hub_frame_remote(&f);
+        CHECK(g_off_nav_keys[RF_NAV_ROLE_SELECT] == 0 && g_off_nav_keys[RF_NAV_ROLE_UP] == 0,
+              "a new push clears the no-activity keys");
+        g_is_syncing_config = false;
+    }
+
     if (s_failures) {
         printf("[-] test_remote_nav_keys: %d failed\n", s_failures);
         return 1;

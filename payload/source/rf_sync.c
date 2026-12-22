@@ -75,6 +75,12 @@ void record_config_diff(int slot, const char *old_json_str, cJSON *norm) {
     atomic_file_write_str("/data/harmony/rf_sync_pending.flag", ts);
 }
 
+int rf_nav_migrate_at_start(void) {
+    int changed = rf_migrate_physical_nav();
+    if (changed > 0) rf_config_version_bump();
+    return changed;
+}
+
 void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
     char path[64];
@@ -174,6 +180,7 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (!cJSON_GetObjectItem(root, "fontSize")) cJSON_AddStringToObject(root, "fontSize", "normal");
     if (!cJSON_GetObjectItem(root, "numpadEnabled")) cJSON_AddBoolToObject(root, "numpadEnabled", 1);
     if (!cJSON_GetObjectItem(root, "keyAckEnabled")) cJSON_AddBoolToObject(root, "keyAckEnabled", 0);
+    rf_nav_keep_legacy_switch(slot, root); /* a switch the migration kept stays until it succeeds */
 
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

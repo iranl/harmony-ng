@@ -132,17 +132,6 @@ int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]) {
     return n;
 }
 
-int rf_map_entry_nav_only(const cJSON *aobj) {
-    const cJSON *c = NULL;
-    int n = 0;
-    if (!cJSON_IsObject(aobj)) return 0;
-    cJSON_ArrayForEach(c, aobj) {
-        if (!c->string || strcmp(c->string, "navKeys") != 0) return 0;
-        n++;
-    }
-    return n > 0;
-}
-
 int rf_map_has_nav_keys(const cJSON *map) {
     const cJSON *acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
     const cJSON *a = NULL;
@@ -292,7 +281,15 @@ int rf_nav_keys_apply_legacy_in(const char *harmony_dir, int slot) {
     nav_set_legacy(acts, nav_off_entry(acts));
     char apath[192];
     snprintf(apath, sizeof(apath), "%s/config/activities.json", harmony_dir);
-    cJSON *aroot = nav_read_json(apath);
+    int amissing = 0;
+    cJSON *aroot = nav_read_json_ex(apath, &amissing);
+    if (!aroot && !amissing) {
+        /* the activities are there but cannot be read: only Off would get its keys, and the switch
+         * would go; try again at the next start */
+        fprintf(stderr, "[-] %s cannot be read: the navigation keys wait for the next start\n", apath);
+        cJSON_Delete(map);
+        return -1;
+    }
     const cJSON *list = aroot ? cJSON_GetObjectItemCaseSensitive(aroot, "activities") : NULL;
     if (!cJSON_IsArray(list)) list = NULL;
     const cJSON *act = NULL;
@@ -351,6 +348,24 @@ int rf_migrate_physical_nav_in(const char *harmony_dir) {
         cJSON_Delete(cfg);
     }
     return changed;
+}
+
+void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg) {
+    static const char *const fields[] = { "physicalNavEnabled", "physical_nav", "screen_nav_mode", NULL };
+    if (!cJSON_IsObject(cfg) || slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    char path[192];
+    snprintf(path, sizeof(path), "%s/remote_slot%d_config.json", harmony_dir, slot);
+    cJSON *old = nav_read_json(path);
+    for (int k = 0; cJSON_IsObject(old) && fields[k]; k++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(old, fields[k]);
+        if (v && !cJSON_GetObjectItemCaseSensitive(cfg, fields[k]))
+            cJSON_AddItemToObject(cfg, fields[k], cJSON_Duplicate(v, 1));
+    }
+    cJSON_Delete(old);
+}
+
+void rf_nav_keep_legacy_switch(int slot, cJSON *cfg) {
+    rf_nav_keep_legacy_switch_in("/data/harmony", slot, cfg);
 }
 
 int rf_migrate_physical_nav(void) {

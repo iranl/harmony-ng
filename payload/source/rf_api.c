@@ -870,9 +870,10 @@ void *api_server_worker(void *arg) {
                             cJSON *jpn = cJSON_GetObjectItem(root, "physicalNavEnabled");
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "physical_nav");
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
-                            if (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0)) &&
-                                rf_nav_keys_apply_legacy(slot) > 0)
-                                rf_config_version_bump();
+                            int legacy_rc = 0;
+                            if (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0)))
+                                legacy_rc = rf_nav_keys_apply_legacy(slot);
+                            if (legacy_rc > 0) rf_config_version_bump();
                             int physical_nav = rf_remote_nav_mode(slot);
                             if (physical_nav) layout = rf_layout_id("list");
                             cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
@@ -983,6 +984,10 @@ void *api_server_worker(void *arg) {
                             cJSON_AddBoolToObject(norm, "keyAckEnabled", key_ack != 0);
                             cJSON_AddNumberToObject(norm, "longPressMs", (double)long_press_ms);
                             cJSON_AddNumberToObject(norm, "doublePressMs", (double)double_press_ms);
+                            /* the old switch stays stored while its keys are not in the map: one the
+                             * start's migration kept, or one posted now whose map could not be saved */
+                            if (legacy_rc < 0) cJSON_AddBoolToObject(norm, "physicalNavEnabled", 1);
+                            rf_nav_keep_legacy_switch(slot, norm);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
