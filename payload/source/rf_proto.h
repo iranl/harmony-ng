@@ -144,6 +144,16 @@
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
+/* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#682, #351),
+ * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
+ * remote plugins (package transfer, plugin control and data). */
+/* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
+ * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
+ * with an icon or flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
+ * payload[0] = device index (same as 0x12), payload[1] = first command index, payload[2] = n (1..7),
+ * payload[3+3k..5+3k] = icon_id LE (stock id, or custom id with 0x8000 as in 0x32), flags. */
+#define RF_MSG_DEVICE_CMD_ICONS    0x46
+#define RF_DEVICE_CMD_ICONS_MAX    7
 
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
@@ -249,6 +259,9 @@
 #define RF_LIBC_NONE               0
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
+/* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
+ * #682/#351, #875 and #959). 0 from older remotes. */
+#define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -316,8 +329,8 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_SUBID_HUB_ALT  0x13
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
-/* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
+/* Helper: validate received frame. A new message type must be added here (or the remote drops it
+   before any handler sees it). */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -325,6 +338,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -335,6 +349,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

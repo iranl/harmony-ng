@@ -1090,6 +1090,9 @@ const it: Catalog = {
     icon_choose: 'Scegli un’icona',
     icon_hide: 'Nascondi le icone',
     icon_remove: 'Nessuna icona',
+    uses_command_icon: 'Usa l’icona del comando: {icon}',
+    device_icons_update_remote:
+      'Icone, Solo icona e Conferma nelle pagine dispositivo richiedono un aggiornamento del telecomando: fino ad allora invia il comando al primo tocco.',
     icon_only: 'Solo icona',
     icon_name: 'Icona: {icon}',
     more: 'Altro per {name}',

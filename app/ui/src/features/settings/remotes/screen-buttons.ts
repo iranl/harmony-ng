@@ -269,6 +269,8 @@ export function screenButtonFromForm(
   sleepLabel: string,
   /** A device page's device, which a button of the page that names none is on. */
   pageDeviceId?: string,
+  /** True when the chosen command has its own icon (used when the button has none). */
+  hasCommandIcon = false,
 ): ScreenButton | null {
   const next: ScreenButton = { ...button };
   if (form.action !== 'kept') for (const field of TARGET_FIELDS) delete next[field];
@@ -307,7 +309,7 @@ export function screenButtonFromForm(
   if (form.icon) next.icon = form.icon;
   else delete next.icon;
   // The remote leaves the label out only for a button that has an icon to show.
-  if (form.iconOnly && form.icon) next.iconOnly = true;
+  if (form.iconOnly && (form.icon || hasCommandIcon)) next.iconOnly = true;
   else delete next.iconOnly;
   if (form.confirm) next.confirm = true;
   else delete next.confirm;

@@ -1096,6 +1096,9 @@ const nl: Catalog = {
     icon_choose: 'Kies een pictogram',
     icon_hide: 'Pictogrammen verbergen',
     icon_remove: 'Geen pictogram',
+    uses_command_icon: 'Gebruikt het pictogram van de opdracht: {icon}',
+    device_icons_update_remote:
+      'Pictogrammen, Alleen pictogram en Bevestigen op apparaatpagina’s vragen een update van de afstandsbediening: tot dan stuurt die het commando bij de eerste tik.',
     icon_only: 'Alleen pictogram',
     icon_name: 'Pictogram: {icon}',
     more: 'Meer voor {name}',

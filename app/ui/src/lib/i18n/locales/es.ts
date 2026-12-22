@@ -1088,6 +1088,9 @@ const es: Catalog = {
     icon_choose: 'Elegir un icono',
     icon_hide: 'Ocultar los iconos',
     icon_remove: 'Sin icono',
+    uses_command_icon: 'Usa el icono del comando: {icon}',
+    device_icons_update_remote:
+      'Los iconos, Solo icono y Confirmar en las páginas de dispositivos necesitan actualizar el mando: hasta entonces envía el comando al primer toque.',
     icon_only: 'Solo icono',
     icon_name: 'Icono: {icon}',
     more: 'Más para {name}',

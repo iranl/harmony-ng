@@ -781,10 +781,11 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
+    payload[9] = RF_CAP9_DEVICE_ICONS;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 10);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
-           payload[6]);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,
+           g_config_version, payload[6], payload[9]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

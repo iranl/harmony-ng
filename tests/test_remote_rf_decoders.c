@@ -11,6 +11,9 @@
  * - a checkpoint holding every chunk was not offered for resume (the whole image again)
  * - the screen timeout from the Hub was taken as is: 0 kept the screen on until the battery died
  * - the version report now announces device browsing (RF_CAP_DEVICE_CMDS)
+ * - device-page icons and flags (RF_MSG_DEVICE_CMD_ICONS, #741): stored, bounded, cleared by a new
+ *   0x12, saved and loaded as command_icons, announced in payload[9]; a Confirm entry asks first,
+ *   and OK sends it
  * /tmp paths are redirected to the test's own folder and system() is replaced (-Wl,--wrap), so
  * no install command runs on the host. */
 #define _GNU_SOURCE
@@ -29,6 +32,9 @@
 #include "remote/remote_rf_sync.h"
 #include "remote/remote_rf.h"
 #include "remote/remote_config.h"
+#include "remote/remote_ui.h"
+#include "remote/remote_ui_scroll.h"
+#include "remote/remote_input.h"
 #include "rf_proto.h"
 #include "sha256.h"
 
@@ -305,6 +311,173 @@ int main(void) {
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
     CHECK(last_ack(NULL) >= 0, "an icon frame for an index out of range got no ACK");
 
+    /* Device-page icons and flags (RF_MSG_DEVICE_CMD_ICONS): device 0 with three commands */
+    {
+        uint8_t dl[25] = {0};
+        dl[0] = 0;
+        dl[1] = 1;
+        memcpy(&dl[3], "40", 2);
+        memcpy(&dl[7], "Lamp", 4);
+        hub(RF_MSG_DEVICE_LIST_CHUNK, RF_FLAG_ACK_REQ, dl, sizeof(dl));
+        const char *names[3] = {"Power", "Vol", "Mute"};
+        for (int c = 0; c < 3; c++) {
+            uint8_t dc[25] = {0};
+            dc[0] = 0;
+            dc[1] = (uint8_t)c;
+            dc[2] = 3;
+            memcpy(&dc[3], names[c], strlen(names[c]));
+            hub(RF_MSG_DEVICE_CMD_CHUNK, RF_FLAG_ACK_REQ, dc, sizeof(dc));
+        }
+        int cmd_at[3] = {-1, -1, -1};
+        for (int j = 0; j < g_rf_dev_cmd_count; j++)
+            if (g_rf_dev_cmds[j].dev_idx == 0 && g_rf_dev_cmds[j].cmd_idx < 3) cmd_at[g_rf_dev_cmds[j].cmd_idx] = j;
+        CHECK(cmd_at[0] >= 0 && cmd_at[1] >= 0 && cmd_at[2] >= 0, "the three device commands are stored");
+        if (cmd_at[0] >= 0 && cmd_at[1] >= 0 && cmd_at[2] >= 0) {
+            /* entries 1 and 2: icon 464 with Icon only, then no icon with Confirm; a bit outside both dropped */
+            uint8_t di[25] = {0, 1, 2, 0xD0, 0x01, RF_BTN_FLAG_ICON_ONLY | 0x01, 0x00, 0x00, RF_BTN_FLAG_CONFIRM};
+            last_ack(NULL);
+            hub(RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ, di, sizeof(di));
+            CHECK(last_ack(NULL) == 0, "a device icons frame got no ACK");
+            const rf_dev_cmd_t *c1 = &g_rf_dev_cmds[cmd_at[1]], *c2 = &g_rf_dev_cmds[cmd_at[2]];
+            CHECK(g_rf_dev_cmds[cmd_at[0]].icon_id == 0 && g_rf_dev_cmds[cmd_at[0]].flags == 0,
+                  "an entry the frame does not cover keeps no icon");
+            CHECK(c1->icon_id == 464 && c1->flags == RF_BTN_FLAG_ICON_ONLY, "entry 1: icon %u flags 0x%02X (464, icon only)",
+                  c1->icon_id, c1->flags);
+            CHECK(c2->icon_id == 0 && c2->flags == RF_BTN_FLAG_CONFIRM, "entry 2: icon %u flags 0x%02X (0, confirm)",
+                  c2->icon_id, c2->flags);
+            /* a count of 0 or above 7 is ACKed and changes nothing (no read past the payload) */
+            uint8_t bad[25] = {0, 0, 8, 0x26, 0x00, 0x00};
+            hub(RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ, bad, sizeof(bad));
+            CHECK(last_ack(NULL) == 0 && g_rf_dev_cmds[cmd_at[0]].icon_id == 0, "a count of 8 is ACKed and ignored");
+            bad[2] = 0;
+            hub(RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ, bad, sizeof(bad));
+            CHECK(last_ack(NULL) == 0 && g_rf_dev_cmds[cmd_at[0]].icon_id == 0, "a count of 0 is ACKed and ignored");
+            uint8_t raw46[32] = {0x20, 0x21, 0x12, 0x01, 0x41, RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ};
+            uint8_t raw46h[30] = {0x12, 0x01, 0x41, RF_MSG_DEVICE_CMD_ICONS, RF_FLAG_ACK_REQ};
+            CHECK(rf_is_valid_frame(raw46, sizeof(raw46)) && rf_is_valid_frame(raw46h, sizeof(raw46h)),
+                  "rf_is_valid_frame() refuses RF_MSG_DEVICE_CMD_ICONS");
+
+            /* saved and loaded as command_icons */
+            save_rf_config();
+            g_rf_dev_cmds[cmd_at[1]].icon_id = 0;
+            g_rf_dev_cmds[cmd_at[1]].flags = 0;
+            g_rf_dev_cmds[cmd_at[2]].flags = 0;
+            load_rf_config();
+            int r1 = -1, r2 = -1;
+            for (int j = 0; j < g_rf_dev_cmd_count; j++) {
+                if (g_rf_dev_cmds[j].dev_idx == 0 && g_rf_dev_cmds[j].cmd_idx == 1) r1 = j;
+                if (g_rf_dev_cmds[j].dev_idx == 0 && g_rf_dev_cmds[j].cmd_idx == 2) r2 = j;
+            }
+            CHECK(r1 >= 0 && g_rf_dev_cmds[r1].icon_id == 464 && g_rf_dev_cmds[r1].flags == RF_BTN_FLAG_ICON_ONLY,
+                  "after a reload entry 1 keeps icon 464 and Icon only");
+            CHECK(r2 >= 0 && g_rf_dev_cmds[r2].flags == RF_BTN_FLAG_CONFIRM, "after a reload entry 2 keeps Confirm");
+
+            /* Confirm: the first press asks, OK sends it (device_browser_ok_confirm, remote_main.c) */
+            g_current_view = VIEW_DEVICE_BROWSER;
+            g_browse_dev = 0;
+            sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL);
+            CHECK(!device_browser_ok_confirm(), "OK with nothing pending confirms nothing");
+            device_browser_activate(2);
+            CHECK(!sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "a Confirm entry is not sent on its first press");
+            CHECK(device_browser_ok_confirm(), "OK confirms the pending device-page entry");
+            CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "and the entry is sent");
+            CHECK(!device_browser_ok_confirm(), "a second OK has nothing left to confirm");
+            device_browser_activate(1);
+            CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "an entry without Confirm is sent on its first press");
+            device_browser_activate(2);
+            device_browser_activate(2);
+            CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "a second press of a Confirm entry sends it");
+
+            /* OK confirms only in the 4 s, on the page that asked, while the entry is selected */
+            device_browser_activate(2);
+            g_confirm_pending_btn_deadline_ms = get_monotonic_ms();
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after the 4 s confirms nothing");
+            device_browser_activate(2);
+            g_browse_dev = 1;
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK on another device's page does not send the entry that asked");
+            g_browse_dev = 0;
+            device_browser_move(-1);
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after the selection moved does not send the entry that asked");
+            device_browser_activate(2);
+            device_browser_activate(1);
+            CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "a tap on another entry sends that one");
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after a tap on another entry does not send the entry that asked");
+            device_browser_activate(2);
+            device_browser_back();
+            g_current_view = VIEW_DEVICE_BROWSER;
+            g_browse_dev = 0;
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after Back and the same page again does not send the entry that asked");
+            {
+                /* the Devices key under the screen, reported as a touch: the list, then the same
+                 * device again */
+                bool cap = g_cap_buttons_enabled, hint = g_key_hint_pending;
+                g_cap_buttons_enabled = true;
+                bool syncing = g_is_syncing_config;
+                g_key_hint_pending = false; /* the key hint takes the touch first */
+                g_is_syncing_config = false; /* the chunks above mark a sync, which ignores touches */
+                device_browser_activate(2);
+                handle_screen_touch_tap(FB_WIDTH - 10, FB_HEIGHT + 10);
+                bool to_list = g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1;
+                device_browser_activate(0);
+                CHECK(to_list && g_browse_dev == 0 && !device_browser_ok_confirm() &&
+                          !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                      "OK after a touch of the Devices key and the same device again does not send the entry that asked");
+                g_cap_buttons_enabled = cap;
+                g_key_hint_pending = hint;
+                g_is_syncing_config = syncing;
+                g_current_view = VIEW_DEVICE_BROWSER;
+                g_browse_dev = 0;
+            }
+
+            /* a held Confirm entry does not send without asking; a held plain one does */
+            {
+                int y1 = -1, y2 = -1;
+                for (int y = 0; y < FB_HEIGHT; y++) {
+                    int it = list_item_at(FB_WIDTH / 2, y);
+                    if (it == 1 && y1 < 0) y1 = y;
+                    if (it == 2 && y2 < 0) y2 = y;
+                }
+                CHECK(y1 >= 0 && y2 >= 0, "the device page has rows for entries 1 and 2");
+                bool hint = g_key_hint_pending;
+                g_key_hint_pending = false; /* the key hint takes the touch first */
+                uint64_t t0 = get_monotonic_ms();
+                screen_btn_touch_down(FB_WIDTH / 2, y2, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                CHECK(!sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "holding a Confirm entry sends nothing");
+                screen_btn_touch_down(FB_WIDTH / 2, y1, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "holding an entry without Confirm sends it");
+                device_browser_activate(2);
+                screen_btn_touch_down(FB_WIDTH / 2, y1, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL);
+                CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                      "OK after holding another entry does not send the entry that asked");
+                g_key_hint_pending = hint;
+            }
+            g_browse_dev = -1;
+
+            /* a new 0x12 for an entry clears its icon and flags */
+            uint8_t dc[25] = {0, 1, 3};
+            memcpy(&dc[3], "Vol", 3);
+            hub(RF_MSG_DEVICE_CMD_CHUNK, RF_FLAG_ACK_REQ, dc, sizeof(dc));
+            r1 = -1;
+            for (int j = 0; j < g_rf_dev_cmd_count; j++)
+                if (g_rf_dev_cmds[j].dev_idx == 0 && g_rf_dev_cmds[j].cmd_idx == 1) r1 = j;
+            CHECK(r1 >= 0 && g_rf_dev_cmds[r1].icon_id == 0 && g_rf_dev_cmds[r1].flags == 0,
+                  "a new 0x12 for the entry clears its icon and flags");
+            last_ack(NULL);
+        }
+    }
+
     char cdir[512];
     snprintf(cdir, sizeof(cdir), "%s", getenv("HARMONY_MOCK_DIR") ? getenv("HARMONY_MOCK_DIR") : "/tmp/harmony_mock");
     mkdir(cdir, 0755);
@@ -418,6 +591,16 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
+    /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
+    send_version_report_rf();
+    {
+        uint8_t r[64];
+        int caps9 = -1;
+        ssize_t n;
+        while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
+            if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) caps9 = r[16];
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
+    }
 
     /* 6. Non-zero peer WPIDs establish link; lost status clears after 6 s and holds within 6 s */
     g_has_hub_config = false;

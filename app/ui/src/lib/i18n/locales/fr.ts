@@ -1103,6 +1103,9 @@ const fr: Catalog = {
     icon_choose: 'Choisir une icône',
     icon_hide: 'Masquer les icônes',
     icon_remove: 'Pas d’icône',
+    uses_command_icon: 'Utilise l’icône de la commande : {icon}',
+    device_icons_update_remote:
+      'Les icônes, Icône seule et Confirmer sur les pages d’appareil demandent une mise à jour de la télécommande : d’ici là, elle envoie la commande dès le premier appui.',
     icon_only: 'Icône seule',
     icon_name: 'Icône : {icon}',
     more: 'Plus pour {name}',

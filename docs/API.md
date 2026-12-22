@@ -1368,6 +1368,11 @@ each of the two keys a command leaves out keeps the value the device's command o
 `default_commands` or `optional_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
 `repeats`; other plugin commands store neither.
 
+Any command in a `commands` list may carry `icon` (3.5, `command-save`): a command that leaves it
+out keeps the icon of the device's stored command with its `id` (else its name), so an older client
+loses none; `null` or `""` removes it, and an invalid name refuses the save (`400`, `"icon must be a
+valid icon name ..."`).
+
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
 name or IP address: letters, digits, `.`, `-`, `_`, `:`), `netPort` (1 to 65535; an HTTP device
 without one uses 80, or 443 with TLS), `netTls` (bool), `netTlsVerify` (`verify`, the default,
@@ -1641,6 +1646,11 @@ Adds or updates a single command for a device.
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override. The class is for a key kept pressed: a hold with a time of its
     own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
+  - `icon`: optional stock or uploaded icon name (`1..63` chars: `[A-Za-z0-9._-]`, no leading `.`
+    or `..`). Absent leaves the stored icon unchanged; `null` or `""` removes it; invalid returns
+    `400`. Used on device pages (when the entry has no icon of its own) and as the fallback for
+    activity on-screen buttons and favourites with no icon of their own. Also accepted on
+    `commands-batch` and preserved by `device-save` when omitted from a command entry.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -1835,8 +1845,8 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
   `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
   `ha` may not be first (`400`).
-- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else:
-  `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else
+  but its own `icon` (3.5): `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
   `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
   `HomeAssistant` device with that command (`400`), and a new one must point at an exported
   command (`400` "not exported by Home Assistant"). It is sent through that `HomeAssistant`
@@ -3676,6 +3686,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16417,
         "has_screen": true,
         "gestures": true,
+        "device_icons": true,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -3702,6 +3713,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16422,
         "has_screen": false,
         "gestures": false,
+        "device_icons": false,
         "supports_ota": false,
         "active": true,
         "in_sync": true,
@@ -3749,6 +3761,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
   software and for a remote without a screen.
+  `device_icons`: the remote shows icons, Icon only and Confirm on device pages (it reported
+  `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]`, `docs/HARMONY_RF_PROTOCOL.md`); an
+  older remote shows the labels only and sends an entry on its first tap. `false` for a remote
+  without a screen.
 - `slots[].link`: RF traffic with the remote since `hub_rf` started: protocol frames received, frames sent that wait for an ACK (resends included) and how many were ACKed, resends, sends the Hub's CC2544 refused (NAK), and seconds since the last frame from the remote (`-1` before the first).
 - `slots[].link.key_*`: key frames of a touchscreen remote since `hub_rf` started. A key frame is sent once, with no acknowledgement and no resend; a remote that numbers its key frames (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BUTTON_PRESS`) lets the Hub count the ones that did not arrive. `key_events`: key frames received that carry a number. `key_events_lost`: numbers missing between them. The lost ones are split by what the frames around the gap show: `key_lost_press` (a hold or release arrived for a key whose press was not seen: the key did nothing or started late), `key_lost_release` (a key frame arrived while the key before it was still down: that key stayed down), `key_lost_other` (holds, or nothing to tell them by); the three add up to `key_events_lost`. All stay `0` for a remote that does not number its key frames (older remote software, Companion, Smart Control). Each gap is also one line in the Hub log: `[!] RF key events lost: slot 1, 2 missing before #57 (release DirectionRight)`. Like the other link counters they are read on request: a change does not send an `rf_status` event.
 
@@ -4024,7 +4040,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
   remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
   own `confirm`.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
