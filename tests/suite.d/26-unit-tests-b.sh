@@ -168,6 +168,8 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUIL
 python3 "$SCRIPT_DIR/test_safe_reboot.py"
 # update.sh apply in a host sandbox (a failed copy changes no installed file and no version)
 python3 "$SCRIPT_DIR/test_update_apply.py"
+# cut at each copy and each rename: the Hub starts with all old or all new programs (finish_install.sh)
+python3 "$SCRIPT_DIR/test_update_switch.py"
 python3 "$SCRIPT_DIR/test_update_kernel6.py"
 python3 "$SCRIPT_DIR/test_update_platform_guard.py"
 python3 "$SCRIPT_DIR/test_update_time64_crossing.py"
