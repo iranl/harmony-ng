@@ -568,6 +568,7 @@ static void *config_push_once(void *arg) {
             uint8_t payload[26] = {0};
             payload[0] = (uint8_t)i;
             payload[1] = (uint8_t)dev_lim;
+            // cppcheck-suppress uninitvar ; dev_order only names devices read above
             payload[2] = devs[d].icon_type;
             memcpy(&payload[3], devs[d].id, 4);
             memcpy(&payload[7], devs[d].name, 16);
@@ -1056,6 +1057,7 @@ static void *config_push_once(void *arg) {
                             }
                             if (warm_total + warm_count > 64) warm_count = 0;
                             int warm_first = warm_total;
+                            // cppcheck-suppress uninitvar ; the first warm_count entries are set
                             memcpy(&warm_steps[warm_total], warm, (size_t)warm_count * sizeof(warm[0]));
                             warm_total += warm_count;
 

@@ -330,6 +330,7 @@ static void *state_watch_thread(void *arg) {
              * (network_monitor.sh), which would restart the wait forever */
             if (now_ms() - bt_last >= BT_RECHECK_MS) bt_due = 1;
         } else {
+            // cppcheck-suppress invalidFunctionArg ; the C library takes a second and more
             usleep(WATCH_INTERVAL_US);
             bt_due = 1;
         }

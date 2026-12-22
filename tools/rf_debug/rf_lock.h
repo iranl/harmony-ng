@@ -37,6 +37,7 @@ static int rf_debug_take_lock(void) {
         }
         fprintf(stderr, "[!] flock %s: %s\n", HUB_RF_LOCK, strerror(errno));
     }
+    // cppcheck-suppress resourceLeak ; held until the tool exits
     return 0;
 }
 

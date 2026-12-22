@@ -670,6 +670,7 @@ void enter_kernel_suspend(void) {
             flightlog_event(FLIGHTLOG_EV_SUSPEND_RETURN, "rc=error errno=%d (%s) awake_ms=%llu", write_errno,
                             strerror(write_errno), (unsigned long long)(get_monotonic_ms() - mono_before));
             flightlog_kernel();
+            // cppcheck-suppress invalidFunctionArg ; the C library takes a second and more
             usleep(5000000);
             return;
         }

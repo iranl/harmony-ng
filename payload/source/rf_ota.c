@@ -649,7 +649,7 @@ void *rf_ota_sender_worker(void *arg) {
             for (size_t i = 0; i < crd; i++) {
                 cval ^= cbuf[i];
                 for (int j = 0; j < 8; j++) {
-                    cval = (cval >> 1) ^ (0xEDB88320 & (-(int)(cval & 1)));
+                    cval = (cval >> 1) ^ (0xEDB88320 & (0u - (cval & 1)));
                 }
             }
             sha256_update(&full_sha, cbuf, crd);
@@ -836,7 +836,7 @@ void *rf_ota_sender_worker(void *arg) {
         if ((c_idx + 1) % 250 == 0 || c_idx + 1 == tot_chunks) {
             uint32_t pct = tot_chunks > 0 ? (uint32_t)(((c_idx + 1) * 100) / tot_chunks) : 0;
             printf("[*] Hub RF OTA to Slot %d: %u%% (%u/%u chunks, %u/%u bytes)\n",
-                   target_slot, pct, c_idx + 1, tot_chunks, sent_bytes, tot_bytes);
+                   target_slot, pct, (unsigned)(c_idx + 1), tot_chunks, sent_bytes, tot_bytes);
         }
         c_idx++;
         usleep(15000);
