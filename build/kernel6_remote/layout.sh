@@ -30,6 +30,14 @@
 #                          (when the U-Boot-NG volumes are there)
 #   sh layout.sh show      "ubootng" or "stock" (stock under U-Boot-NG shows "ubootng": "linux" is there)
 #   sh layout.sh fastboot  the next start of U-Boot-NG waits in fastboot (once; restart afterwards)
+#   sh layout.sh shrinkroot  "root" down to the LEBs its stock squashfs uses (bytes_used): the stock
+#                          image is 11.4 MB in a 31.5 MB volume on the Elite, about 20 MB freed. The
+#                          squashfs is not touched, so the stock system, Menu + Off and the stock
+#                          assets of the 6.18 system work as before. Only while nothing has it open
+#                          (/kernel6/init does it at a 6.18 boot under U-Boot-NG, before remote_ui
+#                          mounts the assets); the size it had is kept in stock_root.lebs.
+#   sh layout.sh growroot  "root" back to that size (as far as the free space allows); the ways back
+#                          to stock (stock, ngstock, back) do it first, before the cache grows
 # Sourced by /kernel6/init with LAYOUT_LIB=1: the functions only.
 #
 # Exit code 0 when the layout is there, 1 when a step failed (the message says which).
@@ -39,11 +47,13 @@ LAYOUT_SYS=${LAYOUT_SYS:-/sys/class/ubi}
 LAYOUT_DEV=${LAYOUT_DEV:-/dev}
 LAYOUT_MOUNTS=${LAYOUT_MOUNTS:-/proc/mounts}
 LAYOUT_BB=${LAYOUT_BB:-}   # "/data/busybox " on the stock system, whose BusyBox lacks the UBI applets
+LAYOUT_DIR=${LAYOUT_DIR:-${0%/*}}   # kernel6/ on the data volume: stock_root.lebs (also when sourced by init)
 LEB=126976              # the remotes' NAND: 128 KiB erase blocks, 2 KiB pages
 STOCK_CACHE_LEBS=281    # Logitech's cache volume
 NG_CACHE_LEBS=40        # under U-Boot-NG: 4.8 MiB, for the factory reset flag
 LINUX_LEBS=24           # the 6.18 kernel: 2.9 MiB (the stock "kernel" volume has 17)
 NGBOOT_LEBS=1           # "fastboot" at its start: U-Boot-NG (env ngboot) reads and clears it
+STOCK_ROOT_LEBS=248     # Logitech's root volume (the Elite's), when stock_root.lebs is gone
 
 # the UBI volume directory under $LAYOUT_SYS of the volume named $1 (empty when there is none)
 layout_vol() {
@@ -95,6 +105,71 @@ layout_stock_dev() {
     fi
 }
 
+# the stock squashfs in "root": its bytes_used (superblock offset 40, 64-bit little endian), or
+# nothing when the volume holds no squashfs
+layout_root_used() {
+    d=$(layout_dev root) || return 1
+    hdr=$(${LAYOUT_BB}dd if="$d" bs=64 count=1 2>/dev/null | ${LAYOUT_BB}od -An -tu4 -v)
+    set -- $hdr
+    # hsqs: 0x73717368; bytes_used: the 11th and 12th 32-bit words
+    [ "$1" = 1936814952 ] && [ "${12}" = 0 ] && [ -n "${11}" ] || return 1
+    echo "${11}"
+}
+
+# 0 when something has "root" open: a mount of it (ubiblock, gluebi mtdblock, UBIFS)
+layout_root_busy() {
+    v=$(layout_vol root) || return 1
+    id=${v##*_}
+    grep -q -e "^/dev/ubiblock0_$id " -e "^ubi0:root " -e "^ubi0_$id " -e "^/dev/mtdblock" "$LAYOUT_MOUNTS" 2>/dev/null
+}
+
+layout_rsvol() {   # name, LEBs
+    v=$(layout_vol "$1") || return 1
+    ${LAYOUT_BB}ubirsvol "$LAYOUT_UBI" -n "${v##*_}" -s $(($2 * LEB)) >/dev/null ||
+        { layout_say "resizing the volume $1 to $2 LEBs failed"; return 1; }
+}
+
+# "root" down to the LEBs its squashfs uses; its size before kept in stock_root.lebs. Nothing to do
+# (no squashfs, already small, in use) is not a failure: the space is only a bonus.
+layout_root_shrink() {
+    used=$(layout_root_used) || { layout_say "root holds no stock squashfs: not shrunk"; return 0; }
+    have=$(layout_lebs root)
+    need=$(((used + LEB - 1) / LEB))
+    [ "$have" -gt "$need" ] || return 0
+    if layout_root_busy; then
+        layout_say "root is in use: not shrunk"
+        return 0
+    fi
+    # the size to go back to: kept from the first shrink on
+    [ -s "$LAYOUT_DIR/stock_root.lebs" ] || { echo "$have" > "$LAYOUT_DIR/stock_root.lebs" && sync; } ||
+        { layout_say "cannot keep the root size: not shrunk"; return 1; }
+    layout_rsvol root "$need" || return 1
+    [ "$(layout_root_used)" = "$used" ] || { layout_say "root does not read back after the resize"; return 1; }
+    layout_say "root: $have -> $need LEBs (its squashfs is $used bytes), $(layout_free) free"
+}
+
+# "root" back to the size it had (stock_root.lebs, else the stock size), as far as the free space
+# allows; first on the ways back to stock, before the cache takes the free space
+layout_root_grow() {
+    layout_vol root >/dev/null || return 0
+    want=$(cat "$LAYOUT_DIR/stock_root.lebs" 2>/dev/null)
+    [ -n "$want" ] || want=$STOCK_ROOT_LEBS
+    have=$(layout_lebs root)
+    [ "$have" -lt "$want" ] || { rm -f "$LAYOUT_DIR/stock_root.lebs"; return 0; }
+    # in use (remote_ui's stock assets, the stock system's root): the stock system runs on the
+    # smaller volume all the same; the free space stays for a later growroot
+    if layout_root_busy; then
+        layout_say "root is in use: not grown back ($have of $want LEBs)"
+        return 0
+    fi
+    n=$((have + $(layout_free)))
+    [ "$n" -gt "$want" ] && n=$want
+    [ "$n" -gt "$have" ] || { layout_say "no free space to grow root back"; return 0; }
+    layout_rsvol root "$n" || return 1
+    [ "$n" = "$want" ] && rm -f "$LAYOUT_DIR/stock_root.lebs"
+    layout_say "root back to $n LEBs"
+}
+
 layout_mkvol() {   # name, LEBs
     ${LAYOUT_BB}ubimkvol "$LAYOUT_UBI" -N "$1" -s $(($2 * LEB)) >/dev/null ||
         { layout_say "making the volume $1 ($2 LEBs) failed"; return 1; }
@@ -143,6 +218,8 @@ layout_ubootng() {
 }
 
 layout_stock() {
+    # root first: the stock system's own size for it (a Logitech update may write a larger root)
+    layout_root_grow || return 1
     # cache first, while "linux" is still there: a cut leaves at worst a cache of the free space
     if [ "$(layout_lebs cache)" -lt $STOCK_CACHE_LEBS ]; then
         layout_cache $STOCK_CACHE_LEBS || return 1
@@ -160,6 +237,7 @@ layout_stock() {
 # most the stock size); "linux" (now the stock kernel) and "ngboot" stay
 layout_ngstock() {
     layout_vol linux >/dev/null || { layout_say "no volume linux: not the U-Boot-NG layout"; return 1; }
+    layout_root_grow || return 1
     # only when it can grow: a new cache is an empty one
     if [ "$(layout_lebs cache)" -lt $STOCK_CACHE_LEBS ] && [ "$(layout_free)" -gt 0 ]; then
         layout_cache $STOCK_CACHE_LEBS || return 1
@@ -195,6 +273,8 @@ if [ -z "$LAYOUT_LIB" ]; then
     back) layout_back ;;
     show) layout_show ;;
     fastboot) layout_fastboot ;;
-    *) echo "usage: layout.sh ubootng|stock|ngstock|stockdev|back|show|fastboot" >&2; exit 2 ;;
+    shrinkroot) layout_root_shrink ;;
+    growroot) layout_root_grow ;;
+    *) echo "usage: layout.sh ubootng|stock|ngstock|stockdev|back|show|fastboot|shrinkroot|growroot" >&2; exit 2 ;;
     esac
 fi

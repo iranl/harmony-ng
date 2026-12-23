@@ -53,6 +53,31 @@ def uimage(name: str) -> bytes:
     return b"\x27\x05\x19\x56" + bytes(28) + name.encode().ljust(32, b"\0")
 
 
+UBIRSVOL = """#!/bin/sh
+echo "ubirsvol $*" >> "$FAKE_SYS/calls"
+[ -f "$FAKE_SYS/fail_rs" ] && exit 1
+shift
+while [ $# -gt 0 ]; do
+    case $1 in -n) id=$2; shift 2 ;; -s) size=$2; shift 2 ;; *) shift ;; esac
+done
+lebs=$(((size + 126975) / 126976))
+v="$FAKE_SYS/ubi0_$id"
+old=$(cat "$v/reserved_ebs")
+avail=$(cat "$FAKE_SYS/ubi0/avail_eraseblocks")
+[ $((lebs - old)) -le "$avail" ] || exit 1
+echo "$lebs" > "$v/reserved_ebs"
+echo $((avail - lebs + old)) > "$FAKE_SYS/ubi0/avail_eraseblocks"
+"""
+
+# the Elite's stock root: a squashfs of 11369857 bytes (90 LEBs) in its 248-LEB volume
+SQUASHFS_USED = 11369857
+
+
+def squashfs(used: int) -> bytes:
+    """a squashfs superblock with this bytes_used (offset 40)"""
+    return b"hsqs" + bytes(36) + used.to_bytes(8, "little") + bytes(16)
+
+
 UBIUPDATEVOL = """#!/bin/sh
 echo "ubiupdatevol $*" >> "$FAKE_SYS/calls"
 cp "$2" "$FAKE_SYS/written_${1##*/}"
@@ -72,7 +97,8 @@ class Layout(unittest.TestCase):
         self.set_free(0)
         self.bin = d / "bin"
         self.bin.mkdir()
-        for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL), ("ubiupdatevol", UBIUPDATEVOL)):
+        for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL), ("ubiupdatevol", UBIUPDATEVOL),
+                           ("ubirsvol", UBIRSVOL)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.mounts = d / "mounts"
@@ -81,6 +107,10 @@ class Layout(unittest.TestCase):
         self.dev = d / "dev"
         self.dev.mkdir()
         self.kernel_holds("Linux-2.6.37-ge384483")
+        # "root" (ubi0_2) holds the stock squashfs; kernel6/ on the data volume
+        (self.dev / "ubi0_2").write_bytes(squashfs(SQUASHFS_USED) + bytes(1000))
+        self.k6 = d / "kernel6"
+        self.k6.mkdir()
 
     def kernel_holds(self, name: str) -> None:
         (self.dev / "ubi0_0").write_bytes(uimage(name) + bytes(1000))
@@ -107,7 +137,8 @@ class Layout(unittest.TestCase):
 
     def run_layout(self, cmd: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SYS=str(self.sys),
-                   LAYOUT_SYS=str(self.sys), LAYOUT_DEV=str(self.dev), LAYOUT_MOUNTS=str(self.mounts))
+                   LAYOUT_SYS=str(self.sys), LAYOUT_DEV=str(self.dev), LAYOUT_MOUNTS=str(self.mounts),
+                   LAYOUT_DIR=str(self.k6))
         return subprocess.run([SH, str(SCRIPT), cmd], capture_output=True, text=True, env=env)
 
     def ubootng(self) -> None:
@@ -263,6 +294,73 @@ class Layout(unittest.TestCase):
         out = self.run_layout("ngstock")
         self.assertEqual(out.returncode, 1)
         self.assertIn("no volume linux", out.stdout)
+
+    def test_shrinkroot_to_its_squashfs(self):
+        """root down to the LEBs its squashfs uses (bytes_used): 158 LEBs back on the Elite; the size it
+        had is kept for the way back; a second run changes nothing"""
+        out = self.run_layout("shrinkroot")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.vols()["root"], (2, 90))
+        self.assertEqual(self.free(), 158)
+        self.assertEqual((self.k6 / "stock_root.lebs").read_text().strip(), "248")
+        self.assertIn("root: 248 -> 90 LEBs", out.stdout)
+        calls = len(self.calls())
+        self.assertEqual(self.run_layout("shrinkroot").returncode, 0)
+        self.assertEqual(len(self.calls()), calls)
+
+    def test_shrinkroot_leaves_a_mounted_root(self):
+        """remote_ui's stock assets (ubiblock) or the stock system's root (mtdblock): UBI would refuse,
+        and the space is only a bonus: nothing changes, no failure"""
+        for line in ("/dev/ubiblock0_2 /mnt/stock_root squashfs ro 0 0\n", "/dev/mtdblock6 /mnt/root squashfs ro 0 0\n"):
+            self.mounts.write_text("ubi0:data /mnt/data ubifs rw 0 0\n" + line)
+            out = self.run_layout("shrinkroot")
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertIn("in use", out.stdout)
+            self.assertEqual(self.vols()["root"], (2, 248))
+            self.assertEqual(self.calls(), [])
+
+    def test_shrinkroot_needs_a_squashfs(self):
+        (self.dev / "ubi0_2").write_bytes(bytes(100))
+        out = self.run_layout("shrinkroot")
+        self.assertEqual(out.returncode, 0)
+        self.assertEqual(self.vols()["root"], (2, 248))
+        self.assertEqual(self.calls(), [])
+
+    def test_growroot_back_to_its_size(self):
+        self.run_layout("shrinkroot")
+        out = self.run_layout("growroot")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.vols()["root"], (2, 248))
+        self.assertEqual(self.free(), 0)
+        self.assertFalse((self.k6 / "stock_root.lebs").exists())
+
+    def test_back_under_ubootng_grows_root_before_the_cache(self):
+        """the way back to stock: root its stock size first, then the cache as before"""
+        self.ubootng()
+        self.assertEqual(self.run_layout("shrinkroot").returncode, 0)
+        self.kernel_holds("U-Boot-NG 2026.10 remote")
+        out = self.run_layout("back")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        v = self.vols()
+        self.assertEqual(v["root"][1], 248)
+        self.assertEqual(v["cache"][1], 281 - 25)
+        self.assertEqual(self.free(), 0)
+        calls = self.calls()
+        grow = next(i for i, c in enumerate(calls) if c.startswith("ubirsvol") and "-s 31490048" in c)
+        cache = max(i for i, c in enumerate(calls) if c.startswith("ubimkvol /dev/ubi0 -N cache"))
+        self.assertLess(grow, cache, "root grows before the cache takes the free space")
+
+    def test_back_with_root_in_use_still_restores_the_cache(self):
+        """root mounted (the stock assets): it stays small, the cache comes back all the same"""
+        self.ubootng()
+        self.assertEqual(self.run_layout("shrinkroot").returncode, 0)
+        self.kernel_holds("U-Boot-NG 2026.10 remote")
+        self.mounts.write_text("ubi0:data /mnt/data ubifs rw 0 0\n/dev/ubiblock0_2 /mnt/stock_root squashfs ro 0 0\n")
+        out = self.run_layout("back")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.vols()["root"][1], 90)
+        self.assertEqual(self.vols()["cache"][1], 281)
+        self.assertIn("root is in use: not grown back", out.stdout)
 
     def test_usage(self):
         self.assertEqual(self.run_layout("other").returncode, 2)

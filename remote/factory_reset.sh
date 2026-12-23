@@ -74,6 +74,13 @@ case "$(uname -r)" in
     # the volumes that go with it (kernel6/layout.sh back): under U-Boot-NG the stock system's cache
     # back, U-Boot-NG and "linux" stay; after an older U-Boot-NG install the stock volumes
     if [ -f $K/layout.sh ] && [ "$(sh $K/layout.sh show)" = ubootng ]; then
+        # "root" back to its stock size (layout.sh growroot, in back): only while nothing has it open, so
+        # remote_ui (the stock assets from it) stops first, when the remote restarts right after
+        # (REBOOT); else root stays small, which the stock system runs on all the same
+        if [ -n "$REBOOT" ]; then
+            killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null || true
+            umount /opt/luadraws/appscommon/asset /mnt/stock_root 2>/dev/null || true
+        fi
         sh $K/layout.sh back || echo "[!] The stock volumes were not restored: the stock system starts with less cache."
     fi
     touch /data/factory_reset_pending

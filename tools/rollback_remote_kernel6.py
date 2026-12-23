@@ -175,6 +175,11 @@ def restore_stock_layout(r: Remote, k6: str, bb: str, stock: bool, ng: bool = Fa
           "=== The stock volumes again (cache back, \"linux\" removed) ===")
     if stock:
         r.run(MKNODS_CMD, check=False)   # /dev/ubi0 for ubimkvol and ubirmvol
+    else:
+        # "root" back to its stock size (layout.sh growroot, in back) only while nothing has it open:
+        # remote_ui (the stock assets from it) stops first; the remote restarts right after
+        r.run("killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null; "
+              "umount /opt/luadraws/appscommon/asset /mnt/stock_root 2>/dev/null; true", check=False)
     try:
         out = r.run(f"[ -f {k6}/layout.sh ] && LAYOUT_BB='{bb}' sh {k6}/layout.sh back 2>&1; echo \"rc=$?\"",
                     check=False)
