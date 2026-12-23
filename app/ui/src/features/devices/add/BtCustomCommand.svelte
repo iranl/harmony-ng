@@ -7,9 +7,10 @@
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { Device } from '../../../lib/services/types';
   import { deviceHost } from '../../remote/bt-keys';
+  import BtModifierChips from '../BtModifierChips.svelte';
   import { cleanCode } from '../command-codes';
   import { commandForm, typedCodeProblem } from '../command-form';
-  import { nameKey, type TransportChoice } from '../devices';
+  import { nameKey, sendsByCode, type TransportChoice } from '../devices';
   import {
     btScriptErrorMessage,
     btScriptOfCode,
@@ -135,6 +136,9 @@
     autocomplete="off"
     bind:value={code}
   />
+  {#if script === undefined && !sendsByCode(device)}
+    <BtModifierChips {code} onchange={(next) => (code = next)} />
+  {/if}
   <a class="reference" href={REFERENCE} target="_blank" rel="noopener noreferrer">
     {t('command_add.bt_reference')}
   </a>

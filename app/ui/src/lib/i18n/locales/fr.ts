@@ -589,6 +589,12 @@ const fr: Catalog = {
     enter_address: 'Saisir une adresse',
   },
   commands: {
+    bt_modifiers: 'Touches de modification',
+    bt_chord: 'Envoie {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maj, Alt et Win vont avec une touche du clavier : lettre, chiffre, touche F, flèche ou touche nommée.',
+    bt_modifiers_none:
+      'Ce code ne prend pas de touches de modification : les touches multimédia, PS3 et les codes clavier sans nom de touche partent tels quels.',
     new_macro: 'Nouvelle séquence',
     edit_macro: 'Modifier la séquence',
     remove: 'Supprimer',

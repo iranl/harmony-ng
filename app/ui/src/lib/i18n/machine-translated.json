@@ -2869,7 +2869,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "es": [
     "b25.typing",
@@ -5742,7 +5746,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "fr": [
     "b25.typing",
@@ -8616,7 +8624,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "it": [
     "b25.typing",
@@ -11489,7 +11501,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "nl": [
     "b25.typing",
@@ -14363,7 +14379,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "nb": [
     "b25.typing",
@@ -17332,7 +17352,11 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ],
   "nn": [
     "b25.typing",
@@ -20301,6 +20325,10 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "commands.bt_modifiers",
+    "commands.bt_chord",
+    "commands.bt_modifiers_hint",
+    "commands.bt_modifiers_none"
   ]
 }

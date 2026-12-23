@@ -592,6 +592,12 @@ const de: Catalog = {
     enter_address: 'Adresse eingeben',
   },
   commands: {
+    bt_modifiers: 'Sondertasten',
+    bt_chord: 'Sendet {chord}',
+    bt_modifiers_hint:
+      'Strg, Umschalt, Alt und Win gehen mit einer Tastaturtaste: Buchstabe, Ziffer, F-Taste, Pfeil oder benannte Taste.',
+    bt_modifiers_none:
+      'Dieser Code nimmt keine Sondertasten: Medientasten, PS3-Tasten und Tastaturcodes ohne Tastennamen gehen unverändert hinaus.',
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
     remove: 'Löschen',

@@ -586,6 +586,12 @@ const nn: Catalog = {
     enter_address: 'Skriv inn ei adresse',
   },
   commands: {
+    bt_modifiers: 'Modifikatortastar',
+    bt_chord: 'Sender {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt og Win blir brukte med ein tastaturtast: bokstav, siffer, F-tast, pil eller namngitt tast.',
+    bt_modifiers_none:
+      'Denne koden tek ingen modifikatortastar: medietastar, PS3-tastar og tastaturkodar utan tastenamn blir sende som dei er.',
     new_macro: 'Ny sekvens',
     edit_macro: 'Rediger sekvens',
     remove: 'Slett',

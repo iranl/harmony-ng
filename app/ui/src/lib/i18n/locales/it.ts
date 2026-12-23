@@ -587,6 +587,12 @@ const it: Catalog = {
     enter_address: 'Inserisci un indirizzo',
   },
   commands: {
+    bt_modifiers: 'Modificatori',
+    bt_chord: 'Invia {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maiusc, Alt e Win vanno con un tasto della tastiera: lettera, cifra, tasto F, freccia o tasto con nome.',
+    bt_modifiers_none:
+      'Questo codice non accetta modificatori: tasti multimediali, tasti PS3 e codici tastiera senza nome del tasto partono così come sono.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     remove: 'Elimina',

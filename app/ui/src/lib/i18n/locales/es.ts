@@ -583,6 +583,12 @@ const es: Catalog = {
     enter_address: 'Escribir una dirección',
   },
   commands: {
+    bt_modifiers: 'Modificadores',
+    bt_chord: 'Envía {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Mayús, Alt y Win van con una tecla del teclado: letra, dígito, tecla F, flecha o tecla con nombre.',
+    bt_modifiers_none:
+      'Este código no admite modificadores: las teclas multimedia, las de PS3 y los códigos de teclado sin nombre de tecla se envían tal cual.',
     new_macro: 'Nueva secuencia',
     edit_macro: 'Editar secuencia',
     remove: 'Eliminar',

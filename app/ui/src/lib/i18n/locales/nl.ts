@@ -583,6 +583,12 @@ const nl: Catalog = {
     enter_address: 'Een adres invoeren',
   },
   commands: {
+    bt_modifiers: 'Combinatietoetsen',
+    bt_chord: 'Verstuurt {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt en Win werken met een toetsenbordtoets: een letter, cijfer, F-toets, pijl of benoemde toets.',
+    bt_modifiers_none:
+      'Deze code neemt geen combinatietoetsen: mediatoetsen, PS3-toetsen en toetsenbordcodes zonder toetsnaam gaan ongewijzigd weg.',
     new_macro: 'Nieuwe reeks',
     edit_macro: 'Reeks bewerken',
     remove: 'Verwijderen',
