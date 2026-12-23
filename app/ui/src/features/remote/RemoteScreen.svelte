@@ -32,7 +32,7 @@
 
   interface Props {
     control?: ActivityControl;
-    hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
+    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
      * Creating an activity, editing its on-screen buttons and fixing a failed start are for

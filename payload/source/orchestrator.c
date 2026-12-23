@@ -162,7 +162,9 @@ static int g_job_prev_on;
 static uint64_t g_job_prev_ready;
 /* The devices the Hub knows to be on or off, whatever the current activity says: those the running
  * device-power job and the jobs it took over have powered, and those the running transition (or
- * its waiting tail) switches. On (ready_ms: the end of its warm-up, 0 without one) or off.
+ * its waiting tail) switches. On (ready_ms: the end of its warm-up, 0 without one) or off (ready_ms:
+ * its power off went out during the warm-up, which ends then; a device can ignore it while it
+ * starts, so it is sent once more, orch_step_t.off_again, and ready_ms stays until that is out).
  * A job is in its warm-up while a device's warm-up is not over and only warm-up delays are left. A
  * request for another device takes over a job in its warm-up; the switch that takes a job over
  * counts these devices as on or off, so their power steps are not sent again. Only a job that sends
@@ -2671,7 +2673,7 @@ static int warm_from_state(const orch_warm_t *h) {
 /* The devices the plan switches, as they are now (g_warm): one it switches on is off until its
  * command goes out, one it switches off is on; else as the device state says */
 static void plan_note_power(const orch_step_t *s) {
-    if (!s->power_dev[0]) return;
+    if (!s->power_dev[0] || s->off_again) return;
     int i = warm_find(s->power_dev);
     for (size_t k = 0; i < 0 && k < g_hint_built; k++)
         if (g_hint[k].by_state && strcmp(g_hint[k].device_id, s->power_dev) == 0) i = warm_from_state(&g_hint[k]);
@@ -3085,7 +3087,7 @@ static int warm_set(const char *id, int on, uint64_t ready_ms) {
     if (i < 0) return -1;
     snprintf(g_warm[i].id, sizeof(g_warm[i].id), "%s", id);
     g_warm[i].on = on;
-    g_warm[i].ready_ms = on ? ready_ms : 0;
+    g_warm[i].ready_ms = ready_ms;
     g_warm[i].learned = 0;
     g_warm[i].by_state = 0;
     return i;
@@ -3139,8 +3141,13 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
             warm_set(step->power_dev, on, on && g_job_warm_ms ? now + g_job_warm_ms : 0);
         return;
     }
-    int i = step->power_dir == ORCH_DIR_LINK ? warm_find(step->power_dev)
-                                             : warm_set(step->power_dev, on, on && step->ready_ms ? now + step->ready_ms : 0);
+    int i = warm_find(step->power_dev);
+    if (step->power_dir != ORCH_DIR_LINK) {
+        uint64_t ready = on && step->ready_ms ? now + step->ready_ms : 0;
+        /* off during its warm-up: it may not have heard it */
+        if (!on && !step->off_again && i >= 0 && g_warm[i].ready_ms > now) ready = g_warm[i].ready_ms;
+        i = warm_set(step->power_dev, on, ready);
+    }
     if (i < 0) return;
     if (step->power_dir == ORCH_DIR_LINK) g_warm[i].link = 0;
     else g_warm[i].seq = 1;
@@ -3224,7 +3231,8 @@ static size_t warm_hint(orch_warm_t *hint) {
         hint[n].link = g_warm[i].link;
         hint[n].off = !g_warm[i].on;
         hint[n].by_state = g_warm[i].by_state;
-        hint[n].rest_ms = g_warm[i].on && g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : 0;
+        /* off with a ready_ms that has passed: its second power off has not gone out, it is due now */
+        hint[n].rest_ms = g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : !g_warm[i].on && g_warm[i].ready_ms;
     }
     return n;
 }

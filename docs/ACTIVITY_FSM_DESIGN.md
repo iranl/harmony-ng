@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.13 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.14 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
 stand for any device of that transport.
 
@@ -36,7 +36,7 @@ Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
 
-Changes in 0.13, from building 3.6 (all in 5.3): the waits after a skipped step go only as
+Changes in 0.14, from building 3.6 (all in 5.3): the waits after a skipped step go only as
 long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
 rest of all its waits; a contradicting state is set aside for 45 s, not 30, and only a report of a
 state source counts as agreeing, never the Hub's own estimate; a wake key in the device's own
@@ -44,13 +44,17 @@ power-on sequence is skipped, as section 6 says; where a toggle leads, a macro a
 a command that never left the Hub; when a `verified` step fails at its timeout, and that a toggle
 is never sent again on a state that is set aside.
 
+Changes in 0.13, from the Hub test of #991: a device can ignore a power off while it starts (an
+Xbox ignored an infrared one 0.6 s after its power on), so a power off during a warm-up that
+nothing confirms is sent again, or only sent, when the warm-up is over (3).
+
 Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
 as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
 confirms an activity step: none goes out over it (4). A device-power job that is cancelled after its
 power command counts for the next transition (5).
 
 Changes in 0.11: a state that arrives after the Hub's command and contradicts it can still be the
-device's old value: the machine sets it aside for 30 s (45 s since 0.13), or until the state has
+device's old value: the machine sets it aside for 30 s (45 s since 0.14), or until the state has
 once agreed with the command. One rule for every state source, in place of the exception for
 `bt_link` (5.3).
 
@@ -185,6 +189,14 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   those the interrupted start powered on that are not in the activity being left; devices of
   the new activity that are off are powered on (with a known state, one already on gets no
   power step, 5.3).
+- A power off during the device's own warm-up: a device can ignore every command while it
+  starts, and over a transport that confirms nothing the Hub cannot see it. A discrete power off
+  goes out at once and again when the warm-up is over; any other one (a toggle, or a power-off
+  sequence without a discrete power off) goes out only then, because a toggle sent twice, or
+  ignored once, leaves the device on. They are tail steps after the `Switched` marker (so not
+  before the switch is done): the switch does not wait for them, and
+  a new transition drops them and plans them anew (next rule). With a state source, `verified`
+  (4) replaces the guess: the machine sees whether the device went off.
 - Tail steps that have not gone out yet are dropped when a new transition starts: a switch
   that takes over during a transition, a switch requested while the activity runs and a tail
   of the last transition still waits, and a power off. The new plan covers their power steps,

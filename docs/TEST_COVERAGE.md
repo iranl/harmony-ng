@@ -177,7 +177,7 @@ Touchscreen remotes unless named; the sections are those of REMOTE.md.
 | Screens: activities, devices, gestures, number pad, Help | `test_remote_mock_ui.c`, `test_remote_gestures.c`, `test_remote_numpad.c`, `test_remote_activity_follow.c` | asserted | |
 | Step of a switch, single fixes of Help | `test_remote_steps.c` (with hub_rf's senders), `test_remote_help_clock.c`, `test_remote_key_wake.c` (OK held, OK on a dark screen) | asserted | |
 | Settings menu | `test_remote_settings_screens.c`, `test_remote_settings_files.c` | partly | that every setting acts, not only that it is drawn and saved |
-| Factory reset and reboot from the menu | `test_factory_reset_wipe.py` | partly | the menu: the confirmation before the script runs |
+| Factory reset and reboot from the menu | `test_factory_reset_wipe.py`, `test_remote_power_paths.c`, `test_remote_settings_screens.c` | partly | the menu: the confirmation before the script runs |
 | Settings synced with the Hub | `test_rf_unpair_backup.c`, `test_remote_hebrew_sync.c` | partly | each field in both directions |
 | Pairing screen | `test_remote_pairing_entry.c` | partly | a pairing from start to end between the two real programs |
 | Themes, languages | `test_remote_theme_font.c`, `test_remote_theme_schedule.c`, `test_remote_i18n.c`, `test_remote_hebrew.c`, `test_remote_text_usb.py` | asserted | |

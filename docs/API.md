@@ -2084,6 +2084,16 @@ Switches to or starts the target activity sequence.
     step, that the device is already as the step wants it: an earlier power command was refused in the
     meantime, or a Help question was answered. The step's frame says `skipped` (10.9), its delay
     still runs, and it is no failed step;
+  - a device powered off during its warm-up (`powerOnDelay`) can ignore the command while it starts.
+    When nothing confirms its power off (infrared, TCP, MQTT; not a plugin, HTTP, Bluetooth or
+    Home Assistant), a discrete power off goes out at once and once more when the warm-up is over
+    (`Power off <name> again`); a power toggle, and a power-off sequence without a discrete power
+    off, go out only then (when the switch takes longer than the warm-up, both go out at its end).
+    A power step that the user put in a sequence keeps its place.
+    Both are background steps, so the switch does not wait for them, and a
+    next request before they are out drops them and plans them again: a device it uses is powered
+    on (or left on), any other one still gets its power off when its warm-up is over. Not for a
+    device without a warm-up, a Bluetooth host, or a device the new activity's start sequence uses;
   - of the leaving activity's stop sequence, the steps already sent are not sent again;
   - the steps after a `Switched` marker that have not gone out yet are dropped in the same way, by a
     start and by a power off, also when the transition itself has completed. Only Help (4.11)
@@ -2388,7 +2398,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     warm-up of its own gets that warm-up lengthened to it (the response's last `Warmup delay`
     step and `durationMs` include it); a device without one gets a last step `Wait for the
     warm-up of the devices powered on before: <n>ms`. The job's own device asked off during its
-    warm-up takes over too, and its power off waits for no warm-up. This is what an activity
+    warm-up takes over too, and its power off waits for no warm-up (and is not sent again after
+    it, as an activity switch does, 4.3). This is what an activity
     does: it sends every device's power commands and then waits for the longest warm-up. The
     Hub's log ends the first job there (`... takes over its warm-up`);
   - an activity start or power off (4.3, 4.4) asked while the job's commands go out waits
@@ -2402,7 +2413,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     toggle would switch a device back; a power command that could not be sent does not count):
     - a device powered on: its power on is not sent again (neither the switch's own power steps
       for it nor the power steps of the activity's start sequence, a `HomeAssistant` device's by
-      class as above; the start sequence of a
+      class as above, unless the switch powers the device off first; the start sequence of a
       configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
       when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
       before the start sequence;
