@@ -150,6 +150,8 @@ const de: Catalog = {
     state_on: 'An',
     state_off: 'Aus',
     state_unknown: 'Zustand unbekannt',
+    state_open: 'Offen',
+    state_closed: 'Geschlossen',
     state_volume: 'Lautst. {volume}',
     state_muted: 'Stumm',
     state_playing: 'Wiedergabe',

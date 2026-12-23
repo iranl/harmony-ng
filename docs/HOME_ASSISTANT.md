@@ -97,7 +97,7 @@ sends each command back to Home Assistant, which runs it as a service call. From
   key bindings survive a rename. (Integration 1.0.0; older releases send the full name always, and
   "Scenes" for "Actions".)
 - Exported entities report their state (1.2): the web app shows whether they are on, their input
-  and volume.
+  and volume, and how far a cover is open.
 
 **What it needs.**
 1. Sign-in on (web app: Settings, Users and access, "Require sign-in") and an access token of role
@@ -133,9 +133,10 @@ The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-roadma
 ### 1.2 Device state from Home Assistant
 
 **What it is.** Home Assistant tells the Hub whether its devices are on, which input they are on,
-and for media players the volume, mute, playing state and app. The web app shows it on the devices,
-and the activity engine will use power and input to skip steps already done. From Harmony-NG 4.0.0
-(capability `device_state_reports`).
+for media players the volume, mute, playing state and app, and how far a cover is open. The web app
+shows it on the devices (a cover's position only on an exported cover, 1.1), and the activity engine
+will use power and input to skip steps already done. From Harmony-NG 4.0.0 (capability
+`device_state_reports`).
 
 **Configure.**
 - Exported entities (1.1) report their own state: nothing to set.

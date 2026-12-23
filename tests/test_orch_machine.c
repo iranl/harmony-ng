@@ -1,0 +1,766 @@
+/*
+ * The activity transition as it runs today (orchestrator.c, roadmap 3.2): the order and the timing
+ * of the steps on both tracks, and what clients see of them. Written against the timer queue that
+ * came before the state machine of docs/ACTIVITY_FSM_DESIGN.md 3, and kept unchanged through its
+ * rewrite: the machine must send the same commands, in the same order, at the same times, with the
+ * same events.
+ *
+ *  1. a start from PowerOff: the main steps one after the other, each after the delay of the one
+ *     before it (from the end of its send), a step that cannot be sent (error, failedSteps), the
+ *     Switched point (the current activity changes there, /tmp/activity_target goes), the start
+ *     tail anchored on it, the activity_state events and activity_progress frames
+ *  2. a switch with a stop tail: its steps run on their own timeline from the stop's Switched
+ *     marker, beside the main steps
+ *  3. requests during a transition (#105): queued, the latest wins, the running target is not
+ *     queued, an unknown id is refused, a dry run is refused while busy; the queued one starts when
+ *     the transition has completed
+ *  4. a power off during a start: queued, then the start completes and the power off runs
+ *  5. a new switch while the start tail of the last one still waits: the tail goes out first, at
+ *     its own time (orch_take_pending_tail(); roadmap 3.2 part 2 drops it instead, then this part
+ *     changes with it)
+ *  6. Help (a repair of the running activity): the waiting tail first, then the start sequence as
+ *     from PowerOff, a toggle without a known state left out and asked about
+ *  7. a cancel during a start, and during a power off
+ *  8. a device-power job, and an activity switch asked during it: queued, and started when the
+ *     job's warm-up begins (it takes the warm-up over)
+ *  9. one pass at a time: the stop's Switched marker sends nothing in its own pass (its tail step
+ *     due at once goes out at the next one); a tail step and a main step due in the same pass: the
+ *     tail step first, then the main step; a command without a delay waits 50 ms
+ *
+ * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
+ * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
+ * that), the sends are recorded with their time. The machine is driven as the daemon drives it:
+ * by passes of orch_tick_locked() a millisecond apart, on a simulated clock (orch_sandbox.h).
+ */
+#include "orch_sandbox.h"
+
+#include "../payload/source/orchestrator.c"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+/* ---- stand-ins for what orchestrator.c calls ---------------------------------------------- */
+int g_dry_run = 1; /* hub_send_btstack_cmd() prints, nothing goes to a socket or a file */
+int g_log_level = 1;
+__thread ha_send_ctx_t *g_ha_ctx;
+__thread int g_macro_step;
+__thread int g_timed_hold;
+
+/* the activities that exist (activity_lookup) */
+static cJSON *s_acts;
+const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
+    *snap = NULL;
+    return s_acts;
+}
+void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 1; }
+int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 1; }
+int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
+void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
+int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
+int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
+int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
+    (void)target; (void)match_mode; (void)command;
+    return 0;
+}
+int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                        const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
+int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    if (cls && cls_len) cls[0] = '\0';
+    return 0;
+}
+int hw_device_command_ha_check_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
+int ha_command_bridge_connected(void) { return 0; }
+int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 1;
+}
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
+int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
+void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+uint32_t hw_last_send_wait_ms(void) { return 0; }
+int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return -1; }
+int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }
+int run_bt_saved_script(const char *type, const char *bdaddr, const char *script, int gap_ms, char *out, size_t outlen) {
+    (void)type; (void)bdaddr; (void)script; (void)gap_ms; (void)out; (void)outlen;
+    return 0;
+}
+/* Help: "av" powers on with a toggle, "tv" with a discrete PowerOn; no device has a state source */
+int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
+    (void)inv;
+    if (s->type != STEP_ACT_DEVICE_CMD || strcmp(s->command_name, "PowerOn") != 0) return ORCH_POWER_NONE;
+    return strcmp(s->device_id, "av") == 0 ? ORCH_POWER_TOGGLE : ORCH_POWER_ON;
+}
+void orch_device_power_state(const char *device_id, char *out, size_t len) {
+    (void)device_id;
+    if (len) out[0] = '\0';
+}
+
+/* ---- the record: every send, event and frame, with its time --------------------------------- */
+#define REC_MAX 256
+typedef struct {
+    uint64_t ms;
+    char text[200];
+} rec_t;
+static rec_t s_rec[REC_MAX];
+static int s_nrec;
+static pthread_mutex_t s_rec_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t s_t0;
+
+static void rec(const char *fmt, ...) {
+    char text[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    pthread_mutex_lock(&s_rec_lock);
+    if (s_nrec < REC_MAX) {
+        s_rec[s_nrec].ms = get_now_ms();
+        snprintf(s_rec[s_nrec].text, sizeof(s_rec[s_nrec].text), "%s", text);
+        s_nrec++;
+    }
+    pthread_mutex_unlock(&s_rec_lock);
+}
+
+static void rec_clear(void) {
+    pthread_mutex_lock(&s_rec_lock);
+    s_nrec = 0;
+    pthread_mutex_unlock(&s_rec_lock);
+    s_t0 = get_now_ms();
+}
+
+/* a send: "send <device>/<command>" ("Missing" cannot be sent: -6); Help's steps go out with
+ * origin repair ("send repair <device>/<command>") */
+int hw_device_command_send_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id, int action, int value) {
+    (void)match_mode; (void)command_id; (void)transport; (void)plugin_id; (void)action; (void)value;
+    rec("send %s%s/%s", g_ha_ctx && g_ha_ctx->origin == HA_ORIGIN_REPAIR ? "repair " : "", target, command);
+    return strcmp(command, "Missing") == 0 ? -6 : 0;
+}
+
+void hub_events_emit(hub_event_type_t type, cJSON *payload) {
+    if (type == HUB_EV_ACTIVITY_STATE) {
+        const cJSON *q = cJSON_GetObjectItemCaseSensitive(payload, "queued");
+        rec("state %s %s busy=%d sending=%d queued=%s",
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "stateName")),
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "activity")),
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "busy")),
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "sending")),
+            cJSON_IsString(q) ? q->valuestring : "null");
+    }
+    cJSON_Delete(payload);
+}
+
+static void on_progress(const char *activity_id, orch_state_t state, int current_step, int total_steps,
+                        const char *step_desc, int step_error, int failed_steps, void *user_data) {
+    (void)user_data;
+    rec("progress %s %s %d/%d '%s' error=%d failed=%d", activity_id, orch_state_name(state), current_step,
+        total_steps, step_desc, step_error, failed_steps);
+}
+
+/* the warm-up hint a switch that takes over a device-power job builds with */
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+    if (n) rec("warm %s %s rest>0=%d", warm[0].device_id, warm[0].off ? "off" : "on", warm[0].rest_ms > 0);
+}
+
+/* ---- the plans (what orch_build_steps() would build from a configuration) ------------------- */
+typedef struct {
+    const char *from, *to;
+    orch_step_t main[16];
+    size_t nmain;
+    orch_bg_step_t bg[8];
+    size_t nbg;
+} plan_t;
+static plan_t s_plans[8];
+static size_t s_nplans;
+
+static orch_step_t mk(step_action_type_t type, const char *dev, const char *cmd, uint32_t delay) {
+    orch_step_t s;
+    memset(&s, 0, sizeof(s));
+    s.type = type;
+    if (dev) snprintf(s.device_id, sizeof(s.device_id), "%s", dev);
+    if (cmd) snprintf(s.command_name, sizeof(s.command_name), "%s", cmd);
+    s.delay_ms = delay;
+    if (type == STEP_ACT_SWITCHED) snprintf(s.description, sizeof(s.description), "Activity switched");
+    else if (type == STEP_ACT_STOP_SWITCHED) snprintf(s.description, sizeof(s.description), "Stop activity switched");
+    else if (type == STEP_ACT_DELAY) snprintf(s.description, sizeof(s.description), "Delay %u", delay);
+    else snprintf(s.description, sizeof(s.description), "%s %s", dev, cmd);
+    return s;
+}
+
+static plan_t *plan(const char *from, const char *to) {
+    plan_t *p = &s_plans[s_nplans++];
+    memset(p, 0, sizeof(*p));
+    p->from = from;
+    p->to = to;
+    return p;
+}
+static void main_step(plan_t *p, step_action_type_t type, const char *dev, const char *cmd, uint32_t delay) {
+    p->main[p->nmain++] = mk(type, dev, cmd, delay);
+}
+static void tail_step(plan_t *p, int anchor, uint32_t offset, const char *dev, const char *cmd, uint32_t delay) {
+    orch_bg_step_t *b = &p->bg[p->nbg++];
+    memset(b, 0, sizeof(*b));
+    b->step = mk(STEP_ACT_DEVICE_CMD, dev, cmd, delay);
+    b->anchor_step = anchor;
+    b->relative_offset_ms = offset;
+}
+
+int orch_build_steps(const char *current_id, const char *target_id, orch_step_t *main_steps, size_t max_main,
+                     size_t *main_count_out, orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
+                     uint32_t *switched_at_ms, uint32_t *true_end_ms) {
+    for (size_t i = 0; i < s_nplans; i++) {
+        const plan_t *p = &s_plans[i];
+        if (strcmp(p->from, current_id) != 0 || strcmp(p->to, target_id) != 0) continue;
+        if (p->nmain > max_main || p->nbg > max_bg) return -1;
+        memcpy(main_steps, p->main, p->nmain * sizeof(orch_step_t));
+        if (bg_steps) memcpy(bg_steps, p->bg, p->nbg * sizeof(orch_bg_step_t));
+        *main_count_out = p->nmain;
+        if (bg_count_out) *bg_count_out = p->nbg;
+        *switched_at_ms = 0;
+        *true_end_ms = 0;
+        return 0;
+    }
+    printf("  (no plan from %s to %s)\n", current_id, target_id);
+    return -1;
+}
+
+/* a device-power job's plan: the power on, then the warm-up */
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max, size_t *count_out,
+                            orch_device_power_info_t *info, int use_state) {
+    (void)use_state;
+    if (max < 2) return -1;
+    memset(info, 0, sizeof(*info));
+    snprintf(info->name, sizeof(info->name), "%s", device_id);
+    steps[0] = mk(STEP_ACT_DEVICE_CMD, device_id, on ? "PowerOn" : "PowerOff", 100);
+    steps[0].power_cmd = 1;
+    if (!on) {
+        *count_out = 1;
+        info->power_steps = 1;
+        info->duration_ms = 100;
+        return 0;
+    }
+    steps[1] = mk(STEP_ACT_DELAY, NULL, NULL, 600);
+    snprintf(steps[1].description, sizeof(steps[1].description), "Warmup delay 600ms");
+    *count_out = 2;
+    info->power_steps = 1;
+    info->warmup_ms = 600;
+    info->duration_ms = 700;
+    return 0;
+}
+
+/* ---- checks ----------------------------------------------------------------------------------- */
+static int g_fails;
+static void check(int cond, const char *what) {
+    printf("  %s %s\n", cond ? "PASS" : "FAIL", what);
+    if (!cond) g_fails++;
+}
+
+static void dump(void) {
+    pthread_mutex_lock(&s_rec_lock);
+    for (int i = 0; i < s_nrec; i++) printf("      %5lld %s\n", (long long)(s_rec[i].ms - s_t0), s_rec[i].text);
+    pthread_mutex_unlock(&s_rec_lock);
+}
+
+/* the records that start with prefix, in order, joined with " | " */
+static void joined(const char *prefix, char *out, size_t len) {
+    out[0] = '\0';
+    pthread_mutex_lock(&s_rec_lock);
+    for (int i = 0; i < s_nrec; i++) {
+        if (strncmp(s_rec[i].text, prefix, strlen(prefix)) != 0) continue;
+        size_t l = strlen(out);
+        snprintf(out + l, len - l, "%s%s", l ? " | " : "", s_rec[i].text);
+    }
+    pthread_mutex_unlock(&s_rec_lock);
+}
+
+static int count_prefix(const char *prefix) {
+    int n = 0;
+    pthread_mutex_lock(&s_rec_lock);
+    for (int i = 0; i < s_nrec; i++) n += strncmp(s_rec[i].text, prefix, strlen(prefix)) == 0;
+    pthread_mutex_unlock(&s_rec_lock);
+    return n;
+}
+
+static void check_seq(const char *prefix, const char *want, const char *what) {
+    char got[4096];
+    joined(prefix, got, sizeof(got));
+    int ok = strcmp(got, want) == 0;
+    check(ok, what);
+    if (!ok) {
+        printf("      want: %s\n      got:  %s\n", want, got);
+        dump();
+    }
+}
+
+/* the time (ms from the scenario's start) of the first record that is text, -1 when none */
+static long at(const char *text) {
+    long r = -1;
+    pthread_mutex_lock(&s_rec_lock);
+    for (int i = 0; i < s_nrec && r < 0; i++) {
+        if (strcmp(s_rec[i].text, text) == 0) r = (long)(s_rec[i].ms - s_t0);
+    }
+    pthread_mutex_unlock(&s_rec_lock);
+    return r;
+}
+
+/* text went out planned ms after the start: never before, and later only by the passes that the
+ * Switched markers on the way take (one each, a millisecond; no plan here has more than two) */
+#define LATE_MS 2
+static void check_at(const char *text, long planned) {
+    long t = at(text);
+    char what[256];
+    snprintf(what, sizeof(what), "'%s' at %ld ms (planned %ld)", text, t, planned);
+    check(t >= planned && t <= planned + LATE_MS, what);
+}
+
+/* text went out ms after other (both measured): the gap the plan gives them */
+static void check_gap(const char *first, const char *then, long gap) {
+    long a = at(first), b = at(then);
+    char what[300];
+    snprintf(what, sizeof(what), "'%s' %ld ms after '%s' (planned %ld)", then, b - a, first, gap);
+    check(a >= 0 && b >= 0 && b - a >= gap && b - a <= gap + LATE_MS, what);
+}
+
+/* ---- driving the machine ---------------------------------------------------------------------- */
+/* one pass of the machine, as the daemon's loop gives it, then a millisecond */
+static void pump_once(void) {
+    queue_lock();
+    orch_tick_locked();
+    queue_unlock();
+    s_now_ms++;
+}
+
+static int idle_now(void) {
+    orch_status_t st;
+    orch_get_status(&st);
+    return !st.busy && !st.sending && !st.queued[0];
+}
+
+static int has(const char *text) { return at(text) >= 0; }
+
+/* passes until cond (or text recorded), at most ms */
+static int pump_until(int (*cond)(void), const char *text, long ms) {
+    uint64_t end = get_now_ms() + (uint64_t)ms;
+    while (get_now_ms() < end) {
+        if (cond && cond()) return 1;
+        if (text && has(text)) return 1;
+        pump_once();
+    }
+    return 0;
+}
+
+static void pump_for(long ms) { pump_until(NULL, NULL, ms); }
+
+/* the Hub in act, nothing queued or being sent, the record empty */
+static void reset_to(const char *act) {
+    orch_cancel();
+    queue_lock();
+    pthread_mutex_lock(&g_act_lock);
+    snprintf(g_current_act, sizeof(g_current_act), "%s", act);
+    snprintf(g_target_act, sizeof(g_target_act), "%s", act);
+    set_state(strcmp(act, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
+    pthread_mutex_unlock(&g_act_lock);
+    queue_unlock();
+    rec_clear();
+}
+
+static int file_has(const char *path, const char *want) {
+    char buf[64] = "";
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    if (!fgets(buf, sizeof(buf), f)) buf[0] = '\0';
+    fclose(f);
+    buf[strcspn(buf, "\n")] = '\0';
+    return strcmp(buf, want) == 0;
+}
+
+static int s_flag_target_seen_at_switched;
+static int s_flag_current_before_switched;
+
+/* ---- the scenarios ---------------------------------------------------------------------------- */
+
+/* 1. a start from PowerOff */
+static void scenario_start(void) {
+    printf("[-] 1. a start from PowerOff: main steps, Switched, start tail\n");
+    reset_to("-1");
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "the start is accepted");
+    check(file_has("/tmp/activity_target", "A"), "/tmp/activity_target names the target from the first step");
+    check(strcmp(orch_get_current_activity(), "-1") == 0 && orch_is_busy(), "busy, still in PowerOff");
+    /* the current activity stays until the Switched marker */
+    s_flag_current_before_switched = 1;
+    while (!has("progress A running 6/6 'Activity switched' error=0 failed=-1") && get_now_ms() < s_t0 + 3000) {
+        if (!has("send tv/Missing")) {
+            if (strcmp(orch_get_current_activity(), "-1") != 0) s_flag_current_before_switched = 0;
+            s_flag_target_seen_at_switched = file_has("/tmp/activity_target", "A");
+        }
+        pump_once();
+    }
+    check(s_flag_current_before_switched, "the current activity is PowerOff until the Switched marker");
+    check(s_flag_target_seen_at_switched, "/tmp/activity_target stays during the main steps");
+    pump_until(idle_now, NULL, 3000);
+    check(strcmp(orch_get_current_activity(), "A") == 0 && !orch_is_busy(), "A is running");
+    check(access("/tmp/activity_target", F_OK) != 0, "/tmp/activity_target is gone");
+    check(file_has("/tmp/current_activity", "A"), "/tmp/current_activity names A");
+    check_seq("send",
+              "send tv/PowerOn | send av/PowerOn | send tv/InputHdmi1 | send tv/Missing | send av/Input | send tv/Menu",
+              "the commands, in order (the start tail after the main steps)");
+    check_seq("state",
+              "state starting -1 busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+              "state running A busy=0 sending=0 queued=null",
+              "activity_state: starting, running at the Switched point (tail still to send), then sending false");
+    check_seq("progress",
+              "progress A starting 0/6 'Starting switch...' error=0 failed=-1 | "
+              "progress A starting 1/6 'tv PowerOn' error=0 failed=-1 | "
+              "progress A starting 2/6 'av PowerOn' error=0 failed=-1 | "
+              "progress A starting 3/6 'Delay 200' error=0 failed=-1 | "
+              "progress A starting 4/6 'tv InputHdmi1' error=0 failed=-1 | "
+              "progress A starting 5/6 'tv Missing' error=-6 failed=-1 | "
+              "progress A running 6/6 'Activity switched' error=0 failed=-1 | "
+              "progress A running 0/0 'Transition completed' error=0 failed=1",
+              "activity_progress: one frame per step, the failed step's error, failedSteps at the end");
+    /* the delays: each from the end of the step before (sends are instant here) */
+    check_at("send tv/PowerOn", 0);
+    check_at("send av/PowerOn", 100);
+    check_at("send tv/InputHdmi1", 450);
+    check_at("send tv/Missing", 500);
+    check_at("progress A running 6/6 'Activity switched' error=0 failed=-1", 560);
+    /* the start tail: from the Switched point */
+    check_gap("progress A running 6/6 'Activity switched' error=0 failed=-1", "send av/Input", 0);
+    check_gap("progress A running 6/6 'Activity switched' error=0 failed=-1", "send tv/Menu", 300);
+    /* the order at the Switched point: the frame, the first tail step, then the end of the main track */
+    check_seq("progress A running 6/6", "progress A running 6/6 'Activity switched' error=0 failed=-1", "Switched frame once");
+    long sw = at("progress A running 6/6 'Activity switched' error=0 failed=-1");
+    long tail0 = at("send av/Input");
+    long done = at("progress A running 0/0 'Transition completed' error=0 failed=1");
+    check(sw >= 0 && tail0 >= sw && done >= tail0, "Switched frame, then the first tail step, then Transition completed");
+}
+
+/* 2. a switch with a stop tail */
+static void scenario_stop_tail(void) {
+    printf("[-] 2. A to B: the stop tail runs from the stop's Switched marker, beside the main steps\n");
+    reset_to("A");
+    check(orch_switch_activity("B", 0, NULL, 0) == 0, "the switch is accepted");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send av/Stop | send box/PowerOn | send tv/PowerOff | send av/PowerOff | send box/Home | send box/Input",
+              "the commands, in order: the stop tail between the main steps");
+    check_at("send av/Stop", 0);
+    check_at("send box/PowerOn", 100);
+    check_at("send tv/PowerOff", 150);
+    check_at("send av/PowerOff", 250);
+    check_at("send box/Home", 400);
+    check_at("send box/Input", 500);
+    check_seq("state",
+              "state starting A busy=1 sending=1 queued=null | state running B busy=0 sending=1 queued=null | "
+              "state running B busy=0 sending=0 queued=null",
+              "activity_state: starting, running at Switched, sending false after the tail");
+    check(strcmp(orch_get_current_activity(), "B") == 0, "B is running");
+}
+
+/* 3. requests during a transition */
+static void scenario_queue(void) {
+    printf("[-] 3. requests during a transition are queued; the latest wins\n");
+    reset_to("B");
+    check(orch_switch_activity("C", 0, NULL, 0) == 0, "B to C is accepted");
+    pump_until(NULL, "send box/Off", 1000);
+    pump_for(100); /* inside the 600 ms delay */
+    char preview[256] = "x";
+    check(orch_switch_activity("A", 1, preview, sizeof(preview)) == -2, "a dry run while busy: -2");
+    check(orch_switch_activity("A", 0, NULL, 0) == 1, "A during the switch: queued (1)");
+    check(orch_switch_activity("-1", 0, NULL, 0) == 1, "a power off: replaces it (1)");
+    check(orch_switch_activity("C", 0, NULL, 0) == 0, "the running target: not queued (0), the queue emptied");
+    check(orch_switch_activity("Z", 0, NULL, 0) == ORCH_ERR_UNKNOWN_ACTIVITY, "an unknown activity: refused");
+    check(orch_switch_activity("A", 0, NULL, 0) == 1, "A again: queued");
+    char q[32];
+    check(orch_get_queued_activity(q, sizeof(q)) == 1 && strcmp(q, "A") == 0, "A is the queued request");
+    pump_until(NULL, "send tv/Start", 3000);
+    pump_until(idle_now, NULL, 3000);
+    check(strcmp(orch_get_current_activity(), "A") == 0, "C completed, then A ran");
+    check_seq("send", "send box/Off | send tv/PowerOn | send tv/Start", "C's commands, then A's");
+    check_seq("state",
+              "state starting B busy=1 sending=1 queued=null | state starting B busy=1 sending=1 queued=A | "
+              "state starting B busy=1 sending=1 queued=-1 | state starting B busy=1 sending=1 queued=null | "
+              "state starting B busy=1 sending=1 queued=A | state running C busy=0 sending=1 queued=A | "
+              "state running C busy=0 sending=0 queued=A | state starting C busy=1 sending=1 queued=null | "
+              "state running A busy=0 sending=1 queued=null | state running A busy=0 sending=0 queued=null",
+              "activity_state carries the queued request (kept until the queued switch is busy); the queued "
+              "switch starts right after the completion");
+    check_gap("progress C running 0/0 'Transition completed' error=0 failed=0",
+              "progress A starting 0/2 'Starting switch...' error=0 failed=-1", 0);
+    check_seq("progress C running 0/0", "progress C running 0/0 'Transition completed' error=0 failed=0",
+              "C completes once");
+    check_gap("send box/Off", "send tv/PowerOn", 700);
+    check_gap("send tv/PowerOn", "send tv/Start", 100);
+}
+
+/* 4. a power off during a start */
+static void scenario_power_off_during_start(void) {
+    printf("[-] 4. a power off during a start: queued, it runs when the start has completed\n");
+    reset_to("A");
+    check(orch_switch_activity("B", 0, NULL, 0) == 0, "A to B is accepted");
+    pump_until(NULL, "send box/PowerOn", 1000);
+    check(orch_power_off(0, NULL, 0) == 1, "power off during the start: queued (1)");
+    pump_until(NULL, "send box/PowerOff", 3000);
+    check(file_has("/tmp/activity_target", "-1"), "/tmp/activity_target says -1 during the power off");
+    check(orch_get_state() == ORCH_STATE_STOPPING, "stopping");
+    pump_until(idle_now, NULL, 3000);
+    check(strcmp(orch_get_current_activity(), "-1") == 0 && orch_get_state() == ORCH_STATE_IDLE, "PowerOff, idle");
+    check_seq("send", "send av/Stop | send box/PowerOn | send tv/PowerOff | send av/PowerOff | send box/Home | "
+                      "send box/Input | send box/PowerOff",
+              "B's start completes (its tail too), then the power off");
+    check_seq("state",
+              "state starting A busy=1 sending=1 queued=null | state starting A busy=1 sending=1 queued=-1 | "
+              "state running B busy=0 sending=1 queued=-1 | state running B busy=0 sending=0 queued=-1 | "
+              "state stopping B busy=1 sending=1 queued=null | state idle -1 busy=0 sending=1 queued=null | "
+              "state idle -1 busy=0 sending=0 queued=null",
+              "activity_state: B runs, then the queued power off starts at B's completion");
+    check_gap("progress B running 0/0 'Transition completed' error=0 failed=0",
+              "progress -1 stopping 0/2 'Starting switch...' error=0 failed=-1", 0);
+    check_gap("send box/PowerOff", "progress -1 idle 2/2 'Activity switched' error=0 failed=-1", 300);
+}
+
+/* 5. a new switch while the start tail of the last one waits */
+static void scenario_tail_takeover(void) {
+    printf("[-] 5. a switch while the last start tail waits: the tail goes out first, at its time\n");
+    reset_to("-1");
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "the start is accepted");
+    pump_until(NULL, "send av/Input", 3000);
+    long sw = at("progress A running 6/6 'Activity switched' error=0 failed=-1");
+    pump_until(NULL, "progress A running 0/0 'Transition completed' error=0 failed=1", 1000);
+    check(orch_switch_activity("B", 0, NULL, 0) == 0, "A to B while tv/Menu still waits");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send tv/PowerOn | send av/PowerOn | send tv/InputHdmi1 | send tv/Missing | send av/Input | "
+                      "send tv/Menu | send av/Stop | send box/PowerOn | send tv/PowerOff | send av/PowerOff | "
+                      "send box/Home | send box/Input",
+              "A's tail step (tv/Menu) goes out before B's steps");
+    long menu = at("send tv/Menu");
+    char what[128];
+    snprintf(what, sizeof(what), "tv/Menu at its planned time, 300 ms after Switched (%ld)", menu - sw);
+    check(sw >= 0 && menu - sw == 300, what);
+    check_gap("send tv/Menu", "send av/Stop", 50);
+    check(count_prefix("progress B starting 1/7 'Tail of the last switch: Delay ") == 1,
+          "a frame for the leading wait of the tail (until tv/Menu is due)");
+    check_seq("progress B starting 2/7", "progress B starting 2/7 'Tail of the last switch: tv Menu' error=0 failed=-1",
+              "the tail step's frame names it");
+    check_seq("progress B starting 3/7", "progress B starting 3/7 'av Stop' error=0 failed=-1",
+              "then B's own steps, counted after the tail");
+}
+
+/* 6. Help */
+static void scenario_help(void) {
+    printf("[-] 6. Help: the waiting tail first, then the start sequence as from PowerOff\n");
+    reset_to("-1");
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "the start is accepted");
+    pump_until(NULL, "send av/Input", 3000);
+    pump_until(NULL, "progress A running 0/0 'Transition completed' error=0 failed=1", 1000);
+    orch_toggle_t toggles[4];
+    orch_help_device_t devs[4];
+    size_t nt = 0, nd = 0;
+    check(orch_repair_activity("B", 0, toggles, 4, &nt, devs, 4, &nd, NULL, 0) == -3, "Help for another activity: -3");
+    rec_clear();
+    check(orch_repair_activity("A", 0, toggles, 4, &nt, devs, 4, &nd, NULL, 0) == 0, "Help for A is accepted");
+    check(nt == 1 && strcmp(toggles[0].device_id, "av") == 0, "the toggle without a state is asked about, not sent");
+    check(nd == 2 && devs[0].action == ORCH_HELP_SENT && devs[1].action == ORCH_HELP_ASK, "the devices and what was done");
+    check(orch_repair_activity("A", 0, toggles, 4, &nt, devs, 4, &nd, NULL, 0) == -2, "Help while Help runs: -2");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send tv/Menu | send repair tv/PowerOn | send repair tv/InputHdmi1 | send repair tv/Missing | "
+                      "send repair av/Input | send repair tv/Menu",
+              "the waiting tail (tv/Menu) first, then Help's steps with origin repair, the toggle left out");
+    check_seq("state", "state starting A busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+                       "state running A busy=0 sending=0 queued=null",
+              "activity_state: starting, running at Switched, sending false");
+    check_seq("progress A starting 0/", "progress A starting 0/7 'Help: re-sending the activity's commands' error=0 failed=-1",
+              "Help's first frame counts the tail and its own steps");
+    check_gap("send repair tv/PowerOn", "send repair tv/InputHdmi1", 100 + 200);
+    check(strcmp(orch_get_current_activity(), "A") == 0, "still A");
+}
+
+/* 7. cancel */
+static void scenario_cancel(void) {
+    printf("[-] 7. a cancel during a start and during a power off\n");
+    reset_to("-1");
+    orch_switch_activity("A", 0, NULL, 0);
+    pump_until(NULL, "send av/PowerOn", 1000);
+    orch_cancel();
+    pump_for(700);
+    check(strcmp(orch_get_current_activity(), "-1") == 0 && orch_get_state() == ORCH_STATE_IDLE && !orch_is_sending(),
+          "a cancelled start: back in PowerOff, nothing sent any more");
+    check_seq("send", "send tv/PowerOn | send av/PowerOn", "nothing after the cancel");
+    check(access("/tmp/activity_target", F_OK) != 0, "/tmp/activity_target is gone");
+    check_seq("progress -1", "progress -1 idle 0/0 'Sequence cancelled' error=0 failed=-1", "the cancel frame");
+
+    reset_to("B");
+    orch_power_off(0, NULL, 0);
+    pump_until(NULL, "send box/PowerOff", 1000);
+    orch_cancel();
+    check(strcmp(orch_get_current_activity(), "-1") == 0 && orch_get_state() == ORCH_STATE_IDLE,
+          "a cancelled power off ends as PowerOff");
+}
+
+/* 8. a device-power job, and a switch asked during it */
+static void scenario_device_job(void) {
+    printf("[-] 8. a device-power job; a switch asked during it starts when its warm-up begins\n");
+    reset_to("-1");
+    orch_device_power_info_t info;
+    check(orch_power_device("tv", 1, 0, &info, NULL) == 0 && info.job_id > 0 && info.step_count == 2,
+          "the job is accepted");
+    check(orch_get_state() == ORCH_STATE_IDLE && orch_is_sending(), "the state stays idle; sending");
+    check(orch_switch_activity("A", 0, NULL, 0) == 1, "a switch during the job's command: queued");
+    pump_until(NULL, "send tv/PowerOn", 1000);
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send tv/PowerOn | send tv/PowerOn | send av/PowerOn | send tv/InputHdmi1 | send tv/Missing | "
+                      "send av/Input | send tv/Menu",
+              "the job's command, then A's start (the stand-in plan does not read the warm-up hint)");
+    check_seq("warm", "warm tv on rest>0=1", "the switch counts tv as on, with the rest of its warm-up");
+    check_at("warm tv on rest>0=1", 100);
+    check_gap("warm tv on rest>0=1", "progress A starting 0/6 'Starting switch...' error=0 failed=-1", 0);
+    check_seq("progress A starting 0/", "progress A starting 0/6 'Starting switch...' error=0 failed=-1",
+              "no frames for the job; the switch's frames start when it takes over");
+    check_seq("state", "state idle -1 busy=0 sending=1 queued=null | state idle -1 busy=0 sending=1 queued=A | "
+                       "state starting -1 busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+                       "state running A busy=0 sending=0 queued=null",
+              "activity_state: sending for the job, the queued switch, then the switch");
+}
+
+/* 9. one pass at a time */
+/* one pass, the clock stays; the sends it made, joined with " | " */
+static void one_pass(char *sent, size_t len) {
+    int before = count_prefix("send");
+    queue_lock();
+    orch_tick_locked();
+    queue_unlock();
+    sent[0] = '\0';
+    pthread_mutex_lock(&s_rec_lock);
+    for (int i = 0, n = 0; i < s_nrec; i++) {
+        if (strncmp(s_rec[i].text, "send", 4) != 0 || n++ < before) continue;
+        size_t l = strlen(sent);
+        snprintf(sent + l, len - l, "%s%s", l ? " | " : "", s_rec[i].text);
+    }
+    pthread_mutex_unlock(&s_rec_lock);
+}
+
+/* the main step's wait is over (it is cut short, not waited out) */
+static void main_wait_over(void) {
+    queue_lock();
+    g_next_deadline_ms = get_now_ms() - 1;
+    queue_unlock();
+}
+
+static void scenario_same_pass(void) {
+    printf("[-] 9. one pass at a time: the tail track first, then the main track\n");
+    char sent[512], what[160];
+    reset_to("A");
+    check(orch_switch_activity("C", 0, NULL, 0) == 0, "A to C is accepted");
+    one_pass(sent, sizeof(sent));
+    check(strcmp(sent, "send av/Stop") == 0, "the first pass sends the first step");
+    main_wait_over();
+    one_pass(sent, sizeof(sent));
+    check(sent[0] == '\0', "the stop's Switched marker: nothing goes out in its pass, its tail step due at once included");
+    one_pass(sent, sizeof(sent));
+    check(strcmp(sent, "send tv/PowerOff | send box/PowerOn") == 0,
+          "the next pass: the tail step due at the marker, then the main step after the marker");
+    /* a command without a delay: the next step waits 50 ms from the end of its send */
+    snprintf(what, sizeof(what), "a command without a delay: the next step in 50 ms (%lld after the pass began)",
+             (long long)(g_next_deadline_ms - s_now_ms));
+    check(g_next_deadline_ms == s_now_ms + 50, what);
+    /* both tracks due in the same pass: the waiting tail step (planned 10 s on) and the main step */
+    queue_lock();
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (strcmp(g_bg_queue[b].step.command_name, "Light") == 0) g_bg_queue[b].target_time_ms = get_now_ms() - 1;
+    }
+    g_next_deadline_ms = get_now_ms() - 1;
+    queue_unlock();
+    one_pass(sent, sizeof(sent));
+    check(strcmp(sent, "send lamp/Light | send box/Home") == 0,
+          "a tail step and a main step due in the same pass: the tail step first");
+    pump_until(idle_now, NULL, 3000);
+    check_seq("send", "send av/Stop | send tv/PowerOff | send box/PowerOn | send lamp/Light | send box/Home | send box/Input",
+              "the commands, in order");
+    check(strcmp(orch_get_current_activity(), "C") == 0, "C is running");
+}
+
+static void run_all(void) {
+    scenario_start();
+    scenario_stop_tail();
+    scenario_queue();
+    scenario_power_off_during_start();
+    scenario_tail_takeover();
+    scenario_help();
+    scenario_cancel();
+    scenario_device_job();
+    scenario_same_pass();
+}
+
+int main(void) {
+    sandbox_make();
+    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"}]}");
+    orch_set_progress_callback(on_progress, NULL);
+
+    plan_t *p = plan("-1", "A");
+    main_step(p, STEP_ACT_DEVICE_CMD, "tv", "PowerOn", 100);
+    main_step(p, STEP_ACT_DEVICE_CMD, "av", "PowerOn", 150);
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 200);
+    main_step(p, STEP_ACT_DEVICE_CMD, "tv", "InputHdmi1", 50);
+    main_step(p, STEP_ACT_DEVICE_CMD, "tv", "Missing", 60);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    tail_step(p, 4, 0, "av", "Input", 80);
+    tail_step(p, 4, 300, "tv", "Menu", 50);
+
+    p = plan("A", "B");
+    main_step(p, STEP_ACT_DEVICE_CMD, "av", "Stop", 100);
+    main_step(p, STEP_ACT_STOP_SWITCHED, NULL, NULL, 0);
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "PowerOn", 300);
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "Home", 100);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    tail_step(p, 1, 50, "tv", "PowerOff", 100);
+    tail_step(p, 1, 150, "av", "PowerOff", 100);
+    tail_step(p, 4, 0, "box", "Input", 100);
+
+    p = plan("B", "C");
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "Off", 100);
+    main_step(p, STEP_ACT_DELAY, NULL, NULL, 600);
+    main_step(p, STEP_ACT_DEVICE_CMD, "tv", "PowerOn", 100);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+
+    p = plan("C", "A");
+    main_step(p, STEP_ACT_DEVICE_CMD, "tv", "Start", 100);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+
+    p = plan("A", "C");
+    main_step(p, STEP_ACT_DEVICE_CMD, "av", "Stop", 100);
+    main_step(p, STEP_ACT_STOP_SWITCHED, NULL, NULL, 0);
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "PowerOn", 0);
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "Home", 100);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    tail_step(p, 1, 0, "tv", "PowerOff", 100);
+    tail_step(p, 1, 10000, "lamp", "Light", 100);
+    tail_step(p, 4, 0, "box", "Input", 100);
+
+    p = plan("B", "-1");
+    main_step(p, STEP_ACT_DEVICE_CMD, "box", "PowerOff", 300);
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+
+    run_all();
+    reset_to("-1");
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
+    cJSON_Delete(s_acts);
+    if (g_fails) {
+        printf("[!] %d check(s) failed\n", g_fails);
+        return 1;
+    }
+    printf("[+] Activity transitions, order and timing: all checks passed\n");
+    return 0;
+}

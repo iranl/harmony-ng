@@ -82,18 +82,18 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
-| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py` | asserted | |
-| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py` | asserted | |
+| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c` | asserted | |
+| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
 | 4.4b Power one device | `test_device_power.py`, `test_orch_trace.c` | asserted | |
-| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c` | asserted | |
+| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c`, `test_orch_machine.c` | asserted | |
 | 4.6 Save an activity | `test_activity_save_match.py`, `test_save_json_types.py`, `test_sanitize_activity_steps.c` | asserted | |
 | 4.6a Activity inputs | `test_input_switching.py`, `test_device_inputs_hub.py` | asserted | |
 | 4.7 Delete an activity | `test_orchestrator_tail.py`, `test_activity_queue.py`, `test_device_delete_in_use.py` | asserted | |
 | 4.8 Test a sequence | `test_activity_test_sequence.py` | asserted | |
 | 4.9 Progress webhook | `test_ws_events.py`, `test_auth_hardening.py` | asserted | |
 | 4.10 Reload, sync | `test_config_cache_race.py`, `test_orchestrator_tail.py` | partly | that a file changed by hand is used after a reload |
-| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py` | asserted | |
+| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |

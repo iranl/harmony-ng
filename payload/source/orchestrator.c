@@ -119,9 +119,47 @@ static void warm_remove(const char *id);
 static size_t warm_hint(orch_warm_t *hint);
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
 
+/*
+ * The activity transition as a state machine (docs/ACTIVITY_FSM_DESIGN.md 3). The activity's
+ * state is g_state: Idle and Running between transitions, Starting or Stopping (by the target)
+ * while one runs. A transition runs on two tracks, each one step at a time, both driven by
+ * orch_tick_locked() at every pass of the main loop:
+ *
+ *   main track (g_queue, step i = g_current_step):
+ *     None ──orch_enqueue_steps()──> Due(0)
+ *     Due(i), command or delay ──sent──> Timed(i+1) ──hold and delay of step i over──> Due(i+1)
+ *       (i moves on when the step goes out, past the steps that go with it: the rest of a macro
+ *       that stopped, or of an input menu walk that failed)
+ *     Due(i), Switched marker ──anchors its tail──> Due(i+1) at the next pass
+ *       (the start's marker also changes the activity; the stop's only anchors its tail)
+ *     Due(past the last step) ──the transition ends (Running or Idle)──> None,
+ *       or Due(0) of the queued request when one starts
+ *     any ──cancel──> None
+ *
+ *   tail track (g_bg_queue, the steps after the two Switched markers, each on its own):
+ *     Anchor ──its marker is reached──> Timed ──its time──> Due ──sent──> Sent
+ *     Anchor, Timed ──a new transition takes it (orch_take_pending_tail)──> Sent
+ *
+ * Part 2 of roadmap 3.2 adds WaitAck after a send, Repair and Failed; roadmap 3.6 adds WaitState.
+ */
+typedef enum {
+    ORCH_STEP_NONE,  /* no sequence (g_queue_len 0) */
+    ORCH_STEP_DUE,   /* step g_current_step goes out at the next pass; past the last step: the end */
+    ORCH_STEP_TIMED, /* a step went out: its hold and delay run to g_next_deadline_ms, then step
+                      * g_current_step, already the next one, is Due */
+} orch_step_state_t;
+
+typedef enum {
+    ORCH_TAIL_ANCHOR, /* its Switched marker is not reached yet: no time */
+    ORCH_TAIL_TIMED,  /* waits for its time */
+    ORCH_TAIL_DUE,    /* its time has come */
+    ORCH_TAIL_SENT,   /* gone out, or taken by the next transition, or dropped with its macro */
+} orch_tail_state_t;
+
 static orch_step_t g_queue[ORCH_MAX_STEPS];
 static size_t g_queue_len = 0;
 static size_t g_current_step = 0;
+static orch_step_state_t g_step_state = ORCH_STEP_NONE;
 static uint64_t g_next_deadline_ms = 0;
 
 static orch_bg_step_t g_bg_queue[ORCH_MAX_STEPS];
@@ -129,12 +167,52 @@ static orch_bg_step_t g_bg_queue[ORCH_MAX_STEPS];
 static void hold_release(void);
 static int hold_active(void);
 static size_t g_bg_len = 0;
-static uint64_t g_t_switched_step1 = 0;
-static uint64_t g_t_switched_step4 = 0;
 /* A background step is claimed (marked executed) under this lock before it is sent: a new
  * transition, which may start on a request thread, takes the steps still waiting into its own
  * queue (orch_take_pending_tail), and no step may go out twice */
 static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The main track's moves (queue lock held): a new sequence, its end or cancel, the next step due
+ * (after a Switched marker), the wait after a step that went out. orch_tick_locked() itself makes
+ * the other changes: it moves g_current_step on after a send, and Timed to Due when the wait is over. */
+static void main_track_start(size_t count) {
+    g_queue_len = count;
+    g_current_step = 0;
+    g_step_state = count ? ORCH_STEP_DUE : ORCH_STEP_NONE;
+}
+
+static void main_track_clear(void) {
+    g_queue_len = 0;
+    g_current_step = 0;
+    g_step_state = ORCH_STEP_NONE;
+}
+
+static void main_track_next(void) {
+    g_current_step++;
+    g_step_state = ORCH_STEP_DUE;
+}
+
+static void main_track_wait(uint64_t until_ms) {
+    g_next_deadline_ms = until_ms;
+    g_step_state = ORCH_STEP_TIMED;
+}
+
+/* A tail step's state at now (g_bg_lock held) */
+static orch_tail_state_t tail_state(const orch_bg_step_t *b, uint64_t now) {
+    if (b->executed) return ORCH_TAIL_SENT;
+    if (!b->target_time_ms) return ORCH_TAIL_ANCHOR;
+    return now >= b->target_time_ms ? ORCH_TAIL_DUE : ORCH_TAIL_TIMED;
+}
+
+/* A Switched marker is reached at now: the tail steps anchored on it (1: the stop's, 4: the
+ * start's) get their times */
+static void tail_anchor(int anchor, uint64_t now) {
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (g_bg_queue[b].anchor_step == anchor) g_bg_queue[b].target_time_ms = now + g_bg_queue[b].relative_offset_ms;
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
 
 /* Steps of the running transition whose command could not be sent */
 static int g_failed_steps = 0;
@@ -317,8 +395,7 @@ static void orch_config_sink(const hub_event_t *ev, void *user) {
 }
 
 int orch_init(void) {
-    g_queue_len = 0;
-    g_current_step = 0;
+    main_track_clear();
     g_next_deadline_ms = 0;
     g_bg_len = 0;
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -498,8 +575,7 @@ static void cancel_locked(void) {
     hw_ir_cancel(IR_PORT_ALL);
     clear_activity_target();
     /* empty the queues first, so the state event below says nothing is being sent */
-    g_queue_len = 0;
-    g_current_step = 0;
+    main_track_clear();
     g_device_job[0] = '\0';
     g_warm_n = 0;
     pthread_mutex_lock(&g_bg_lock);
@@ -533,9 +609,7 @@ int orch_enqueue_steps(const orch_step_t *steps, size_t count) {
     queue_lock();
     hold_release(); /* a key a step of the transition before still holds */
     memcpy(g_queue, steps, count * sizeof(orch_step_t));
-    g_queue_len = count;
-    g_current_step = 0;
-    g_next_deadline_ms = get_now_ms();
+    main_track_start(count);
     queue_unlock();
     return 0;
 }
@@ -549,8 +623,6 @@ static void orch_enqueue_bg_steps(const orch_bg_step_t *bg_steps, size_t count) 
     } else {
         g_bg_len = 0;
     }
-    g_t_switched_step1 = 0;
-    g_t_switched_step4 = 0;
     pthread_mutex_unlock(&g_bg_lock);
 }
 
@@ -928,11 +1000,10 @@ static void bg_end_macro(uint16_t group) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
-static int orch_tick_locked(void) {
-    uint64_t now = get_now_ms();
-    int holding = hold_service(now);
-
-    /* Process background queue: each due step is claimed under the lock, then sent */
+/* The tail track: the tail steps that are due (at most ORCH_BG_STEPS_PER_PASS, the rest at the
+ * next pass) are claimed under g_bg_lock, then sent, in queue order. When none is left the track
+ * ends (sending false, if the main track has ended too). */
+static void tail_track_run(uint64_t now) {
     if (g_bg_len > 0) {
         int any_pending = 0;
         /* the rest goes out in the next pass, after the events of these left the bus */
@@ -945,9 +1016,9 @@ static int orch_tick_locked(void) {
             pthread_mutex_lock(&g_bg_lock);
             len = g_bg_len;
             for (size_t b = 0; b < g_bg_len; b++) {
-                if (g_bg_queue[b].executed) continue;
-                if (!found && sent < ORCH_BG_STEPS_PER_PASS && g_bg_queue[b].target_time_ms > 0 &&
-                    now >= g_bg_queue[b].target_time_ms) {
+                orch_tail_state_t ts = tail_state(&g_bg_queue[b], now);
+                if (ts == ORCH_TAIL_SENT) continue;
+                if (!found && sent < ORCH_BG_STEPS_PER_PASS && ts == ORCH_TAIL_DUE) {
                     due = g_bg_queue[b].step;
                     due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
@@ -977,7 +1048,7 @@ static int orch_tick_locked(void) {
             pthread_mutex_lock(&g_bg_lock);
             g_bg_len = 0;
             pthread_mutex_unlock(&g_bg_lock);
-            if (g_queue_len == 0) {
+            if (g_step_state == ORCH_STEP_NONE) {
                 /* the last background step went out: publish sending false */
                 pthread_mutex_lock(&g_act_lock);
                 set_state(g_state);
@@ -989,56 +1060,116 @@ static int orch_tick_locked(void) {
             }
         }
     }
+}
 
-    if (g_queue_len == 0) {
+/* Due(i), a Switched marker (the stop's: STEP_ACT_STOP_SWITCHED, or the start's): its tail steps
+ * get their times; at the start's, the target becomes the current activity, Running or Idle. The
+ * next step is due at the next pass. */
+static void step_marker(const orch_step_t *step, uint64_t now) {
+    if (step->type == STEP_ACT_STOP_SWITCHED) {
+        tail_anchor(1, now);
+        main_track_next();
+        return;
+    }
+    tail_anchor(4, now);
+    pthread_mutex_lock(&g_act_lock);
+    strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
+    save_current_activity(g_current_act);
+    clear_activity_target();
+    set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
+    pthread_mutex_unlock(&g_act_lock);
+
+    if (g_progress_cb) {
+        g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
+                      (int)g_queue_len, "Activity switched", 0, -1, g_cb_user_data);
+    }
+    main_track_next();
+}
+
+/* Due past the last step: the main track ends. An activity transition ends in its target
+ * (Running or Idle, "Transition completed"), a device-power job in the activity it ran in; then
+ * the request queued behind it starts. Returns 1 while something is still to be sent. */
+static int sequence_end(void) {
+    /* the main queue is done: empty it before the state event, so the event says whether
+     * background steps are still to be sent */
+    main_track_clear();
+    if (g_device_job[0]) {
+        /* a device-power job: no activity changed, so no "Transition completed" frame; the state
+         * event below says nothing is being sent any more */
+        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent", g_device_job, g_device_job_on ? "on" : "off",
+                 g_failed_steps);
+        if (g_failed_steps > 0) {
+            HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
+        }
+        g_device_job[0] = '\0';
+        pthread_mutex_lock(&g_act_lock);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        if (g_recheck_current && g_bg_len == 0) {
+            g_recheck_current = 0;
+            orch_check_current_known();
+        }
+        /* a switch queued behind the job takes over the devices it powered (g_warm, kept until
+         * here: switch_activity_locked() counts them as on or off), then the list ends */
+        orch_start_queued();
+        g_warm_n = 0;
+        return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
+    }
+    pthread_mutex_lock(&g_act_lock);
+    if (g_state != ORCH_STATE_RUNNING && g_state != ORCH_STATE_IDLE) {
+        strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
+        save_current_activity(g_current_act);
+        set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
+    } else {
+        set_state(g_state); /* after a Switched marker: publishes sending false when nothing is left */
+    }
+    char reached[sizeof(g_current_act)];
+    snprintf(reached, sizeof(reached), "%s", g_current_act);
+    orch_state_t reached_state = g_state;
+    pthread_mutex_unlock(&g_act_lock);
+    clear_activity_target();
+
+    if (g_progress_cb) {
+        g_progress_cb(reached, reached_state, 0, 0, "Transition completed", 0, g_failed_steps, g_cb_user_data);
+    }
+    if (g_failed_steps > 0) {
+        HUB_LOG_WARN("Orch: %d step(s) of the switch to %s could not be sent", g_failed_steps, reached);
+    }
+    if (g_recheck_current && g_bg_len == 0) {
+        g_recheck_current = 0;
+        orch_check_current_known();
+    }
+    orch_start_queued();
+    return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
+}
+
+/* One pass of the machine (queue lock held): the held keys, then the tail track, then at most
+ * one move of the main track: at Due(i) a Switched marker, or a command or a delay that goes out
+ * (then Timed for its hold and delay); at Due past the last step, the end. Returns 1 while
+ * something is still to be sent. */
+static int orch_tick_locked(void) {
+    uint64_t now = get_now_ms();
+    int holding = hold_service(now);
+
+    tail_track_run(now);
+
+    if (g_step_state == ORCH_STEP_NONE) {
         return (g_bg_len > 0 || holding) ? 1 : 0;
     }
 
-    if (now < g_next_deadline_ms) {
-        return 1;
+    if (g_step_state == ORCH_STEP_TIMED) {
+        if (now < g_next_deadline_ms) return 1;
+        g_step_state = ORCH_STEP_DUE; /* the hold and delay are over */
     }
 
     if (g_current_step < g_queue_len) {
         const orch_step_t *step = &g_queue[g_current_step];
-        if (step->type == STEP_ACT_STOP_SWITCHED) {
-            pthread_mutex_lock(&g_bg_lock);
-            g_t_switched_step1 = now;
-            for (size_t b = 0; b < g_bg_len; b++) {
-                if (g_bg_queue[b].anchor_step == 1) {
-                    g_bg_queue[b].target_time_ms = g_t_switched_step1 + g_bg_queue[b].relative_offset_ms;
-                }
-            }
-            pthread_mutex_unlock(&g_bg_lock);
-            g_current_step++;
-            g_next_deadline_ms = now;
+        if (step->type == STEP_ACT_STOP_SWITCHED || step->type == STEP_ACT_SWITCHED) {
+            step_marker(step, now);
             return 1;
-        } else if (step->type == STEP_ACT_SWITCHED) {
-            pthread_mutex_lock(&g_bg_lock);
-            g_t_switched_step4 = now;
-            for (size_t b = 0; b < g_bg_len; b++) {
-                if (g_bg_queue[b].anchor_step == 4) {
-                    g_bg_queue[b].target_time_ms = g_t_switched_step4 + g_bg_queue[b].relative_offset_ms;
-                }
-            }
-            pthread_mutex_unlock(&g_bg_lock);
-            pthread_mutex_lock(&g_act_lock);
-            strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
-            save_current_activity(g_current_act);
-            clear_activity_target();
-            set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
-            pthread_mutex_unlock(&g_act_lock);
-
-            if (g_progress_cb) {
-                g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
-                              (int)g_queue_len, "Activity switched", 0, -1, g_cb_user_data);
-            }
-            g_current_step++;
-            g_next_deadline_ms = now;
-            return 1;
-        } else {
-            ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
-                   g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
         }
+        ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
+               g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
         /* A partial menu operation (including cancel) has no known destination.
          * A rejected arrow must never be followed by a blind OK press. */
         int step_rc;
@@ -1088,7 +1219,7 @@ static int orch_tick_locked(void) {
         /* a held key: the delay runs from its release */
         if (step_rc == 0 && step->type == STEP_ACT_DEVICE_CMD && step->hold_ms > 0)
             delay += hw_hold_clamp_ms((long)step->hold_ms);
-        g_next_deadline_ms = get_now_ms() + delay;
+        main_track_wait(get_now_ms() + delay);
 
         if (g_progress_cb && !g_device_job[0]) {
             g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
@@ -1112,59 +1243,7 @@ static int orch_tick_locked(void) {
         }
         return 1;
     }
-
-    /* the main queue is done: empty it before the state event, so the event says whether
-     * background steps are still to be sent */
-    g_queue_len = 0;
-    g_current_step = 0;
-    if (g_device_job[0]) {
-        /* a device-power job: no activity changed, so no "Transition completed" frame; the state
-         * event below says nothing is being sent any more */
-        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent", g_device_job, g_device_job_on ? "on" : "off",
-                 g_failed_steps);
-        if (g_failed_steps > 0) {
-            HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
-        }
-        g_device_job[0] = '\0';
-        pthread_mutex_lock(&g_act_lock);
-        set_state(g_state);
-        pthread_mutex_unlock(&g_act_lock);
-        if (g_recheck_current && g_bg_len == 0) {
-            g_recheck_current = 0;
-            orch_check_current_known();
-        }
-        /* a switch queued behind the job takes over the devices it powered (g_warm, kept until
-         * here: switch_activity_locked() counts them as on or off), then the list ends */
-        orch_start_queued();
-        g_warm_n = 0;
-        return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
-    }
-    pthread_mutex_lock(&g_act_lock);
-    if (g_state != ORCH_STATE_RUNNING && g_state != ORCH_STATE_IDLE) {
-        strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
-        save_current_activity(g_current_act);
-        set_state((strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
-    } else {
-        set_state(g_state); /* after a Switched marker: publishes sending false when nothing is left */
-    }
-    char reached[sizeof(g_current_act)];
-    snprintf(reached, sizeof(reached), "%s", g_current_act);
-    orch_state_t reached_state = g_state;
-    pthread_mutex_unlock(&g_act_lock);
-    clear_activity_target();
-
-    if (g_progress_cb) {
-        g_progress_cb(reached, reached_state, 0, 0, "Transition completed", 0, g_failed_steps, g_cb_user_data);
-    }
-    if (g_failed_steps > 0) {
-        HUB_LOG_WARN("Orch: %d step(s) of the switch to %s could not be sent", g_failed_steps, reached);
-    }
-    if (g_recheck_current && g_bg_len == 0) {
-        g_recheck_current = 0;
-        orch_check_current_known();
-    }
-    orch_start_queued();
-    return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
+    return sequence_end();
 }
 
 static int orch_compile_transition(const char *target_id) {
@@ -1537,7 +1616,7 @@ static void warm_set(const char *id, int on, uint64_t ready_ms) {
  * it. Queue lock held. */
 static uint32_t job_left_ms(void) {
     uint64_t left = 0, now = get_now_ms();
-    if (g_next_deadline_ms > now) left += g_next_deadline_ms - now;
+    if (g_step_state == ORCH_STEP_TIMED && g_next_deadline_ms > now) left += g_next_deadline_ms - now;
     for (size_t i = g_current_step; i < g_queue_len; i++) {
         left += (g_queue[i].delay_ms ? g_queue[i].delay_ms : 50) + g_queue[i].hold_ms;
     }

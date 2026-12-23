@@ -148,6 +148,8 @@ const es: Catalog = {
     state_on: 'Encendido',
     state_off: 'Apagado',
     state_unknown: 'Estado desconocido',
+    state_open: 'Abierto',
+    state_closed: 'Cerrado',
     state_volume: 'Vol {volume}',
     state_muted: 'Silenciado',
     state_playing: 'Reproduciendo',

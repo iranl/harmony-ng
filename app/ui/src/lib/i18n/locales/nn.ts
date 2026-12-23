@@ -149,6 +149,8 @@ const nn: Catalog = {
     state_on: 'På',
     state_off: 'Av',
     state_unknown: 'Ukjend tilstand',
+    state_open: 'Open',
+    state_closed: 'Lukka',
     state_volume: 'Vol {volume}',
     state_muted: 'Dempa',
     state_playing: 'Spelar',

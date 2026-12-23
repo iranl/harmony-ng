@@ -149,6 +149,8 @@ const it: Catalog = {
     state_on: 'Acceso',
     state_off: 'Spento',
     state_unknown: 'Stato sconosciuto',
+    state_open: 'Aperto',
+    state_closed: 'Chiuso',
     state_volume: 'Vol {volume}',
     state_muted: 'Muto',
     state_playing: 'In riproduzione',
