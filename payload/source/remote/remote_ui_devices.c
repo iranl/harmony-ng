@@ -407,10 +407,11 @@ static bool receiver_two_lines(void) {
     return g_receiver.mode[0] && (g_receiver.signal[0] || g_receiver.input[0]);
 }
 
-/* The panel with two lines, on every page */
+/* The panel with two lines, on every page. 36 px leave room for five rows of buttons in the
+ * themes with a gesture handle, three in Original (normal size). */
 static int receiver_panel_h(void) {
-    int h = 2 * rcv_small_font()->height + 10;
-    return h < 40 ? 40 : h;
+    int h = 2 * rcv_small_font()->height + 6;
+    return h < 36 ? 36 : h;
 }
 
 bool receiver_row_is(const char *device_id) {
