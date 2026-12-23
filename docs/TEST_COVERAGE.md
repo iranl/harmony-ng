@@ -69,7 +69,7 @@ The number is the section of API.md.
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
 | 2.3 Apply an update: signature, digests, full flash, power cut | `test_update_apply.py`, `test_ota_verify.c`, `test_update_downloads.py`, `test_update_sh.py` | asserted | |
 | 2.3 Apply an update: kernel and root file system | `test_update_kernel6.py`, `test_flash_image.c`, `test_kernel_incomplete_gates.py` | asserted | |
-| 2.3 Apply an update: goes back when the new version does not work | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
+| 2.3 Apply an update: goes back when the new version does not work or cannot be put in place | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
 | 2.3 Apply an update: not during an activity switch | `test_update_activity_guard.py`, `test_update_reboot_waits.py` | asserted | |
 | 2.4 Development builds | `test_update_dev_api.py`, `test_update_dev_channel.py`, `test_dev_ota_workflow.py`, `test_publish_dev_ota.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |

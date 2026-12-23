@@ -5802,8 +5802,8 @@ paths:
                       to: {type: string, description: "The version the Hub went back to, equal to current_version"}
                       reason:
                         type: string
-                        enum: [hub_daemon, hub_rf, hub_btstack, restarts, starts]
-                        description: The service that was not up, restarts (one kept restarting) or starts (the Hub was started again too often before the version had worked for 2 minutes)
+                        enum: [hub_daemon, hub_rf, hub_btstack, restarts, starts, files]
+                        description: The service that was not up, restarts (one kept restarting), starts (the Hub was started again too often before the version had worked for 2 minutes) or files (not every new file could be put in place)
                   ota_installable:
                     type: boolean
                     description: false when remote_version is shown but installed with the release bundle only (another major version, or published so; docs/API.md 2.1)
