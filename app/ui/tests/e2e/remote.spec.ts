@@ -357,14 +357,32 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   expect(keys.y + keys.height).toBeLessThanOrEqual(tabs.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  // The row fades at its end while there is more, except under the keyboard's focus ring.
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
+
   // The keyboard reaches the row and scrolls it to the last device.
   const last = states.getByText('Example App').last();
   await expect(last).not.toBeInViewport();
   await page.getByRole('button', { name: 'Turn off' }).focus();
   await page.keyboard.press('Tab');
   await expect(states).toBeFocused();
+  await expect(states).toHaveCSS('mask-image', 'none');
   for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
   await expect(last).toBeInViewport();
+  await states.blur();
+  await expect(states).toHaveCSS('mask-image', 'none');
+
+  // A strip that comes back starts at its beginning, so it fades again.
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ device, removed: true })),
+  });
+  await expect(states).toHaveCount(0);
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
 test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
