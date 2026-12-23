@@ -1258,6 +1258,7 @@ static cJSON *ds_audio_locked(void) {
         cJSON *o = cJSON_CreateObject();
         if (!o) break;
         cJSON_AddStringToObject(o, "device", e->id);
+        if (f->set & DS_F_INPUT) cJSON_AddStringToObject(o, "input", f->input);
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
         if (f->set & DS_F_MUTED) cJSON_AddBoolToObject(o, "muted", f->muted);
         if (f->set & DS_F_VOLUME_TEXT) cJSON_AddStringToObject(o, "volumeText", f->volume_text);

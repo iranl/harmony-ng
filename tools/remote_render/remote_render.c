@@ -55,7 +55,7 @@ static void usage(void) {
         "  --no-hub          show the RF link as lost\n"
         "  --link-loss PCT   share of link reports and Hub replies lost (default 0: four bars)\n"
         "  --hub-silent      show the link up but the Hub not answering\n"
-        "  --receiver L/M/S  what the running activity's last device reports: level (or muted), sound mode, signal\n"
+        "  --receiver L/M/S/I  what the running activity's last device reports: level (or muted), sound mode, signal, input\n"
         "  --sync DONE/TOTAL config sync progress (with --view sync)\n"
         "  --set LABEL=DIR   icon set for compare (repeatable)\n"
         "  --scale N         integer upscale of the output (default 1)\n"

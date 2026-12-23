@@ -3,7 +3,7 @@
 
 /*
  * The receiver on a remote's volume keys (RF_MSG_RECEIVER_INFO, rf_proto.h): its volume, mute,
- * sound mode and incoming signal, for the remote's screen.
+ * sound mode, input and incoming signal, for the remote's screen.
  *
  * hub_daemon writes what the devices report to RF_RECEIVER_STATE_FILE (device_state.c). The
  * device a remote shows is the one its own VolumeUp key reaches in the running activity
@@ -26,6 +26,7 @@ typedef struct {
     char level[RF_RCV_LEVEL_LEN + 1];
     char mode[RF_RCV_TEXT_LEN + 1];
     char signal[RF_RCV_TEXT_LEN + 1];
+    char input[RF_RCV_TEXT_LEN + 1];
 } rf_receiver_info_t;
 
 /* From the activity sync loop: reads a changed state file, works out what each remote should

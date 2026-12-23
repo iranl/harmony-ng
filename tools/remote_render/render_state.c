@@ -191,7 +191,8 @@ void render_load(const render_options_t *o) {
         if (o->receiver && act && act->dev_count && act->devs[act->dev_count - 1] < g_rf_device_count) {
             g_receiver = (remote_receiver_t){ .shown = true, .percent = RF_RCV_NO_VOLUME };
             snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%.4s", g_rf_devices[act->devs[act->dev_count - 1]].id);
-            sscanf(o->receiver, "%11[^/]/%23[^/]/%23[^\n]", g_receiver.level, g_receiver.mode, g_receiver.signal);
+            sscanf(o->receiver, "%11[^/]/%23[^/]/%23[^/]/%23[^\n]", g_receiver.level, g_receiver.mode,
+                   g_receiver.signal, g_receiver.input);
             g_receiver.muted = !strcmp(g_receiver.level, "muted");
         }
         for (int i = 0; i < g_activity_count; i++) {

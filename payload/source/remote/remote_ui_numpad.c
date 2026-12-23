@@ -16,7 +16,7 @@
 #define NUMPAD_Y     70  /* below the heading */
 #define NUMPAD_GAP   6
 #define NUMPAD_CELL_W ((FB_WIDTH - 2 * NUMPAD_X - (NUMPAD_COLS - 1) * NUMPAD_GAP) / NUMPAD_COLS)
-#define NUMPAD_CELL_H ((ui_content_bottom() - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
+#define NUMPAD_CELL_H ((ui_content_bottom() - receiver_strip_h() - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
 
 /* In the stock layout: 1 to 9, then "-", 0 and Enter. The codes are those of the Companion's
  * number keys (rf_keymap.c map_button_code(): Number1..Number9, NumberPlus, Number0,
@@ -31,13 +31,19 @@ static const char *const k_labels[NUMPAD_KEYS] = {
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "0", NULL, /* NULL: STR_NUMPAD_ENTER */
 };
 
+/* The telephone keypad's rows: lower above the receiver's strip */
+static int phone_row_h(void) {
+    int h = (ui_content_bottom() - receiver_strip_h() - UI_CONTENT_Y) / NUMPAD_ROWS;
+    return h < 63 ? h : 63;
+}
+
 uint16_t numpad_key_code(int n) {
     return (n >= 0 && n < NUMPAD_KEYS) ? k_codes[n] : 0;
 }
 
 static void cell_rect(int n, int *x, int *y) {
     if(g_theme.telephone_keypad) {
-        *x=(n%3)*80;*y=UI_CONTENT_Y+(n/3)*63;return;
+        *x=(n%3)*80;*y=UI_CONTENT_Y+(n/3)*phone_row_h();return;
     }
     *x = NUMPAD_X + (n % NUMPAD_COLS) * (NUMPAD_CELL_W + NUMPAD_GAP);
     *y = NUMPAD_Y + (n / NUMPAD_COLS) * (NUMPAD_CELL_H + NUMPAD_GAP);
@@ -63,7 +69,7 @@ int numpad_key_at(int x, int y) {
         int cx, cy;
         cell_rect(n, &cx, &cy);
         if(g_theme.telephone_keypad && (n==9 || n==11))continue;
-        if (x >= cx && x < cx + (g_theme.telephone_keypad?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_theme.telephone_keypad?63:NUMPAD_CELL_H)) return n;
+        if (x >= cx && x < cx + (g_theme.telephone_keypad?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_theme.telephone_keypad?phone_row_h():NUMPAD_CELL_H)) return n;
     }
     return -1;
 }
@@ -82,21 +88,23 @@ void numpad_press(int n) {
 void render_numpad_screen(void) {
     if (g_theme.telephone_keypad) {
         const char *letters[] = {"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
+        int h = phone_row_h();
         for (int n = 0; n < NUMPAD_KEYS; n++) {
             if (n == 9 || n == 11) continue;
             int x, y;
             cell_rect(n, &x, &y);
             if (n == g_numpad_sel && ui_key_focus())
-                fb_draw_rect(x + 1, y + 1, 78, 61, RGB_WHITE);
+                fb_draw_rect(x + 1, y + 1, 78, h - 2, RGB_WHITE);
             const font_aa_t *digits = theme_keypad_font();
             const char *text = k_labels[n];
             int w = fb_text_width_aa(text, digits);
             fb_draw_text_aa(x + (80 - w) / 2, y + 1, text, RGB_WHITE, digits);
             w = fb_text_width_aa(letters[n], &g_font_main);
-            fb_draw_text_aa(x + (80 - w) / 2, y + 39, letters[n], RGB_WHITE, &g_font_main);
-            fb_fill_rect(x, y + 62, 80, 1, RGB_DIVIDER);
-            fb_fill_rect(x + 79, y, 1, 63, RGB_DIVIDER);
+            fb_draw_text_aa(x + (80 - w) / 2, y + h - 24, letters[n], RGB_WHITE, &g_font_main);
+            fb_fill_rect(x, y + h - 1, 80, 1, RGB_DIVIDER);
+            fb_fill_rect(x + 79, y, 1, h, RGB_DIVIDER);
         }
+        render_receiver_strip();
         return;
     }
     ui_label(14, UI_CONTENT_Y, 212, 28, tr(STR_NUMPAD), &g_font_title, RGB_TEAL, false);
@@ -123,4 +131,5 @@ void render_numpad_screen(void) {
         int w = fb_text_width_aa(fit, font);
         fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : n == 11 ? RGB_TEAL : RGB_WHITE, font);
     }
+    render_receiver_strip();
 }

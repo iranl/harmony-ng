@@ -173,17 +173,20 @@
  *           payload[8..18] = the volume on the device's own scale ("45.5", "-34 dB"; empty: none)
  *   MODE:   payload[2..24] = sound mode ("A.F.D. Multi", "Stereo")
  *   SIGNAL: payload[2..24] = incoming signal ("Dolby D+ 5.1")
+ *   INPUT:  payload[2..24] = the selected input, by its name on the Hub ("TV")
  * The remote shows an update once every part its flags announce is there. Without RF_RCV_SHOWN it
- * shows nothing; with RF_RCV_SAME_TEXTS it keeps the mode and the signal it has. Texts are UTF-8. */
+ * shows nothing; with RF_RCV_SAME_TEXTS it keeps the other texts it has. Texts are UTF-8. */
 #define RF_MSG_RECEIVER_INFO       0x49
 #define RF_RCV_PART_LEVEL          0
 #define RF_RCV_PART_MODE           1
 #define RF_RCV_PART_SIGNAL         2
+#define RF_RCV_PART_INPUT          3
 #define RF_RCV_SHOWN               0x01
 #define RF_RCV_MUTED               0x02
 #define RF_RCV_HAS_MODE            0x04
 #define RF_RCV_HAS_SIGNAL          0x08
 #define RF_RCV_SAME_TEXTS          0x10
+#define RF_RCV_HAS_INPUT           0x20
 #define RF_RCV_NO_VOLUME           0xFF
 #define RF_RCV_ID_LEN              4
 #define RF_RCV_LEVEL_LEN           11

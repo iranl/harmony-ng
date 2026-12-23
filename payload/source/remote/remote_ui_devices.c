@@ -363,50 +363,130 @@ int draw_receiver_level(int right, int cy, const font_aa_t *font) {
     return w;
 }
 
-/* Mode and signal in one line. When both do not fit the mode stays: it is what the user can change. */
+/* The parts that are there, with a dot between them */
+static void join_parts(char *out, size_t sz, const char *a, const char *b, const char *c) {
+    const char *part[3] = { a, b, c };
+    size_t n = 0;
+    out[0] = '\0';
+    for (int i = 0; i < 3; i++) {
+        if (!part[i][0] || n >= sz) continue;
+        n += (size_t)snprintf(out + n, sz - n, "%s%s", n ? " \xC2\xB7 " : "", part[i]);
+    }
+}
+
+/* Mode, input and signal in one line. What does not fit goes in this order: the input, then the
+ * signal; the mode stays, it is what the user can change. */
 void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w) {
-    char both[64];
-    const char *m = g_receiver.mode, *s = g_receiver.signal;
-    snprintf(both, sizeof(both), "%s%s%s", m, m[0] && s[0] ? " \xC2\xB7 " : "", s);
-    if (m[0] && s[0] && fb_text_width_aa(both, font) > max_w) snprintf(both, sizeof(both), "%s", m);
-    fb_fit_text_aa(out, sz, both, font, max_w);
+    char all[96];
+    const remote_receiver_t *r = &g_receiver;
+    join_parts(all, sizeof(all), r->mode, r->input, r->signal);
+    if (r->input[0] && (r->mode[0] || r->signal[0]) && fb_text_width_aa(all, font) > max_w)
+        join_parts(all, sizeof(all), r->mode, r->signal, "");
+    if (r->mode[0] && fb_text_width_aa(all, font) > max_w) snprintf(all, sizeof(all), "%s", r->mode);
+    fb_fit_text_aa(out, sz, all, font, max_w);
+}
+
+/* The second line of a panel: "TV - PCM 2.0", the signal alone when both do not fit */
+static void receiver_source_text(char *out, size_t sz, const font_aa_t *font, int max_w) {
+    char all[64];
+    join_parts(all, sizeof(all), g_receiver.input, g_receiver.signal, "");
+    if (g_receiver.signal[0] && fb_text_width_aa(all, font) > max_w) snprintf(all, sizeof(all), "%s", g_receiver.signal);
+    fb_fit_text_aa(out, sz, all, font, max_w);
+}
+
+static bool receiver_two_lines(void) {
+    return g_receiver.mode[0] && (g_receiver.signal[0] || g_receiver.input[0]);
 }
 
 bool receiver_row_is(const char *device_id) {
     return g_receiver.shown && !strcmp(device_id, g_receiver.device_id);
 }
 
-/* The device's own row carries the state on the activity card, so only a page without that row
- * needs a strip. */
+/* The activities whose device reported something. The state arrives a moment after the page of a
+ * started activity is drawn: its strip has its room from the first frame, so no key moves under
+ * the finger. Kept in RAM; the first run after a restart of the remote learns it again. */
+#define RCV_ROOMS 8
+#define RCV_SETTLE_MS 3000 /* right after a switch the last activity's state may still be here */
+typedef struct {
+    char act[sizeof(g_active_activity_id)];
+    char device_id[sizeof(g_receiver.device_id)];
+    bool two_lines; /* never back to one while the remote runs: the page would move again */
+} receiver_room_t;
+static receiver_room_t s_rooms[RCV_ROOMS];
+
+static receiver_room_t *receiver_room(const char *act_id) {
+    for (int i = 0; act_id[0] && i < RCV_ROOMS; i++)
+        if (!strcmp(s_rooms[i].act, act_id)) return &s_rooms[i];
+    return NULL;
+}
+
+/* Each frame: notes the running activity's receiver. An activity that ran without one (its device
+ * was changed or stopped reporting) loses its room when the next one starts. */
+void receiver_track(void) {
+    static char run[sizeof(g_active_activity_id)];
+    static uint64_t since;
+    static bool seen;
+    static int next;
+    uint64_t now = get_monotonic_ms();
+    if (strcmp(run, g_active_activity_id) != 0) {
+        receiver_room_t *old = receiver_room(run);
+        if (old && !seen) old->act[0] = '\0';
+        snprintf(run, sizeof(run), "%s", g_active_activity_id);
+        since = now;
+        seen = false;
+    }
+    if (!g_receiver.shown || !remote_activity_running() || now - since < RCV_SETTLE_MS) return;
+    seen = true;
+    receiver_room_t *r = receiver_room(run);
+    if (!r) {
+        r = &s_rooms[next];
+        next = (next + 1) % RCV_ROOMS;
+        memset(r, 0, sizeof(*r));
+        snprintf(r->act, sizeof(r->act), "%s", run);
+    }
+    snprintf(r->device_id, sizeof(r->device_id), "%s", g_receiver.device_id);
+    r->two_lines |= receiver_two_lines();
+}
+
+/* The room the strip takes, before its state is there too. The device's own row carries the state
+ * on the activity card, so only a page without that row needs a strip. */
 int receiver_strip_h(void) {
-    if (!g_receiver.shown || g_current_view != VIEW_DEVICES) return 0;
-    if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) {
+    ui_view_t view = ui_render_view();
+    if ((view != VIEW_DEVICES && view != VIEW_NUMPAD) || !remote_activity_running()) return 0;
+    const receiver_room_t *room = receiver_room(g_active_activity_id);
+    if (!g_receiver.shown && !room) return 0;
+    if (view == VIEW_DEVICES && get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) {
+        const char *dev = g_receiver.shown ? g_receiver.device_id : room->device_id;
         const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
         for (int i = 0; act && i < act->dev_count && i < HERO_DEVICE_ROWS; i++)
-            if (act->devs[i] < g_rf_device_count && receiver_row_is(g_rf_devices[act->devs[i]].id)) return 0;
+            if (act->devs[i] < g_rf_device_count && !strcmp(g_rf_devices[act->devs[i]].id, dev)) return 0;
     }
     const font_aa_t *f = rcv_small_font();
-    bool two = g_receiver.mode[0] && g_receiver.signal[0];
+    bool two = (g_receiver.shown && receiver_two_lines()) || (room && room->two_lines);
     int h = two ? 2 * f->height + 8 : f->height + 13;
     if (two && h < g_font_title.height + 10) h = g_font_title.height + 10;
     return h + 6;
 }
 
+static int receiver_strip_top(void) {
+    return ui_render_view() == VIEW_NUMPAD ? ui_content_bottom() - receiver_strip_h() : activity_screen_bottom() + 4;
+}
+
 static void draw_receiver_panel(int y, int h) {
     int x = 8, w = FB_WIDTH - 16;
     const font_aa_t *f = rcv_small_font();
-    bool two = g_receiver.mode[0] && g_receiver.signal[0];
+    bool two = receiver_two_lines();
     ui_cell(x, y, w, h, false, false);
     const font_aa_t *lf = two ? &g_font_title : f;
     int lw = receiver_level_width(lf);
     if (lw) draw_receiver_level(x + 10 + lw, y + h / 2, lf);
     int left = x + 10 + (lw ? lw + 10 : 0), right = x + w - 10;
-    char fit[64];
+    char fit[96];
     if (two) {
         int ty = y + (h - 2 * f->height) / 2;
         fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, right - left);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty, fit, RGB_WHITE, f);
-        fb_fit_text_aa(fit, sizeof(fit), g_receiver.signal, f, right - left);
+        receiver_source_text(fit, sizeof(fit), f, right - left);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty + f->height, fit, RGB_TEXT_MUTED, f);
     } else {
         receiver_detail_text(fit, sizeof(fit), f, right - left);
@@ -416,15 +496,14 @@ static void draw_receiver_panel(int y, int h) {
 
 void render_receiver_strip(void) {
     int h = receiver_strip_h();
-    if (!h) return;
+    if (!h || !g_receiver.shown) return;
     fb_clip_reset();
-    draw_receiver_panel(activity_screen_bottom() + 4, h - 6);
+    draw_receiver_panel(receiver_strip_top(), h - 6);
 }
 
 bool receiver_strip_hit(int x, int y) {
-    int h = receiver_strip_h();
-    int top = activity_screen_bottom() + 4;
-    return h > 0 && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
+    int h = receiver_strip_h(), top = receiver_strip_top();
+    return h > 0 && g_receiver.shown && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
 /* The receiver's own page opens with its state, above the commands that change it */

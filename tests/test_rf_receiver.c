@@ -111,6 +111,10 @@ int main(void) {
     state("[{\"device\":\"61234567\",\"volume\":0.46,\"muted\":true,\"volumeText\":\"46\",\"soundMode\":\"A.F.D. Multi\",\"signal\":\"Dolby D+ 5.1\"}]");
     CHECK(poll_sent() == 1 && flags(0) == (RF_RCV_SHOWN | RF_RCV_MUTED | RF_RCV_SAME_TEXTS), "volume and mute alone are one frame");
 
+    state("[{\"device\":\"61234567\",\"input\":\"TV\",\"volume\":0.46,\"muted\":true,\"volumeText\":\"46\",\"soundMode\":\"A.F.D. Multi\",\"signal\":\"Dolby D+ 5.1\"}]");
+    n = poll_sent();
+    CHECK(n == 4 && (flags(0) & RF_RCV_HAS_INPUT) && part(3) == RF_RCV_PART_INPUT && strcmp(text(3), "TV") == 0, "another input: its name goes too (%d frames)", n);
+
     s_fail_from = 1;
     state("[{\"device\":\"61234567\",\"volume\":0.46,\"soundMode\":\"Stereo\"}]");
     n = poll_sent();

@@ -1143,9 +1143,16 @@ void render_sync_overlay(void) {
     ui_label(10, 275, 220, 42, tr(STR_SCREEN_LOCKED_SYNC), g_theme.font_main_base, RGB_TEXT_MUTED, true);
 }
 
+/* The page being drawn: during a slide also the one that comes in */
+static ui_view_t s_preview_view = VIEW_COUNT;
+ui_view_t ui_render_view(void) {
+    return s_preview_view == VIEW_COUNT ? g_current_view : s_preview_view;
+}
+
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    s_preview_view = page;
     /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
        move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
     theme_select_fonts(page, false);
@@ -1165,6 +1172,7 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    s_preview_view = VIEW_COUNT;
     theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
 
@@ -1179,6 +1187,7 @@ __attribute__((weak)) void ui_apps_open(void) {}
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    receiver_track();
     theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_heading = (ui_heading_t){0};

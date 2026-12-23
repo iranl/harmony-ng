@@ -718,8 +718,9 @@ int main(void) {
 
     /* RF_MSG_RECEIVER_INFO: shown when every part is there, the texts kept while only the level moves */
     {
-        uint8_t level[25] = {RF_RCV_PART_LEVEL, 7, RF_RCV_SHOWN | RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL, 45, '4'};
-        uint8_t mode[25] = {RF_RCV_PART_MODE, 7}, signal[25] = {RF_RCV_PART_SIGNAL, 7}, stale[25] = {RF_RCV_PART_MODE, 6};
+        uint8_t level[25] = {RF_RCV_PART_LEVEL, 7, RF_RCV_SHOWN | RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL | RF_RCV_HAS_INPUT, 45, '4'};
+        uint8_t mode[25] = {RF_RCV_PART_MODE, 7}, signal[25] = {RF_RCV_PART_SIGNAL, 7}, stale[25] = {RF_RCV_PART_MODE, 6},
+                input[25] = {RF_RCV_PART_INPUT, 7, 'T', 'V'};
         memcpy(&level[8], "45.5", 4);
         memcpy(&mode[2], "A.F.D. Multi", 12);
         memcpy(&signal[2], "Dolby D+ 5.1", 12);
@@ -727,16 +728,18 @@ int main(void) {
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, stale, 25);
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, mode, 25);
-        CHECK(!g_receiver.shown, "receiver info shown before its last part");
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, signal, 25);
+        CHECK(!g_receiver.shown, "receiver info shown before its last part");
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, input, 25);
         CHECK(g_receiver.shown && !g_receiver.muted && g_receiver.percent == 45 && !strcmp(g_receiver.device_id, "4") &&
-              !strcmp(g_receiver.level, "45.5") && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.signal, "Dolby D+ 5.1"),
+              !strcmp(g_receiver.level, "45.5") && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.signal, "Dolby D+ 5.1") &&
+              !strcmp(g_receiver.input, "TV"),
               "receiver info: %d%% %s, %s, %s", g_receiver.percent, g_receiver.level, g_receiver.mode, g_receiver.signal);
         level[1] = 8;
         level[2] = RF_RCV_SHOWN | RF_RCV_MUTED | RF_RCV_SAME_TEXTS;
         level[3] = 200;
         hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
-        CHECK(g_receiver.muted && g_receiver.percent == RF_RCV_NO_VOLUME && !strcmp(g_receiver.mode, "A.F.D. Multi"),
+        CHECK(g_receiver.muted && g_receiver.percent == RF_RCV_NO_VOLUME && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.input, "TV"),
               "one frame did not mute and keep the texts");
         level[1] = 9;
         level[2] = 0;

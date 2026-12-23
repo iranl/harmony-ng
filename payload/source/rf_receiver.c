@@ -102,6 +102,7 @@ static void wanted_locked(uint8_t slot, const char *act_id, rf_receiver_info_t *
     copy_text(out->level, RF_RCV_LEVEL_LEN, e, "volumeText");
     copy_text(out->mode, RF_RCV_TEXT_LEN, e, "soundMode");
     copy_text(out->signal, RF_RCV_TEXT_LEN, e, "signal");
+    copy_text(out->input, RF_RCV_TEXT_LEN, e, "input");
 }
 
 typedef struct {
@@ -135,7 +136,8 @@ static int send_info(const send_job_t *job) {
     p[2] = in->flags;
     if (in->flags & RF_RCV_SHOWN) {
         if (job->same_texts) p[2] |= RF_RCV_SAME_TEXTS;
-        else p[2] |= (uint8_t)((in->mode[0] ? RF_RCV_HAS_MODE : 0) | (in->signal[0] ? RF_RCV_HAS_SIGNAL : 0));
+        else p[2] |= (uint8_t)((in->mode[0] ? RF_RCV_HAS_MODE : 0) | (in->signal[0] ? RF_RCV_HAS_SIGNAL : 0) |
+                                 (in->input[0] ? RF_RCV_HAS_INPUT : 0));
         p[3] = in->percent;
         memcpy(&p[4], in->id, strlen(in->id));
         memcpy(&p[4 + RF_RCV_ID_LEN], in->level, strlen(in->level));
@@ -143,6 +145,7 @@ static int send_info(const send_job_t *job) {
     if (send_part(job, p) != 0) return -1;
     if ((p[2] & RF_RCV_HAS_MODE) && send_text(job, RF_RCV_PART_MODE, in->mode) != 0) return -1;
     if ((p[2] & RF_RCV_HAS_SIGNAL) && send_text(job, RF_RCV_PART_SIGNAL, in->signal) != 0) return -1;
+    if ((p[2] & RF_RCV_HAS_INPUT) && send_text(job, RF_RCV_PART_INPUT, in->input) != 0) return -1;
     return 0;
 }
 
@@ -176,9 +179,10 @@ static void dispatch_locked(void) {
         job->slot = (uint8_t)slot;
         job->seq = ++s_seq[slot];
         job->info = *want;
-        /* turning the volume moves one frame, not three */
+        /* turning the volume moves one frame, not four */
         job->same_texts = s_known[slot] && (sent->flags & RF_RCV_SHOWN) && strcmp(want->id, sent->id) == 0 &&
-                          strcmp(want->mode, sent->mode) == 0 && strcmp(want->signal, sent->signal) == 0;
+                          strcmp(want->mode, sent->mode) == 0 && strcmp(want->signal, sent->signal) == 0 &&
+                          strcmp(want->input, sent->input) == 0;
         pthread_t th;
         if (rf_create_thread(&th, 64 * 1024, send_worker, job) == 0) {
             s_inflight[slot] = true;

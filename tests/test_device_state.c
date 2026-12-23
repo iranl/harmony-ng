@@ -1435,20 +1435,20 @@ static void test_report_media(void) {
     /* volumeText, soundMode and signal (device_state_audio), and the file hub_rf reads */
     now += DS_REPORT_STALE_MS + 1000;
     CHECK(rep(502, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 0.45, \"muted\": false,"
-                      " \"volumeText\": \"45.5\", \"soundMode\": \"A.F.D. Multi\", \"signal\": \"Dolby D+ 5.1\"}]", now) == 200, "sound fields accepted");
+                      " \"input\": \"HDMI 2\", \"volumeText\": \"45.5\", \"soundMode\": \"A.F.D. Multi\", \"signal\": \"Dolby D+ 5.1\"}]", now) == 200, "sound fields accepted");
     ev = take(now, WALL);
     CHECK(strstr(ev, "\"volumeText\":\"45.5\"") && strstr(ev, "\"soundMode\":\"A.F.D. Multi\"") &&
           strstr(ev, "\"signal\":\"Dolby D+ 5.1\""), "the event carries them (%s)", ev);
     cJSON *au = ds_audio_locked();
     char *at = cJSON_PrintUnformatted(au);
-    CHECK(at && strcmp(at, "[{\"device\":\"1\",\"volume\":0.45,\"muted\":false,\"volumeText\":\"45.5\",\"soundMode\":\"A.F.D. Multi\","
+    CHECK(at && strcmp(at, "[{\"device\":\"1\",\"input\":\"HDMI 2\",\"volume\":0.45,\"muted\":false,\"volumeText\":\"45.5\",\"soundMode\":\"A.F.D. Multi\","
                            "\"signal\":\"Dolby D+ 5.1\"}]") == 0, "hub_rf's list holds the device (%s)", at);
     free(at);
     cJSON_Delete(au);
     now += 2000;
     since0 = ent("1")->since_ms;
     g_audio_dirty = 0;
-    CHECK(rep(502, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 0.45, \"muted\": false,"
+    CHECK(rep(502, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 2\", \"volume\": 0.45, \"muted\": false,"
                       " \"volumeText\": \"45.5\", \"soundMode\": \"Stereo\", \"signal\": \"Dolby D+ 5.1\"}]", now) == 200 &&
           ent("1")->dirty && g_audio_dirty && ent("1")->since_ms == since0, "another sound mode is a change, since stays");
     now += 2000;

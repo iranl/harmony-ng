@@ -179,7 +179,7 @@ static void handle_receiver_frame(const rf_frame_t *f) {
         memset(&stage, 0, sizeof(stage));
         seq = p[1];
         open = true;
-        missing = p[2] & (RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL);
+        missing = p[2] & (RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL | RF_RCV_HAS_INPUT);
         stage.shown = (p[2] & RF_RCV_SHOWN) != 0;
         stage.muted = (p[2] & RF_RCV_MUTED) != 0;
         stage.percent = p[3] <= 100 ? p[3] : RF_RCV_NO_VOLUME;
@@ -188,6 +188,7 @@ static void handle_receiver_frame(const rf_frame_t *f) {
         if (p[2] & RF_RCV_SAME_TEXTS) {
             memcpy(stage.mode, g_receiver.mode, sizeof(stage.mode));
             memcpy(stage.signal, g_receiver.signal, sizeof(stage.signal));
+            memcpy(stage.input, g_receiver.input, sizeof(stage.input));
         }
     } else if (!open || p[1] != seq) {
         return;
@@ -197,6 +198,9 @@ static void handle_receiver_frame(const rf_frame_t *f) {
     } else if (p[0] == RF_RCV_PART_SIGNAL) {
         copy_text(stage.signal, sizeof(stage.signal), &p[2], RF_RCV_TEXT_LEN);
         missing &= (uint8_t)~RF_RCV_HAS_SIGNAL;
+    } else if (p[0] == RF_RCV_PART_INPUT) {
+        copy_text(stage.input, sizeof(stage.input), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_INPUT;
     }
     if (missing || !open) return;
     open = false;

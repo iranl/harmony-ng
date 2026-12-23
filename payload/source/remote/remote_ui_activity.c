@@ -141,7 +141,7 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
                 /* The receiver's row says what the receiver does: level at the right, mode and signal below */
                 const font_aa_t *sf = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
                 const font_aa_t *nf = device;
-                char detail[64];
+                char detail[96];
                 int right = x + FB_WIDTH - right_pad;
                 receiver_detail_text(detail, sizeof(detail), sf, right - tx);
                 if (detail[0] && nf->height + sf->height > row_h && g_theme.font_title_base) nf = g_theme.font_title_base;

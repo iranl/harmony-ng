@@ -254,8 +254,10 @@ typedef struct {
     char level[12];      /* the receiver's own scale ("45.5", "-34 dB"); empty: the percentage */
     char mode[24];       /* sound mode: "A.F.D. Multi", "Stereo" */
     char signal[24];     /* incoming format: "Dolby D+ 5.1" */
+    char input[24];      /* the selected input's name on the Hub: "TV" */
 } remote_receiver_t;
 extern remote_receiver_t g_receiver;
+void receiver_track(void);
 int receiver_strip_h(void);
 void render_receiver_strip(void);
 bool receiver_strip_hit(int x, int y);
