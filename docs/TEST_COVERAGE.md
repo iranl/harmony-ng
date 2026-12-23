@@ -136,6 +136,7 @@ The number is the section of API.md.
 | 11.5 Roles, every route and WebSocket action | `test_route_roles.py`, `test_route_alias_role.py` | asserted | |
 | 11.6 Account and token routes | `test_app_token.py`, `test_auth_hardening.py` | asserted | |
 | 11.7 OpenID Connect login | `test_oidc_login.py`, `test_oidc_claims.c`, `test_route_roles.py` | asserted | |
+| 11.8 SSH authorized keys | `test_ssh_keys_api.py`, `test_ssh_keys.c` | asserted | |
 | 11 Requests from other web sites and broken requests | `test_lan_request_guards.py`, `test_malformed_input.py`, `test_http_worker_timeouts.py` | asserted | |
 | 12.1, 12.2, 12.3, 12.6 Home Assistant bridge, catalog, devices | `test_ha_bridge.c`, `test_ha_bridge_api.py`, `test_ha_catalog.c`, `test_ha_bridge_wiring.c` | asserted | |
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |
