@@ -2110,7 +2110,7 @@ Switches to or starts the target activity sequence.
   `GET /api/activity` shows the queued id in `queued` (`null` when none), and so does the
   `activity_state` event (10.8), sent whenever the queue changes.
 - **The device state** (13) decides in every switch, for a device whose state is known: a step whose
-  result it shows already is left out (4.6b), and a device that both activities use and that is off (the
+  result it shows already is left out when sending it could do harm (4.6b), and a device that both activities use and that is off (the
   user switched it off by hand) is powered on.
 - `id` is accepted for `activity`. The body must be JSON.
 - **With `"dry_run": true`** nothing is sent and nothing changes: the answer is the plan of the
@@ -2706,19 +2706,22 @@ use activity Help to retry or switch activities. Check every pair of sources and
 cold start before relying on a profile.
 
 ### 4.6b What the device state leaves out
-Before each step of an activity switch, the Hub looks at the state of the step's device (13). A step
-whose result the state shows already is not sent. It needs no field in the configuration, and a device
-without a state source, or whose state is `unknown`, is handled as if there were no states.
+Before each step of an activity switch, the Hub looks at the state of the step's device (13). A toggle or
+an input menu walk whose result the state shows already is not sent, and a device that is on needs no
+warm-up. Discrete commands always go out: they do no harm, and the state can be late. It needs no field in
+the configuration, and a device without a state source, or whose state is `unknown`, is handled as if
+there were no states (its warm-up always runs).
 
 | Step | State | Action |
 |---|---|---|
-| discrete power on (`PowerOn`, class `power_on`) | `on` | left out |
-| wake key (class `wake`, or a key such as `Home`) in the device's own `powerOnSequence` | `on` | left out |
+| discrete power on (`PowerOn`, class `power_on`) | `on` | sent, without the device's warm-up |
+| wake key (class `wake`, or a key such as `Home`) in the device's own `powerOnSequence` | `on` | sent, without the device's warm-up |
 | discrete power off (`PowerOff`, class `power_off`) | any | sent: "everything off" must work also when the state lags the device |
 | power toggle that is to switch on | `on` | left out |
 | power toggle that is to switch off | `off` | left out |
 | power toggle | `unknown` | as without a state: the Hub goes by what it sent |
-| input (a command an entry of `inputs` names, a menu walk of 4.6a, an option of a Home Assistant input select) | `on` and that input | left out |
+| direct input command (one an entry of `inputs` names, an option of a Home Assistant input select) | any | sent |
+| input menu walk (4.6a) | `on` and that input | left out |
 | any other, also a wake key in the activity's own sequence | any | sent |
 
 - A step left out counts as done. A macro or a menu walk goes as a whole. A `verified` step (4.6) is left
@@ -2729,6 +2732,12 @@ without a state source, or whose state is `unknown`, is handled as if there were
   offs is one sequence, the power ons with the start sequence the other, each with its background steps.
 - A device that was on already needs no warm-up: the `Warmup delay` step is as long as the longest warm-up
   of the devices that were switched on.
+- **When that state was late:** if the source says `off` after the power on and then `on` within the warm-up
+  that was left out, the device was off and its input command was lost. The Hub waits the rest of the
+  warm-up and sends the device's last input command again, once, when nothing else is being sent. The
+  activity stays as it is; `sending` of the `activity_state` event (10.8) is true meanwhile, and the commands
+  give their `device_command` events (14). Not when the device or its input was switched meanwhile, nor
+  after a cancel or a power off. Other commands of the start are not sent again.
 - When the Hub switched a device on a moment ago (a key of a remote, a request or the power request of
   one device (4.4b), also a cancelled one, then the start; or a switch that this one takes over), the rest
   of its warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
@@ -2738,8 +2747,9 @@ without a state source, or whose state is `unknown`, is handled as if there were
   go with it give no frame, so step numbers can jump.
 - Help (4.11) and the power request of one device (4.4b) have tables of their own, with the same rules for
   the state.
-- The Hub knows no more than the source: a device switched off with its own remote while its source still
-  says `on` is not switched on by a start until the source has noticed. Start again then, or use Help.
+- The Hub knows no more than the source: a device with only a power toggle that was switched off with its own
+  remote while its source still says `on` is not switched on by a start until the source has noticed. Start
+  again then, or use Help.
 
 **Which state counts.** A state can be older than the Hub's last command to the device, or still show
 the old value after it (a player that Home Assistant polls every 30 s, a probe that needs two failures,
@@ -2747,7 +2757,8 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 `verified` steps and for everything else in this chapter that decides by the state:
 - a state read before the Hub's last power command to the device, whoever asked for it (an activity, a
   remote key, a REST, WebSocket or MQTT client), says nothing about its power and its input; one read before
-  the last input command nothing about its input;
+  the last input command nothing about its input. A command that leads where the state already is (a power on
+  to a device that is on) does not make it old;
 - a state read after the command counts at once when it agrees with the command. One that contradicts it
   counts 45 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
   switched it on). Only a report of the state source agrees, never what the Hub itself thinks its command

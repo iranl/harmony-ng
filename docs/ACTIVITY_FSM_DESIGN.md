@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.14 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.15 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
 stand for any device of that transport.
 
@@ -35,6 +35,13 @@ reads every state through. The format is in `docs/API.md` 4.6 and 4.6b.
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.15, decided in the review of #992 (all in 5.3): a discrete power on, a wake key in the
+device's own power-on sequence and a direct input command are always sent, because the state can be
+late and they do no harm on a device that is that way already. Only the warm-up goes, when the state
+says `on`; when that turns out to be late, the input command goes out again. A command that leads
+where the state already is does not make the state old. Also corrected: which devices a transition
+powers off (3).
 
 Changes in 0.14, from building 3.6 (all in 5.3): the waits after a skipped step go only as
 long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
@@ -200,8 +207,10 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
 - Tail steps that have not gone out yet are dropped when a new transition starts: a switch
   that takes over during a transition, a switch requested while the activity runs and a tail
   of the last transition still waits, and a power off. The new plan covers their power steps,
-  because it is built from the devices that are on: it powers off every device that is on and
-  not in the new activity, and leaves on the ones it uses. Example: switching from A to B, the
+  because it is built from the devices that are on: of the activity that is left, of a start that
+  was interrupted and of what an earlier interrupted switch left on, it powers off the devices
+  that are on and not in the new activity, and leaves on the ones it uses. A device that was
+  switched on in another way (a key, its own remote) is not touched. Example: switching from A to B, the
   stop tail of A will power off the TV in 20 s. After 5 s the user switches to C, which uses
   the TV. The TV is on, so C leaves it alone; if the old tail still ran, it would power the TV
   off under C. "Leave out the power steps of devices both activities use" does not help here,
@@ -541,16 +550,41 @@ or input command to the device (below):
 
 | Step | State says | Action |
 |---|---|---|
-| discrete power on | `on` | skipped |
-| discrete power on | `off` or `unknown` | sent |
-| wake key (6) in the device's own power-on sequence | `on` | skipped, as a discrete power on |
+| discrete power on, also a wake key (6) in the device's own power-on sequence | `on` | sent, without the device's warm-up |
+| discrete power on, the same | `off` or `unknown` | sent, with the warm-up |
 | discrete power off | anything | sent: "everything off" must work even when the state lags the device |
 | power toggle, to turn on | `on` | skipped |
 | power toggle, to turn on | `off` | sent |
 | power toggle, to turn off | `off` | skipped |
 | power toggle, either way | `unknown` | as today (assumed state, Help asks) |
-| input select | already that input, device on | skipped |
+| input select, a direct command | anything | sent |
+| input select, through the device's menu (API.md 4.6a) | already that input, device on | skipped |
 | any other command, also a wake key in an activity's own sequence | anything | sent |
+
+**Commands that are always sent.** A state can be late: a TV was switched off with its own remote and
+its source still says `on`. A discrete power on and a direct input command are harmless on a device
+that is that way already, so they always go out. A toggle and a menu walk are not, so the state
+decides. (`ORCH_SKIP_DISCRETE` in `orchestrator_queue.c` leaves the discrete ones out too. It is off,
+and there for tests.)
+
+**The warm-up** is the one thing that the state saves here. It is left out only when the device's
+source has reported `on` and that report counts (below). A device without a state source always has
+its warm-up, also one with only a power toggle.
+
+**The state was late.** When the source says `off` after such a power on and then `on` again within the
+warm-up that was left out, the device was off, and an input command sent meanwhile was lost. The
+machine waits out the rest of the warm-up and sends the input command again:
+
+- once, when the transition has nothing more to send, as a device-power job does (3): the activity's
+  state does not change, and a request waits only for the commands;
+- the last input command that the device got before the end of its warm-up: one command, all keys of a
+  macro, or a menu walk. A walk starts from the input that the source shows by then. No walk is
+  made when the plan had none, because the device was on that input by its state or the estimate;
+- not when somebody has switched the device or its input meanwhile, nor after a cancel, a power off
+  or a switch to an activity without the device. A switch to one that uses the device sends that one's
+  input;
+- not when `on` comes only after the warm-up, or never: then the start is as one whose warm-up is set
+  too short. Other commands of the start (a channel, a `Play`) are not sent again.
 
 **State older than the Hub's command.** The Hub keeps, per device and in RAM, two times across
 transitions: of the last power command and of the last input command it sent to it. A power
@@ -559,7 +593,9 @@ state received or measured before the command that outdates it (a report accepte
 probe round that started before it) is not used by the machine: it counts as unknown, and what
 the Hub sent decides, until a newer state arrives. The link of a `bt_link` device is live and
 gives no new event while it stays up: it is never older than a command, and `link_up` always
-reads it.
+reads it. A command that leads where a state that counts already is (a power on to a device that is
+on) changes nothing, so the state goes on to count, and the time at which the Hub last switched the
+device on stays that of the power on before it.
 
 **An old value after the command.** A state that arrives after the command can still be the old
 one. A Home Assistant media player that is polled every 10 to 30 s keeps its old value until the
@@ -600,6 +636,7 @@ power or input command to a device:
 
 | Last command | State after it | Within 45 s | After 45 s |
 |---|---|---|---|
+| power on, state `on` before it | the same, read before the command | counts | counts |
 | power off | `off` | counts | counts |
 | power off | `on`, never `off` since the command | set aside | counts |
 | power off | `off`, then `on` | counts: somebody switched it on | counts |
@@ -625,8 +662,8 @@ Two gains over assumed state: a device already in the wanted state is left alone
 the user switched off with its own remote is switched on again where assumed state would have
 skipped it. A power toggle with a known state becomes as safe as a discrete command.
 
-Both are as good as the source: a device that the user switched off with its own remote while its
-source still says `on` is not switched on by a start until the source has noticed.
+A toggle is as good as the source: a device with only a power toggle that the user switched off with
+its own remote is not switched on by a start until its source has noticed.
 
 A skipped step still counts as done, and emits its command event (section 9) with the reason, so
 automations that follow a button or a step run either way. The waits around it:
@@ -688,9 +725,9 @@ uses these names for these meanings and puts its own vocabulary in the command's
 
 | Class | Names | Retry on failure | Skipped when state matches | While held |
 |---|---|---|---|---|
-| discrete power | `PowerOn`, `PowerOff` | yes | `PowerOn` only (5.3) | fires once |
+| discrete power | `PowerOn`, `PowerOff` | yes | no, only the warm-up (5.3) | fires once |
 | power toggle | `PowerToggle`, `Power` | only with a known state | with a known state (5.3) | fires once |
-| input select | `Input<Name>` (`InputHdmi1`, `InputTv`, ...), and every command named in the device's `inputs` (5) | yes | yes | fires once |
+| input select | `Input<Name>` (`InputHdmi1`, `InputTv`, ...), and every command named in the device's `inputs` (5) | yes | only through a menu (5.3) | fires once |
 | wake | a key a device uses as power on (`Home`, `Wake`) when listed in its power-on sequence | yes | as discrete power on | fires once |
 | toggle | `Mute`, `PlayPause`, `Record` | no | no | fires once |
 | step | `VolumeUp`, `VolumeDown`, `ChannelUp`, `ChannelDown`, `DirectionUp`, `DirectionDown`, `DirectionLeft`, `DirectionRight`, `FastForward`, `Rewind` | no | no | repeats |
