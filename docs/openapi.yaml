@@ -3787,7 +3787,7 @@ paths:
               example:
                 ok: true
                 action: pair
-                message: Looking for a Classic HID remote in pairing mode for about 10 s
+                message: Looking for a remote in pairing mode for about 10 s
         '400':
           description: action must be pair or forget
         '409':

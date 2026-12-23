@@ -1371,7 +1371,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(st, "ok", 1);
         cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
         cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
-                                : "Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s");
+                                : "Looking for a remote in pairing mode for about 10 s");
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
         close(client_fd);

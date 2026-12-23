@@ -200,7 +200,8 @@ def main():
                   and "device_definition" not in profile,
                   "Classic HID remote input is active without a process", str(profile))
             st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
-            check(st == 200, "Classic HID pair route works with the installed plugin", str(res))
+            check(st == 200 and res.get("message") == "Looking for a remote in pairing mode for about 10 s",
+                  "Classic HID pair route works with the installed plugin, and names no brand's keys", str(res))
             st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "disable"})
             check(st == 200 and not res.get("running"), "remote plugin disabled", str(res))
             st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
@@ -217,7 +218,7 @@ def main():
                 "version": "1.0.0",
                 "kind": "device",
                 "platform": "any",
-                "output_definition": {"transport": "classic-hid-input-v1", "pairing_profile": "ps3"},
+                "output_definition": {"transport": "bluetooth-bd-v1", "pairing_profile": "ps3"},
                 "device_definition": {
                     "device_type": "ps3",
                     "display_name": "PlayStation 3",

@@ -285,6 +285,23 @@ int main(void) {
           "passthrough holds and releases the same key");
     CHECK(find_body("/api/activity-start", 0) && !find_body("/api/ir-send", 3),
           "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
+    /* an input whose codes are not the BD Remote's: its key keeps the shared map's binding */
+    {
+        remote_input_t p = s_profile;
+        p.ps3_codes = 0;
+        FILE *pf = fopen(CLASSIC_INPUT_PATH ".new", "wb");
+        CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish an input with other codes");
+        if (pf) fclose(pf);
+        rename(CLASSIC_INPUT_PATH ".new", CLASSIC_INPUT_PATH);
+    }
+    reset_requests();
+    dispatch_bd_button_event("left", 1);
+    dispatch_bd_button_event("left", 0);
+    usleep(200 * 1000);
+    for (int i = 0; i < 4; i++) {
+        const char *b = find_body("/api/ir-send", i);
+        CHECK(!b || !strstr(b, "PS3:"), "other codes are never passed through as PS3: codes: %s", b ? b : "(none)");
+    }
     unlink(CLASSIC_INPUT_PATH);
     bt_remote_invalidate_map();
     reset_requests();

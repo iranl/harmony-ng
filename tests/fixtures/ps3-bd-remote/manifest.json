@@ -7,6 +7,7 @@
   "description": "Use a Sony PS3 Blu-ray remote to control Harmony activities over Bluetooth.",
   "remote_definition": {
     "transport": "classic-hid-input-v1",
+    "code_space": "ps3-bd",
     "pairing": {
       "cod": 1292,
       "inquiry": "limited",

@@ -131,6 +131,10 @@ int bt_classic_input_button_code(const char *name) {
     return -1;
 }
 
+int bt_classic_input_ps3_code(const char *name) {
+    return profile_ready() && s_profile.ps3_codes ? bt_classic_input_button_code(name) : -1;
+}
+
 static void button(const char *btn, int is_press) {
     if (s_on_button) s_on_button(btn, is_press);
 }

@@ -48,6 +48,9 @@ bool bt_classic_input_report(uint16_t hid_cid, const uint8_t *packet, uint16_t s
 const char *bt_classic_input_button_name(uint8_t code);
 /* The other way: the key code of a button name of the input plugin, -1 for none. */
 int bt_classic_input_button_code(const char *name);
+/* The same for a passthrough to a "PS3:<code>" command: -1 too when the plugin does not declare
+ * its codes as the BD Remote's (plugin_defs.h INPUT_CODE_SPACE_PS3). */
+int bt_classic_input_ps3_code(const char *name);
 
 /* Status (bt_status_json): the remote's address ("" none), its link, a registration running */
 const char *bt_classic_input_addr_str(void);

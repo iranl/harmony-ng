@@ -25,6 +25,7 @@ typedef struct {
     uint8_t limited_inquiry; /* 1 = LIAC (0x9E8B00), 0 = GIAC (0x9E8B33) */
     uint16_t cod;            /* Class of Device low 13 bits (e.g. 0x050C = peripheral/remote) */
     char pin[17];            /* Optional legacy PIN (1..16 ASCII digits), "" = none */
+    uint8_t ps3_codes;       /* 1: the key codes are the BD Remote's (INPUT_CODE_SPACE_PS3) */
     struct { uint8_t code; char name[24]; } keys[INPUT_MAX_KEYS];
 } remote_input_t;
 
@@ -48,9 +49,14 @@ static inline int remote_input_is_classic_hid(const cJSON *m) {
                            "transport", CLASSIC_HID_TRANSPORT);
 }
 
+/* What an input plugin's key codes mean (remote_definition.code_space, optional). "classic:*"
+ * passes a key through to a "PS3:<code>" command only when the input declares these codes. */
+#define INPUT_CODE_SPACE_PS3 "ps3-bd"
+
 /* An output plugin: data only, a device whose commands the Hub sends on a transport it implements
- * itself. On classic-hid-input-v1, commands use the Hub's existing Classic HID output key code
- * space ("PS3:<2 hex digits>" in hub_btstack bt_ps3.c, pairing profile "ps3"). */
+ * itself. On bluetooth-bd-v1 the Hub is Sony's BD Remote toward a PlayStation 3: commands are its
+ * key codes ("PS3:<2 hex digits>" in hub_btstack bt_ps3.c, pairing profile "ps3"). */
+#define BD_OUTPUT_TRANSPORT "bluetooth-bd-v1"
 #define CLASSIC_OUTPUT_PREFIX "PS3:"
 static inline int output_keycode_ok(const char *k) {
     const char *hex = "0123456789abcdefABCDEF";
@@ -58,13 +64,13 @@ static inline int output_keycode_ok(const char *k) {
            strchr(hex, k[4]) && strchr(hex, k[5]);
 }
 
-/* 1: a valid classic-hid-input-v1 output manifest. why gets the reason otherwise. */
+/* 1: a valid bluetooth-bd-v1 output manifest. why gets the reason otherwise. */
 static inline int output_definition_ok(const cJSON *m, const char **why) {
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(m, "output_definition");
     const cJSON *dd = cJSON_GetObjectItemCaseSensitive(m, "device_definition");
     const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dd, "default_commands");
-    *why = "Output plugins send on a transport the Hub implements: classic-hid-input-v1 only";
-    if (!cJSON_IsObject(o) || !input_string_is(o, "transport", CLASSIC_HID_TRANSPORT)) return 0;
+    *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " only";
+    if (!cJSON_IsObject(o) || !input_string_is(o, "transport", BD_OUTPUT_TRANSPORT)) return 0;
     *why = "Output plugins are data only: no entrypoint, files, needs or remote_definition";
     if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||
         cJSON_GetObjectItemCaseSensitive(m, "dev_files") || cJSON_GetObjectItemCaseSensitive(m, "needs") ||
@@ -103,6 +109,13 @@ static inline int remote_input_parse(const cJSON *m, remote_input_t *p) {
         p->length > 64 || p->key_offset < 2 || p->key_offset >= p->length ||
         p->state_offset < 2 || p->state_offset >= p->length || p->key_offset == p->state_offset)
         return 0;
+    const cJSON *space = cJSON_GetObjectItemCaseSensitive(d, "code_space");
+    if (space) {
+        const char *name = cJSON_GetStringValue(space);
+        size_t len = name ? strlen(name) : 0;
+        if (!len || len > 23 || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_-") != len) return 0;
+        p->ps3_codes = strcmp(name, INPUT_CODE_SPACE_PS3) == 0;
+    }
     p->limited_inquiry = 1;
     p->cod = 0x050C;
     if (pairing) {

@@ -231,6 +231,43 @@ static void test_replace_with_key_down(void) {
     bt_classic_input_forget();
 }
 
+static void test_pairing_metadata(void) {
+    printf("[-] the plugin's class and inquiry mode\n");
+    remote_input_t next;
+    CHECK(bt_classic_input_button_name(0x54) != NULL, "a profile is loaded");
+    next = s_profile;
+    next.cod = 0x0540;
+    next.limited_inquiry = 0;
+    CHECK(atomic_file_write(CLASSIC_INPUT_PATH, &next, sizeof(next)) == 0, "publish another class, general inquiry");
+    reset_calls();
+    bt_classic_input_pair_start();
+    CHECK(count_calls("inquiry_start 8 lap 9e8b33") == 1, "pair: a general (GIAC) inquiry");
+    bt_classic_input_inquiry_result(REMOTE, 0x00250C);
+    CHECK(!bt_classic_input_is_ours(REMOTE), "a device of the class 0x050C is not this plugin's");
+    bt_classic_input_inquiry_result(OTHER, 0x002540);
+    CHECK(bt_classic_input_is_ours(OTHER), "one of the plugin's class is");
+    bt_classic_input_forget();
+
+    /* passthrough only with the BD Remote's own codes */
+    CHECK(bt_classic_input_ps3_code("up") == 0x54, "ps3-bd: a key's code can be passed through");
+    next.ps3_codes = 0;
+    CHECK(atomic_file_write(CLASSIC_INPUT_PATH, &next, sizeof(next)) == 0, "publish another code space");
+    CHECK(bt_classic_input_ps3_code("up") == -1 && bt_classic_input_button_code("up") == 0x54,
+          "another code space: not passed through");
+    load_plugin();
+}
+
+static void test_second_registration(void) {
+    printf("[-] a second registration before anything is found\n");
+    register_remote(REMOTE, REMOTE_CID);
+    bt_classic_input_forget();
+    CHECK(!bt_classic_input_is_ours(REMOTE), "the first remote is forgotten");
+    bt_classic_input_pair_start();
+    CHECK(bt_classic_input_pairing() && !bt_classic_input_is_ours(REMOTE),
+          "its address is not exempt while the inquiry has found nothing");
+    bt_classic_input_forget();
+}
+
 static void test_plugin_lifecycle(void) {
     bool taken = false;
     register_remote(REMOTE, REMOTE_CID);
@@ -295,6 +332,8 @@ int main(void) {
     test_forget();
     test_forget_while_connecting();
     test_replace_with_key_down();
+    test_pairing_metadata();
+    test_second_registration();
     test_plugin_lifecycle();
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) { printf("[-] test_bt_classic_input: FAILED\n"); return 1; }

@@ -578,6 +578,35 @@ static int installed_output(const char *plugin_id) {
     return output;
 }
 
+/* The installed output plugins, for the key path: a key must not read a manifest. Every change of
+ * a plugin folder ends in output_ids_refresh(). */
+static pthread_mutex_t s_output_lock = PTHREAD_MUTEX_INITIALIZER;
+static char (*s_output_ids)[64];
+static int s_output_n;
+
+static int output_id_index_locked(const char *plugin_id) {
+    for (int i = 0; i < s_output_n; i++) {
+        if (strcmp(s_output_ids[i], plugin_id) == 0) return i;
+    }
+    return -1;
+}
+
+static void output_ids_refresh(const char *plugin_id) {
+    int output = installed_output(plugin_id);
+    pthread_mutex_lock(&s_output_lock);
+    int i = output_id_index_locked(plugin_id);
+    if (output && i < 0) {
+        char (*grown)[64] = realloc(s_output_ids, (size_t)(s_output_n + 1) * sizeof(*s_output_ids));
+        if (grown) {
+            s_output_ids = grown;
+            snprintf(s_output_ids[s_output_n++], sizeof(*s_output_ids), "%s", plugin_id);
+        }
+    } else if (!output && i >= 0) {
+        if (i != --s_output_n) memcpy(s_output_ids[i], s_output_ids[s_output_n], sizeof(*s_output_ids));
+    }
+    pthread_mutex_unlock(&s_output_lock);
+}
+
 /* The plugin whose decoder holds the Hub's one Classic HID input channel, "" when none does */
 static pthread_mutex_t s_classic_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -604,7 +633,11 @@ int plugin_mgr_is_running(const char *plugin_id) {
 }
 
 int plugin_mgr_output_plugin_state(const char *plugin_id) {
-    if (!is_safe_plugin_id(plugin_id) || !installed_output(plugin_id)) return 0;
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    pthread_mutex_lock(&s_output_lock);
+    int output = output_id_index_locked(plugin_id) >= 0;
+    pthread_mutex_unlock(&s_output_lock);
+    if (!output) return 0;
     return (is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id)) ? 1 : -1;
 }
 
@@ -1266,6 +1299,7 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         delete_dir_recursive(leftover);
     }
     delete_dir_recursive(plug_dir);
+    output_ids_refresh(plugin_id);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
 
@@ -1420,6 +1454,7 @@ write_failed:
     if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to stage the plugin files; the installed version is unchanged");
 done:
     if (rc != 0) delete_dir_recursive(new_dir);
+    output_ids_refresh(plug_id);
     busy_drop(plug_id);
     ipv6_marker_refresh();
     return rc;
@@ -1513,6 +1548,7 @@ int plugin_mgr_init(void) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
+        output_ids_refresh(de->d_name);
         if (is_plugin_enabled(de->d_name) && !plugin_mgr_is_running(de->d_name)) {
             plugin_mgr_start(de->d_name);
         }

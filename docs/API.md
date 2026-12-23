@@ -3388,7 +3388,7 @@ example, the `ps3-bd-remote` manifest maps `0x5d` to `back` and `0x0e` to `retur
 like `/api/bt-pairing`.
 
 - **Request Body**: `{"action": "pair"}` (runs an inquiry for a matching Classic HID remote in pairing mode for about 10 s, answers any legacy PIN configured in the plugin's `pairing` metadata, and connects) or `{"action": "forget"}`
-- **Response `200 OK`**: `{"ok": true, "action": "pair"|"forget", "message": "..."}`
+- **Response `200 OK`**: `{"ok": true, "action": "pair"|"forget", "message": "..."}`. Which keys to hold on the remote is the plugin's `remote_definition.pairing_hint`.
 - **Errors**: `400` invalid `action`; `409` no running `classic-hid-input-v1` remote input plugin (on `pair`); `503` Bluetooth is off; `500` could not reach `hub_btstack`
 
 ### 6.2c Classic HID Remote passed through to a compatible output device
@@ -3398,8 +3398,8 @@ BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device com
 `PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
 (`docs/PLUGINS.md` "Output plugins") defines such a device with every BD remote key.
 
-Input and output plugins on `classic-hid-input-v1` share the Hub's code space, so an activity can
-pass the Classic HID remote straight through: a binding `"classic:*"` in the remote map
+A remote whose input plugin declares `"code_space": "ps3-bd"` sends those same key codes, so an
+activity can pass it straight through: a binding `"classic:*"` in the remote map
 
 ```json
 {"activities": {"4": {"classic:*": {"action": "passthrough", "deviceId": "12"}}}}
@@ -3409,7 +3409,9 @@ sends each Classic HID remote key that has no `classic:<button>` binding of its 
 as its own code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"`
 instead of a command name. Like `classic:<button>`, `classic:*` in activity `-1` is the default for
 every activity; an activity's own wins. A key the input plugin does not name, or a code the device
-has no command for (`404`), sends nothing. The BLE remote is not affected.
+has no command for (`404`), sends nothing. With an input plugin that does not declare
+`"code_space": "ps3-bd"`, `classic:*` does nothing: its keys use the shared `<button>` entries.
+The BLE remote is not affected.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`

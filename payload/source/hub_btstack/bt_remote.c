@@ -1339,8 +1339,8 @@ fail:
 }
 
 /* "classic:*": a Classic HID remote input passed straight through to a compatible output device.
- * The key's code goes out as it is (same classic-hid-input-v1 code space), to the device's command
- * with keyCode "PS3:<code>", holds included. */
+ * The key's code goes out as it is, to the device's command with keyCode "PS3:<code>", holds
+ * included. Only for an input whose plugin declares those codes (bt_classic_input_ps3_code). */
 static void bd_press_code(const char *target, int code) {
     char keycode[8];
     snprintf(keycode, sizeof(keycode), "PS3:%02X", code & 0xFF);
@@ -1444,7 +1444,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         cJSON *pass = ps3_obj ? NULL : binding_for(activities, act_id, "classic:*");
         const char *pass_act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "action"));
         const char *pass_dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "deviceId"));
-        int code = bt_classic_input_button_code(btn);
+        int code = bt_classic_input_ps3_code(btn);
         if (pass_act && !strcmp(pass_act, "passthrough") && pass_dev && pass_dev[0] && code >= 0) {
             bd_press_code(pass_dev, code);
             return;
