@@ -532,8 +532,17 @@ class InstallUbootNg(unittest.TestCase):
     def test_failed_write(self):
         for answer in ("ubootng-install: erase failed\nrc=1\n", ""):
             hub, _restart, err = self.run_install(answer)
-            self.assertIn("Do not restart", err)
+            self.assertIn("Keep the Hub running", err)
+            self.assertIn("cannot finish it", err, "never \"run it again\": the moved kernel is gone")
+            self.assertNotIn("nothing was written", err)
             self.assertFalse(any("init.sh start" in c for c in hub.cmds))
+
+    def test_earlier_install_cut(self):
+        """exit 4: an earlier run was cut, this one wrote nothing; the services run again"""
+        hub, _restart, err = self.run_install("ubootng-install: an earlier install was cut\nrc=4\n")
+        self.assertIn("was cut", err)
+        self.assertIn("Do not run --uboot-ng again", err)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
 
 
 class RunAgain(unittest.TestCase):
