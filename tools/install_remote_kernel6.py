@@ -963,6 +963,7 @@ def main() -> None:
             inst.stage()
             if current:
                 print(f"  {SYSTEM_CURRENT}: no kernel write and no restart (--force writes and restarts)")
+                say_ui_held(inst)
                 return
             if inst.ubootng:
                 # also with U-Boot-NG there already: a layout of an older version gets what it lacks
@@ -984,6 +985,19 @@ def main() -> None:
         print("Done." + (f" Backup for tools/rollback_remote_kernel6.py: {bk}" if bk else
                          " No backup was made: there is no way back to the original firmware." if inst.mode == STOCK
                          else ""))
+    say_ui_held(inst)
+
+
+UI_HELD = ("Next: run remote/deploy_remote.py. Until it has installed the 6.18 remote runtime the remote "
+           "starts without its screen UI (ui-upgrade-pending: SSH and the USB network only).")
+
+
+def say_ui_held(inst) -> None:
+    """The switch from stock holds the UI (ui-upgrade-pending) until deploy_remote.py installs the
+    6.18 runtime: say so whenever the hold is there, also on a later run that finds it left."""
+    if inst.r.run(f"[ -e '{inst.k6}/ui-upgrade-pending' ] && echo held; true", check=False).strip() == "held":
+        print(UI_HELD)
+
 
 if __name__ == "__main__":
     main()

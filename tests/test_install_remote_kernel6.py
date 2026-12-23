@@ -233,6 +233,22 @@ class Stage(Base):
                 self.assertIn("/kernel6/ui-upgrade-pending", r.files)
                 self.assertEqual(r.files.get("/kernel6/no-ui"), owner_mark)
 
+    def test_a_held_ui_names_the_deploy(self):
+        # the hold stays until deploy_remote.py: every run that finds it says what comes next
+        import contextlib
+        import io
+        import types
+
+        for held in (True, False):
+            with self.subTest(held=held):
+                def run(cmd, check=True, timeout=600):
+                    assert cmd == "[ -e '/kernel6/ui-upgrade-pending' ] && echo held; true", cmd
+                    return "held\n" if held else ""
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    irk.say_ui_held(types.SimpleNamespace(k6="/kernel6", r=types.SimpleNamespace(run=run)))
+                self.assertEqual("remote/deploy_remote.py" in out.getvalue(), held)
+
     def test_current_system_update_does_not_hold_working_ui(self):
         r = self.inst.r = FakeRemote()
         self.inst.stage()
