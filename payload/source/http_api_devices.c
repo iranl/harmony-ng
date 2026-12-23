@@ -244,7 +244,7 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName",
         "powerOnSequence", "powerOffSequence",
-        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
+        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs", "httpHeaders",
         "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
@@ -313,6 +313,9 @@ static int device_net_fields_valid(const cJSON *p) {
               j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTimeoutMs");
     if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_TIMEOUT_MAX_MS)) return 0;
+    j = cJSON_GetObjectItemCaseSensitive(p, "tcpCloseDelayMs");
+    if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_CLOSE_DELAY_MAX_MS ||
+              j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTlsVerify");
     if (j && (!cJSON_IsString(j) || (strcmp(j->valuestring, "verify") != 0 &&
               strcmp(j->valuestring, "pin") != 0 && strcmp(j->valuestring, "insecure") != 0))) return 0;
@@ -385,7 +388,7 @@ static void apply_net_fields(const cJSON *p, cJSON *dev) {
         cJSON_DeleteItemFromObjectCaseSensitive(dev, "httpToken");
     }
     static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                         "httpHeaders", "httpAuthType", "httpUser" };
+                                         "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser" };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, keys[i]);
         if (!j) continue;
@@ -449,7 +452,8 @@ static int device_single_transport(const cJSON *dev) {
 static void device_convert_to_combined(cJSON *dev, int old_tr) {
     if (old_tr == DEV_TR_HTTP || old_tr == DEV_TR_TCP) {
         static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                             "httpHeaders", "httpAuthType", "httpUser", "httpPassword", "httpToken" };
+                                             "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser",
+                                             "httpPassword", "httpToken" };
         const char *bk = old_tr == DEV_TR_HTTP ? "http" : "tcp";
         cJSON_DeleteItemFromObjectCaseSensitive(dev, bk);
         cJSON *blk = cJSON_AddObjectToObject(dev, bk);
