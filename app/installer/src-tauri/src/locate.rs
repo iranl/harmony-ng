@@ -596,6 +596,11 @@ mod tests {
         let program = folder.join("python3");
         fs::write(&program, format!("#!/bin/sh\necho 'Python {version}'\n")).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // A process another test starts during the write holds the file open until its exec, and
+        // Linux refuses to run it until then (ETXTBSY).
+        while let Err(error) = Command::new(&program).output() {
+            assert_eq!(error.kind(), std::io::ErrorKind::ExecutableFileBusy);
+        }
         program
     }
 

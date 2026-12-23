@@ -33,12 +33,18 @@ const screens: Record<string, string> = {
 };
 
 /** Sheets and dialogs, open over their screen and its scrim. */
-const overlays = [
+const overlays: { screen: string; button: string; name: string; role?: 'alertdialog' }[] = [
+  { screen: '/remote', button: 'Fix it', name: 'Something not right?' },
   { screen: '/devices/2001/commands', button: 'Send all', name: 'Send all: TV' },
   { screen: '/devices/2001/commands', button: 'Edit PowerOn', name: 'Edit PowerOn' },
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
-  { screen: '/settings/remotes', button: 'Unpair all', name: 'Unpair every remote?' },
+  {
+    screen: '/settings/remotes',
+    button: 'Unpair all',
+    name: 'Unpair every remote?',
+    role: 'alertdialog',
+  },
 ];
 
 /** WCAG 2.2 A and AA rules (docs/UI_DESIGN.md 3.1 and 12). */
@@ -52,21 +58,25 @@ async function seriousViolations(page: Page): Promise<string[]> {
     .flatMap(({ id, nodes }) => nodes.map(({ target }) => `${id}: ${target.join(' ')}`));
 }
 
-for (const theme of ['light', 'dark', 'signature'] as const) {
+for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) {
   for (const width of [360, 1440]) {
     test.describe(`${theme} theme at ${width} px`, () => {
       // Tall enough that no text scrolls under the top, save or bottom bar, where axe cannot
       // read its background; the reduced motion gives the settled screen, not a transition frame.
-      if (theme === 'signature') {
+      const customTheme = theme === 'signature' || theme === 'signature-glass';
+      if (customTheme) {
         test.beforeEach(async ({ page }) => {
-          await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature'));
+          await page.addInitScript(
+            (value) => localStorage.setItem('harmony-ng.theme', value),
+            theme,
+          );
         });
         test.afterEach(async ({ page }) => {
-          await expect(page.locator('html')).toHaveAttribute('data-theme', 'signature');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         });
       }
       test.use({
-        colorScheme: theme === 'signature' ? 'light' : theme,
+        colorScheme: customTheme ? 'light' : theme,
         reducedMotion: 'reduce',
         viewport: { width, height: 4000 },
       });
@@ -91,16 +101,15 @@ for (const theme of ['light', 'dark', 'signature'] as const) {
         expect(await seriousViolations(page)).toEqual([]);
       });
 
-      for (const { screen, button, name } of overlays) {
+      for (const { screen, button, name, role } of overlays) {
         test(`${screen} with ${name} open has no serious accessibility violation`, async ({
           page,
         }) => {
           await a11yHub(page);
           await page.goto(`/#${screen}`);
           await page.getByRole('button', { name: button, exact: true }).click();
-          await expect(
-            page.getByRole(name.endsWith('?') ? 'alertdialog' : 'dialog'),
-          ).toHaveAccessibleName(name);
+          await expect(page.getByRole(role ?? 'dialog')).toHaveAccessibleName(name);
+          await page.waitForLoadState('networkidle');
           expect(await seriousViolations(page)).toEqual([]);
         });
       }
@@ -134,6 +143,22 @@ for (const theme of ['light', 'dark', 'signature'] as const) {
         await expect(page.getByText('Connecting to the Hub…')).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
       });
+
+      // The translucent rows only appear on the compact Classic home screen.
+      if (theme === 'signature-glass' && width === 360) {
+        for (const screen of ['/activities', '/devices']) {
+          test(`Classic ${screen} has no serious accessibility violation`, async ({ page }) => {
+            await page.addInitScript(() =>
+              localStorage.setItem('harmony-ng.home-layout', 'classic'),
+            );
+            await a11yHub(page);
+            await page.goto(`/#${screen}`);
+            await expect(page.getByText(screens[screen]).first()).toBeVisible();
+            await expect(page.getByRole('link', { name: 'Devices', exact: true })).toBeVisible();
+            expect(await seriousViolations(page)).toEqual([]);
+          });
+        }
+      }
     });
   }
 }

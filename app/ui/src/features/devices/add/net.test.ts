@@ -43,6 +43,7 @@ describe('HTTP and TCP creators', () => {
       host: 'tv.lan',
       port: '',
       timeoutMs: '3000',
+      closeDelayMs: '0',
       tls: true,
       tlsCheck: 'pin',
       headers: 'X-Key: abc',
@@ -167,6 +168,36 @@ describe('HTTP and TCP creators', () => {
       netTlsVerify: 'pin',
       netTimeoutMs: 3000,
     });
+  });
+
+  it('sends a plain TCP close delay, and keeps the stored one with TLS', () => {
+    const receiver: Device = {
+      id: '60',
+      name: 'Receiver',
+      type: 'TCP',
+      netHost: 'avr.lan',
+      netPort: 33335,
+      tcpCloseDelayMs: 500,
+      commands: [],
+    };
+    const form = connectionForm(receiver);
+    expect(form.closeDelayMs).toBe('500');
+    expect(connectionForm({ ...receiver, tcpCloseDelayMs: undefined }).closeDelayMs).toBe('0');
+    expect(connectionSave('tcp', form)).toMatchObject({ tcpCloseDelayMs: 500 });
+    expect(connectionSave('tcp', { ...form, closeDelayMs: '0' })).toMatchObject({
+      tcpCloseDelayMs: 0,
+    });
+    // TLS: the field is hidden, nothing is sent, and the Hub keeps what it has
+    expect(connectionSave('tcp', { ...form, tls: true })).not.toHaveProperty('tcpCloseDelayMs');
+    expect(connectionSave('http', { ...form, auth: 'none' })).not.toHaveProperty('tcpCloseDelayMs');
+
+    expect(connectionProblems('tcp', form)).toEqual({});
+    for (const bad of ['1001', '-1', '2.5', ''])
+      expect(connectionProblems('tcp', { ...form, closeDelayMs: bad })).toEqual({
+        closeDelayMs: 'command_add.net_close_delay_range',
+      });
+    expect(connectionProblems('tcp', { ...form, closeDelayMs: '1001', tls: true })).toEqual({});
+    expect(connectionProblems('http', { ...form, closeDelayMs: '1001', auth: 'none' })).toEqual({});
   });
 
   it('makes the fields of an HTTP request or a TCP payload', () => {

@@ -2,6 +2,7 @@
 # (moved from tests/run_mock_suite.sh; the suite sources this file)
 
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_companion_timeout" "$SCRIPT_DIR/test_rf_companion_timeout.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_companion_timeout"
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_cmd_label_match" "$SCRIPT_DIR/test_rf_cmd_label_match.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_cmd_label_match"
 # A companion key press is never seen half stored (strncpy wrapped to widen the window)
 build_test -Wall -O2 -fno-builtin-strncpy -Wl,--wrap=strncpy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_companion_race" "$SCRIPT_DIR/test_rf_companion_race.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_companion_race"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ir_capture" "$SCRIPT_DIR/test_ir_capture.c" "$REPO_ROOT/payload/source/ir_encoder.c" "$REPO_ROOT/payload/source/ir_i2s.c" -lpthread && "$BUILD_DIR/test_ir_capture" "$SCRIPT_DIR/fixtures/ir/samsung36_volume_up.i2s"
@@ -108,6 +109,15 @@ mkdir -p "$PUSH_ICONS_DIR/data/harmony/config"
 HARMONY_MOCK_DIR="$PUSH_ICONS_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_device_icons" \
     || { rm -rf "$PUSH_ICONS_DIR"; exit 1; }
 rm -rf "$PUSH_ICONS_DIR"
+
+# hub_rf: Home Assistant devices to a remote with RF_CAP_HA_DEVICES, the 255 text frame budget, RF_MSG_HA_VALUE (own mock folder)
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -Wl,--wrap=enqueue_remote_device_cmd_slot -Wl,--wrap=http_request_local -Wl,--wrap=custom_icon_registry_sync_remote -Wl,--wrap=custom_icon_registry_has_uploaded_file -Wl,--wrap=rf_plugin_busy -Wl,--wrap=rf_blob_busy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_ha" "$SCRIPT_DIR/test_rf_push_ha.c" \
+    $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+PUSH_HA_DIR="$(mktemp -d /tmp/hng_push_ha.XXXXXX)"
+mkdir -p "$PUSH_HA_DIR/data/harmony/config"
+HARMONY_MOCK_DIR="$PUSH_HA_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_ha" \
+    || { rm -rf "$PUSH_HA_DIR"; exit 1; }
+rm -rf "$PUSH_HA_DIR"
 # hub_rf switch start notice only to remotes that report RF_CAP_SWITCH_START
 build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_switch_notice" "$SCRIPT_DIR/test_rf_switch_notice.c" \
     $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm

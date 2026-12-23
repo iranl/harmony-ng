@@ -1316,6 +1316,8 @@ void render_screen(void) {
     bool flipped = false;
     if (transition != TRANSITION_NONE) s_dot.valid = false; /* the shown frame may be another */
     if (transition != TRANSITION_NONE) flipped = transition_play(transition);
+    /* Scroll frames (drags, flings) are paced like slides. A frame that took longer than the pace
+       to draw is shown at once (wait_for_paced_refresh() in remote_present.c). */
     else flipped = fb_present(g_backbuffer, ui_scroll_active());
     uint64_t t2 = get_monotonic_us();
     if (frame_timing_enabled()) {

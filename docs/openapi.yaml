@@ -1661,7 +1661,8 @@ paths:
                   minItems: 1
                   description: "Combined devices (type Combined, API.md 3.10): the transports in use, in order; the first is the one of a command that names none. An unknown name answers 400"
                 http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
-                tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
+                tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http (with tcpCloseDelayMs instead of the HTTP fields)"}
+                tcpCloseDelayMs: {type: integer, minimum: 0, maximum: 1000, default: 0, description: "TCP devices (plain TCP, not netTls): the connection stays open this many ms after the write, or until the device answers or closes, before it is closed (docs/API.md 3.9). 0 closes at once and is not stored; out of range or not a whole number answers 400"}
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
                 stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
                 inputs: {oneOf: [{type: array, maxItems: 32, items: {type: object, properties: {name: {type: string, description: "1 to 63 bytes of UTF-8 text without control characters, not starting or ending with a space, unique without case"}, command: {type: string, description: "a command of the device (matched without case, stored as its saved name)"}}, required: [name, command]}}, {type: string, description: "the list as JSON text (a form post)"}, {type: "null"}], description: "The device's inputs (docs/API.md 3.2), checked against the device after the save: 400 naming the entry. null, an empty string or [] removes it; left out, the stored list is kept. A renamed command keeps its entries (they follow its id), a deleted one takes them. A HomeAssistant device's list is the options of its input select: a save may send it back unchanged, another one is 400"}
@@ -2578,6 +2579,40 @@ paths:
                   value: {ok: true, connected: true, instance: "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", name: "Home", since: 1764769000, devices: 12, notExported: 1}
                 none:
                   value: {ok: true, connected: false, instance: null, name: null, since: null, devices: 0, notExported: 0}
+  /api/ha-bridge/icons:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Icons of Home Assistant on the remotes
+      description: |
+        The icons the touchscreen remotes draw for the "Home Assistant" row and its groups (docs/API.md 12.6), open to every role. Only the chosen ones are listed; the others are the remote's own.
+      responses:
+        '200':
+          description: The icons chosen
+          content:
+            application/json:
+              example: {ok: true, icons: {ha_light: bulb_on.png}}
+    post:
+      tags:
+        - Devices & Commands
+      summary: Choose the icons of Home Assistant on the remotes
+      description: |
+        Admin only (docs/API.md 12.6). Sets the named icons, `null` or an empty string for the remote's own; a key not named stays as it is. Sent to the remotes at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {icons: {ha_light: bulb_on.png, ha_cover: null}}
+      responses:
+        '200':
+          description: The icons chosen now
+          content:
+            application/json:
+              example: {ok: true, icons: {ha_light: bulb_on.png}}
+        '400':
+          description: Another key, a name that is not an icon file's, or no `icons`
+        '500':
+          description: ha_icons.json could not be written
   /api/ha-bridge/forget:
     post:
       tags:
@@ -5720,6 +5755,16 @@ paths:
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)
+                  update_rolled_back:
+                    type: object
+                    description: The last update did not work and the Hub went back to the version before by itself; present until an update succeeds (see docs/API.md 2.1)
+                    properties:
+                      version: {type: string, description: The version that did not work}
+                      to: {type: string, description: "The version the Hub went back to, equal to current_version"}
+                      reason:
+                        type: string
+                        enum: [hub_daemon, hub_rf, hub_btstack, restarts, starts]
+                        description: The service that was not up, restarts (one kept restarting) or starts (the Hub was started again too often before the version had worked for 2 minutes)
                   ota_installable:
                     type: boolean
                     description: false when remote_version is shown but installed with the release bundle only (another major version, or published so; docs/API.md 2.1)
@@ -5995,7 +6040,7 @@ paths:
         rf_slot_map, which are text/plain. bundle returns one JSON object with version, timestamp and a
         section per stored file: devices, activities, settings, mqtt, network, wifi, bluetooth,
         bt_remote_map, remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout, auth, users, hub_id,
-        bt_host_profiles, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
+        bt_host_profiles, ha_icons, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
         header X-Checksum-CRC32.
 
         bundle, devices and mqtt leave the passwords and keys out unless secrets=1 asks for them:

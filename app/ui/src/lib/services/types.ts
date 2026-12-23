@@ -628,6 +628,7 @@ export type NetConnection = Pick<
   | 'netTls'
   | 'netTlsVerify'
   | 'netTimeoutMs'
+  | 'tcpCloseDelayMs'
   | 'httpHeaders'
   | 'httpAuthType'
   | 'httpUser'
@@ -834,6 +835,8 @@ export interface Device {
   netTls?: boolean;
   netTlsVerify?: 'verify' | 'pin' | 'insecure';
   netTimeoutMs?: number;
+  /** TCP: open this long after a command is written, or until the device answers (docs/API.md 3.9). */
+  tcpCloseDelayMs?: number;
   httpHeaders?: HttpHeader[];
   httpAuthType?: 'none' | 'basic' | 'bearer';
   httpUser?: string;

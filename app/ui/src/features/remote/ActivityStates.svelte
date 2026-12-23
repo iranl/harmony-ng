@@ -22,16 +22,24 @@
   let needed = $state(0);
   // A stop for the keyboard only while there is something to scroll to.
   const scrolls = $derived(needed > room);
+  let scrolled = $state(0);
+  const more = $derived(scrolled < needed - room - 1);
 </script>
 
 {#if stated.length}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="states"
+    class:more
     role="group"
     aria-label={t('devices.state')}
     tabindex={scrolls ? 0 : undefined}
     bind:clientWidth={room}
+    onscroll={({ currentTarget }) => (scrolled = currentTarget.scrollLeft)}
+    {@attach () => {
+      // The strip starts at its beginning each time it comes back.
+      scrolled = 0;
+    }}
   >
     <div class="row" bind:offsetWidth={needed}>
       {#each stated as device (device.id)}
@@ -64,6 +72,11 @@
       scrollbar-width: none;
     }
 
+    /* In place of a scrollbar: the row goes on that way. The mask would cut the focus ring off. */
+    .states.more:not(:focus-visible) {
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);
+    }
+
     .row {
       width: max-content;
       flex-wrap: nowrap;
@@ -73,7 +86,10 @@
       flex-wrap: nowrap;
     }
 
-    /* The row and the gap under it, for the D-pad of the keypad that follows. */
+    /*
+     * The row and the gap under it, for the D-pad of the keypad that follows. The row is as high as
+     * its chips: 32px is the min-height in Chip.svelte.
+     */
     .states ~ :global(*) {
       --dpad-less: calc(32px + var(--space-4));
     }

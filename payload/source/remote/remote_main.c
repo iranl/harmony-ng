@@ -744,7 +744,7 @@ int main(int argc, char **argv) {
         bool in_deep = false;
         if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
-            tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
+            tv.tv_usec = 0; /* draw now; fb_present() paces transitions and scroll frames */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;

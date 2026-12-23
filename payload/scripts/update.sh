@@ -357,6 +357,9 @@ verify_files() {
 INSTALLING=""
 PENDING=/tmp/ota_pending
 SWITCH_LIST=/data/harmony/install_switch
+# The trial of an installed update, and what it keeps of the version before (there during a trial)
+TRIAL=/data/harmony/update_trial.sh
+TRIAL_PREV=/data/harmony/update_prev
 
 file_md5() {
   md5sum "$1" 2>/dev/null | cut -d' ' -f1
@@ -417,6 +420,35 @@ pending_drop() {
   rm -f "$PENDING" "$SWITCH_LIST.new" 2>/dev/null
 }
 
+# scripts_parse: 1 when a new script has a syntax error: the Hub could not start with it, nor go
+# back by itself
+scripts_parse() {
+  while read -r _sp_md5 _sp_file; do
+    [ -f "$_sp_file.new" ] || continue
+    case "$(sed -n 1p "$_sp_file.new" 2>/dev/null | tr -d '\000')" in '#!/bin/sh'*) ;; *) continue ;; esac
+    sh -n "$_sp_file.new" 2>/dev/null && continue
+    echo "[-] $_sp_file of this version is damaged. The installed programs were not changed."
+    return 1
+  done < "$PENDING"
+}
+
+# keep_previous: the programs in place stay on flash until the new ones have proved to work
+# (update_trial.sh). Never a reason to stop the update. Not for a crossing: they would not run on
+# the new root file system. Not when plugins wait in RAM: they need the room the old programs free.
+keep_previous() {
+  [ -z "$STAGE" ] && [ -f "$TRIAL" ] || return 0
+  [ ! -f "$PLUGIN_MARK" ] && sh "$TRIAL" keep "$NEW_VER" "$PENDING" 2>/dev/null && return 0
+  rm -rf "$TRIAL_PREV" 2>/dev/null
+  echo "[!] The previous version could not be kept (not enough room?): the Hub cannot go back to it by itself if v${NEW_VER} does not work."
+}
+
+# restart_services: the installed programs start; update_trial.sh watches them when they are new
+restart_services() {
+  [ -x /data/harmony/init.sh ] || return 0
+  [ -f "$TRIAL" ] && sh "$TRIAL" start >/dev/null 2>&1 </dev/null
+  /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+}
+
 # switch_files: every pending file takes its place. The list goes to flash whole (a rename) after
 # the files, so a cut before it leaves the old files and a cut after it is finished by init.sh.
 # init.sh is last in it: the installed one is the one that knows a switch may be unfinished.
@@ -427,11 +459,13 @@ switch_files() {
     echo "[-] /data/harmony/finish_install.sh is missing: install this version from a PC (build/deploy_hub.py). The installed programs were not changed."
     return 1
   fi
+  scripts_parse || return 1
   { grep -v '/init\.sh$' "$PENDING"; grep '/init\.sh$' "$PENDING"; echo end; } > "$SWITCH_LIST.new" 2>/dev/null
   if [ "$(sed -n '$p' "$SWITCH_LIST.new" 2>/dev/null)" != end ]; then
     echo "[-] Could not write $SWITCH_LIST (flash full?). The installed programs were not changed: free space and run the update again."
     return 1
   fi
+  keep_previous
   kernel_retry_early
   stage_supersede
   /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
@@ -1890,7 +1924,7 @@ kernel6_killed() {
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
-  [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+  restart_services
   return 0
 }
 
@@ -2032,6 +2066,12 @@ do_apply() {
   # A release made for the release bundle only (signed: scripts/publish_ota.py --install-tool-only)
   if grep -q '"ota_installable": *false' "$TMPDIR/manifest.json" 2>/dev/null; then
     echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/Harmony-NG/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+    return 1
+  fi
+
+  # An update on trial, or being undone (update_trial.sh)
+  if [ -f "$TRIAL" ] && _why=$(sh "$TRIAL" refuses "$NEW_VER"); then
+    echo "[-] $_why"
     return 1
   fi
 
@@ -2379,7 +2419,7 @@ do_apply() {
       plugins_back
       led_restore
       rm -f /tmp/harmony_stop 2>/dev/null
-      [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+      restart_services
       return 1
       ;;
   esac
@@ -2390,6 +2430,8 @@ do_apply() {
   rm -f /data/harmony/kernel_retry 2>/dev/null
   # the one-shot marker of a channel change is used (offer_rule): later builds must be newer
   rm -f /data/harmony/update_channel_switch 2>/dev/null
+  # the notice of an update the Hub went back from (update_trial.sh)
+  rm -f /data/harmony/update_rolled_back 2>/dev/null
   # The platform of the programs in /data/harmony (init.sh starts none on a root file system of
   # another one); after a crossing rc.sh writes it when it puts the staged programs in place
   if [ -z "$STAGE" ] && [ "$(cat /data/harmony/platform 2>/dev/null)" != "$NEW_PLATFORM" ]; then
@@ -2445,7 +2487,7 @@ do_apply() {
   if [ -x /data/harmony/init.sh ] && [ "$K6_REBOOT" != 1 ]; then
     echo "[+] Update to v${NEW_VER} applied successfully. Restarting Hub services..."
     rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
-    /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+    restart_services
     return 0
   fi
   echo "[+] Update to v${NEW_VER} applied successfully. Initiating safe Hub reboot..."
@@ -2678,12 +2720,15 @@ apply_locked() {
   # before platform_guard reads its record
   stage_recover
   # An update killed whole (no trap ran) and no restart since: a switch it had begun is finished,
-  # the new files it had only written go
-  if [ -e "$SWITCH_LIST" ] && [ -f /data/harmony/finish_install.sh ]; then
-    sh /data/harmony/finish_install.sh
+  # the new files it had only written go. Not the switch with which the Hub goes back right now.
+  _why=""
+  if [ -e "$SWITCH_LIST" ] && ! { [ -f "$TRIAL" ] && _why=$(sh "$TRIAL" refuses); }; then
+    [ -f /data/harmony/finish_install.sh ] && sh /data/harmony/finish_install.sh
+    [ -e "$SWITCH_LIST" ] &&
+      _why="The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
   fi
-  if [ -e "$SWITCH_LIST" ]; then
-    echo "[-] The files of the last update could not all be put in place: restart the Hub, which finishes it, then run the update again."
+  if [ -n "$_why" ]; then
+    echo "[-] $_why"
     set_update_state failed
     rm -f /tmp/hub_updating.flag 2>/dev/null
     rm -rf "$APPLY_LOCK" 2>/dev/null

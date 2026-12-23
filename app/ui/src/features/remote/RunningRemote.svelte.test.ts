@@ -13,6 +13,7 @@ import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
+import { snapshotFixture } from '../../test/fixtures/snapshot';
 import {
   lamp,
   movieActivity,
@@ -390,7 +391,7 @@ describe('RunningRemote', () => {
       for (const stop of stops.splice(0)) stop();
       windowWidth(840);
       setup();
-      expect((await findKeypad()).nextElementSibling).toBe(edit());
+      expect((await findKeypad()).nextElementSibling).toContainElement(edit());
     });
 
     it('opens and closes the editor from there, and offers it to admins only', async () => {
@@ -410,6 +411,42 @@ describe('RunningRemote', () => {
       setup({ admin: false });
       await findKeypad();
       expect(edit()).toBeNull();
+    });
+  });
+
+  describe('Fix it', () => {
+    const fix = () => screen.queryByRole('button', { name: 'Fix it' });
+    const supported = {
+      ...snapshotFixture,
+      hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
+    };
+
+    it('shows once the Hub has the single fixes, for every role, and opens the sheet', async () => {
+      const { push, user } = setup({ admin: false });
+      await findKeypad();
+      expect(fix()).toBeNull();
+
+      push({ snapshot: supported });
+      await user.click(fix()!);
+      expect(screen.getByRole('dialog', { name: 'Something not right?' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Resend everything/ })).toBeNull();
+    });
+
+    it('is next to More keys on an expanded window, and waits while the buttons are edited', async () => {
+      windowWidth(1100);
+      const { push, user } = setup();
+      await findKeypad();
+      push({ snapshot: supported });
+      const panel = within(screen.getByRole('complementary', { name: 'More keys' }));
+      expect(panel.getByRole('button', { name: 'Fix it' })).toBe(fix());
+
+      windowWidth(839);
+      document.body.innerHTML = '';
+      const narrow = setup();
+      await findKeypad();
+      narrow.push({ snapshot: supported });
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(fix()).toBeDisabled();
     });
   });
 

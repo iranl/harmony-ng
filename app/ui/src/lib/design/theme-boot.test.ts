@@ -20,14 +20,17 @@ afterEach(() => {
 });
 
 describe('theme-boot.js', () => {
-  it.each(['dark', 'light', 'signature'])('sets a saved %s theme before the app runs', (theme) => {
-    localStorage.setItem(`${APP_STORAGE_PREFIX}${THEME_STORAGE_KEY}`, theme);
+  it.each(['dark', 'light', 'signature', 'signature-glass'])(
+    'sets a saved %s theme before the app runs',
+    (theme) => {
+      localStorage.setItem(`${APP_STORAGE_PREFIX}${THEME_STORAGE_KEY}`, theme);
 
-    boot();
+      boot();
 
-    expect(root.dataset.theme).toBe(theme);
-    expect(root.style.colorScheme).toBe(theme === 'signature' ? 'dark' : theme);
-  });
+      expect(root.dataset.theme).toBe(theme);
+      expect(root.style.colorScheme).toBe(theme === 'light' ? 'light' : 'dark');
+    },
+  );
 
   it.each([['system'], ['sepia'], [null]])('leaves %s to the media query', (saved) => {
     if (saved) localStorage.setItem(`${APP_STORAGE_PREFIX}${THEME_STORAGE_KEY}`, saved);

@@ -112,6 +112,19 @@ typedef struct {
                                * another report drops it (the remote was changed over USB). */
 } remote_version_t;
 
+/* The pages of the HomeAssistant devices the slot's last completed push sent, each as a checksum
+ * (docs/HARMONY_RF_PROTOCOL.md 5.3, "The page a remote holds"); kept as "ha_pages" in
+ * remote_slot<N>_version.json */
+typedef struct {
+    bool valid;
+    uint8_t config_version;   /* of that push */
+    int n;
+    struct {
+        char id[8];
+        uint32_t sum;
+    } page[RF_MAX_DEVICES];
+} rf_ha_pages_t;
+
 /* RF traffic with one remote since hub_rf started, for diagnosing the link */
 typedef struct {
     uint32_t frames_rx;   /* protocol frames received from the remote */
@@ -158,6 +171,8 @@ extern volatile bool g_pairing_mode;
 extern uint8_t g_config_version;
 extern remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
 extern remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
+extern rf_ha_pages_t g_rf_ha_pages[MAX_PAIRED_REMOTES];
+extern pthread_mutex_t g_rf_ha_pages_lock; /* around each use of it; taken last */
 extern remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 extern paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 /* True while any slot holds a paired remote */
@@ -364,6 +379,9 @@ bool is_smart_keyboard_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */
 int rf_sync_pending_slot(char *diff, size_t diff_len);
+/* The pending sync is for a change of HomeAssistant devices only ("ha_only"): only remotes that
+ * report RF_CAP_HA_DEVICES need it */
+bool rf_sync_pending_ha_only(void);
 /* Family name for logs: "juniper", "companion", "smart_control", "unknown" */
 const char *get_remote_model_name(remote_model_t model);
 

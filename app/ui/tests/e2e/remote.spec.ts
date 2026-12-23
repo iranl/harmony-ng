@@ -153,6 +153,21 @@ const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
 const irSends = (hub: Awaited<ReturnType<typeof fakeHub>>) =>
   hub.posts.filter(({ path }) => path === 'ir-send').map(({ body }) => body);
 
+test('Signature Glass OK shows a captured press even without :active', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature-glass'));
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  const ok = keypad(page).getByRole('button', { name: 'OK', exact: true });
+  const gradient = () => ok.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  await expect(ok).toBeEnabled();
+  await expect.poll(gradient).toBe('1');
+  // Synthetic pointer events exercise RemoteKey without setting the browser's :active flag.
+  await ok.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0 });
+  await expect.poll(gradient).toBe('0');
+  await ok.dispatchEvent('pointercancel', { pointerType: 'touch' });
+  await expect.poll(gradient).toBe('1');
+});
+
 test('sends the running activity keys: on release, held to repeat, nothing when slid off', async ({
   page,
 }) => {
@@ -342,14 +357,32 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   expect(keys.y + keys.height).toBeLessThanOrEqual(tabs.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  // The row fades at its end while there is more, except under the keyboard's focus ring.
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
+
   // The keyboard reaches the row and scrolls it to the last device.
   const last = states.getByText('Example App').last();
   await expect(last).not.toBeInViewport();
   await page.getByRole('button', { name: 'Turn off' }).focus();
   await page.keyboard.press('Tab');
   await expect(states).toBeFocused();
+  await expect(states).toHaveCSS('mask-image', 'none');
   for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
   await expect(last).toBeInViewport();
+  await states.blur();
+  await expect(states).toHaveCSS('mask-image', 'none');
+
+  // A strip that comes back starts at its beginning, so it fades again.
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ device, removed: true })),
+  });
+  await expect(states).toHaveCount(0);
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
 test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
