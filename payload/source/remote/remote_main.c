@@ -308,9 +308,9 @@ static void touch_released(void) {
     /* An evdev read burst can include movement and lift. Present the
      * newest pending position while the finger still owns the page. */
     if (s_page_drag && g_screen_dirty) render_screen();
-    /* A tap quicker than the press delay: show the press now, while the finger still counts as
-     * down, so the release ink after the action shows which row or key acted */
-    if (!s_page_drag && !s_touch_swallowed && ui_press_show_for_tap()) render_screen();
+    /* A tap quicker than the press delay: its command goes out first, with no frame in front
+     * of it. The frame after the action draws the press, and the release ink fades it. */
+    if (!s_page_drag && !s_touch_swallowed) ui_press_show_for_tap();
     g_touch_is_down = false;
     g_touch_need_down_latch = false;
     ui_press_cancel();

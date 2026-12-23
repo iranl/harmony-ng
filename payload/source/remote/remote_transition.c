@@ -173,6 +173,8 @@ static bool same_page(screen_place_t a, screen_place_t b) {
            a.menu == b.menu && a.overlay == b.overlay;
 }
 
+bool screen_place_same(screen_place_t a, screen_place_t b) { return same_page(a, b); }
+
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
     if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;

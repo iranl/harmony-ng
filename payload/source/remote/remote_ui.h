@@ -59,6 +59,8 @@ void ui_clear_panel(void);
 void ui_empty(const char *title, const char *hint, const char *detail);
 /* The press highlight waits this long with the finger still before it shows */
 #define UI_PRESS_DELAY_MS 100
+/* A quick tap's press is drawn after its action only within this time */
+#define UI_TAP_PRESS_MS 250
 void ui_press_begin(void);
 void ui_press_cancel(void);
 /* ms until an armed press should show (0: now), -1 when none is waiting */
