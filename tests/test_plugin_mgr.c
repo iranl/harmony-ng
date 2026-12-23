@@ -343,6 +343,11 @@ static void test_remote_input(void) {
     cJSON_DeleteItemFromObject(def, "code_space");
     assert(remote_input_parse(m, &profile) && profile.ps3_codes == 0);
     cJSON_AddStringToObject(def, "code_space", "ps3-bd");
+    cJSON_ReplaceItemInObject(def, "code_space", cJSON_CreateString("abcdefghijklmnopqrstuvw"));
+    assert(remote_input_parse(m, &profile));
+    cJSON_ReplaceItemInObject(def, "code_space", cJSON_CreateString("abcdefghijklmnopqrstuvwx"));
+    assert(!remote_input_parse(m, &profile));
+    cJSON_ReplaceItemInObject(def, "code_space", cJSON_CreateString("ps3-bd"));
 
     /* Pairing: the Class of Device is a whole number of 13 bits, two inquiry modes, a PIN of digits */
     {
@@ -461,6 +466,15 @@ static void test_output_plugin(void) {
            strstr(err, "only manifest.json"));
     assert(plugin_mgr_is_running("ps3") && plugin_mgr_uninstall("ps3") == 0 && !plugin_mgr_is_running("ps3"));
     assert(plugin_mgr_output_plugin_state("ps3") == 0);
+    /* one that was already there when hub_daemon starts, never installed by this process */
+    sh("mkdir -p " ROOT "/plugins/ps3-there");
+    cJSON_ReplaceItemInObject(m, "id", cJSON_CreateString("ps3-there"));
+    char *there = cJSON_PrintUnformatted(m);
+    write_file(ROOT "/plugins/ps3-there/manifest.json", there, 0);
+    free(there);
+    assert(plugin_mgr_output_plugin_state("ps3-there") == 0);
+    assert(plugin_mgr_init() == 0 && plugin_mgr_output_plugin_state("ps3-there") == 1);
+    assert(plugin_mgr_uninstall("ps3-there") == 0);
     cJSON_Delete(m);
     printf("[+] Output plugin: data only, on without a process, stop/start/disable, refusals.\n");
 }
