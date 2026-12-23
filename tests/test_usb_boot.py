@@ -4,11 +4,16 @@ on a folder as on the stick."""
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "build" / "kernel6" / "usb_boot.sh"
+sys.path.insert(0, str(REPO / "tests"))
+from hub_harness import HubHarness, build_hub_daemon_test  # noqa: E402
+
+PORT = 8960
 
 
 class UsbBoot(unittest.TestCase):
@@ -100,6 +105,59 @@ class UsbBoot(unittest.TestCase):
     def test_format_is_refused_on_a_stick_boot_and_without_yes(self):
         self.assertIn("--yes", self.run_script("format", "/dev/sda").stderr)
         self.assertIn("flash system", self.run_script("format", "/dev/sda", "--yes").stderr)
+
+
+FAKE = """#!/bin/sh
+echo "$*" >> "$FAKE_DIR/calls"
+case "$1" in
+  list) cat "$FAKE_DIR/list" ;;
+  default) [ "$2" = main ] || [ "$2" = test ] ;;
+  off) true ;;
+esac
+"""
+
+
+class UsbBootApi(unittest.TestCase):
+    """GET/POST /api/usb-boot on the host test daemon: a fake usb_boot.sh and kernel arguments"""
+    @classmethod
+    def setUpClass(cls):
+        build_hub_daemon_test()
+
+    def test_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "usb_boot.sh").write_text(FAKE)
+            (t / "list").write_text("* main 9760\n  test 9700\n")
+            cmdline = t / "cmdline"
+            cmdline.write_text("console=none mtdparts=spi0.0:64k(u-boot)ro\n")
+            env = {"HARMONY_TEST_TMP_DIR": tmp, "HARMONY_USB_BOOT_SH": str(t / "usb_boot.sh"),
+                   "HARMONY_PROC_CMDLINE": str(cmdline), "FAKE_DIR": tmp}
+            with HubHarness(port=PORT, env=env) as hub:
+                # a flash boot: the stick is not read, nothing can be picked
+                st, r = hub.http_get("/api/usb-boot")
+                self.assertEqual((st, r["running"], r["systems"], r["default"]), (200, "", [], ""))
+                st, _ = hub.http_post("/api/usb-boot", {"action": "off"})
+                self.assertEqual(st, 409)
+                self.assertFalse((t / "calls").exists())
+
+                cmdline.write_text("console=none harmony.usb=main\n")
+                st, r = hub.http_get("/api/usb-boot")
+                self.assertEqual((r["running"], r["default"]), ("main", "main"))
+                self.assertEqual(r["systems"], [{"name": "main", "size_kb": 9760}, {"name": "test", "size_kb": 9700}])
+                for body in ({"action": "default"}, {"action": "default", "system": "a;reboot"},
+                             {"action": "format"}, {}):
+                    st, _ = hub.http_post("/api/usb-boot", body)
+                    self.assertEqual(st, 400, body)
+                st, _ = hub.http_post("/api/usb-boot", {"action": "default", "system": "test"})
+                self.assertEqual(st, 200)
+                st, _ = hub.http_post("/api/usb-boot", {"action": "default", "system": "gone"})
+                self.assertEqual(st, 400)
+                st, _ = hub.http_post("/api/usb-boot", {"action": "off"})
+                self.assertEqual(st, 200)
+                calls = (t / "calls").read_text().splitlines()
+                self.assertIn("default test", calls)
+                self.assertIn("off", calls)
+                self.assertNotIn("default a;reboot", calls)
 
 
 if __name__ == "__main__":

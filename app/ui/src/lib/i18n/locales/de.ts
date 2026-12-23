@@ -3429,6 +3429,17 @@ const de: Catalog = {
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
   },
+  usb_boot: {
+    title: 'Vom USB-Stick starten',
+    running: 'Läuft vom USB-Stick: {name}',
+    boots_next: 'Startet als Nächstes',
+    boot_next: 'Als Nächstes starten',
+    flash: 'Flash-Speicher des Hubs',
+    flash_note: 'Startet, wenn der Stick fehlt oder kein System gewählt ist',
+    use_flash: 'Flash verwenden',
+    note: 'Die Wahl gilt ab dem nächsten Neustart. Ein System, das nicht startet, wird nicht erneut versucht: Dann startet der Flash.',
+    action_failed: 'Der Hub hat abgelehnt: {error}',
+  },
   usb: {
     title: 'USB-Speicher',
     data_on: 'Daten, Symbole und Plugins',

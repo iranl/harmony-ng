@@ -2832,7 +2832,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "es": [
     "b25.typing",
@@ -5668,7 +5677,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "fr": [
     "b25.typing",
@@ -8505,7 +8523,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "it": [
     "b25.typing",
@@ -11341,7 +11368,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "nl": [
     "b25.typing",
@@ -14178,7 +14214,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "nb": [
     "b25.typing",
@@ -17111,7 +17156,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ],
   "nn": [
     "b25.typing",
@@ -20044,6 +20098,15 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "usb_boot.title",
+    "usb_boot.running",
+    "usb_boot.boots_next",
+    "usb_boot.boot_next",
+    "usb_boot.flash",
+    "usb_boot.flash_note",
+    "usb_boot.use_flash",
+    "usb_boot.note",
+    "usb_boot.action_failed"
   ]
 }

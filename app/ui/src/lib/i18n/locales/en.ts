@@ -3323,6 +3323,17 @@ const en = {
     copied: 'Timings copied',
     copy_failed: 'Could not copy the timings',
   },
+  usb_boot: {
+    title: 'Boot from USB',
+    running: 'Running from the USB stick: {name}',
+    boots_next: 'Boots next',
+    boot_next: 'Boot next',
+    flash: "The Hub's flash",
+    flash_note: 'Boots when the stick is out, or when no system is picked',
+    use_flash: 'Use the flash',
+    note: 'The pick takes effect at the next restart. A system that does not start is not tried again: the flash starts instead.',
+    action_failed: 'The Hub refused: {error}',
+  },
   usb: {
     title: 'USB storage',
     data_on: 'Data, icons and plugins',

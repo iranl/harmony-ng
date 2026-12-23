@@ -1359,6 +1359,15 @@ export interface UsbDisk {
  * docs/API.md 1.5 `GET /api/usb-storage`: where the Hub keeps its data and cache. `device`,
  * `total_kb` and `free_kb` describe the stick in `usb` mode; `disks` are listed after a scan.
  */
+/** GET /api/usb-boot: the stick system this boot runs ('' from the flash) and the stick's systems. */
+export interface UsbBootStatus {
+  ok: boolean;
+  running: string;
+  systems: { name: string; size_kb: number }[];
+  /** The system U-Boot-NG boots next; '' for the flash. */
+  default: string;
+}
+
 export interface UsbStorageStatus {
   ok: boolean;
   mode: 'flash' | 'usb' | 'usb-missing';

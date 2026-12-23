@@ -3378,6 +3378,17 @@ const es: Catalog = {
     copied: 'Tiempos copiados',
     copy_failed: 'No se pudieron copiar los tiempos',
   },
+  usb_boot: {
+    title: 'Arrancar desde USB',
+    running: 'Funcionando desde la memoria USB: {name}',
+    boots_next: 'Arranca a continuación',
+    boot_next: 'Arrancar a continuación',
+    flash: 'La memoria flash del Hub',
+    flash_note: 'Arranca cuando la memoria USB no está o no hay ningún sistema elegido',
+    use_flash: 'Usar la flash',
+    note: 'La elección se aplica en el próximo reinicio. Un sistema que no arranca no se vuelve a intentar: arranca la flash.',
+    action_failed: 'El Hub lo rechazó: {error}',
+  },
   usb: {
     title: 'Almacenamiento USB',
     data_on: 'Datos, iconos y plugins',

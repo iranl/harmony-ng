@@ -3404,6 +3404,17 @@ const fr: Catalog = {
     copied: 'Durées copiées',
     copy_failed: 'Impossible de copier les durées',
   },
+  usb_boot: {
+    title: 'Démarrer depuis l’USB',
+    running: 'Fonctionne depuis la clé USB : {name}',
+    boots_next: 'Démarre ensuite',
+    boot_next: 'Démarrer ensuite',
+    flash: 'La mémoire flash du Hub',
+    flash_note: 'Démarre quand la clé est absente ou qu’aucun système n’est choisi',
+    use_flash: 'Utiliser la flash',
+    note: 'Le choix s’applique au prochain redémarrage. Un système qui ne démarre pas n’est pas réessayé : la flash démarre à sa place.',
+    action_failed: 'Le Hub a refusé : {error}',
+  },
   usb: {
     title: 'Stockage USB',
     data_on: 'Données, icônes et plugins',

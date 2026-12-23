@@ -3366,6 +3366,17 @@ const nn: Catalog = {
     copied: 'Tidsverdiane er kopierte',
     copy_failed: 'Kunne ikkje kopiere tidsverdiane',
   },
+  usb_boot: {
+    title: 'Start frå USB',
+    running: 'Køyrer frå USB-pinnen: {name}',
+    boots_next: 'Startar neste gong',
+    boot_next: 'Start neste gong',
+    flash: 'Flashminnet til huben',
+    flash_note: 'Startar når pinnen manglar eller inkje system er valt',
+    use_flash: 'Bruk flash',
+    note: 'Valet gjeld frå neste omstart. Eit system som ikkje startar, blir ikkje prøvd igjen: då startar flash.',
+    action_failed: 'Huben avviste: {error}',
+  },
   usb: {
     title: 'USB-lagring',
     data_on: 'Data, ikon og utvidingar',

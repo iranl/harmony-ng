@@ -3376,6 +3376,17 @@ const it: Catalog = {
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
   },
+  usb_boot: {
+    title: 'Avvio da USB',
+    running: 'In esecuzione dalla chiavetta USB: {name}',
+    boots_next: 'Si avvia al prossimo avvio',
+    boot_next: 'Avvia al prossimo avvio',
+    flash: 'La memoria flash dell’Hub',
+    flash_note: 'Si avvia quando la chiavetta manca o nessun sistema è scelto',
+    use_flash: 'Usa la flash',
+    note: 'La scelta vale dal prossimo riavvio. Un sistema che non si avvia non viene ritentato: si avvia la flash.',
+    action_failed: 'L’Hub ha rifiutato: {error}',
+  },
   usb: {
     title: 'Archiviazione USB',
     data_on: 'Dati, icone e plugin',

@@ -3400,6 +3400,17 @@ const nl: Catalog = {
     copied: 'Tijden gekopieerd',
     copy_failed: 'De tijden konden niet worden gekopieerd',
   },
+  usb_boot: {
+    title: 'Opstarten vanaf USB',
+    running: 'Draait vanaf de USB-stick: {name}',
+    boots_next: 'Start hierna op',
+    boot_next: 'Hierna opstarten',
+    flash: 'Het flashgeheugen van de Hub',
+    flash_note: 'Start op als de stick er niet is of er geen systeem gekozen is',
+    use_flash: 'Flash gebruiken',
+    note: 'De keuze geldt vanaf de volgende herstart. Een systeem dat niet opstart, wordt niet opnieuw geprobeerd: dan start de flash.',
+    action_failed: 'De Hub weigerde: {error}',
+  },
   usb: {
     title: 'USB-opslag',
     data_on: 'Gegevens, pictogrammen en plug-ins',
