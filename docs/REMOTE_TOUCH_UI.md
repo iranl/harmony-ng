@@ -30,6 +30,12 @@ The Settings lists fit four to six rows below the back heading. Each target is a
 
 Colour, Day theme and Night theme open the same two-column picker. Each 54 px target previews the installed theme’s own background, text and accent. Moving focus or leaving the page preserves the saved choices. Picking a manual colour turns off automatic switching.
 
+### The receiver's state
+
+![The receiver's level, sound mode, input and signal on four pages, and the panel in other themes](images/remote_receiver_info.png)
+
+What the device on the volume keys reports (`RF_MSG_RECEIVER_INFO`) is in the device's own row on the running activity. A page of keys, the number pad and the device's own page have a panel instead: the level over a thin meter at the left, the sound mode over the input and the signal at the right. The meter shows the volume in percent. A panel of one line has no meter, nor has a device that reports no percentage. Mute turns the level red and empties the meter. When a line is too long, the input goes first, then the signal. Render it with `--receiver "45.5/A.F.D. Multi/Dolby D+ 5.1/TV/42"`.
+
 ### Type and artwork
 
 Colourful and its three palettes, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The gear and RF signal sit on the left. The battery and clock sit on the right. The title stays centred on the 120 px midpoint, even when a translated link warning, timer or update symbol is present.

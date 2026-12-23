@@ -398,6 +398,12 @@ static bool receiver_two_lines(void) {
     return g_receiver.mode[0] && (g_receiver.signal[0] || g_receiver.input[0]);
 }
 
+/* The panel with two lines, on every page */
+static int receiver_panel_h(void) {
+    int h = 2 * rcv_small_font()->height + 10;
+    return h < 40 ? 40 : h;
+}
+
 bool receiver_row_is(const char *device_id) {
     return g_receiver.shown && !strcmp(device_id, g_receiver.device_id);
 }
@@ -461,37 +467,51 @@ int receiver_strip_h(void) {
         for (int i = 0; act && i < act->dev_count && i < HERO_DEVICE_ROWS; i++)
             if (act->devs[i] < g_rf_device_count && !strcmp(g_rf_devices[act->devs[i]].id, dev)) return 0;
     }
-    const font_aa_t *f = rcv_small_font();
     bool two = (g_receiver.shown && receiver_two_lines()) || (room && room->two_lines);
-    int h = two ? 2 * f->height + 8 : f->height + 13;
-    if (two && h < g_font_title.height + 10) h = g_font_title.height + 10;
-    return h + 6;
+    return (two ? receiver_panel_h() : rcv_small_font()->height + 13) + 6;
 }
 
 static int receiver_strip_top(void) {
     return ui_render_view() == VIEW_NUMPAD ? ui_content_bottom() - receiver_strip_h() : activity_screen_bottom() + 4;
 }
 
-static void draw_receiver_panel(int y, int h) {
-    int x = 8, w = FB_WIDTH - 16;
+/* How loud, in the device's own words, over a thin meter; at the other end the sound mode over
+ * the input and the signal. */
+static void draw_receiver_sound(int x, int y, int w, int h) {
     const font_aa_t *f = rcv_small_font();
-    bool two = receiver_two_lines();
-    ui_cell(x, y, w, h, false, false);
-    const font_aa_t *lf = two ? &g_font_title : f;
+    bool two = receiver_two_lines() && h >= 2 * f->height + 2;
+    bool meter = g_receiver.percent != RF_RCV_NO_VOLUME && h >= f->height + 12;
+    const font_aa_t *lf = f;
+    if (two && g_font_title.height + (meter ? 5 : 0) <= h) lf = &g_font_title;
+    else if (two && g_theme.font_title_base && g_theme.font_title_base->height + (meter ? 5 : 0) <= h) lf = g_theme.font_title_base;
     int lw = receiver_level_width(lf);
-    if (lw) draw_receiver_level(x + 10 + lw, y + h / 2, lf);
-    int left = x + 10 + (lw ? lw + 10 : 0), right = x + w - 10;
+    int block = lf->height + (meter ? 5 : 0), top = y + (h - block) / 2;
+    if (lw) draw_receiver_level(x + lw, top + lf->height / 2, lf);
+    if (lw && meter) {
+        uint16_t track = fb_mix(RGB_CARD, RGB_TEXT_MUTED, 9);
+        int my = top + lf->height + 2, fill = g_receiver.muted ? 0 : lw * g_receiver.percent / 100;
+        fb_round(x, my, lw, 3, 1, track, track);
+        if (fill > 2) fb_round(x, my, fill, 3, 1, RGB_TEAL, RGB_TEAL);
+    }
+    int right = x + w, room = w - (lw ? lw + 10 : 0);
     char fit[96];
     if (two) {
         int ty = y + (h - 2 * f->height) / 2;
-        fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, right - left);
+        fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty, fit, RGB_WHITE, f);
-        receiver_source_text(fit, sizeof(fit), f, right - left);
+        receiver_source_text(fit, sizeof(fit), f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty + f->height, fit, RGB_TEXT_MUTED, f);
     } else {
-        receiver_detail_text(fit, sizeof(fit), f, right - left);
+        receiver_detail_text(fit, sizeof(fit), f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), y + (h - f->height) / 2, fit, RGB_TEXT_MUTED, f);
     }
+}
+
+static void draw_receiver_panel(int y, int h) {
+    int x = 8, w = FB_WIDTH - 16;
+    fb_round(x, y, w, h, 10, RGB_CARD_BORDER, RGB_CARD_BORDER);
+    fb_round(x + 1, y + 1, w - 2, h - 2, 9, RGB_CARD, RGB_CARD);
+    draw_receiver_sound(x + 11, y + 1, w - 22, h - 3);
 }
 
 void render_receiver_strip(void) {
@@ -509,7 +529,7 @@ bool receiver_strip_hit(int x, int y) {
 /* The receiver's own page opens with its state, above the commands that change it */
 static int receiver_page_h(void) {
     if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count || !receiver_row_is(g_rf_devices[g_browse_dev].id)) return 0;
-    return 2 * rcv_small_font()->height + 8 + 6;
+    return receiver_panel_h() + 6;
 }
 
 void render_devices_screen(void) {
