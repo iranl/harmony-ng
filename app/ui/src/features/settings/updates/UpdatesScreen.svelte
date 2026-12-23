@@ -18,6 +18,7 @@
   import { otaView } from '../../../lib/services/rf-status';
   import { isValidToken } from '../../../lib/services/update';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
+  import { rolledBackMessage, rolledBackReason } from '../../update/offer';
   import type { RemoteItem, UpdateItem } from '../../update/updates-plan';
   import { appUpdates, type Updates } from '../../update/updates.svelte';
   import { remoteName } from '../remotes/slot-summary';
@@ -137,6 +138,14 @@
 
 <div class="columns">
   <div>
+    {#if update.rolledBack}
+      <section class="hero rolled-back" aria-labelledby="updates-rolled-back">
+        <h2 id="updates-rolled-back">{rolledBackMessage(update.rolledBack)}</h2>
+        <p>{rolledBackReason(update.rolledBack)}</p>
+        <p>{t('update.rolled_back_lost')}</p>
+      </section>
+    {/if}
+
     <section class="hero" aria-labelledby="updates-run">
       {#if run}
         <h2 id="updates-run">{t('updates.running')}</h2>
@@ -164,7 +173,7 @@
             ? stopped.result.kind === 'failed' && stopped.result.message
             : updates.steps.length
               ? summary
-              : t('updates.nothing')}
+              : t(update.rolledBack ? 'updates.nothing_new' : 'updates.nothing')}
         </p>
         <div class="actions">
           <Button
@@ -301,6 +310,11 @@
     padding: var(--space-4);
     border-radius: var(--radius-card);
     background: var(--card);
+  }
+
+  .rolled-back {
+    margin-bottom: var(--space-4);
+    border-inline-start: 4px solid var(--warning);
   }
 
   .hero h2 {

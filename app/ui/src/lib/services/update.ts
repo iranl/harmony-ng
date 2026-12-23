@@ -83,12 +83,12 @@ export function releasePageUrl(version: string): string | null {
  *   (`incomplete`: the kernel partition holds no bootable kernel);
  * - `update`: a newer version, or the way back from a development build; `releaseUrl` when it
  *   installs with the release bundle only (another major version, or a release not published
- *   for an online update);
+ *   for an online update); `rolledBack` when the Hub went back from that version by itself;
  * - `nextMajor`: nothing on this major version, the next one installs with the release bundle.
  */
 export type UpdateOffer =
   | { kind: 'repair'; version: string; incomplete: boolean }
-  | { kind: 'update'; version: string; releaseUrl: string | null }
+  | { kind: 'update'; version: string; releaseUrl: string | null; rolledBack?: true }
   | { kind: 'nextMajor'; version: string; releaseUrl: string | null };
 
 export function updateOffer(status: HubUpdateStatus | null): UpdateOffer | null {
@@ -105,6 +105,7 @@ export function updateOffer(status: HubUpdateStatus | null): UpdateOffer | null 
       kind: 'update',
       version: remote,
       releaseUrl: bundleOnly ? releasePageUrl(remote) : null,
+      ...(remote === plainVersion(status.update_rolled_back?.version) && { rolledBack: true }),
     };
   }
   const next = plainVersion(status.next_major_version);
@@ -112,6 +113,11 @@ export function updateOffer(status: HubUpdateStatus | null): UpdateOffer | null 
     return { kind: 'nextMajor', version: next, releaseUrl: releasePageUrl(next) };
   }
   return null;
+}
+
+/** The Hub went back from this version: it can be tried again, but it is no news. */
+export function isRolledBack(offer: UpdateOffer | null): boolean {
+  return offer?.kind === 'update' && offer.rolledBack === true;
 }
 
 /** An offer the user may hide until a newer version comes; a repair is never hidden. */

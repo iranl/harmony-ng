@@ -22,9 +22,10 @@
   import { getHubSettings, saveHubSettings } from '../../../lib/services/hubSettings';
   import { rebootHub } from '../../../lib/services/system';
   import type { HubSettings } from '../../../lib/services/types';
+  import { isRolledBack } from '../../../lib/services/update';
   import { errorMessage } from '../../../lib/util/errors';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
-  import { offerMessage } from '../../update/offer';
+  import { offerMessage, rolledBackMessage } from '../../update/offer';
   import { hubIdleMessage } from '../updates/hub-state';
   import { formChanges, formErrors, hubForm, LED_MODES, type HubForm } from './hub-form';
   import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
@@ -36,7 +37,7 @@
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
-    update?: Pick<HubUpdate, 'status' | 'offer' | 'following'>;
+    update?: Pick<HubUpdate, 'status' | 'offer' | 'following' | 'rolledBack'>;
   }
 
   let { http = appHubHttp, hub = getHub(), update = appHubUpdate() }: Props = $props();
@@ -213,9 +214,11 @@
       title={t('updates.installed', { version: update.status?.current_version ?? '' })}
       subtitle={update.following
         ? t('update.installing')
-        : update.offer
+        : update.offer && !isRolledBack(update.offer)
           ? offerMessage(update.offer)
-          : hubIdleMessage(update.status)}
+          : update.rolledBack
+            ? rolledBackMessage(update.rolledBack)
+            : hubIdleMessage(update.status)}
       href="#/settings/updates"
       chevron
     />

@@ -2530,7 +2530,19 @@ const es: Catalog = {
     unchanged: 'La actualización terminó, pero el Hub sigue con la versión {version}.',
     repair_failed: 'El sistema sigue sin escribirse: instala la actualización de nuevo.',
     failed: 'La actualización falló: {error}',
+    rolled_back: 'La versión {version} no funcionó: vuelta a la {to}.',
+    rolled_back_hub_daemon: 'El software del Hub no arrancó o dejó de responder.',
+    rolled_back_hub_rf: 'La parte que se comunica con los mandos Harmony no funcionó.',
+    rolled_back_hub_btstack: 'El Bluetooth no funcionó.',
+    rolled_back_restarts: 'Una parte del software del Hub se reiniciaba una y otra vez.',
+    rolled_back_starts:
+      'El Hub arrancó tres veces antes de que la nueva versión funcionara el tiempo suficiente.',
+    rolled_back_unknown: 'La nueva versión no funcionó correctamente.',
+    rolled_back_lost:
+      'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
+    restart_timed_out:
+      'El Hub aún no ha vuelto. Espera unos diez minutos más, ya que puede volver por sí solo a la versión anterior, y reinícialo solo después.',
     no_restart: 'El Hub no inició la actualización.',
   },
   updates: {
@@ -2554,6 +2566,7 @@ const es: Catalog = {
     skipped_kernel6: 'Necesita antes Linux 6.18 por USB',
     skipped_bundle: 'Solo se instala con el paquete de la versión',
     skipped_sign_in: 'Activa el inicio de sesión para instalar plugins',
+    skipped_rolled_back: 'No funcionó la última vez',
     rebuild: 'Recompilar para este Hub',
     available: 'Actualización disponible',
     update: 'Actualizar',
@@ -2582,6 +2595,7 @@ const es: Catalog = {
     stopped: 'Detenido en {name}',
     in_order: 'Actualizar todo en orden',
     nothing: 'Todo está al día.',
+    nothing_new: 'No hay otra actualización que instalar.',
     carry_on: 'Continuar',
     update_all: 'Actualizar todo',
     group_hub: '1 · Hub',
