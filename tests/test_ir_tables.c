@@ -1,4 +1,4 @@
-/* The IR protocol table as a file (ir_tables.h, plan-remote-ir.md Phase 1): the compiled table
+/* The IR protocol table as a file (ir_tables.h): the compiled table
  * packs and loads back unchanged, a keycode encodes to the same blob with the loaded table as with
  * the compiled one, and a file that is cut, changed or points out of its pools is refused.
  *

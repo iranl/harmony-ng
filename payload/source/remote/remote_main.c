@@ -697,7 +697,7 @@ int main(int argc, char **argv) {
     pthread_t th_power, th_repeat;
     start_thread(&th_power, power_manager, "power manager"); /* without it: no blank, no suspend */
     start_thread(&th_repeat, key_repeat_thread, "key repeat"); /* without it: held keys do not repeat */
-    remote_ir_init(); /* the IR config the Hub sent before, and the IR worker (plan-remote-ir.md) */
+    remote_ir_init(); /* the IR config the Hub sent before, and the IR worker */
 
     if (!is_remote_paired() && g_current_view != VIEW_PAIRING) {
         g_current_view = VIEW_NOT_PAIRED;

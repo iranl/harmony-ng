@@ -144,7 +144,7 @@
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
-/* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#682, #351),
+/* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#351),
  * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
  * remote plugins (package transfer, plugin control and data). */
 /* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
@@ -241,7 +241,7 @@ static inline int rf_plugin_id_valid(const char *id) {
 }
 
 /* Blob transfer, for large data (remote plugin packages, plan-remote-plugins.md; the IR protocol
- * table and IR config, plan-remote-ir.md). Hub -> Remote: RF_MSG_BLOB_START (ACK'd): payload[0] =
+ * table and IR config). Hub -> Remote: RF_MSG_BLOB_START (ACK'd): payload[0] =
  * RF_BLOB_KIND_*, [1] = RF_BLOB_FMT_*, [2..5] = size, [6..9] = CRC32 of the whole blob (both
  * little endian; with the size it names the transfer for a resume). Its ACK: payload[1] =
  * RF_BLOB_* status; a remote that takes the windowed data frames (RF_OTA_HDR_DATA, 26 bytes each,
@@ -451,7 +451,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
- * #682/#351, #875 and #959). 0 from older remotes. */
+ * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock

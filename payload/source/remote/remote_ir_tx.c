@@ -1,4 +1,4 @@
-/* The remote's emitter: remote_ir_tx.h. The encoder is patykolak's (#682 fork, remote_ir.c). */
+/* The remote's emitter: remote_ir_tx.h. The encoder is patykolak's (remote_ir.c of that fork). */
 #define _GNU_SOURCE
 #include "remote_ir_tx.h"
 

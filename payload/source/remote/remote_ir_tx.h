@@ -12,7 +12,7 @@ extern "C" {
  * The emitter of a Harmony Elite or Ultimate: /dev/ir (build/kernel6_remote/drivers/harmony_ir.c
  * on Linux 6.18, the stock ir driver before it). McBSP0 shifts a bit pattern out to the IR LED.
  *
- * The bitstream encoder is the one patykolak wrote for issue #682 (fork branch feat/remote-ir,
+ * The bitstream encoder is the one patykolak wrote (fork branch feat/remote-ir,
  * remote_ir.c), read back from the stock /usr/bin/hal (mcbsp_ir_pulse_bits and its writer):
  *   - each carrier period is n bits (an even n from 2 to 72, remote_ir_pulse_bits()): the first
  *     ceil(n * duty / 100) are 1 in a mark, the rest 0; a space is all 0

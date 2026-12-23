@@ -266,7 +266,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
-| `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussions #351 and #682: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
+| `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussion #351: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
 | `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
@@ -343,7 +343,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   frame is zero-filled, so they read as `0x00`; this firmware sends 12 (`payload[9..11]` below).
   An older Hub does not read it.
   - `0x01` (`RF_CAP_IR_TX`, `0x010000`): sends IR from its own emitter: takes the IR blobs and
-    `RF_MSG_IR_PLAY` ("Blob transfer and infrared from the remote", issue #682).
+    `RF_MSG_IR_PLAY` ("Blob transfer and infrared from the remote").
   - `0x02`: reserved for a proposal not on main yet (patykolak's: the state on the remote's
     screen); not to be used for anything else.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
@@ -1053,7 +1053,7 @@ Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two 
 group, up to four for the area, and the frames of the long labels and options. Ten devices of
 six commands with short labels add about 30 frames, under half a second of a streamed push. A
 change of a device's state is one `RF_MSG_HA_STATE` per remote.
-#### Blob transfer and infrared from the remote (`0x40`..`0x43`, issue #682)
+#### Blob transfer and infrared from the remote (`0x40`..`0x43`)
 A Harmony Elite or Ultimate has its own IR emitter. A device or command whose IR port mask has
 bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the Hub.
 

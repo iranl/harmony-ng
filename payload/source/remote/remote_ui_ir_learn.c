@@ -1,4 +1,4 @@
-/* Settings > System > Learn infrared (plan-remote-ir.md, phase 4): the remote's receiver learns a
+/* Settings > System > Learn infrared: the remote's receiver learns a
  * code of another remote, which goes to the Hub's inbox (GET /api/ir-learned) to be saved to a
  * device in the web UI. The drawing is in remote_ui_settings.c (render_settings_ir_learn()). */
 #define _GNU_SOURCE

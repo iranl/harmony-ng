@@ -56,7 +56,7 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_JACK6     (1 << 6)
 /* Every output of the Hub: on a standard Hub the same three as 7 */
 #define IR_PORT_ALL       0x7f
-/* The screen remote's own emitter ("RF remote", plan-remote-ir.md, issue #682): a saved command
+/* The screen remote's own emitter ("RF remote"): a saved command
  * with this bit goes out from a remote over RF (rf_ir_push.h), never from the Hub's outputs.
  * Bit 7, the one bit left above the Hub's seven outputs (bits 3 to 6 are the Pro's jacks).
  * Stock's "remote only" was controlPort 0, which Harmony-NG keeps for "no blasters". Codes sent

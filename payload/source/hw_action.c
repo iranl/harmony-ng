@@ -1161,7 +1161,7 @@ int hw_send_result_http(int rc, const char **text) {
     case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
     case HW_ERR_BT_SCRIPT_BUSY: code = 503; t = "another Bluetooth script is still running"; break;
     case HW_ERR_BT_SCRIPT_BAD: code = 409; t = "the Bluetooth script has a line that is no TEXT, KEY or WAIT step"; break;
-    /* a command bound to "RF remote" only, and no remote sent it (plan-remote-ir.md) */
+    /* a command bound to "RF remote" only, and no remote sent it */
     case HW_ERR_REMOTE_IR: code = 504; t = HW_ERR_REMOTE_IR_TEXT; break;
     default: break;
     }

@@ -1448,7 +1448,7 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     cJSON_AddStringToObject(o, "button", button);
     cJSON_AddStringToObject(o, "action", action);
     if (btn_event) cJSON_AddBoolToObject(o, "buttonEvent", 1);
-    /* the remote sent the IR code itself (plan-remote-ir.md): hub_daemon sends on the Hub's own
+    /* the remote sent the IR code itself: hub_daemon sends on the Hub's own
      * ports only, with the toggle bit the remote sent */
     if (s_key_ir_flags & RF_FLAG_IR_SENT) {
         cJSON_AddBoolToObject(o, "irSent", 1);

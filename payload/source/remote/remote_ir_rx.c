@@ -6,7 +6,7 @@
  * /dev/i2s receiver gives it. It is read with raw ALSA ioctls (no alsa-lib on the remote) and
  * decoded with the Hub's decoder (ir_rx_decode.h).
  *
- * Not verified on hardware yet (plan-remote-ir.md, phase 0): the rate, the byte order and the
+ * Not verified on hardware yet: the rate, the byte order and the
  * polarity. REMOTE_IR_RX_FORMAT_FILE overrides them without a new build:
  *   "<rate Hz> <swap16 0|1> <invert 0|1>"   e.g. "22050 1 1"
  */

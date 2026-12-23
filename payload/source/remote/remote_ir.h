@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /*
- * Infrared from the remote's own emitter and receiver (plan-remote-ir.md, issue #682).
+ * Infrared from the remote's own emitter and receiver.
  *
  * The Hub sends the IR protocol table and an IR config (rf_ir_push.c, RF blobs 0x40..0x42); both
  * are kept in REMOTE_IR_DIR, outside the update. A key, screen button, favourite or device page

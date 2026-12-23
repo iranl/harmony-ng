@@ -2,8 +2,8 @@
 #define HARMONY_RF_BLOB_H
 
 /* Blob transfer over RF (RF_MSG_BLOB_*, rf_proto.h): one sender for the Hub -> remote blobs (the
- * IR protocol table and IR config, plan-remote-ir.md; remote plugin packages, plan-remote-
- * plugins.md) and the receiver of the remote -> Hub blobs (a learned IR code).
+ * IR protocol table and IR config; remote plugin packages, plan-remote-plugins.md)
+ * and the receiver of the remote -> Hub blobs (a learned IR code).
  *
  * Hub -> remote: START, then the remote's choice of the windowed OTA data frames
  * (rf_send_windowed(), rf_ota.h) or stop-and-wait RF_MSG_BLOB_CHUNK frames, then END with the

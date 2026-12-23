@@ -609,7 +609,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             no_screen[i] ? "false" : "true",
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
-            /* sends and learns IR itself (plan-remote-ir.md) */
+            /* sends and learns IR itself */
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_IR_TX)) ? "true" : "false",
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_IR_RX)) ? "true" : "false",
             (!no_screen[i] && (g_remote_versions[i].caps9 & RF_CAP9_DEVICE_ICONS)) ? "true" : "false",

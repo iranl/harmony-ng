@@ -2,7 +2,7 @@
 #define HARMONY_IR_REMOTE_CONFIG_H
 
 /*
- * The IR config a screen remote sends from (RF blob RF_BLOB_KIND_IR_CONFIG, plan-remote-ir.md): every
+ * The IR config a screen remote sends from (RF blob RF_BLOB_KIND_IR_CONFIG): every
  * IR command bound to "RF remote" (IR_PORT_REMOTE) as a code, and the keys, screen buttons,
  * favorites and device page entries the remote may send on its own (one plain IR command each,
  * no long or double press, no layer that overrides the key). Built by hub_rf (rf_ir_push.c),

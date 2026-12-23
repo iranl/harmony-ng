@@ -632,8 +632,8 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Routes: /api/ir-learned, codes a screen remote learned (Settings > System > Learn infrared,
-     * plan-remote-ir.md). POST is hub_rf's (loopback): it adds one; GET lists them, newest first;
+    /* Routes: /api/ir-learned, codes a screen remote learned (Settings > System > Learn infrared).
+     * POST is hub_rf's (loopback): it adds one; GET lists them, newest first;
      * DELETE /api/ir-learned/<id> takes one out. Admin only (not on the user role's list). */
     if (strncmp(clean_path, "/api/ir-learned", 15) == 0 &&
         (clean_path[15] == '\0' || clean_path[15] == '/')) {
@@ -1926,7 +1926,7 @@ static void key_channel_handle(const char *msg) {
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
     /* the remote sent the key's IR code itself (RF_FLAG_IR_SENT): "RF remote" is done, the Hub's
-     * outputs follow its toggle bit (plan-remote-ir.md) */
+     * outputs follow its toggle bit */
     j = cJSON_GetObjectItemCaseSensitive(o, "irSent");
     int ir_sent = cJSON_IsTrue(j) ? 1 : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "irToggle");

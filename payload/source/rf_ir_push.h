@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 /*
- * Infrared from a screen remote's own emitter (plan-remote-ir.md, issue #682), hub_rf's side.
+ * Infrared from a screen remote's own emitter, hub_rf's side.
  *
  * A remote that reports RF_CAP_IR_TX gets, after its config push, two blobs (rf_blob.h): the
  * IR protocol table (ir_tables.h, once: it answers RF_BLOB_HAVE while its CRC is the same) and its

@@ -534,7 +534,7 @@ The page shows the remote's version (`Remote SW`), whether the Hub offers a newe
 
 ---
 
-## Infrared From the Remote (issue #682)
+## Infrared From the Remote
 
 On Linux 6.18 the remote sends IR from its own emitter (`/dev/ir`) for commands whose IR output
 includes **RF remote** (port bit `0x80`). After each config push the Hub sends the IR protocol
@@ -549,7 +549,7 @@ The learn capture is not working on hardware yet. McASP0 now makes the capture's
 (build/kernel6_remote/da850-logitech-juniper.dts) and the capture delivers samples, but on an Elite
 the receiver line (AXR2) stays at "no light" while another remote sends, and no GPIO-readable pin
 follows the presses: the receiver may need an enable, sit on another pin, or not be usable for
-learning at all (issue #682). Until that is found, a remote offers learning (and reports
+learning at all. Until that is found, a remote offers learning (and reports
 `RF_CAP_IR_RX`) only when `/data/ir/rx_format` exists. That file
 (`"<rate Hz> <swap16 0|1> <invert 0|1>"`, e.g. `22050 1 1`) also sets the capture's rate, byte order
 and polarity without a new build. A capture with no samples for 1 s ends with "The infrared
