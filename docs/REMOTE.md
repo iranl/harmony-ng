@@ -17,7 +17,7 @@
 
 These framebuffer captures show an earlier build. For the current layout, type sizes, transitions and a runnable screen example, see [Designing for the Harmony touchscreen](REMOTE_TOUCH_UI.md).
 
-To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
+To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page). To record a GIF or MP4 for a demo, add `--video demo.gif` (or `demo.mp4`): it records for `--duration` seconds (default 10, Ctrl+C stops sooner) and writes `--fps` frames per second (default 15), each screen shown as long as it was on the remote. It needs [ffmpeg](https://ffmpeg.org/download.html). The remote sends only a few frames a second (about 6 in a test through an SSH relay), so fast animations look jerky; the recording keeps their real timing.
 
 See [Remote themes](REMOTE_THEMES.md) for the built-in themes, Neon downloads, and icon priority.
 On the Linux 6.18 system a remote also takes themes and apps from the Hub over the radio:
