@@ -51,7 +51,7 @@ static int import_is_json_section(const char *key) {
                                              "bt_remote_map", "remote_slot1_map", "remote_slot2_map",
                                              "remote_slot3_map", "remote_slot4_map", "remote_slot5_map",
                                              "remote_slot6_map",
-                                             "ui_remote_layout", "users", NULL };
+                                             "ui_remote_layout", "users", "ha_icons", NULL };
     for (int i = 0; json_keys[i]; i++) {
         if (strcmp(key, json_keys[i]) == 0) return 1;
     }
@@ -479,6 +479,8 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                 { "hub_id", "/data/harmony/hub_id" },
                 /* what each Bluetooth host paired the Hub as (a PS3: the BD Remote), with the keys */
                 { "bt_host_profiles", "/data/harmony/bt_host_profiles" },
+                /* the icons chosen for the remotes' Home Assistant levels (API.md 12.6) */
+                { "ha_icons", "/data/harmony/config/ha_icons.json" },
                 { NULL, NULL }
             };
 
@@ -762,6 +764,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                         { "users", HARMONY_USERS_JSON, 0 },
                         { "hub_id", "/data/harmony/hub_id", 0 },
                         { "bt_host_profiles", "/data/harmony/bt_host_profiles", 0 },
+                        { "ha_icons", "/data/harmony/config/ha_icons.json", 0 },
                         { NULL, NULL, 0 }
                     };
 
@@ -836,6 +839,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             invalidate_device_list_cache();
                             config_store_init();
                             notify_rf_push_config();
+                            hub_rf_request("POST", "/api/rf/ha-icons", "{}"); /* reads the chosen icons again */
                             hub_send_btstack_cmd("reload_map");
                             /* hub_rf reads the slot table at its start: it restarts once idle */
                             if (slot_map_restored && hub_rf_request("POST", "/api/rf/restart", "{}") != 202)

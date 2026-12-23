@@ -155,8 +155,8 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 /* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#351),
- * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
- * remote plugins (package transfer, plugin control and data). */
+ * 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45 remote plugins (package transfer, plugin
+ * control and data). */
 /* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
  * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
  * with an icon or flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
@@ -164,6 +164,60 @@
  * payload[3+3k..5+3k] = icon_id LE (stock id, or custom id with 0x8000 as in 0x32), flags. */
 #define RF_MSG_DEVICE_CMD_ICONS    0x46
 #define RF_DEVICE_CMD_ICONS_MAX    7
+
+/* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), only with RF_CAP_HA_DEVICES */
+#define RF_MSG_HA_DEVICE           0x3A  /* Hub -> Remote: a HomeAssistant device's command kinds (push, ACK'd) */
+#define RF_MSG_HA_TEXT             0x3B  /* Hub -> Remote: its group, area, a long label or a select option (push, ACK'd) */
+#define RF_MSG_HA_BRIDGE           0x3C  /* Hub -> Remote: payload[0] 1 the bridge is connected, 0 not (ACK'd) */
+#define RF_MSG_HA_VALUE            0x3D  /* Remote -> Hub: a slider or select value from a device page (ACK'd) */
+#define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
+#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume: none known */
+#define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
+#define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11]: no option of the input select */
+
+/* The icons the user chose on the Hub for the Home Assistant levels (docs/API.md 12.6,
+ * `/api/ha-bridge/icons`), one RF_MSG_HA_BRIDGE icon id each, in this order: the "Home Assistant"
+ * row ("homeassistant"), then each kind ("ha_<group>"). */
+#define RF_HA_ICON_COUNT 8
+static inline const char *rf_ha_icon_id(int idx) {
+    static const char *const ids[RF_HA_ICON_COUNT] = {
+        "homeassistant", "ha_light", "ha_switch", "ha_input_boolean", "ha_cover", "ha_fan",
+        "ha_media_player", "ha_scene"
+    };
+    return idx >= 0 && idx < RF_HA_ICON_COUNT ? ids[idx] : NULL;
+}
+/* The group's place in that order, -1 for a group with none */
+static inline int rf_ha_icon_index(const char *group) {
+    if (!group || !group[0]) return -1;
+    for (int i = 1; i < RF_HA_ICON_COUNT; i++)
+        if (strcmp(rf_ha_icon_id(i) + 3, group) == 0) return i;
+    return -1;
+}
+#define RF_HA_KIND_BUTTON          0
+#define RF_HA_KIND_SWITCH          1
+#define RF_HA_KIND_SLIDER          2
+#define RF_HA_KIND_SELECT          3
+#define RF_HA_KIND_NOT_SENDABLE    0xF   /* shown greyed, sends nothing; so is any other value */
+/* The field of RF_MSG_HA_STATE a command shows, 3 bits each in RF_MSG_HA_DEVICE payload[16..24] */
+#define RF_HA_FIELD_NONE           0
+#define RF_HA_FIELD_POWER          1
+#define RF_HA_FIELD_MUTED          2
+#define RF_HA_FIELD_LEVEL          3
+#define RF_HA_FIELD_VOLUME         4
+#define RF_HA_FIELD_INPUT          5
+#define RF_HA_TEXT_GROUP           0
+#define RF_HA_TEXT_AREA            1
+#define RF_HA_TEXT_LABEL           2
+#define RF_HA_TEXT_OPTION          3
+#define RF_HA_TEXT_PART            20    /* text bytes per RF_MSG_HA_TEXT, payload[5..24] */
+#define RF_HA_TEXT_FRAMES_MAX      255   /* RF_MSG_HA_TEXT frames in one push */
+#define RF_HA_FRAME_CMDS           24    /* commands in one RF_MSG_HA_DEVICE; the next frame goes on from there */
+#define RF_HA_SLIDER_SCALE         1000  /* RF_MSG_HA_VALUE slider value: thousandths */
+/* ACK status (payload[1]) of RF_MSG_HA_VALUE */
+#define RF_HA_VALUE_SENT           0x00
+#define RF_HA_VALUE_NO_COMMAND     0x01
+#define RF_HA_VALUE_OUT_OF_RANGE   0x02
+#define RF_HA_VALUE_NO_BRIDGE      0x03
 
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
@@ -443,10 +497,11 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
 /* VERSION_REPORT payload[7]: bits 16 to 23 of the capabilities (docs/HARMONY_RF_PROTOCOL.md 5.1).
- * 0x02 is reserved for the screen state and 0x08 for Now Playing (#959); 0x04 is
- * RF_CAP_HA_DEVICES (#875). Older remotes send 7 bytes: the frame is zero-filled. The IR bits are
- * set at run time: the Linux 6.18 kernel and its device opens. */
+ * 0x02 is reserved for the screen state and 0x08 for Now Playing (#959). Older remotes send 7
+ * bytes: the frame is zero-filled. The IR bits are set at run time: the Linux 6.18 kernel and its
+ * device opens. */
 #define RF_CAP_IR_TX               0x010000  /* sends IR from its own emitter (/dev/ir): RF_MSG_IR_PLAY, the IR blobs */
+#define RF_CAP_HA_DEVICES          0x040000  /* takes HomeAssistant devices and sends their values (5.3) */
 #define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
                                                 SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
 /* 0x200000 is taken by RF_CAP_KEY_FEEDBACK (#1058, the long-press vibration) */
@@ -542,6 +597,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -554,6 +610,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

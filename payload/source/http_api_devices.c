@@ -32,6 +32,7 @@
 #include "remote_slots.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1034,6 +1035,18 @@ static int device_id_text(const cJSON *j, char *out, size_t out_len) {
     return 0;
 }
 
+/* An icon file name of the Hub's lists (GET /api/icons, /api/custom-icons): a PNG, no path */
+static int ha_icon_name_ok(const char *name) {
+    size_t n = strlen(name);
+    if (n < 5 || n > 63 || strcmp(name + n - 4, ".png") != 0 || name[0] == '.') return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-' || c == '.')) return 0;
+    }
+    return 1;
+}
+
 int http_api_devices_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -1054,6 +1067,69 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int code = ha_bridge_forget(&reply);
         send_cjson_resp(client_fd, code, reply);
         cJSON_Delete(reply);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/ha-bridge/icons (every role) and POST (admin), API.md 12.6: the icons the
+     * touchscreen remotes draw for the Home Assistant levels, an icon file of the Hub each */
+    if (strcmp(clean_path, "/api/ha-bridge/icons") == 0 &&
+        (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0)) {
+        /* read, changed and written as one: two requests at a time would lose one's choice */
+        static pthread_mutex_t s_icons_lock = PTHREAD_MUTEX_INITIALIZER;
+        const char *path = config_store_path("config/ha_icons.json");
+        pthread_mutex_lock(&s_icons_lock);
+        char *text = read_file_text(path, 4096);
+        cJSON *icons = text ? cJSON_Parse(text) : NULL;
+        free(text);
+        if (!cJSON_IsObject(icons)) { cJSON_Delete(icons); icons = cJSON_CreateObject(); }
+        if (strcmp(method, "POST") == 0) {
+            cJSON *req_json = body ? cJSON_Parse(body) : NULL;
+            const cJSON *set = cJSON_GetObjectItemCaseSensitive(req_json, "icons");
+            const char *bad = NULL;
+            if (!cJSON_IsObject(set)) bad = "Body must be {\"icons\": {...}}";
+            for (const cJSON *it = set ? set->child : NULL; !bad && it; it = it->next) {
+                int known = 0;
+                for (int i = 0; i < RF_HA_ICON_COUNT; i++)
+                    if (it->string && strcmp(it->string, rf_ha_icon_id(i)) == 0) known = 1;
+                if (!known) { bad = "Unknown level"; break; }
+                if (cJSON_IsNull(it) || (cJSON_IsString(it) && !it->valuestring[0])) continue;
+                if (!cJSON_IsString(it) || !ha_icon_name_ok(it->valuestring)) bad = "Invalid icon file name";
+            }
+            if (bad) {
+                pthread_mutex_unlock(&s_icons_lock);
+                cJSON_Delete(req_json);
+                cJSON_Delete(icons);
+                send_json_error(client_fd, 400, bad);
+                close(client_fd);
+                return 1;
+            }
+            for (const cJSON *it = set->child; it; it = it->next) {
+                cJSON_DeleteItemFromObjectCaseSensitive(icons, it->string);
+                if (cJSON_IsString(it) && it->valuestring[0])
+                    cJSON_AddStringToObject(icons, it->string, it->valuestring);
+            }
+            cJSON_Delete(req_json);
+            char *out = cJSON_PrintUnformatted(icons);
+            int rc = out ? write_file_atomic(path, out) : -1;
+            free(out);
+            pthread_mutex_unlock(&s_icons_lock);
+            if (rc != 0) {
+                cJSON_Delete(icons);
+                send_json_error(client_fd, 500, "ha_icons.json could not be written (flash full?)");
+                close(client_fd);
+                return 1;
+            }
+            /* hub_rf: the custom images to the remotes, then RF_MSG_HA_BRIDGE with the new ids */
+            hub_rf_request("POST", "/api/rf/ha-icons", "{}");
+        } else {
+            pthread_mutex_unlock(&s_icons_lock);
+        }
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddTrueToObject(res, "ok");
+        cJSON_AddItemToObject(res, "icons", icons);
+        send_cjson_resp(client_fd, 200, res);
+        cJSON_Delete(res);
         close(client_fd);
         return 1;
     }

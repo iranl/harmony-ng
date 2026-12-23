@@ -267,11 +267,11 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussion #351: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
-| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
+| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 | `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
 | `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
@@ -763,7 +763,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[0..3]`: Shortened Device ID (4 bytes, null-terminated).
   - `payload[4]`: Command/button index.
   - `payload[5..24]`: First 20 chars of the sanitized label/command name prefix.
-- When `devices.<id>.screen_buttons` exists in the slot's key map, the Hub resolves the button at that index (if its sanitized label matches the prefix) or the first button whose sanitized label matches the prefix, and sends its `command` to its `deviceId`; if nothing matches (or `screen_buttons` is `[]`), it sends nothing (no fallback to `devices.json`). When `screen_buttons` is absent, the Hub falls back to `devices.json` commands in the same way, matching the prefix against each command's name. For a `HomeAssistant` device (5.3) it matches the prefix against the command's `label` too, which is what `RF_MSG_DEVICE_CMD_CHUNK` carried for it: a label is seldom its name (`Toggle` for `PowerToggle`).
+- When `devices.<id>.screen_buttons` exists in the slot's key map, the Hub resolves the button at that index (if its sanitized label matches the prefix) or the first button whose sanitized label matches the prefix, and sends its `command` to its `deviceId`; if nothing matches (or `screen_buttons` is `[]`), it sends nothing (no fallback to `devices.json`). When `screen_buttons` is absent, the Hub falls back to `devices.json` commands in the same way, matching the prefix against each command's name. For a `HomeAssistant` device (5.3) it matches the prefix against the command's `label` instead (its name when it has none), which is what `RF_MSG_DEVICE_CMD_CHUNK` carried for it: a label is seldom its name (`Toggle` for `PowerToggle`).
 
 #### `RF_MSG_DEVICE_CMD_REQUEST` (`0x16`)
 - Remote transmits for a screen button (bit 0 of the flags byte set; `rf_send_screen_button_press()`):
@@ -793,11 +793,10 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: not implemented yet.** This is the format the Hub and the touchscreen remotes take for
-`HomeAssistant` devices (docs/API.md 12.2, 12.3); the Hub and `remote_ui` follow in their own
-changes. Until then no remote reports `RF_CAP_HA_DEVICES` and no remote gets these devices
-(docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on every remote, because
-the Hub sends the command.
+**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
+`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
+that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
+buttons bound to them work on every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -905,7 +904,7 @@ Hub -> remote, outside the config push (ACK'd):
 - `payload[0]`: `0x01` the bridge is connected, `0x00` it is not (`connected` of
   `GET /api/ha-bridge`, docs/API.md 12.6).
 - `payload[1..16]`: The icons chosen on the Hub for Home Assistant (a setting of the Hub's web
-  app; its route comes with the Hub's change, in docs/API.md 12.6), 8 icon ids, 16-bit
+  app, `/api/ha-bridge/icons`, docs/API.md 12.6), 8 icon ids, 16-bit
   little-endian: the "Home Assistant" row, then the groups `light`, `switch`, `input_boolean`,
   `cover`, `fan`, `media_player`, `scene`. An id is a stock icon's, or a custom icon's (`0x8000`
   set) whose image the Hub sends before, as for any custom icon; `0` keeps the remote's own icon.
@@ -1037,8 +1036,8 @@ for `RF_MSG_HA_BRIDGE`, and it builds a frame from the latest state when it send
 each resend (with a new sequence number when the content changed, so a late ACK of the older
 content does not count for it). So a newer state replaces one still waiting, and at most one frame per device is
 pending. At most one `RF_MSG_HA_BRIDGE` or `RF_MSG_HA_STATE` is in flight per slot, the bridge's
-first. A slot gets neither while a push or an RF OTA runs to it: they stay pending and go after
-it.
+first. A slot gets neither while a push, an RF OTA or a blob transfer (below: the IR tables, a remote
+plugin) runs: they stay pending and go after it.
 
 The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
 page changes), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
@@ -1048,7 +1047,10 @@ the next push. Before its first push since `hub_rf` started a remote gets every 
 that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
 `hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
 [{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
-"input": null}]}`, at most once a second per device, docs/API.md 13).
+"input": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
+(after its start, or some seconds after a post that failed) the first post also has `"all"`, the
+ids of all of them (`{"all": ["11", "13"], "devices": [...]}`): `hub_rf` drops the devices it does
+not name.
 
 #### Cost
 Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two frames for the
