@@ -12,13 +12,16 @@
  *   too): a quoted pass phrase up to the last quote of the line, a raw key, nothing for another
  *   or an open network;
  * - net_scan_wifi_networks() (GET /api/wifi-scan): the networks wpa_cli lists, each name once
- *   with its strongest access point, strongest first; none when wpa_cli fails.
+ *   with its strongest access point, strongest first; none when wpa_cli fails;
+ * - names in the scan and in net_get_wifi_ssid() are the real ones, not wpa_cli's escaped form,
+ *   and can be saved.
  *
  * The wpa_cli calls (popen, system), the file writes and fopen of /etc are replaced below;
  * nothing on the host is touched.
  */
 #define _GNU_SOURCE
 #include "hub_network_util.h"
+#include "wifi_config.h"
 #include "wpa_conf.h"
 
 #include <dlfcn.h>
@@ -40,6 +43,7 @@ static volatile int g_block_ping, g_ping_entered;
 static char g_psk_file[256];
 static const char *g_scan_results; /* what wpa_cli prints; NULL: it cannot be run */
 static int g_scans;
+static const char *g_status = "wpa_state=COMPLETED\n";
 
 const char *config_store_path(const char *name) { return name; }
 
@@ -87,7 +91,7 @@ FILE *popen(const char *cmd, const char *mode) {
         for (int i = 0; g_block_ping && i < 3000; i++) usleep(1000); /* never hang the test */
         return fmemopen((void *)"PONG\n", 5, "r");
     }
-    if (strstr(cmd, " status")) return fmemopen((void *)"wpa_state=COMPLETED\n", 20, "r");
+    if (strstr(cmd, " status")) return fmemopen((void *)g_status, strlen(g_status), "r");
     if (strstr(cmd, " scan_results") && g_scan_results)
         return fmemopen((void *)g_scan_results, strlen(g_scan_results), "r");
     return NULL;
@@ -255,6 +259,11 @@ static void test_scan(void) {
                   "02:00:00:00:00:03\t2412\n\n", "[]"),
           "scan: networks without a name and cut lines are left out");
 
+    CHECK(scan_is(SCAN_HEADER "b2:00:00:00:00:01\t2412\t-50\t[ESS]\tHome\n",
+                  "[{\"ssid\":\"Home\",\"bssid\":\"b2:00:00:00:00:01\",\"signal\":-50,\"channel\":1,"
+                  "\"frequency\":2412,\"security\":\"Open\",\"flags\":\"[ESS]\"}]"),
+          "scan: an access point whose BSSID starts with b, as the header line does, is listed");
+
     CHECK(scan_is(SCAN_HEADER, "[]"), "scan: nothing in range gives an empty list");
     CHECK(scan_is("Failed to connect to non-global ctrl_ifname: ath0  error: No such file or directory\n", "[]"),
           "scan: wpa_supplicant not running gives an empty list");
@@ -282,6 +291,66 @@ static void test_scan_security(void) {
     }
 }
 
+#define X4(s) s s s s
+#define E_ACUTE_16 X4(X4("\xc3\xa9"))         /* 32 bytes, the longest name */
+#define E_ACUTE_16_TXT X4(X4("\\xc3\\xa9")) /* as wpa_cli prints it */
+
+static void test_scan_names(void) {
+    static const struct { const char *printed, *name; int saved; } cases[] = {
+        { "Caf\\xc3\\xa9", "Caf\xc3\xa9", 1 },
+        { "Bob\\\"s", "Bob\"s", 1 },
+        { "a\\\\xc3\\\\", "a\\xc3\\", 1 },
+        { E_ACUTE_16_TXT, E_ACUTE_16, 1 },
+        /* not text a JSON answer or the saved file can carry: as wpa_cli prints it */
+        { "Ca\\xe9", "Ca\\xe9", 0 },
+        { "\\xc3", "\\xc3", 0 },
+        { "\\xe0\\x80\\x80", "\\xe0\\x80\\x80", 0 },         /* overlong */
+        { "\\xed\\xa0\\x80", "\\xed\\xa0\\x80", 0 },         /* a surrogate */
+        { "\\xf4\\x90\\x80\\x80", "\\xf4\\x90\\x80\\x80", 0 }, /* past U+10FFFF */
+        { "a\\x00b", "a\\x00b", 0 },
+        { "a\\n\\r\\t\\e\\x7f", "a\\n\\r\\t\\e\\x7f", 0 },
+        /* not escaped at all, as the stock wpa_cli 0.7.2 prints it */
+        { "a\\b\"c\\", "a\\b\"c\\", 1 },
+        { "a\\x4", "a\\x4", 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char results[512], msg[256], conf[1024], psk[128];
+        /* flags as long as those of a WPA/WPA2/WPA3 access point */
+        snprintf(results, sizeof(results), SCAN_HEADER "02:00:00:00:00:01\t2412\t-50\t"
+                 "[WPA-PSK-CCMP+TKIP][WPA2-PSK+SAE+FT/PSK+FT/SAE+PSK-SHA256-CCMP+TKIP-preauth][WPS-PBC][ESS][P2P][UTF-8]"
+                 "\t%s\n", cases[i].printed);
+        cJSON *networks = scan(results);
+        const char *got = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(networks, 0), "ssid"));
+        snprintf(msg, sizeof(msg), "scan: the name printed as %s", cases[i].printed);
+        CHECK(got && strcmp(got, cases[i].name) == 0, msg);
+        if (got && cases[i].saved) {
+            snprintf(msg, sizeof(msg), "scan: the name printed as %s can be saved", cases[i].printed);
+            CHECK(!wpa_conf_value_error(got, 0) && wifi_config_text(conf, sizeof(conf), got, "password1", 0, 0) == 0 &&
+                  wifi_config_psk_of(conf, got, psk, sizeof(psk)) == 0 && strcmp(psk, "password1") == 0, msg);
+        }
+        cJSON_Delete(networks);
+    }
+
+    /* alike up to the last of their 32 bytes */
+    cJSON *networks = scan(SCAN_HEADER
+        "02:00:00:00:00:01\t2412\t-50\t[ESS]\t" E_ACUTE_16_TXT "\n"
+        "02:00:00:00:00:02\t2412\t-60\t[ESS]\t" X4("\\xc3\\xa9") X4("\\xc3\\xa9") X4("\\xc3\\xa9")
+        "\\xc3\\xa9\\xc3\\xa9\\xc3\\xa9\\xc3\\xa8\n"
+        "02:00:00:00:00:03\t2412\t-70\t[ESS]\t" E_ACUTE_16_TXT "\n");
+    CHECK(cJSON_GetArraySize(networks) == 2, "scan: long names that differ at the end are two networks, the same one is one");
+    cJSON_Delete(networks);
+}
+
+/* once only: the name is kept for 5 s */
+static void test_current_name(void) {
+    char ssid[WIFI_SSID_TXT_MAX];
+    g_status = "bssid=02:00:00:00:00:01\nssid=" E_ACUTE_16_TXT "\nwpa_state=COMPLETED\n";
+    net_get_wifi_ssid(ssid, sizeof(ssid));
+    CHECK(strcmp(ssid, E_ACUTE_16) == 0, "status: the longest name of the current network, unescaped");
+    net_get_wifi_ssid(ssid, sizeof(ssid));
+    CHECK(strcmp(ssid, E_ACUTE_16) == 0, "status: the same name from the cache");
+}
+
 /* More networks than the list holds, with the longest names wpa_cli prints (32 bytes as \xHH) */
 static void test_scan_limits(void) {
     static char results[70 * 256];
@@ -303,7 +372,9 @@ int main(void) {
     test_psk_reader();
     test_scan();
     test_scan_security();
+    test_scan_names();
     test_scan_limits();
+    test_current_name();
     if (g_failures) {
         printf("%d Wi-Fi configuration check(s) FAILED\n", g_failures);
         return 1;
