@@ -201,11 +201,13 @@ if [ -f $K/rootfs.sqfs.new ]; then
     touch $K/rootfs.unconfirmed
     sync
 fi
-# Under U-Boot-NG: the stock "root" volume down to what its squashfs uses (layout.sh shrinkroot,
-# about 20 MB back on the Elite), now, before remote_ui mounts the stock assets from it. The stock
-# image is not touched; the ways back to stock grow the volume again (growroot).
-if command -v layout_root_shrink >/dev/null && [ "$(layout_show)" = ubootng ] && under_ubootng; then
-    layout_root_shrink 2>&1 | while read -r l; do say "$l"; done
+# Under U-Boot-NG: everything small (layout.sh ubootng), now, before anything mounts it. The cache
+# (which a way back to stock grew, and which this system never mounts: only the factory reset
+# above uses it) down to 40 LEBs, emptied; the stock "root" volume down to what its squashfs uses
+# (shrinkroot: the image untouched, before remote_ui mounts the stock assets from it). About 47 MB
+# free on the Elite. The ways back to stock grow both again.
+if command -v layout_ubootng >/dev/null && [ "$(layout_show)" = ubootng ] && under_ubootng; then
+    layout_ubootng 2>&1 | while read -r l; do say "$l"; done
 fi
 rom=0
 for img in $K/rootfs.sqfs $K/rootfs.sqfs.old; do

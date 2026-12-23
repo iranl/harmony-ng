@@ -17,8 +17,10 @@
 # The stock U-Boot reads "kernel" and "kernel2" by name and the stock system mounts the others by
 # name, so names stay and volume IDs do not matter. mfg is never touched.
 #
-#   sh layout.sh ubootng   the U-Boot-NG volumes (cache small, "linux" and "ngboot" made); nothing is written
-#                          to "kernel" here. Done again after a cut, it goes on where it stopped.
+#   sh layout.sh ubootng   the U-Boot-NG volumes (cache small, "linux" and "ngboot" made, root shrunk:
+#                          shrinkroot); nothing is written to "kernel" here. Done again after a cut, it
+#                          goes on where it stopped; /kernel6/init does it at each start under U-Boot-NG,
+#                          so a cache that grew back on a way back to stock shrinks again.
 #   sh layout.sh stock     the stock volumes again: "ngboot" and "linux" removed, cache as large as the free
 #                          space allows (at most the stock size), empty. Only once "kernel" holds
 #                          the stock kernel again: without "linux" U-Boot-NG has no Linux to start.
@@ -199,8 +201,12 @@ layout_ubootng() {
     for need in kernel kernel2 data mfg; do
         layout_vol $need >/dev/null || { layout_say "no volume $need: not a remote's layout"; return 1; }
     done
-    if layout_vol linux >/dev/null && layout_vol ngboot >/dev/null && [ "$(layout_lebs cache)" -gt 0 ]; then
-        return 0
+    # all there and small: only root may still shrink (a cache that grew back on a way back to
+    # stock, then a switch to 6.18 again, shrinks below)
+    c=$(layout_lebs cache)
+    if layout_vol linux >/dev/null && layout_vol ngboot >/dev/null && [ "$c" -gt 0 ] && [ "$c" -le $NG_CACHE_LEBS ]; then
+        layout_root_shrink
+        return
     fi
     # cache first: the space for "linux" comes from it. A cut here leaves no cache, or no
     # "linux": both are made by the next run (the 6.18 system needs neither to start)
@@ -215,6 +221,7 @@ layout_ubootng() {
         layout_mkvol ngboot $NGBOOT_LEBS || return 1
     fi
     layout_say "U-Boot-NG volumes: cache $(layout_lebs cache) LEBs, linux $(layout_lebs linux) LEBs, $(layout_free) free"
+    layout_root_shrink
 }
 
 layout_stock() {

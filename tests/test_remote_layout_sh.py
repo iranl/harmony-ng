@@ -151,9 +151,11 @@ class Layout(unittest.TestCase):
         self.assertEqual(v["cache"], (4, 40))     # the freed ID again: the stock system mounts by name anyway
         self.assertEqual(v["linux"], (7, 24))
         self.assertEqual(v["ngboot"], (8, 1))
-        self.assertEqual(self.free(), 281 - 40 - 24 - 1)
+        # and root down to its squashfs (shrinkroot): 158 LEBs more
+        self.assertEqual(v["root"], (2, 90))
+        self.assertEqual(self.free(), 281 - 40 - 24 - 1 + 248 - 90)
         for name, lebs in STOCK:
-            if name != "cache":
+            if name not in ("cache", "root"):
                 self.assertEqual(v[name][1], lebs)
         self.assertIn("linux 24 LEBs", out.stdout)
         self.assertIn(f"-s {40 * LEB}", " ".join(self.calls()))
@@ -294,6 +296,21 @@ class Layout(unittest.TestCase):
         out = self.run_layout("ngstock")
         self.assertEqual(out.returncode, 1)
         self.assertIn("no volume linux", out.stdout)
+
+    def test_ubootng_shrinks_a_cache_that_grew_back_and_root(self):
+        """after a way back to stock (cache grown back, "linux" and "ngboot" kept) and a switch to 6.18
+        again: init's ubootng makes everything small again, cache and root"""
+        self.ubootng()
+        self.kernel_holds("U-Boot-NG 2026.10 remote")
+        self.assertEqual(self.run_layout("growroot").returncode, 0)
+        self.assertEqual(self.run_layout("back").returncode, 0)
+        self.assertEqual(self.vols()["cache"][1], 281 - 25)
+        out = self.run_layout("ubootng")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        v = self.vols()
+        self.assertEqual(v["cache"][1], 40)
+        self.assertEqual(v["root"][1], 90)
+        self.assertEqual(self.free(), 216 + 158)
 
     def test_shrinkroot_to_its_squashfs(self):
         """root down to the LEBs its squashfs uses (bytes_used): 158 LEBs back on the Elite; the size it
