@@ -86,6 +86,15 @@ def check_min_version_and_next(hub, repo_dir):
         # a top level this Hub runs that is newer than the block: the top level stays
         {"id": "older", "name": "older", "version": "1.6.0", "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha,
          "next": [met]},
+        # Linux only (hdmi-cec, harmony-ng-plugins#80): not listed on a Hub; with a block a Hub runs,
+        # that block stands in and it is listed; another Hub platform is listed, not installable
+        {"id": "linonly", "name": "linonly", "version": "1.0.0", "min_harmony_version": "4.0.0", "platform": "linux-arm64",
+         "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha,
+         "next": [dict(met, platform="linux-armhf")]},
+        {"id": "linhub", "name": "linhub", "version": "1.0.0", "platform": "linux-arm64",
+         "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha, "next": [met]},
+        {"id": "t64only", "name": "t64only", "version": "1.0.0", "platform": "v4-time64",
+         "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha},
         # a top level this Hub cannot run: a block it meets stands in, even an older one
         {"id": "fallback", "name": "fallback", "version": "1.3.0", "min_harmony_version": "99.0.0",
          "download_url": f"{base}/nx-1.3.0.tar.gz", "sha256": v4_sha, "unpacked_bytes": 1111,
@@ -121,6 +130,13 @@ def check_min_version_and_next(hub, repo_dir):
         o = cat.get("older", {})
         check(o.get("version") == "1.6.0" and o.get("compatible") is True and "min_harmony_version" not in o,
               "a next release older than a top level this Hub runs is left out", str(o))
+        check("linonly" not in cat, "a Linux-only entry is not listed on a Hub", str(cat.get("linonly")))
+        lh = cat.get("linhub", {})
+        check(lh.get("version") == "1.4.0" and lh.get("platform") == "v4" and lh.get("compatible") is True,
+              "a Linux top level with a block this Hub runs: listed with that block", str(lh))
+        t64 = cat.get("t64only", {})
+        check(t64.get("compatible") is False and "v4-time64" in t64.get("incompatible_reason", ""),
+              "another Hub platform: listed, not installable", str(t64))
         fb = cat.get("fallback", {})
         check(fb.get("version") == "1.2.5" and fb.get("compatible") is True and fb.get("sha256") == met_sha
               and "unpacked_bytes" not in fb,

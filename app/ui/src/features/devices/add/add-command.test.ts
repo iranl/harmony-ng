@@ -10,6 +10,7 @@ import {
   hasCatalogued,
   hasCommand,
   nameInSlot,
+  namesOfCode,
   newCommandFields,
 } from './add-command';
 
@@ -87,6 +88,8 @@ describe('new commands', () => {
     expect(hasCommand(combined, bt, { name: 'Home', code: 'HID:0C:9999' })).toBe(true);
     expect(hasCommand(combined, bt, { name: 'Back', code: 'HID:0C:0223' })).toBe(true);
     expect(hasCommand(combined, bt, { name: 'Menu', code: 'HID:0C:0040' })).toBe(false);
+    expect(namesOfCode(combined, bt, 'hid:0c:0223')).toEqual(['Home']);
+    expect(namesOfCode(combined, bt, 'HID:0C:0040')).toEqual([]);
     expect(nameInSlot(combined, { transport: 'mqtt', label: '' }, 'Home')).toBe(false);
   });
 

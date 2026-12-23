@@ -53,12 +53,15 @@ static const char *const k_capabilities[] = {
     "activity_help_fix", /* GET /api/activity/help, POST /api/activity/help/fix (API.md 4.11) */
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
     "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
+    "remote_ir",     /* "RF remote" output (controlPort bit 0x80), GET/DELETE /api/ir-learned, ir_learned */
     /* API.md 12.1 to 12.6: the bridge, the catalog, the exported devices, the commands with the
      * bindings' fixed values, the state and the bridge status. Announced per discussion #461; the
      * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
      * no HomeAssistant devices in their lists. */
     "ha_bridge",
     "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
+    "device_command",      /* the event of every command sent to a device (API.md 14) */
+    "backup_secrets",      /* an export leaves the secrets out, an import keeps the Hub's (API.md 9) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
     NULL
 };

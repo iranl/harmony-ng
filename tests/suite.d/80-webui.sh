@@ -64,3 +64,5 @@ webui_node_test test_webui_rf_visual_improvements.mjs
 webui_node_test test_webui_activity_scope.mjs
 webui_node_test test_webui_phase2_editors.mjs
 webui_node_test test_webui_binding_values.mjs
+# Legacy UI: compressed RAM (zram) on the System page
+webui_node_test test_webui_zram.mjs

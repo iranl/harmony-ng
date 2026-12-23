@@ -536,7 +536,8 @@ static int sample_at(int i, int src, int dst) {
     return pos < 0 ? 0 : pos > last ? last : pos;
 }
 
-static void resize_row(unsigned char *out, const unsigned char *src, int w, int h,
+/* src is w x h pixels inside rows of stride pixels: a cropped image keeps its source's stride */
+static void resize_row(unsigned char *out, const unsigned char *src, int stride, int w, int h,
                        const int *xs, int width, int sy, bool recolor) {
     int y = sy >> 8, fy = sy & 255;
     int below = y + 1 < h ? y + 1 : y;
@@ -546,7 +547,7 @@ static void resize_row(unsigned char *out, const unsigned char *src, int w, int 
         uint32_t r = 0, g = 0, b = 0, a = 0;
         for (int j = 0; j < 4; j++) {
             int row = j & 2 ? below : y, col = j & 1 ? right : x;
-            const unsigned char *p = src + (row * w + col) * 4;
+            const unsigned char *p = src + (row * stride + col) * 4;
             if (!p[3]) continue;
             uint32_t weight = (j & 1 ? fx : 256-fx) * (j & 2 ? fy : 256-fy) * p[3];
             uint32_t pr = p[0], pg = p[1], pb = p[2];
@@ -574,7 +575,7 @@ static unsigned char *scale_rgba(const unsigned char *src, int stride, int w, in
         int xs[FB_WIDTH];
         for (int i = 0; i < tw; i++) xs[i] = sample_at(i, w, tw);
         for (int y = 0; y < th; y++)
-            resize_row(out + y*tw*4, src, w, h, xs, tw, sample_at(y, h, th), recolor);
+            resize_row(out + y*tw*4, src, stride, w, h, xs, tw, sample_at(y, h, th), recolor);
         return out;
     }
     bool shrink = tw < w || th < h;
@@ -657,12 +658,40 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
                       bool recolor, icon_style_t style, bool silhouette) {
     if (!silhouette && style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
         icon_light(dst_x, dst_y, w, h, icon_tint(data, w, h), style);
-    for (int y = 0; y < h; y++) {
+    /* Clip once: the rows and columns on screen */
+    int y0 = g_clip_y0 - dst_y > 0 ? g_clip_y0 - dst_y : 0;
+    int y1 = g_clip_y1 - dst_y < h ? g_clip_y1 - dst_y : h;
+    int x0 = -dst_x > 0 ? -dst_x : 0;
+    int x1 = FB_WIDTH - dst_x < w ? FB_WIDTH - dst_x : w;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!recolor && !silhouette) {
+        /* The common case (tile artwork, colour icons): the same blend as below, without the
+           per-pixel checks */
+        for (int y = y0; y < y1; y++) {
+            const unsigned char *pixel = &data[(y * w + x0) * 4];
+            uint16_t *dst = &g_backbuffer[(dst_y + y) * FB_WIDTH + dst_x + x0];
+            for (int x = x0; x < x1; x++, pixel += 4, dst++) {
+                uint32_t a = pixel[3];
+                if (a == 0) continue;
+                uint32_t r = pixel[0], g = pixel[1], b = pixel[2];
+                if (a == 255) {
+                    *dst = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+                    continue;
+                }
+                uint16_t bg = *dst;
+                uint32_t ia = 255 - a;
+                uint32_t out_r = (uint8_t)((r * a + (((bg >> 11) & 0x1F) << 3) * ia) >> 8);
+                uint32_t out_g = (uint8_t)((g * a + (((bg >> 5) & 0x3F) << 2) * ia) >> 8);
+                uint32_t out_b = (uint8_t)((b * a + ((bg & 0x1F) << 3) * ia) >> 8);
+                *dst = ((out_r >> 3) << 11) | ((out_g >> 2) << 5) | (out_b >> 3);
+            }
+        }
+        return;
+    }
+    for (int y = y0; y < y1; y++) {
         int py = dst_y + y;
-        if (py < g_clip_y0 || py >= g_clip_y1) continue;
-        for (int x = 0; x < w; x++) {
+        for (int x = x0; x < x1; x++) {
             int px = dst_x + x;
-            if (px < 0 || px >= FB_WIDTH) continue;
             const unsigned char *pixel = &data[(y * w + x) * 4];
             uint32_t a = pixel[3];
             if (a == 0) continue;
@@ -831,7 +860,7 @@ void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source
         icon_light(cx-size/2, cy-size/2, size, size, icon_tint(rgba, source_size, source_size), ICON_HERO);
     for (int x = 0; x < size; x++) xs[x] = sample_at(x, source_size, size);
     for (int y = 0; y < size; y++) {
-        resize_row(row, rgba, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
+        resize_row(row, rgba, source_size, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
         blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN, false);
     }
 }

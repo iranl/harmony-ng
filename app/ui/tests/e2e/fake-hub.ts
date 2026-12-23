@@ -101,12 +101,17 @@ export function completed(activity: string, failedSteps = 0) {
  * A Hub with sign-in off: its REST routes, and a socket that opens with a snapshot of `state`.
  * `cut()` takes it out of reach (socket closed, health failing) until `restore()`. With
  * `bluetooth`, Watch TV has a Bluetooth device too, and the socket acks the Bluetooth actions
- * (keeping them in `frames`) as `btAnswer` says. `more` names further activities, after the two.
+ * (keeping them in `frames`) as `btAnswer` says. `more` names further activities, after the two,
+ * and `capabilities` what the Hub can do besides the sleep timer.
  */
 export async function fakeHub(
   page: Page,
   state = activityState('-1', 0),
-  { bluetooth = false, more = [] }: { bluetooth?: boolean; more?: readonly string[] } = {},
+  {
+    bluetooth = false,
+    more = [],
+    capabilities = [],
+  }: { bluetooth?: boolean; more?: readonly string[]; capabilities?: readonly string[] } = {},
 ) {
   const all = [
     ...activities,
@@ -122,6 +127,9 @@ export async function fakeHub(
   const posts: { path: string; body: unknown }[] = [];
   const answers: Record<string, unknown> = {};
   let socket: WebSocketRoute | null = null;
+  /** Events sent before the app opened its socket: they follow the snapshot. */
+  const waiting: object[] = [];
+  const push = (event: object) => socket!.send(JSON.stringify({ ...event, seq: (seq += 1) }));
   let seq = 1;
   let reachable = true;
   let activityReads = 0;
@@ -145,7 +153,7 @@ export async function fakeHub(
           hub_id: 'hub-1',
           version: '4.0.0',
           api_version: 2,
-          capabilities: ['events', 'snapshot', 'sleep_timer'],
+          capabilities: ['events', 'snapshot', 'sleep_timer', ...capabilities],
           auth_enabled: false,
           updating: false,
           update_state: 'idle',
@@ -161,6 +169,7 @@ export async function fakeHub(
         ts: 1,
       }),
     );
+    waiting.splice(0).forEach(push);
   });
   await page.route('**/health', (route) =>
     reachable
@@ -225,7 +234,10 @@ export async function fakeHub(
     reads: () => activityReads,
     /** Pushes events in order, each with the next sequence number. */
     send(...events: object[]) {
-      for (const event of events) socket!.send(JSON.stringify({ ...event, seq: (seq += 1) }));
+      for (const event of events) {
+        if (socket) push(event);
+        else waiting.push(event);
+      }
     },
     cut() {
       reachable = false;

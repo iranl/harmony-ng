@@ -183,6 +183,59 @@ int main(void) {
     handle_hub_frame_remote(&f);
     CHECK(!strcmp(g_theme.name, "aurora"), "an unknown theme ID keeps the previous choice");
 
+    /* 4. Navigation keys: the Hub config keeps the keys of each activity and of "-1" (no activity
+     * running), the settings file the mode (RF_NAV_KEYS_*); an older file's 1 is the old switch */
+    g_rf_activity_count = 2;
+    memset(&g_rf_activities[0], 0, sizeof(g_rf_activities[0]));
+    memset(&g_rf_activities[1], 0, sizeof(g_rf_activities[1]));
+    snprintf(g_rf_activities[0].id, sizeof(g_rf_activities[0].id), "%s", "40001");
+    snprintf(g_rf_activities[0].name, sizeof(g_rf_activities[0].name), "%s", "Watch TV");
+    snprintf(g_rf_activities[1].id, sizeof(g_rf_activities[1].id), "%s", "40002");
+    snprintf(g_rf_activities[1].name, sizeof(g_rf_activities[1].name), "%s", "Music");
+    const uint16_t watch_keys[RF_NAV_ROLE_COUNT] = {0x0052, 0x0051, 0x0050, 0x004F, 0x0058, 0x0225};
+    const uint16_t off_keys[RF_NAV_ROLE_COUNT] = {0x0FF0, 0x0FF1, 0x0FF3, 0x0FF5, 0x0FF2, 0x0FF4};
+    memcpy(g_rf_activities[0].nav_keys, watch_keys, sizeof(watch_keys));
+    memcpy(g_off_nav_keys, off_keys, sizeof(off_keys));
+    save_rf_config();
+    memset(g_rf_activities[0].nav_keys, 0xAA, sizeof(g_rf_activities[0].nav_keys));
+    memset(g_rf_activities[1].nav_keys, 0xAA, sizeof(g_rf_activities[1].nav_keys));
+    memset(g_off_nav_keys, 0xAA, sizeof(g_off_nav_keys));
+    load_rf_config();
+    int keys_ok = g_rf_activity_count == 2 && memcmp(g_off_nav_keys, off_keys, sizeof(off_keys)) == 0;
+    for (int i = 0; keys_ok && i < g_rf_activity_count; i++) {
+        if (strcmp(g_rf_activities[i].id, "40001") == 0)
+            keys_ok = memcmp(g_rf_activities[i].nav_keys, watch_keys, sizeof(watch_keys)) == 0;
+        else
+            for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) keys_ok = keys_ok && g_rf_activities[i].nav_keys[r] == 0;
+    }
+    CHECK(keys_ok, "the Hub config keeps each activity's navigation keys and the no-activity keys");
+
+    write_mock("remote_rf_config.json", "{\"version\": 9, \"activities\": [{\"id\": \"40001\", \"name\": \"Watch TV\"}]}");
+    memset(g_off_nav_keys, 0xAA, sizeof(g_off_nav_keys));
+    load_rf_config();
+    keys_ok = g_rf_activity_count == 1;
+    for (int r = 0; r < RF_NAV_ROLE_COUNT; r++)
+        keys_ok = keys_ok && g_off_nav_keys[r] == 0 && g_rf_activities[0].nav_keys[r] == 0;
+    CHECK(keys_ok, "a Hub config saved before navigation keys loads none");
+
+    const struct { int mode; int legacy; int per_activity; } modes[] = {
+        {RF_NAV_KEYS_NONE, 0, 0}, {RF_NAV_KEYS_LEGACY, 1, 0}, {RF_NAV_KEYS_PER_ACTIVITY, 0, 1}};
+    int modes_ok = 1;
+    for (int i = 0; i < 3; i++) {
+        g_physical_nav_enabled = modes[i].legacy;
+        g_nav_keys_per_activity = modes[i].per_activity;
+        save_settings_conf();
+        char conf[4096], want[32];
+        read_mock("remote_settings.conf", conf, sizeof(conf));
+        snprintf(want, sizeof(want), "\nphysical_nav=%d\n", modes[i].mode);
+        g_physical_nav_enabled = !modes[i].legacy;
+        g_nav_keys_per_activity = !modes[i].per_activity;
+        load_settings_conf();
+        modes_ok = modes_ok && strstr(conf, want) && g_physical_nav_enabled == (bool)modes[i].legacy &&
+                   g_nav_keys_per_activity == (bool)modes[i].per_activity;
+    }
+    CHECK(modes_ok, "the settings file keeps the navigation key mode (physical_nav 0, 1 or 2)");
+
     if (s_fail) {
         printf("[-] test_remote_settings_files: FAILED\n");
         return 1;

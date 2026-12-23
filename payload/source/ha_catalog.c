@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "ha_catalog.h"
 
+#include "cmd_icon.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -636,8 +638,9 @@ static cJSON *merged_device(const cJSON *e, const cJSON *stored, const char *new
         cJSON_AddItemToArray(cmds, merged_command(c, sc));
     }
     /* stored commands the entry no longer lists stay, not exported, after the listed ones */
+    const cJSON *stored_cmds = stored ? cJSON_GetObjectItemCaseSensitive(stored, "commands") : NULL;
     const cJSON *s;
-    cJSON_ArrayForEach(s, (stored ? cJSON_GetObjectItemCaseSensitive(stored, "commands") : (cJSON *)0)) {
+    cJSON_ArrayForEach(s, stored_cmds) {
         const char *sk = ha_key_of(s);
         int listed = 0;
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(e, "commands")) {
@@ -776,8 +779,9 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
                 }
             }
             /* stored commands the entry no longer lists, kept because something names them */
+            const cJSON *own_cmds = own ? cJSON_GetObjectItemCaseSensitive(own, "commands") : NULL;
             const cJSON *s;
-            cJSON_ArrayForEach(s, (own ? cJSON_GetObjectItemCaseSensitive(own, "commands") : (cJSON *)0)) {
+            cJSON_ArrayForEach(s, own_cmds) {
                 const char *sk = ha_key_of(s);
                 const char *sn = str_of(s, "name");
                 const cJSON *listed = NULL;
@@ -1044,11 +1048,13 @@ void ha_command_shape(cJSON *cmd, const cJSON *req) {
     const cJSON *rha = req ? cJSON_GetObjectItemCaseSensitive(req, "ha") : NULL;
     cJSON *ha = cJSON_IsObject(rha) ? cJSON_Duplicate(rha, 1)
                                     : cJSON_DetachItemFromObjectCaseSensitive(cmd, "ha");
-    /* only id, name, transport and ha{device, key} (12.3) */
+    /* only id, name, a valid icon (cmd_icon.h), transport and ha{device, key} (12.3) */
     cJSON *it = cmd->child;
     while (it) {
         cJSON *next = it->next;
-        if (!it->string || (strcmp(it->string, "id") != 0 && strcmp(it->string, "name") != 0))
+        int keep = it->string && (strcmp(it->string, "id") == 0 || strcmp(it->string, "name") == 0 ||
+                                  (strcmp(it->string, "icon") == 0 && cJSON_IsString(it) && cmd_icon_name_ok(it->valuestring)));
+        if (!keep)
             cJSON_Delete(cJSON_DetachItemViaPointer(cmd, it));
         it = next;
     }

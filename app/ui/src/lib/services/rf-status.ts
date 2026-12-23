@@ -149,7 +149,12 @@ export function updateOffer(slot: RfSlot): UpdateOffer {
 export function mayRunHubBuild(slot: RfSlot, hubVersion: string | undefined): boolean {
   const fields = hubVersion?.replace(/^v/, '').split('.') ?? [];
   if (fields.length < 4 || slot.ota_sent) return false;
-  return slot.sw_version === fields.slice(0, 3).join('.');
+  return slot.sw_version === hubRelease(hubVersion);
+}
+
+/** The version an RF update gives a remote: the first three fields of the Hub's. */
+export function hubRelease(hubVersion: string | undefined): string {
+  return (hubVersion ?? '').trim().replace(/^v/, '').split('.').slice(0, 3).join('.');
 }
 
 /** The remotes waiting for a settings push: null for none, 0 for every remote, else a slot. */
@@ -157,4 +162,42 @@ export function pendingPushTarget(status: RfStatus | null): number | null {
   if (!status?.running || !status.sync_pending) return null;
   const slot = status.sync_pending_slot ?? 0;
   return Number.isInteger(slot) && slot >= 1 && slot <= RF_SLOT_COUNT ? slot : 0;
+}
+
+/**
+ * How the last RF update of a slot ended, which the status no longer says once it is over:
+ * `done` with the version the remote reports, or `stopped` when the transfer ended with the
+ * update still offered. A failure stays in the status itself (`otaView` phase `failed`).
+ */
+export type OtaOutcome =
+  { kind: 'done'; slot: number; version: string; at: number } | { kind: 'stopped'; slot: number };
+
+/** What {@link followOta} keeps between two statuses. */
+export interface OtaTrack {
+  /** The slot whose update is under way, 0 when none is. */
+  slot: number;
+  outcome: OtaOutcome | null;
+}
+
+export const NO_OTA_TRACK: OtaTrack = { slot: 0, outcome: null };
+
+/**
+ * The track after the next status. The end of an update reads as idle (`otaView`): it is done
+ * when the remote is no longer offered the update, which it reports with its new version, and it
+ * stopped when the update is still offered. The chunk counters are never read: after resends the
+ * Hub's count stays a little under the total of an update that succeeded.
+ */
+export function followOta(track: OtaTrack, status: RfStatus | null, now: number): OtaTrack {
+  const { phase, slot } = otaView(status);
+  if (phase === 'preparing' || phase === 'sending' || phase === 'installing') {
+    return { slot, outcome: null };
+  }
+  if (!track.slot) return track;
+  if (phase === 'failed') return NO_OTA_TRACK;
+  const remote = status?.slots.find((each) => each.slot === track.slot);
+  const outcome: OtaOutcome =
+    remote?.ota_available === true
+      ? { kind: 'stopped', slot: track.slot }
+      : { kind: 'done', slot: track.slot, version: remote?.sw_version ?? '', at: now };
+  return { slot: 0, outcome };
 }

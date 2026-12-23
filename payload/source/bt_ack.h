@@ -74,8 +74,25 @@ void bt_ack_set_links_listener(bt_ack_links_fn fn);
 /* hw_action.c, for each Bluetooth line it writes to the key pipe: a request id for it (0: none,
  * the line goes without). label names the command in the log; log_nack: a NACK is logged. */
 uint32_t bt_ack_begin(const char *label, int log_nack);
-/* The pipe did not take the line: the request is dropped */
-void bt_ack_cancel(uint32_t id);
+/* fn(arg, res) once when the request is over: its reply came, hub_btstack is gone (BT_ACK_GONE),
+ * or no reply came within BT_ACK_REPLY_MAX_MS or before its slot was needed (BT_ACK_PENDING). Set
+ * it before the line is written. res NULL (a key of hub_btstack's own only): it sent nothing, the
+ * key goes another way. fn runs with the lock of this file held, on any thread: it must
+ * not call back here nor wait. */
+typedef void (*bt_ack_done_fn)(void *arg, const bt_ack_result_t *res);
+void bt_ack_on_done(uint32_t id, bt_ack_done_fn fn, void *arg);
+/* hub_btstack answers a kept key 12.5 s after it at the latest (docs/API.md 6.9), and a margin */
+#define BT_ACK_REPLY_MAX_MS 13000
+/* The pipe did not take the line: the request is dropped. 1 when its fn was still to be called
+ * (it is not: arg is the caller's again). */
+int bt_ack_cancel(uint32_t id);
+/* A key hub_btstack sends to a host itself, for the Bluetooth remote ("KEY", bt_reply.h). The
+ * listener (reader thread) returns the arg fn gets with the key's result; NULL: no fn. */
+typedef void *(*bt_ack_key_fn)(const char *device, const char *command_id, const char *command,
+                               const char *button, int action);
+void bt_ack_set_key_listener(bt_ack_key_fn listener, bt_ack_done_fn fn);
+/* hub_btstack's own request ids have this bit, hub_daemon's never (hub_btstack/bt_reply.h) */
+#define BT_ACK_OWN_ID 0x80000000u
 
 /* See the top of this file */
 void bt_ack_track_begin(void);

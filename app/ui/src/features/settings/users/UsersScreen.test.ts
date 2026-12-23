@@ -78,7 +78,11 @@ describe('UsersScreen', () => {
     expect(await screen.findByRole('switch', { name: 'Require sign-in' })).toBeChecked();
     expect(screen.getByRole('list', { name: 'Accounts' })).toHaveTextContent('bob');
     expect(await screen.findByRole('list', { name: 'Access tokens' })).toHaveTextContent('Script');
-    expect(asked(fetch).sort()).toEqual(['GET /api/auth/tokens', 'GET /api/users']);
+    expect(asked(fetch).sort()).toEqual([
+      'GET /api/auth/oidc/config',
+      'GET /api/auth/tokens',
+      'GET /api/users',
+    ]);
   });
 
   it('gives the user role its account and its own tokens only, and never asks for the accounts', async () => {

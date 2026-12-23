@@ -150,6 +150,25 @@ static void version_cases(void) {
     CHECK(ota_offer_rule("4.0.0.57", "4.0.0.57", OTA_CH_PR, 1) == OTA_OFFER_NO, "the same build after the change: no");
     CHECK(ota_offer_rule("4.0.0.58", "4.0.0.57", OTA_CH_STABLE, 1) == OTA_OFFER_NO, "the marker counts on dev channels only");
     CHECK(ota_offer_rule("4.0.0.58", "4.0.0.57.1", OTA_CH_NIGHTLY, 0) == OTA_OFFER_NO, "five fields older: no");
+    /* a host build's own releases of a version (PLATFORM_OTA_REVISION): x.y.z-N */
+    CHECK(ota_version_fields("4.0.1-2") == 3 && ota_version_fields("v4.0.1-12") == 3 && ota_version_revision("4.0.1-12") == 12 &&
+          ota_version_revision("4.0.1") == 0, "a revision: not a field, read");
+    CHECK(ota_version_fields("4.0.1-") == 0 && ota_version_fields("4.0.1-0") == 0 && ota_version_fields("4.0.1-02") == 0 &&
+          ota_version_fields("4.0.1-2a") == 0 && ota_version_fields("4.0-2") == 0 && ota_version_fields("4.0.0.57-2") == 0 &&
+          ota_version_fields("4.0.1-2-3") == 0 && ota_version_fields("-2") == 0, "a revision only on x.y.z, digits, not 0");
+    ota_version_base("4.0.1-2", b, sizeof(b));
+    CHECK(strcmp(b, "4.0.1") == 0, "base of 4.0.1-2 is 4.0.1");
+    CHECK(ota_version_compare("4.0.1-1", "4.0.1") > 0 && ota_version_compare("4.0.1-2", "4.0.1-10") < 0 &&
+          ota_version_compare("4.0.2", "4.0.1-9") > 0 && ota_version_compare("v4.0.1-3", "4.0.1-3") == 0, "the revision after the version");
+    CHECK(ota_offer_rule("4.0.1-1", "4.0.1-2", OTA_CH_STABLE, 0) == OTA_OFFER_NEWER, "the next revision: newer");
+    CHECK(ota_offer_rule("4.0.1-2", "4.0.1-1", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "an older revision: no");
+    CHECK(ota_offer_rule("4.0.1-2", "4.0.1-2", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "the same revision: no");
+    CHECK(ota_offer_rule("4.0.1-9", "4.0.2-1", OTA_CH_BETA, 0) == OTA_OFFER_NEWER, "the next version: newer");
+    CHECK(ota_offer_rule("4.0.2-1", "4.0.1-9", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "an older version, a higher revision: no");
+    CHECK(ota_offer_rule("4.0.1", "4.0.1-1", OTA_CH_STABLE, 0) == OTA_OFFER_NEWER &&
+          ota_offer_rule("4.0.1-1", "4.0.1", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "no revision is before the first");
+    CHECK(ota_offer_rule("4.0.1-1", "4.0.1-rc2", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "not a revision: never offered");
+    CHECK(strcmp(HARMONY_OTA_VERSION, HARMONY_VERSION) == 0, "a Hub compares its version alone");
 }
 
 static void marker_cases(void) {

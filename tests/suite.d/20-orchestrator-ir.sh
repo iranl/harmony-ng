@@ -15,3 +15,7 @@ python3 "$SCRIPT_DIR/test_device_power.py"
 # A device macro in a sequence goes out inline, before the next step (docs/API.md 4.3; port 9695)
 echo "[-] Running test_activity_macro_steps.py..."
 python3 "$SCRIPT_DIR/test_activity_macro_steps.py"
+# Activity starts, switches and stops against simulated devices that acknowledge and show their
+# state (tests/sim_devices.py, roadmap 3.12; port 9700)
+echo "[-] Running test_activity_sim_devices.py..."
+python3 "$SCRIPT_DIR/test_activity_sim_devices.py"

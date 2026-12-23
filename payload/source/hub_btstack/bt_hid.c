@@ -8,6 +8,12 @@
 #include "bt_ps3.h"
 #include "bt_pages.h"
 #include "../bt_hid_code.h"
+#include "bt_paths.h"
+
+/* bt_state.h gives this instance's path; a test that leaves it out gets the default one */
+#ifndef KEY_TRACE_LOG
+#define KEY_TRACE_LOG BT_LEGACY_KEY_TRACE_LOG
+#endif
 
 btstack_timer_source_t g_host_key_release_timer;
 
@@ -50,9 +56,6 @@ void bt_hid_queue_init(void) {
  * hub_daemon sends "TS <rx> <daemon> <write>" before the command of a key from a remote: when
  * hub_rf received the key, when hub_daemon took it from the key channel and when it wrote it to
  * the pipe, all CLOCK_MONOTONIC in ms. Without that line nothing here runs. */
-#ifndef KEY_TRACE_LOG
-#define KEY_TRACE_LOG "/tmp/key_trace.log"
-#endif
 #define KEY_TRACE_MAX_BYTES 262144
 static unsigned long long s_trace_rx_ms, s_trace_daemon_ms, s_trace_write_ms, s_trace_read_ms;
 static char s_trace_cmd[32];
@@ -90,7 +93,10 @@ static void trace_report_sent(uint16_t cid) {
     if (!s_trace_rx_ms || !s_trace_cmd[0]) return;
     unsigned long long now = trace_now_ms();
     struct stat st;
-    if (stat(KEY_TRACE_LOG, &st) == 0 && st.st_size > KEY_TRACE_MAX_BYTES) rename(KEY_TRACE_LOG, KEY_TRACE_LOG ".1");
+    if (stat(KEY_TRACE_LOG, &st) == 0 && st.st_size > KEY_TRACE_MAX_BYTES) {
+        char old[128];
+        rename(KEY_TRACE_LOG, bt_path_ext(old, sizeof(old), KEY_TRACE_LOG, ".1"));
+    }
     FILE *f = fopen(KEY_TRACE_LOG, "a");
     if (f) {
         struct timespec wall;

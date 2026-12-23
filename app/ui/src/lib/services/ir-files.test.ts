@@ -64,7 +64,7 @@ describe('community infrared files', () => {
         code: rawFromTimings(38_000, [9024, 4512, 579, 552, 579, 1694, 579, 40000, 9024]),
         kind: 'raw',
       },
-      { name: 'Teletext', code: '', kind: 'unsupported', protocol: 'RC5' },
+      { name: 'Teletext', code: '', kind: 'unsupported', problem: 'protocol', protocol: 'RC5' },
     ]);
     // A signal without a name, or of no known type, is left out.
     expect(parseFlipper('name:\ntype: raw\ndata: 1 2 3 4\n#\nname: X\ntype: other\n')).toEqual([]);
@@ -84,11 +84,12 @@ describe('community infrared files', () => {
       { name: 'SAT', code: necKeycode('samsung', 7, 7, 1), kind: 'keycode', protocol: 'NECx1' },
       { name: 'TV/AV', code: necKeycode('samsung', 7, 7, 11), kind: 'keycode', protocol: 'NECx2' },
       // A 16-bit function, which no keycode here holds.
-      { name: 'GUIDE', code: '', kind: 'unsupported', protocol: 'NEC1-f16' },
-      { name: 'SLEEP', code: '', kind: 'unsupported', protocol: 'Sony12' },
+      { name: 'GUIDE', code: '', kind: 'unsupported', problem: 'protocol', protocol: 'NEC1-f16' },
+      { name: 'SLEEP', code: '', kind: 'unsupported', problem: 'protocol', protocol: 'Sony12' },
     ]);
     expect(parseIrdbCsv('"say ""hi""",NEC1,300,-1,1\n')).toEqual([
-      { name: 'say hi', code: '', kind: 'unsupported', protocol: 'NEC1' },
+      // A device number above a byte is no NEC code.
+      { name: 'say hi', code: '', kind: 'unsupported', problem: 'malformed', protocol: 'NEC1' },
     ]);
   });
 
@@ -111,6 +112,7 @@ describe('community infrared files', () => {
       name: 'KEY_STANDBY',
       code: '',
       kind: 'unsupported',
+      problem: 'protocol',
       protocol: 'RC5',
     });
     expect(commands[3]).toEqual({
@@ -120,7 +122,7 @@ describe('community infrared files', () => {
       protocol: 'LIRC raw',
     });
     // A raw code too short for the Hub has no code.
-    expect(commands[4]).toMatchObject({ name: 'KEY_BACK', code: '', kind: 'unsupported' });
+    expect(commands[4]).toMatchObject({ name: 'KEY_BACK', code: '', problem: 'malformed' });
   });
 
   it('reads the options of a LIRC remote: pre and post data, a trailing mark, reversed bits', () => {
@@ -144,7 +146,11 @@ describe('community infrared files', () => {
     expect(remote('bits 2\nflags SPACE_ENC').code).toBe('');
     // A setting this reader does not build (a lead, pre or post pulse, a foot): not sent; one
     // of 0 changes nothing.
-    expect(remote(`${base}\nplead 600`)).toMatchObject({ code: '', protocol: 'plead' });
+    expect(remote(`${base}\nplead 600`)).toMatchObject({
+      code: '',
+      problem: 'protocol',
+      protocol: 'plead',
+    });
     expect(remote(`${base}\nplead 0\npre 0 0\nfoot 0 0`).code).toBe(remote(base).code);
     // A remote with NEC's short repeat signal repeats with it, not the whole code: one frame.
     expect(remote(`${base}\nmin_repeat 2\nrepeat 9000 2250`).code).toBe(remote(base).code);
@@ -184,7 +190,13 @@ describe('community infrared files', () => {
         code: joinRaw([rawFromBroadlink(off), rawFromPronto(pronto)]),
         kind: 'broadlink',
       },
-      { name: 'Broken', code: '', kind: 'unsupported', protocol: 'Broadlink' },
+      {
+        name: 'Broken',
+        code: '',
+        kind: 'unsupported',
+        problem: 'malformed',
+        protocol: 'Broadlink',
+      },
     ]);
   });
 
@@ -207,7 +219,7 @@ describe('community infrared files', () => {
     ]);
     expect(parseSmartIr(smartIrXiaomiFixture)).toEqual([
       // Raw text that holds no timings: the controller it is for, which is no Broadlink.
-      { name: 'Off', code: '', kind: 'unsupported', protocol: 'Xiaomi' },
+      { name: 'Off', code: '', kind: 'unsupported', problem: 'protocol', protocol: 'Xiaomi' },
     ]);
     expect(parseSmartIr('{"commands":{"a":"G:NEC1:(1)()():3"}}')).toEqual([
       { name: 'A', code: 'G:NEC1:(1)()():3', kind: 'keycode' },
@@ -233,6 +245,8 @@ describe('community infrared files', () => {
         ],
       ],
       ['Cool High 16', [{ mode: 'cool', fan: 'high', swing: '', temp: 16 }]],
+      // Shown, skipped: its state is with Cool Low 17.
+      ['Cool High 17', undefined],
       ['Heat Low On 24', [{ mode: 'heat', fan: 'low', swing: 'on', temp: 24 }]],
       ['Heat Low On 30', [{ mode: 'heat', fan: 'low', swing: 'on', temp: 30 }]],
       ['Fan only High', [{ mode: 'fan_only', fan: 'high', swing: '', temp: null }]],
@@ -241,7 +255,7 @@ describe('community infrared files', () => {
     expect(parseSmartIr(smartIrMediaFixture).some(({ climates }) => climates)).toBe(false);
   });
 
-  it('keeps one command per code, and makes names unique as the Hub needs', () => {
+  it('keeps a code once, says which command has it, and makes names unique', () => {
     const code = (name: string, value: string): IrFileCommand => ({
       name,
       code: value,
@@ -256,10 +270,39 @@ describe('community infrared files', () => {
         code('Odd', ''),
         code('Odd', ''),
       ]),
-    ).toEqual([code('Power', 'F1'), code('Power 2', 'F2'), code('POWER 3', 'F3'), code('Odd', '')]);
+    ).toEqual([
+      code('Power', 'F1'),
+      { ...code('Power again', ''), problem: 'same', sameAs: 'Power' },
+      code('Power 2', 'F2'),
+      code('POWER 3', 'F3'),
+      code('Odd', ''),
+      code('Odd', ''),
+    ]);
     // Names are cleaned as the Hub stores them, and a file is read by its own format.
     expect(names(parseIrFile('irdb', 'a|b "c"\\d\t e,NEC1,4,-1,8\n'))).toEqual(['a b c d e']);
-    // Three states with one code are one command.
-    expect(names(parseIrFile('smartir', smartIrClimateFixture))).toEqual(['Off']);
+    // Three states with one code are one command, the others skipped.
+    expect(
+      parseIrFile('smartir', smartIrClimateFixture).map(({ name, sameAs }) => [name, sameAs]),
+    ).toEqual([
+      ['Off', undefined],
+      ['Cool Auto 16', 'Off'],
+      ['Fan only Low', 'Off'],
+    ]);
+  });
+
+  it('says a code is too long: more timings than the Hub takes, or more time', () => {
+    const flipper = (data: string) =>
+      parseFlipper(`name: X\ntype: raw\nfrequency: 38000\ndata: ${data}\n`)[0];
+    const pairs = (count: number) => Array(count).fill('560 560').join(' ');
+    expect(flipper(pairs(1024)).kind).toBe('raw');
+    expect(flipper(pairs(1025))).toMatchObject({ code: '', problem: 'long' });
+    // 9.5 s at most (ir_encoder.c, IR_MAX_SEQUENCE_US); a timing holds 1.05 s.
+    expect(flipper(Array(9).fill('1000 1000000').join(' ')).kind).toBe('raw');
+    expect(flipper(Array(10).fill('1000 1000000').join(' '))).toMatchObject({ problem: 'long' });
+    expect(flipper('9000 4500')).toMatchObject({ code: '', problem: 'malformed' });
+    // A list of codes that are too long together.
+    const list = Array(2).fill(Array(700).fill([560, -560]).flat());
+    const joined = { commands: { A: list.map((each) => rawFromSignedTimings(each)) } };
+    expect(parseSmartIr(JSON.stringify(joined))[0]).toMatchObject({ code: '', problem: 'long' });
   });
 });

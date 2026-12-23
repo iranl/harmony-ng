@@ -10,8 +10,9 @@ With footer navigation, tap the running activity’s **name** to open its contro
 Its icon now works as a power button. **If Power confirmation is off, one tap
 on the icon ends the activity immediately.** Previously that tap opened the controls.
 
-With confirmation on, the row highlights for four seconds. Tap the icon again
-or press OK to confirm. Press Back to cancel.
+With confirmation on, the row highlights for four seconds and says "Tap again to
+confirm". Tap the icon again, or press the activity's Select navigation key, to
+confirm. Press Back to cancel.
 
 ## Theme options
 
@@ -22,7 +23,7 @@ option. No theme name is special.
 | Field | Value | Effect |
 | --- | --- | --- |
 | `rows` | `flat` | Use separators for list rows, trailing icons on full-width commands and a light device browser. Grid tiles and confirmation prompts keep their frames. |
-| `rows` | `glass` | Tint rounded cards over the background in the device list and command pages. With footer navigation, the scrolling activity list and menu also use these cards. The running activity uses the selected card colour. |
+| `rows` | `glass` | Tint rounded cards over the background in the device list and command pages. With footer navigation, the scrolling activity list and menu also use these cards. The running activity uses the selected card colour. With footer navigation the title and page markers stay centred between the status icons. |
 | `navigation` | `footer` | Reserve a fixed footer, use continuous activity scrolling, a compact header and a sliding menu, and end the swipe sequence at the last activity page. The saved Home layout still applies: list rows and grid tiles scroll continuously above the footer, and the carousel pages sideways with its card and page dots above it. |
 | `footer_center` | `help` | With footer navigation, replace the gesture handle with Help. A tap runs the same repair as menu Help and can resend commands. The centre stays blank when no activity is running. |
 | `keypad` | `telephone` | Display digits with letter groups and a centred zero. The two empty cells are skipped for both touch and key navigation. |

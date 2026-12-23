@@ -105,6 +105,15 @@ static cJSON *reply_base(const cJSON *req, const char *type, const char *action)
     return r;
 }
 
+/* The context of a request's device commands: its route, the broker login of an MQTT one, and its
+ * text "id" (14.2) */
+static void cmd_ctx_init(ha_send_ctx_t *ctx, const cJSON *req, int origin) {
+    int mqtt = origin == HUB_CMD_ORIGIN_MQTT;
+    ha_ctx_init(ctx, mqtt ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+    ctx->mqtt_login = mqtt && hub_mqtt_broker_has_login();
+    ctx->request_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "id"));
+}
+
 static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const char *err) {
     cJSON *r = reply_base(req, "ack", action);
     if (!r) return NULL;
@@ -125,11 +134,44 @@ static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const 
     return r;
 }
 
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms);
+
 /* Request to hub_rf on the loopback; returns the HTTP status or -1 (hub_rf not running) */
 int hub_rf_request(const char *method, const char *path, const char *body) {
+    return hub_rf_request_ms(method, path, body, 600);
+}
+
+/* A command bound to "RF remote" (IR_PORT_REMOTE), sent from a screen remote: hub_rf finds the
+ * code in the IR config it pushed and asks the remote (POST /api/rf/ir-play, rf_ir_push.h). Up to
+ * about 1.5 s when the remote has to be woken first. hw_set_remote_ir_handler(). */
+int hub_cmd_remote_ir_send(int slot, const char *device_id, const char *command, const char *command_id, int action,
+                           int toggle) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return -1;
+    if (slot > 0) cJSON_AddNumberToObject(o, "slot", slot);
+    cJSON_AddStringToObject(o, "deviceId", device_id ? device_id : "");
+    if (command && command[0]) cJSON_AddStringToObject(o, "command", command);
+    if (command_id && command_id[0]) cJSON_AddStringToObject(o, "commandId", command_id);
+    cJSON_AddStringToObject(o, "action", action == HW_BTN_ACTION_PRESS ? "press"
+                                         : action == HW_BTN_ACTION_RELEASE ? "release" : "tap");
+    if (toggle >= 0) cJSON_AddNumberToObject(o, "toggle", toggle ? 1 : 0);
+    char *body = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!body || strlen(body) > 400) {
+        free(body);
+        return -1;
+    }
+    int st = hub_rf_request_ms("POST", "/api/rf/ir-play", body, 2500);
+    free(body);
+    if (st != 200)
+        printf("[!] IR from a remote: %s/%s not sent (hub_rf HTTP %d)\n", device_id ? device_id : "", command ? command : "", st);
+    return st == 200 ? 0 : -1;
+}
+
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
-    struct timeval tv = { .tv_sec = 0, .tv_usec = 600000 };
+    struct timeval tv = { .tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000 };
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     struct sockaddr_in sin;
@@ -942,8 +984,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
 
         /* a Home Assistant command learns its origin and the broker login from the context */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
         /* a hold beat of a Home Assistant command is never queued behind a running job (12.4:
          * nothing is queued that could keep stepping after the release): queued, it went out
@@ -1291,8 +1332,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
          * needs the broker login like any device command (12.1) */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
@@ -1313,8 +1353,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
          * refusals, as device_power's */
         cJSON *rest = NULL;
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = activity_help_fix(req, &rest);
         ha_ctx_pop(hprev);
@@ -1336,8 +1375,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
          * mqtt) and are refused where a direct command from here would be: over MQTT they need
          * the broker login (12.1, 12.4) */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = device_power_request(req, &rest);
         ha_ctx_pop(hprev);

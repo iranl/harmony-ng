@@ -67,6 +67,8 @@ interface FakeHub {
   posts: { path: string; body: unknown }[];
   /** Pushes a `bt_status` event and makes it the answer of `GET /api/bt-status`. */
   push(status: Json): void;
+  /** Pushes a key press of the Bluetooth remote, as hub_btstack posts it (docs/API.md 10.13). */
+  press(button: string): void;
   remote: Json;
   map: Json;
 }
@@ -83,6 +85,11 @@ async function fakeHub(page: Page): Promise<FakeHub> {
       hub.status = next;
       seq += 1;
       socket!.send(JSON.stringify({ type: 'bt_status', seq, ts: seq, ...next }));
+    },
+    press(button) {
+      seq += 1;
+      const event = { type: 'button', button, action: 'press', source: 'bt_remote' };
+      socket!.send(JSON.stringify({ ...event, seq, ts: seq }));
     },
   };
   // The Bluetooth remote as hub_btstack moves it: a scan that finds one remote, then its pairing,
@@ -296,6 +303,33 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
       },
     },
   ]);
+});
+
+test('maps a key the Hub has no name for once it is pressed, and lists it again', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/remotes/b25');
+  const others = page.getByRole('group', { name: 'Other keys' });
+  await expect(others.getByRole('button', { name: /^Profile/ })).toBeVisible();
+  await expect(others.getByRole('button', { name: /^Consumer/ })).toHaveCount(0);
+
+  hub.press('consumer_0x00ab');
+  const sheet = page.getByRole('dialog', { name: 'Key: Consumer 0x00AB' });
+  await sheet.getByLabel('Action').selectOption('device_cmd');
+  await sheet.getByLabel('Device').selectOption('3001');
+  await sheet.getByLabel('Command').selectOption('Home');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.map.activities).toEqual({
+    '-1': { consumer_0x00ab: { action: 'device_cmd', deviceId: '3001', command: 'Home' } },
+  });
+
+  await page.reload();
+  await expect(
+    others.getByRole('button', { name: 'Consumer 0x00AB: Home on Streaming box' }),
+  ).toBeVisible();
 });
 
 test('gives the Bluetooth remote a key layer and a key that turns it on', async ({ page }) => {

@@ -30,6 +30,7 @@
   import DeleteDevice from './DeleteDevice.svelte';
   import DetailsSection from './DetailsSection.svelte';
   import {
+    anyRemoteSendsIr,
     CONTROL_PORTS,
     DELAY_MS,
     deviceForm,
@@ -53,7 +54,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
+    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot' | 'rfStatus'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -265,6 +266,7 @@
                 hint={t('device_settings.port_hint')}
                 outputs={hub.snapshot?.hub.ir_outputs ?? 3}
                 options={portOptions}
+                remote={anyRemoteSendsIr(hub.rfStatus?.slots)}
                 value={form.controlPort}
                 onchange={(value) => form && (form.controlPort = value)}
               />

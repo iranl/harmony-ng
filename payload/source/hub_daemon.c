@@ -13,6 +13,7 @@
 #include "state_watch.h"
 #include "device_state.h"
 #include "hub_events.h"
+#include "remote_plugin_gateway.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
@@ -26,9 +27,11 @@
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
+#include "http_api_network.h"
 #include "http_api_remotes.h"
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
+#include "ota_autocheck.h"
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "net_action.h"
@@ -106,6 +109,7 @@ static void accept_client(int listen_fd, void *(*worker)(void *)) {
         return;
     }
     fcntl(cfd, F_SETFD, FD_CLOEXEC);
+    eth_trial_contact(cfd);
     struct timeval to;
     to.tv_sec = 2;
     to.tv_usec = 0;
@@ -306,6 +310,7 @@ int main(int argc, char **argv) {
      * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
     remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
+    ota_autocheck_daemon_init();   /* the daily time comes from the Hub's id */
     if (hub_info_ir_outputs() == 7) {
         /* Hub Pro 2400 (issue #827): a send fails when the IR port controller is missing, and the
          * old "All" (7) takes jacks 3 to 6 too, once */
@@ -324,6 +329,7 @@ int main(int argc, char **argv) {
     orch_init();
     hw_set_macro_handler(hw_macro_start);
     hw_set_bt_script_handler(bt_script_start);
+    hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
@@ -346,6 +352,7 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
     }
+    remote_plugin_gateway_init(); /* events.subscribe of the remote apps */
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
@@ -354,6 +361,7 @@ int main(int argc, char **argv) {
     /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
      * bt_link device state from here on; without it the state watcher reads its status file */
     bt_ack_set_links_listener(device_state_feed_bt_links);
+    hw_bt_events_init();
     if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
         fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }
@@ -479,6 +487,8 @@ int main(int argc, char **argv) {
         sleep_timer_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
         device_state_tick();
+        /* hub_rf's copy of the Home Assistant states: all of them after the start */
+        ha_bridge_daemon_tick();
         /* WebSocket clients whose credential ended are closed before this pass's events go out */
         hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
@@ -503,6 +513,7 @@ int main(int argc, char **argv) {
         /* Tick MQTT client packet reader, keepalive, and periodic state poll */
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
+        ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {

@@ -598,6 +598,17 @@ int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz)
     return -1;
 }
 
+/* Whether the store lists an entry here: one this box can run, or one built for another platform
+ * of the same kind ("v4" and "v4-time64" are Hubs, "linux-arm64" and "linux-x86_64" are Linux
+ * boxes; the part before the first '-'), which it lists as not installable. An entry for another
+ * kind of box (hdmi-cec, Linux only, on a Hub) is left out (harmony-ng-plugins#80). */
+int plugin_mgr_platform_listed(const cJSON *entry) {
+    const char *p = manifest_platform(entry);
+    if (platform_ok(p)) return 1;
+    size_t n = strcspn(p, "-");
+    return n == strcspn(PLATFORM_PLUGIN_ABI, "-") && strncmp(p, PLATFORM_PLUGIN_ABI, n) == 0;
+}
+
 /* The platform a plugin directory's manifest declares, read from disk; v4 when absent. */
 static void plugin_dir_platform(const char *plug_dir, char *out, size_t out_sz) {
     snprintf(out, out_sz, "v4");
@@ -1683,6 +1694,12 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     }
     if (plugin_mgr_id_reserved(j_id->valuestring)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for the Hub", j_id->valuestring);
+        return -1;
+    }
+    /* a package for the screen remotes (docs/REMOTE_PLUGINS.md) goes through /api/remote-plugins */
+    const cJSON *j_target = cJSON_GetObjectItemCaseSensitive(m, "target");
+    if (j_target && !(cJSON_IsString(j_target) && strcmp(j_target->valuestring, "hub") == 0)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "This package is for the screen remotes: install it under Remote plugins");
         return -1;
     }
     const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(m, "version");

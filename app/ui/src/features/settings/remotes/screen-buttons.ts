@@ -8,6 +8,7 @@ import type {
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
 import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
+import { REMOTE_COMMANDS_MAX } from '../../devices/devices';
 import { bindingValueSpec, valueText } from '../../devices/ha-value';
 import { actionKindOf, commandsOf, deviceById, fixedValue, withMinutes } from './button-map';
 
@@ -52,7 +53,7 @@ export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
 export const MAX_SCREEN_BUTTONS = {
   activity: SLOT_SCREEN_ROOM,
   favorites: 48,
-  device: PUSH_ENTRIES,
+  device: REMOTE_COMMANDS_MAX,
 } as const;
 /**
  * The longest label the legacy editor takes, in characters (code points); the field's `maxlength`
@@ -268,6 +269,8 @@ export function screenButtonFromForm(
   sleepLabel: string,
   /** A device page's device, which a button of the page that names none is on. */
   pageDeviceId?: string,
+  /** True when the chosen command has its own icon (used when the button has none). */
+  hasCommandIcon = false,
 ): ScreenButton | null {
   const next: ScreenButton = { ...button };
   if (form.action !== 'kept') for (const field of TARGET_FIELDS) delete next[field];
@@ -306,7 +309,7 @@ export function screenButtonFromForm(
   if (form.icon) next.icon = form.icon;
   else delete next.icon;
   // The remote leaves the label out only for a button that has an icon to show.
-  if (form.iconOnly && form.icon) next.iconOnly = true;
+  if (form.iconOnly && (form.icon || hasCommandIcon)) next.iconOnly = true;
   else delete next.iconOnly;
   if (form.confirm) next.confirm = true;
   else delete next.confirm;

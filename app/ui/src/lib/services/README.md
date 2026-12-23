@@ -78,6 +78,9 @@ store. Feature-specific logic stays in `src/features/`.
   token of the account's role, never the password; `endLogin()` deletes it (or logs a session out)
   on sign-out and when the Hub is removed (`removeAppHub()`). A saved Hub's `SessionStore` signs in
   this way (`SessionHub.tokenIdKey`); the page's Hub keeps a 24 h session.
+- `hub-images.ts` — `hubImages`: the images of a Hub that does not serve the page, read through its
+  client as `data:` addresses, four at a time, the last ones kept. `HubImage.svelte` shows them while
+  they are on screen, and a plain `<img>` on the Hub's own page: use it for any image of the Hub.
 - `hub-scan.svelte.ts` — `HubScan`: asks `/health` on port 8089 at every address of the local
   /24 subnets, a few at a time, with progress and cancel; it only lists what it finds.
 - `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen

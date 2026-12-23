@@ -1,0 +1,26 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on_mqtt beam
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=mqtt id=job-1 rc=0
+   1380 send beam Lamp tap origin=mqtt id=job-1 rc=0
+   6760 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   6760 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on_mqtt beam
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=mqtt id=job-1 rc=0
+   1360 send beam Lamp tap origin=mqtt id=job-1 rc=0
+   6720 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   6720 end in -1

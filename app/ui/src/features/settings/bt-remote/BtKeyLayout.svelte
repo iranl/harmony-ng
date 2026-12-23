@@ -6,6 +6,8 @@
   import { groups } from './bt-layouts';
 
   interface Props {
+    /** Keys of the remote that the Hub has no name for, shown under Other keys. */
+    extra?: readonly BtKey[];
     /** What the key does in the context, for its name: null when it is not mapped. */
     describe: (key: BtKey) => { state: KeyState; action: string | null };
     /** The context is a key layer. */
@@ -15,7 +17,7 @@
     pressed?: string | null;
   }
 
-  let { describe, inLayer = false, onpick, pressed = null }: Props = $props();
+  let { extra = [], describe, inLayer = false, onpick, pressed = null }: Props = $props();
 </script>
 
 <ul class="legend">
@@ -34,7 +36,7 @@
     <div class="section">
       <SectionLabel label={t(group.label)} level={3} />
       <div class="keys" role="group" aria-label={t(group.label)}>
-        {#each group.keys as key (key.id)}
+        {#each group.label === 'b25.other_keys' ? [...group.keys, ...extra] : group.keys as key (key.id)}
           {@const { state, action } = describe(key)}
           <button
             type="button"
