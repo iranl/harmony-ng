@@ -826,12 +826,17 @@ def rules_checks():
             mark = log_len(log_path)
             st, r = power(hub, "20", "on")
             w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            time.sleep(0.3)  # asked at once, the rest can still be the whole 3000 ms
+            tb = time.time()
             st, r = hub.http_post("/api/activity", {"activity": "32"})
+            ta = time.time()
             check(wait_quiet(hub) and activity(hub).get("activity") == "32", "in 32")
             steps = orch_steps(log_since(log_path, mark))
+            warm = [int(x[len("Warmup delay "):-2]) for x in steps if x.startswith("Warmup delay ")]
+            lo, hi = (w0 + 3.0 - ta) * 1000 - 100, (w1 + 3.0 - tb) * 1000 + 100
             check(steps.count("Power on SlowTV") == 1 and "Starting: InputHdmi1" in steps and
-                  any(x.startswith("Warmup delay ") and x != "Warmup delay 3000ms" for x in steps),
-                  "no second power on from the device list, the rest of the warm-up, then the input", steps)
+                  len(warm) == 2 and warm[0] == 3000 and lo <= warm[1] <= hi,
+                  "no second power on from the device list, the rest of the warm-up, then the input", [steps, lo, hi])
             hub.http_post("/api/activity", {"activity": "-1"})
             wait_quiet(hub)
 
