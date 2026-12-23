@@ -209,11 +209,15 @@
 
   function onkeydown(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-    if (event.key.toLowerCase() !== 'z' || confirmingReplace || router.leavePending) return;
+    const key = event.key.toLowerCase();
+    // Ctrl+Y is Redo on Windows; Cmd+Y is the browser's on a Mac.
+    const redoKey = key === 'y' && event.ctrlKey;
+    if ((key !== 'z' && !redoKey) || confirmingReplace || router.leavePending) return;
     // The text of the command search is not of the remote: its own undo.
     if ((event.target as Element).matches?.('input[type="search"]')) return;
     event.preventDefault();
-    if (event.shiftKey ? editor.canRedo : editor.canUndo) step(event.shiftKey);
+    const redo = redoKey || event.shiftKey;
+    if (redo ? editor.canRedo : editor.canUndo) step(redo);
   }
 
   /** The record of an activity that was deleted; never told from a list that is not read. */
