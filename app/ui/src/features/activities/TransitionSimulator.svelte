@@ -10,6 +10,7 @@
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { isPowerOffEntry, POWER_OFF_ID } from '../../lib/services/activities';
   import type { Activity, Device } from '../../lib/services/types';
+  import { rulesText } from './step-rules';
   import {
     simulateTransition,
     type SimDeferred,
@@ -25,9 +26,11 @@
   interface Props {
     activities: readonly Activity[];
     devices: readonly Device[];
+    /** Shows what each step waits for and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
-  let { activities, devices }: Props = $props();
+  let { activities, devices, rules = false }: Props = $props();
 
   const closePaths = phosphorPaths(closeIcon);
   const entries = $derived(activities.filter((activity) => !isPowerOffEntry(activity)));
@@ -123,6 +126,12 @@
       : t('transition.source_start', { name: nameOf(plan.to) });
   }
 
+  /** A step waits for its confirmation, which the times cannot count. */
+  const waits = (plan: TransitionPlan): boolean =>
+    [...plan.timeline, ...plan.deferred].some(
+      (step) => 'rules' in step && step.rules?.includes('acked'),
+    );
+
   /** Steps are numbered across the main queue and the background queue, markers aside. */
   const firstDeferred = (plan: TransitionPlan): number => plan.stepCount - plan.deferred.length;
   function numbers(plan: TransitionPlan): number[] {
@@ -181,6 +190,7 @@
               <span class="switched-at">{switchedAt}</span>
               <span>{endAt}</span>
             </p>
+            {#if rules && waits(plan)}<p class="summary">{t('transition.waits')}</p>{/if}
             <ol class="timeline">
               {#each plan.timeline as entry, index (index)}
                 {#if entry.kind === 'switched'}
@@ -209,6 +219,7 @@
                     <span class="text">
                       <span class="phase">{numbered[index]}. {phaseLabel(entry, plan)}</span>
                       {stepText(entry)}
+                      {@render rulesOf(entry)}
                     </span>
                     <Badge
                       label={entry.kind === 'delay'
@@ -232,6 +243,7 @@
                         {firstDeferred(plan) + index + 1}. {sourceLabel(step, plan)}
                       </span>
                       {deferredText(step)}
+                      {@render rulesOf(step)}
                     </span>
                     <Badge label={t('transition.deferred_badge')} />
                   </li>
@@ -244,6 +256,10 @@
     </div>
   </div>
 </Disclosure>
+
+{#snippet rulesOf(step: SimStep | SimDeferred)}
+  {#if rules && step.rules}<span class="rules">{rulesText(step.rules)}</span>{/if}
+{/snippet}
 
 <style>
   .simulator {
@@ -344,7 +360,8 @@
     overflow-wrap: anywhere;
   }
 
-  .phase {
+  .phase,
+  .rules {
     display: block;
     color: var(--text-variant);
     font-size: var(--size-caption);

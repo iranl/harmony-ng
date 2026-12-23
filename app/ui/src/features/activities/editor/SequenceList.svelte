@@ -16,11 +16,21 @@
     inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
-  let { label, steps = $bindable(), devices, inventory, switched = true }: Props = $props();
+  let {
+    label,
+    steps = $bindable(),
+    devices,
+    inventory,
+    switched = true,
+    rules = false,
+  }: Props = $props();
 
-  const hasSwitched = $derived(steps.some((step) => stepKind(step) === 'switched'));
+  /** The place of the Switched point, -1 without one. */
+  const switchedAt = $derived(steps.findIndex((step) => stepKind(step) === 'switched'));
 
   function replace(index: number, step: ActivityStep): void {
     steps = steps.map((current, i) => (i === index ? step : current));
@@ -40,6 +50,8 @@
         {devices}
         {inventory}
         {switched}
+        background={switchedAt >= 0 && index > switchedAt}
+        {rules}
         onchange={(next) => replace(index, next)}
         onmove={(delta) => (steps = moveItem(steps, index, index + delta))}
         ondelete={() => (steps = steps.filter((_, i) => i !== index))}
@@ -59,7 +71,7 @@
   <Button variant="tonal" size="small" onclick={() => (steps = [...steps, delayStep()])}>
     {t('activity_editor.add_delay')}
   </Button>
-  {#if switched && !hasSwitched}
+  {#if switched && switchedAt < 0}
     <Button variant="tonal" size="small" onclick={() => (steps = [...steps, switchedStep()])}>
       {t('activity_editor.add_switched')}
     </Button>

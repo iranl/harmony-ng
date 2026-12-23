@@ -356,6 +356,18 @@ sent with that device's "It's off".
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
   since the Hub then leaves out that device's own power steps and, on a start, its warm-up
   time. Review is an overview: each of its lines leads to its step.
+- **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
+  reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
+  if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
+  default) or once the device confirms it, offered only for a command something confirms; for any
+  other a line says that nothing does. "If it fails": go on with the next step (the default),
+  send it once more, offered only for a command the Hub would send again, or stop there. A hint
+  says what the choice does, and that a refusal that comes late is noticed only by a step that
+  waits for the confirmation. A command changed to one that nothing confirms puts the first
+  choice back to its default. A stored value that is not offered (`ask`, until the app can show
+  its question, `verified`, or a retry that would do nothing) stays and is shown; `timed` shows as
+  the default. A device's own turn-on and turn-off steps have the same line, and the transition
+  preview shows the rules under each step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").

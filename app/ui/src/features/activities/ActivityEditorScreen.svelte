@@ -45,6 +45,7 @@
   import { problemText } from './editor/problems';
   import SequencesStep from './editor/SequencesStep.svelte';
   import { STEP_TITLES, wizardSteps, type SequenceId, type StepId } from './editor/steps';
+  import { hasStepRules } from './step-rules';
 
   /**
    * The activity editor (docs/UI_DESIGN.md 7.4 and 10.2, docs/UI_INVENTORY.md 6.07 to 6.10,
@@ -56,7 +57,8 @@
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'> &
+      Partial<Pick<HubStore, 'snapshot'>>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     /** The app's, so a test still running keeps the button off in a later editor. */
@@ -406,7 +408,14 @@
       {:else if step === 'buttons'}
         <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
       {:else if step === 'sequences'}
-        <SequencesStep bind:draft {devices} {powerOff} {liveTest} bind:selected={sequence} />
+        <SequencesStep
+          bind:draft
+          {devices}
+          {powerOff}
+          {liveTest}
+          bind:selected={sequence}
+          rules={hasStepRules(hub)}
+        />
       {:else}
         <ReviewStep
           {draft}

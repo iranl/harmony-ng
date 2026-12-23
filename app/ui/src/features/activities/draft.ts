@@ -12,6 +12,7 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
+import { withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -148,7 +149,7 @@ export function withDeviceInput(
   const index = inputStepIndex(next, device);
   if (index >= 0) {
     if (input === null) next.splice(index, 1);
-    else next[index] = withCommand(next[index], device.id, input);
+    else next[index] = withoutLostWait(withCommand(next[index], device.id, input), device);
     return next;
   }
   if (input === null) return next;

@@ -933,8 +933,7 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
- * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
- * has them) are kept as they came.
+ * Fields this client does not know are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
@@ -951,6 +950,10 @@ export interface ActivityStep {
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   order?: number;
+  /** When the step is over (capability `fsm`); once sent when left out. `verified` is reserved. */
+  complete?: 'sent' | 'acked' | 'timed' | 'verified' | (string & {});
+  /** What its failure does (capability `fsm`); the sequence goes on when left out. */
+  on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
   [key: string]: unknown;
 }
 

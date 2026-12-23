@@ -3,9 +3,9 @@ import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/
 
 /**
  * The steps of a turn-on or turn-off sequence (docs/API.md 4.6), as the Hub reads and stores
- * them. Only this module knows the step format: the completion rules of
- * docs/ACTIVITY_FSM_DESIGN.md section 4 (lot 09) extend it here. A step keeps every field it
- * came with, those this module does not know included, so a save changes only what was edited.
+ * them. Only this module knows the step format, and step-rules.ts its completion and failure rules.
+ * A step keeps every field it came with, those the app does not know included, so a save changes
+ * only what was edited.
  */
 
 export type StepKind = 'command' | 'delay' | 'switched';
