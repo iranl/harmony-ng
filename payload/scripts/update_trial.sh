@@ -12,6 +12,7 @@
 # The trial ends well once hub_daemon and, when they worked before the update, hub_rf and
 # hub_btstack have been up for GOOD seconds without a restart. LIMIT seconds after the start without
 # that, or at the start after three starts without it, the previous programs and settings come back.
+# So they do at a start that cannot put every new file in place, before any service runs.
 # They take their place as the files of an update do (finish_install.sh), so a cut is finished at the
 # next start. What came back is not on trial itself: the Hub never goes back and forth.
 #
@@ -24,7 +25,8 @@
 #   start.1 to start.3  the starts it has left. Each start removes one: that works on a full flash too
 #   list.before, version.before  the ones of the version on trial, once another update takes over
 #   room              keeps the room that going back needs, should the new version fill the flash
-#   back              going back has begun: the reason
+#   back              going back has begun: the reason (at first the list of the switch it undoes).
+#                     With the list there, init.sh starts no service
 PREV=/data/harmony/update_prev
 ROLLED_BACK=/data/harmony/update_rolled_back
 SWITCH_LIST=/data/harmony/install_switch
@@ -174,18 +176,20 @@ keep() {
 
 # --- the trial ---
 
-# installed: which programs are in place, "new", "old" (the switch never began) or "other" (another
-# install came since)
+# installed: which programs are in place, "new", "old" (the switch never began), "mixed" (it is half
+# done) or "other" (another install came since)
 installed() {
   _new=1
   _old=1
+  _mixed=1
   while read -r _was _md5 _file; do
     [ "$_was" = end ] && break
     _is=$(file_md5 "$_file")
     [ "$_is" = "$_md5" ] || _new=0
     [ "$_is" = "$_was" ] || _old=0
+    [ "$_is" = "$_md5" ] || [ "$_is" = "$_was" ] || _mixed=0
   done < "$PREV/list"
-  if [ $_new = 1 ]; then echo new; elif [ $_old = 1 ]; then echo old; else echo other; fi
+  if [ $_new = 1 ]; then echo new; elif [ $_old = 1 ]; then echo old; elif [ $_mixed = 1 ]; then echo mixed; else echo other; fi
 }
 
 # active: 0 while an update is on trial or being undone (its programs are back already when only
@@ -194,8 +198,10 @@ installed() {
 active() {
   if whole "$PREV/list"; then
     _state=$(installed)
+    # going back has not ended
+    [ "$_state" = mixed ] && [ -f "$PREV/back" ] && return 0
     # an update during the trial never began its switch: the version before it is still on trial
-    if [ "$_state" = other ] && whole "$PREV/list.before"; then
+    if { [ "$_state" = other ] || [ "$_state" = mixed ]; } && whole "$PREV/list.before"; then
       cp "$PREV/version.before" "$PREV/version" && mv -f "$PREV/list.before" "$PREV/list"
       _state=$(installed)
     fi
@@ -276,11 +282,15 @@ save_settings() {
 
 # begin [boot]
 begin() {
-  # a switch that was cut comes first; one that cannot be finished now waits for the next start
+  # a switch that was cut comes first; one that cannot be finished now is undone, or waits for the
+  # next start
   if [ -f "$SWITCH_LIST" ]; then
     [ -f "$PREV/back" ] && [ "$(previous_files | md5sum)" = "$(md5sum < "$SWITCH_LIST")" ] && remove_added
     sh /data/harmony/finish_install.sh >> "$LOG" 2>&1
-    [ -f "$SWITCH_LIST" ] && return
+    if [ -f "$SWITCH_LIST" ]; then
+      [ "$1" = boot ] && undo_switch
+      return
+    fi
   fi
   active || return 0
   if [ -f "$PREV/back" ]; then
@@ -307,6 +317,19 @@ begin() {
   watching && kill -9 "$_pid"
   sh /data/harmony/update_trial.sh watch > /dev/null 2>&1 < /dev/null &
   echo $! > "$WATCH_PID"
+}
+
+# undo_switch: goes back from an update that cannot put every new file in place. No service has run
+# since, so the settings are still the ones of the previous version. Not when that is not certain
+# (going back had begun), nor for an update during the trial of another: some files are of neither
+# version of its list.
+undo_switch() {
+  [ -n "$(waiting)" ] && whole "$PREV/list" && [ ! -f "$PREV/list.before" ] && [ ! -f "$PREV/back" ] &&
+    save_settings || return
+  # one rename both ends the switch and begins going back: a cut leaves one of them
+  mv -f "$SWITCH_LIST" "$PREV/back" || return
+  sh /data/harmony/finish_install.sh   # without a list: the new names go
+  go_back
 }
 
 watch() {
@@ -381,12 +404,17 @@ put_back() {
   sh /data/harmony/finish_install.sh
 }
 
+# waiting: the lines of the list of a switch whose files still wait
+waiting() {
+  while read -r _md5 _file; do
+    [ -f "$_file.new" ] && echo "$_md5 $_file"
+  done < "$SWITCH_LIST"
+}
+
 # list_waiting: the list of a switch with only the files that still wait. The services may write the
 # settings that are in place until the next start, which would take those for damaged.
 list_waiting() {
-  while read -r _md5 _file; do
-    [ -f "$_file.new" ] && echo "$_md5 $_file"
-  done < "$SWITCH_LIST" > "$SWITCH_LIST.new"
+  waiting > "$SWITCH_LIST.new"
   echo end >> "$SWITCH_LIST.new" && whole "$SWITCH_LIST.new" || return
   flush
   mv -f "$SWITCH_LIST.new" "$SWITCH_LIST"
@@ -398,6 +426,7 @@ go_back() {
   _to=$(cat "$PREV/prev_version")
   rm -f "$PREV/room"   # first: on a full flash "back" needs it already
   [ -s "$PREV/back" ] || echo "$1" > "$PREV/back"
+  whole "$PREV/back" && echo files > "$PREV/back.new" && mv -f "$PREV/back.new" "$PREV/back"   # undo_switch
   say "v$_bad does not work ($(cat "$PREV/back")): going back to v$_to"
   # (old: a switch that a start finished. The settings may have changed since, and stay)
   [ "$(installed)" = old ] || put_back >> "$LOG" 2>&1
@@ -407,6 +436,10 @@ go_back() {
   if [ $_rc != 0 ] && [ -f "$SWITCH_LIST" ]; then
     list_waiting
     say "not every previous file could be put in place: again at the next start"
+    return
+  fi
+  if [ $_rc != 0 ] && [ "$(installed)" = mixed ]; then
+    say "the previous files could not be put back beside the new ones: again at the next start"
     return
   fi
   if [ $_rc != 0 ]; then

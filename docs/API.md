@@ -951,7 +951,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
   update and are not turned off. If that has not happened 10 minutes after the services started, or
   at the start after three starts without it, the Hub puts the previous programs, scripts and
-  settings back and starts them. Changes made to the settings during the trial are lost then: a
+  settings back and starts them. So it does at a start that cannot put every new file in place
+  (2.3). Changes made to the settings during the trial are lost then: a
   setting that was added goes, an access token or account that was removed and a password that was
   changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
   again. The running activity and the record of the apps on the remotes stay, and the remotes get
@@ -972,7 +973,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `update_rolled_back` is there after the Hub went back, until an update succeeds:
   `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not
   work, `to` the one that runs again, `reason` the service that was not up, `restarts` (one kept
-  restarting) or `starts` (three starts without success). `version` is still offered
+  restarting), `starts` (three starts without success) or `files` (not every new file could be put
+  in place). `version` is still offered
   (`update_available`): a client should say what happened rather than offer it as new.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
@@ -1086,6 +1088,10 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   place. When a file cannot be written (flash full), or the power is cut before the renames, the
   installed programs stay. A cut during the renames is finished at the next start, before any
   service starts (`/data/harmony/finish_install.sh`, from the list `/data/harmony/install_switch`).
+  When a file still cannot take its place at that start, the Hub puts the previous programs back
+  (2.1, going back by itself). When it cannot do that either, or nothing was kept to go back to, no
+  Hub service starts on the mix of new and old programs: only the network and SSH do,
+  `/tmp/harmony-init.log` says so, and the next start tries again.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
