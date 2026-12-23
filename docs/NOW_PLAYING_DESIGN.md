@@ -1,6 +1,6 @@
 # Now Playing and Media Sources
 
-Design document, version 0.2 (2026-12-22). Status: proposed
+Design document, version 0.2 (2026-12-23). Status: proposed
 ([discussion #359](https://github.com/Harmony-NG/harmony-ng/discussions/359); it has no roadmap
 task yet, the tasks are added to `docs/ROADMAP.md` once this is agreed). It merges the design of
 `#359`, the core contract already landed in `#944` (`device_state_media`), the remote's Now Playing
@@ -36,7 +36,7 @@ the watch notices, the covers and the RF frames.
      | now-playing       Web UI / apps      REST + WS         MQTT
      v                   card + cover       /api/media/*      <base>/device_state
   hub_rf
-  RF 0x3F, 0x47 (capability 0x08), RF_MSG_ICON_* type 3
+  RF 0x3F, 0x48 (capability 0x08), RF_MSG_ICON_* type 3
      |
      v
   Touch remote: activity card (Hero / Docked Bar) -> Now Playing screen
@@ -52,7 +52,7 @@ the watch notices, the covers and the RF frames.
 | Activity `mediaDevice` and the choice among several devices | Proposed (section 4) |
 | `media_watch`, so rate-limited sources poll only while someone looks | Proposed (section 5) |
 | Covers: fetch, resize, RAM cache, `RF_MSG_ICON_*` type `3` | Proposed (section 6) |
-| RF types `0x3F` and `0x47`, `VERSION_REPORT` `payload[7]` bit `0x08`, delivery rules, text folding | Proposed (section 7) |
+| RF types `0x3F` and `0x48`, `VERSION_REPORT` `payload[7]` bit `0x08`, delivery rules, text folding | Proposed (section 7) |
 | Activity card and Now Playing screen | Proposed (section 8) |
 
 ### Capability
@@ -187,7 +187,8 @@ say `Next`. A catalog command therefore gets an optional field `control`:
 
 - **`POST /api/media/control`** (`user` role): `{"device": "<id>", "control": "<Control>",
   "value": <int?>, "action": "<action?>"}`. Without `device` it goes to the running activity's
-  selected media device (section 4), or, when none is selected, to its `mediaDevice`.
+  selected media device (section 4), or, when none is selected, to the device its `mediaDevice`
+  names (`404` when it names none).
 
   | Status | When |
   |---|---|
@@ -248,26 +249,31 @@ An activity gets an optional field, saved with `POST /api/activity-save`:
 "mediaDevice": "<deviceId>"
 ```
 
-- It may name any device of the Hub, also one outside the activity's `deviceIds` (a speaker that
-  plays next to a TV activity).
+- **Left out: automatic.** The Hub chooses among the activity's devices (below).
+- **A device id**: that device and no other. It may be any device of the Hub, also one outside the
+  activity's `deviceIds` (a speaker that plays next to a TV activity).
+- **`"none"`: Now Playing is off for this activity**: no card, no bar, no hard keys to a media
+  device, no `media_watch` and no covers for its sake. An AVR is part of almost every activity, and
+  with a console or the radio its state is only noise. A device whose id is `none` cannot be chosen.
 - A save that names a device that does not exist is refused (`400`). Left out, the field keeps its
-  value; `null` or `""` clears it. An import that names a device it does not bring clears the
-  field, with a log line.
-- For `device-delete` it counts as a reference, as `numpadDevice` does (`docs/API.md` 3.3): the
-  delete is refused while an activity names the device.
+  value; `null` or `""` clears it (automatic). An import that names a device it does not bring
+  clears the field, with a log line.
+- For `device-delete` a device named here counts as a reference, as `numpadDevice` does
+  (`docs/API.md` 3.3): the delete is refused while an activity names the device.
 
 Selection (`device_state_select_now_playing()`), for the running activity:
 
-1. **`mediaDevice` is set: it is the only candidate.** It is selected while it is `available` and
-   `playing` is `"playing"` or `"paused"`; otherwise nothing is. A user who chose the speaker does
+1. **`mediaDevice` names a device: it is the only candidate.** It is selected while it is
+   `available` and `playing` is `"playing"` or `"paused"`; otherwise nothing is. A user who chose the speaker does
    not get the TV app on the card when the speaker stops.
-2. **`mediaDevice` is not set:** of the devices in `deviceIds` that are `available` and playing or
+2. **`mediaDevice` is left out:** of the devices in `deviceIds` that are `available` and playing or
    paused, the first by
    1. `"playing"` before `"paused"`;
    2. a `title` before none;
    3. the most recent change of `playing`, `title`, `artist` or `app`;
    4. the order of `deviceIds`.
-3. Nothing selected: the card, the bar and the Now Playing screen show no session.
+3. `mediaDevice` is `"none"`: nothing is selected.
+4. Nothing selected: the card, the bar and the Now Playing screen show no session.
 
 The time in 2.3 is a new one per entry (`media_ms`), set only when one of those four fields
 changes. `value_ms` cannot be used: it moves with every report, so two reporters' heartbeats would
@@ -306,8 +312,9 @@ To a plugin, on its socket with `MSG_DONTWAIT`:
 {"type": "media_watch", "plugin_id": "sonos-upnp", "active": true, "devices": ["4", "7"], "ts": 123456789}
 ```
 
-- `devices`: the receiver's own devices among the running activity's `deviceIds`, its
-  `mediaDevice` and the devices apps named. `active` is `false`, with `devices` `[]`, when that list
+- `devices`: the receiver's own devices among those section 4 can select in the running activity
+  (its `deviceIds`, or only its `mediaDevice` when that names one, or none for `"none"`) and the
+  devices apps named. `active` is `false`, with `devices` `[]`, when that list
   is empty or nobody looks.
 - Sent at once when `active` becomes `true` or the list changes, and 30 s after the last one stopped
   looking when it becomes `false`.
@@ -384,8 +391,9 @@ the 16 characters of `coverHash` as the id, only to remotes with `RF_CAP_NOW_PLA
   end. The goal is 8 KB in at most 5 s; it is not measured (section 11).
 - **Only to a slot whose screen is on** (section 5), after the text of the same track, one transfer
   at a time on the Hub.
-- **It gives way.** It never starts during a config push or an RF OTA to any slot, and does not wait
-  for the icon lock. It is dropped when a push, an OTA or a custom icon needs the radio, when a key
+- **It gives way.** It never starts during a config push, an RF OTA or a blob transfer (a remote
+  plugin, an IR config) to any slot, and does not wait for the icon lock. It is dropped when one of
+  those or a custom icon needs the radio, when a key
   frame arrives (it starts again after 2 s without one), and when the track has another cover.
 - **On the remote** type `3` is looked up and stored in `/tmp/media_covers/<id>.png` only, never
   under `/data`: a cover per track would wear the flash. The answer `0x04` ("already has it") checks
@@ -396,22 +404,20 @@ the 16 characters of `coverHash` as the id, only to remotes with `RF_CAP_NOW_PLA
 
 ### Capability
 
-`VERSION_REPORT` `payload[7]` bit **`0x08`**, `RF_CAP_NOW_PLAYING` (`0x080000`), next to `0x01` and
-`0x02` (reserved for `#682` and `#351`) and `0x04` (`RF_CAP_HA_DEVICES`). Older remotes send 7
-bytes, so it reads as 0 and they get none of the frames below. Hub and remote keep `caps` as 32
-bits.
+`VERSION_REPORT` `payload[7]` bit **`0x08`**, `RF_CAP_NOW_PLAYING` (`0x080000`), reserved for it on
+`main`. Older remotes send the bit as 0 and get none of the frames below.
 
 ### Types
 
 | Type | Name | Direction |
 |:---:|---|---|
 | **`0x3F`** | `RF_MSG_NOW_PLAYING` | Hub -> Remote (ACK'd) |
-| **`0x47`** | `RF_MSG_MEDIA_CONTROL` | Remote -> Hub (ACK'd) |
+| **`0x48`** | `RF_MSG_MEDIA_CONTROL` | Remote -> Hub (ACK'd) |
 
 A type of its own for the controls matches the rest of the protocol (`RF_MSG_HA_VALUE` beside
-`RF_MSG_HA_STATE`). `0x40` to `0x42`, `0x44` and `0x45` belong to remote plugins and `0x46` to the
-device page icons of `#954`, so it is the first number after those. Both types are added to
-`rf_is_valid_frame()`.
+`RF_MSG_HA_STATE`). On `main` everything up to `0x46` is used or reserved, and open pull requests
+take `0x47` (`#1058`) and `0x4A` to `0x4C` (`#993`), so `0x48` is the first free number. Both types
+are added to `rf_is_valid_frame()`.
 
 ### `RF_MSG_NOW_PLAYING` (`0x3F`)
 
@@ -467,13 +473,14 @@ app.
 - **After `RF_MSG_VERSION_REPORT`** with the Hub's config version everything is sent again
   (`remote_ui` started and has nothing). With another version nothing is: a push follows, and the
   state goes out at its end.
-- No frame to a slot without the capability, or while a push or an RF OTA to it runs.
+- No frame to a slot without the capability, or while a push, a blob transfer or an RF OTA to it
+  runs.
 - When `RF_MSG_ACTIVITY_SYNC` names another activity or `"-1"`, the remote clears the session
   itself.
 
 A track change is at most 6 frames, about 1 s at the 7 frames a second of `RF_PM_ACTIVE`.
 
-### `RF_MSG_MEDIA_CONTROL` (`0x47`)
+### `RF_MSG_MEDIA_CONTROL` (`0x48`)
 
 - `payload[0..3]`: the device, as the META named it
 - `payload[4]`: the control, 0 to 12 (section 3)
@@ -501,8 +508,9 @@ Assistant states (`POST /api/rf/ha-state`):
 ### Volume in more than one frame
 
 The card and the Now Playing screen take volume and mute only from `0x3F`. A Home Assistant device
-page keeps `RF_MSG_HA_STATE`, and items of `RF_MSG_UI_STATE` (`#351`) keep their own frame. All of
-them come from the same `device_state` entry, so they agree to within one update.
+page keeps `RF_MSG_HA_STATE`; both come from the same `device_state` entry, so they agree to within
+one update. `RF_MSG_UI_STATE` (`#1029`) draws the state of single commands on their buttons and
+never carries a device's `volume` or `muted`, so it does not meet either.
 
 ### Text on the remote
 
@@ -545,8 +553,8 @@ artist line is left out. A larger font is a separate topic.
 
 ## 9. Web UI, Home Assistant and plugins
 
-- **Web UI (`app/ui`)**: the choice of the media device in the activity editor, and a Now Playing
-  card on `GET /api/media/now-playing`, the `device_state` event, the cover route and
+- **Web UI (`app/ui`)**: the choice of the media device in the activity editor (Automatic, a device,
+  Off), and a Now Playing card on `GET /api/media/now-playing`, the `device_state` event, the cover route and
   `POST /api/media/control`. While its page is visible it sends `media_watch`.
 - **Home Assistant (`ha-harmony-ng`)**: `control` in the catalog, `SeekTo`, `Shuffle` and `Repeat`
   as new commands, and in the reports `title`, `artist`, `album`, `elapsed`, `duration`, `shuffle`,
@@ -567,7 +575,7 @@ it.
 | **PR 0** | This document |
 | **PR 1** | Hub core: the fields of section 2, controls and routing, hard keys, `GET /api/media/now-playing`, `mediaDevice` **with its choice in the `app/ui` activity editor**, `media_watch`, the manifest's `capabilities`. The documents below |
 | **PR 2** | Covers on the Hub: helper, cache, `GET /api/media/cover/<hash>` |
-| **PR 3** | RF: `0x3F`, `0x47`, type `3` covers, the capability bit, the card, the Now Playing screen, the `now_playing` key; `#946` rebased onto PR 1 and PR 2. Switches the feature on |
+| **PR 3** | RF: `0x3F`, `0x48`, type `3` covers, the capability bit, the card, the Now Playing screen, the `now_playing` key; `#946` rebased onto PR 1 and PR 2. Switches the feature on |
 | **PR 4** | The `app/ui` card; `ha-harmony-ng` (section 9); `sonos-upnp` (`harmony-ng-plugins#66`), which must report `controls`, `shuffle`, `repeat` and `cover`, take marked controls (it has `MuteToggle`, `ShuffleToggle` and `RepeatToggle` today, and no `SeekTo`), answer `media_watch` or say that it is told of changes, declare `media_source` and set `min_harmony_version` |
 
 `#946` and `harmony-ng-plugins#66` stay open until this document is merged and then follow it.
@@ -595,9 +603,10 @@ The open questions of version 0.1:
 
 | Question | Decision |
 |---|---|
-| Controls in `0x3F` or a type of their own | Their own, `0x47` (section 7) |
+| Controls in `0x3F` or a type of their own | Their own, `0x48` (section 7) |
 | Covers on the remote in RAM or flash | RAM (section 6) |
 | `mediaDevice` outside `deviceIds` | Allowed (section 4) |
+| Now Playing off for one activity | `"mediaDevice": "none"` (section 4) |
 | Transport keys the activity leaves unbound | They go to the selected media device; bound keys keep their binding (section 3) |
 | One capability or several | One, `now_playing` (section 1) |
 | Decoder on the Hub | `stb_image.h`, already in the tree, in a helper process. New: a small quantiser and a palette PNG encoder (section 6) |
