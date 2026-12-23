@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.11 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.12 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below); the rule of 5.3 on an old value after a command (new in 0.11)
 is proposed. Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
 that transport.
@@ -32,6 +32,11 @@ section 9. The format is in `docs/API.md` 4.3a, 4.6 and 10.9.
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
+as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
+confirms an activity step: none goes out over it (4). A device-power job that is cancelled after its
+power command counts for the next transition (5).
 
 Changes in 0.11: a state that arrives after the Hub's command and contradicts it can still be the
 device's old value: the machine sets it aside for 30 s, or until the state has once agreed with
@@ -121,9 +126,11 @@ measured. This design goes beyond stock.
 ```
 Idle ──start──> Starting(step i) ──> WaitAck(i) ──> WaitState(i) ──> Starting(i+1) ... ──> Running
 Running ──stop──> Stopping(step i) ──> WaitAck(i) ──> WaitState(i) ──> ... ──> Idle
-any Wait* ──timeout──> Repair(i) ──retry──> Starting/Stopping(i)
-                                ──ask────> (Help question, answer resumes or fails)
-                                ──fail───> Failed(i) ──user──> Idle or Running (last verified)
+WaitAck(i) ──no answer in time──> as a step that is only sent (many devices that work never answer)
+WaitAck(i) ──refused──> Repair(i), WaitState(i) ──not reached in time──> Repair(i)
+Repair(i) ──retry──> Starting/Stopping(i)
+          ──ask────> (a question to the user, the answer resumes or fails)
+          ──fail───> Failed(i) ──user──> Idle or Running (last verified)
 Starting or any Wait* ──stop requested──> Stopping (devices already powered on are powered off)
 Starting or any Wait* ──switch requested──> Starting(new target) (built from the devices that are on)
 Running ──repair requested──> Repairing(step i) ──> ... ──> Running
@@ -194,7 +201,7 @@ Every step declares how it completes:
 | `complete` | Meaning | Allowed for |
 |---|---|---|
 | `sent` | the command left the Hub: IR burst emitted, HID report accepted on an open link, datagram handed to a plugin | any transport |
-| `acked` | the transport confirmed it: `hub_btstack` reports the HID report went out on that host's channel; an RF frame was acknowledged; a plugin answered that the device took the command; the Home Assistant integration answered that the service call succeeded; an HTTP device answered 2xx | Bluetooth, RF, plugins that reply, Home Assistant, HTTP |
+| `acked` | the transport confirmed it: `hub_btstack` reports the HID report went out on that host's channel; a plugin answered that the device took the command; the Home Assistant integration answered that the service call succeeded; an HTTP device answered 2xx | Bluetooth, plugins that reply, Home Assistant, HTTP |
 | `verified` | a device-state condition became true within a timeout | any transport, when the device has a state source |
 | `timed` | a fixed wait, declared as such (the old delay) | any transport; the editor marks it as unverified |
 
@@ -414,8 +421,9 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   (`docs/API.md` 4.4b) the device it powered. This is what a switch is built from (3), so a
   condition and a switch never disagree, and it survives a Hub restart with the stored
   activity. A toggle and a Help answer do not change it. A device-power job counts only while
-  it runs: once it has ended, or a cancel has cut it (also between its toggle and its input),
-  the device list alone decides again, right or wrong, until a device state says otherwise.
+  it runs: once it has ended, the device list alone decides again, right or wrong, until a device
+  state says otherwise. A job that a cancel has cut after its power command (also between its
+  toggle and its input) counts for the next transition, as a cancelled transition does.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and
   `POST /api/input-position`, and from roadmap 3.15 by every command step that a device's
   `inputs` name. It is unknown until one of them has run since the Hub started.
