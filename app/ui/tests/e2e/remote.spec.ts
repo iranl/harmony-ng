@@ -490,6 +490,37 @@ test('shows More keys beside the keypad on a wide window, and previews the key u
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
 });
 
+test('draws the colour of a saved on-screen button, at rest and under the mouse', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeHub(page, activityState('1001', 2));
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({
+      json: {
+        layouts: {
+          activity_1001: {
+            grid: [
+              { deviceId: '2001', command: 'Source', label: 'Plain' },
+              { deviceId: '2001', command: 'PowerToggle', label: 'Red', variant: 'danger' },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/#/remote');
+  const buttons = page.getByRole('region', { name: 'On-screen buttons' });
+  const face = (name: string) =>
+    buttons.getByRole('button', { name }).evaluate((key) => getComputedStyle(key).backgroundColor);
+
+  await expect(buttons.getByRole('button')).toHaveText(['Plain', 'Red']);
+  const [plain, red] = [await face('Plain'), await face('Red')];
+  expect(red).not.toBe(plain);
+  await buttons.getByRole('button', { name: 'Red' }).hover();
+  await expect.poll(() => face('Red')).not.toBe(red);
+});
+
 test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
   page,
 }) => {
