@@ -325,8 +325,9 @@ static void test_retry(void) {
         {0, 0, "failed", "send tv/First | send tv/Next", "a toggle that may have arrived, an off right after it: one send"},
         {0, 0, "skipped", "send tv/First | send tv/First | send tv/Next", "a toggle that never went out, still off: sent again"},
         {0, 1, "skipped", "send tv/First | send tv/Next", "a toggle, a state from before it says off: one send"},
+        {-1, 0, "skipped", "send tv/First | send tv/Next", "a toggle that never went out, no state source: one send"},
     };
-    for (int i = 0; i < 5; i++) {
+    for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
         begin("a power toggle", "-1");
         powers(two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_STATE), ORCH_DIR_ON);
         if (toggles[i].old) dev_says("tv", toggles[i].state, "");
@@ -771,6 +772,12 @@ static void test_verified(void) {
     verified(STEP_VERIFY_ON, 4000, STEP_ON_FAIL_ABORT, 0);
     run_verified();
     check_frames("frame 1 sent (no state source)" DONE "0", "no wait");
+
+    begin("a power toggle whose device has no state source", "-1");
+    powers(verified(STEP_VERIFY_ON, 300, STEP_ON_FAIL_RETRY, ORCH_RETRY_STATE), ORCH_DIR_ON);
+    run_verified();
+    check_frames("frame 1 sent (no state source)" DONE "0", "where the Hub thinks it leads does not verify it");
+    check(count("send tv/PowerOn") == 1, "and it is not sent again");
 
     begin("the state source goes away while the step waits", "-1");
     verified(STEP_VERIFY_ON, 4000, NONE, 0);

@@ -9,7 +9,7 @@ roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unkno
 - a toggle with a state source that says "on": left out, no question
 - a toggle with a state source that says "off": sent, no question
 - a toggle with a state source and no report (unknown): left out and asked, as before
-- a state that says "off" within 30 s after the toggle that the start sent to switch on: it may be the old
+- a state that says "off" within 45 s after the toggle that the start sent to switch on: it may be the old
   one, so Help asks (design 5.3); one that says "on" agrees with the toggle and counts
 - a toggle without a state source: left out and asked, as before
 - a discrete PowerOn with a state that says "on": left out; without a state: sent, as before

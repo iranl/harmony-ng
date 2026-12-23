@@ -1,8 +1,8 @@
 # Activity transitions as a state machine
 
 Design document, version 0.13 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
-partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
-that transport.
+partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
+stand for any device of that transport.
 
 Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
@@ -38,9 +38,11 @@ commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and th
 
 Changes in 0.13, from building 3.6 (all in 5.3): the waits after a skipped step go only as
 long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
-rest of all its waits; a wake key in the device's own power-on sequence is skipped, as section 6 says; where a
-toggle leads, a macro as one command, and a command that never left the Hub; when a `verified`
-step fails at its timeout, and that a toggle is never sent again on a state that is set aside.
+rest of all its waits; a contradicting state is set aside for 45 s, not 30, and only a report of a
+state source counts as agreeing, never the Hub's own estimate; a wake key in the device's own
+power-on sequence is skipped, as section 6 says; where a toggle leads, a macro as one command, and
+a command that never left the Hub; when a `verified` step fails at its timeout, and that a toggle
+is never sent again on a state that is set aside.
 
 Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
 as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
@@ -48,8 +50,9 @@ confirms an activity step: none goes out over it (4). A device-power job that is
 power command counts for the next transition (5).
 
 Changes in 0.11: a state that arrives after the Hub's command and contradicts it can still be the
-device's old value: the machine sets it aside for 30 s, or until the state has once agreed with
-the command. One rule for every state source, in place of the exception for `bt_link` (5.3).
+device's old value: the machine sets it aside for 30 s (45 s since 0.13), or until the state has
+once agreed with the command. One rule for every state source, in place of the exception for
+`bt_link` (5.3).
 
 Changes in 0.10: activity sequences get conditions and branches: an `If` step reads the state
 of devices and runs its `then` or its `else` steps (4.1). A condition has three results (true,
@@ -555,14 +558,22 @@ would skip the power on and leave the device off. So, for every source, after th
 power or input command to a device:
 
 - A state that agrees with the command counts at once.
-- A state that contradicts it is set aside for 30 s from the command, or until the state has once
+- A state that contradicts it is set aside for 45 s from the command, or until the state has once
   agreed. Set aside means the same as outdated: it counts as unknown, and what the Hub sent
   decides. After that every state counts again.
+- Only a report of the device's state source agrees: what the source says after the command. The
+  Hub's own estimate never does, for example that a toggle which it sent to switch a device on has
+  switched it on. A device without a state source (`assumed`), such as a TV with only a power
+  toggle, therefore has no state here at all: nothing is set aside and nothing agrees, no time makes
+  its state known, the table above skips none of its steps, a `verified` step says "no state
+  source", and `retry` never sends its toggle again. The plan treats it as it did before the device
+  state. A source that is silent has not agreed either. The estimate says only which way a key's
+  toggle leads (next point); whether the device went there, only its source can say.
 - A toggle leads where the machine sends it: on in a start, off in a stop. A toggle that a key or
   an API client sends leads to the opposite of the state; while the state is set aside, to the
   opposite of what the last power command leads to.
 - When the Hub cannot tell what the command leads to (a toggle of a key while nothing says how the
-  device was, an input command that no entry of `inputs` names), every state is set aside for 30 s,
+  device was, an input command that no entry of `inputs` names), every state is set aside for 45 s,
   or until the state changes after the command.
 - A macro is one command: its first key that switches the power or selects the input is the time
   that counts, and later keys that lead to the same place do not make the state old again.
@@ -575,7 +586,7 @@ power or input command to a device:
 - For a `bt_link` device, the link going down agrees with a power off, also when the Hub closed
   the link and the state reads `unknown`.
 
-| Last command | State after it | Within 30 s | After 30 s |
+| Last command | State after it | Within 45 s | After 45 s |
 |---|---|---|---|
 | power off | `off` | counts | counts |
 | power off | `on`, never `off` since the command | set aside | counts |
@@ -586,11 +597,12 @@ power or input command to a device:
 | toggle of a key, state known before | the same as before | set aside | counts |
 | toggle of a key 5 s after a power off, state still `on` | `on` (the power off arrived, the toggle too) | counts | counts |
 | toggle, nothing known before | any, no change since the command | set aside | counts |
+| any, to a device without a state source | none | unknown | unknown |
 
-A device that missed the command is seen as such up to 30 s later; until then the machine does
-what the Hub does today without a state. The 30 s are the time a Bluetooth host needs to drop
-its link (about 20 s) with a margin, and just cover a player that is polled every 30 s; they
-can grow if a device needs more. Only the machine sets a state aside: the `device_state` event
+A device that missed the command is seen as such up to 45 s later; until then the machine does
+what the Hub does today without a state. The 45 s cover a player that is polled every 30 s, with
+a margin for a poll that comes late, and the time a Bluetooth host needs to drop its link (about
+20 s); they can grow if a device needs more. Only the machine sets a state aside: the `device_state` event
 and the UIs show every state as it comes.
 
 Both rules hold for the device-power job (`docs/API.md` 4.4b), for Help (10), for the skip table,
@@ -615,7 +627,7 @@ automations that follow a button or a step run either way. The waits around it:
 - A device that was already on gets no warm-up wait, as in the device-power job (`docs/API.md`
   4.4b); the others keep theirs.
 - When the Hub itself has just switched a device on (a key of the remote or the API, then the start;
-  or a switch that this one takes over), it can say `on` while it still starts: what is left of its
+  a device-power job, also one that a cancel has cut; or a switch that this one takes over), it can say `on` while it still starts: what is left of its
   warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
   It does not matter which device it was, or whether it has a state source: a later step can be for
   it. No wait gets longer than without the skipped steps.

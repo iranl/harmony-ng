@@ -1616,8 +1616,8 @@ static void test_view(void) {
     rep(9100, 2, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
                  "{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 2000);
     device_state_view("20", &v);
-    CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + 30000,
-          "a report after it that contradicts it is set aside for 30 s");
+    CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + STATE_RULE_ASIDE_MS,
+          "a report after it that contradicts it is set aside for its time");
     CHECK(view_is("23", 0, ""), "one that agrees counts");
     rep(9100, 3, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"},{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 3000);
     rep(9100, 4, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 4000);
@@ -1630,6 +1630,17 @@ static void test_view(void) {
     rep(9100, 5, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 5000);
     CHECK(view_is("20", -1, ""), "a save of devices.json forgets no command");
     device_state_set_change_listener(NULL);
+
+    /* a device without a state source of its own, a toggle: neither what the Hub thinks it did nor what
+     * another device says is its state */
+    rep(9100, 6, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 6000);
+    device_state_command("98", "23", SR_CMD_TOGGLE, 0, 0);
+    device_state_command("98", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("98", NULL, SR_CMD_TOGGLE, 0, 0);
+    rep(9100, 7, "[{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", cmd + 8000);
+    device_state_view("98", &v);
+    CHECK(view_is("23", 1, "") && v.power == -1 && v.shown_power == -1 && !v.known_source && !v.until_ms && !v.on_ms,
+          "a toggle device without a state source of its own has no state");
 
     device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
     cmd = ent("22")->rule.power.ms;
@@ -1686,9 +1697,9 @@ static void test_view(void) {
     CHECK(v.on_ms == 0, "none after a power off");
 
     /* the keys of a macro: a state between them is not older than the macro */
-    rep(9100, 6, "[{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 200000);
+    rep(9100, 16, "[{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 200000);
     unsigned first = device_state_command("20", NULL, SR_CMD_ON, 0, 0);
-    rep(9100, 7, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 202000);
+    rep(9100, 17, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 202000);
     CHECK(first && device_state_command("20", NULL, SR_CMD_ON, 0, first) == 0 && view_is("20", 1, ""),
           "a second power on of the same macro has no number and outdates nothing");
     device_state_set_change_listener(NULL);
@@ -1700,7 +1711,7 @@ static void test_view(void) {
     CHECK(device_state_last_on_ms() == ent("20")->rule.power.last_ms, "the last power on, the last key of a macro");
     g_last_on.ms = 5;
     CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_last_on_ms() == 5, "a power off is none");
-    rep(9100, 8, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 300000);
+    rep(9100, 18, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 300000);
     device_state_command("20", NULL, SR_CMD_TOGGLE, 0, 0);
     CHECK(device_state_last_on_ms() == 5, "nor a toggle of a device that is on");
     seq = device_state_command("99", NULL, SR_CMD_TOGGLE, 0, 0);

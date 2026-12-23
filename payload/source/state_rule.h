@@ -10,6 +10,8 @@
  *   - after the command, a value that contradicts it, for STATE_RULE_ASIDE_MS or until the state has
  *     once agreed. When the Hub cannot tell what the command leads to, every value, for that time or
  *     until it changes. While the power is set aside, so is the input.
+ * Only what the source says agrees, never what the Hub itself thinks a command did: a source that says
+ * nothing has not agreed, and a device without a source has no state here at all.
  * A toggle leads to the opposite of the state, or of what the last power command leads to while the
  * state does not count; the activity machine says itself which way its own go.
  * A Bluetooth link is live: never older than a command.
@@ -22,7 +24,7 @@
 #include <string.h>
 
 #ifndef STATE_RULE_ASIDE_MS /* a test may shorten it */
-#define STATE_RULE_ASIDE_MS 30000
+#define STATE_RULE_ASIDE_MS 45000
 #endif
 
 /* What the source of a device says. input: sr_input_key(), 0 unknown */

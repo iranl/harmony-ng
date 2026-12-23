@@ -39,6 +39,7 @@
  *     both tracks; a device that was switched on just now; commands that fail; a macro sent again
  * 21. random sequences, states, keys and takeovers: no command reaches a device earlier after its last
  *     power on than the plan has it, and none later than without the device state
+ * 22. a toggle device without a state source: what the Hub thinks a toggle did is not a state
  */
 #include <time.h>
 #include <pthread.h>
@@ -1511,14 +1512,14 @@ static void t_plan_state(void) {
         run_to("send tv/PowerOff");
         run_out();
         if (k == 1) state("tv", 0);
-        if (k == 2) run_ms(30000);
+        if (k == 2) run_ms(STATE_RULE_ASIDE_MS);
         state("tv", 1);
         go("A");
         run_out();
         check(count("send tv/PowerOn") == (k == 0),
               k == 0 ? "a Power Off, the old on once more, a start: the TV is powered on"
               : k == 1 ? "off, then on by hand: no power on"
-                       : "on again more than 30 s after the Power Off: it counts");
+                       : "on again more than 45 s after the Power Off: it counts");
     }
     from("A");
     device_state_command("tv", NULL, SR_CMD_OFF, 0, 0); /* with a key of a remote */
@@ -2054,7 +2055,7 @@ static void t_goes_with(void) {
     go("X");
     run_out();
     check_sends("send lamp/PowerToggle | send lamp/Next", "nor on an off from before it");
-    x_is("spk", "lamp/PowerToggle:100=40000r lamp/Next:100");
+    x_is("spk", "lamp/PowerToggle:100=50000r lamp/Next:100");
     state("lamp", 0);
     go("X");
     run_to("send lamp/PowerToggle");
@@ -2397,11 +2398,35 @@ static void t_random(void) {
     close(out_fd);
     close(null_fd);
     s_macros[0] = NULL;
+    s_xy[1].devs = "spk";
+    s_xy[1].start = s_xy[1].stop = "";
     check(broken == 0, "every round has both of its runs");
     check(early == 0, "no command goes out before its device had the waits of the plan since its last power on");
     check(late_n == 0 && more == 0, "none later than without the device state, and none that the plan does not have");
     check(faster > 200 && rested > 40, "many go out earlier, and many of those wait for a device switched on before");
     printf("      %d earlier, %d of them after a rest\n", faster, rested);
+}
+
+/* 5.3: only what a state source says agrees with a command. The lamp has a toggle and no source. */
+static void t_no_source(void) {
+    printf("[-] 22. a toggle device without a state source\n");
+    static const struct { sr_kind_t key; int after_ms; const char *what; } keys[] = {
+        {SR_CMD_TOGGLE, 1000, "a key toggled it just now: the start sends its toggle"},
+        {SR_CMD_TOGGLE, STATE_RULE_ASIDE_MS + 1000, "also when an old state would count again"},
+        {SR_CMD_ON, 1000, "a key switched it on just now: too"},
+    };
+    for (int i = 0; i < N(keys); i++) {
+        x_is("spk", "lamp/PowerToggle:100 lamp/Next:100");
+        device_state_command("lamp", NULL, keys[i].key, 0, 0);
+        run_ms(keys[i].after_ms);
+        device_view_t v;
+        device_state_view("lamp", &v);
+        go("X");
+        run_out();
+        check_sends("send lamp/PowerToggle | send lamp/Next", keys[i].what);
+        check(v.power == -1 && !v.known_source && !v.until_ms && count("skipped lamp/PowerToggle: already on") == 0,
+              "its state is unknown, nothing is set aside");
+    }
 }
 
 int main(void) {
@@ -2431,6 +2456,7 @@ int main(void) {
     t_plan_state();
     t_goes_with();
     t_random();
+    t_no_source();
     orch_cancel();
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);

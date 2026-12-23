@@ -2601,9 +2601,10 @@ Saves activity configuration with start and stop sequence steps.
       `power_off`, `input` or `wake`
       (3.5), or a key such as `Home` that is the only thing a `powerOnSequence` powers its device on
       with. A `power_toggle` is sent again only when a device state that counts (4.6b), read after the command,
-      says that the device did not switch: the old value counts 30 s after the toggle, so a `verified`
-      toggle needs a `timeout_ms` of more than 30000 for its `retry`. After a toggle that surely never left
-      the Hub the state counts at once. Any other failure is reported, as without the field.
+      says that the device did not switch: the old value counts 45 s after the toggle, so a `verified`
+      toggle needs a `timeout_ms` of more than 45000 for its `retry`. After a toggle that surely never left
+      the Hub the state counts at once. A toggle of a device without a state source is never sent again.
+      Any other failure is reported, as without the field.
     - A failure is acted on when it is known at the end of the step. A Bluetooth, HTTP or plugin
       command that is refused later than that needs `acked`; without it nothing waits, and the refusal
       still counts in `failedSteps` when it comes before the transition ends. A power command that
@@ -2736,12 +2737,13 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
   remote key, a REST, WebSocket or MQTT client), says nothing about its power and its input; one read before
   the last input command nothing about its input;
 - a state read after the command counts at once when it agrees with the command. One that contradicts it
-  counts 30 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
-  switched it on);
+  counts 45 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
+  switched it on). Only a report of the state source agrees, never what the Hub itself thinks its command
+  did: a device without a state source, for example one with only a power toggle, stays `unknown`;
 - a toggle leads where an activity sends it (on in a start, off in a stop); from a key or an API client,
   to the opposite of the state, or of the last power command while the state does not count;
 - when the Hub cannot tell what a command leads to (a toggle while nothing says how the device was, an input
-  command no entry of `inputs` names), a state counts after 30 s, or as soon as it changes;
+  command no entry of `inputs` names), a state counts after 45 s, or as soon as it changes;
 - the commands of a macro that lead to the same place count as one, from the first of them;
 - while the power does not count, the input does not either;
 - the state of a Bluetooth link is live and never older than a command. The link going down agrees with a
@@ -2814,7 +2816,7 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
 | discrete power on (`PowerOn`; class `power_on`) | left out (`skipped`) | sent | sent |
 
-A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 30 s
+A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
 after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. The `Delay` steps after a left-out command stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
