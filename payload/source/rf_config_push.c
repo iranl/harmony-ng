@@ -410,6 +410,41 @@ static void flush_dev_cmd_icons(push_queue_t *q, uint8_t slot, uint8_t dev_idx, 
     push_queue_add(q, &f);
 }
 
+/* The icons and flags of one device's page, on their way out in runs of consecutive entries */
+typedef struct {
+    push_queue_t *q;
+    uint8_t slot, dev, first;
+    int count;
+    dev_cmd_icon_entry_t run[RF_DEVICE_CMD_ICONS_MAX];
+    const cJSON *dev_root;
+    btn_custom_icon_t *custom;
+    int *custom_count;
+} dev_icons_t;
+
+static void dev_icons_flush(dev_icons_t *s) {
+    flush_dev_cmd_icons(s->q, s->slot, s->dev, s->first, s->run, s->count);
+    s->count = 0;
+}
+
+/* Entry c of the page: an entry of screen_buttons has its own icon, else its command's, iconOnly
+ * and confirm (docs/API.md 7.6); a command only its icon */
+static void dev_icons_add(dev_icons_t *s, int c, const cJSON *item, int from_sbtns, const char *dev_id) {
+    const char *icon = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "icon"));
+    uint8_t flags = 0;
+    if (icon && !icon[0]) icon = NULL;
+    if (from_sbtns && cJSON_IsObject(item)) {
+        if (!icon) icon = find_entry_cmd_icon(item, dev_id, s->dev_root);
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "iconOnly"))) flags |= RF_BTN_FLAG_ICON_ONLY;
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "confirm"))) flags |= RF_BTN_FLAG_CONFIRM;
+    }
+    uint16_t icon_id = icon ? resolve_icon_id_and_queue(icon, s->custom, s->custom_count) : 0;
+    if (!icon_id && !flags) return;
+    if (s->count > 0 && (c != s->first + s->count || s->count >= RF_DEVICE_CMD_ICONS_MAX)) dev_icons_flush(s);
+    if (s->count == 0) s->first = (uint8_t)c;
+    s->run[s->count].icon_id = icon_id;
+    s->run[s->count++].flags = flags;
+}
+
 /* Queue the icon and/or layout/confirm flags of the on-screen/favorite button at index idx of the
    button list, for remotes that report RF_CAP_BUTTON_ICONS or RF_CAP_BUTTON_LAYOUT. */
 static void queue_button_icon(push_queue_t *q, uint8_t slot, int idx, const char *icon, uint8_t btn_flags,
@@ -851,8 +886,16 @@ static void *config_push_once(void *arg) {
         rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, &plan);
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
+            dev_icons_t icons = { .q = &queue[t], .slot = target_slot, .dev = (uint8_t)i, .dev_root = dev_root,
+                                  .custom = btn_custom[t], .custom_count = &btn_custom_count[t] };
             if (d >= plain_count) {
                 queue_ha_device(&queue[t], target_slot, i, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
+                rf_ha_iter_t it;
+                rf_ha_entry_t e;
+                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], plan.selects);
+                while (can_dev_icons && rf_ha_page_next(&it, &e))
+                    if (e.label && e.label[0]) dev_icons_add(&icons, it.idx, e.item, it.from_sbtns, dev_full_ids[d]);
+                dev_icons_flush(&icons);
                 continue;
             }
             int from_sbtns = 0;
@@ -861,51 +904,16 @@ static void *config_push_once(void *arg) {
             if (!cJSON_IsArray(cmd_list)) continue;
             int total = cJSON_GetArraySize(cmd_list);
             if (total > 255) total = 255;
-            dev_cmd_icon_entry_t icon_run[RF_DEVICE_CMD_ICONS_MAX];
-            int run_count = 0;
-            uint8_t run_first = 0;
             int c = 0;
             const cJSON *cmd = NULL;
             cJSON_ArrayForEach(cmd, cmd_list) {
                 if (c >= total) break;
                 const char *lbl = rf_device_cmd_label(cmd, from_sbtns);
                 queue_device_cmd(&queue[t], target_slot, i, c, total, lbl);
-                if (can_dev_icons && lbl && lbl[0]) {
-                    const char *icon = NULL;
-                    uint8_t dflags = 0;
-                    if (from_sbtns && cJSON_IsObject(cmd)) {
-                        const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
-                        if (own_ic && own_ic[0]) {
-                            icon = own_ic;
-                        } else {
-                            icon = find_entry_cmd_icon(cmd, dev_full_ids[d], dev_root);
-                        }
-                        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "iconOnly"))) dflags |= RF_BTN_FLAG_ICON_ONLY;
-                        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "confirm"))) dflags |= RF_BTN_FLAG_CONFIRM;
-                    } else if (cJSON_IsObject(cmd)) {
-                        const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
-                        if (own_ic && own_ic[0]) icon = own_ic;
-                    }
-                    uint16_t icon_id = icon ? resolve_icon_id_and_queue(icon, btn_custom[t], &btn_custom_count[t]) : 0;
-                    if (icon_id || dflags) {
-                        if (run_count > 0 && (c != (int)(run_first + run_count) || run_count >= RF_DEVICE_CMD_ICONS_MAX)) {
-                            flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-                            run_count = 0;
-                        }
-                        if (run_count == 0) run_first = (uint8_t)c;
-                        icon_run[run_count].icon_id = icon_id;
-                        icon_run[run_count].flags = dflags;
-                        run_count++;
-                    } else if (run_count > 0) {
-                        flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-                        run_count = 0;
-                    }
-                }
+                if (can_dev_icons && lbl && lbl[0]) dev_icons_add(&icons, c, cmd, from_sbtns, dev_full_ids[d]);
                 c++;
             }
-            if (can_dev_icons && run_count > 0) {
-                flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
-            }
+            dev_icons_flush(&icons);
         }
         pthread_mutex_unlock(&g_map_lock);
     }

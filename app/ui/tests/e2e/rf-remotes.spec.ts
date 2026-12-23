@@ -91,14 +91,14 @@ test('saves the settings of a remote, headless only after two confirmations', as
     'aria-checked',
     'true',
   );
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
 
   await expect(
     page.getByText('Saved. A remote that is asleep gets the settings when it wakes.'),
   ).toBeVisible();
   // The page shows what the Hub stored, read again after the save.
   await expect(page.getByRole('button', { name: /Theme/ })).toContainText('Dark');
-  await expect(page.getByRole('button', { name: 'Save and send' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
   expect(hub.posts).toEqual([
     {
       path: '/api/rf/remote-config?slot=1',
@@ -146,15 +146,17 @@ test('keeps Push from a remote page with unsaved changes until they are saved', 
   hub.push(rfStatus({ sync_pending: true, sync_pending_slot: 1 }));
   const push = page.getByRole('button', { name: 'Push to remote' });
   const hint = page.getByText('Save the changes on this page first.');
-  await expect(push).toBeVisible();
+  // The banner's and the page's own.
+  await expect(push).toHaveCount(2);
 
   await page.getByRole('button', { name: /Theme/ }).click();
   await page.getByRole('radio', { name: 'Dark' }).click();
-  await expect(push).toBeHidden();
+  await expect(push).toHaveCount(1);
+  await expect(push).toBeDisabled();
   await expect(hint).toBeVisible();
 
-  await page.getByRole('button', { name: 'Save and send' }).click();
-  await expect(push).toBeVisible();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(push).toHaveCount(2);
   await expect(hint).toBeHidden();
 });
 
@@ -166,7 +168,7 @@ test('keeps the snackbar above the Save bar of a remote, at the end of the page'
   await page.goto('/#/settings/remotes/1');
   await page.getByRole('button', { name: /Theme/ }).click();
   await page.getByRole('radio', { name: 'Dark' }).click();
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
   await scrollToEnd(page);
 
   await expectSnackbarAbove(
@@ -181,7 +183,7 @@ test('keeps the Save bar of a remote above the bottom navigation of a medium win
   await page.setViewportSize({ width: 700, height: 520 });
   await fakeHub(page);
   await page.goto('/#/settings/remotes/1');
-  const save = page.getByRole('button', { name: 'Save and send' });
+  const save = page.getByRole('button', { name: 'Save to the Hub' });
   await expect(save).toBeVisible();
 
   const { y, height } = (await save.boundingBox())!;

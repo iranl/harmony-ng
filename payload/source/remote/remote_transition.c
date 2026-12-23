@@ -142,8 +142,11 @@ screen_place_t screen_place(void) {
         case VIEW_FAVORITES:  p.section = SECTION_HOME; p.depth = 3; break; /* after the number pad */
         case VIEW_DEVICE_BROWSER:
             p.section = SECTION_DEVICES;
-            p.depth = g_browse_dev >= 0 ? 1 : 0;
-            p.id = g_browse_dev;
+            /* the device list 0, the Home Assistant groups 1, a group 2; a device one deeper, the
+               options of its select one more */
+            p.depth = g_browse_ha + (g_browse_dev >= 0 ? 1 : 0) + (browser_options_cmd() >= 0 ? 1 : 0);
+            p.id = browser_options_cmd() >= 0 ? 1000 + browser_options_cmd()
+                 : g_browse_dev >= 0 ? g_browse_dev : -2 - g_browse_ha * 64 - g_browse_ha_group;
             break;
         case VIEW_SETTINGS:
             p.section = SECTION_SETTINGS;
@@ -212,8 +215,8 @@ static bool neighbour(int delta, bool vertical, ui_view_t *target) {
         *target = delta < 0 ? VIEW_GESTURES : VIEW_DEVICES;
         return g_current_view == (delta < 0 ? VIEW_DEVICES : VIEW_GESTURES);
     }
-    if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0) {
-        *target = device_browser_parent();
+    if (g_current_view == VIEW_DEVICE_BROWSER && device_browser_in_sub()) {
+        *target = g_browse_dev >= 0 ? device_browser_parent() : VIEW_DEVICE_BROWSER;
         return delta > 0;
     }
     if (g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) {

@@ -65,8 +65,8 @@ const pad = (x: number, y: number, w: number, h: number, r = 12) =>
 
 /**
  * The touchscreen remotes (Elite, Ultimate), traced at 4x from a 160x515 front photo. Ha1..Ha4
- * (KEY_PROG1..4) run top to bottom, then left to right: Ha1, Ha2 the lights on the left, Ha3, Ha4
- * the plugs on the right, as the Companion sends them too.
+ * (KEY_PROG1..4) run left to right, then top to bottom: an Elite's Plug 1 sends Ha2 and its Light 2
+ * Ha3. The Companion numbers them by column ({@link homeRows}).
  */
 export const TOUCH_REMOTE: RemoteDrawing = {
   view: [30, 0, 580, 1900],
@@ -226,8 +226,8 @@ export const TOUCH_REMOTE: RemoteDrawing = {
     { id: 'Blue', ...pad(450, 1618, 85, 44), colour: 'blue' },
     { id: 'Ha1', ...pad(97, 1690, 145, 52), glyph: 'bulb' },
     { id: 'RockerUp', ...pad(276, 1690, 80, 66, 10), text: '+', size: 30 },
-    { id: 'Ha3', ...pad(392, 1690, 143, 52), glyph: 'plug' },
-    { id: 'Ha2', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
+    { id: 'Ha2', ...pad(392, 1690, 143, 52), glyph: 'plug' },
+    { id: 'Ha3', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
     { id: 'RockerDown', ...pad(276, 1760, 80, 66, 10), text: '−', size: 30 },
     { id: 'Ha4', ...pad(392, 1772, 143, 52), glyph: 'plug' },
   ],
@@ -260,6 +260,7 @@ const playbackRows = (y: number): KeyShape[] => [
   ),
 ];
 
+/** The Companion's home keys: Ha1, Ha2 the lights on the left, Ha3, Ha4 the plugs on the right. */
 const homeRows = (y: number): KeyShape[] => [
   ...trio(
     y,
@@ -587,6 +588,12 @@ const NAMES: Record<string, MessageKey> = {
   Slash: 'remote_keys.slash',
 };
 
+/** The names a touch remote's keys have instead: it sends Plug 1 and Light 2 the other way round. */
+const TOUCH_NAMES: Record<string, MessageKey> = {
+  Ha2: 'remote_keys.plug_1',
+  Ha3: 'remote_keys.light_2',
+};
+
 /** The keys named with a digit, a letter or a number (Number7, KeyQ, F11), and the message's parameter. */
 const NUMBERED: readonly (readonly [RegExp, MessageKey, string])[] = [
   [/^Number(\d)$/, 'remote_keys.number', 'digit'],
@@ -594,12 +601,15 @@ const NUMBERED: readonly (readonly [RegExp, MessageKey, string])[] = [
   [/^F(\d{1,2})$/, 'remote_keys.function_key', 'number'],
 ];
 
-/** A key's name in the user's language; a key this app does not know keeps the Hub's name. */
-export function keyName(id: string): string {
+/**
+ * A key's name in the user's language; a key this app does not know keeps the Hub's name. The
+ * home control keys need the remote's model: Ha2 and Ha3 are other keys on a touch remote.
+ */
+export function keyName(id: string, model?: RemoteModel): string {
   for (const [pattern, message, parameter] of NUMBERED) {
     const value = pattern.exec(id)?.[1];
     if (value !== undefined) return t(message, { [parameter]: value });
   }
-  const name = NAMES[id];
+  const name = (model === 'touch' ? TOUCH_NAMES[id] : undefined) ?? NAMES[id];
   return name ? t(name) : id;
 }

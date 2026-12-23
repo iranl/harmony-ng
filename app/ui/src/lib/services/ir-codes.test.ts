@@ -6,9 +6,43 @@ import {
   rawFromPronto,
   rawFromSignedTimings,
   rawFromTimings,
+  repeatingPronto,
+  sentOnce,
 } from './ir-codes';
 
+/** A Pronto code at 38 kHz with a once sequence alone. */
+const oncePronto = (...cycles: number[]) =>
+  ['0000', '006D', cycles.length / 2, 0, ...cycles]
+    .map((word) => (typeof word === 'string' ? word : word.toString(16).padStart(4, '0')))
+    .join(' ');
+
 describe('ir codes', () => {
+  it('tells the codes a press sends once from those that repeat', () => {
+    expect(sentOnce('F9470P2328S1194P230S9C40')).toBe(true);
+    expect(sentOnce('G:NEC1:(1)()():3')).toBe(true);
+    expect(sentOnce(oncePronto(342, 171, 21, 1500))).toBe(true);
+
+    expect(sentOnce('G:NEC1:()(1)():3')).toBe(false);
+    expect(sentOnce('G:Toshiba 32 Bit:(1)(Repeat)():3')).toBe(false);
+    expect(sentOnce('0000 006D 0000 0002 0156 00AB 0015 05DC')).toBe(false);
+    expect(sentOnce('0000 006D 0001 0001 0156 00AB 0015 05DC')).toBe(false);
+    // Sony: three frames whatever the repeats.
+    expect(sentOnce('G:Sony 12 Bit:(0x481)()():3')).toBe(false);
+    const bits = Array.from({ length: 11 }, () => [23, 23]).flat();
+    expect(sentOnce(oncePronto(91, 23, ...bits, 23, 1000))).toBe(false);
+  });
+
+  it('makes the once sequence of a Pronto code its repeat sequence', () => {
+    expect(repeatingPronto('0000 0068 0002 0000 0156 00AB 0015 05DC')).toBe(
+      '0000 0068 0000 0002 0156 00AB 0015 05DC',
+    );
+    // Without a gap at its end, the frames would run into one another.
+    expect(repeatingPronto(oncePronto(342, 171, 21, 21))).toBe('');
+    expect(repeatingPronto('0000 0068 0000 0002 0156 00AB 0015 05DC')).toBe('');
+    expect(repeatingPronto('G:NEC1:(1)()():3')).toBe('');
+    expect(repeatingPronto('F9470P2328S1194P230S9C40')).toBe('');
+  });
+
   it('writes timings as a Harmony raw code, ending with a space', () => {
     expect(rawFromTimings(38_000, [9000, 4500, 560, 560])).toBe('F9470P2328S1194P230S230');
     // A code that ends with a mark gets a 100 ms gap.

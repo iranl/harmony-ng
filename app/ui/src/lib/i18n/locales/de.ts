@@ -43,6 +43,7 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    hidden_devices: 'Ausgeblendete Geräte',
     ir_lab: 'IR-Labor',
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
@@ -121,7 +122,9 @@ const de: Catalog = {
     views: 'Geräteansichten',
     none: 'Auf diesem Hub gibt es noch keine Geräte.',
     all_hidden:
-      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „Im Tab Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „In Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+    hidden_count: 'Ausgeblendete Geräte ({count})',
+    none_hidden: 'Kein Gerät ist im Tab Geräte ausgeblendet.',
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
@@ -634,6 +637,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',
@@ -897,6 +904,7 @@ const de: Catalog = {
       'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
+    edit: 'Fernbedienungen bearbeiten',
     rename_layer: 'Umbenennen',
     rename_layer_title: 'Ebene {name} umbenennen',
     layer_name: 'Name der Ebene',
@@ -936,7 +944,6 @@ const de: Catalog = {
     action_help: 'Aktionshilfe',
     action_sleep_timer: 'Schlaf-Timer',
     action_layer_toggle: 'Tastenebene umschalten',
-    target_device: 'Zielgerät',
     target_command: 'Befehl',
     target_activity: 'Zielaktion',
     target_layer: 'Zielebene',
@@ -957,7 +964,6 @@ const de: Catalog = {
     clear_map_title: 'Belegung von Slot {slot} löschen?',
     clear_map_message:
       'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
-    slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
     no_buttons: 'Keine Tasten zugewiesen.',
@@ -1267,8 +1273,6 @@ const de: Catalog = {
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',
-    scope_devices: 'Geräte dieser Aktivität',
-    other_devices: 'Andere Geräte',
     on_keypad:
       'Das Tastenfeld hat diese Taste schon: Die Taste behält ihren Platz für die älteren Fernbedienungen, aber „Weitere Tasten“ zeigt sie nicht.',
     variant: 'Stil',
@@ -1633,7 +1637,6 @@ const de: Catalog = {
     double_press_longer: 'Längeres Doppeldruck-Fenster',
     load_failed: 'Die Einstellungen dieser Fernbedienung konnten nicht gelesen werden.',
     no_remote: 'Keine Fernbedienung in Slot {slot}.',
-    no_settings: 'Diese Fernbedienung hat keinen Bildschirm und daher keine Einstellungen.',
     activities: 'Aktivitäten',
     language: 'Sprache',
     confirm_activity: 'Aktivitätswechsel bestätigen',
@@ -1697,7 +1700,6 @@ const de: Catalog = {
     system: 'System',
     debug: 'Energie-Debug-Protokoll',
     debug_detail: 'Wird auf der Fernbedienung in /tmp/power_debug.log geschrieben',
-    save: 'Speichern und senden',
     saved:
       'Gespeichert. Eine Fernbedienung im Ruhezustand erhält die Einstellungen beim Aufwachen.',
     save_failed: 'Die Einstellungen wurden nicht gespeichert: {error}',
@@ -2034,7 +2036,6 @@ const de: Catalog = {
     edit_name: '{name} bearbeiten',
     buttons: 'Tasten',
     buttons_name: 'Tasten von {name}',
-    buttons_remote: 'Tasten von {name} auf welcher Fernbedienung?',
     change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
     duplicate_name: '{name} duplizieren',
@@ -2588,6 +2589,7 @@ const de: Catalog = {
     rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
     rolled_back_starts:
       'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_files: 'Nicht alle Dateien der neuen Version konnten installiert werden.',
     rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
     rolled_back_lost:
       'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',

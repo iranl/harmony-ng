@@ -228,6 +228,7 @@
 
   .actions {
     display: flex;
+    align-items: center;
     gap: var(--space-2);
   }
 
@@ -248,6 +249,7 @@
 
   .panel-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);

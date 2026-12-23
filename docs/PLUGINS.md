@@ -360,6 +360,10 @@ A plugin may confirm or refuse a command by sending an `AF_UNIX` `SOCK_DGRAM` JS
 | `ok` | `boolean` | **Required.** `true` if the device accepted the command, `false` if refused or failed. |
 | `reason` | `string` | Optional human-readable error/refusal reason (max 127 bytes, control characters stripped). |
 
+Two things in the Hub wait for the reply: a sequence step with `stopOnError` (up to 2 s), and a step of an activity or a power sequence with `"complete": "acked"` (up to 5 s, `docs/API.md` 4.6). For the second, `ok` `true` completes the step, and `ok` `false` is a failure the user can have retried, asked about, or end the switch. So send the reply when the device answered, not when the datagram arrived.
+
+Every other step of an activity or a power sequence listens for the reply without waiting: an `ok` `false` within 5 s counts as a failed step (`failedSteps`), and a power command refused that way does not count its device as switched. A plugin that sends no replies loses nothing: its commands count as sent.
+
 #### Optional Device State Datagram (to `HARMONY_HUB_SOCKET`)
 A plugin whose device has `"stateSource": "plugin"` may report device state (`available`, `power`, `input`, and display fields) to `HARMONY_HUB_SOCKET` using the exact `device_state` report format documented in `docs/API.md` section 13.4:
 

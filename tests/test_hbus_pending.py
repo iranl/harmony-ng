@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Logitech protocol shim (port 8088 in the field): a runactivity request that can no longer
-complete is forgotten. A request queued behind a running start and then replaced by a later
+complete is forgotten. A request queued behind a device-power job and then replaced by a later
 request (here a power off from the REST API) used to stay remembered, and the next time anyone
 started that activity its completion frame went to the client's fd, whoever held it by then.
 
@@ -43,11 +43,12 @@ def frames(ws, seconds):
     return out
 
 
-def wait_idle(hub, activity, timeout=20.0):
+def wait_idle(hub, activity, timeout=20.0, sending=None):
     end = time.time() + timeout
     while time.time() < end:
         st, r = hub.http_get("/api/activity")
-        if isinstance(r, dict) and not r.get("busy") and not r.get("queued") and r.get("activity") == activity:
+        if isinstance(r, dict) and not r.get("busy") and not r.get("queued") and r.get("activity") == activity \
+                and sending in (None, r.get("sending")):
             return True
         time.sleep(0.1)
     return False
@@ -57,18 +58,23 @@ def main():
     with open(os.path.join(SAMPLE_CONFIG, "settings.json")) as f:
         settings = json.load(f)
     settings["legacy_enabled"] = True
-    acts = json.load(open(os.path.join(SAMPLE_CONFIG, "activities.json")))
-    for a in acts["activities"]:
-        if a["id"] == "11":  # a start long enough to queue behind
-            a.setdefault("startSequence", []).insert(0, {"type": "Delay", "delay": 1500})
+    # a device-power job long enough to queue behind
+    devs = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))
+    tv = next(d for d in devs["devices"] if d["id"] == "1")
+    devs["devices"].append(dict(tv, id="20", name="Projector", powerOnDelay=0, powerOnSequence=[
+        {"type": "Command", "deviceId": "20", "command": "PowerOn"},
+        {"type": "Delay", "delay": 1500},
+        {"type": "Command", "deviceId": "20", "command": "InputHdmi1"}]))
     print("[-] a replaced runactivity request is forgotten")
     with HubHarness(port=PORT, args=["--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
-                    extra_config_files={"settings.json": settings, "activities.json": acts},
+                    extra_config_files={"settings.json": settings, "devices.json": devs},
                     extra_root_files={"luaworks/provision/preferences": {"remoteId": REMOTE_ID}}) as hub:
         ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%d" % REMOTE_ID, timeout=5.0)
         frames(ws, 0.5)
-        st, r = hub.http_post("/api/activity", {"activity": "11"})
-        check(isinstance(r, dict) and r.get("state") == "starting", "activity 11 starting", str(r))
+        hub.http_post("/api/activity", {"activity": "11"})
+        check(wait_idle(hub, "11", sending=False), "activity 11 runs")
+        st, r = hub.http_post("/api/device-power", {"device": "20", "power": "on"})
+        check(isinstance(r, dict) and r.get("state") == "started", "device 20 powers on", str(r))
         rid = str(uuid.uuid4())
         ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5,
                       "hbus": {"cmd": "harmony.activityengine?runactivity", "id": rid,
@@ -76,7 +82,7 @@ def main():
         time.sleep(0.3)
         st, r = hub.http_post("/api/activity", {"activity": "-1"})
         check(isinstance(r, dict) and r.get("state") == "queued", "power off replaces the queued 10", str(r))
-        check(wait_idle(hub, "-1"), "Hub ends powered off")
+        check(wait_idle(hub, "-1"), "the Hub is powered off")
         frames(ws, 0.5)
         st, r = hub.http_post("/api/activity", {"activity": "10"})
         wait_idle(hub, "10")

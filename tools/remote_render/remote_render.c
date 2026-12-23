@@ -38,7 +38,7 @@ static void usage(void) {
         "  --skin ID         remote skin id (0x64 Ultimate, 0x70 950): keys named as printed; default Elite\n"
         "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
+        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on|\n                    ha-groups|ha-areas|ha-group|ha-device|ha-slider|ha-options (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
         "  --theme NAME      theme in /data/themes under the root (default classic)\n"

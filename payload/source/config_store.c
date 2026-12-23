@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "config_store.h"
 #include "step_value.h"
+#include "step_contract.h"
 #include "ota_source.h"
 #include "atomic_file.h"
 #include "bt_migrate.h"
@@ -643,6 +644,8 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
+        steps[cnt].complete = step_complete_load(item);
+        steps[cnt].on_fail = step_on_fail_load(item);
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -800,6 +803,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                             const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
                             ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
                                              sizeof(cmd->cls));
+                            cmd->cls_set = cJSON_IsString(ccls) && ha_command_class_id(ccls->valuestring) != NULL;
                             cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
                                 cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
@@ -858,6 +862,8 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
+        st->complete = step_complete_load(item);
+        st->on_fail = step_on_fail_load(item);
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {

@@ -1180,8 +1180,9 @@ ui_view_t ui_render_view(void) {
 void render_adjacent_page(ui_view_t page) {
     s_preview_view = page;
     /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
-       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
-    theme_select_fonts(page, false);
+       move at the end of a slide. VIEW_DEVICE_BROWSER is a list here, but behind a select's
+       options it is their device. */
+    theme_select_fonts(page, g_current_view == VIEW_DEVICE_BROWSER && browser_options_cmd() >= 0);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1191,7 +1192,7 @@ void render_adjacent_page(ui_view_t page) {
         case VIEW_GESTURES:       render_gestures_screen(); break;
         case VIEW_NUMPAD:         render_numpad_screen(); break;
         case VIEW_FAVORITES:      render_favorites_screen(); break;
-        case VIEW_DEVICE_BROWSER: render_device_list(true); break;
+        case VIEW_DEVICE_BROWSER: render_device_parent(); break;
         case VIEW_SETTINGS:
             if (g_current_view == VIEW_SETTINGS) render_settings_parent();
             else render_settings_categories();
@@ -1351,6 +1352,7 @@ void render_screen(void) {
 
     int decodes, scales;
     fb_png_work_take(&decodes, &scales);
+    device_browser_settle();
     transition_t transition = transition_prepare(screen_place());
     uint64_t t0 = get_monotonic_us();
     if (transition != TRANSITION_FOLLOW) render_frame();

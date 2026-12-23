@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { Device, RemoteKeyBinding } from '../../../lib/services/types';
+import { pickCommand } from '../../../test/pick-command';
 import BindingEditor from './BindingEditor.svelte';
 
 beforeEach(() => setLocale('en'));
@@ -49,7 +50,7 @@ describe('BindingEditor: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another command is picked', async () => {
     const onapply = open({ action: 'device_cmd', deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Input');
+    await pickCommand(document.body, 'Input');
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -64,7 +65,7 @@ describe('BindingEditor: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another device is picked', async () => {
     const onapply = open({ action: 'device_cmd', deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target device' }), 'Hall');
+    await pickCommand(document.body, 'Scene', { device: 'Hall' });
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -94,7 +95,9 @@ describe('BindingEditor: a Home Assistant value (docs/API.md 12.4)', () => {
     } as RemoteKeyBinding;
     const onapply = open(binding, vi.fn(), ['Lights']);
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Input');
+    await pickCommand(document.body, 'Input', {
+      field: 'Feedback command when turned on (optional)',
+    });
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 

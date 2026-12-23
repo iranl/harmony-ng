@@ -58,6 +58,8 @@ int  hub_events_subscribe(hub_event_sink_fn fn, void *user);
 void hub_events_emit(hub_event_type_t type, cJSON *payload);
 /* Pops every queued event and calls the sinks. Main loop only. */
 void hub_events_dispatch(void);
+/* Events queued and not dispatched yet. Any thread. */
+unsigned hub_events_waiting(void);
 const char *hub_event_type_name(hub_event_type_t type);         /* "activity_state", ... */
 uint32_t hub_events_last_seq(void);
 /* Last dispatched payload of a type (with "type", "seq", "ts"), or NULL. Main loop only. */

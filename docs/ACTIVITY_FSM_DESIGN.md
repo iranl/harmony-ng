@@ -1,18 +1,18 @@
 # Activity transitions as a state machine
 
-Design document, version 0.11 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
-partly implemented (status below); section 4.1 (new in 0.10) and the rule of 5.3 on an old value
-after a command (new in 0.11) are proposed. Device names used as examples (a TV, a streamer, a
-soundbar) stand for any device of that transport.
+Design document, version 0.13 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+partly implemented (status below); the rule of 5.3 on an old value after a command (new in 0.11)
+is proposed. Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
+that transport.
 
 Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
-#996), and part 1 of the machine (3, 3.2, below). Open: part 2 of the machine (3, 3.2), the
-skip table in activity sequences and verified steps (5.3, 3.6), step state on the remote (3.9),
-the editors (3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
+#996), and the machine with its step contract (3, 4, 3.2, below). Open: the skip table in
+activity sequences and verified steps (5.3, 3.6), step state on the remote (3.9), the editors
+(3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
 
 Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
 orchestrator (`orchestrator.c`), still driven by the main loop: the activity's state (Idle,
@@ -25,9 +25,22 @@ the MQTT client lock, which `mqtt_tick()` holds while a callback asks for a swit
 the queue lock. Steps must be sent with the queue lock released, which is part 2's takeover at a
 step boundary.
 
+Implemented in 3.2 part 2: the machine's own thread, the transition rules of section 3, the step
+contract of section 4 without `verified` (3.6), and the `result` of each step in the frames of
+section 9. The format is in `docs/API.md` 4.3a, 4.6 and 10.9.
+
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.13, from the Hub test of #991: a device can ignore a power off while it starts (an
+Xbox ignored an infrared one 0.6 s after its power on), so a power off during a warm-up that
+nothing confirms is sent again, or only sent, when the warm-up is over (3).
+
+Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
+as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
+confirms an activity step: none goes out over it (4). A device-power job that is cancelled after its
+power command counts for the next transition (5).
 
 Changes in 0.11: a state that arrives after the Hub's command and contradicts it can still be the
 device's old value: the machine sets it aside for 30 s, or until the state has once agreed with
@@ -117,9 +130,11 @@ measured. This design goes beyond stock.
 ```
 Idle ──start──> Starting(step i) ──> WaitAck(i) ──> WaitState(i) ──> Starting(i+1) ... ──> Running
 Running ──stop──> Stopping(step i) ──> WaitAck(i) ──> WaitState(i) ──> ... ──> Idle
-any Wait* ──timeout──> Repair(i) ──retry──> Starting/Stopping(i)
-                                ──ask────> (Help question, answer resumes or fails)
-                                ──fail───> Failed(i) ──user──> Idle or Running (last verified)
+WaitAck(i) ──no answer in time──> as a step that is only sent (many devices that work never answer)
+WaitAck(i) ──refused──> Repair(i), WaitState(i) ──not reached in time──> Repair(i)
+Repair(i) ──retry──> Starting/Stopping(i)
+          ──ask────> (a question to the user, the answer resumes or fails)
+          ──fail───> Failed(i) ──user──> Idle or Running (last verified)
 Starting or any Wait* ──stop requested──> Stopping (devices already powered on are powered off)
 Starting or any Wait* ──switch requested──> Starting(new target) (built from the devices that are on)
 Running ──repair requested──> Repairing(step i) ──> ... ──> Running
@@ -162,6 +177,14 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   those the interrupted start powered on that are not in the activity being left; devices of
   the new activity that are off are powered on (with a known state, one already on gets no
   power step, 5.3).
+- A power off during the device's own warm-up: a device can ignore every command while it
+  starts, and over a transport that confirms nothing the Hub cannot see it. A discrete power off
+  goes out at once and again when the warm-up is over; any other one (a toggle, or a power-off
+  sequence without a discrete power off) goes out only then, because a toggle sent twice, or
+  ignored once, leaves the device on. They are tail steps after the `Switched` marker (so not
+  before the switch is done): the switch does not wait for them, and
+  a new transition drops them and plans them anew (next rule). With a state source, `verified`
+  (4) replaces the guess: the machine sees whether the device went off.
 - Tail steps that have not gone out yet are dropped when a new transition starts: a switch
   that takes over during a transition, a switch requested while the activity runs and a tail
   of the last transition still waits, and a power off. The new plan covers their power steps,
@@ -190,7 +213,7 @@ Every step declares how it completes:
 | `complete` | Meaning | Allowed for |
 |---|---|---|
 | `sent` | the command left the Hub: IR burst emitted, HID report accepted on an open link, datagram handed to a plugin | any transport |
-| `acked` | the transport confirmed it: `hub_btstack` reports the HID report went out on that host's channel; an RF frame was acknowledged; a plugin answered that the device took the command; the Home Assistant integration answered that the service call succeeded; an HTTP device answered 2xx | Bluetooth, RF, plugins that reply, Home Assistant, HTTP |
+| `acked` | the transport confirmed it: `hub_btstack` reports the HID report went out on that host's channel; a plugin answered that the device took the command; the Home Assistant integration answered that the service call succeeded; an HTTP device answered 2xx | Bluetooth, plugins that reply, Home Assistant, HTTP |
 | `verified` | a device-state condition became true within a timeout | any transport, when the device has a state source |
 | `timed` | a fixed wait, declared as such (the old delay) | any transport; the editor marks it as unverified |
 
@@ -410,8 +433,9 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   (`docs/API.md` 4.4b) the device it powered. This is what a switch is built from (3), so a
   condition and a switch never disagree, and it survives a Hub restart with the stored
   activity. A toggle and a Help answer do not change it. A device-power job counts only while
-  it runs: once it has ended, or a cancel has cut it (also between its toggle and its input),
-  the device list alone decides again, right or wrong, until a device state says otherwise.
+  it runs: once it has ended, the device list alone decides again, right or wrong, until a device
+  state says otherwise. A job that a cancel has cut after its power command (also between its
+  toggle and its input) counts for the next transition, as a cancelled transition does.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and
   `POST /api/input-position`, and from roadmap 3.15 by every command step that a device's
   `inputs` name. It is unknown until one of them has run since the Hub started.

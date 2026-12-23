@@ -81,6 +81,7 @@ SETUP = (HERE / "setup_remote.py", HERE.parent / "remote" / "setup_remote.py")
 KERNEL6 = (HERE / "install_remote_kernel6.py",)
 DEPLOY = (HERE.parent / "deploy_remote.py", HERE.parent / "remote" / "deploy_remote.py")
 DRIVER = HERE / "setup_remote_driver.ps1"
+DRIVER_MANUAL = 3   # setup_remote_driver.ps1's exit status: no RNDIS driver could be bound (Windows on ARM)
 VERSION = HERE.parent / "VERSION"   # this release's, at the top of the repository and of the remote bundle
 
 
@@ -198,6 +199,7 @@ class Installer(ToolSteps):
         self.speed: dict[str, Any] | None = None   # the USB link's, as a tool measured it (link_speed.parse)
         self.rollback: str | None = None   # "none": a backup for a way back was skipped, and none is here
         self.paired: bool | None = None   # the remote keeps a pairing with a Hub (verify)
+        self.driver_exit: int | None = None   # setup_remote_driver.ps1's last exit status (DRIVER_MANUAL)
 
     # ---- ways out -------------------------------------------------------------------------
     def usb_state(self) -> usb_state.UsbState:
@@ -235,6 +237,7 @@ class Installer(ToolSteps):
         administrator rights)"""
         command = driver_command(DRIVER, *script_args)
         self.ui.debug("tool", f"$ powershell.exe -Command {command}")
+        self.driver_exit = None
         try:
             res = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
@@ -242,6 +245,7 @@ class Installer(ToolSteps):
             self.ui.debug("tool", str(e))
             return False
         self.ui.debug("tool", (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")
+        self.driver_exit = res.returncode
         return res.returncode == 0
 
     def remote_ui_file(self) -> pathlib.Path | None:
@@ -366,6 +370,22 @@ class Installer(ToolSteps):
                                    "asks for administrator rights."), default=True, when_yes=None):
             raise failed
         if not self.install_driver():
+            if self.driver_exit == DRIVER_MANUAL:
+                # Windows on ARM: the bundled driver is for x86/x64 only, and Windows' own RNDIS driver
+                # could not be bound to the remote by the script
+                raise StepFailed("usb_driver", failed.message, self.ui.pick(
+                    "Bind Windows' own RNDIS driver by hand, then " + self.run_again() + ": in Device Manager, "
+                    "right-click the remote (a USB serial device or COM port, or a device with a warning sign), "
+                    "Update driver > Browse my computer for drivers > Let me pick from a list of available drivers "
+                    "on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device. When the list "
+                    "has no Network adapters, use Have Disk and open C:\\Windows\\INF\\netrndis.inf.",
+                    text("hint.remote_driver_manual", "Windows could not install the remote's USB network driver by "
+                         "itself. In Device Manager, right-click the remote (a USB "
+                         "serial device or COM port, or a device with a warning sign), then Update driver > Browse my "
+                         "computer for drivers > Let me pick from a list of available drivers on my computer > "
+                         "Network adapters > Microsoft > Remote NDIS Compatible Device, and confirm. When the list "
+                         "has no Network adapters, use Have Disk and open C:\\Windows\\INF\\netrndis.inf. Then "
+                         "run the install again.")))
             raise failed
         state = self.wait_until(lambda state: state.mode != usb_state.UsbMode.DRIVER_ERROR, DRIVER_WAIT)
         if state.mode == usb_state.UsbMode.DRIVER_ERROR:
