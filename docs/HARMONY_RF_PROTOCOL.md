@@ -793,10 +793,10 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
-`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
-that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
-buttons bound to them work on every remote, because the Hub sends the command.
+**Status: implemented** on the Hub (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`) and in
+`remote_ui` (`remote_ha.c`), which reports `RF_CAP_HA_DEVICES`. A remote that does not report it gets
+none of these devices (docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on
+every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -996,9 +996,11 @@ moves nothing is sent. From a key:
 - a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the
   last one it sent when none is known.
 
-For 2 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE` with
-another value comes: that frame may have left before Home Assistant applied the value. It then
-shows the last value it got. A frame with the value sent ends the wait.
+For up to 6 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE`
+with another value comes: that frame may have left before Home Assistant applied the value. It then
+shows the last value it got. A frame with the value sent ends the wait. The new state usually takes
+2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md 13.4), and the Hub sends at most one
+event a second for a device.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,
