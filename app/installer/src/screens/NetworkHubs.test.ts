@@ -130,7 +130,13 @@ describe('NetworkHubs', () => {
     await userEvent.type(field, 'hub.example.lan.{Enter}');
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { device: 'hub', hubIp: 'hub.example.lan.', startFresh: false, skipBackup: false, ubootNg: false },
+      {
+        device: 'hub',
+        hubIp: 'hub.example.lan.',
+        startFresh: false,
+        skipBackup: false,
+        ubootNg: false,
+      },
       expect.any(Function),
     );
 

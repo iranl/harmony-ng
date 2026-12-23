@@ -94,7 +94,13 @@ describe('Install', () => {
     await install.start(LIVING_ROOM.address);
     expect(backend.start).toHaveBeenCalledWith(
       READY.script,
-      { device: 'hub', hubIp: LIVING_ROOM.address, startFresh: false, skipBackup: false, ubootNg: false },
+      {
+        device: 'hub',
+        hubIp: LIVING_ROOM.address,
+        startFresh: false,
+        skipBackup: false,
+        ubootNg: false,
+      },
       expect.any(Function),
     );
   });

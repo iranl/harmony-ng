@@ -216,6 +216,11 @@ impl Run for RecoveryRun {
         self.0.cancel.store(true, Ordering::SeqCst);
     }
 
+    fn skip_backup(&self) -> std::io::Result<()> {
+        // the repair makes no backup
+        Ok(())
+    }
+
     fn shutdown(&self) {
         self.cancel();
         let handle = lock(&self.0.thread).take();
