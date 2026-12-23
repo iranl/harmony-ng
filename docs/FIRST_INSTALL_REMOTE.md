@@ -416,7 +416,7 @@ cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `
 and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
 `--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
 
-### U-Boot-NG: USB recovery without a serial cable (experimental, not tested on a remote yet)
+### U-Boot-NG: USB recovery without a serial cable (experimental)
 
 On a remote that runs the 6.18 system, `--uboot-ng` installs U-Boot-NG, a current U-Boot with
 USB fastboot recovery and the Harmony-NG logo:
@@ -438,7 +438,8 @@ the 6.18 kernel from a new volume, `linux`. The space comes from the stock `cach
 | `root`, `data`, `mfg`, `log` | | unchanged |
 | `cache` | 35.7 MB | 4.8 MB |
 | `linux` | | the 6.18 kernel (2.9 MB) |
-| free | none | 26 MB, for later |
+| `ngboot` | | 124 KB: the 6.18 system's request for fastboot |
+| free | none | about 26 MB, for later (UBI keeps a few blocks as spares for bad ones) |
 
 The tool first makes the new volumes (the 6.18 kernel in `kernel` still starts if it is cut there),
 writes the 6.18 kernel to `linux`, then U-Boot-NG to `kernel`, restarts and checks that U-Boot-NG
@@ -446,13 +447,15 @@ started the system. A cut U-Boot-NG write makes the stock U-Boot start the stock
 `kernel2`: the stock system, with USB network and SSH. Run the tool from there without
 `--uboot-ng`, then again with it. Updates afterwards write the 6.18 kernel to `linux`.
 
-U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **Off + OK**
-are held at power-on, after `echo fastboot > /sys/bus/i2c/devices/1-0034/next` and a restart, or
-when `linux` holds no kernel it can start. `fastboot flash <volume> <image>` writes a UBI volume
+U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **OK + Mute**
+are held while the remote starts (until the band shows), after `sh /mnt/data/kernel6/layout.sh fastboot` and
+a restart (once: the request is cleared), or when `linux` holds no kernel it can start. The request
+goes through the `ngboot` volume: the stock U-Boot clears the MSP430's boot command before
+U-Boot-NG could read it. `fastboot flash <volume> <image>` writes a UBI volume
 (`fastboot flash linux harmony-remote.uImage`), `fastboot reboot` restarts.
 
 The way back to stock (`rollback_remote_kernel6.py`, **Menu + Off**, the factory reset in
-Settings) writes the stock kernel over U-Boot-NG, removes `linux` and makes `cache` large again
+Settings) writes the stock kernel over U-Boot-NG, removes `ngboot` and `linux` and makes `cache` large again
 (empty; 32 MB, as `linux` still held its space when it was made).
 
 ---

@@ -48,6 +48,11 @@ done
 exit 1
 """
 
+UBIUPDATEVOL = """#!/bin/sh
+echo "ubiupdatevol $*" >> "$FAKE_SYS/calls"
+cp "$2" "$FAKE_SYS/written_${1##*/}"
+"""
+
 
 @unittest.skipUnless(SH, "no sh")
 class Layout(unittest.TestCase):
@@ -62,7 +67,7 @@ class Layout(unittest.TestCase):
         self.set_free(0)
         self.bin = d / "bin"
         self.bin.mkdir()
-        for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL)):
+        for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL), ("ubiupdatevol", UBIUPDATEVOL)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.mounts = d / "mounts"
@@ -102,7 +107,8 @@ class Layout(unittest.TestCase):
         v = self.vols()
         self.assertEqual(v["cache"], (4, 40))     # the freed ID again: the stock system mounts by name anyway
         self.assertEqual(v["linux"], (7, 24))
-        self.assertEqual(self.free(), 281 - 40 - 24)
+        self.assertEqual(v["ngboot"], (8, 1))
+        self.assertEqual(self.free(), 281 - 40 - 24 - 1)
         for name, lebs in STOCK:
             if name != "cache":
                 self.assertEqual(v[name][1], lebs)
@@ -158,13 +164,15 @@ class Layout(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         v = self.vols()
         self.assertNotIn("linux", v)
-        # cache made while "linux" still held its 24 LEBs: all that was free then
-        self.assertEqual(v["cache"][1], 281 - 24)
-        self.assertEqual(self.free(), 24)
+        self.assertNotIn("ngboot", v)
+        # cache made while "linux" and "ngboot" still held their 25 LEBs: all that was free then
+        self.assertEqual(v["cache"][1], 281 - 25)
+        self.assertEqual(self.free(), 25)
         rm_cache = self.calls().index("ubirmvol /dev/ubi0 -N cache")
         mk_cache = next(i for i, c in enumerate(self.calls()) if c.startswith("ubimkvol /dev/ubi0 -N cache")
                         and i > rm_cache)
-        self.assertLess(mk_cache, self.calls().index("ubirmvol /dev/ubi0 -N linux"))
+        self.assertLess(mk_cache, self.calls().index("ubirmvol /dev/ubi0 -N ngboot"))
+        self.assertLess(self.calls().index("ubirmvol /dev/ubi0 -N ngboot"), self.calls().index("ubirmvol /dev/ubi0 -N linux"))
 
     def test_stock_on_a_stock_remote_changes_nothing(self):
         out = self.run_layout("stock")
@@ -176,6 +184,28 @@ class Layout(unittest.TestCase):
         self.assertEqual(self.run_layout("show").stdout.strip(), "stock")
         self.ubootng()
         self.assertEqual(self.run_layout("show").stdout.strip(), "ubootng")
+
+    def test_ubootng_adds_ngboot_to_an_older_ubootng_layout(self):
+        self.ubootng()
+        shutil.rmtree(self.sys / "ubi0_8")
+        self.set_free(self.free() + 1)
+        self.ubootng()
+        self.assertEqual(self.vols()["ngboot"][1], 1)
+        self.assertEqual(self.vols()["cache"][1], 40)
+
+    def test_fastboot_writes_the_request(self):
+        self.ubootng()
+        out = self.run_layout("fastboot")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("ubiupdatevol /dev/ubi0_8 ", "\n".join(self.calls()))
+        # U-Boot-NG (env ngboot) compares the first word with "fast", little endian 0x74736166
+        self.assertEqual((self.sys / "written_ubi0_8").read_bytes(), b"fastboot")
+
+    def test_fastboot_without_ubootng(self):
+        out = self.run_layout("fastboot")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("no volume ngboot", out.stdout)
+        self.assertEqual(self.calls(), [])
 
     def test_usage(self):
         self.assertEqual(self.run_layout("other").returncode, 2)

@@ -13,8 +13,8 @@
 # uncompressed uImage at 0xc2000000 that the stock U-Boot 2010.12 boots from the UBI "kernel"
 # volume (its bootcmd "ubi read 0xc0700000 kernel; bootm"), in the place of the 6.18 kernel, which
 # U-Boot-NG then starts from the volume kernelvol; the stock boot area of the NAND is never written.
-# Fastboot over USB with Off + OK held or "reboot fastboot" (build/kernel6_remote/drivers/
-# harmony_msp430.c), "fastboot flash <UBI volume>". Installed by tools/install_remote_kernel6.py
+# Fastboot over USB with OK + Mute held, after "layout.sh fastboot" (the UBI volume "ngboot") or
+# without a kernel to start; "fastboot flash <UBI volume>". Installed by tools/install_remote_kernel6.py
 # --uboot-ng, which moves the 6.18 kernel to the volume "linux" (build/kernel6_remote/layout.sh).
 #
 #   BOARDS     what to build: hub, remote or "hub remote" (default hub)

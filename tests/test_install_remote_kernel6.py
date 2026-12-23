@@ -1098,7 +1098,7 @@ class UBootNG(MainRun):
         self.assertIn("RESTART", out)
         lines = out.splitlines()
         start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
-        self.assertLess(lines.index('=== U-Boot-NG volumes: a small cache, "linux" for the 6.18 kernel ==='), start)
+        self.assertLess(lines.index('=== U-Boot-NG volumes: a small cache, "linux" for the 6.18 kernel, "ngboot" ==='), start)
         self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "linux" volume ==='))
         self.assertIn("/mnt/data/kernel6/layout.sh", r.files)
 
@@ -1140,7 +1140,8 @@ class UBootNG(MainRun):
         self.run_ng("--uboot-ng", files=files, prepare=prepare)
         self.assertEqual(self.writes(), ["/dev/ubi0_0"])
         self.assertEqual(self.r.files["/dev/ubi0_0"], self.IMAGE)
-        self.assertFalse(any("layout.sh' ubootng" in c for c in self.r.log))
+        # layout.sh ubootng runs again: it adds what an older layout lacks ("ngboot"), else nothing
+        self.assertTrue(any("layout.sh' ubootng" in c for c in self.r.log))
 
     def test_refused_on_the_stock_system(self):
         self.inst.mode, self.inst.ubootng = irk.STOCK, pathlib.Path(self.tmp.name) / "out" / irk.UBOOTNG_IMAGE

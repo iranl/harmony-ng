@@ -9,18 +9,13 @@
  *   sysfs on the I2C device, as stock: version status bootcmd time alarm button extbutton kill
  *                   (raw registers, decimal), wakeup (alarm interval written at suspend, s),
  *                   wakeup_event (key / alarm / touch / lowbatt / none, from the last resume)
- *   next            "fastboot" or "linux": what the next restart starts. "fastboot" sets boot
- *                   command 3 at the restart, as the restart argument "fastboot" does
- *                   (LINUX_REBOOT_CMD_RESTART2): U-Boot-NG, the USB recovery bootloader chained
- *                   from the UBI "kernel" volume, then waits for fastboot. The stock U-Boot starts
- *                   normally on 3 (it acts on 0 without the power key, 1 and 2 only)
  *
  * Registers, SMBus block transfers, little endian:
  *   1 (2) version   2 (1) status: bit 0 key event; at resume the wake source (1 key, 2 alarm,
  *   4 touch, 32 low battery)   10 (4) time   11 (4) alarm interval   20/22 (4) key levels of
  *   keys 0-26 / 27-32   21/23 (4) key-went-down latches   30 (1) power state: 3 suspend to RAM,
- *   0 running, 1 shutdown   31 (1) boot command: 0 normal, 1 upgrade, 2 factory reset, 3 fastboot
- *   (U-Boot-NG), 0xff watchdog (set at probe, so a restart nobody announced counts as a watchdog one)   99 (2) kill
+ *   0 running, 1 shutdown   31 (1) boot command: 0 normal, 1 upgrade, 2 factory reset, 0xff
+ *   watchdog (set at probe, so a restart nobody announced counts as a watchdog one)   99 (2) kill
  *
  * Not ported: the MSP430 firmware updater (/dev/mspfw) and the reset-on-I2C-timeout path (its
  * reset drives the updater's programming lines). Instead a failed status read is tried again
@@ -50,12 +45,6 @@
 #define REG_BOOTCMD	31
 #define REG_KILL	99
 
-#define BOOTCMD_NORMAL		0
-#define BOOTCMD_UPGRADE		1
-#define BOOTCMD_FACTORYRESET	2
-#define BOOTCMD_FASTBOOT	3
-#define BOOTCMD_WATCHDOG	0xff
-
 #define NKEYS		33
 #define BANK0_KEYS	27
 #define POWER_HOLD_MS	8000
@@ -81,7 +70,6 @@ struct msp430 {
 	u32 down[2];		/* keys reported down, per bank */
 	u32 wakeup;		/* alarm interval for suspend, s */
 	u8 wakeup_event;
-	bool next_fastboot;	/* the next restart starts fastboot (U-Boot-NG) */
 };
 
 static int msp_read(struct msp430 *m, u8 reg, u8 len, u8 *buf)
@@ -189,17 +177,14 @@ static void msp430_power_hold(struct work_struct *work)
 static int msp430_reboot(struct notifier_block *nb, unsigned long action, void *cmd)
 {
 	struct msp430 *m = container_of(nb, struct msp430, reboot_nb);
-	u8 val = BOOTCMD_NORMAL;
+	u8 val = 0;
 
 	if (cmd && !strcmp(cmd, "upgrade"))
-		val = BOOTCMD_UPGRADE;
+		val = 1;
 	else if (cmd && !strcmp(cmd, "factoryreset"))
-		val = BOOTCMD_FACTORYRESET;
+		val = 2;
 	else if (cmd && !strcmp(cmd, "watchdog"))
-		val = BOOTCMD_WATCHDOG;
-	else if (action == SYS_RESTART &&
-		 ((cmd && !strcmp(cmd, "fastboot")) || READ_ONCE(m->next_fastboot)))
-		val = BOOTCMD_FASTBOOT;
+		val = 0xff;
 	mutex_lock(&m->lock);
 	msp_write8(m, REG_BOOTCMD, val);
 	mutex_unlock(&m->lock);
@@ -320,32 +305,11 @@ static ssize_t wakeup_event_show(struct device *dev, struct device_attribute *da
 }
 static DEVICE_ATTR_RO(wakeup_event);
 
-static ssize_t next_show(struct device *dev, struct device_attribute *da, char *buf)
-{
-	struct msp430 *m = dev_get_drvdata(dev);
-
-	return sysfs_emit(buf, "%s\n", READ_ONCE(m->next_fastboot) ? "fastboot" : "linux");
-}
-
-static ssize_t next_store(struct device *dev, struct device_attribute *da, const char *buf, size_t count)
-{
-	struct msp430 *m = dev_get_drvdata(dev);
-
-	if (sysfs_streq(buf, "fastboot"))
-		WRITE_ONCE(m->next_fastboot, true);
-	else if (sysfs_streq(buf, "linux"))
-		WRITE_ONCE(m->next_fastboot, false);
-	else
-		return -EINVAL;
-	return count;
-}
-static DEVICE_ATTR_RW(next);
-
 static struct attribute *msp430_attrs[] = {
 	&msp_attr_version.attr.attr, &msp_attr_status.attr.attr, &msp_attr_bootcmd.attr.attr,
 	&msp_attr_time.attr.attr, &msp_attr_alarm.attr.attr, &msp_attr_button.attr.attr,
 	&msp_attr_extbutton.attr.attr, &msp_attr_kill.attr.attr,
-	&dev_attr_wakeup.attr, &dev_attr_wakeup_event.attr, &dev_attr_next.attr, NULL,
+	&dev_attr_wakeup.attr, &dev_attr_wakeup_event.attr, NULL,
 };
 ATTRIBUTE_GROUPS(msp430);
 
@@ -373,7 +337,7 @@ static int msp430_probe(struct i2c_client *client)
 	m->retries = RETRIES;
 	i2c_set_clientdata(client, m);
 
-	if (msp_write8(m, REG_BOOTCMD, BOOTCMD_WATCHDOG) < 0)
+	if (msp_write8(m, REG_BOOTCMD, 0xff) < 0)
 		return dev_err_probe(dev, -ENODEV, "no answer at 0x%02x\n", client->addr);
 	/* clear what is pending */
 	msp_read(m, REG_STATUS, 1, b);

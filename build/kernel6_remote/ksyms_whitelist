@@ -132,7 +132,6 @@ sysfs_create_group
 sysfs_emit
 sysfs_notify
 sysfs_remove_group
-sysfs_streq
 system_percpu_wq
 system_wq
 timer_init_key

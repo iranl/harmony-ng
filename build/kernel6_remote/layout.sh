@@ -7,17 +7,20 @@
 #             BOARDS=remote), which boots the 6.18 kernel from the new volume "linux"; cache is
 #             small (it only carries the factory reset flag to the stock system). The rest of the
 #             old cache stays free. kernel2 keeps the stock kernel: a cut U-Boot-NG write still
-#             starts the stock system, with USB network and SSH.
+#             starts the stock system, with USB network and SSH. "ngboot" (1 LEB) carries
+#             Linux's request for fastboot to U-Boot-NG (the stock U-Boot clears the MSP430's
+#             boot command before U-Boot-NG could read it).
 #
 # The stock U-Boot reads "kernel" and "kernel2" by name and the stock system mounts the others by
 # name, so names stay and volume IDs do not matter. mfg is never touched.
 #
-#   sh layout.sh ubootng   the U-Boot-NG volumes (cache small, "linux" made); nothing is written
+#   sh layout.sh ubootng   the U-Boot-NG volumes (cache small, "linux" and "ngboot" made); nothing is written
 #                          to "kernel" here. Done again after a cut, it goes on where it stopped.
-#   sh layout.sh stock     the stock volumes again: "linux" removed, cache as large as the free
+#   sh layout.sh stock     the stock volumes again: "ngboot" and "linux" removed, cache as large as the free
 #                          space allows (at most the stock size), empty. Only once "kernel" holds
 #                          the stock kernel again: without "linux" U-Boot-NG has no Linux to start.
 #   sh layout.sh show      "ubootng" or "stock"
+#   sh layout.sh fastboot  the next start of U-Boot-NG waits in fastboot (once; restart afterwards)
 # Sourced by /kernel6/init with LAYOUT_LIB=1: the functions only.
 #
 # Exit code 0 when the layout is there, 1 when a step failed (the message says which).
@@ -31,6 +34,7 @@ LEB=126976              # the remotes' NAND: 128 KiB erase blocks, 2 KiB pages
 STOCK_CACHE_LEBS=281    # Logitech's cache volume
 NG_CACHE_LEBS=40        # under U-Boot-NG: 4.8 MiB, for the factory reset flag
 LINUX_LEBS=24           # the 6.18 kernel: 2.9 MiB (the stock "kernel" volume has 17)
+NGBOOT_LEBS=1           # "fastboot" at its start: U-Boot-NG (env ngboot) reads and clears it
 
 # the UBI volume directory under $LAYOUT_SYS of the volume named $1 (empty when there is none)
 layout_vol() {
@@ -92,7 +96,7 @@ layout_ubootng() {
     for need in kernel kernel2 data mfg; do
         layout_vol $need >/dev/null || { layout_say "no volume $need: not a remote's layout"; return 1; }
     done
-    if layout_vol linux >/dev/null && [ "$(layout_lebs cache)" -gt 0 ]; then
+    if layout_vol linux >/dev/null && layout_vol ngboot >/dev/null && [ "$(layout_lebs cache)" -gt 0 ]; then
         return 0
     fi
     # cache first: the space for "linux" comes from it. A cut here leaves no cache, or no
@@ -104,6 +108,9 @@ layout_ubootng() {
         [ "$(layout_free)" -ge $LINUX_LEBS ] || { layout_say "no room for the linux volume"; return 1; }
         layout_mkvol linux $LINUX_LEBS || return 1
     fi
+    if ! layout_vol ngboot >/dev/null; then
+        layout_mkvol ngboot $NGBOOT_LEBS || return 1
+    fi
     layout_say "U-Boot-NG volumes: cache $(layout_lebs cache) LEBs, linux $(layout_lebs linux) LEBs, $(layout_free) free"
 }
 
@@ -112,10 +119,23 @@ layout_stock() {
     if [ "$(layout_lebs cache)" -lt $STOCK_CACHE_LEBS ]; then
         layout_cache $STOCK_CACHE_LEBS || return 1
     fi
+    if layout_vol ngboot >/dev/null; then
+        layout_rmvol ngboot || return 1
+    fi
     if layout_vol linux >/dev/null; then
         layout_rmvol linux || return 1
     fi
     layout_say "stock volumes: cache $(layout_lebs cache) LEBs, $(layout_free) free"
+}
+
+# the next start of U-Boot-NG offers fastboot: "fastboot" written to "ngboot"
+layout_fastboot() {
+    d=$(layout_dev ngboot) || { layout_say "no volume ngboot: U-Boot-NG is not installed"; return 1; }
+    t=${TMPDIR:-/tmp}/ngboot.$$
+    printf fastboot > "$t" &&
+        ${LAYOUT_BB}ubiupdatevol "$d" "$t" >/dev/null || { rm -f "$t"; layout_say "writing ngboot failed"; return 1; }
+    rm -f "$t"
+    layout_say "the next start waits in fastboot"
 }
 
 if [ -z "$LAYOUT_LIB" ]; then
@@ -123,6 +143,7 @@ if [ -z "$LAYOUT_LIB" ]; then
     ubootng) layout_ubootng ;;
     stock) layout_stock ;;
     show) layout_show ;;
-    *) echo "usage: layout.sh ubootng|stock|show" >&2; exit 2 ;;
+    fastboot) layout_fastboot ;;
+    *) echo "usage: layout.sh ubootng|stock|show|fastboot" >&2; exit 2 ;;
     esac
 fi

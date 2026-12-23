@@ -352,9 +352,9 @@ class Installer:
         return back.split()[:1] == [md5_file(image)]
 
     def ubootng_layout(self) -> None:
-        """The U-Boot-NG volumes (layout.sh ubootng: cache small, "linux" made). Nothing in it is needed
-        to start: a cut leaves the 6.18 kernel in "kernel", and a rerun goes on."""
-        print("=== U-Boot-NG volumes: a small cache, \"linux\" for the 6.18 kernel ===")
+        """The U-Boot-NG volumes (layout.sh ubootng: cache small, "linux" and "ngboot" made). Nothing in it
+        is needed to start: a cut leaves the 6.18 kernel in "kernel", and a rerun goes on."""
+        print("=== U-Boot-NG volumes: a small cache, \"linux\" for the 6.18 kernel, \"ngboot\" ===")
         out = self.r.run(f"sh '{self.k6}/layout.sh' ubootng 2>&1; echo \"rc=$?\"", check=False)
         for ln in out.splitlines():
             if ln.startswith("layout: "):
@@ -948,10 +948,9 @@ def main() -> None:
                 print(f"  {SYSTEM_CURRENT}: no kernel write and no restart (--force writes and restarts)")
                 return
             if inst.ubootng:
-                if inst.ng:
-                    inst.to_ng = True   # U-Boot-NG there already: only a newer one, or the kernel
-                else:
-                    inst.ubootng_layout()
+                # also with U-Boot-NG there already: a layout of an older version gets what it lacks
+                # ("ngboot"); a complete one is left as it is
+                inst.ubootng_layout()
             unsafe.enter_context(uncut.section("writing the 6.18 kernel, then restarting the remote on it"))
             # "linux" may hold this kernel already (a rerun, or only a newer U-Boot-NG): not again
             if a.force or not (inst.to_ng and inst.kernel_written()):
