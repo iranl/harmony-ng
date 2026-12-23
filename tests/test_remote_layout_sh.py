@@ -48,6 +48,11 @@ done
 exit 1
 """
 
+def uimage(name: str) -> bytes:
+    """a uImage header with this name (at 32), as the volumes start"""
+    return b"\x27\x05\x19\x56" + bytes(28) + name.encode().ljust(32, b"\0")
+
+
 UBIUPDATEVOL = """#!/bin/sh
 echo "ubiupdatevol $*" >> "$FAKE_SYS/calls"
 cp "$2" "$FAKE_SYS/written_${1##*/}"
@@ -72,6 +77,13 @@ class Layout(unittest.TestCase):
             (self.bin / name).chmod(0o755)
         self.mounts = d / "mounts"
         self.mounts.write_text("ubi0:data /mnt/data ubifs rw 0 0\n")
+        # the device nodes: "kernel" (ubi0_0) holds the stock kernel
+        self.dev = d / "dev"
+        self.dev.mkdir()
+        self.kernel_holds("Linux-2.6.37-ge384483")
+
+    def kernel_holds(self, name: str) -> None:
+        (self.dev / "ubi0_0").write_bytes(uimage(name) + bytes(1000))
 
     def make(self, i: int, name: str, lebs: int) -> None:
         (self.sys / f"ubi0_{i}").mkdir()
@@ -95,7 +107,7 @@ class Layout(unittest.TestCase):
 
     def run_layout(self, cmd: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SYS=str(self.sys),
-                   LAYOUT_SYS=str(self.sys), LAYOUT_DEV="/dev", LAYOUT_MOUNTS=str(self.mounts))
+                   LAYOUT_SYS=str(self.sys), LAYOUT_DEV=str(self.dev), LAYOUT_MOUNTS=str(self.mounts))
         return subprocess.run([SH, str(SCRIPT), cmd], capture_output=True, text=True, env=env)
 
     def ubootng(self) -> None:
@@ -197,7 +209,7 @@ class Layout(unittest.TestCase):
         self.ubootng()
         out = self.run_layout("fastboot")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("ubiupdatevol /dev/ubi0_8 ", "\n".join(self.calls()))
+        self.assertIn(f"ubiupdatevol {self.dev}/ubi0_8 ", "\n".join(self.calls()))
         # U-Boot-NG (env ngboot) compares the first word with "fast", little endian 0x74736166
         self.assertEqual((self.sys / "written_ubi0_8").read_bytes(), b"fastboot")
 
@@ -206,6 +218,51 @@ class Layout(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("no volume ngboot", out.stdout)
         self.assertEqual(self.calls(), [])
+
+    def test_stockdev_is_kernel_without_ubootng(self):
+        self.assertEqual(self.run_layout("stockdev").stdout.strip(), f"{self.dev}/ubi0_0")
+        self.ubootng()   # the volumes made, U-Boot-NG not written yet (a cut install)
+        self.assertEqual(self.run_layout("stockdev").stdout.strip(), f"{self.dev}/ubi0_0")
+
+    def test_stockdev_is_linux_under_ubootng(self):
+        self.ubootng()
+        self.kernel_holds("U-Boot-NG 2026.10 remote")
+        self.assertEqual(self.run_layout("stockdev").stdout.strip(), f"{self.dev}/ubi0_7")
+
+    def test_back_under_ubootng_keeps_it(self):
+        """stock under U-Boot-NG: "linux" (now the stock kernel) and "ngboot" stay, the stock system
+        gets all the cache the free space allows"""
+        self.ubootng()
+        self.kernel_holds("U-Boot-NG 2026.10 remote")
+        out = self.run_layout("back")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        v = self.vols()
+        self.assertEqual(v["linux"], (7, 24))
+        self.assertEqual(v["ngboot"], (8, 1))
+        self.assertEqual(v["cache"][1], 281 - 25)
+        self.assertEqual(self.free(), 0)
+        self.assertIn("stock under U-Boot-NG", out.stdout)
+        self.assertEqual(self.run_layout("show").stdout.strip(), "ubootng")
+        # again: nothing changes
+        calls = len(self.calls())
+        self.assertEqual(self.run_layout("back").returncode, 0)
+        self.assertEqual(len(self.calls()), calls)
+
+    def test_back_without_ubootng_is_the_stock_layout(self):
+        self.ubootng()   # "kernel" still the stock kernel: the volumes go
+        out = self.run_layout("back")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertNotIn("linux", self.vols())
+        self.assertNotIn("ngboot", self.vols())
+
+    def test_back_on_a_stock_remote_changes_nothing(self):
+        self.assertEqual(self.run_layout("back").returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_ngstock_needs_linux(self):
+        out = self.run_layout("ngstock")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("no volume linux", out.stdout)
 
     def test_usage(self):
         self.assertEqual(self.run_layout("other").returncode, 2)

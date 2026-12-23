@@ -89,6 +89,9 @@ class FakeRemote:
                 return "ubiupdatevol: error\nrc=1\n"
             self.files[m.group(1)] = self.files[m.group(2)]
             return "rc=0\n"
+        if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=64 count=1 2>/dev/null \| (?:\S+ )?dd bs=1 skip=32 "
+                         r"count=(\d+) 2>/dev/null", cmd):   # a uImage name
+            return self.files.get(m.group(1), b"")[32:32 + int(m.group(2))].replace(b"\0", b"").decode(errors="replace")
         if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=(\d+) count=1 2>/dev/null \| (?:\S+ )?md5sum", cmd):
             return f"{md5(self.files.get(m.group(1), b'')[:int(m.group(2))])}  -\n"
         if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
@@ -771,6 +774,31 @@ class FirstSwitch(Base):
         self.inst.wait_back()
         self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
 
+    def test_stock_under_ubootng_keeps_it_and_writes_linux(self):
+        """the way back to stock kept U-Boot-NG, which starts the stock kernel from "linux": the switch
+        back to 6.18 writes "linux", never "kernel" (read with the UBI nodes the stock system lacks)"""
+        r = NgRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]",
+                      "/dev/ubi0_0": uimage("U-Boot-NG v2026.10 remote")}, release="2.6.37-ge384483")
+        r.vols["linux"] = "/dev/ubi0_7"
+        self.inst.r = r
+        self.inst.probe()
+        self.assertEqual(self.inst.mode, irk.STOCK)
+        self.assertTrue(self.inst.ng)
+        self.assertEqual(self.inst.kvol, "linux")
+        read = next(i for i, c in enumerate(r.log) if "skip=32" in c)
+        self.assertEqual(r.log[read - 1], irk.MKNODS_CMD)
+        self.assertEqual(r.log[read + 1], irk.UNMKNODS_CMD)
+        self.assertTrue(r.log[read].startswith("/data/busybox dd if=/dev/ubi0_0"))
+
+    def test_stock_with_a_stock_kernel_is_no_ubootng(self):
+        r = NgRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]",
+                      "/dev/ubi0_0": uimage("Linux-2.6.37-ge384483")}, release="2.6.37-ge384483")
+        r.vols["linux"] = "/dev/ubi0_7"   # left by a cut install
+        self.inst.r = r
+        self.inst.probe()
+        self.assertFalse(self.inst.ng)
+        self.assertEqual(self.inst.kvol, "kernel")
+
     def test_old_init_sh_refused(self):
         self.inst.r = FakeRemote({"/data/init.sh": b"old"})
         with self.assertRaises(SystemExit) as cm:
@@ -1177,7 +1205,7 @@ class UBootNG(MainRun):
 
 
 class NgRollbackRemote(RollbackRemote):
-    """A remote under U-Boot-NG ("linux" there) for the rollback; layout_rc: what layout.sh stock ends with"""
+    """A remote under U-Boot-NG ("linux" there) for the rollback; layout_rc: what layout.sh back ends with"""
 
     layout_rc = 0
 
@@ -1185,14 +1213,16 @@ class NgRollbackRemote(RollbackRemote):
         if cmd == irk.VOLUMES_CMD:
             self.log.append(cmd)
             return "ubi0_0 kernel 4096 253:1\nubi0_1 kernel2 4096 253:2\nubi0_7 linux 4096 253:8\n"
-        if "layout.sh stock" in cmd:
+        if "layout.sh back" in cmd:
             self.log.append(cmd)
-            return f"layout: stock volumes: cache 257 LEBs, 24 free\nrc={self.layout_rc}\n"
+            return f"layout: stock under U-Boot-NG: cache 256 LEBs, linux 24 LEBs, 0 free\nrc={self.layout_rc}\n"
         return super().run(cmd, check, timeout)
 
 
 class RollbackUBootNG(unittest.TestCase):
-    """Under U-Boot-NG the stock kernel replaces U-Boot-NG in "kernel", then the stock volumes come back"""
+    """Under U-Boot-NG it stays in "kernel": the stock kernel replaces the 6.18 kernel in "linux", then
+    the stock system's cache comes back (layout.sh back)"""
+    UBOOTNG = uimage("U-Boot-NG v2026.10 remote")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1202,8 +1232,11 @@ class RollbackUBootNG(unittest.TestCase):
         self.stock = uimage("Linux-2.6.37-ge384483")
         (self.d / "bk" / "ubi0_0-kernel.img").write_bytes(self.stock + b"\xff" * 10)
 
-    def rollback(self, layout_rc: int = 0, release: str = "6.18.65-harmony") -> tuple[NgRollbackRemote, str]:
-        r = NgRollbackRemote({"/dev/ubi0_0": uimage("U-Boot-NG v2026.10 remote")}, release=release)
+    def rollback(self, layout_rc: int = 0, release: str = "6.18.65-harmony",
+                 linux: bytes | None = None) -> tuple[NgRollbackRemote, str]:
+        r = NgRollbackRemote({"/dev/ubi0_0": self.UBOOTNG,
+                              "/dev/ubi0_7": linux if linux is not None else uimage("Linux-6.18.65-harmony")},
+                             release=release)
         r.layout_rc = layout_rc
         argv = ["rollback_remote_kernel6.py", "--backup", str(self.d / "bk"), "--yes"]
         with mock.patch.object(sys, "argv", argv), mock.patch.object(rrk, "Remote", return_value=r), \
@@ -1213,16 +1246,19 @@ class RollbackUBootNG(unittest.TestCase):
             rrk.main()
         return r, out.getvalue()
 
-    def test_stock_kernel_then_stock_volumes_then_restart(self):
+    def test_stock_kernel_to_linux_ubootng_stays_then_cache_then_restart(self):
         r, out = self.rollback()
-        self.assertEqual(r.files["/dev/ubi0_0"], self.stock)
-        write = next(i for i, c in enumerate(r.log) if c.startswith("ubiupdatevol /dev/ubi0_0"))
-        layout = next(i for i, c in enumerate(r.log) if "layout.sh stock" in c)
+        self.assertEqual(r.files["/dev/ubi0_7"], self.stock)
+        self.assertEqual(r.files["/dev/ubi0_0"], self.UBOOTNG, "U-Boot-NG stays")
+        self.assertFalse(any(c.startswith("ubiupdatevol /dev/ubi0_0") for c in r.log))
+        write = next(i for i, c in enumerate(r.log) if c.startswith("ubiupdatevol /dev/ubi0_7"))
+        layout = next(i for i, c in enumerate(r.log) if "layout.sh back" in c)
         restart = next(i for i, c in enumerate(r.log) if "reboot" in c)
         self.assertLess(write, layout)
         self.assertLess(layout, restart)
-        self.assertIn("LAYOUT_BB='' sh /mnt/data/kernel6/layout.sh stock", r.log[layout])
-        self.assertIn("stock volumes: cache 257 LEBs", out)
+        self.assertIn("LAYOUT_BB='' sh /mnt/data/kernel6/layout.sh back", r.log[layout])
+        self.assertIn("stock under U-Boot-NG: cache 256 LEBs", out)
+        self.assertIn("U-Boot-NG starts this remote: it stays", out)
         self.assertIn("Done", out)
 
     def test_a_failed_layout_only_warns(self):
@@ -1231,12 +1267,18 @@ class RollbackUBootNG(unittest.TestCase):
         self.assertIn("Done", out)
 
     def test_on_the_stock_system_with_the_stock_busybox_prefix_and_nodes(self):
-        # stock from "kernel2" after a cut U-Boot-NG write: /data/busybox has the UBI applets
+        # stock from "kernel2", "linux" holding no stock kernel: /data/busybox has the UBI applets
         r, out = self.rollback(release="2.6.37-ge384483")
-        layout = next(i for i, c in enumerate(r.log) if "layout.sh stock" in c)
-        self.assertIn("LAYOUT_BB='/data/busybox ' sh /kernel6/layout.sh stock", r.log[layout])
+        layout = next(i for i, c in enumerate(r.log) if "layout.sh back" in c)
+        self.assertIn("LAYOUT_BB='/data/busybox ' sh /kernel6/layout.sh back", r.log[layout])
         self.assertEqual(r.log[layout - 1], irk.MKNODS_CMD)
         self.assertEqual(r.log[layout + 1], irk.UNMKNODS_CMD)
+        self.assertEqual(r.files["/dev/ubi0_0"], self.UBOOTNG)
+
+    def test_stock_under_ubootng_already_is_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.rollback(release="2.6.37-ge384483", linux=self.stock + b"\xff" * 10)
+        self.assertIn("runs the stock kernel already", str(cm.exception))
 
 
 class RollbackRuntime(unittest.TestCase):
@@ -1470,36 +1512,61 @@ ubiupdatevol() {{
         self.assertTrue((self.k / "rootfs.unconfirmed").exists())
 
 
-    # Under U-Boot-NG: "kernel" holds U-Boot-NG, layout.sh's volumes are there
+    # Under U-Boot-NG: "kernel" holds U-Boot-NG, "linux" the running 6.18 kernel, layout.sh's
+    # volumes are there; the way back to stock keeps U-Boot-NG and writes "linux"
     UBOOTNG = uimage("U-Boot-NG v2026.10 remote")
-    NG_LAYOUT = """layout_show() { echo ubootng; }
-layout_stock() { echo "layout: stock volumes"; rm -f $K/cache/factoryreset; }
+
+    def ng(self) -> pathlib.Path:
+        """the U-Boot-NG volumes: U-Boot-NG in "kernel", the 6.18 kernel in "linux" (ubi0_7)"""
+        self.kernel.write_bytes(self.UBOOTNG)
+        (self.d / "sys" / "ubi0_7").mkdir()
+        (self.d / "sys" / "ubi0_7" / "name").write_text("linux\n")
+        linux = self.d / "dev" / "ubi0_7"
+        linux.write_bytes(self.RUNNING)
+        return linux
+
+    def ng_layout(self) -> str:
+        return f"""layout_show() {{ echo ubootng; }}
+layout_stock_dev() {{ echo {self.d.as_posix()}/dev/ubi0_7; }}
+layout_back() {{ echo "layout: stock under U-Boot-NG"; rm -f $K/cache/factoryreset; }}
 """
 
-    def test_ubootng_menu_off_stock_kernel_stock_volumes_reset_armed_again(self):
-        self.kernel.write_bytes(self.UBOOTNG)
+    def test_ubootng_menu_off_stock_kernel_to_linux_ubootng_stays_reset_armed_again(self):
+        linux = self.ng()
         self.mark(on=False)
-        out = self.run_init(bootargs="factoryreset", layout=self.NG_LAYOUT)
+        out = self.run_init(bootargs="factoryreset", layout=self.ng_layout())
         self.assertIn("REBOOT", out)
-        self.assertEqual(self.kernel.read_bytes(), self.STOCK_IMG)
-        self.assertIn("say: layout: stock volumes", out)
+        self.assertEqual(linux.read_bytes(), self.STOCK_IMG)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG, "U-Boot-NG stays")
+        self.assertIn("say: layout: stock under U-Boot-NG", out)
         # the new cache is empty: the reset is armed in it again
         self.assertTrue((self.k / "cache" / "factoryreset").exists())
 
     def test_ubootng_menu_off_with_a_failed_write_keeps_ubootng(self):
-        self.kernel.write_bytes(self.UBOOTNG)
+        linux = self.ng()
         self.mark(on=False)
-        out = self.run_init(ubi="fail", bootargs="factoryreset", layout=self.NG_LAYOUT)
+        out = self.run_init(ubi="fail", bootargs="factoryreset", layout=self.ng_layout())
         self.assertNotIn("REBOOT", out)
         self.assertIn("unchanged", out)
-        self.assertNotIn("stock volumes", out)
+        self.assertNotIn("stock under U-Boot-NG", out)
+        self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
+        self.assertEqual(linux.read_bytes(), self.RUNNING)
+        self.assertFalse((self.k / "cache" / "factoryreset").exists())
+
+    def test_ubootng_menu_off_with_a_cut_write_disarms_and_names_usb_recovery(self):
+        # no "kernel2" fallback under U-Boot-NG: a cut "linux" means USB recovery, then 6.18 again
+        self.ng()
+        self.mark(on=False)
+        out = self.run_init(ubi="cut", bootargs="factoryreset", layout=self.ng_layout())
+        self.assertNotIn("REBOOT", out)
+        self.assertIn("USB recovery", out)
         self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)
         self.assertFalse((self.k / "cache" / "factoryreset").exists())
 
     def test_ubootng_never_confirmed_stays_on_6_18(self):
-        self.kernel.write_bytes(self.UBOOTNG)
+        self.ng()
         self.mark()
-        out = self.run_init(layout=self.NG_LAYOUT)
+        out = self.run_init(layout=self.ng_layout())
         self.assertIn("CONTINUE", out)
         self.assertIn("U-Boot-NG stays", out)
         self.assertEqual(self.kernel.read_bytes(), self.UBOOTNG)

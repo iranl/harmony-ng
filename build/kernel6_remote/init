@@ -22,7 +22,8 @@
 # takes as the reset: the remote restarts into the stock reset, as without the 6.18 system.
 #
 # Under U-Boot-NG (layout.sh: the "linux" volume holds this kernel, "kernel" holds U-Boot-NG)
-# the way back to stock also puts the stock volumes back (layout_stock), after the stock kernel
+# the way back to stock keeps U-Boot-NG: the stock kernel goes to "linux", which U-Boot-NG then
+# starts, and the stock system gets its cache back (layout_ngstock), after the stock kernel
 # is in "kernel"; a never confirmed first boot cannot happen there (U-Boot-NG is installed on a
 # confirmed 6.18 system), so it never writes over U-Boot-NG.
 #
@@ -58,11 +59,17 @@ kernel_dev() {
     done
 }
 
-# 0: the stock kernel is in the "kernel" volume again, checked by reading it back. 1: the write
+# The volume the stock kernel goes back to: "linux" under U-Boot-NG (it stays in "kernel" and
+# starts the stock kernel from there), else "kernel"
+stock_dev() {
+    if command -v layout_stock_dev >/dev/null; then layout_stock_dev; else kernel_dev; fi
+}
+
+# 0: the stock kernel is in its volume again (stock_dev), checked by reading it back. 1: the write
 # failed after a few tries (see kernel_is_running for what the volume then holds).
 write_stock_kernel() {
     sum=$(cat $K/stock.uImage.md5 2>/dev/null)
-    dev=$(kernel_dev)
+    dev=$(stock_dev)
     [ -n "$dev" ] && [ -c "$dev" ] || return 1
     size=$(wc -c < $K/stock.uImage)
     i=0
@@ -76,23 +83,27 @@ write_stock_kernel() {
     return 1
 }
 
-# 0 when the "kernel" volume still holds the running 6.18 kernel (its uImage name), or U-Boot-NG
-# under U-Boot-NG: a stock kernel write that failed before it changed the volume. A started but
-# cut update leaves the volume unreadable (UBI's update marker), so U-Boot falls back to "kernel2"
-# only in that case; a restart here would boot this same system and fail the same way again.
+# 0 when the stock kernel's volume (stock_dev) still holds the running 6.18 kernel (its uImage
+# name): a stock kernel write that failed before it changed the volume. A started but cut update
+# leaves the volume unreadable (UBI's update marker): then the stock U-Boot falls back to
+# "kernel2", or under U-Boot-NG, which finds no kernel in "linux", USB recovery (fastboot) starts.
+# A restart with the volume unchanged would boot this same system and fail the same way again.
 kernel_is_running() {
-    dev=$(kernel_dev)
+    dev=$(stock_dev)
     [ -n "$dev" ] || return 1
-    name=$(kernel_name)
-    case "$name" in "U-Boot-NG "*) return 0 ;; esac
-    [ "$name" = "Linux-$(uname -r)" ]
+    [ "$(uimage_name "$dev")" = "Linux-$(uname -r)" ]
+}
+
+# the uImage name at the start of the device $1 (empty when it holds none)
+uimage_name() {
+    dd if="$1" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000'
 }
 
 # the uImage name in the "kernel" volume (empty when it holds none)
 kernel_name() {
     dev=$(kernel_dev)
     [ -n "$dev" ] || return 0
-    dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000'
+    uimage_name "$dev"
 }
 
 # 0 under U-Boot-NG: the "kernel" volume holds it (and "linux" this kernel)
@@ -101,13 +112,13 @@ under_ubootng() {
     return 1
 }
 
-# after the stock kernel went back to "kernel": the stock volumes too when U-Boot-NG's are there
-# (the stock system's cache back, "linux" gone), then the factory reset armed again when $1 is
-# "reset" (the new cache is empty). A failure here only costs cache space: the stock system starts
-# from "kernel" either way.
+# after the stock kernel went back (stock_dev): the volumes that go with it (layout_back: under
+# U-Boot-NG the stock system's cache back, U-Boot-NG and "linux" stay; else the stock volumes when
+# U-Boot-NG's are there), then the factory reset armed again when $1 is "reset" (the new cache is
+# empty). A failure here only costs cache space: the stock system starts either way.
 back_to_stock_layout() {
-    command -v layout_stock >/dev/null && [ "$(layout_show)" = ubootng ] || return 0
-    layout_stock 2>&1 | while read -r l; do say "$l"; done
+    command -v layout_back >/dev/null && [ "$(layout_show)" = ubootng ] || return 0
+    layout_back 2>&1 | while read -r l; do say "$l"; done
     if [ "$1" = reset ]; then
         mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
     fi
@@ -126,12 +137,17 @@ case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) "
         if write_stock_kernel; then
             back_to_stock_layout reset
             reboot -f
-        elif kernel_is_running; then
-            # nothing changed: disarm the reset, or the next return to stock by any route would wipe
-            # the settings without asking
+        elif kernel_is_running || under_ubootng; then
+            # nothing changed, or under U-Boot-NG (no "kernel2" fallback: a cut "linux" leaves it in
+            # USB recovery, repaired with 6.18): disarm the reset, or the next return to stock by
+            # any route would wipe the settings without asking
             mount -t ubifs ubi0:cache $K/cache && { rm -f $K/cache/factoryreset; umount $K/cache; }
             sync
-            say "the stock kernel write failed and \"kernel\" is unchanged: no factory reset, staying on 6.18"
+            if kernel_is_running; then
+                say "the stock kernel write failed and its volume is unchanged: no factory reset, staying on 6.18"
+            else
+                say "the stock kernel write to \"linux\" failed: no factory reset. U-Boot-NG starts USB recovery at the next start (repair it with the installer app)"
+            fi
         else
             say "the stock kernel write failed: U-Boot boots the stock \"kernel2\", which resets"
             reboot -f

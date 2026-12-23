@@ -42,7 +42,9 @@ the 6.18 kernel to "linux", then U-Boot-NG to "kernel", restarts and checks that
 the system (ubootng=1 in its command line). "kernel2" keeps the stock kernel: a cut U-Boot-NG write
 starts the stock system (USB network and SSH; run the switch from there, then --uboot-ng again).
 Later updates write the 6.18 kernel to "linux". The way back to stock (rollback_remote_kernel6.py,
-Menu + Off) writes the stock kernel to "kernel" and puts the stock volumes back.
+Menu + Off, the factory reset) keeps U-Boot-NG: the stock kernel goes to "linux", which U-Boot-NG
+then starts, and the cache grows back (layout.sh back). From that stock system this tool writes the
+6.18 kernel to "linux" again (U-Boot-NG stays, also without --uboot-ng).
 
 The remote needs Harmony-NG (remote/deploy_remote.py): its /data/busybox has the ubiupdatevol,
 dd and md5sum the stock BusyBox lacks. /kernel6/init (build/kernel6_remote/init) mounts a new
@@ -292,10 +294,20 @@ class Installer:
         self.vols = parse_volumes(self.r.run(VOLUMES_CMD))
         if "kernel" not in self.vols:
             raise SystemExit("Error: the remote has no UBI volume \"kernel\". Nothing was changed.")
-        self.ng = self.mode == CURRENT and "linux" in self.vols and \
-            self.volume_name("kernel").startswith("U-Boot-NG ")
+        # U-Boot-NG in "kernel": the 6.18 kernel goes to "linux". Also on the stock system, which
+        # U-Boot-NG starts from "linux" after a way back to stock: U-Boot-NG stays (USB recovery)
+        if "linux" in self.vols:
+            if self.mode == STOCK:
+                self.r.run(MKNODS_CMD, check=False)   # the stock system has no UBI device nodes
+            try:
+                self.ng = self.volume_name("kernel").startswith("U-Boot-NG ")
+            finally:
+                if self.mode == STOCK:
+                    self.r.run(UNMKNODS_CMD, check=False)
         if self.ng:
-            print("  U-Boot-NG starts this remote: the 6.18 kernel is in the \"linux\" volume")
+            print("  U-Boot-NG starts this remote: " + ("it runs stock from the \"linux\" volume, where the 6.18 "
+                  "kernel goes; U-Boot-NG stays" if self.mode == STOCK else
+                  "the 6.18 kernel is in the \"linux\" volume"))
         if self.kernel.stat().st_size > self.vols["kernel"][1]:
             raise SystemExit(f"Error: the kernel ({self.kernel.stat().st_size} bytes) does not fit the \"kernel\" "
                              f"volume ({self.vols['kernel'][1]} bytes). Nothing was changed.")
@@ -919,6 +931,11 @@ def main() -> None:
             if inst.mode == STOCK:
                 inst.r.run(MKNODS_CMD)
                 kept = inst.stock_kernel_kept()
+                if inst.ng and not kept:
+                    # under U-Boot-NG "kernel" holds U-Boot-NG, not the stock kernel to keep
+                    raise SystemExit("Error: the remote runs stock under U-Boot-NG, but its copy of the stock kernel "
+                                     f"({inst.k6}/stock.uImage) is missing or does not match the running one. "
+                                     "Nothing was changed.")
                 bk = inst.switch_backup(kept, new=a.backup, none=a.no_backup)
                 if kept:
                     # not read from "kernel": a run cut at the kernel write leaves that volume cut

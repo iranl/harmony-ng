@@ -450,13 +450,20 @@ started the system. A cut U-Boot-NG write makes the stock U-Boot start the stock
 U-Boot-NG waits for fastboot over USB (an orange band at the bottom of the screen) when **OK + Mute**
 are held while the remote starts (until the band shows), after `sh /mnt/data/kernel6/layout.sh fastboot` and
 a restart (once: the request is cleared), or when `linux` holds no kernel it can start. The request
-goes through the `ngboot` volume: the stock U-Boot clears the MSP430's boot command before
-U-Boot-NG could read it. `fastboot flash <volume> <image>` writes a UBI volume
+goes through the `ngboot` volume. `fastboot flash <volume> <image>` writes a UBI volume
 (`fastboot flash linux harmony-remote.uImage`), `fastboot reboot` restarts.
 
+**Repair with the installer app.** For a remote in fastboot, *A Hub that no longer starts* → Repair
+also works: the app recognises the remote (U-Boot-NG answers the product `harmony-remote`), writes
+the 6.18 kernel of the release (`remote/kernel6/harmony-remote.uImage` in the installer bundle) to
+`linux`, restarts it and waits for its system. Its settings and root file system, on the data
+volume, stay.
+
 The way back to stock (`rollback_remote_kernel6.py`, **Menu + Off**, the factory reset in
-Settings) writes the stock kernel over U-Boot-NG, removes `ngboot` and `linux` and makes `cache` large again
-(empty; 32 MB, as `linux` still held its space when it was made).
+Settings) keeps U-Boot-NG, and with it USB recovery: the stock kernel replaces the 6.18 kernel in
+`linux`, U-Boot-NG starts it from there, and `cache` grows back for the stock system (as large as
+the free space allows, empty; 31 MB). `install_remote_kernel6.py` sees U-Boot-NG from the stock
+system too, so the switch back to 6.18 writes `linux` again and leaves U-Boot-NG in place.
 
 ---
 
