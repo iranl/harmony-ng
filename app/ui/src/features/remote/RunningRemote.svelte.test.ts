@@ -12,6 +12,7 @@ import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import {
   lamp,
   movieActivity,
@@ -74,6 +75,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
+      hub: harness.hub,
       inventory,
       session,
       noHub: false,
@@ -408,6 +410,52 @@ describe('RunningRemote', () => {
       setup({ admin: false });
       await findKeypad();
       expect(edit()).toBeNull();
+    });
+  });
+
+  describe('the state strip', () => {
+    const strips = () =>
+      screen.queryAllByRole('list', { name: /^Device state/ }).map((strip) =>
+        within(strip)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent?.trim()),
+      );
+
+    it('names each device of the activity that has a state, and says what it reports', async () => {
+      const { hub, push } = setup();
+      await findKeypad();
+      expect(strips()).toEqual([]);
+
+      push({
+        deviceStates: {
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id },
+          [streamer.id]: { ...deviceStateUnknownFixture, device: streamer.id },
+          [lamp.id]: { ...deviceStateOnFixture, device: lamp.id },
+        },
+      });
+      // The receiver has no state source, and the lamp is not in the activity.
+      expect(strips()).toEqual([
+        ['Streaming Box · State unknown'],
+        ['Living Room TV · On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App'],
+      ]);
+
+      push({
+        deviceStates: {
+          ...hub.deviceStates,
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id, power: 'off', input: null },
+        },
+      });
+      expect(strips()).toContainEqual(['Living Room TV · Off']);
+    });
+
+    it('leaves the page while the on-screen buttons are edited', async () => {
+      const { push, user } = setup();
+      await findKeypad();
+      push({ deviceStates: { [tv.id]: { ...deviceStateOnFixture, device: tv.id } } });
+      expect(strips()).toHaveLength(1);
+
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(strips()).toEqual([]);
     });
   });
 

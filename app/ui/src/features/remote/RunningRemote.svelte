@@ -13,10 +13,12 @@
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import ActivityStates from './ActivityStates.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
   import { mappedKeys, readRemoteMaps } from './mapped-keys';
@@ -38,6 +40,8 @@
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
+    /** The live state of the devices, for the state strip. */
+    hub: Pick<HubStore, 'connection' | 'deviceStates'>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -56,6 +60,7 @@
     activity,
     inventory,
     devicesLine,
+    hub,
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
@@ -152,6 +157,7 @@
       onclose={() => void closeEditor()}
     />
   {:else}
+    <ActivityStates {devices} {hub} />
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
