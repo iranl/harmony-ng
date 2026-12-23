@@ -287,8 +287,9 @@ read, the keys keep the guess, with no error on screen.
 
 **Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
 `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
-panel is beside the remote from 1200 px, in a sheet below. The panel says what the key sends and
-where that comes from ("changed here", "Buttons step", "found by name").
+panel is beside the remote from 1200 px, in a sheet below. A key of the grid can be dragged to
+another slot, with a finger once held for 300 ms; the panel moves it without dragging. The panel
+says what the key sends and where that comes from ("changed here", "Buttons step", "found by name").
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
