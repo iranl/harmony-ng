@@ -199,6 +199,9 @@ def record(frames, duration, spool):
                 last = page
     except KeyboardInterrupt:
         print("\n[*] Recording stopped")
+    except RuntimeError as exc:
+        # An out-of-step stream ends the recording; what was kept so far is still written.
+        print(f"\n[!] Recording stopped: {exc}")
     return times, (now - start) if start is not None else 0.0
 
 

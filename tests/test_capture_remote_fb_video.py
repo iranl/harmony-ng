@@ -67,6 +67,17 @@ class VideoTests(unittest.TestCase):
         finally:
             spool.close()
 
+    def test_a_stream_out_of_step_keeps_what_was_recorded(self):
+        stream = io.BytesIO(b"F" + bytes(fb.FRAME_HEADER - 1) + page(1) + b"x" * fb.FRAME_HEADER)
+        spool = fb.FrameSpool()
+        try:
+            with mock.patch("builtins.print") as said:
+                times, _ = fb.record(fb.read_frames(stream), 10.0, spool)
+            self.assertEqual((times, spool.count), ([0.0], 1))
+            self.assertIn("out of step", said.call_args.args[0])
+        finally:
+            spool.close()
+
     def test_each_frame_is_shown_as_long_as_it_was_on_the_screen(self):
         self.assertEqual(fb.constant_rate([0.0, 0.5, 1.2], 2.0, 10),
                          [0] * 5 + [1] * 7 + [2] * 8)
