@@ -374,5 +374,16 @@ void bt_pin_pairing_end(void) {}
 #include "../payload/source/hub_btstack/bt_pin.c"
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
+/* Classic inquiry (bt_classic_input.c registers a Classic HID remote with one) */
+static uint32_t s_inquiry_lap;
+static int s_inquiry_rc;
+void gap_inquiry_set_lap(uint32_t lap) { s_inquiry_lap = lap; }
+int gap_inquiry_start(uint8_t duration) { record("inquiry_start %u lap %06x", duration, (unsigned)s_inquiry_lap); return s_inquiry_rc; }
+int gap_inquiry_stop(void) { record("inquiry_stop"); return 0; }
+#ifndef CLASSIC_INPUT_FILE
+#define CLASSIC_INPUT_FILE TEST_DIR "/bt_classic_input"
+#define HARMONY_PLUGINS_RUN_DIR TEST_DIR
+#endif
+#include "../payload/source/hub_btstack/bt_classic_input.c"
 
 #endif

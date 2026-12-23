@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 import type { WindowSizeClass } from '../shell/window-size.svelte';
+import { DEFAULT_GAP_MS } from './tools/command-run.svelte';
 
 function renderDevice(
   hash: string,
@@ -38,6 +39,7 @@ function renderDevice(
 const commandList = () => screen.findByRole('list', { name: 'Commands' });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '#/');
 });
@@ -544,18 +546,17 @@ describe('DeviceScreen', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Send all' }));
     const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
-    await waitFor(() =>
-      expect(http.post).toHaveBeenCalledWith(
-        '/api/ir-send',
-        { deviceId: '2001', command: 'PowerOn' },
-        { timeoutMs: 30000 },
-      ),
+    vi.useFakeTimers();
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/ir-send',
+      { deviceId: '2001', command: 'PowerOn' },
+      { timeoutMs: 30000 },
     );
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await vi.advanceTimersByTimeAsync(DEFAULT_GAP_MS);
     expect(http.post).toHaveBeenCalledTimes(1);
   });
 

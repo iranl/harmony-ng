@@ -1064,7 +1064,7 @@ const nb: Catalog = {
       'Lagret skript: {script}. Huben kjører ikke skript fra fjernkontrolltaster: velg en annen handling.',
     preset_navigation: 'Navigasjon og volum fra en enhet',
     preset_navigation_detail:
-      'Pilene, OK, Tilbake, volum-, kanal- og avspillingstastene får enhetens kommandoer med samme navn.',
+      'Pilene, OK, Tilbake, volum-, kanal-, avspillings- og fargetastene får enhetens kommandoer med samme navn.',
     preset_numbers: 'Talltaster fra en enhet',
     preset_numbers_detail: '0 til 9, bindestreken og Enter får enhetens sifferkommandoer.',
     preset_device: 'Enhet',
@@ -1236,6 +1236,13 @@ const nb: Catalog = {
     saved: 'Skjermknappene er lagret',
     save_failed: 'Kunne ikke lagre skjermknappene: {error}',
     unsaved: 'Skjermknappene er ikke lagret ennå.',
+    changed_elsewhere:
+      'Disse knappene ble endret et annet sted. Last inn på nytt for å se endringen; endringene du ikke har lagret, går da tapt.',
+    reload: 'Last inn på nytt',
+    replace_title: 'Erstatte endringen som ble gjort et annet sted?',
+    replace_message:
+      'Disse knappene ble lagret fra et annet vindu eller en annen app mens du redigerte. Når du lagrer, tar dine plassen deres.',
+    replace: 'Erstatt',
     new_title: 'Ny knapp',
     edit_title: 'Rediger knapp',
     no_command: 'Velg en kommando for knappen.',
@@ -2517,8 +2524,20 @@ const nb: Catalog = {
     unchanged: 'Oppdateringen ble avsluttet, men huben kjører fortsatt versjon {version}.',
     repair_failed: 'Systemet er fortsatt ikke skrevet: installer oppdateringen på nytt.',
     failed: 'Oppdateringen mislyktes: {error}',
+    rolled_back: 'Versjon {version} fungerte ikke: tilbake til {to}.',
+    rolled_back_hub_daemon: 'Hub-programvaren startet ikke eller sluttet å svare.',
+    rolled_back_hub_rf: 'Delen som snakker med Harmony-fjernkontrollene, fungerte ikke.',
+    rolled_back_hub_btstack: 'Bluetooth fungerte ikke.',
+    rolled_back_restarts: 'En del av hub-programvaren startet på nytt hele tiden.',
+    rolled_back_starts:
+      'Huben ble startet tre ganger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_unknown: 'Den nye versjonen fungerte ikke som den skulle.',
+    rolled_back_lost:
+      'Huben gikk tilbake av seg selv. Innstillinger, kontoer og passord som ble endret etter oppdateringen, er slik de var før den. Par på nytt Bluetooth-enheter og fjernkontroller du har paret siden da.',
     timed_out:
       'Huben er ikke ferdig med oppdateringen: sjekk den, og start den på nytt om nødvendig.',
+    restart_timed_out:
+      'Huben er ikke tilbake ennå. Vent omtrent ti minutter til, siden den kan gå tilbake til forrige versjon av seg selv, og start den først da på nytt.',
     no_restart: 'Huben startet ikke oppdateringen.',
   },
   updates: {
@@ -2542,6 +2561,7 @@ const nb: Catalog = {
     skipped_kernel6: 'Trenger først Linux 6.18 over USB',
     skipped_bundle: 'Installeres bare med utgivelsespakken',
     skipped_sign_in: 'Slå på innlogging for å installere programtillegg',
+    skipped_rolled_back: 'Fungerte ikke forrige gang',
     rebuild: 'Bygg på nytt for denne huben',
     available: 'Oppdatering tilgjengelig',
     update: 'Oppdater',
@@ -2570,6 +2590,7 @@ const nb: Catalog = {
     stopped: 'Stoppet ved {name}',
     in_order: 'Oppdater alt i rekkefølge',
     nothing: 'Alt er oppdatert.',
+    nothing_new: 'Ingen andre oppdateringer å installere.',
     carry_on: 'Fortsett',
     update_all: 'Oppdater alt',
     group_hub: '1 · Hub',

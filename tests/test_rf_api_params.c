@@ -2,7 +2,8 @@
  * matched routes by prefix: a slot that was not "slot=1" or "slot=2" in the query (slot=3, a JSON
  * body, a typing error) meant "every remote" for unpair, "GET /api/rf/pairing-state" started
  * pairing, and the POST /api/rf/stop-pair both web UIs send got the status object. Runs the real
- * hub_rf sources (main renamed) with the RF API on a test port and /dev/rfspi a socket pair. */
+ * hub_rf sources (main renamed) with the RF API on a test port and /dev/rfspi a socket pair.
+ * Also the raw frame route, GET /api/rf/send (docs/API.md 7.3): the bytes the radio gets. */
 #undef main
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +55,61 @@ static void pair_both(void) {
     g_has_paired_device = true;
 }
 
+#define X8(s) s s s s s s s s
+#define HEX64 X8("0123456789abcdef")
+
+/* What the radio got since the last call, in hex; empty for nothing, not even a write of no bytes */
+static const char *radio_hex(int radio) {
+    static char hex[2 * 256 + 1];
+    uint8_t raw[256];
+    size_t len = 0;
+    ssize_t n;
+    while (len < sizeof(raw) && (n = recv(radio, raw + len, sizeof(raw) - len, MSG_DONTWAIT)) > 0) len += (size_t)n;
+    if (n == 0) return "an empty write";
+    hex[0] = '\0';
+    for (size_t i = 0; i < len; i++) snprintf(hex + 2 * i, 3, "%02x", raw[i]);
+    return hex;
+}
+
+static void test_raw_frame(int radio) {
+    static const char SENT[] = "{\"status\":\"sent\"}";
+    static const char BUSY[] = "{\"error\":\"RF OTA in progress\",\"ok\":false}";
+    static const char STATUS[] = "\"slots\":["; /* the status object of 7.1 */
+    static const char ASK_ADDRESS[] = "10ff83b5030000"; /* the status asks the radio for its address */
+    static const struct { const char *request; bool ota; int status; const char *body, *radio; } cases[] = {
+        { "GET /api/rf/send?hex=120150000000000000000000000000000000000000000000000000000000", false, 200, SENT,
+          "120150000000000000000000000000000000000000000000000000000000" },
+        { "GET /api/rf/send?hex=aAfF09", false, 200, SENT, "aaff09" },
+        { "GET /api/rf/send?hex=" HEX64, false, 200, SENT, HEX64 },
+        { "GET /api/rf/send?hex=" HEX64 "77", false, 200, SENT, HEX64 }, /* 64 bytes at most */
+        { "GET /api/rf/send?hex=1234zz56", false, 200, SENT, "1234" },
+        { "GET /api/rf/send?hex=121g56", false, 200, SENT, "12" }, /* one digit is not a pair */
+        { "GET /api/rf/send?hex=12-156", false, 200, SENT, "12" },
+        { "GET /api/rf/send?hex=+1", false, 200, SENT, "" },
+        { "GET /api/rf/send?hex=123", false, 200, SENT, "12" },
+        { "GET /api/rf/send?hex=12&slot=1", false, 200, SENT, "12" },
+        { "GET /api/rf/send?hex=", false, 200, SENT, "" },
+        { "GET /api/rf/send?hex=zz12", false, 200, SENT, "" },
+        { "GET /api/rf/send", false, 200, STATUS, ASK_ADDRESS },
+        { "GET /api/rf/send?slot=1&hex=12", false, 200, STATUS, ASK_ADDRESS },
+        { "POST /api/rf/send?hex=12", false, 200, STATUS, ASK_ADDRESS },
+        { "GET /api/rf/send?hex=12", true, 409, BUSY, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        static char body[32768];
+        char req[512];
+        snprintf(req, sizeof(req), "%s HTTP/1.1\r\nHost: x\r\n\r\n", cases[i].request);
+        g_rf_ota.in_progress = cases[i].ota;
+        int st = api_body(req, body, sizeof(body));
+        g_rf_ota.in_progress = false;
+        const char *got = radio_hex(radio);
+        bool body_ok = cases[i].body == STATUS ? strstr(body, STATUS) != NULL : !strcmp(body, cases[i].body);
+        CHECK(st == cases[i].status && body_ok && !strcmp(got, cases[i].radio),
+              "%s%s answered %d with %.80s, the radio got \"%s\"", cases[i].request, cases[i].ota ? " (RF OTA)" : "",
+              st, body, got);
+    }
+}
+
 int main(void) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) return 1;
@@ -61,6 +117,8 @@ int main(void) {
     pair_both();
     pthread_t th;
     pthread_create(&th, NULL, api_server_worker, NULL);
+
+    test_raw_frame(sv[1]);
 
     char language_body[4096];
     int language_status = api_body(
@@ -176,6 +234,6 @@ int main(void) {
         printf("[-] test_rf_api_params: %d failure(s)\n", s_failures);
         return 1;
     }
-    printf("[+] test_rf_api_params: routes match exactly, the slot comes from the query or the JSON body\n");
+    printf("[+] test_rf_api_params: routes match exactly, the slot comes from the query or the JSON body, a raw frame is sent as given\n");
     return 0;
 }

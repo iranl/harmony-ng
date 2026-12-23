@@ -8,6 +8,7 @@ import {
   roleKey,
   type KeyBinding,
   type KeyBindings,
+  type KeyColour,
   type KeyRole,
   type RemoteKey,
 } from './keys';
@@ -27,6 +28,14 @@ export const DEFAULT_ON_SCREEN: readonly KeyRole[] = [
   'subtitles',
   'previousChannel',
 ];
+
+/** The colour of each saved style (`BUTTON_VARIANTS`); the dark one has none. */
+const TINTS: ReadonlyMap<unknown, KeyColour> = new Map([
+  ['primary', 'blue'],
+  ['accent', 'green'],
+  ['warning', 'yellow'],
+  ['danger', 'red'],
+]);
 
 /**
  * A saved button as a key, or null when its device or its command is no longer on the Hub. Names
@@ -56,6 +65,7 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     label,
     binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
     repeats: button.holdRepeat ?? holdRepeats(command, label),
+    tint: TINTS.get(button.variant),
   };
 }
 

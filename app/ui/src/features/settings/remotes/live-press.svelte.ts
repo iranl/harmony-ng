@@ -16,8 +16,8 @@ export type KeySource = number | typeof BT_REMOTE;
  * slot or of the Bluetooth remote: the Hub also sends one for `POST /api/button-press` and for a
  * command to an MQTT device (`source` `api`), and those must not light the picture. The name is
  * matched to one of the picture's key ids without regard to case; a name no shown picture draws
- * gives null, as a held on-screen button sends its command's name here (one that is also a key's
- * name lights that key: the event does not tell them apart).
+ * gives null. So does a held on-screen button, which sends its command's name and `screenButton`
+ * (a Hub from before that field sends the name alone, and one that is also a key's lights the key).
  */
 export function physicalKey(
   event: ButtonEvent | null | undefined,
@@ -32,6 +32,7 @@ export function physicalKey(
   ) {
     return null;
   }
+  if (event.screenButton !== undefined) return null;
   if (typeof event.button !== 'string' || event.button === '') return null;
   const wanted = event.button.toLowerCase();
   for (const id of ids) if (id.toLowerCase() === wanted) return id;

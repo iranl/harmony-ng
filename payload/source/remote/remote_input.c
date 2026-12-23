@@ -353,7 +353,8 @@ int find_touchscreen_fd(void) {
 
 /* The Vibration setting gives a pulse where a press has no feel of its own: an on-screen button
  * that sends a command (an activity, a device or activity command) and the two capacitive keys
- * below the display. Menus, swipes and the hard keys give none.
+ * below the display. Menus, swipes and the hard keys give none, except when a long press fires:
+ * the Hub recognises it and says so (RF_MSG_KEY_FEEDBACK, remote_rf_sync.c).
  *
  * The DRV2605 driver takes a command byte: 3 drives the motor for the next two bytes in ms
  * (little endian, real-time playback at full scale), which the driver stops with a timer, so

@@ -46,15 +46,17 @@ export function layoutKey(scope: 'activity' | 'device', id: string): string {
  * `POST /api/ui-remote-layout` for one layout, or none to go back to the default: the Hub stores
  * the whole body as one file, so the other layouts are read first and sent back as they were. A
  * failed read throws before anything is sent, which would drop every other layout. Returns what
- * the Hub now holds.
+ * the Hub now holds, or null, with nothing sent, when `accept` refuses the layout it would replace.
  */
 export async function saveRemoteLayout(
   http: Pick<HubHttpClient, 'get' | 'post'>,
   key: string,
   layout: RemoteLayout | null,
-): Promise<RemoteLayouts> {
+  accept: (replaced: RemoteLayout | undefined) => boolean = () => true,
+): Promise<RemoteLayouts | null> {
   const stored = await getRemoteLayouts(http);
   const layouts = { ...(isRecord(stored.layouts) ? stored.layouts : {}) };
+  if (!accept(layouts[key])) return null;
   if (layout) layouts[key] = layout;
   else delete layouts[key];
   const next = { ...stored, layouts };
