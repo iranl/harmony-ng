@@ -6,7 +6,7 @@
 {"v": 1, "type": "step", "id": "root", "status": "done", "message": "Root SSH works at 192.168.2.1", "key": "root.done", "params": {"ip": "192.168.2.1"}}
 {"v": 1, "type": "step", "id": "backup", "status": "start", "message": "Backup of the remote's /data, /opt/luadraws and /etc", "key": "backup.remote_saving"}
 {"v": 1, "type": "step", "id": "backup", "status": "done", "message": "Saved and checked: /home/user/harmony-ng/backups/remote/remote_backup_0000.tar", "key": "backup.saved", "params": {"path": "/home/user/harmony-ng/backups/remote/remote_backup_0000.tar"}}
-{"v": 1, "type": "prompt", "id": "switch", "kind": "confirm", "label": "The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (about 20 minutes with its backup). Continue?", "key": "prompt.remote_switch", "default": false}
+{"v": 1, "type": "prompt", "id": "switch", "kind": "confirm", "label": "The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (10 to 40 minutes with its backup). Continue?", "key": "prompt.remote_switch", "default": false}
 {"v": 1, "type": "step", "id": "kernel6", "status": "start", "message": "Installing what the switch needs on the original kernel", "key": "kernel6.remote_preparing"}
 {"v": 1, "type": "step", "id": "kernel6", "status": "progress", "message": "Switching to the Linux 6.18 system", "key": "kernel6.switching"}
 {"v": 1, "type": "step", "id": "kernel6", "status": "done", "message": "The remote runs the Linux 6.18 system", "key": "kernel6.remote_done"}

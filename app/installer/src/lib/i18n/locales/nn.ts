@@ -97,6 +97,8 @@ const nn: InstallerCatalog = {
       'Linux 6.18-systemet vert skrive: lat fjernkontrollen vere på USB-kabelen. Denne delen vert aldri avbroten.',
     stopping_uncut:
       'Stoppar så snart Linux 6.18-systemet er skrive: lat eininga vere tilkopla til då.',
+    slow_link:
+      'USB-sambandet er tregt ({rate} KB/s): ein tryggingskopi kan ta ein time. Kople kabelen til ein port på sjølve datamaskina, ikkje ein hub, dokk eller skjerm, eller prøv ein annan datakabel.',
   },
   prompt: {
     submit: 'Hald fram',
@@ -142,6 +144,10 @@ const nn: InstallerCatalog = {
     unpaired_hint:
       'Opne Settings > System > RF Pairing & Link > Start Pairing to Hub på fjernkontrollen, og klikk så Par i nettappen til Huben (Innstillingar > Fjernkontrollar) innan 30 sekund.',
     finish: 'Fullfør',
+    no_rollback:
+      'Tryggingskopien vart hoppa over: utan han er det ingen veg tilbake til Logitech si fastvare på denne Huben.',
+    no_rollback_remote:
+      'Ein tryggingskopi vart hoppa over: utan han er det ingen veg tilbake til den originale fastvara på denne fjernkontrollen.',
   },
   remote: {
     open: 'Installer ein fjernkontroll',
@@ -156,7 +162,7 @@ const nn: InstallerCatalog = {
     root_hint:
       'Ein fjernkontroll med opphavleg fastvare, éin gong: gir denne datamaskina tilgang og tek vare på dei opphavlege filene.',
     kernel6_hint:
-      'Systemet Harmony-NG-grensesnittet køyrer på: om lag 20 minutt første gongen, med tryggingskopien; blir oppdatert med kvar ny versjon.',
+      'Systemet Harmony-NG-grensesnittet køyrer på: 10 til 40 minutt første gongen, med tryggingskopien; blir oppdatert med kvar ny versjon.',
     deploy_hint: 'Grensesnittet på fjernkontrollen, oppdatert med kvar ny versjon.',
     next_remote:
       'Ein annan fjernkontroll: kople frå denne, kople til den neste og start på nytt. Installer kvar fjernkontroll på nytt med kvar ny Harmony-NG-versjon: steg han alt har, blir hoppa over.',
@@ -165,6 +171,8 @@ const nn: InstallerCatalog = {
     guide: 'Rettleiing for fjernkontrollar',
     start: 'Installer på denne fjernkontrollen',
     stopped: 'Installasjonen av fjernkontrollen vart stoppa.',
+    plug_direct:
+      'I ein port på sjølve datamaskina: ein hub, dokk eller skjerm kan gjere tryggingskopieringa svært treg',
   },
   failed: {
     title: 'Installasjonen stoppa',
@@ -174,6 +182,34 @@ const nn: InstallerCatalog = {
     unsupported_version:
       'Dette installasjonsprogrammet er nyare enn denne appen. Bruk appen frå same Harmony-NG-utgåve.',
     no_result: 'Installasjonsprogrammet stoppa utan å seie korleis installasjonen enda.',
+  },
+  backup: {
+    skip: 'Hopp over tryggingskopien',
+    skip_hint_hub:
+      'Berre for ein Hub der du alt har lagra den originale fastvara. Installasjonsprogrammet spør før det går vidare utan tryggingskopi.',
+    skip_hint_remote:
+      'Finst det alt ein fullstendig tryggingskopi av systemet på denne fjernkontrollen på datamaskina, blir han brukt. Om ikkje, spør installasjonsprogrammet før det går vidare.',
+  },
+  diagnose: {
+    help: 'Er det noko som ikkje verkar?',
+    hint: 'Kontroller vegen til Huben og fjernkontrollen, utan å installere noko',
+    open: 'Diagnostikk',
+    title: 'Diagnostikk',
+    intro:
+      'Kontrollerer denne datamaskina, og Huben og fjernkontrollen ho når. Ingenting blir installert eller endra på dei.',
+    computer: 'Denne datamaskina',
+    hub: 'Hub',
+    remote: 'Fjernkontroll',
+    status_ok: 'OK',
+    status_warn: 'Sjå på dette',
+    status_fail: 'Problem',
+    running: 'Kontrollerer … Det kan ta eit minutt når sambandet er tregt.',
+    again: 'Kontroller på nytt',
+    export: 'Eksporter rapport',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Rapporten er lagra i {path}',
+    report_hint:
+      'Rapporten inneheld desse resultata og feilsøkingsloggen, også den frå siste installasjon. Han har ingen passord, men namngjev Hubane dine og nettverksadressene deira: les han før du legg han ved ei offentleg sak.',
   },
   hub: {
     address: 'Hub-adresse for neste køyring: {address}',
@@ -211,6 +247,45 @@ const nn: InstallerCatalog = {
     unknown: 'Noko gjekk gale: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'OpenSSH-klienten vart ikkje funnen ({missing})',
+      ssh_key: 'SSH-nøkkel {name}',
+      no_ssh_key:
+        'Ingen SSH-nøkkel for Harmony-NG på denne datamaskina: den første installasjonen lagar ein',
+      hub_no_usb: 'Ingen Hub på USB',
+      hub_usb: 'Hub på USB',
+      hub_usb_ng: 'Hub på USB, med Harmony-NG',
+      hubs: 'På nettverket: {names}',
+      no_hubs: 'Ingen Hub svara på nettverket',
+      remote_no_usb: 'Ingen fjernkontroll på USB',
+      remote_hid: 'Fjernkontroll på USB, original fastvare {version}',
+      remote_driver:
+        'Fjernkontroll på USB, men denne datamaskina manglar drivaren for USB-nettverket',
+      remote_usb: 'Fjernkontroll på USB, på USB-nettverket sitt',
+      remote_address: 'USB-nettverkskortet har berre adressa {ip}, som ikkje når fjernkontrollen',
+      address: 'USB-nettverkskort på {ip}',
+      ssh_silent:
+        '{ip} svarar ikkje på SSH (original fastvare ikkje opna enno, eller startar på nytt)',
+      ssh_key_changed: 'SSH-vertsnøkkelen til {ip} er endra sidan denne datamaskina sist såg han',
+      ssh_timeout:
+        'SSH-innlogginga på {ip} fekk ikkje svar i tide: Eininga kan vere oppteken eller starte på nytt. Sjekk igjen om eitt minutt',
+      ssh_refused: 'root får ikkje logga inn over SSH på {ip} med nøkkelen til denne datamaskina',
+      ssh: 'root loggar inn over SSH på {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB ledig i {folder}',
+      no_api: 'Tenestene til Harmony-NG svarar ikkje på Huben',
+      channel_update: 'Oppdateringskanal {channel}: {version} er tilgjengeleg',
+      channel: 'Oppdateringskanal {channel}: oppdatert',
+      plugins_stale: 'Programtillegg for ei anna plattform, som ikkje startar: {names}',
+      plugins: 'Programtillegg som passar dette systemet: {count}',
+      no_speed: 'Fartstesten fekk ikkje svar',
+      speed_slow:
+        'Tregt USB-samband: {up} KB/s opp, {down} KB/s ned. Kople kabelen til ein port på sjølve datamaskina (ikkje ein hub, dokk eller skjerm), eller prøv ein annan datakabel',
+      speed: 'Samband: {up} KB/s opp, {down} KB/s ned',
+    },
     detect: {
       looking: 'Leitar etter Huben',
       ssh_system: 'Huben på {ip} svarar over SSH (Linux 6.18-systemet)',
@@ -322,7 +397,7 @@ const nn: InstallerCatalog = {
       remote_driver:
         'Installere USB-nettverksdrivaren for fjernkontrollen no? Windows ber om administratorrettar.',
       remote_switch:
-        'Fjernkontrollen startar på nytt med Linux 6.18-systemet. Hald han lada og kopla til USB-kabelen til han er tilbake (om lag 20 minutt med tryggingskopien). Halde fram?',
+        'Fjernkontrollen startar på nytt med Linux 6.18-systemet. Hald han lada og kopla til USB-kabelen til han er tilbake (10 til 40 minutt med tryggingskopien). Halde fram?',
     },
     error: {
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endra.',

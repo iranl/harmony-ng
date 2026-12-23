@@ -435,8 +435,11 @@
       '. down .' minmax(0, 1fr)
       / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
     align-self: center;
-    /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
-    width: min(100%, 18rem, 34svh);
+    /*
+     * The ring takes what the height leaves: a phone shows the whole keypad without scrolling.
+     * --dpad-less: the height something above the keypad takes (ActivityStates).
+     */
+    width: min(100%, 18rem, 34svh - var(--dpad-less, 0px));
     min-width: min(12rem, 100%);
     aspect-ratio: 1;
     overflow: hidden;

@@ -12,6 +12,7 @@ import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import {
   lamp,
   movieActivity,
@@ -74,6 +75,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
+      hub: harness.hub,
       inventory,
       session,
       noHub: false,
@@ -353,6 +355,15 @@ describe('RunningRemote', () => {
       expect(edit()).toBeInTheDocument();
     });
 
+    it('gives the focus back to Edit in the header too, once the editor is closed', async () => {
+      windowWidth(839);
+      const { user } = setup();
+      await findKeypad();
+      await user.click(edit()!);
+      await user.click(await screen.findByRole('button', { name: 'Done' }));
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+    });
+
     it('still shows a failed start', async () => {
       windowWidth(1100);
       const { control } = setup();
@@ -386,18 +397,65 @@ describe('RunningRemote', () => {
       windowWidth(1100);
       const { user } = setup();
       await findKeypad();
+      expect(edit()).toHaveAttribute('title', 'Edit on-screen buttons');
       await user.click(edit()!);
       const editor = await screen.findByRole('region', { name: 'On-screen buttons' });
       expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toBeInTheDocument();
       await user.click(within(editor).getByRole('button', { name: 'Done' }));
       expect(await findKeypad()).toBeInTheDocument();
-      expect(edit()).toBeEnabled();
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
 
       document.body.innerHTML = '';
       for (const stop of stops.splice(0)) stop();
       setup({ admin: false });
       await findKeypad();
       expect(edit()).toBeNull();
+    });
+  });
+
+  describe('the state strip', () => {
+    const strips = () =>
+      screen.queryAllByRole('list', { name: /^Device state/ }).map((strip) =>
+        within(strip)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent?.trim()),
+      );
+
+    it('names each device of the activity that has a state, and says what it reports', async () => {
+      const { hub, push } = setup();
+      await findKeypad();
+      expect(strips()).toEqual([]);
+
+      push({
+        deviceStates: {
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id },
+          [streamer.id]: { ...deviceStateUnknownFixture, device: streamer.id },
+          [lamp.id]: { ...deviceStateOnFixture, device: lamp.id },
+        },
+      });
+      // The receiver has no state source, and the lamp is not in the activity.
+      expect(strips()).toEqual([
+        ['Streaming Box · State unknown'],
+        ['Living Room TV · On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App'],
+      ]);
+
+      push({
+        deviceStates: {
+          ...hub.deviceStates,
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id, power: 'off', input: null },
+        },
+      });
+      expect(strips()).toContainEqual(['Living Room TV · Off']);
+    });
+
+    it('leaves the page while the on-screen buttons are edited', async () => {
+      const { push, user } = setup();
+      await findKeypad();
+      push({ deviceStates: { [tv.id]: { ...deviceStateOnFixture, device: tv.id } } });
+      expect(strips()).toHaveLength(1);
+
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(strips()).toEqual([]);
     });
   });
 

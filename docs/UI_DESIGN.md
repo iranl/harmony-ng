@@ -255,8 +255,11 @@ Top to bottom:
    windows have no header: the activity bar above already names the running activity, switches
    and turns off, so the screen starts at the state strip or the keys, and the on-screen buttons
    editor and Fix it are next to More keys. The activity's name stays the page's heading for screen readers.
-2. **State strip** (when any device has a known or reported state): chips such as "TV on",
-   "HDMI 2", "Vol 35", "Playing". See section 9.
+2. **State strip** (when any device has a known or reported state): for each device of the
+   activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
+   "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, and the D-pad
+   gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
@@ -479,9 +482,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - sensible defaults are filled in and shown as such ("We filled these in from the devices you
   picked. 29 of 36 set."), with an undo;
 - a flow that edits something that exists has "Save changes" beside Back and Next on every step,
-  enabled once something changed. When another step has a problem, it opens that step and says
-  what is wrong instead of saving. When the changes brought a new warning, it opens Review, which
-  shows it, before saving. Under 840 px, the labels are only "Next" and "Save";
+  enabled once something changed. When a step has a problem, it opens that step, scrolls to
+  the field to change with the focus on it, and says what is wrong instead of saving. When the
+  changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
+  labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
   Hub accepted the save.
 

@@ -97,6 +97,8 @@ const fr: InstallerCatalog = {
       'Le système Linux 6.18 est en cours d’écriture : laissez la télécommande sur son câble USB. Cette partie n’est jamais interrompue.',
     stopping_uncut:
       'Arrêt dès que le système Linux 6.18 est écrit : laissez l’appareil branché d’ici là.',
+    slow_link:
+      'La liaison USB est lente ({rate} Ko/s) : une sauvegarde peut prendre une heure. Branchez le câble sur un port de l’ordinateur lui-même, pas sur un hub, un dock ou un écran, ou essayez un autre câble de données.',
   },
   prompt: {
     submit: 'Continuer',
@@ -142,6 +144,10 @@ const fr: InstallerCatalog = {
     unpaired_hint:
       'Sur la télécommande, ouvrez Settings > System > RF Pairing & Link > Start Pairing to Hub, puis cliquez sur Appairer dans l’application web du Hub (Réglages > Télécommandes) dans les 30 secondes.',
     finish: 'Terminer',
+    no_rollback:
+      'La sauvegarde a été passée : sans elle, aucun retour au firmware de Logitech n’est possible sur ce Hub.',
+    no_rollback_remote:
+      'Une sauvegarde a été passée : sans elle, aucun retour au firmware d’origine de cette télécommande n’est possible.',
   },
   remote: {
     open: 'Installer une télécommande',
@@ -156,7 +162,7 @@ const fr: InstallerCatalog = {
     root_hint:
       'Une télécommande au firmware d’origine, une fois : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
     kernel6_hint:
-      'Le système sur lequel tourne l’interface Harmony-NG : environ 20 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
+      'Le système sur lequel tourne l’interface Harmony-NG : 10 à 40 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
     deploy_hint: 'L’interface de la télécommande, mise à jour à chaque nouvelle version.',
     next_remote:
       'Une autre télécommande : débranchez celle-ci, branchez la suivante et recommencez. À chaque nouvelle version de Harmony-NG, réinstallez chaque télécommande : les étapes déjà faites sont sautées.',
@@ -165,6 +171,8 @@ const fr: InstallerCatalog = {
     guide: 'Guide des télécommandes',
     start: 'Installer sur cette télécommande',
     stopped: 'L’installation de la télécommande a été arrêtée.',
+    plug_direct:
+      'Sur un port de l’ordinateur lui-même : un hub, un dock ou un écran peut beaucoup ralentir la sauvegarde',
   },
   failed: {
     title: 'L’installation s’est arrêtée',
@@ -174,6 +182,34 @@ const fr: InstallerCatalog = {
     unsupported_version:
       'Cet installateur est plus récent que cette app. Utilisez l’app de la même version de Harmony-NG.',
     no_result: 'L’installateur s’est arrêté sans dire comment l’installation s’est terminée.',
+  },
+  backup: {
+    skip: 'Passer la sauvegarde',
+    skip_hint_hub:
+      'Seulement pour un Hub dont le firmware d’origine est déjà sauvegardé. L’installeur demande confirmation avant de continuer sans sauvegarde.',
+    skip_hint_remote:
+      'L’installeur garde déjà la sauvegarde complète du système de cette télécommande s’il en trouve une sur cet ordinateur. Sinon, il demande confirmation avant de continuer.',
+  },
+  diagnose: {
+    help: 'Quelque chose ne marche pas ?',
+    hint: 'Vérifier l’accès au Hub et à la télécommande, sans rien installer',
+    open: 'Diagnostic',
+    title: 'Diagnostic',
+    intro:
+      'Vérifie cet ordinateur, ainsi que le Hub et la télécommande qu’il atteint. Rien n’y est installé ni modifié.',
+    computer: 'Cet ordinateur',
+    hub: 'Hub',
+    remote: 'Télécommande',
+    status_ok: 'OK',
+    status_warn: 'À vérifier',
+    status_fail: 'Problème',
+    running: 'Vérification en cours… Une minute peut être nécessaire si la liaison est lente.',
+    again: 'Vérifier à nouveau',
+    export: 'Exporter le rapport',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Rapport enregistré dans {path}',
+    report_hint:
+      'Le rapport contient ces résultats et le journal de débogage, avec celui de la dernière installation. Il ne contient aucun mot de passe, mais nomme vos Hubs et leurs adresses réseau : relisez-le avant de le joindre à un ticket public.',
   },
   hub: {
     address: 'Adresse du Hub pour la prochaine exécution : {address}',
@@ -211,6 +247,46 @@ const fr: InstallerCatalog = {
     unknown: 'Un problème est survenu : {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'Le client OpenSSH est introuvable ({missing})',
+      ssh_key: 'Clé SSH {name}',
+      no_ssh_key:
+        'Aucune clé SSH Harmony-NG sur cet ordinateur : la première installation en crée une',
+      hub_no_usb: 'Aucun Hub en USB',
+      hub_usb: 'Hub en USB',
+      hub_usb_ng: 'Hub en USB, avec Harmony-NG',
+      hubs: 'Sur le réseau : {names}',
+      no_hubs: 'Aucun Hub n’a répondu sur le réseau',
+      remote_no_usb: 'Aucune télécommande en USB',
+      remote_hid: 'Télécommande en USB, firmware d’origine {version}',
+      remote_driver: 'Télécommande en USB, mais cet ordinateur n’a pas le pilote de son réseau USB',
+      remote_usb: 'Télécommande en USB, sur son réseau USB',
+      remote_address:
+        'L’adaptateur réseau USB n’a que l’adresse {ip}, qui n’atteint pas la télécommande',
+      address: 'Adaptateur réseau USB à l’adresse {ip}',
+      ssh_silent:
+        '{ip} ne répond pas en SSH (firmware d’origine pas encore ouvert, ou redémarrage en cours)',
+      ssh_key_changed:
+        'La clé d’hôte SSH de {ip} a changé depuis la dernière fois que cet ordinateur l’a vue',
+      ssh_timeout:
+        'La connexion SSH à {ip} n’a pas eu de réponse à temps : l’appareil est peut-être occupé ou en train de redémarrer. Relancez la vérification dans une minute',
+      ssh_refused: 'root ne se connecte pas en SSH à {ip} avec la clé de cet ordinateur',
+      ssh: 'root se connecte en SSH à {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} Mo libres dans {folder}',
+      no_api: 'Les services de Harmony-NG ne répondent pas sur le Hub',
+      channel_update: 'Canal de mise à jour {channel} : {version} est disponible',
+      channel: 'Canal de mise à jour {channel} : à jour',
+      plugins_stale: 'Plugins conçus pour une autre plateforme, qui ne démarrent pas : {names}',
+      plugins: 'Plugins adaptés à ce système : {count}',
+      no_speed: 'Le test de vitesse n’a pas eu de réponse',
+      speed_slow:
+        'Liaison USB lente : {up} Ko/s à l’envoi, {down} Ko/s à la réception. Branchez le câble sur un port de l’ordinateur lui-même (pas un hub, un dock ou un écran), ou essayez un autre câble de données',
+      speed: 'Liaison : {up} Ko/s à l’envoi, {down} Ko/s à la réception',
+    },
     detect: {
       looking: 'Recherche du Hub',
       ssh_system: 'Le Hub à {ip} répond en SSH (système Linux 6.18)',
@@ -325,7 +401,7 @@ const fr: InstallerCatalog = {
       remote_driver:
         'Installer maintenant le pilote réseau USB de la télécommande ? Windows demande les droits d’administrateur.',
       remote_switch:
-        'La télécommande redémarre sur le système Linux 6.18. Gardez-la chargée et sur son câble USB jusqu’à son retour (environ 20 minutes avec sa sauvegarde). Continuer ?',
+        'La télécommande redémarre sur le système Linux 6.18. Gardez-la chargée et sur son câble USB jusqu’à son retour (10 à 40 minutes avec sa sauvegarde). Continuer ?',
     },
     error: {
       host_key_changed: 'La clé d’hôte SSH de {ip} a changé.',

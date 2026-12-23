@@ -768,6 +768,10 @@ const fr: Catalog = {
       one: '{count} commande ajoutée.',
       other: '{count} commandes ajoutées.',
     },
+    remote_learned: 'Appris sur une télécommande',
+    remote_learned_item: 'Télécommande {slot}, {time}',
+    remote_learned_use: 'Utiliser',
+    remote_learned_refresh: 'Actualiser',
     learn_hint:
       'Tenez la télécommande à 5 à 8 cm du Hub, appuyez sur Apprendre, puis une fois sur la touche.',
     learn_start: 'Apprendre',
@@ -2131,6 +2135,9 @@ const fr: Catalog = {
     port_3: 'Hub et émetteur 1',
     port_5: 'Hub et émetteur 2',
     port_6: 'Émetteurs 1 et 2',
+    output_remote: 'Télécommande RF',
+    output_remote_hint:
+      'La télécommande utilisée envoie le code IR avec son propre émetteur. Pointez-la vers l’appareil. Le Hub et une télécommande qui envoient au même appareil peuvent se gêner.',
     output_hub: 'Hub',
     output_jack: 'Émetteur {n}',
     port_all: 'Tous',
@@ -2804,6 +2811,22 @@ const fr: Catalog = {
     way_back_router: 'Cherchez son adresse dans la liste des appareils de votre routeur.',
     notice_applied:
       'Les réglages IP sont appliqués. Si cette page ne répond plus, ouvrez le Hub à sa nouvelle adresse.',
+    notice_trial: {
+      one: 'Le Hub essaie cette adresse. Si rien ne l’y joint en moins de {count} minute, il revient à ses réglages précédents.',
+      other:
+        'Le Hub essaie cette adresse. Si rien ne l’y joint en moins de {count} minutes, il revient à ses réglages précédents.',
+    },
+    notice_trial_next_start: {
+      one: 'Le Hub essaiera cette adresse à son prochain démarrage. Si rien ne l’y joint en moins de {count} minute, il revient à ses réglages précédents.',
+      other:
+        'Le Hub essaiera cette adresse à son prochain démarrage. Si rien ne l’y joint en moins de {count} minutes, il revient à ses réglages précédents.',
+    },
+    reverted_no_answer:
+      'Le Hub est revenu à ses réglages IP précédents : rien ne l’a joint à l’adresse {ip}.',
+    reverted_in_use:
+      'Le Hub est revenu à ses réglages IP précédents : un autre appareil utilise {ip}.',
+    reverted_interrupted:
+      'Le Hub est revenu à ses réglages IP précédents : il a redémarré pendant l’essai de {ip}.',
     notice_restarting:
       'Le Hub redémarre avec les nouveaux réglages : de retour dans une minute environ.',
     notice_joined:

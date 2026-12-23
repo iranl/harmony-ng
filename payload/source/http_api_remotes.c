@@ -63,6 +63,9 @@ static const char *map_body_problem(const char *body, int *code) {
 #include "utf8_cut.h"
 #include "ha_command.h"
 #include "hub_cmd.h"
+#include "atomic_file.h"
+
+static int ir_learned_route(int client_fd, const char *method, const char *clean_path, const char *body);
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -627,6 +630,16 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
+    }
+
+    /* Routes: /api/ir-learned, codes a screen remote learned (Settings > System > Learn infrared).
+     * POST is hub_rf's (loopback): it adds one; GET lists them, newest first;
+     * DELETE /api/ir-learned/<id> takes one out. Admin only (not on the user role's list). */
+    if (strncmp(clean_path, "/api/ir-learned", 15) == 0 &&
+        (clean_path[15] == '\0' || clean_path[15] == '/')) {
+        int rc = ir_learned_route(client_fd, method, clean_path, body);
+        close(client_fd);
+        return rc;
     }
 
     /* Route: POST /api/rf/status-changed (internal): hub_rf pushes its GET /api/rf/status object
@@ -1739,6 +1752,154 @@ static void key_copy_str(cJSON *o, const char *name, char *out, size_t len) {
     if (j && cJSON_IsString(j) && j->valuestring) snprintf(out, len, "%s", j->valuestring);
 }
 
+/* ---- the inbox of codes learned on screen remotes ---- */
+
+#define IR_LEARNED_FILE "/data/harmony/learned_ir.json"
+#define IR_LEARNED_MAX 20          /* the newest ones are kept */
+#define IR_LEARNED_CODE_MAX 16384  /* hub_rf's limit too (rf_ir_push.c) */
+
+static pthread_mutex_t s_ir_learned_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The inbox, an array (newest first); an empty one when the file is missing or broken */
+static cJSON *ir_learned_load(void) {
+    cJSON *a = NULL;
+    FILE *f = fopen(IR_LEARNED_FILE, "r");
+    if (f) {
+        /* sized by the file, at most the newest IR_LEARNED_MAX codes of the longest kind */
+        struct stat st;
+        size_t cap = IR_LEARNED_MAX * (IR_LEARNED_CODE_MAX + 256);
+        size_t want = fstat(fileno(f), &st) == 0 && st.st_size > 0 && (size_t)st.st_size < cap ? (size_t)st.st_size : cap;
+        char *buf = malloc(want + 1);
+        if (buf) {
+            size_t n = fread(buf, 1, want, f);
+            buf[n] = '\0';
+            a = cJSON_Parse(buf);
+            free(buf);
+        }
+        fclose(f);
+    }
+    if (!cJSON_IsArray(a)) {
+        cJSON_Delete(a);
+        a = cJSON_CreateArray();
+    }
+    return a;
+}
+
+static int ir_learned_save(const cJSON *a) {
+    char *txt = cJSON_PrintUnformatted(a);
+    if (!txt) return -1;
+    int rc = atomic_file_write_str(IR_LEARNED_FILE, txt);
+    free(txt);
+    return rc;
+}
+
+/* A learned raw code: F<carrier hex> then P<hex> and S<hex> parts, nothing else */
+static int ir_learned_code_ok(const char *c) {
+    if (!c || (c[0] != 'F' && c[0] != 'f')) return 0;
+    size_t len = strlen(c);
+    if (len < 4 || len > IR_LEARNED_CODE_MAX) return 0;
+    int parts = 0;
+    for (size_t i = 1; i < len; i++) {
+        char ch = c[i];
+        if (ch == 'P' || ch == 'p' || ch == 'S' || ch == 's') parts++;
+        else if (!isxdigit((unsigned char)ch)) return 0;
+    }
+    return parts >= 2;
+}
+
+static int ir_learned_route(int client_fd, const char *method, const char *clean_path, const char *body) {
+    if (strcmp(method, "POST") == 0 && clean_path[15] == '\0') {
+        char cip[64] = {0};
+        get_client_ip(client_fd, cip, sizeof(cip));
+        if (strcmp(cip, "127.0.0.1") != 0 && strcmp(cip, "::1") != 0 && strcmp(cip, "::ffff:127.0.0.1") != 0) {
+            send_json_error(client_fd, 403, "loopback only");
+            return 1;
+        }
+        cJSON *bj = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        const cJSON *jc = cJSON_GetObjectItemCaseSensitive(bj, "code");
+        const cJSON *js = cJSON_GetObjectItemCaseSensitive(bj, "slot");
+        if (!cJSON_IsString(jc) || !ir_learned_code_ok(jc->valuestring) || !cJSON_IsNumber(js) ||
+            js->valueint < 1 || js->valueint > REMOTE_SLOT_MAX) {
+            cJSON_Delete(bj);
+            send_json_error(client_fd, 400, "slot 1..6 and a learned raw code required");
+            return 1;
+        }
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        char id[32];
+        snprintf(id, sizeof(id), "l%llx", (unsigned long long)tv.tv_sec * 1000ULL + (unsigned long long)(tv.tv_usec / 1000));
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddStringToObject(e, "id", id);
+        int slot = js->valueint;
+        cJSON_AddNumberToObject(e, "slot", slot);
+        cJSON_AddNumberToObject(e, "learnedAt", (double)tv.tv_sec);
+        cJSON_AddStringToObject(e, "code", jc->valuestring);
+        cJSON_Delete(bj);
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        cJSON_InsertItemInArray(a, 0, e);
+        while (cJSON_GetArraySize(a) > IR_LEARNED_MAX) cJSON_DeleteItemFromArray(a, cJSON_GetArraySize(a) - 1);
+        int rc = ir_learned_save(a);
+        cJSON_Delete(a);
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        if (rc != 0) {
+            send_json_error(client_fd, 500, "could not save the learned code");
+            return 1;
+        }
+        /* the event carries the id and slot, not the code: GET /api/ir-learned has it */
+        cJSON *ev = cJSON_CreateObject();
+        if (ev) {
+            cJSON_AddStringToObject(ev, "id", id);
+            cJSON_AddNumberToObject(ev, "slot", slot);
+        }
+        if (ev) hub_events_emit(HUB_EV_IR_LEARNED, ev);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddStringToObject(resp, "id", id);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        return 1;
+    }
+    if (strcmp(method, "GET") == 0 && clean_path[15] == '\0') {
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddItemToObject(resp, "codes", a);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        return 1;
+    }
+    if (strcmp(method, "DELETE") == 0 && clean_path[15] == '/' && clean_path[16]) {
+        const char *id = clean_path + 16;
+        pthread_mutex_lock(&s_ir_learned_lock);
+        cJSON *a = ir_learned_load();
+        int found = 0;
+        for (int i = cJSON_GetArraySize(a) - 1; i >= 0; i--) {
+            const cJSON *jid = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(a, i), "id");
+            if (cJSON_IsString(jid) && strcmp(jid->valuestring, id) == 0) {
+                cJSON_DeleteItemFromArray(a, i);
+                found = 1;
+            }
+        }
+        int rc = found ? ir_learned_save(a) : 0;
+        cJSON_Delete(a);
+        pthread_mutex_unlock(&s_ir_learned_lock);
+        if (!found) send_json_error(client_fd, 404, "no learned code with this id");
+        else if (rc != 0) send_json_error(client_fd, 500, "could not save the inbox");
+        else {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        }
+        return 1;
+    }
+    send_json_error(client_fd, 405, "GET /api/ir-learned, DELETE /api/ir-learned/<id>");
+    return 1;
+}
+
 static void key_channel_handle(const char *msg) {
     static uint32_t s_last_seq = 0;
     cJSON *o = cJSON_Parse(msg);
@@ -1764,6 +1925,12 @@ static void key_channel_handle(const char *msg) {
     int disambig = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
+    /* the remote sent the key's IR code itself (RF_FLAG_IR_SENT): "RF remote" is done, the Hub's
+     * outputs follow its toggle bit */
+    j = cJSON_GetObjectItemCaseSensitive(o, "irSent");
+    int ir_sent = cJSON_IsTrue(j) ? 1 : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "irToggle");
+    int ir_toggle = (ir_sent && cJSON_IsNumber(j)) ? (j->valueint ? 1 : 0) : -1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
     /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
@@ -1823,11 +1990,17 @@ static void key_channel_handle(const char *msg) {
         g_key_trace.path = disambig ? KEY_PATH_DISAMBIG : KEY_PATH_FAST;
         utf8_copy(g_key_trace.button, sizeof(g_key_trace.button), button);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        g_key_slot = slot;
+        g_key_ir_sent = ir_sent;
+        g_key_ir_toggle = ir_toggle;
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
                                             cmd[0] ? cmd : NULL,
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        g_key_slot = 0;
+        g_key_ir_sent = 0;
+        g_key_ir_toggle = -1;
         ha_ctx_pop(hprev);
         cJSON_Delete(key_value);
         key_value = NULL;

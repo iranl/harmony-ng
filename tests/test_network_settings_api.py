@@ -9,14 +9,21 @@
   ethernet.conf stays as it was; a working static setting and the dhcp mode are saved as before;
 - usb_wifi_setup (Wi-Fi setup over USB): on by default in /api/network-status, stored as
   USB_WIFI_SETUP in ethernet.conf, kept when an Ethernet save leaves it out; the same for the
-  USB Wi-Fi adapter switch (usb_wifi_adapter, off by default, USB_WIFI_ADAPTER).
+  USB Wi-Fi adapter switch (usb_wifi_adapter, off by default, USB_WIFI_ADAPTER);
+- a new fixed address is tried before it is kept: the save leaves the previous settings in
+  ethernet.conf.prev for network_manager.sh (test_network_manager_sh.py), another save during the
+  trial gets 409, /api/network-status reports the trial, and a connection to the address is noted.
 
 The daemon runs on a private mock root with --dry-run; nothing on the host is written (the
 refused requests stop before any write).
 """
 
 import os
+import shutil
+import socket
 import sys
+import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, build_mock_lib  # noqa: E402
@@ -32,9 +39,19 @@ def main():
         if not cond:
             failures.append(name)
 
+    def read(path):
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return f.read()
+
     build_mock_lib()
-    with HubHarness(port=PORT) as hub:
+    tmp = tempfile.mkdtemp(prefix="network_settings_")
+    with HubHarness(port=PORT, env={"HARMONY_TEST_TMP_DIR": tmp}) as hub:
         conf = os.path.join(hub.data_dir, "ethernet.conf")
+        prev = conf + ".prev"
+        trial = os.path.join(tmp, "harmony_eth_trial")
+        contact = os.path.join(tmp, "harmony_eth_contact")
 
         for path in ("/api/wifi-save", "/api/wifi-test"):
             st, r = hub.http_post(path, {"ssid": "Home", "password": "short"})
@@ -66,6 +83,50 @@ def main():
 
         st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp", "eth_ip": "not-an-ip"})
         check(st == 200 and 'ETH_MODE="dhcp"' in open(conf).read(), "dhcp mode saved as before", (st, r))
+
+        # a new fixed address leaves the previous settings beside it, for the trial
+        check(not os.path.exists(prev), "dhcp mode drops the settings kept for an address never tried")
+        before = read(conf)
+        st, r = hub.http_post("/api/ethernet-save", good)
+        check(st == 200 and r.get("trial_seconds") == 120, "a new address is announced as tried", (st, r))
+        check(read(prev) == before, "the previous settings are kept", read(prev))
+        st, r = hub.http_post("/api/ethernet-save", dict(good, eth_ip="192.168.1.51"))
+        check(r.get("trial_seconds") == 120 and read(prev) == before,
+              "a second address does not replace them with the first, never tried", read(prev))
+        os.unlink(prev)  # what network_manager.sh does once the address is kept
+        st, r = hub.http_post("/api/ethernet-save", dict(good, eth_ip="192.168.1.51", eth_dns="9.9.9.9", usb_wifi_setup=True))
+        check(st == 200 and "trial_seconds" not in r and not os.path.exists(prev), "the stored address is not tried again", r)
+
+        st, r = hub.http_get("/api/network-status")
+        check("eth_trial" not in r, "no trial reported without one", r.get("eth_trial"))
+        saved = read(conf)
+        for state in ("trying 192.168.1.51 50", "reverting 192.168.1.51 no_answer"):
+            with open(trial, "w") as f:
+                f.write(state + "\n")
+            st, r = hub.http_post("/api/ethernet-save", good)
+            check(st == 409 and read(conf) == saved and not os.path.exists(prev), state + ": another save refused", (st, r))
+            st, r = hub.http_get("/api/network-status")
+            check(r.get("eth_trial") == {"state": "trying", "ip": "192.168.1.51"}, state + ": reported", r.get("eth_trial"))
+        check(not os.path.exists(contact), "a connection to another address is no contact")
+        with open(trial, "w") as f:
+            f.write("trying 127.0.0.1 50\n")
+        hub.http_get("/api/network-status")
+        check(not os.path.exists(contact), "a connection from the Hub itself is no contact")
+        with open(trial, "w") as f:
+            f.write("trying 127.0.0.2 50\n")
+        socket.create_connection(("127.0.0.2", PORT), timeout=5).close()
+        for _ in range(50):
+            if os.path.exists(contact):
+                break
+            time.sleep(0.1)
+        check(os.path.exists(contact), "a connection to the address on trial is noted")
+        with open(trial, "w") as f:
+            f.write("reverted 192.168.1.51 in_use\n")
+        st, r = hub.http_get("/api/network-status")
+        check(r.get("eth_trial") == {"state": "reverted", "ip": "192.168.1.51", "reason": "in_use"},
+              "an address given up is reported with the reason", r.get("eth_trial"))
+        st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp"})
+        check(st == 200 and not os.path.exists(trial), "the next save clears it", (st, r))
 
         # Wi-Fi setup over USB switch: stored in ethernet.conf, kept when a save leaves it out
         st, r = hub.http_get("/api/network-status")
@@ -100,6 +161,7 @@ def main():
             st, r = hub.http_post(path, {"ssid": "Home", "password": "password123", "country": "bad"})
             check(st == 400, path + ": invalid wifi country refused", (st, r))
 
+    shutil.rmtree(tmp, ignore_errors=True)
     if failures:
         print("network settings API: %d FAILED" % len(failures))
         return 1

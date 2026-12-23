@@ -7,13 +7,19 @@
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
 #include "bt_reply.h"
+#include "bt_paths.h"
 
+/* bt_state.h gives this instance's paths; a test that leaves it out gets the default ones */
 #ifndef TLV_DB_PATH
-#define TLV_DB_PATH "/data/harmony/btstack_keys.tlv"
+#define TLV_DB_PATH BT_LEGACY_TLV_DB
 #endif
 #ifndef BT_BD_ADDR_FILE
-#define BT_BD_ADDR_FILE "/data/harmony/bt_bd_addr.conf"
+#define BT_BD_ADDR_FILE BT_LEGACY_BD_ADDR_FILE
 #endif
+#ifndef BT_PENDING_PAIR_FILE
+#define BT_PENDING_PAIR_FILE BT_LEGACY_PENDING_PAIR
+#endif
+
 /* A command left in CMD_FILE longer than this is not run: it was written while hub_btstack was
  * not running (hub_send_btstack_cmd falls back to the file), maybe long ago */
 #define CMD_FILE_MAX_AGE_S 10
@@ -104,7 +110,7 @@ void pairing_mode_off(const char *reason) {
     g_pairing_pages = BT_PAGES_ALL;
     bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
     /* A pairing that never happened must not link its device to the next host that connects */
-    unlink("/tmp/bt_pending_pair_device");
+    unlink(BT_PENDING_PAIR_FILE);
     char msg[128];
     snprintf(msg, sizeof(msg), "Classic HID Host pairing disabled (%s)", reason);
     log_msg(msg);
@@ -1015,7 +1021,11 @@ void init_cmd_socket(void) {
     btstack_run_loop_set_data_source_handler(&g_cmd_sock_ds, &cmd_sock_process);
     btstack_run_loop_add_data_source(&g_cmd_sock_ds);
     btstack_run_loop_enable_data_source_callbacks(&g_cmd_sock_ds, DATA_SOURCE_CALLBACK_READ);
-    log_msg("IPC command socket initialized: " CMD_SOCK);
+    {
+        char imsg[160];
+        snprintf(imsg, sizeof(imsg), "IPC command socket initialized: %s", CMD_SOCK);
+        log_msg(imsg);
+    }
 }
 
 void cleanup_cmd_socket(void) {

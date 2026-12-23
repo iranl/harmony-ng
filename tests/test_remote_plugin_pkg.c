@@ -249,9 +249,13 @@ int main(void) {
     for (int t = RF_MSG_BLOB_START; t <= RF_MSG_PLUGIN_DATA; t++) {
         uint8_t hub[30] = { 0x12, 1, 0x40, (uint8_t)t };
         uint8_t rem[32] = { RF_REPORT_ID, 1, 0x12, 1, 0x40, (uint8_t)t };
-        /* 0x43 is used by none of them: it stays refused */
-        CHECK(rf_is_valid_frame(hub, sizeof(hub)) == (t != 0x43));
-        CHECK(rf_is_valid_frame(rem, sizeof(rem)) == (t != 0x43));
+        /* all of 0x40-0x45: the blob frames, RF_MSG_IR_PLAY (0x43), the plugin frames */
+        CHECK(rf_is_valid_frame(hub, sizeof(hub)));
+        CHECK(rf_is_valid_frame(rem, sizeof(rem)));
+    }
+    {
+        uint8_t hub[30] = { 0x12, 1, 0x40, 0x47 }; /* past RF_MSG_DEVICE_CMD_ICONS: not taken */
+        CHECK(!rf_is_valid_frame(hub, sizeof(hub)));
     }
     CHECK(4 + RF_PLUGIN_DATA_BYTES == 25); /* the 25-byte message payload */
     CHECK(RF_BLOB_MAX_BYTES / RF_BLOB_CHUNK_BYTES < 65536);

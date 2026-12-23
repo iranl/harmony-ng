@@ -17,6 +17,7 @@
     type ActivityControl,
   } from '../../lib/services/activity-control.svelte';
   import { appHubHttp, appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { servedByHub } from '../../lib/services/platform';
@@ -31,6 +32,7 @@
 
   interface Props {
     control?: ActivityControl;
+    hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
      * Creating an activity, editing its on-screen buttons and fixing a failed start are for
@@ -45,6 +47,7 @@
 
   let {
     control = getActivityControl(),
+    hub = getHub(),
     inventory = appInventory(),
     session = appSession(),
     noHub = !servedByHub() && appHubs().activeId === null,
@@ -101,6 +104,7 @@
           activity={running}
           inventory={inventory.devices ?? []}
           {devicesLine}
+          {hub}
           notice={failure}
           {http}
           canEdit={isAdmin}

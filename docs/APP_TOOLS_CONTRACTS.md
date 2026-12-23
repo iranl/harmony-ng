@@ -802,7 +802,7 @@ pub fn write(s: &Session, plan: &ImportPlan) -> Result<WriteOutcome, ImportError
 - Observe: every file of the plan has the release's MD5 on the remote.
 - Way back: a partial upload leaves the old runtime running (no restart); the full way back is manual: the software factory reset (`factory_reset.sh`, `docs/FIRST_INSTALL_REMOTE.md:221-234`) or the hardware one.
 
-**M5.7 `remote_system`** (6.18, experimental on the remote): backup of every UBI volume (about 120 MB, about 20 minutes over USB), files to `kernel6/`, kernel write, wait for the new system, confirm it (`install_remote_kernel6.py`). We split it into steps when we port it; the kernel write has no checkpoint and writes `flash`, after the volume backup of the same run. Way back: automatic, `rollback_remote_kernel6.py` (from the backup, the kept stock kernel, or `kernel2`); manual, Menu and Off.
+**M5.7 `remote_system`** (6.18, experimental on the remote): backup of every UBI volume (about 120 MB, 10 to 40 minutes over USB), files to `kernel6/`, kernel write, wait for the new system, confirm it (`install_remote_kernel6.py`). We split it into steps when we port it; the kernel write has no checkpoint and writes `flash`, after the volume backup of the same run. Way back: automatic, `rollback_remote_kernel6.py` (from the backup, the kept stock kernel, or `kernel2`); manual, Menu and Off.
 
 **M5.8 `remote_pair`**
 - Preconditions: a Harmony-NG Hub reachable with an admin login or token; a free or chosen slot (1 to 6).

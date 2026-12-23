@@ -759,6 +759,10 @@ const nl: Catalog = {
       one: '{count} opdracht toegevoegd.',
       other: '{count} opdrachten toegevoegd.',
     },
+    remote_learned: 'Geleerd op een afstandsbediening',
+    remote_learned_item: 'Afstandsbediening {slot}, {time}',
+    remote_learned_use: 'Gebruiken',
+    remote_learned_refresh: 'Vernieuwen',
     learn_hint:
       'Houd de afstandsbediening 5 tot 8 cm van de Hub, druk op Leren en dan één keer op de toets.',
     learn_start: 'Leren',
@@ -2127,6 +2131,9 @@ const nl: Catalog = {
     port_3: 'Hub en zender 1',
     port_5: 'Hub en zender 2',
     port_6: 'Zenders 1 en 2',
+    output_remote: 'RF-afstandsbediening',
+    output_remote_hint:
+      'De afstandsbediening die je indrukt, zendt de IR-code met haar eigen zender. Richt haar op het apparaat. Hub en afstandsbediening die naar hetzelfde apparaat zenden, kunnen elkaar storen.',
     output_hub: 'Hub',
     output_jack: 'Zender {n}',
     port_all: 'Alle',
@@ -2799,6 +2806,21 @@ const nl: Catalog = {
     way_back_router: 'Zoek zijn adres in de apparatenlijst van je router.',
     notice_applied:
       'De IP-instellingen zijn toegepast. Als deze pagina niet meer antwoordt, open de Hub op zijn nieuwe adres.',
+    notice_trial: {
+      one: 'De Hub probeert dit adres. Als niets hem daar binnen {count} minuut bereikt, gaat hij terug naar de vorige instellingen.',
+      other:
+        'De Hub probeert dit adres. Als niets hem daar binnen {count} minuten bereikt, gaat hij terug naar de vorige instellingen.',
+    },
+    notice_trial_next_start: {
+      one: 'De Hub probeert dit adres vanaf de volgende start. Als niets hem daar binnen {count} minuut bereikt, gaat hij terug naar de vorige instellingen.',
+      other:
+        'De Hub probeert dit adres vanaf de volgende start. Als niets hem daar binnen {count} minuten bereikt, gaat hij terug naar de vorige instellingen.',
+    },
+    reverted_no_answer: 'De Hub is terug op de vorige IP-instellingen: niets bereikte hem op {ip}.',
+    reverted_in_use:
+      'De Hub is terug op de vorige IP-instellingen: een ander apparaat gebruikt {ip}.',
+    reverted_interrupted:
+      'De Hub is terug op de vorige IP-instellingen: hij startte opnieuw op tijdens het proberen van {ip}.',
     notice_restarting:
       'De Hub herstart met de nieuwe instellingen: over ongeveer een minuut terug.',
     notice_joined:

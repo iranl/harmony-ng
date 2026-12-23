@@ -758,6 +758,10 @@ const nb: Catalog = {
       one: '{count} kommando er lagt til.',
       other: '{count} kommandoer er lagt til.',
     },
+    remote_learned: 'Lært på en fjernkontroll',
+    remote_learned_item: 'Fjernkontroll {slot}, {time}',
+    remote_learned_use: 'Bruk',
+    remote_learned_refresh: 'Oppdater',
     learn_hint:
       'Hold fjernkontrollen 5 til 8 cm fra huben, trykk på Lær inn og trykk deretter én gang på tasten.',
     learn_start: 'Lær inn',
@@ -2102,6 +2106,9 @@ const nb: Catalog = {
     port_3: 'Huben og sender 1',
     port_5: 'Huben og sender 2',
     port_6: 'Sender 1 og 2',
+    output_remote: 'RF-fjernkontroll',
+    output_remote_hint:
+      'Fjernkontrollen du trykker på, sender IR-koden fra sin egen sender. Pek den mot enheten. Hub og fjernkontroll som sender til samme enhet, kan forstyrre hverandre.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',
@@ -2765,6 +2772,22 @@ const nb: Catalog = {
     way_back_router: 'Finn adressen i ruterens liste over enheter.',
     notice_applied:
       'IP-innstillingene er tatt i bruk. Hvis denne siden slutter å svare, åpne huben på den nye adressen.',
+    notice_trial: {
+      one: 'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
+    notice_trial_next_start: {
+      one: 'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
+    reverted_no_answer:
+      'Huben gikk tilbake til de forrige IP-innstillingene: ingenting nådde den på {ip}.',
+    reverted_in_use:
+      'Huben gikk tilbake til de forrige IP-innstillingene: en annen enhet bruker {ip}.',
+    reverted_interrupted:
+      'Huben gikk tilbake til de forrige IP-innstillingene: den startet på nytt mens den prøvde {ip}.',
     notice_restarting:
       'Huben starter på nytt med de nye innstillingene: tilbake om omtrent ett minutt.',
     notice_joined:

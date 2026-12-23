@@ -97,6 +97,8 @@ const nl: InstallerCatalog = {
       'Het Linux 6.18-systeem wordt geschreven: houd de afstandsbediening aan de USB-kabel. Dit deel wordt nooit afgebroken.',
     stopping_uncut:
       'Stopt zodra het Linux 6.18-systeem is geschreven: houd het apparaat tot dan aangesloten.',
+    slow_link:
+      'De USB-verbinding is traag ({rate} KB/s): een back-up kan een uur duren. Steek de kabel in een poort van de computer zelf, niet in een hub, dock of monitor, of probeer een andere datakabel.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -143,6 +145,10 @@ const nl: InstallerCatalog = {
     unpaired_hint:
       'Open op de afstandsbediening Settings > System > RF Pairing & Link > Start Pairing to Hub en klik daarna binnen 30 seconden op Koppelen in de web-app van de Hub (Instellingen > Afstandsbedieningen).',
     finish: 'Voltooien',
+    no_rollback:
+      'De back-up is overgeslagen: zonder back-up kan deze Hub niet terug naar de firmware van Logitech.',
+    no_rollback_remote:
+      'Een back-up is overgeslagen: zonder die back-up kan deze afstandsbediening niet terug naar de originele firmware.',
   },
   remote: {
     open: 'Afstandsbediening installeren',
@@ -157,7 +163,7 @@ const nl: InstallerCatalog = {
     root_hint:
       'Een afstandsbediening met de originele firmware, eenmalig: geeft deze computer toegang en bewaart de originele bestanden.',
     kernel6_hint:
-      'Het systeem waarop de Harmony-NG-interface draait: de eerste keer ongeveer 20 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
+      'Het systeem waarop de Harmony-NG-interface draait: de eerste keer 10 tot 40 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
     deploy_hint: 'De interface van de afstandsbediening, bijgewerkt bij elke nieuwe versie.',
     next_remote:
       'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en begin opnieuw. Installeer bij elke nieuwe Harmony-NG-versie elke afstandsbediening opnieuw: stappen die al gedaan zijn, worden overgeslagen.',
@@ -166,6 +172,8 @@ const nl: InstallerCatalog = {
     guide: 'Handleiding afstandsbedieningen',
     start: 'Op deze afstandsbediening installeren',
     stopped: 'De installatie van de afstandsbediening is gestopt.',
+    plug_direct:
+      'In een poort van de computer zelf: een hub, dock of monitor kan de back-up erg traag maken',
   },
   failed: {
     title: 'De installatie is gestopt',
@@ -175,6 +183,34 @@ const nl: InstallerCatalog = {
     unsupported_version:
       'Dit installatieprogramma is nieuwer dan deze app. Gebruik de app uit dezelfde Harmony-NG-release.',
     no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
+  },
+  backup: {
+    skip: 'Back-up overslaan',
+    skip_hint_hub:
+      'Alleen voor een Hub waarvan je de originele firmware al hebt bewaard. Het installatieprogramma vraagt het voordat het zonder back-up verdergaat.',
+    skip_hint_remote:
+      'Staat er al een volledige back-up van het systeem van deze afstandsbediening op deze computer, dan wordt die bewaard. Zo niet, dan vraagt het installatieprogramma het voordat het verdergaat.',
+  },
+  diagnose: {
+    help: 'Werkt er iets niet?',
+    hint: 'Controleer de verbinding met de Hub en de afstandsbediening, zonder iets te installeren',
+    open: 'Diagnose',
+    title: 'Diagnose',
+    intro:
+      'Controleert deze computer, en de Hub en de afstandsbediening die hij bereikt. Daarop wordt niets geïnstalleerd of gewijzigd.',
+    computer: 'Deze computer',
+    hub: 'Hub',
+    remote: 'Afstandsbediening',
+    status_ok: 'OK',
+    status_warn: 'Let op',
+    status_fail: 'Probleem',
+    running: 'Bezig met controleren… Bij een trage verbinding kan dit een minuut duren.',
+    again: 'Opnieuw controleren',
+    export: 'Rapport exporteren',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Rapport opgeslagen in {path}',
+    report_hint:
+      'Het rapport bevat deze resultaten en het foutopsporingslogboek, ook dat van de laatste installatie. Er staat geen wachtwoord in, maar wel de namen en netwerkadressen van je Hubs: lees het voordat je het aan een openbare melding toevoegt.',
   },
   hub: {
     address: 'Hub-adres voor de volgende run: {address}',
@@ -212,6 +248,47 @@ const nl: InstallerCatalog = {
     unknown: 'Er ging iets mis: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'De OpenSSH-client is niet gevonden ({missing})',
+      ssh_key: 'SSH-sleutel {name}',
+      no_ssh_key:
+        'Geen SSH-sleutel van Harmony-NG op deze computer: de eerste installatie maakt er een',
+      hub_no_usb: 'Geen Hub via USB',
+      hub_usb: 'Hub via USB',
+      hub_usb_ng: 'Hub via USB, met Harmony-NG',
+      hubs: 'Op het netwerk: {names}',
+      no_hubs: 'Geen Hub heeft op het netwerk geantwoord',
+      remote_no_usb: 'Geen afstandsbediening via USB',
+      remote_hid: 'Afstandsbediening via USB, originele firmware {version}',
+      remote_driver:
+        'Afstandsbediening via USB, maar deze computer heeft geen stuurprogramma voor het USB-netwerk',
+      remote_usb: 'Afstandsbediening via USB, op het USB-netwerk',
+      remote_address:
+        'De USB-netwerkadapter heeft alleen het adres {ip}, waarmee de afstandsbediening niet bereikbaar is',
+      address: 'USB-netwerkadapter op {ip}',
+      ssh_silent:
+        '{ip} antwoordt niet via SSH (originele firmware nog niet geopend, of bezig met herstarten)',
+      ssh_key_changed:
+        'De SSH-hostsleutel van {ip} is gewijzigd sinds deze computer hem voor het laatst zag',
+      ssh_timeout:
+        'De SSH-login op {ip} kreeg niet op tijd antwoord: het apparaat is misschien bezig of start opnieuw. Controleer over een minuut opnieuw',
+      ssh_refused: 'root kan niet via SSH inloggen op {ip} met de sleutel van deze computer',
+      ssh: 'root logt via SSH in op {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB vrij in {folder}',
+      no_api: 'De services van Harmony-NG antwoorden niet op de Hub',
+      channel_update: 'Updatekanaal {channel}: {version} is beschikbaar',
+      channel: 'Updatekanaal {channel}: bijgewerkt',
+      plugins_stale: 'Plug-ins voor een ander platform, die niet starten: {names}',
+      plugins: 'Plug-ins die bij dit systeem passen: {count}',
+      no_speed: 'De snelheidstest kreeg geen antwoord',
+      speed_slow:
+        'Trage USB-verbinding: {up} KB/s heen, {down} KB/s terug. Steek de kabel in een poort van de computer zelf (niet in een hub, dock of monitor), of probeer een andere datakabel',
+      speed: 'Verbinding: {up} KB/s heen, {down} KB/s terug',
+    },
     detect: {
       looking: 'Zoeken naar de Hub',
       ssh_system: 'De Hub op {ip} antwoordt via SSH (Linux 6.18-systeem)',
@@ -324,7 +401,7 @@ const nl: InstallerCatalog = {
       remote_driver:
         'Het USB-netwerkstuurprogramma voor de afstandsbediening nu installeren? Windows vraagt om beheerdersrechten.',
       remote_switch:
-        'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (ongeveer 20 minuten met de back-up). Doorgaan?',
+        'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (10 tot 40 minuten met de back-up). Doorgaan?',
     },
     error: {
       host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',

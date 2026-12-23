@@ -762,6 +762,10 @@ const it: Catalog = {
       one: '{count} comando aggiunto.',
       other: '{count} comandi aggiunti.',
     },
+    remote_learned: 'Appreso su un telecomando',
+    remote_learned_item: 'Telecomando {slot}, {time}',
+    remote_learned_use: 'Usa',
+    remote_learned_refresh: 'Aggiorna',
     learn_hint: 'Tieni il telecomando a 5–8 cm dall’Hub, premi Impara, poi il tasto una volta.',
     learn_start: 'Impara',
     learn_again: 'Impara di nuovo',
@@ -2112,6 +2116,9 @@ const it: Catalog = {
     port_3: 'Hub ed emettitore 1',
     port_5: 'Hub ed emettitore 2',
     port_6: 'Emettitori 1 e 2',
+    output_remote: 'Telecomando RF',
+    output_remote_hint:
+      'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
     output_hub: 'Hub',
     output_jack: 'Emettitore {n}',
     port_all: 'Tutti',
@@ -2779,6 +2786,22 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
+    notice_trial: {
+      one: 'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    notice_trial_next_start: {
+      one: 'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    reverted_no_answer:
+      'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
+    reverted_in_use:
+      'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'L’Hub è tornato alle impostazioni IP precedenti: si è riavviato mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',

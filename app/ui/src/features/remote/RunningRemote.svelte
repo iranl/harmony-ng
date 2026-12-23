@@ -2,7 +2,7 @@
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
@@ -13,10 +13,12 @@
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import ActivityStates from './ActivityStates.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
   import { mappedKeys, readRemoteMaps } from './mapped-keys';
@@ -38,6 +40,8 @@
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
+    /** The live state of the devices, for the state strip. */
+    hub: Pick<HubStore, 'connection' | 'deviceStates'>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -56,6 +60,7 @@
     activity,
     inventory,
     devicesLine,
+    hub,
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
@@ -89,6 +94,14 @@
   });
   let switchOpen = $state(false);
   let editing = $state(false);
+  let editButton = $state<HTMLButtonElement>();
+
+  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
+  async function closeEditor(): Promise<void> {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
 </script>
 
 <div class="running">
@@ -141,9 +154,10 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => (editing = false)}
+      onclose={() => void closeEditor()}
     />
   {:else}
+    <ActivityStates {devices} {hub} />
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
@@ -178,7 +192,9 @@
 
 {#snippet edit()}
   <IconButton
+    bind:element={editButton}
     aria-label={t('remote_edit.open')}
+    title={t('remote_edit.open')}
     icon={editGlyph}
     disabled={editing}
     onclick={() => (editing = true)}

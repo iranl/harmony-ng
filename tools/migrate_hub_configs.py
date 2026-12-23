@@ -793,6 +793,11 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
 
         cp = d.get("ControlPort")
         control_port = _int(cp, 7, keep_zero=True)
+        # A stock IR device with ControlPort 0 was sent by the handheld remote only: the
+        # "RF remote" output (bit 0x80, IR_PORT_REMOTE). Only here, from a stock
+        # account: in a Harmony-NG config 0 means "no outputs" on purpose.
+        if clean_type == "IR" and control_port == 0:
+            control_port = 0x80
 
         inter_device = _int(d.get("InterDeviceDelay"), 500)
         inter_key = _int(d.get("InterKeyDelay"), 100)

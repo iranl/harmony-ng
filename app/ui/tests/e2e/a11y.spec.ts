@@ -8,7 +8,7 @@ import { a11yHub } from './support/a11y-hub.ts';
  * with a text it shows only once its data is in: the audit never reads a load error or "not found".
  */
 const screens: Record<string, string> = {
-  '/remote': 'More keys',
+  '/remote': 'TV · On',
   '/activities': 'Listen to Music',
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',
