@@ -219,6 +219,8 @@ python3 "$SCRIPT_DIR/test_update_apply.py"
 # cut at each copy and each rename: the Hub starts with all old or all new programs (finish_install.sh)
 python3 "$SCRIPT_DIR/test_update_switch.py"
 python3 "$SCRIPT_DIR/test_update_kernel6.py"
+# usb_boot.sh (the systems on a USB stick U-Boot-NG boots) and /api/usb-boot in a host sandbox
+python3 "$SCRIPT_DIR/test_usb_boot.py"
 python3 "$SCRIPT_DIR/test_update_platform_guard.py"
 python3 "$SCRIPT_DIR/test_update_time64_crossing.py"
 
