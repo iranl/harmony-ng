@@ -509,6 +509,19 @@ void rf_send_help_answer(const char *dev_id, bool on) {
     printf("[*] RF TX HELP_ANSWER: %s is %s\n", dev_id, on ? "on" : "off");
 }
 
+void rf_send_fix_request(uint8_t op, const char *act_id, const char *dev_id, uint8_t nr) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = op;
+    strncpy((char *)&payload[1], act_id, 12);
+    strncpy((char *)&payload[13], dev_id, 8);
+    payload[21] = nr;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_FIX_REQUEST, ++g_tx_seq, 0, payload, 22);
+    rf_send_frame(&f);
+    printf("[*] RF TX FIX_REQUEST: op=%u act=%s dev=%s nr=%u\n", op, act_id, dev_id, nr);
+}
+
 void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;

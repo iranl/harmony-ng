@@ -605,6 +605,24 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "refused", "abgelehnt", "refuse", "geweigerd", "rechazado", "rifiutato", "נדחה" },
     /* STR_WHY_NOT_CONFIRMED: the device's state says otherwise */
     { "not confirmed", "nicht bestaetigt", "non confirme", "niet bevestigd", "no confirmado", "non confermato", "לא אושר" },
+    /* STR_FIX_LOADING: the list of single fixes of Help */
+    { "Checking the devices...", "Pruefe die Geraete...", "Controle des appareils...", "Apparaten controleren...", "Comprobando dispositivos...", "Controllo i dispositivi...", "בודק את המכשירים..." },
+    /* STR_FIX_ALL: the first row: the whole Help */
+    { "Everything", "Alles", "Tout", "Alles", "Todo", "Tutto", "הכול" },
+    /* STR_FIX_ALL_HINT */
+    { "Send all commands again", "Alle Befehle erneut senden", "Renvoyer les commandes", "Alle opdrachten opnieuw", "Reenviar los comandos", "Reinvia tutti i comandi", "שליחת כל הפקודות שוב" },
+    /* STR_FIX_POWER: a fix that switches the device on, before its hint */
+    { "Switch on", "Einschalten", "Allumer", "Aanzetten", "Encender", "Accendi", "הפעלה" },
+    /* STR_FIX_IS_OFF */
+    { "it is off", "ist aus", "il est eteint", "staat uit", "esta apagado", "e spento", "כבוי" },
+    /* STR_FIX_ON_INPUT: %s is the input the device is on */
+    { "on %s", "auf %s", "sur %s", "op %s", "en %s", "su %s", "על %s" },
+    /* STR_FIX_UNKNOWN */
+    { "state unknown", "Zustand unbekannt", "etat inconnu", "status onbekend", "estado desconocido", "stato sconosciuto", "מצב לא ידוע" },
+    /* STR_FIX_SENDING */
+    { "Sending...", "Sende...", "Envoi...", "Verzenden...", "Enviando...", "Invio...", "שולח..." },
+    /* STR_FIX_NO_LIST: the Hub answered, but its list of single fixes did not come */
+    { "The list of fixes could not be loaded", "Die Liste konnte nicht geladen werden", "La liste n'a pas pu etre chargee", "De lijst kon niet worden geladen", "No se pudo cargar la lista", "Impossibile caricare l'elenco", "לא ניתן היה לטעון את הרשימה" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */
