@@ -10,7 +10,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ACTIVITIES */
     { "Activities", "Aktivitaeten", "Activites", "Activiteiten", "Actividades", "Attivita", "פעילויות" },
     /* STR_DEVICES */
-    { "Devices", "Geraete", "Dispositifs", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
+    { "Devices", "Geraete", "Appareils", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
     /* STR_COMMANDS */
     { "Commands", "Befehle", "Commandes", "Opdrachten", "Comandos", "Comandi", "פקודות" },
     /* STR_SETTINGS */
@@ -476,9 +476,21 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Off", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
     /* STR_HOME_KEY */
     { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home", "כפתור הבית" },
+    /* STR_DEVICES_KEY */
+    { "Devices key", "Geraete-Taste", "Touche Appareils", "Apparaten-toets", "Tecla Dispositivos", "Tasto Dispositivi", "כפתור מכשירים" },
 
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+    /* STR_KEY_HINT_DEVICES_ACTIVITIES */
+    { "Devices key: activity list", "Geraete-Taste: Liste", "Touche Appareils: liste", "Apparaten-toets: activiteiten", "Tecla Dispositivos: actividades", "Tasto Dispositivi: attivita", "כפתור מכשירים: רשימת פעילויות" },
+    /* STR_KEY_HINT_HOME_DEVICES */
+    { "Home key: all devices", "Home-Taste: alle Geraete", "Touche Accueil: appareils", "Home-toets: apparaten", "Tecla Inicio: todos", "Tasto Home: tutti", "כפתור הבית: כל המכשירים" },
+    /* STR_KEY_HINT_STAR */
+    { "Star key: activity list", "Stern-Taste: Liste", "Touche Etoile: liste", "Ster-toets: lijst", "Tecla Estrella: lista", "Tasto Stella: elenco", "כפתור כוכב: רשימת פעילויות" },
+    /* STR_KEY_HINT_MENU_STAR */
+    { "Gear or hold Star: menu", "Zahnrad/Halten: Menue", "Engrenage/maintien: menu", "Tandwiel/vasthouden: menu", "Engranaje/mantener: menu", "Ingranaggio/tieni: menu", "גלגל שיניים או החזק כוכב" },
+    /* STR_ORIGINAL_MENU_HINT_STAR */
+    { "Footer or hold Star: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על כוכב" },
     /* STR_ACTIVITY_OVERVIEW */
     { "Activity", "Aktivitaet", "Activite", "Activiteit", "Actividad", "Attivita", "פעילות" },
     /* STR_WAIT_FOR_HUB */
@@ -517,7 +529,46 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
     /* STR_SNAP_ROWS */
-    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
+    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },    /* STR_IR_LEARN */
+    { "Learn infrared", "Infrarot lernen", "Apprendre infrarouge", "Infrarood leren", "Aprender infrarrojo", "Apprendi infrarossi", "לימוד אינפרא-אדום" },
+    /* STR_IR_LEARN_UNAVAILABLE */
+    { "This remote cannot learn infrared", "Diese Fernbedienung kann kein Infrarot lernen", "Cette telecommande ne peut pas apprendre", "Deze afstandsbediening kan niet leren", "Este mando no puede aprender", "Questo telecomando non puo apprendere", "השלט הזה לא יכול ללמוד אינפרא-אדום" },
+    /* STR_IR_LEARN_POINT */
+    { "Point another remote at this one", "Andere Fernbedienung hierauf richten", "Pointez une autre telecommande ici", "Richt een andere afstandsbediening hierop", "Apunte otro mando hacia este", "Punta un altro telecomando verso questo", "כוונו שלט אחר אל השלט הזה" },
+    /* STR_IR_LEARN_PRESS_ONCE */
+    { "and press a key once", "und eine Taste einmal druecken", "et appuyez une fois sur une touche", "en druk een keer op een toets", "y pulse una tecla una vez", "e premi un tasto una volta", "ולחצו פעם אחת על מקש" },
+    /* STR_IR_LEARN_PRESS_AGAIN */
+    { "Received: press the same key again", "Empfangen: dieselbe Taste noch einmal", "Recu: appuyez encore sur la meme touche", "Ontvangen: druk nog eens op dezelfde toets", "Recibido: pulse la misma tecla otra vez", "Ricevuto: premi di nuovo lo stesso tasto", "התקבל: לחצו שוב על אותו מקש" },
+    /* STR_IR_LEARN_WEAK */
+    { "Too weak or too short: come closer", "Zu schwach oder zu kurz: naeher heran", "Trop faible ou trop court: rapprochez", "Te zwak of te kort: kom dichterbij", "Muy debil o corto: acerquese", "Troppo debole o breve: avvicinati", "חלש או קצר מדי: התקרבו" },
+    /* STR_IR_LEARN_SECONDS */
+    { "%d s left", "Noch %d s", "Encore %d s", "Nog %d s", "Quedan %d s", "Ancora %d s", "נותרו %d שניות" },
+    /* STR_IR_LEARN_LEARNED */
+    { "Code learned", "Code gelernt", "Code appris", "Code geleerd", "Codigo aprendido", "Codice appreso", "הקוד נלמד" },
+    /* STR_IR_LEARN_DETAILS */
+    { "%u kHz, %u frames, %u ms", "%u kHz, %u Rahmen, %u ms", "%u kHz, %u trames, %u ms", "%u kHz, %u frames, %u ms", "%u kHz, %u tramas, %u ms", "%u kHz, %u frame, %u ms", "%u קה\"ץ, %u מסגרות, %u מ\"ש" },
+    /* STR_IR_LEARN_SEND */
+    { "Send from this remote", "Von hier senden", "Envoyer depuis ici", "Vanaf hier zenden", "Enviar desde aqui", "Invia da qui", "שליחה מהשלט הזה" },
+    /* STR_IR_LEARN_AGAIN */
+    { "Learn again", "Neu lernen", "Apprendre a nouveau", "Opnieuw leren", "Aprender de nuevo", "Apprendi di nuovo", "ללמוד שוב" },
+    /* STR_IR_LEARN_SAVE */
+    { "Save to Hub", "Im Hub speichern", "Enregistrer sur le Hub", "Opslaan op Hub", "Guardar en el Hub", "Salva sull'Hub", "שמירה ברכזת" },
+    /* STR_IR_LEARN_SAVING */
+    { "Sending to the Hub...", "Wird an den Hub gesendet...", "Envoi au Hub...", "Wordt naar Hub gestuurd...", "Enviando al Hub...", "Invio all'Hub...", "שולח לרכזת..." },
+    /* STR_IR_LEARN_SAVED */
+    { "Sent: add it to a device in the web UI", "Gesendet: in der Web-UI einem Geraet zuweisen", "Envoye: ajoutez-le a un appareil (WebUI)", "Verzonden: voeg toe aan apparaat (WebUI)", "Enviado: anadalo a un equipo (WebUI)", "Inviato: aggiungilo a un dispositivo (WebUI)", "נשלח: הוסיפו אותו למכשיר בממשק האינטרנט" },
+    /* STR_IR_LEARN_SAVED_LATER */
+    { "Kept here: sent when the Hub is back", "Hier gespeichert: folgt, wenn der Hub da ist", "Garde ici: envoye au retour du Hub", "Hier bewaard: volgt als Hub terug is", "Guardado aqui: se envia al volver el Hub", "Salvato qui: inviato al ritorno dell'Hub", "נשמר כאן: יישלח כשהרכזת תחזור" },
+    /* STR_IR_LEARN_TIMEOUT */
+    { "No signal received", "Kein Signal empfangen", "Aucun signal recu", "Geen signaal ontvangen", "No se recibio senal", "Nessun segnale ricevuto", "לא התקבל אות" },
+    /* STR_IR_LEARN_FAILED */
+    { "Learning failed", "Lernen fehlgeschlagen", "Echec de l'apprentissage", "Leren mislukt", "Fallo al aprender", "Apprendimento non riuscito", "הלימוד נכשל" },
+    /* STR_IR_LEARN_NO_RECEIVER */
+    { "The infrared receiver gives no signal", "Der Infrarot-Empfaenger liefert kein Signal", "Le recepteur infrarouge ne donne rien", "De infraroodontvanger geeft geen signaal", "El receptor infrarrojo no da senal", "Il ricevitore infrarossi non da segnale", "מקלט האינפרא-אדום לא נותן אות" },
+    /* STR_IR_LEARN_SEND_FAILED */
+    { "Could not send", "Senden nicht moeglich", "Envoi impossible", "Kan niet zenden", "No se pudo enviar", "Invio non riuscito", "לא ניתן לשלוח" },
+    /* STR_IR_LEARN_DONE */
+    { "Done", "Fertig", "Termine", "Klaar", "Listo", "Fatto", "סיום" },
     /* STR_APPS: the Apps picker of remote plugins (docs/REMOTE_PLUGINS.md) */
     { "Apps", "Apps", "Apps", "Apps", "Apps", "App", "אפליקציות" },
     /* STR_APPS_NONE */

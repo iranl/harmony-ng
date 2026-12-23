@@ -14,6 +14,7 @@
   import { bindingValueSpec, formValue, valueText } from '../../devices/ha-value';
   import { commandChoices } from '../../settings/remotes/command-options';
   import {
+    commandMissing,
     commandStep,
     DEFAULT_DELAY_MS,
     DEFAULT_HOLD_MS,
@@ -178,7 +179,8 @@
       onchange={setKind}
     />
     {#if kind === 'command'}
-      <div class="wide">
+      <!-- `data-missing`: where the editor takes the user when Save finds the step incomplete. -->
+      <div class="wide" data-missing={!device}>
         <SelectField
           label={t('terms.device')}
           options={deviceOptions}
@@ -186,7 +188,7 @@
           onchange={setDevice}
         />
       </div>
-      <div class="wide">
+      <div class="wide" data-missing={commandMissing(step)}>
         <SelectField
           label={t('terms.command')}
           options={commandOptions}

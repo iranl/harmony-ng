@@ -89,6 +89,8 @@ You can configure IP assignment in the web app under **Settings**, **Network**, 
 
 The settings are stored on the Hub in `/data/harmony/ethernet.conf`, one `KEY=value` per line: `ETH_ENABLED` (`1` or `0`; with `0` the USB port stays in device mode), `ETH_FALLBACK_WIFI` (`1` or `0`; with `0` a lost Ethernet link does not move the address to Wi-Fi), `ETH_MODE` (`dhcp` or `static`), `ETH_IP`, `ETH_NETMASK`, `ETH_GATEWAY` and `ETH_DNS` (one or several servers, separated by commas or spaces), and `USB_WIFI_SETUP` (`1` or `0`, Wi-Fi setup over USB, section 5). Without the file the Hub uses Ethernet with DHCP, falls back to Wi-Fi, and offers the USB setup.
 
+**A new fixed address is tried before it is kept**, on Ethernet and on Wi-Fi. The Hub keeps it once its gateway answers, or once you open the Hub at the new address. Without either in 2 minutes, or when another device already uses the address, the Hub goes back to its previous settings by itself, and **Settings**, **Network** says so. With **Save** the trial waits for the next start. Without a gateway in the settings, open the Hub at the new address within the 2 minutes. During the trial the previous settings are in `ethernet.conf.trial` (`ethernet.conf.prev` while the trial waits for the next start); a Hub that loses power meanwhile starts with them. `/tmp/harmony-network.log` has the details.
+
 > [!TIP]
 > **Static IP Recommended**: Configuring a **Static IP** matching your Hub's Wi-Fi IP address provides zero-drop failover. When you plug in or unplug the Ethernet cable, the Hub switches interfaces and announces its MAC via Gratuitous ARP without waiting for a DHCP server lease.
 

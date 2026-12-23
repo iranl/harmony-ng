@@ -328,10 +328,14 @@ class Installer(ToolSteps):
         said = line.decode("utf-8", "replace").strip()
         if speed := link_speed.parse(said):
             self.speed = speed
+            if self.current in self.ui.said:
+                self.tool_progress(speed=speed)
             if speed["slow"]:
                 self.ui.log("warn", link_speed.HINT.format(rate=min(speed["up_kbps"], speed["down_kbps"])))
         elif said == backup_skip.SKIPPED_NONE:
             self.rollback = "none"
+        elif said.startswith(backup_skip.SKIPPED_KEPT):   # which one, for the user
+            self.ui.log("info", said)
 
     def wait_for_remote(self) -> usb_state.UsbState:
         """The USB state once the remote answers (in USB HID mode, or on its USB network over SSH or its
@@ -544,7 +548,7 @@ class Installer(ToolSteps):
         if self.stock:
             if not self.ui.prompt("switch", "confirm",
                                   text("prompt.remote_switch", "The remote restarts on the Linux 6.18 system. Keep it "
-                                       "charged and on its USB cable until it is back (about 20 minutes with its "
+                                       "charged and on its USB cable until it is back (10 to 40 minutes with its "
                                        "backup). Continue?"), default=False):
                 raise Cancelled("switch")
             self.ui.step("kernel6", "start", text("kernel6.remote_preparing", "Installing what the switch needs on "

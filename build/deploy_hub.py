@@ -1278,7 +1278,8 @@ class HubDeployer:
     def programs_shortage(self, files: list[ProgramFile]) -> str:
         """Why the new copy of every file does not fit on flash beside the installed ones, with the
         margins of update.sh's install_room_check(); "" when it does, or when the Hub cannot tell."""
-        df = self.run_ssh(df_cmd("/data/harmony")).stdout.strip()
+        # not /data/harmony, on the same partition: a first deploy has not made it yet
+        df = self.run_ssh(df_cmd("/data")).stdout.strip()
         free_kb, _ = parse_space_reply(f"{df} 0")
         if free_kb is None:
             print("[!] Free space on the Hub's flash unknown: not checked.")

@@ -3405,6 +3405,50 @@ paths:
         '503':
           description: No IR receiver, or it could not be set up
 
+  /api/ir-learned:
+    get:
+      tags:
+        - Hardware & IR
+      summary: Codes learned on a screen remote (the inbox), newest first, at most 20
+      description: Admin only. The event ir_learned says a new one came in (docs/API.md 5.2b).
+      responses:
+        '200':
+          description: The inbox
+          content:
+            application/json:
+              example:
+                ok: true
+                codes:
+                  - {id: "l19b4c2f1a20", slot: 2, learnedAt: 1766400000, code: "F9470P0156S00AB..."}
+    post:
+      tags:
+        - Hardware & IR
+      summary: Add a learned code (hub_rf only, loopback)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, code]
+              properties:
+                slot: {type: integer, minimum: 1, maximum: 6}
+                code: {type: string, description: "Harmony raw timings F<carrier>P..S.."}
+      responses:
+        '200': {description: Kept}
+        '400': {description: Not a slot or not a raw code}
+        '403': {description: Not from the loopback}
+  /api/ir-learned/{id}:
+    delete:
+      tags:
+        - Hardware & IR
+      summary: Take a learned code out of the inbox
+      description: Admin only.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Removed}
+        '404': {description: No code with this id}
   /api/ir-test-learned:
     post:
       tags:
@@ -5573,7 +5617,7 @@ paths:
       tags:
         - Network & MQTT
       summary: Configure USB Ethernet adapter
-      description: Also available as POST /ethernet. Every save rewrites the whole ethernet.conf. A field left out gets its default, not its stored value, so send every field each time; only usb_wifi_setup left out keeps its stored value.
+      description: Also available as POST /ethernet. Every save rewrites the whole ethernet.conf. A field left out gets its default, not its stored value, so send every field each time; only usb_wifi_setup left out keeps its stored value. A new fixed address is tried first (trial_seconds in the answer); the Hub goes back to the previous settings when neither its gateway answers nor a device reaches it there. 409 while an address is on trial.
       requestBody:
         required: true
         content:
@@ -5609,11 +5653,14 @@ paths:
                   ok: {type: boolean}
                   message: {type: string}
                   package_install: {type: boolean, description: "true when turning usb_wifi_adapter on started the install of the usb-wifi driver package (GET /api/kernel-packages shows it); left out otherwise"}
+                  trial_seconds: {type: integer, description: "only when the save brings a new fixed address: how long the Hub tries it, now with apply or at the next boot, before it goes back to the previous settings (eth_trial in GET /api/network-status)"}
               example:
                 ok: true
                 message: Ethernet configuration saved
         '400':
           description: Static values that cannot work (the error says which, for example "Static mode needs a valid IPv4 address"), or no usable body (Invalid parameters)
+        '409':
+          description: A fixed address is on trial; nothing is saved
         '500':
           description: The settings could not be saved
 
