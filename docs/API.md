@@ -2718,9 +2718,10 @@ without a state source, or whose state is `unknown`, is handled as if there were
   offs is one sequence, the power ons with the start sequence the other, each with its background steps.
 - A device that was on already needs no warm-up: the `Warmup delay` step is as long as the longest warm-up
   of the devices that were switched on.
-- When the Hub switched a device on a moment ago (a key of a remote or a request, then the start; or a
-  switch that this one takes over), the rest of its warm-up and of all delays and `Delay` steps of the
-  sequence is waited, counted from that command. That holds for any device, with a state source or without.
+- When the Hub switched a device on a moment ago (a key of a remote, a request or the power request of
+  one device (4.4b), also a cancelled one, then the start; or a switch that this one takes over), the rest
+  of its warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
+  That holds for any device, with a state source or without.
 - It gives one `activity_progress` frame (10.9) and one `device_command` event (14), both with `result`
   `skipped` and a `reason`: `already on`, `already off` or `already on <input>`. The `Delay` steps that
   go with it give no frame, so step numbers can jump.
