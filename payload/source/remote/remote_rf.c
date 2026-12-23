@@ -792,11 +792,12 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, the long-press pulse, and IR
-     * sending and learning (remote_ir.h, set at run time); payload[9]: RF_CAP9_*; payload[10]: the
-     * remote plugin (app) API, payload[11]: the theme package API (0 on the stock kernel).
+    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, Home Assistant devices, the
+     * long-press pulse, and IR sending and learning (remote_ir.h, set at run time); payload[9]:
+     * RF_CAP9_*; payload[10]: the remote plugin (app) API, payload[11]: the theme package API (0 on
+     * the stock kernel).
      * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
-    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
     payload[9] = RF_CAP9_DEVICE_ICONS;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();

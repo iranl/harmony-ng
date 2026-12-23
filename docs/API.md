@@ -4250,7 +4250,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   setting then stays (also through the remote's settings backup and a save of the remote settings)
   until a later start can give the keys, and no new config version is made. An older map with its
   activities at the top level gets an `"activities"` object first.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. On the page of a `HomeAssistant` device they act the same, but a `slider` or a `select` shows its name and value without an icon (HARMONY_RF_PROTOCOL.md 5.3). When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
@@ -6119,7 +6119,7 @@ catalog (12.2), the exported devices with the rules for the other writers and th
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
 `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote that does not report
-`RF_CAP_HA_DEVICES` (12.3 "Remotes"; `remote_ui` follows in its own change), and a change of
+`RF_CAP_HA_DEVICES` (12.3 "Remotes"; the touchscreen remotes' `remote_ui` does), and a change of
 them alone asks for a sync only when a remote takes them. The fixed `value` of 4.6 and
 the key maps (12.4 "Fixed values in bindings") is implemented too. The capability `ha_bridge`
 (`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work
