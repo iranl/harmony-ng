@@ -55,11 +55,13 @@ class Release(unittest.TestCase):
 
     def run_with(self, releases: list[dict] | None) -> str:
         """Runs the command against these releases (None: GitHub cannot be reached)"""
-        (self.dir / "releases").write_text(json.dumps(releases))
+        pages = [releases[i:i + 100] for i in range(0, len(releases), 100)] if releases else [[]]
+        (self.dir / "releases").write_text(json.dumps(pages))
         (self.dir / "history").write_text(json.dumps([OLD]))
         gh = ("exit 1" if releases is None else
               f'case "$*" in *releases/assets/7) cat "{self.dir}/history";; '
-              f'"api repos/{SLUG}/releases?"*) cat "{self.dir}/releases";; *) exit 1;; esac')
+              f'"api --paginate --slurp repos/{SLUG}/releases?per_page=100") cat "{self.dir}/releases";; '
+              '*) exit 1;; esac')
         (self.dir / "bin/gh").write_text(f"#!/bin/sh\n{gh}\n")
         (self.dir / "bin/gh").chmod(0o755)
         return subprocess.run(["bash", "-e", "-c", self.command], check=True, cwd=self.dir, text=True,
@@ -76,6 +78,10 @@ class Release(unittest.TestCase):
                        release({"name": "sha256sums.txt", "id": 9}),
                        release({"name": app_size.ASSET, "id": 7}),
                        release({"name": app_size.ASSET, "id": 8})])
+        self.assertEqual(self.history(), [OLD, {"version": "4.2.0", **NEW}])
+
+    def test_finds_the_history_past_the_first_page_of_releases(self):
+        self.run_with([release(prerelease=True)] * 100 + [release({"name": app_size.ASSET, "id": 7})])
         self.assertEqual(self.history(), [OLD, {"version": "4.2.0", **NEW}])
 
     def test_the_first_one_starts_the_history(self):
@@ -102,6 +108,7 @@ class Notes(unittest.TestCase):
     def test_first_recorded_release_and_none(self):
         self.assertIn("whole app 660.4 KiB in 130 files.\n", self.text([{"version": "4.2.0", **NEW}]))
         self.assertNotIn("New app, gzipped", self.text(None))
+        self.assertNotIn("New app, gzipped", self.text([]))
 
 
 if __name__ == "__main__":
