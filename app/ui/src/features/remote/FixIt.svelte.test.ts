@@ -5,6 +5,7 @@ import { setLocale } from '../../lib/i18n/index.svelte';
 import type { ActivityHelpDevice } from '../../lib/services/activities';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { activityHelpFixture, helpTvFixture } from '../../test/fixtures/activityHelp';
+import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
 import FixIt from './FixIt.svelte';
 
@@ -66,7 +67,7 @@ describe('FixIt', () => {
     expect(await screen.findByText('Sent to TV.')).toBeInTheDocument();
   });
 
-  it('reads the list again after a fix, on a new device state and when the Hub is done', async () => {
+  it('reads the list again after a fix, on a new power or input and when the Hub is done', async () => {
     const { answer, list, push, user } = setup();
     await user.click(within(await card('TV')).getByRole('button', { name: 'Switch to HDMI 1' }));
     await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
@@ -74,7 +75,7 @@ describe('FixIt', () => {
     answer([
       { ...helpTvFixture, input: { ...helpTvFixture.input, observed: 'HDMI 1', needed: false } },
     ]);
-    push({ deviceStates: {} });
+    push({ deviceStates: { '2001': deviceStateOnFixture } });
     await vi.waitFor(() =>
       expect(screen.getByRole('button', { name: 'Switch to HDMI 1' })).toHaveAccessibleDescription(
         'Already selected',
@@ -82,6 +83,20 @@ describe('FixIt', () => {
     );
     push({ activityState: activityState('1001', 2) });
     expect(list).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves the Hub alone when only the volume or what plays changes', async () => {
+    const { list, push } = setup();
+    await card('TV');
+    push({ deviceStates: { '2001': deviceStateOnFixture } });
+    expect(list).toHaveBeenCalledTimes(2);
+
+    push({ deviceStates: { '2001': { ...deviceStateOnFixture, volume: 0.4 } } });
+    push({ deviceStates: { '2001': { ...deviceStateOnFixture, playing: 'paused', app: null } } });
+    expect(list).toHaveBeenCalledTimes(2);
+
+    push({ deviceStates: { '2001': { ...deviceStateOnFixture, power: 'off' } } });
+    expect(list).toHaveBeenCalledTimes(3);
   });
 
   it('sends everything again for an admin, and names the toggles left out', async () => {
@@ -125,7 +140,7 @@ describe('FixIt', () => {
     const { list, push, user } = setup();
     await card('TV');
     list.mockRejectedValueOnce(new HubError('http', 'Activity is not running', { status: 409 }));
-    push({ deviceStates: {} });
+    push({ deviceStates: { '2001': deviceStateOnFixture } });
 
     expect(await screen.findByText('This activity is no longer running.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Retry' }));

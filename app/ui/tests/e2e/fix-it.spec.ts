@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { ActivityHelpList } from '../../src/lib/services/activities.ts';
 import { activityHelpFixture, helpTvFixture } from '../../src/test/fixtures/activityHelp.ts';
+import { deviceStateOnFixture } from '../../src/test/fixtures/deviceState.ts';
 import { activityState, fakeHub } from './fake-hub.ts';
 
 /** The Fix it sheet of the Remote tab (docs/UI_DESIGN.md 7.3) on each window class. */
@@ -56,7 +57,7 @@ for (const width of [360, 768, 1024, 1440]) {
         { ...helpTvFixture, input: { ...helpTvFixture.input, observed: 'HDMI 1', needed: false } },
       ],
     };
-    hub.send({ type: 'device_state', devices: [{ device: '2001', removed: true }] });
+    hub.send({ type: 'device_state', devices: [deviceStateOnFixture] });
     await expect(input).toHaveAccessibleDescription('Already selected');
 
     await page.keyboard.press('Escape');

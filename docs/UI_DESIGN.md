@@ -323,9 +323,9 @@ card per device with the fixes that apply ("It's off", "Switch to HDMI 2"), each
 ("Already on", "State unknown"), and "Resend everything that's needed" on top, for admins only
 (API.md 11.5). A fix the state says is needed is filled; one it says is not needed is dimmed, still
 usable; an unknown state is no problem to point at. The sheet stays open after a fix, says what the
-Hub answered, and reads the list again when a device's state changes or the Hub has sent its
-commands. A power key left out of a resend, because it is a toggle and the state is unknown, is sent
-with that device's "It's off".
+Hub answered, and reads the list again when a device's power or input changes or the Hub has sent
+its commands. A power key left out of a resend, because it is a toggle and the state is unknown, is
+sent with that device's "It's off".
 
 **Power** turns the activity off at once, without a confirmation, as the remote's Off key does.
 

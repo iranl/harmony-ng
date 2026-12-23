@@ -58,10 +58,17 @@
     }
   }
 
-  // Read on opening, then again with each new device state and each step of the Hub's own state,
-  // the end of a power fix included.
+  /** The part of the devices' states the list is made of: a new volume or title changes no fix. */
+  const observed = $derived(
+    JSON.stringify(
+      Object.values(hub.deviceStates).map(({ device, power, input }) => [device, power, input]),
+    ),
+  );
+
+  // Read on opening, then again when a device's power or input changes and with each step of the
+  // Hub's own state, the end of a power fix included.
   $effect(() => {
-    void hub.deviceStates;
+    void observed;
     void hub.activityState;
     untrack(() => void load());
   });
