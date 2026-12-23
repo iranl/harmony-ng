@@ -43,6 +43,7 @@ const nl: Catalog = {
     bt_remote: 'Bluetooth-afstandsbediening',
     gallery: 'Componentengalerij',
     placeholder: 'Dit scherm is nog niet beschikbaar.',
+    hidden_devices: 'Verborgen apparaten',
     ir_lab: 'IR-lab',
     capture_monitor: 'Ontvangstmonitor',
     bt_keyboard: 'Bluetooth-toetsenbord',
@@ -121,7 +122,9 @@ const nl: Catalog = {
     views: 'Apparaatweergaven',
     none: 'Er staan nog geen apparaten op deze Hub.',
     all_hidden:
-      'Alle apparaten zijn verborgen in dit tabblad. Zet "Verbergen in tabblad Apparaten" uit in de apparaatinstellingen om er een te tonen.',
+      'Alle apparaten zijn verborgen in dit tabblad. Zet "Verbergen in Apparaten" uit in de apparaatinstellingen om er een te tonen.',
+    hidden_count: 'Verborgen apparaten ({count})',
+    none_hidden: 'Er is geen apparaat verborgen in het tabblad Apparaten.',
     no_match: 'Geen apparaat of opdracht komt overeen met "{query}".',
     no_command_match: 'Geen opdracht komt overeen met "{query}".',
     no_commands: 'Dit apparaat heeft nog geen opdrachten.',

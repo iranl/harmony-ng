@@ -43,6 +43,7 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    hidden_devices: 'Ausgeblendete Geräte',
     ir_lab: 'IR-Labor',
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
@@ -121,7 +122,9 @@ const de: Catalog = {
     views: 'Geräteansichten',
     none: 'Auf diesem Hub gibt es noch keine Geräte.',
     all_hidden:
-      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „Im Tab Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „In Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+    hidden_count: 'Ausgeblendete Geräte ({count})',
+    none_hidden: 'Kein Gerät ist im Tab Geräte ausgeblendet.',
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',

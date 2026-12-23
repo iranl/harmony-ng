@@ -183,6 +183,17 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/devices/tools/CaptureMonitorScreen.svelte'),
   },
   {
+    // Before the device's route, whose `:id` would take `hidden`.
+    name: 'hidden-devices',
+    pattern: '/devices/hidden',
+    tab: 'devices',
+    titleKey: 'screen.hidden_devices',
+    subPage: true,
+    parent: '/devices',
+    wide: 'expanded',
+    load: () => import('../../features/devices/HiddenDevicesScreen.svelte'),
+  },
+  {
     name: 'device',
     pattern: '/devices/:id',
     tab: 'devices',

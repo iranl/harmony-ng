@@ -43,6 +43,7 @@ const fr: Catalog = {
     bt_remote: 'Télécommande Bluetooth',
     gallery: 'Galerie de composants',
     placeholder: "Cet écran n'est pas encore disponible.",
+    hidden_devices: 'Appareils masqués',
     ir_lab: 'Labo IR',
     capture_monitor: 'Moniteur de capture',
     bt_keyboard: 'Clavier Bluetooth',
@@ -121,7 +122,9 @@ const fr: Catalog = {
     views: 'Vues de l’appareil',
     none: 'Il n’y a encore aucun appareil sur ce Hub.',
     all_hidden:
-      'Tous les appareils sont masqués dans cet onglet. Décochez « Masquer dans l’onglet Appareils » dans les réglages de l’appareil pour en afficher un.',
+      'Tous les appareils sont masqués dans cet onglet. Décochez « Masquer dans Appareils » dans les réglages de l’appareil pour en afficher un.',
+    hidden_count: 'Appareils masqués ({count})',
+    none_hidden: 'Aucun appareil n’est masqué dans l’onglet Appareils.',
     no_match: 'Aucun appareil ni aucune commande ne correspond à « {query} ».',
     no_command_match: 'Aucune commande ne correspond à « {query} ».',
     no_commands: 'Cet appareil n’a pas encore de commande.',

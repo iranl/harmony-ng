@@ -43,6 +43,7 @@ const es: Catalog = {
     bt_remote: 'Mando Bluetooth',
     gallery: 'Galería de componentes',
     placeholder: 'Esta pantalla aún no está disponible.',
+    hidden_devices: 'Dispositivos ocultos',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor de captura',
     bt_keyboard: 'Teclado Bluetooth',
@@ -120,7 +121,9 @@ const es: Catalog = {
     views: 'Vistas del dispositivo',
     none: 'Todavía no hay dispositivos en este Hub.',
     all_hidden:
-      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en la pestaña Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+    hidden_count: 'Dispositivos ocultos ({count})',
+    none_hidden: 'Ningún dispositivo está oculto en la pestaña Dispositivos.',
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',

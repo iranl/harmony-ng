@@ -43,6 +43,7 @@ const nb: Catalog = {
     bt_remote: 'Bluetooth-fjernkontroll',
     gallery: 'Komponentgalleri',
     placeholder: 'Denne skjermen er ikke tilgjengelig ennå.',
+    hidden_devices: 'Skjulte enheter',
     ir_lab: 'IR-lab',
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
@@ -121,7 +122,9 @@ const nb: Catalog = {
     views: 'Enhetsvisninger',
     none: 'Det er ingen enheter på denne huben ennå.',
     all_hidden:
-      'Alle enheter er skjult i denne fanen. Fjern «Skjul i fanen Enheter» i enhetsinnstillingene for å vise en.',
+      'Alle enheter er skjult i denne fanen. Fjern «Skjul i Enheter» i enhetsinnstillingene for å vise en.',
+    hidden_count: 'Skjulte enheter ({count})',
+    none_hidden: 'Ingen enhet er skjult i fanen Enheter.',
     no_match: 'Ingen enhet eller kommando samsvarer med «{query}».',
     no_command_match: 'Ingen kommando samsvarer med «{query}».',
     no_commands: 'Denne enheten har ingen kommandoer ennå.',

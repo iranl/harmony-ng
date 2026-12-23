@@ -43,6 +43,7 @@ const it: Catalog = {
     bt_remote: 'Telecomando Bluetooth',
     gallery: 'Galleria dei componenti',
     placeholder: 'Questa schermata non è ancora disponibile.',
+    hidden_devices: 'Dispositivi nascosti',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor di cattura',
     bt_keyboard: 'Tastiera Bluetooth',
@@ -121,7 +122,9 @@ const it: Catalog = {
     views: 'Viste del dispositivo',
     none: 'Non ci sono ancora dispositivi su questo Hub.',
     all_hidden:
-      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi nella scheda Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi in Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+    hidden_count: 'Dispositivi nascosti ({count})',
+    none_hidden: 'Nessun dispositivo è nascosto nella scheda Dispositivi.',
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
