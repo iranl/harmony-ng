@@ -804,24 +804,22 @@ static int kernel_knows_ubootng(int mfg) {
     return strncmp(base ? base + 1 : link, "partition-mfg@", 14) == 0;
 }
 
-/* reads all of /dev/mtdN into a new buffer; its size in *size */
-static uint8_t *mtd_read_all(int n, uint32_t *size) {
+/* /dev/mtdN: its size in *size and, with buf, len bytes from off (0 on success). A 32 MB Hub has
+ * about 10 MB free with the services stopped: ubootng-install reads only the bytes it uses. */
+static int mtd_read_at(int n, uint32_t off, void *buf, uint32_t len, uint32_t *size) {
     char dev[32];
     struct mtd_info_user mi;
     snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
     int fd = open(dev, O_RDONLY);
     if (fd < 0 || ioctl(fd, MEMGETINFO, &mi) != 0) {
         if (fd >= 0) close(fd);
-        return NULL;
+        return -1;
     }
-    uint8_t *buf = malloc(mi.size);
-    if (buf && pread(fd, buf, mi.size, 0) != (ssize_t)mi.size) {
-        free(buf);
-        buf = NULL;
-    }
-    close(fd);
     *size = mi.size;
-    return buf;
+    int rc = 0;
+    if (buf && len && ((uint64_t)off + len > mi.size || pread(fd, buf, len, off) != (ssize_t)len)) rc = -1;
+    close(fd);
+    return rc;
 }
 
 static int open_part(int n, int dry, struct flash_part *part) {
@@ -853,7 +851,7 @@ static int run_ubootng_install(int argc, char **argv) {
     const char *image = argv[1 + dry];
     char err[160];
     int rc = 3, written = 0, staged = 0;
-    uint8_t *ung = NULL, *kbuf = NULL, *kbuf2 = NULL, *kimg = NULL, *root = NULL;
+    uint8_t *ung = NULL, *kimg = NULL, *root = NULL;
     struct flash_part kp = { .fd = -1 }, k2p = { .fd = -1 };
 
     /* 1. the U-Boot-NG image */
@@ -919,22 +917,17 @@ static int run_ubootng_install(int argc, char **argv) {
         goto out;
     }
 
-    /* 3. the installed kernel (kernel + kernel2) and root file system, read back and checked */
-    uint32_t ks = 0, ks2 = 0, rs = 0;
-    kbuf = mtd_read_all(k, &ks);
-    kbuf2 = mtd_read_all(k2, &ks2);
-    root = mtd_read_all(r, &rs);
-    if (!kbuf || !kbuf2 || !root) {
-        fprintf(stderr, "ubootng-install: cannot read the kernel or root partition\n");
+    /* 3. the installed kernel (kernel + kernel2) and root file system, read back and checked:
+     * the kernel's own length and the root's bytes_used, never the whole partitions */
+    uint32_t ks = 0, ks2 = 0, rs = 0, klen = 0, rlen = 0;
+    uint8_t hdr[64];
+    if (mtd_read_at(k, 0, hdr, sizeof(hdr), &ks) || mtd_read_at(k2, 0, NULL, 0, &ks2)) {
+        fprintf(stderr, "ubootng-install: cannot read the kernel partitions\n");
         goto out;
     }
-    kimg = malloc((size_t)ks + ks2);
-    if (!kimg) { fprintf(stderr, "ubootng-install: out of memory\n"); goto out; }
-    memcpy(kimg, kbuf, ks);
-    memcpy(kimg + ks, kbuf2, ks2);
-    uint32_t klen = ubootng_uimage_len(kimg, (size_t)ks + ks2);
-    if (klen == 0 || klen > ks + ks2 || uimage_check(kimg, klen, err, sizeof(err)) != 0) {
-        fprintf(stderr, "ubootng-install: the installed kernel: %s\n", klen ? err : "not a uImage");
+    klen = ubootng_uimage_len(hdr, sizeof(hdr));
+    if (klen == 0 || klen > ks + ks2) {
+        fprintf(stderr, "ubootng-install: the installed kernel: %s\n", klen ? "longer than its partitions" : "not a uImage");
         goto out;
     }
     if (klen > UBOOTNG_KERNEL_MAX) {
@@ -942,16 +935,43 @@ static int run_ubootng_install(int argc, char **argv) {
                 (unsigned)klen, UBOOTNG_KERNEL_MAX);
         goto out;
     }
+    kimg = malloc(klen);
+    if (!kimg) { fprintf(stderr, "ubootng-install: out of memory\n"); goto out; }
+    uint32_t in_k = klen < ks ? klen : ks;
+    if (mtd_read_at(k, 0, kimg, in_k, &ks) || mtd_read_at(k2, 0, kimg + in_k, klen - in_k, &ks2)) {
+        fprintf(stderr, "ubootng-install: cannot read the kernel partitions\n");
+        goto out;
+    }
+    if (uimage_check(kimg, klen, err, sizeof(err)) != 0) {
+        fprintf(stderr, "ubootng-install: the installed kernel: %s\n", err);
+        goto out;
+    }
+    uint8_t sb[48];
+    if (mtd_read_at(r, 0, sb, sizeof(sb), &rs)) {
+        fprintf(stderr, "ubootng-install: cannot read the root partition\n");
+        goto out;
+    }
     uint64_t used = 0;
-    if (rs >= 48) for (int i = 7; i >= 0; i--) used = used << 8 | root[40 + i];   /* bytes_used, LE */
-    uint32_t rlen = (uint32_t)((used + 4095) & ~4095ull);
-    if (used == 0 || rlen > rs || squashfs_check(root, rlen, SQUASHFS_XZ, err, sizeof(err)) != 0) {
-        fprintf(stderr, "ubootng-install: the installed root file system: %s\n", used ? err : "no squashfs");
+    for (int i = 7; i >= 0; i--) used = used << 8 | sb[40 + i];   /* bytes_used, LE */
+    if (used == 0 || used > rs) {
+        fprintf(stderr, "ubootng-install: the installed root file system: no squashfs\n");
+        goto out;
+    }
+    rlen = (uint32_t)((used + 4095) & ~4095ull);
+    if (rlen > rs) {
+        fprintf(stderr, "ubootng-install: the installed root file system: longer than its partition\n");
         goto out;
     }
     if (rlen > UBOOTNG_ROOT_SIZE) {
         fprintf(stderr, "ubootng-install: the root file system (%u bytes) is over the U-Boot-NG root "
                         "partition (%u)\n", (unsigned)rlen, UBOOTNG_ROOT_SIZE);
+        goto out;
+    }
+    root = malloc(rlen);
+    if (!root) { fprintf(stderr, "ubootng-install: out of memory\n"); goto out; }
+    err[0] = 0;
+    if (mtd_read_at(r, 0, root, rlen, &rs) || squashfs_check(root, rlen, SQUASHFS_XZ, err, sizeof(err)) != 0) {
+        fprintf(stderr, "ubootng-install: the installed root file system: %s\n", err[0] ? err : "cannot read it");
         goto out;
     }
     struct stat st;
@@ -1014,8 +1034,6 @@ out:
     if (kp.fd >= 0) close(kp.fd);
     if (k2p.fd >= 0) close(k2p.fd);
     free(ung);
-    free(kbuf);
-    free(kbuf2);
     free(kimg);
     free(root);
     return rc;
