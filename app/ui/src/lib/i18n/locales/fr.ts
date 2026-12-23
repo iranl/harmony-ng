@@ -2811,6 +2811,22 @@ const fr: Catalog = {
     way_back_router: 'Cherchez son adresse dans la liste des appareils de votre routeur.',
     notice_applied:
       'Les réglages IP sont appliqués. Si cette page ne répond plus, ouvrez le Hub à sa nouvelle adresse.',
+    notice_trial: {
+      one: 'Le Hub essaie cette adresse. Si rien ne l’y joint en moins de {count} minute, il revient à ses réglages précédents.',
+      other:
+        'Le Hub essaie cette adresse. Si rien ne l’y joint en moins de {count} minutes, il revient à ses réglages précédents.',
+    },
+    notice_trial_next_start: {
+      one: 'Le Hub essaiera cette adresse à son prochain démarrage. Si rien ne l’y joint en moins de {count} minute, il revient à ses réglages précédents.',
+      other:
+        'Le Hub essaiera cette adresse à son prochain démarrage. Si rien ne l’y joint en moins de {count} minutes, il revient à ses réglages précédents.',
+    },
+    reverted_no_answer:
+      'Le Hub est revenu à ses réglages IP précédents : rien ne l’a joint à l’adresse {ip}.',
+    reverted_in_use:
+      'Le Hub est revenu à ses réglages IP précédents : un autre appareil utilise {ip}.',
+    reverted_interrupted:
+      'Le Hub est revenu à ses réglages IP précédents : il a redémarré pendant l’essai de {ip}.',
     notice_restarting:
       'Le Hub redémarre avec les nouveaux réglages : de retour dans une minute environ.',
     notice_joined:

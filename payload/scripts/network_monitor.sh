@@ -155,6 +155,7 @@ run_monitor() {
           ;;
       esac
     fi
+    trial_check
   done
 }
 

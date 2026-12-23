@@ -2833,6 +2833,22 @@ const de: Catalog = {
     way_back_router: 'Seine Adresse steht in der Geräteliste Ihres Routers.',
     notice_applied:
       'Die IP-Einstellungen sind angewendet. Wenn diese Seite nicht mehr antwortet, öffnen Sie den Hub unter seiner neuen Adresse.',
+    notice_trial: {
+      one: 'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    notice_trial_next_start: {
+      one: 'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    reverted_no_answer:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Unter {ip} wurde er nicht erreicht.',
+    reverted_in_use:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
+    reverted_interrupted:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Er wurde beim Ausprobieren von {ip} neu gestartet.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:
