@@ -1,5 +1,6 @@
 import { appHubHttp } from '../../lib/services/app-hub';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initRemoteLayout, createRemoteLayoutStore } from '../../lib/design/remote-layout.svelte';
@@ -511,11 +512,8 @@ describe('RunningRemote', () => {
       const keypad = within(await findKeypad());
       const volumeUp = keypad.getByRole('button', { name: 'Volume up' });
 
-      // The maps come after the keypad: its preview says when the key follows them.
-      await vi.waitFor(async () => {
-        await fireEvent.pointerEnter(volumeUp, { pointerType: 'mouse' });
-        expect(screen.getByText('Volume up → Living Room TV · VolumeUp')).toBeInTheDocument();
-      });
+      await fireEvent.pointerEnter(volumeUp, { pointerType: 'mouse' });
+      expect(screen.getByText('Volume up → Living Room TV · VolumeUp')).toBeInTheDocument();
       await user.click(volumeUp);
       await user.click(keypad.getByRole('button', { name: 'Volume down' }));
 
@@ -560,6 +558,44 @@ describe('RunningRemote', () => {
         ),
       );
     });
+
+    it.each([
+      ['answer', ['Stop', 'Replay']],
+      ['fail', ['Replay']],
+    ] as const)(
+      'shows no key before the maps, read after the layout, %s: none moves then',
+      async (end, playback) => {
+        // Stop is found by no name: only the map gives the activity one.
+        const box = { ...streamer, commands: ['Halt', 'SkipBack'] };
+        const stop = { action: 'device_cmd', deviceId: box.id, command: 'Halt' };
+        const { http } = setup({
+          devices: [box],
+          maps: { 1: { activities: { [movieActivity.id]: { Stop: stop } } } },
+        });
+        const answer = http.get.getMockImplementation()!;
+        let release = () => {};
+        const held = new Promise<void>((done) => (release = done));
+        http.get.mockImplementation(async (path: string) => {
+          if (path !== '/api/rf-mapping?slot=1') return answer(path);
+          await held;
+          if (end === 'fail') throw new Error('no answer');
+          return answer(path);
+        });
+
+        await vi.waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/rf-mapping?slot=1'));
+        const read = http.get.mock.calls.findIndex(([path]) => path === '/api/ui-remote-layout');
+        await http.get.mock.results[read]!.value;
+        await tick();
+        expect(screen.queryByRole('group', { name: 'Keypad' })).toBeNull();
+
+        release();
+        const section = within(await findKeypad()).getByRole('region', { name: 'Playback' });
+        const keys = within(section).getAllByRole('button');
+        expect(keys.map((key) => key.getAttribute('aria-label') ?? key.textContent)).toEqual(
+          playback,
+        );
+      },
+    );
 
     it('keeps the guess when the remotes cannot be read', async () => {
       const { sends, user, http } = setup({ maps: { 1: volumeToTv } });

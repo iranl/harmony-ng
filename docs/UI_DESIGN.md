@@ -283,8 +283,9 @@ the first answer wins, key by key:
 3. **Guess:** a command named like the key, on the device whose type or name suggests it (a
    receiver for the volume, a TV for the channels).
 
-The remotes' maps are read once per remote screen. Until they answer, or when no remote is
-paired or the maps cannot be read, the keys keep the guess, with no error on screen.
+The remotes' maps are read once per remote screen. The keys show once these maps and the saved
+layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
+read, the keys keep the guess, with no error on screen.
 
 The **on-screen buttons editor** (the pencil, admins) lists the activity's More keys buttons,
 then the keypad's keys, each with what it sends and where that comes from ("changed here",

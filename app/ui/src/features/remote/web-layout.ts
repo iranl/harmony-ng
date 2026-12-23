@@ -223,7 +223,8 @@ export function sectionTitle({ title, preset }: WebSection): string | null {
 
 /**
  * A stored key, with what it sends: its own command, else what the app's key of that role sends.
- * One whose device or command is gone sends nothing; null for a slot this app cannot read.
+ * When its device or command is gone, a button sends nothing, and a key of the app's is the plain
+ * one again: its name and its colour were for that command. Null for a slot this app cannot read.
  */
 function webKey(cell: WebKey, bindings: KeyBindings, devices: readonly Device[]): RemoteKey | null {
   const own = typeof cell.command === 'string' ? savedKey(cell as LayoutButton, devices) : null;
@@ -233,6 +234,7 @@ function webKey(cell: WebKey, bindings: KeyBindings, devices: readonly Device[])
   }
   const role = cell.key;
   const key = roleKey(role, bindings);
+  if (typeof cell.command === 'string' && !own) return key;
   const binding = own?.binding ?? key.binding;
   const command = own?.binding?.command;
   const caption =

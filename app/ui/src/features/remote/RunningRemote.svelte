@@ -87,13 +87,13 @@
   const devices = $derived(activityDevices(activity, inventory));
   const visibleDevices = $derived(devices.filter((d) => !d.hideInDevicesTab));
   // The paired remotes' maps, read once: the activity's keys follow its Buttons step (section
-  // 7.4) over the devices' guess. Until they answer, and when they cannot be read, the guess.
-  let maps = $state.raw<readonly RemoteSlotMap[]>([]);
+  // 7.4) over the devices' guess, which is all there is when they cannot be read.
+  let maps = $state.raw<readonly RemoteSlotMap[] | null>(null);
   async function loadMaps(): Promise<void> {
     maps = await readRemoteMaps(http);
   }
   void loadMaps();
-  const mapped = $derived(mappedKeys(maps, activity.id, inventory));
+  const mapped = $derived(mappedKeys(maps ?? [], activity.id, inventory));
   const bindings = $derived({ ...bindKeys(devices), ...mapped.keys });
   const split = $derived(initRemoteLayout().preference === 'split');
   // The legacy default's keys of the keypad stay in a saved grid for the legacy remotes, unlisted.
@@ -184,6 +184,7 @@
       layoutKey={layoutKey('activity', activity.id)}
       keypadCell={layoutDefault.keypadCell}
       {bindings}
+      bound={maps !== null}
       numberDevice={mapped.numberDevice}
       {http}
       {sender}

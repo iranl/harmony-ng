@@ -214,6 +214,31 @@ describe('the web remote’s layout', () => {
     ]);
   });
 
+  it('gives a key back its own look when its command is gone, but keeps a renamed one', () => {
+    const look = { label: 'Netflix', variant: 'danger', holdRepeat: true };
+    const keys = [
+      { key: 'guide', deviceId: '9999', command: 'Netflix', ...look },
+      { key: 'info', deviceId: tv.id, command: 'Netflix', ...look },
+      { key: 'home', ...look },
+    ];
+    const mute = { deviceId: '9999', command: 'Night', label: 'Night' };
+    const plain = remoteOf({});
+    const remote = remoteOf({
+      web_activity_1: { block: { keys: { mute } }, sections: [{ keys }] },
+    });
+
+    expect(remote.key('guide')).toEqual(plain.key('guide'));
+    expect(remote.key('info')).toEqual(plain.key('info'));
+    expect(remote.block!.mute).toEqual(plain.block!.mute);
+    expect(remote.key('home')).toEqual({
+      ...plain.key('home'),
+      label: 'Netflix',
+      captioned: true,
+      tint: 'red',
+      repeats: true,
+    });
+  });
+
   it('does not fail on a record it cannot read', () => {
     const records = [
       null,

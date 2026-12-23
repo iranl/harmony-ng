@@ -47,6 +47,8 @@
     keypadCell?: (button: LayoutButton, slot: number) => boolean;
     /** The keys before the saved layout's: the devices' guess when left out. */
     bindings?: KeyBindings;
+    /** False while `bindings` can still change: a key they gain would move the others. */
+    bound?: boolean;
     /** The number pad's device until another is picked, by id. */
     numberDevice?: string | null;
     /** Buttons next to More keys, on an Expanded window. */
@@ -62,6 +64,7 @@
     wide,
     keypadCell,
     bindings: given,
+    bound = true,
     numberDevice,
     moreActions,
   }: Props = $props();
@@ -137,7 +140,7 @@
         action={{ label: t('actions.retry'), onclick: () => void loadLayout() }}
       />
     {/if}
-    {#if read}
+    {#if read && bound}
       <Keypad {remote} {split} wide={wide.current} {sender} onpreview={(text) => (preview = text)}>
         {#snippet status()}<SendStatus {sender} {preview} />{/snippet}
         {#snippet actions()}
