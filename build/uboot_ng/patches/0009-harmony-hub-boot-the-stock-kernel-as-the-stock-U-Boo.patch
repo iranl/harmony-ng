@@ -1,8 +1,7 @@
-From 24351265707520aaa7ca624f5043e88ec1b99dad Mon Sep 17 00:00:00 2001
+From 93875c71521aeb15bdcd77337441ab73ebee9774 Mon Sep 17 00:00:00 2001
 From: Harmony-NG <harmony-ng@invalid>
 Date: Wed, 23 Dec 2026 12:46:32 +0000
-Subject: [PATCH] harmony-hub: boot the stock kernel with the stock bootargs,
- uncounted
+Subject: [PATCH] harmony-hub: boot the stock kernel as the stock U-Boot does
 
 The way back to stock keeps U-Boot-NG: hub_util restore writes the
 stock kernel to 0x70000 and leaves the stock root at 0x1f0000, where
@@ -11,13 +10,46 @@ the stock kernel's fixed partition table has it. A kernel without
 mtdparts=), and its boots are not counted: it never marks a healthy
 boot, so three warm restarts would end in fastboot. Pair at power on
 and "reboot fastboot" still start fastboot.
----
- board/logitech/harmony-hub/harmony_hub.c | 52 ++++++++++++++++++++----
- include/configs/harmony-hub.h            |  5 ++-
- 2 files changed, 46 insertions(+), 11 deletions(-)
 
+The stock kernel also takes the flash size in MB from a3, as the
+Atheros U-Boot passes it, and sizes its MTD device by it: with 0 it
+truncated its partitions after "root" and panicked ("Can't lookup
+mtd:cache"). A weak board_linux_extra() gives the fourth argument of
+the legacy MIPS kernel entry; the Hub passes 16.
+---
+ arch/mips/lib/bootm.c                    | 11 +++-
+ board/logitech/harmony-hub/harmony_hub.c | 65 ++++++++++++++++++++----
+ include/configs/harmony-hub.h            |  5 +-
+ 3 files changed, 69 insertions(+), 12 deletions(-)
+
+diff --git a/arch/mips/lib/bootm.c b/arch/mips/lib/bootm.c
+index 066c830f..d060a0a3 100644
+--- a/arch/mips/lib/bootm.c
++++ b/arch/mips/lib/bootm.c
+@@ -255,11 +255,20 @@ static void boot_prep_linux(struct bootm_headers *images)
+ 	}
+ }
+ 
++/*
++ * The fourth argument of a legacy (argc, argv, envp) kernel entry: 0 unless the board needs one
++ * (the Atheros U-Boot passes the flash size in MB, which its kernels build their partitions from).
++ */
++__weak ulong board_linux_extra(void)
++{
++	return 0;
++}
++
+ static void boot_jump_linux(struct bootm_headers *images)
+ {
+ 	typedef void __noreturn (*kernel_entry_t)(int, ulong, ulong, ulong);
+ 	kernel_entry_t kernel = (kernel_entry_t) images->ep;
+-	ulong linux_extra = 0;
++	ulong linux_extra = board_linux_extra();
+ 
+ 	debug("## Transferring control to Linux (at address %p) ...\n", kernel);
+ 
 diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
-index 6e5359ee..442f5693 100644
+index 6e5359ee..1670cea4 100644
 --- a/board/logitech/harmony-hub/harmony_hub.c
 +++ b/board/logitech/harmony-hub/harmony_hub.c
 @@ -19,6 +19,7 @@
@@ -28,7 +60,7 @@ index 6e5359ee..442f5693 100644
  
  DECLARE_GLOBAL_DATA_PTR;
  
-@@ -74,8 +75,32 @@ int fastboot_set_reboot_flag(enum fastboot_reboot_reason reason)
+@@ -74,8 +75,45 @@ int fastboot_set_reboot_flag(enum fastboot_reboot_reason reason)
  	return 0;
  }
  
@@ -55,6 +87,19 @@ index 6e5359ee..442f5693 100644
 +}
 +
 +/*
++ * The stock kernel (2.6.31, Atheros SDK) takes the flash size in MB from a3, as the stock U-Boot
++ * passes it ("flash_size passed from bootloader"), and sizes its MTD device by it: with 0 it
++ * truncates its partition table after "root" and panics without "cache" ("Can't lookup
++ * mtd:cache"). The Harmony Hub and the Pro 2400 have 16 MB. Linux 6.18 does not read a3.
++ */
++#define HUB_FLASH_MB		16
++
++ulong board_linux_extra(void)
++{
++	return HUB_FLASH_MB;
++}
++
++/*
 + * Why this boot goes to fastboot instead of Linux, or NULL; counts the boot. Not the boots of the
 + * stock kernel: it does not mark a healthy boot (harmony_bootstate.c), so only Pair and "reboot
 + * fastboot" lead to fastboot there.
@@ -63,7 +108,7 @@ index 6e5359ee..442f5693 100644
  {
  	struct hub_state *st = hub_state();
  	ulong limit = env_get_ulong("bootlimit", 10, 3);
-@@ -92,14 +117,18 @@ static const char *hub_fastboot_reason(int pair)
+@@ -92,14 +130,18 @@ static const char *hub_fastboot_reason(int pair)
  		why = "pair";
  	else if (cmd == HUB_CMD_FASTBOOT)
  		why = "reboot";
@@ -87,7 +132,7 @@ index 6e5359ee..442f5693 100644
  	return why;
  }
  
-@@ -205,7 +234,7 @@ int board_late_init(void)
+@@ -205,7 +247,7 @@ int board_late_init(void)
  	ofnode node = ofnode_path("/pimento");
  	void __iomem *func1;
  	const char *why;
@@ -96,7 +141,7 @@ index 6e5359ee..442f5693 100644
  
  	env_set_ulong("ramsize_mb", gd->ram_size >> 20);
  	hub_net_setup();
-@@ -225,7 +254,12 @@ int board_late_init(void)
+@@ -225,7 +267,12 @@ int board_late_init(void)
  	env_set_ulong("pair", held);
  	printf("Pair:  %s\n", held ? "held" : "released");
  

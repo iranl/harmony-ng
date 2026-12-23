@@ -6,8 +6,8 @@
 # recovery (Pair held at power on, no bootable kernel, three boots without a healthy one,
 # "reboot fastboot"). Layout and boot state: build/kernel6/ar9330_logitech_harmony-hub.dts,
 # build/kernel6/drivers/harmony_bootstate.c; installed by hub_util ubootng-install. The way back to
-# stock keeps it (hub_util restore): a stock kernel at 0x70000 boots with the stock bootargs,
-# uncounted (patch 0009).
+# stock keeps it (hub_util restore): a stock kernel at 0x70000 boots as the stock U-Boot starts
+# it (its bootargs, the flash size in a3), uncounted (patch 0009).
 #
 #   UBOOT_SRC  a U-Boot git clone that has the v2026.10 commit (default: a shallow clone into WORK)
 #   WORK       build folder (default ~/kbuild6/uboot-ng)
