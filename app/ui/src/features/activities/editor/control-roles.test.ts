@@ -66,6 +66,26 @@ describe('control roles', () => {
     expect(proposeRoles([lamp])).toEqual(keepRoles());
   });
 
+  it('does not let the colour keys decide who gets the channel keys', () => {
+    const having = (device: Device, ...names: string[]): Device => ({
+      ...device,
+      commands: names.map((name) => ({ name })),
+    });
+    const channels = ['ChannelUp', 'ChannelDown'];
+    const colours = ['Red', 'Green', 'Yellow', 'Blue'];
+    const television = { ...having(tv, ...channels, ...colours), type: 'Television' };
+
+    // A cable box without colour keys keeps the channels, whatever the order.
+    const box = having(receiver, ...channels);
+    expect(proposeRoles([television, box]).channels).toBe(box.id);
+    expect(proposeRoles([box, television]).channels).toBe(box.id);
+    // A source with only colour keys does not take them from the TV.
+    expect(proposeRoles([having(receiver, ...colours), television]).channels).toBe(tv.id);
+    // Two sources with the channel keys: the one with colour keys too.
+    const coloured = having(streamer, ...channels, ...colours);
+    expect(proposeRoles([box, coloured]).channels).toBe(coloured.id);
+  });
+
   it('counts the keys set of every role’s keys', () => {
     const total = Object.values(ROLE_KEYS).flat().length;
 
