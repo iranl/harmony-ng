@@ -255,8 +255,11 @@ Top to bottom:
    windows have no header: the activity bar above already names the running activity, switches
    and turns off, so the screen starts at the state strip or the keys, and the on-screen buttons
    editor and Fix it are next to More keys. The activity's name stays the page's heading for screen readers.
-2. **State strip** (when any device has a known or reported state): chips such as "TV on",
-   "HDMI 2", "Vol 35", "Playing". See section 9.
+2. **State strip** (when any device has a known or reported state): for each device of the
+   activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
+   "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
+   end while there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
@@ -315,10 +318,14 @@ Info, DVR, record and stop, colour keys, number pad, then "All device commands" 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
 
-**Fix it** (sheet): "Something not right?", one card per device with the fixes that apply
-("It's off", "Switch to HDMI 2"), each with the state hint ("already on", "state unknown"), and
-"Resend everything that's needed" on top. A fix the state says is not needed is dimmed, still
-usable.
+**Fix it** (sheet, on a Hub with the capability `activity_help_fix`): "Something not right?", one
+card per device with the fixes that apply ("It's off", "Switch to HDMI 2"), each with the state hint
+("Already on", "State unknown"), and "Resend everything that's needed" on top, for admins only
+(API.md 11.5). A fix the state says is needed is filled; one it says is not needed is dimmed, still
+usable; an unknown state is no problem to point at. The sheet stays open after a fix, says what the
+Hub answered, and reads the list again when a device's power or input changes or the Hub has sent
+its commands. A power key left out of a resend, because it is a toggle and the state is unknown, is
+sent with that device's "It's off".
 
 **Power** turns the activity off at once, without a confirmation, as the remote's Off key does.
 
@@ -479,9 +486,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - sensible defaults are filled in and shown as such ("We filled these in from the devices you
   picked. 29 of 36 set."), with an undo;
 - a flow that edits something that exists has "Save changes" beside Back and Next on every step,
-  enabled once something changed. When another step has a problem, it opens that step and says
-  what is wrong instead of saving. When the changes brought a new warning, it opens Review, which
-  shows it, before saving. Under 840 px, the labels are only "Next" and "Save";
+  enabled once something changed. When a step has a problem, it opens that step, scrolls to
+  the field to change with the focus on it, and says what is wrong instead of saving. When the
+  changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
+  labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
   Hub accepted the save.
 
@@ -518,6 +526,10 @@ version, and plugins are built for it, so the Hub comes first.
   first failure, which says what to do ("Carry on" resumes).
 - The Hub's update blocks the app as before; after its restart the app reloads (the Hub serves
   the new app) and carries on with the rest.
+- When the Hub went back from an update by itself (docs/API.md 2.1, `update_rolled_back`), the
+  screen says so on top, with the reason in plain words and what was lost. That version is not
+  offered as new: Update all leaves it out, nothing waits for it, and its line has Retry. The
+  banner tells it once, until it is hidden.
 - A remote that is asleep or out of range, below 40% battery, or that needs USB first, says so;
   one known not to be ready before the start is skipped with its reason, not counted as a failure.
   A plugin built for another platform is offered again as "Rebuild", from the same release.

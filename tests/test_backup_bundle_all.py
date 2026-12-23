@@ -107,6 +107,7 @@ def main():
         with open(os.path.join(d, "btstack_keys.tlv"), "wb") as f:
             f.write(b"\x01\x02\x03keys")
         write(os.path.join(d, "bt_host_profiles"), "00:11:22:33:44:03 ps3\n")
+        write(os.path.join(d, "config", "ha_icons.json"), json.dumps({"ha_light": "bulb_on.png"}))
 
         st, bundle = hub.http_get("/export/bundle?secrets=1")
         check(st == 200 and isinstance(bundle, dict), "bundle exported", str(st))
@@ -119,17 +120,22 @@ def main():
               "Bluetooth keys exported from .tlv before .bin", repr(bundle.get("btstack_keys")))
         check(bundle.get("bt_host_profiles") == "00:11:22:33:44:03 ps3\n", "Bluetooth host profiles exported as text",
               repr(bundle.get("bt_host_profiles")))
+        check(bundle.get("ha_icons") == {"ha_light": "bulb_on.png"}, "Home Assistant icons in the bundle",
+              repr(bundle.get("ha_icons")))
 
         # change what the import must put back
         write(os.path.join(d, "remote_slot6_map.json"), json.dumps({"remote": {"name": "changed"}}))
         write(os.path.join(d, "rf_slot_map.txt"), "1 2 3 4 5 6\n")
         os.remove(os.path.join(d, "bt_host_profiles"))
+        os.remove(os.path.join(d, "config", "ha_icons.json"))
         rf = FakeHubRf()
         st, r = hub.http_post("/import", {"target": "bundle", "payload": bundle, "restore_network": True}, timeout=15)
         check(st == 200, "bundle with every section imported", "%s %s" % (st, r))
         if rf.srv:
             check(any(l.startswith("POST /api/rf/restart ") for l in rf.lines),
                   "hub_rf asked to restart for the restored slot table", str(rf.lines))
+            check(any(l.startswith("POST /api/rf/ha-icons ") for l in rf.lines),
+                  "hub_rf told of the restored Home Assistant icons", str(rf.lines))
         else:
             print("  SKIP hub_rf restart request (port 8092 in use)")
         st2, _ = hub.http_get("/api/status")
@@ -140,6 +146,8 @@ def main():
             check(f.read() == "1 4 3 2 5 6\n", "slot table restored")
         with open(os.path.join(d, "bt_host_profiles")) as f:
             check(f.read() == "00:11:22:33:44:03 ps3\n", "Bluetooth host profiles restored")
+        with open(os.path.join(d, "config", "ha_icons.json")) as f:
+            check(json.load(f) == {"ha_light": "bulb_on.png"}, "Home Assistant icons restored")
 
         # a bundle from before text sections stayed text: hub_id as a number is skipped
         old = dict(bundle)

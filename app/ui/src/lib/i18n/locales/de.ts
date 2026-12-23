@@ -634,6 +634,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',
@@ -706,6 +710,9 @@ const de: Catalog = {
     net_port: 'Port',
     net_port_hint: 'Leer: 80, oder 443 mit TLS.',
     net_timeout: 'Zeitlimit (ms)',
+    net_close_delay: 'Warten vor dem Schließen (ms)',
+    net_close_delay_hint:
+      'Für ein Gerät, das einen Befehl ignoriert, wenn die Verbindung direkt danach geschlossen wird. 0: sofort schließen.',
     net_tls: 'TLS verwenden',
     net_tls_check: 'Zertifikatsprüfung',
     net_check_verify: 'Vertrauenswürdige Zertifizierungsstelle',
@@ -736,6 +743,7 @@ const de: Catalog = {
     net_host_required: 'Geben Sie einen Host ein.',
     net_port_range: 'Ein Port liegt zwischen 1 und 65535.',
     net_timeout_range: 'Von 500 bis 15000 ms.',
+    net_close_delay_range: 'Von 0 bis 1000 ms.',
     net_bad_header: 'Jede Zeile ist „Name: Wert“.',
     net_too_many_headers: 'Höchstens 8 Header.',
     net_header_hub: 'Host, Connection, Content-Length und Transfer-Encoding setzt der Hub selbst.',
@@ -1079,7 +1087,7 @@ const de: Catalog = {
       'Gespeichertes Skript: {script}. Der Hub führt keine Skripte über Fernbedienungstasten aus: Wählen Sie eine andere Aktion.',
     preset_navigation: 'Navigation und Lautstärke von einem Gerät',
     preset_navigation_detail:
-      'Pfeile, OK, Zurück, Lautstärke, Kanal und Wiedergabe übernehmen die gleichnamigen Befehle des Geräts.',
+      'Pfeile, OK, Zurück, Lautstärke, Kanal, Wiedergabe und die Farbtasten übernehmen die gleichnamigen Befehle des Geräts.',
     preset_numbers: 'Zifferntasten von einem Gerät',
     preset_numbers_detail:
       '0 bis 9, Bindestrich und Enter übernehmen die Zifferbefehle des Geräts.',
@@ -1253,6 +1261,13 @@ const de: Catalog = {
     saved: 'Bildschirmtasten gespeichert',
     save_failed: 'Bildschirmtasten konnten nicht gespeichert werden: {error}',
     unsaved: 'Die Bildschirmtasten sind noch nicht gespeichert.',
+    changed_elsewhere:
+      'Diese Tasten wurden anderswo geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
+    reload: 'Neu laden',
+    replace_title: 'Die anderswo gemachte Änderung ersetzen?',
+    replace_message:
+      'Diese Tasten wurden während der Bearbeitung in einem anderen Fenster oder einer anderen App gespeichert. Beim Speichern treten deine an ihre Stelle.',
+    replace: 'Ersetzen',
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',
@@ -1978,6 +1993,21 @@ const de: Catalog = {
     sleep_cancel: 'Timer abbrechen',
     sleep_failed: 'Sleep-Timer konnte nicht gesetzt werden: {error}',
   },
+  fix_it: {
+    title: 'Stimmt etwas nicht?',
+    resend: 'Alles Nötige erneut senden',
+    off: 'Es ist aus',
+    switch_input: 'Zu {input} wechseln',
+    already_on: 'Bereits an',
+    now_on: 'Jetzt auf {input}',
+    already_selected: 'Bereits ausgewählt',
+    none: 'In dieser Aktivität gibt es nichts einzeln zu beheben.',
+    sent: 'An {device} gesendet.',
+    nothing_to_send: 'Nichts an {device} zu senden.',
+    busy: 'Der Hub sendet noch Befehle. Versuchen Sie es gleich noch einmal.',
+    not_running: 'Diese Aktivität läuft nicht mehr.',
+    failed: 'Der Hub hat es nicht ausgeführt: {error}',
+  },
   activities: {
     list: 'Alle Aktionen',
     refresh: 'Aktualisieren',
@@ -2554,8 +2584,21 @@ const de: Catalog = {
     repair_failed:
       'Das System ist immer noch nicht geschrieben: Installieren Sie das Update erneut.',
     failed: 'Das Update ist fehlgeschlagen: {error}',
+    rolled_back: 'Version {version} hat nicht funktioniert: zurück zu {to}.',
+    rolled_back_hub_daemon: 'Die Hub-Software ist nicht gestartet oder hat nicht mehr geantwortet.',
+    rolled_back_hub_rf:
+      'Der Teil, der mit den Harmony-Fernbedienungen spricht, hat nicht funktioniert.',
+    rolled_back_hub_btstack: 'Bluetooth hat nicht funktioniert.',
+    rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
+    rolled_back_starts:
+      'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
+    rolled_back_lost:
+      'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
+    restart_timed_out:
+      'Der Hub ist noch nicht zurück. Warten Sie noch etwa zehn Minuten, da er von selbst zur vorherigen Version zurückkehren kann, und starten Sie ihn erst dann neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
   },
   updates: {
@@ -2579,6 +2622,7 @@ const de: Catalog = {
     skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
     skipped_bundle: 'Nur mit dem Release-Paket installierbar',
     skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    skipped_rolled_back: 'Hat beim letzten Mal nicht funktioniert',
     rebuild: 'Für diesen Hub neu bauen',
     available: 'Aktualisierung verfügbar',
     update: 'Aktualisieren',
@@ -2608,6 +2652,7 @@ const de: Catalog = {
     stopped: 'Angehalten bei {name}',
     in_order: 'Alles der Reihe nach aktualisieren',
     nothing: 'Alles ist aktuell.',
+    nothing_new: 'Kein anderes Update zu installieren.',
     carry_on: 'Fortsetzen',
     update_all: 'Alles aktualisieren',
     group_hub: '1 · Hub',
@@ -3090,6 +3135,7 @@ const de: Catalog = {
     free: '{size} frei',
     this_hub: 'Dieser Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systemdesign',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',

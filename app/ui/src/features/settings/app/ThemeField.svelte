@@ -20,6 +20,7 @@
     { value: 'dark', label: t('status.theme_dark') },
     { value: 'light', label: t('status.theme_light') },
     { value: 'signature', label: t('status.theme_signature') },
+    { value: 'signature-glass', label: t('status.theme_signature_glass') },
   ]);
 
   function choose(value: string | number): void {

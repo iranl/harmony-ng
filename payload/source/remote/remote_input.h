@@ -20,7 +20,8 @@ bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *t
 int find_touchscreen_fd(void);
 void handle_screen_touch_tap(int x, int y);
 /* A pulse of g_haptic_ms (the Vibration setting; none at 0): on-screen
-   buttons that send a command and the capacitive keys */
+   buttons that send a command, the capacitive keys, and a long press the
+   Hub recognised (RF_MSG_KEY_FEEDBACK) */
 void remote_haptic_tap(void);
 uint16_t linux_to_harmony_rf_key(int code);
 #define PAIR_COMBO_HOLD_MS 3000

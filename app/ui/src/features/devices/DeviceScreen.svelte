@@ -10,7 +10,6 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import SelectField from '../../lib/components/SelectField.svelte';
-  import StatusDot from '../../lib/components/StatusDot.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import TextField from '../../lib/components/TextField.svelte';
   import type { TopBarAction } from '../../lib/components/TopBar.svelte';
@@ -46,9 +45,6 @@
     keptChoice,
     onTransport,
     matcher,
-    powerState,
-    shownState,
-    stateDetails,
     switchableDevices,
     transportChoices,
     type TransportChoice,
@@ -57,6 +53,7 @@
   import InventoryGate from './InventoryGate.svelte';
   import RemoteLimitNotice from './RemoteLimitNotice.svelte';
   import SendStatus from './SendStatus.svelte';
+  import StateStrip from './StateStrip.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
 
   /**
@@ -276,19 +273,6 @@
   />
 {/snippet}
 
-{#snippet stateStrip(device: Device)}
-  {@const state = shownState(hub, device.id)}
-  {@const power = powerState(state, device)}
-  {#if power}
-    <ul class="state-strip" aria-label={t('devices.state')}>
-      <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
-      {#each stateDetails(state, true, device) as detail, index (index)}
-        <li><Chip label={detail} /></li>
-      {/each}
-    </ul>
-  {/if}
-{/snippet}
-
 {#snippet tabs()}
   <SegmentedTabs
     id="device-view"
@@ -314,7 +298,7 @@
       <div class="header-about">
         <div class="header-row">
           <p class="properties">{deviceProperties(device)}</p>
-          {@render stateStrip(device)}
+          <StateStrip {device} {hub} />
         </div>
         {#if admin}
           <Button variant="outlined" size="small" href={`#${settingsPath}`} class="settings">
@@ -329,7 +313,7 @@
         {@render picker(device)}
         <p class="properties">{deviceProperties(device)}</p>
       </div>
-      {@render stateStrip(device)}
+      <StateStrip {device} {hub} />
       {@render tabs()}
     </div>
   {/if}
@@ -456,7 +440,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    max-width: 720px;
   }
 
   .header-row {
@@ -498,10 +481,6 @@
     gap: var(--space-3);
   }
 
-  .header-row .state-strip {
-    margin: 0;
-  }
-
   .header-about > :global(.settings) {
     flex: none;
   }
@@ -526,10 +505,9 @@
     padding-inline: 8px;
     overflow-wrap: anywhere;
   }
-  .controls .state-strip {
+  .controls > :global(.state-strip) {
     order: 3;
     flex-basis: 100%;
-    margin: 0;
   }
   .identity {
     display: flex;
@@ -544,18 +522,8 @@
     font-size: var(--size-subtitle);
   }
 
-  .state-strip {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-4);
-    padding: 0;
-    list-style: none;
-  }
-
-  .power {
-    margin-inline-end: var(--space-2);
+  .selector:not(.controls) > :global(.state-strip) {
+    margin-bottom: var(--space-4);
   }
 
   .panel {

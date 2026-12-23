@@ -831,6 +831,13 @@ static void sanitize_net_device(const cJSON *src, cJSON *cdev, int kind) {
     if (to < NET_TIMEOUT_MIN_MS) to = NET_TIMEOUT_MIN_MS;
     cJSON_AddNumberToObject(cdev, "netTimeoutMs", to);
 
+    if (kind == NET_KIND_TCP) {
+        /* absent means 0 (close at once): only a delay is stored */
+        const cJSON *jcd = cJSON_GetObjectItemCaseSensitive(src, "tcpCloseDelayMs");
+        int cd = cJSON_IsNumber(jcd) ? json_number_int(jcd, 0, NET_CLOSE_DELAY_MAX_MS, 0) : 0;
+        if (cd > 0) cJSON_AddNumberToObject(cdev, "tcpCloseDelayMs", cd);
+        return;
+    }
     if (kind != NET_KIND_HTTP) return;
 
     sanitize_net_headers(src, cdev);

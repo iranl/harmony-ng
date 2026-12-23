@@ -658,12 +658,40 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
                       bool recolor, icon_style_t style, bool silhouette) {
     if (!silhouette && style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
         icon_light(dst_x, dst_y, w, h, icon_tint(data, w, h), style);
-    for (int y = 0; y < h; y++) {
+    /* Clip once: the rows and columns on screen */
+    int y0 = g_clip_y0 - dst_y > 0 ? g_clip_y0 - dst_y : 0;
+    int y1 = g_clip_y1 - dst_y < h ? g_clip_y1 - dst_y : h;
+    int x0 = -dst_x > 0 ? -dst_x : 0;
+    int x1 = FB_WIDTH - dst_x < w ? FB_WIDTH - dst_x : w;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!recolor && !silhouette) {
+        /* The common case (tile artwork, colour icons): the same blend as below, without the
+           per-pixel checks */
+        for (int y = y0; y < y1; y++) {
+            const unsigned char *pixel = &data[(y * w + x0) * 4];
+            uint16_t *dst = &g_backbuffer[(dst_y + y) * FB_WIDTH + dst_x + x0];
+            for (int x = x0; x < x1; x++, pixel += 4, dst++) {
+                uint32_t a = pixel[3];
+                if (a == 0) continue;
+                uint32_t r = pixel[0], g = pixel[1], b = pixel[2];
+                if (a == 255) {
+                    *dst = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+                    continue;
+                }
+                uint16_t bg = *dst;
+                uint32_t ia = 255 - a;
+                uint32_t out_r = (uint8_t)((r * a + (((bg >> 11) & 0x1F) << 3) * ia) >> 8);
+                uint32_t out_g = (uint8_t)((g * a + (((bg >> 5) & 0x3F) << 2) * ia) >> 8);
+                uint32_t out_b = (uint8_t)((b * a + ((bg & 0x1F) << 3) * ia) >> 8);
+                *dst = ((out_r >> 3) << 11) | ((out_g >> 2) << 5) | (out_b >> 3);
+            }
+        }
+        return;
+    }
+    for (int y = y0; y < y1; y++) {
         int py = dst_y + y;
-        if (py < g_clip_y0 || py >= g_clip_y1) continue;
-        for (int x = 0; x < w; x++) {
+        for (int x = x0; x < x1; x++) {
             int px = dst_x + x;
-            if (px < 0 || px >= FB_WIDTH) continue;
             const unsigned char *pixel = &data[(y * w + x) * 4];
             uint32_t a = pixel[3];
             if (a == 0) continue;

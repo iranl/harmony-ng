@@ -365,7 +365,8 @@ def main():
         print("[-] 5 hub_rf's internal routes stay internal")
         # (the proxy would answer 200: it passes the request on to 8092, or answers for a hub_rf
         # that is not running)
-        for path in ["/api/rf/key-run", "/api/rf/key-list", "/api/rf/favorite-list"]:
+        for path in ["/api/rf/key-run", "/api/rf/key-list", "/api/rf/favorite-list", "/api/rf/ha-bridge",
+                     "/api/rf/ha-state", "/api/rf/ha-icons"]:
             st, r = call("POST", path, {"slot": 1, "button": "VolumeUp"}, adm)
             check(st == 404, "POST %s through the proxy: 404" % path, str((st, r)))
 

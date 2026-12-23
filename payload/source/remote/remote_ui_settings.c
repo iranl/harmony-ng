@@ -451,7 +451,8 @@ static void render_settings_factory_reset(void) {
 static void render_settings_reboot(void) {
     settings_message(tr(STR_REBOOT_REMOTE), tr(STR_DETAIL_RESTART_REMOTE_CLEANLY),
                      tr(STR_DETAIL_SAVED_CONFIGS_AND_PAIRED_HUB), tr(STR_DETAIL_CONNECTION_WILL_BE_RESTORED),
-                     tr(STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS), RGB_TEXT_MUTED);
+                     tr(remote_on_external_power() ? STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS
+                                                   : STR_DETAIL_BATTERY_NO_FULL_RESTART), RGB_TEXT_MUTED);
     settings_decision(tr(STR_REBOOT_REMOTE_NOW), RGB_TEAL);
 }
 
@@ -681,7 +682,8 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_TOUCH: {
             /* The navigation keys are set per activity in the Hub's remote map, not here */
             const char *labels[5] = { tr(STR_TOUCHSCREEN), tr(STR_CAP_BUTTONS), tr(STR_TOUCH_SENSITIVITY),
-                                      tr(STR_HAPTIC_FEEDBACK), tr(STR_HOME_KEY) };
+                                      tr(STR_HAPTIC_FEEDBACK),
+                                      tr(remote_keys_activities_devices() ? STR_DEVICES_KEY : STR_HOME_KEY) };
             char values[5][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_touch_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[1], sizeof(values[1]), "%s", g_cap_buttons_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
@@ -697,12 +699,14 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 RGB_TEAL,
                 g_haptic_ms > 0 ? RGB_GREEN : RGB_RED, RGB_TEAL
             };
-            static const setting_icon_t icons[5] = {
+            /* The last row shows the key as printed: the Devices footer icon, or a house */
+            const setting_icon_t icons[5] = {
                 { NULL, "gesture/hint" },
                 { "settings/softkeys", "footer/devices" },
                 { NULL, "gesture/gesturehand" },
                 { "settings/vibration", "footer/gesture_cue" },
-                { "controls/home", "footer/wiihome" },
+                remote_keys_activities_devices() ? (setting_icon_t){ NULL, "footer/devices" }
+                                                 : (setting_icon_t){ "controls/home", "footer/wiihome" },
             };
             const setting_control_t controls[5] = {
                 [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled)

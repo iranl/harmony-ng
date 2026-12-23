@@ -487,6 +487,8 @@ int main(int argc, char **argv) {
         sleep_timer_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
         device_state_tick();
+        /* hub_rf's copy of the Home Assistant states: all of them after the start */
+        ha_bridge_daemon_tick();
         /* WebSocket clients whose credential ended are closed before this pass's events go out */
         hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */

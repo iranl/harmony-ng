@@ -624,6 +624,10 @@ const nl: Catalog = {
     repeats_more: 'Meer herhalingen',
     repeats_hint:
       'Bewaard bij de opdracht: een druk verstuurt de herhalingen die op het apparaat zijn ingesteld.',
+    repeats_once_hint:
+      'Deze code heeft geen herhalingsdeel: een druk stuurt hem één keer, ongeacht de herhalingen.',
+    let_repeat_hint: 'Sommige apparaten negeren een code die maar één keer wordt gestuurd.',
+    let_repeat: 'Laten herhalen',
     port_label: 'Zendpoort',
     test: 'Testen',
     code_sent: 'Code verzonden.',
@@ -695,6 +699,9 @@ const nl: Catalog = {
     net_port: 'Poort',
     net_port_hint: 'Leeg: 80, of 443 met TLS.',
     net_timeout: 'Time-out (ms)',
+    net_close_delay: 'Wachten voor sluiten (ms)',
+    net_close_delay_hint:
+      'Voor een apparaat dat een opdracht negeert als de verbinding er direct na sluit. 0: meteen sluiten.',
     net_tls: 'TLS gebruiken',
     net_tls_check: 'Certificaatcontrole',
     net_check_verify: 'Vertrouwde certificeringsinstantie',
@@ -724,6 +731,7 @@ const nl: Catalog = {
     net_host_required: 'Vul een host in.',
     net_port_range: 'Een poort ligt tussen 1 en 65535.',
     net_timeout_range: 'Van 500 tot 15000 ms.',
+    net_close_delay_range: 'Van 0 tot 1000 ms.',
     net_bad_header: 'Elke regel is ‘Naam: waarde’.',
     net_too_many_headers: 'Hoogstens 8 headers.',
     net_header_hub: 'Host, Connection, Content-Length en Transfer-Encoding zet de Hub zelf.',
@@ -1066,7 +1074,7 @@ const nl: Catalog = {
       'Opgeslagen script: {script}. De Hub voert geen scripts uit vanaf toetsen van de afstandsbediening: kies een andere actie.',
     preset_navigation: 'Navigatie en volume van een apparaat',
     preset_navigation_detail:
-      "De pijlen, OK, Terug, volume, kanaal en afspelen nemen de gelijknamige commando's van het apparaat.",
+      "De pijlen, OK, Terug, volume, kanaal, afspelen en de kleurtoetsen nemen de gelijknamige commando's van het apparaat.",
     preset_numbers: 'Cijfertoetsen van een apparaat',
     preset_numbers_detail:
       "0 tot 9, het streepje en Enter nemen de cijfercommando's van het apparaat.",
@@ -1240,6 +1248,13 @@ const nl: Catalog = {
     saved: 'Schermknoppen opgeslagen',
     save_failed: 'Kon de schermknoppen niet opslaan: {error}',
     unsaved: 'De schermknoppen zijn nog niet opgeslagen.',
+    changed_elsewhere:
+      'Deze knoppen zijn elders gewijzigd. Laad opnieuw om die wijziging te zien; je niet-opgeslagen wijzigingen gaan dan verloren.',
+    reload: 'Opnieuw laden',
+    replace_title: 'De elders gemaakte wijziging vervangen?',
+    replace_message:
+      'Deze knoppen zijn vanuit een ander venster of een andere app opgeslagen terwijl je bewerkte. Bij het opslaan komen de jouwe ervoor in de plaats.',
+    replace: 'Vervangen',
     new_title: 'Nieuwe knop',
     edit_title: 'Knop bewerken',
     no_command: 'Kies een commando voor de knop.',
@@ -1958,6 +1973,21 @@ const nl: Catalog = {
     sleep_cancel: 'Timer annuleren',
     sleep_failed: 'Kan de slaaptimer niet instellen: {error}',
   },
+  fix_it: {
+    title: 'Klopt er iets niet?',
+    resend: 'Alles wat nodig is opnieuw verzenden',
+    off: 'Het is uit',
+    switch_input: 'Overschakelen naar {input}',
+    already_on: 'Al aan',
+    now_on: 'Nu op {input}',
+    already_selected: 'Al geselecteerd',
+    none: 'In deze activiteit valt niets afzonderlijk op te lossen.',
+    sent: 'Verzonden naar {device}.',
+    nothing_to_send: 'Niets te verzenden naar {device}.',
+    busy: 'De Hub verzendt nog opdrachten. Probeer het zo opnieuw.',
+    not_running: 'Deze activiteit is niet meer actief.',
+    failed: 'De Hub heeft het niet gedaan: {error}',
+  },
   activities: {
     list: 'Alle activiteiten',
     refresh: 'Vernieuwen',
@@ -2530,7 +2560,19 @@ const nl: Catalog = {
     unchanged: 'De update is klaar, maar de Hub draait nog versie {version}.',
     repair_failed: 'Het systeem is nog steeds niet geschreven: installeer de update opnieuw.',
     failed: 'De update is mislukt: {error}',
+    rolled_back: 'Versie {version} werkte niet: terug naar {to}.',
+    rolled_back_hub_daemon: 'De Hub-software startte niet of antwoordde niet meer.',
+    rolled_back_hub_rf: 'Het deel dat met de Harmony-afstandsbedieningen praat, werkte niet.',
+    rolled_back_hub_btstack: 'Bluetooth werkte niet.',
+    rolled_back_restarts: 'Een deel van de Hub-software bleef opnieuw starten.',
+    rolled_back_starts:
+      'De Hub is drie keer gestart voordat de nieuwe versie lang genoeg had gewerkt.',
+    rolled_back_unknown: 'De nieuwe versie werkte niet goed.',
+    rolled_back_lost:
+      'De Hub is vanzelf teruggegaan. Instellingen, accounts en wachtwoorden die na de update zijn gewijzigd, zijn weer zoals ervoor. Koppel Bluetooth-apparaten en afstandsbedieningen die je sindsdien hebt gekoppeld opnieuw.',
     timed_out: 'De Hub heeft de update niet afgerond: controleer hem en herstart hem zo nodig.',
+    restart_timed_out:
+      'De Hub is nog niet terug. Wacht nog ongeveer tien minuten, want hij kan vanzelf teruggaan naar de vorige versie, en herstart hem pas daarna.',
     no_restart: 'De Hub is niet aan de update begonnen.',
   },
   updates: {
@@ -2554,6 +2596,7 @@ const nl: Catalog = {
     skipped_kernel6: 'Heeft eerst Linux 6.18 via USB nodig',
     skipped_bundle: 'Alleen te installeren met het releasepakket',
     skipped_sign_in: 'Zet aanmelden aan om plugins te installeren',
+    skipped_rolled_back: 'Werkte de vorige keer niet',
     rebuild: 'Opnieuw bouwen voor deze Hub',
     available: 'Update beschikbaar',
     update: 'Bijwerken',
@@ -2582,6 +2625,7 @@ const nl: Catalog = {
     stopped: 'Gestopt bij {name}',
     in_order: 'Alles op volgorde bijwerken',
     nothing: 'Alles is bijgewerkt.',
+    nothing_new: 'Geen andere update om te installeren.',
     carry_on: 'Doorgaan',
     update_all: 'Alles bijwerken',
     group_hub: '1 · Hub',
@@ -3062,6 +3106,7 @@ const nl: Catalog = {
     free: '{size} vrij',
     this_hub: 'Deze Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systeemthema',
     theme_dark: 'Donker',
     theme_light: 'Licht',

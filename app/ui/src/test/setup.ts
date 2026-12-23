@@ -9,6 +9,9 @@ globalThis.ResizeObserver ??= class {
   disconnect(): void {}
 };
 
+// Nor does it scroll: only a browser test can tell where a page ends up.
+if (typeof Element !== 'undefined') Element.prototype.scrollIntoView ??= () => undefined;
+
 // The app loads a language before it mounts (src/main.ts): the components under test read English.
 if (typeof window !== 'undefined') {
   await setLocale('en');

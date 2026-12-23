@@ -1356,8 +1356,10 @@ describe('AddCommandScreen', () => {
           netTls: false,
           netTlsVerify: 'verify',
           netTimeoutMs: 3000,
+          tcpCloseDelayMs: 0,
         },
       });
+      expect(form.getByRole('spinbutton', { name: 'Wait before closing (ms)' })).toHaveValue(0);
       await waitFor(() =>
         expect(http.post).toHaveBeenLastCalledWith(
           '/api/device-net-test',

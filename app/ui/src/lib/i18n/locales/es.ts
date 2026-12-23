@@ -623,6 +623,10 @@ const es: Catalog = {
     repeats_more: 'Más repeticiones',
     repeats_hint:
       'Se guarda con el comando: una pulsación envía las repeticiones ajustadas en el dispositivo.',
+    repeats_once_hint:
+      'Este código no tiene parte de repetición: una pulsación lo envía una vez, sean cuales sean las repeticiones.',
+    let_repeat_hint: 'Algunos dispositivos ignoran un código enviado una sola vez.',
+    let_repeat: 'Permitir que se repita',
     port_label: 'Puerto emisor',
     test: 'Probar',
     code_sent: 'Código enviado.',
@@ -693,6 +697,9 @@ const es: Catalog = {
     net_port: 'Puerto',
     net_port_hint: 'Vacío: 80, o 443 con TLS.',
     net_timeout: 'Tiempo de espera (ms)',
+    net_close_delay: 'Espera antes de cerrar (ms)',
+    net_close_delay_hint:
+      'Para un dispositivo que ignora un comando si la conexión se cierra justo después. 0: cerrar enseguida.',
     net_tls: 'Usar TLS',
     net_tls_check: 'Comprobación del certificado',
     net_check_verify: 'Autoridad de certificación de confianza',
@@ -723,6 +730,7 @@ const es: Catalog = {
     net_host_required: 'Introduce un host.',
     net_port_range: 'Un puerto va de 1 a 65535.',
     net_timeout_range: 'De 500 a 15000 ms.',
+    net_close_delay_range: 'De 0 a 1000 ms.',
     net_bad_header: 'Cada línea es «Nombre: valor».',
     net_too_many_headers: 'Como máximo 8 cabeceras.',
     net_header_hub: 'El Hub define él mismo Host, Connection, Content-Length y Transfer-Encoding.',
@@ -1060,7 +1068,7 @@ const es: Catalog = {
       'Script guardado: {script}. El Hub no ejecuta scripts desde las teclas del mando: elija otra acción.',
     preset_navigation: 'Navegación y volumen de un dispositivo',
     preset_navigation_detail:
-      'Las flechas, OK, Atrás, el volumen, los canales y la reproducción toman los comandos del mismo nombre del dispositivo.',
+      'Las flechas, OK, Atrás, el volumen, los canales, la reproducción y las teclas de colores toman los comandos del mismo nombre del dispositivo.',
     preset_numbers: 'Teclas numéricas de un dispositivo',
     preset_numbers_detail:
       'Del 0 al 9, el guion e Intro toman los comandos de cifras del dispositivo.',
@@ -1232,6 +1240,13 @@ const es: Catalog = {
     saved: 'Botones en pantalla guardados',
     save_failed: 'No se pudieron guardar los botones en pantalla: {error}',
     unsaved: 'Los botones en pantalla aún no están guardados.',
+    changed_elsewhere:
+      'Estos botones se cambiaron en otro sitio. Recarga para ver el cambio; tus cambios sin guardar se perderán.',
+    reload: 'Recargar',
+    replace_title: '¿Reemplazar el cambio hecho en otro sitio?',
+    replace_message:
+      'Estos botones se guardaron desde otra ventana o aplicación mientras editabas. Al guardar, los tuyos ocupan su lugar.',
+    replace: 'Reemplazar',
     new_title: 'Nuevo botón',
     edit_title: 'Editar el botón',
     no_command: 'Elige un comando para el botón.',
@@ -1941,6 +1956,21 @@ const es: Catalog = {
     sleep_cancel: 'Cancelar el temporizador',
     sleep_failed: 'No se pudo ajustar el temporizador: {error}',
   },
+  fix_it: {
+    title: '¿Algo no va bien?',
+    resend: 'Reenviar todo lo necesario',
+    off: 'Está apagado',
+    switch_input: 'Cambiar a {input}',
+    already_on: 'Ya encendido',
+    now_on: 'Ahora en {input}',
+    already_selected: 'Ya seleccionada',
+    none: 'No hay nada que solucionar por separado en esta actividad.',
+    sent: 'Enviado a {device}.',
+    nothing_to_send: 'Nada que enviar a {device}.',
+    busy: 'El Hub todavía está enviando comandos. Inténtelo de nuevo en un momento.',
+    not_running: 'Esta actividad ya no está en marcha.',
+    failed: 'El Hub no lo ha hecho: {error}',
+  },
   activities: {
     list: 'Todas las actividades',
     refresh: 'Actualizar',
@@ -2511,7 +2541,19 @@ const es: Catalog = {
     unchanged: 'La actualización terminó, pero el Hub sigue con la versión {version}.',
     repair_failed: 'El sistema sigue sin escribirse: instala la actualización de nuevo.',
     failed: 'La actualización falló: {error}',
+    rolled_back: 'La versión {version} no funcionó: vuelta a la {to}.',
+    rolled_back_hub_daemon: 'El software del Hub no arrancó o dejó de responder.',
+    rolled_back_hub_rf: 'La parte que se comunica con los mandos Harmony no funcionó.',
+    rolled_back_hub_btstack: 'El Bluetooth no funcionó.',
+    rolled_back_restarts: 'Una parte del software del Hub se reiniciaba una y otra vez.',
+    rolled_back_starts:
+      'El Hub arrancó tres veces antes de que la nueva versión funcionara el tiempo suficiente.',
+    rolled_back_unknown: 'La nueva versión no funcionó correctamente.',
+    rolled_back_lost:
+      'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
+    restart_timed_out:
+      'El Hub aún no ha vuelto. Espera unos diez minutos más, ya que puede volver por sí solo a la versión anterior, y reinícialo solo después.',
     no_restart: 'El Hub no inició la actualización.',
   },
   updates: {
@@ -2535,6 +2577,7 @@ const es: Catalog = {
     skipped_kernel6: 'Necesita antes Linux 6.18 por USB',
     skipped_bundle: 'Solo se instala con el paquete de la versión',
     skipped_sign_in: 'Activa el inicio de sesión para instalar plugins',
+    skipped_rolled_back: 'No funcionó la última vez',
     rebuild: 'Recompilar para este Hub',
     available: 'Actualización disponible',
     update: 'Actualizar',
@@ -2563,6 +2606,7 @@ const es: Catalog = {
     stopped: 'Detenido en {name}',
     in_order: 'Actualizar todo en orden',
     nothing: 'Todo está al día.',
+    nothing_new: 'No hay otra actualización que instalar.',
     carry_on: 'Continuar',
     update_all: 'Actualizar todo',
     group_hub: '1 · Hub',
@@ -3039,6 +3083,7 @@ const es: Catalog = {
     free: '{size} libres',
     this_hub: 'Este Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Tema del sistema',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',

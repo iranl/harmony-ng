@@ -183,8 +183,8 @@ and from then on 300 s before the next one.
   else, so getting there proves the libraries and, with `-z now`, every symbol), writes every
   file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
-  `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
-  battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
+  `<target>.bak`. It then reboots on external power (cradle, USB port or wall charger), and
+  restarts `remote_ui` in place on battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
   `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
   later shared-library updates leave alone; installing a static build removes it). When
   `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
@@ -222,7 +222,7 @@ event log on flash for that case.
 | `SUSPEND_ENTER` | Right before the kernel is asked to sleep |
 | `SUSPEND_RETURN` | After the resume: `slept_ms`, `awake_ms` (time spent going in and coming out), `wakeup_event` (`key`, `alarm`, `touch`, `lowbatt`, `none`), or the error |
 | `KLOG` | After every resume: the newest lines the kernel printed since the last one (the board's pin dump is left out) |
-| `POWER` | The power source changed (battery, usb, cradle) |
+| `POWER` | The power source changed (battery, usb, usb_charge, cradle, wall_adapter) |
 | `HEARTBEAT` | Every 5 minutes awake, and after a resume |
 | `EXIT` / `CRASH` | A clean stop, or a crash signal |
 
@@ -347,7 +347,7 @@ The remote can be operated **100% via physical buttons**, allowing full control 
 
 ### Capacitive Fixed Buttons (Directly Below LCD)
 - **Left Button (`KEY_FAVORITES`, code 364)**: Jumps immediately to the **ACTIVITIES** view.
-- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Home key**.
+- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Devices key** (**Home key** on the Ultimate and Touch, where the key is a house).
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Navigation keys, per activity
@@ -414,7 +414,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 [SETTINGS]
   ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
-  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
+  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Devices key (Home key on the Ultimate and Touch)
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
   ├── 5. System        --> Hub pairing, debug log, clock, learn infrared, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
@@ -494,8 +494,8 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons: the navigation keys of each activity drive the screen, the default keys for any action without one (see "Navigation keys, per activity").
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
-- **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
-- **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
+- **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. A key or on-screen button with a long press also gives one when the long press fires, so it can be let go: the Hub recognises the long press and tells the remote (`RF_MSG_KEY_FEEDBACK`, docs/HARMONY_RF_PROTOCOL.md 5.2), which needs this version or newer on both. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
+- **`Devices key`** (**`Home key`** on the Ultimate and Touch): `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where the right capacitive key (`KEY_HOME`, 102) takes you. The row and the key hints name the capacitive keys as the remote prints them, from its skin id: Activities and Devices on the Elite, 950 and Pro 2400 (and when the skin cannot be read), a star and a house on the Ultimate and Touch. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 
 ### 4. Power
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The
@@ -525,7 +525,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
 
 USB Ethernet and SSH need no setting: they start when the remote boots on USB power (see "Recovery").
-On a cradle or USB power, Restart remote reboots the device. On battery it restarts `remote_ui` because a hardware reset on battery would switch the remote off.
+On external power (the cradle, a computer's USB port or a wall charger), Restart remote reboots the device. On battery it restarts only `remote_ui`, because a hardware reset on battery would switch the remote off; the confirmation says so.
 
 ### 6. Updates
 The page shows the remote's version (`Remote SW`), whether the Hub offers a newer one (`Hub Image: <version> [READY]` or `[UP TO DATE]`) and the battery level.

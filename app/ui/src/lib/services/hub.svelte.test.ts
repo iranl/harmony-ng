@@ -25,6 +25,7 @@ import { snapshotFixture } from '../../test/fixtures/snapshot';
 import { updateStateRunningFixture } from '../../test/fixtures/updateState';
 import { HubError, HubHttpClient } from './http';
 import { HubStore, getHub, type HubStoreHttp, type HubStoreOptions } from './hub.svelte';
+import { CONFIG_FILE_NAMES } from './types';
 
 interface Harness {
   store: HubStore;
@@ -352,7 +353,7 @@ describe('HubStore', () => {
     socket.message({ ...snapshotFixture, seq: 3 });
 
     expect(store.resyncCount).toBe(1);
-    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    expect(store.staleFiles).toEqual([...CONFIG_FILE_NAMES]);
     expect(store.lastSeq).toBe(3);
   });
 });
@@ -916,7 +917,7 @@ describe('Hub switch isolation', () => {
     expect(store.deviceStates).toEqual({});
     expect(store.isTransitioning).toBe(false);
     expect(store.resyncCount).toBe(0);
-    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    expect(store.staleFiles).toEqual([...CONFIG_FILE_NAMES]);
   }
 
   it.each(['unreachable', 'unauthorized'] as const)(
@@ -974,7 +975,7 @@ describe('Hub switch isolation', () => {
     expect(store.connection).toBe('connected');
     expect(store.resyncCount).toBe(0);
     expect(store.lastSeq).toBe(200);
-    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    expect(store.staleFiles).toEqual([...CONFIG_FILE_NAMES]);
     socket.message({ ...buttonFixture, seq: 201 });
     expect(store.lastButton?.seq).toBe(201);
     expect(socket.sent).toHaveLength(0);
@@ -1124,7 +1125,7 @@ describe('fifth review regressions', () => {
     store.start();
     expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws');
     expect(store.snapshot).toBeNull();
-    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    expect(store.staleFiles).toEqual([...CONFIG_FILE_NAMES]);
   });
 
   it('keeps B snapshot, sequence and refreshed config on Retry after a switch', () => {
@@ -1139,7 +1140,7 @@ describe('fifth review regressions', () => {
     second.open();
     const snapshotB = { ...snapshotFixture, seq: 100 };
     second.message(snapshotB);
-    store.markFresh(['devices', 'activities', 'settings', 'remote_map']);
+    store.markFresh(CONFIG_FILE_NAMES);
     store.retry();
     expect(store.snapshot).toEqual(snapshotB);
     expect(store.lastSeq).toBe(100);
@@ -1238,7 +1239,7 @@ describe('sixth review regressions', () => {
     expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws');
     expect(store.snapshot).toBeNull();
     expect(store.lastSeq).toBeNull();
-    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    expect(store.staleFiles).toEqual([...CONFIG_FILE_NAMES]);
     first.message({ ...snapshotFixture, seq: 99 });
     expect(store.lastSeq).toBeNull();
     FakeWebSocket.instances[1].open();
