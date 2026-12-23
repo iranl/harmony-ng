@@ -114,7 +114,7 @@ The number is the section of API.md.
 | 7.1 RF status | `test_rf_status_json.c`, `test_rf_status_push.py`, `test_rf_battery.c` | asserted | |
 | 7.2 RF pairing window, button, refusals | `test_rf_pairing_window.c`, `test_rf_api_params.c`, `test_rf_slot_map.c` | asserted | |
 | 7.2 RF unpairing | `test_rf_unpair_backup.c`, `test_rf_released_slot.c`, `test_rf_pairing_window.c` | asserted | |
-| 7.3 Raw RF frame | | none | `/api/rf/send` |
+| 7.3 Raw RF frame | `test_rf_api_params.c`, `test_route_roles.py` | partly | a pair with one hex digit (`1g`) or a sign (`-1`): it is sent as a byte, where API.md says the frame ends |
 | 7.4 Remote settings, configuration push | `test_rf_push_stream.c`, `test_rf_push_again.c`, `test_rf_push_targets.c`, `test_rf_push_ui_opts.c`, `test_rf_restart_state.py` | partly | the routes that start a push, a pull, a sync and a sleep |
 | 7.5 Direct buttons, update of a remote over RF | `test_rf_ota_lifecycle.c`, `test_rf_ota_dev.c`, `test_rf_sender_retries.c`, `test_rf_api_params.c`, `test_rf_api_body.c` | partly | `/api/rf/ota-status` |
 | 7.6 Key maps, layers, copy | `test_hub_route_checks.py`, `test_rf_mapping_copy.py`, `test_rf_keymap_layer.c`, `test_rf_keymap_long_double.c`, `test_rf_keymap_fallback.c` | asserted | |
@@ -123,7 +123,7 @@ The number is the section of API.md.
 | 7.7 Remote apps: runtime, keys, the gateway to the Hub | `test_remote_plugin_app.c`, `test_remote_plugin_gateway.c` | asserted | |
 | 8.1 MQTT | `test_mqtt_v2.py`, `test_mqtt_client_io.c`, `test_mqtt_sequencer_sends.py`, `test_mqtt_ha_template.py` | asserted | |
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
-| 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
+| 8.2 Wi-Fi: scan | `test_wpa_conf.c`, `test_route_roles.py` | partly | two known faults: an access point whose BSSID starts with `b` is left out, and a name with a quote, a backslash or non-ASCII letters is given as `wpa_cli` escapes it |
 | 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | asserted | |
 | 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py`, `test_backup_secrets.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
@@ -244,9 +244,9 @@ For the hardware checklist of a release (roadmap 0.8). The tests above pass with
 3. **The remote's own factory reset**: the confirmation in its menu (section 2).
 4. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
    turns authentication on without an admin (9.2).
-5. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
-   service off (1.6, 7.3, 7.4, 7.5).
+5. **RF routes without a test**: push, pull, sync, sleep, update status, and turning the service off
+   (1.6, 7.4, 7.5).
 6. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
    (section 4).
 7. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
-8. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
+8. **Smaller**: the faults named in 7.3 and 8.2 (Wi-Fi scan), `stop_usb_eth.sh`, `rf_set_power_mode()`.
