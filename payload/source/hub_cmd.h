@@ -36,6 +36,9 @@ void hub_cmd_poll(void);
 /* Request to hub_rf's API on the loopback (POST /api/rf/...); returns the HTTP status or -1 when
  * hub_rf is not running */
 int hub_rf_request(const char *method, const char *path, const char *body);
+/* hw_remote_ir_handler_t: a command bound to "RF remote" sent from a screen remote over hub_rf */
+int hub_cmd_remote_ir_send(int slot, const char *device_id, const char *command, const char *command_id, int action,
+                           int toggle);
 
 /* POST to hub_rf's API on the loopback with a JSON body (NULL: none); *out the answer's JSON
  * body, NULL when it has none (the caller frees it). Returns the HTTP status, -1 when hub_rf does

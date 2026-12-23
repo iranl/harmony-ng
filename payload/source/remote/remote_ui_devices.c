@@ -1,3 +1,4 @@
+#include "remote_ir.h"
 #include "remote_ui.h"
 #include "remote_fb.h"
 #include "remote_config.h"
@@ -573,6 +574,9 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;
     memcpy(&payload[5], c->name, strnlen(c->name, 20));
+    int ir_value = (dev_flags & RF_DEV_CMD_FLAG_PRESS) ? 1 : (dev_flags & RF_DEV_CMD_FLAG_HOLD) ? 2 :
+                   (dev_flags & RF_DEV_CMD_FLAG_RELEASE) ? 0 : -1;
+    dev_flags |= remote_ir_device_cmd(g_rf_devices[g_browse_dev].id, c->cmd_idx, ir_value);
     rf_frame_t f;
     rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_INDEX, ++g_tx_seq, dev_flags, payload, sizeof(payload));
     rf_send_frame(&f);

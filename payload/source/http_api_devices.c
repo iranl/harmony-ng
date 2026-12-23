@@ -81,7 +81,8 @@ static uint8_t device_ir_ports(const char *dev_id) {
         else if (jid && cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
         if (strcmp(id, dev_id) != 0) continue;
         cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_ALL) ports = (uint8_t)cp->valueint;
+        /* the Hub's outputs only: a code sent as it is never goes to a remote (IR_PORT_REMOTE) */
+        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_VALID) ports = (uint8_t)(cp->valueint & IR_PORT_ALL);
         break;
     }
     config_store_release(&snap);
@@ -2054,7 +2055,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddStringToObject(found_dev, "model", (j_model && cJSON_IsString(j_model)) ? j_model->valuestring : "");
                     int init_is_plugin = plugin_mgr_device_plugin_id(p, NULL, 0);
                     if (!init_is_plugin && !net_device_kind(p)) {
-                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_ALL ? cp_val : IR_PORT_ALL);
+                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_VALID ? cp_val : IR_PORT_ALL);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     /* before the Home Assistant devices, which stay last (API.md 12.3) */

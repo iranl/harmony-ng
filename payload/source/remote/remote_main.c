@@ -1,3 +1,5 @@
+#include "remote_ir.h"
+#include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
 #include "remote_power.h"
@@ -695,6 +697,7 @@ int main(int argc, char **argv) {
     pthread_t th_power, th_repeat;
     start_thread(&th_power, power_manager, "power manager"); /* without it: no blank, no suspend */
     start_thread(&th_repeat, key_repeat_thread, "key repeat"); /* without it: held keys do not repeat */
+    remote_ir_init(); /* the IR config the Hub sent before, and the IR worker */
 
     if (!is_remote_paired() && g_current_view != VIEW_PAIRING) {
         g_current_view = VIEW_NOT_PAIRED;
@@ -883,6 +886,9 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        remote_blob_tick(now_ms);
+        remote_ir_tick(now_ms);
+        ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
         {
             static bool s_hold_pill_drawn = false;

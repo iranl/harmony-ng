@@ -56,6 +56,14 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_JACK6     (1 << 6)
 /* Every output of the Hub: on a standard Hub the same three as 7 */
 #define IR_PORT_ALL       0x7f
+/* The screen remote's own emitter ("RF remote"): a saved command
+ * with this bit goes out from a remote over RF (rf_ir_push.h), never from the Hub's outputs.
+ * Bit 7, the one bit left above the Hub's seven outputs (bits 3 to 6 are the Pro's jacks).
+ * Stock's "remote only" was controlPort 0, which Harmony-NG keeps for "no blasters". Codes sent
+ * as they are (Pronto, raw, a keycode given directly) take only IR_PORT_ALL: the remote holds
+ * saved commands only. */
+#define IR_PORT_REMOTE    (1 << 7) /* 128 */
+#define IR_PORT_VALID     (IR_PORT_ALL | IR_PORT_REMOTE) /* 255: the bits a controlPort or port may have */
 
 #ifdef __cplusplus
 extern "C" {
@@ -235,6 +243,10 @@ void hw_bt_events_init(void);
  * BT_SCRIPT_MAX_ACTIVE run (503); a line of it is no step (409) */
 #define HW_ERR_BT_SCRIPT_BUSY (-1033)
 #define HW_ERR_BT_SCRIPT_BAD (-1034)
+/* A command bound to "RF remote" only (IR_PORT_REMOTE): no screen remote that can send IR holds
+ * it, or the one asked did not answer (asleep, out of range) */
+#define HW_ERR_REMOTE_IR (-1035)
+#define HW_ERR_REMOTE_IR_TEXT "Remote not reachable: no remote sent the IR command"
 /* only with g_macro_step, 0 for any other caller: no host paired, no broker connected */
 #define HW_ERR_BT_NO_HOST (-1031)
 #define HW_ERR_MQTT_OFF (-1032)
@@ -392,6 +404,20 @@ void hw_set_macro_handler(hw_macro_handler_t handler);
  * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
 typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
 void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
+
+/* IR from a screen remote's own emitter ("RF remote", IR_PORT_REMOTE): hub_daemon sets a handler
+ * that asks hub_rf (POST /api/rf/ir-play). slot 0: hub_rf picks the remote; action
+ * HW_BTN_ACTION_*; toggle -1: the remote's own. Returns 0 when the remote took it. Unset (the
+ * tests): every such send fails with HW_ERR_REMOTE_IR. */
+typedef int (*hw_remote_ir_handler_t)(int slot, const char *device_id, const char *command, const char *command_id,
+                                      int action, int toggle);
+void hw_set_remote_ir_handler(hw_remote_ir_handler_t handler);
+/* The key being sent came from this remote slot (0: not a remote's key); the remote sent its IR
+ * code itself (g_key_ir_sent, RF_FLAG_IR_SENT) with toggle bit g_key_ir_toggle (-1: none given).
+ * Set by the key channel around the send (http_api_remotes.c). */
+extern __thread int g_key_slot;
+extern __thread int g_key_ir_sent;
+extern __thread int g_key_ir_toggle;
 
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
