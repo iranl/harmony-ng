@@ -1,8 +1,7 @@
 # Activity transitions as a state machine
 
 Design document, version 0.12 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
-partly implemented (status below); the rule of 5.3 on an old value after a command (new in 0.11)
-is proposed. Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
+partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
 that transport.
 
 Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
@@ -10,8 +9,8 @@ and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
-#996), and the machine with its step contract (3, 4, 3.2, below). Open: the skip table in
-activity sequences and verified steps (5.3, 3.6), step state on the remote (3.9), the editors
+#996), the machine with its step contract (3, 4, 3.2, below), and the skip table in activity
+sequences and verified steps (5.3, 3.6, below). Open: step state on the remote (3.9), the editors
 (3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
 
 Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
@@ -28,6 +27,10 @@ step boundary.
 Implemented in 3.2 part 2: the machine's own thread, the transition rules of section 3, the step
 contract of section 4 without `verified` (3.6), and the `result` of each step in the frames of
 section 9. The format is in `docs/API.md` 4.3a, 4.6 and 10.9.
+
+Implemented in 3.6: `WaitState` and `verified` steps (3, 4), the skip table of 5.3 for every step
+of an activity, and the rules of 5.3 on old states, in one place (`state_rule.h`) that the machine
+reads every state through. The format is in `docs/API.md` 4.6 and 4.6b.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
@@ -571,9 +574,9 @@ its link (about 20 s) with a margin, and just cover a player that is polled ever
 can grow if a device needs more. Only the machine sets a state aside: the `device_state` event
 and the UIs show every state as it comes.
 
-Because of such old values the device-power job on main leaves nothing out (`docs/API.md` 4.4b).
-Both rules hold for the skip table, for a switch that takes over (3), for `verified` steps, which
-wait for the agreeing state up to their own timeout, and for conditions (4.1).
+Both rules hold for the device-power job (`docs/API.md` 4.4b), for Help (10), for the skip table,
+for a switch that takes over (3), for `verified` steps, which wait for the agreeing state up to
+their own timeout, and for conditions (4.1).
 
 Two gains over assumed state: a device already in the wanted state is left alone, and a device
 the user switched off with its own remote is switched on again where assumed state would have
@@ -806,9 +809,10 @@ says is done. With the step contract the repairs become:
    new transition starts. The co-simulation's recording of today's order and timing (3.12)
    tells these differences from regressions.
 2. Device state: sources `bt_link` and `probe`, reported state (`ha`, `plugin`) with its rules,
-   the `device_state` and `device_command` events (all on main); `verified` steps, `WaitState`,
+   the `device_state` and `device_command` events; `verified` steps, `WaitState`,
    the skip table in activity sequences and the rules of 5.3 on states older than the Hub's
-   command and on old values after it (3.6, #992).
+   command and on old values after it (3.6, #992). What changes for every configuration: a step
+   whose result the device state shows is left out, and a switch goes by that state.
 3. Repair list and single repairs (on main, #901, #902); state strip and repair sheet in the
    UIs; step state on the remote (3.9, #993). Conditions and branches (4.1, roadmap 3.15), after
    3.6: they need the same rules of 5.3.
