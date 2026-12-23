@@ -21,6 +21,7 @@
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import ActivityStates from './ActivityStates.svelte';
+  import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
@@ -47,7 +48,8 @@
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
     /** The devices' live state, and whether the Hub has the single fixes of Fix it. */
-    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'>;
+    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+      Partial<Pick<HubStore, 'rfStatus'>>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -183,7 +185,7 @@
       {http}
       {sender}
       {wide}
-      moreActions={(canEdit || canFix) && expanded.current ? actions : undefined}
+      moreActions={(canEdit || canFix) && expanded.current ? keyActions : undefined}
     />
     {#if visibleDevices.length}
       <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -194,6 +196,7 @@
         {/each}
       </div>
     {/if}
+    {#if !wide.current}{@render editRemotes()}{/if}
   {/if}
 </div>
 
@@ -225,6 +228,16 @@
       onclick={() => (fixOpen = true)}
     />
   {/if}
+{/snippet}
+
+<!-- Beside the keypad alone there is no room for its text. -->
+{#snippet keyActions()}
+  {#if wide.current}{@render editRemotes()}{/if}
+  {@render actions()}
+{/snippet}
+
+{#snippet editRemotes()}
+  {#if canEdit}<EditRemotes status={hub.rfStatus} activityId={activity.id} />{/if}
 {/snippet}
 
 {#snippet edit()}

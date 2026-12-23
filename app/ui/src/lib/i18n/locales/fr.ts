@@ -892,6 +892,7 @@ const fr: Catalog = {
       'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
+    edit: 'Modifier les télécommandes',
     rename_layer: 'Renommer',
     rename_layer_title: 'Renommer le layer {name}',
     layer_name: 'Nom du layer',
@@ -952,7 +953,6 @@ const fr: Catalog = {
     clear_map_title: 'Effacer la carte du slot {slot} ?',
     clear_map_message:
       'Toutes les touches, boutons à l’écran, favoris et layers de ce slot sont retirés dans l’éditeur. Le Hub garde sa carte jusqu’à l’enregistrement ; Annuler la rétablit.',
-    slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
     no_buttons: 'Aucune touche attribuée.',
@@ -1612,7 +1612,6 @@ const fr: Catalog = {
     double_press_longer: 'Fenêtre de double appui plus longue',
     load_failed: 'Les réglages de cette télécommande n’ont pas pu être lus.',
     no_remote: 'Aucune télécommande dans le slot {slot}.',
-    no_settings: 'Cette télécommande n’a pas d’écran, donc pas de réglages.',
     activities: 'Activités',
     language: 'Langue',
     confirm_activity: 'Confirmer le changement d’activité',
@@ -1676,7 +1675,6 @@ const fr: Catalog = {
     system: 'Système',
     debug: 'Journal de débogage de l’alimentation',
     debug_detail: 'Écrit dans /tmp/power_debug.log sur la télécommande',
-    save: 'Enregistrer et envoyer',
     saved: 'Enregistré. Une télécommande en veille reçoit les réglages à son réveil.',
     save_failed: 'Les réglages n’ont pas été enregistrés : {error}',
   },
@@ -2009,7 +2007,6 @@ const fr: Catalog = {
     edit_name: 'Modifier {name}',
     buttons: 'Boutons',
     buttons_name: 'Boutons de {name}',
-    buttons_remote: 'Boutons de {name} sur quelle télécommande ?',
     change_icon: 'Changer l’icône',
     duplicate: 'Dupliquer',
     duplicate_name: 'Dupliquer {name}',

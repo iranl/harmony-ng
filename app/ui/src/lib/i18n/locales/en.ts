@@ -882,6 +882,7 @@ const en = {
     plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
+    edit: 'Edit remotes',
     rename_layer: 'Rename',
     rename_layer_title: 'Rename the layer {name}',
     layer_name: 'Layer name',
@@ -941,7 +942,6 @@ const en = {
     clear_map_title: 'Clear the map of slot {slot}?',
     clear_map_message:
       'Every key, screen button, favourite and layer of this slot is removed in the editor. The Hub keeps its map until you save; Revert brings it back.',
-    slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
     no_buttons: 'No buttons assigned.',
@@ -1574,7 +1574,6 @@ const en = {
     double_press_longer: 'Longer double press window',
     load_failed: 'The settings of this remote could not be read.',
     no_remote: 'No remote in slot {slot}.',
-    no_settings: 'This remote has no screen, so it has no settings.',
     activities: 'Activities',
     language: 'Language',
     confirm_activity: 'Confirm activity switch',
@@ -1637,7 +1636,6 @@ const en = {
     system: 'System',
     debug: 'Power debug log',
     debug_detail: 'Written to /tmp/power_debug.log on the remote',
-    save: 'Save and send',
     saved: 'Saved. A remote that is asleep gets the settings when it wakes.',
     save_failed: 'The settings were not saved: {error}',
   },
@@ -1965,7 +1963,6 @@ const en = {
     edit_name: 'Edit {name}',
     buttons: 'Buttons',
     buttons_name: 'Buttons of {name}',
-    buttons_remote: 'Keys of {name} on which remote?',
     change_icon: 'Change icon',
     duplicate: 'Duplicate',
     duplicate_name: 'Duplicate {name}',

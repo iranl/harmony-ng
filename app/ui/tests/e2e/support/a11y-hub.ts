@@ -35,6 +35,13 @@ const answers: Record<string, unknown> = {
   '/api/plugins/repositories': { ok: true, repositories: [] },
   '/api/rf/status': rfStatusFixture,
   '/api/rf/remote-config': remoteConfigFixture,
+  '/api/rf-mapping': {
+    activities: {
+      '-1': {
+        VolumeMute: { type: 'command', action: 'device_cmd', deviceId: '2001', command: 'Mute' },
+      },
+    },
+  },
   '/api/bt-status': snapshotFixture.bt_status,
   '/api/icons': iconNamesFixture,
   '/api/custom-icons': customIconsFixture,
