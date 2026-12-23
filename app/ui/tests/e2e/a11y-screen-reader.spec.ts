@@ -61,6 +61,22 @@ test('each step of a wizard gives the focus to its question', async ({ page }) =
   await expect(page.getByRole('heading', { level: 2 }).first()).toBeFocused();
 });
 
+test('the live region of a Save bar takes no room while it is empty', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await a11yHub(page);
+  await page.goto('/#/settings/network');
+  // Three buttons fill the row on a phone: a region left in it would add a line above them.
+  const bar = page.locator('.save-bar').first();
+  await expect(bar.locator('.actions')).toBeVisible();
+  const above = await bar.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const start = parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+    const actions = element.querySelector('.actions')!.getBoundingClientRect();
+    return actions.top - element.getBoundingClientRect().top - start;
+  });
+  expect(above).toBeCloseTo(0, 0);
+});
+
 /** Screens where a label comes back on several rows, cards or forms. */
 const repeated: Record<string, string> = {
   '/devices/2001/settings': 'More: Warm-up time (ms)',

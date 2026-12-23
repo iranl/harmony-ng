@@ -186,12 +186,13 @@
   }
 
   @media (hover: hover) {
-    .step-button:not([aria-disabled]):hover {
+    .step-button:not(:disabled, [aria-disabled]):hover {
       background: var(--key-raised);
     }
   }
 
-  .step-button[aria-disabled] {
+  /* Natively disabled too: by its own prop, or by the fieldset of a page that saves. */
+  .step-button:is(:disabled, [aria-disabled]) {
     opacity: 0.38;
     cursor: not-allowed;
   }
@@ -228,8 +229,8 @@
       background: ButtonText;
     }
 
-    .step-button[aria-disabled] .sign::before,
-    .step-button[aria-disabled] .sign::after {
+    .step-button:is(:disabled, [aria-disabled]) .sign::before,
+    .step-button:is(:disabled, [aria-disabled]) .sign::after {
       background: GrayText;
     }
   }

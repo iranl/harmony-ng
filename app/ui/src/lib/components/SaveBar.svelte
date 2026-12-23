@@ -42,7 +42,7 @@
 <!-- It sticks to the bottom of the window: a snackbar there would hide its buttons. -->
 <div class="save-bar" {@attach keepSnackbarAbove()}>
   <!-- Always there, so that a problem which turns Save off is announced. -->
-  <div aria-live="polite">
+  <div class="live" aria-live="polite">
     {#if problem && dirty}
       <p class="problem">{problem}</p>
     {/if}
@@ -77,8 +77,16 @@
     gap: var(--space-2);
   }
 
-  .problem {
+  .live {
     flex: 1 1 12rem;
+  }
+
+  /* Empty, it takes no room, gap included, but stays in the accessibility tree. */
+  .live:empty {
+    position: absolute;
+  }
+
+  .problem {
     margin: 0;
     color: var(--error);
     font-size: var(--size-label);
