@@ -123,6 +123,8 @@ static void test_parse(void) {
         {"{\"adapters\":[{\"id\":\"default\",\"addr\":\"00:11:22:33:44\"}]}", "short address"},
         {"{\"adapters\":[{\"id\":\"default\",\"addr\":\"00:00:00:00:00:00\"}]}", "zero address"},
         {"{\"adapters\":[{\"id\":\"default\"},{\"id\":\"usb1\"}]}", "a named adapter without addr or hci"},
+        {"{\"adapters\":[{\"id\":\"default\",\"hci\":1},{\"id\":\"usb1\",\"hci\":1}]}", "hci twice"},
+        {"{\"adapters\":[{\"id\":\"default\"},{\"id\":\"a\",\"hci\":\"hci2\"},{\"id\":\"b\",\"hci\":2}]}", "hci twice, two forms"},
         {"{\"adapters\":[{\"id\":\"default\",\"hci\":\"hci16\"}]}", "hci16"},
         {"{\"adapters\":[{\"id\":\"default\",\"hci\":-1}]}", "negative hci"},
         {"{\"adapters\":[{\"id\":\"Default\"}]}", "id with upper case"},
