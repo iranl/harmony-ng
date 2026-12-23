@@ -27,6 +27,7 @@ import {
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
+import { pickCommand } from '../../test/pick-command';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
 import { activityDevices, bindKeys } from './keys';
 import { defaultOnScreenKeys } from './layout';
@@ -1171,7 +1172,7 @@ describe('the on-screen buttons editor', () => {
 
     await user.click(within(editor()).getByRole('button', { name: 'Add a button' }));
     const sheet = screen.getByRole('dialog', { name: 'New button' });
-    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Lamp');
+    await pickCommand(sheet, 'Toggle', { device: 'Lamp' });
     await user.type(within(sheet).getByLabelText('Label'), 'Lamp');
     await user.selectOptions(within(sheet).getByLabelText('Style'), 'Green');
     await user.selectOptions(within(sheet).getByLabelText('Hold to repeat'), 'Always repeat');
@@ -1254,10 +1255,8 @@ describe('the on-screen buttons editor', () => {
       expect(within(sheet).getByLabelText('Label')).toHaveAttribute('placeholder', 'Volume down');
       expect(within(sheet).queryByLabelText('Style')).toBeNull();
       expect(within(sheet).queryByLabelText('Hold to repeat')).toBeNull();
-      expect(within(sheet).getByLabelText('Target device')).toHaveDisplayValue('AV Receiver');
-      expect(within(sheet).getByLabelText('Command')).toHaveDisplayValue('VolumeDown');
-      await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Living Room TV');
-      await user.selectOptions(within(sheet).getByLabelText('Command'), 'VolumeDown');
+      expect(within(sheet).getByLabelText('Command')).toHaveTextContent('AV Receiver › VolumeDown');
+      await pickCommand(sheet, 'VolumeDown', { device: 'Living Room TV' });
       await user.click(within(sheet).getByRole('button', { name: 'Save' }));
       expect(keyRow('Volume down')).toBe('Volume down Living Room TV › VolumeDown · changed here');
       // Not an on-screen button: the list keeps the default ones.
@@ -1286,12 +1285,12 @@ describe('the on-screen buttons editor', () => {
       });
 
       await user.click(within(keys()).getByRole('button', { name: /^Menu/ }));
-      const sheet = within(screen.getByRole('dialog', { name: 'Key: Menu' }));
+      const dialog = screen.getByRole('dialog', { name: 'Key: Menu' });
+      const sheet = within(dialog);
       const label = sheet.getByLabelText('Label');
       expect(label).toHaveValue('');
       expect(label).toHaveAccessibleDescription(/^Left empty, the key shows its name and icon/);
-      await user.selectOptions(sheet.getByLabelText('Target device'), 'Ziggo Box');
-      await user.selectOptions(sheet.getByLabelText('Command'), 'TVGuide');
+      await pickCommand(dialog, 'TVGuide', { device: 'Ziggo Box' });
       // Without a caption, it would show the command's name: it is none of Menu's.
       expect(label).toHaveAttribute('placeholder', 'TVGuide');
       await user.type(label, 'TV guide');
@@ -1540,12 +1539,10 @@ describe('the on-screen buttons editor', () => {
     expect(within(sheet).getByLabelText('Hold to repeat')).toHaveDisplayValue(
       'As the command says (one press)',
     );
-    // Guide has a key of its own: without a name of the user's, the button would not show.
-    await user.clear(within(sheet).getByLabelText('Label'));
-    await user.selectOptions(within(sheet).getByLabelText('Command'), 'Guide');
+    // Guide has a key of its own in More keys: the button would not show.
+    await pickCommand(sheet, 'Guide');
     expect(within(sheet).getByText(/^The keypad already has this key/)).toBeInTheDocument();
-    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'AV Receiver');
-    await user.selectOptions(within(sheet).getByLabelText('Command'), 'InputHdmi1');
+    await pickCommand(sheet, 'InputHdmi1', { device: 'AV Receiver' });
     expect(within(sheet).queryByText(/^The keypad already has this key/)).toBeNull();
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(rows()).toEqual(['Lamp Lamp › Toggle', 'InputHdmi1 AV Receiver › InputHdmi1']);
@@ -1596,7 +1593,7 @@ describe('the on-screen buttons editor', () => {
 
     await user.click(within(editor()).getByRole('button', { name: 'Add a button' }));
     const sheet = screen.getByRole('dialog', { name: 'New button' });
-    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Lamp');
+    await pickCommand(sheet, 'Toggle', { device: 'Lamp' });
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
 

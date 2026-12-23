@@ -936,7 +936,6 @@ const de: Catalog = {
     action_help: 'Aktionshilfe',
     action_sleep_timer: 'Schlaf-Timer',
     action_layer_toggle: 'Tastenebene umschalten',
-    target_device: 'Zielgerät',
     target_command: 'Befehl',
     target_activity: 'Zielaktion',
     target_layer: 'Zielebene',
@@ -1267,8 +1266,6 @@ const de: Catalog = {
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',
-    scope_devices: 'Geräte dieser Aktivität',
-    other_devices: 'Andere Geräte',
     on_keypad:
       'Das Tastenfeld hat diese Taste schon: Die Taste behält ihren Platz für die älteren Fernbedienungen, aber „Weitere Tasten“ zeigt sie nicht.',
     variant: 'Stil',

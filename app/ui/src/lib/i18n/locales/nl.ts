@@ -922,7 +922,6 @@ const nl: Catalog = {
     action_help: 'Activiteitshulp',
     action_sleep_timer: 'Slaaptimer',
     action_layer_toggle: 'Toetsenlaag wisselen',
-    target_device: 'Doelapparaat',
     target_command: 'Opdracht',
     target_activity: 'Doelactiviteit',
     target_layer: 'Doellaag',
@@ -1254,8 +1253,6 @@ const nl: Catalog = {
     new_title: 'Nieuwe knop',
     edit_title: 'Knop bewerken',
     no_command: 'Kies een commando voor de knop.',
-    scope_devices: 'Apparaten van deze activiteit',
-    other_devices: 'Andere apparaten',
     on_keypad:
       'Het toetsenblok heeft deze toets al: de knop houdt zijn plaats voor de oudere afstandsbedieningen, maar ‘Meer toetsen’ toont hem niet.',
     variant: 'Stijl',

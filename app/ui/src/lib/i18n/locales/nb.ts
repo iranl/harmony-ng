@@ -919,7 +919,6 @@ const nb: Catalog = {
     action_help: 'Aktivitetshjelp',
     action_sleep_timer: 'Sovetimer',
     action_layer_toggle: 'Slå tastelag av/på',
-    target_device: 'Målenhet',
     target_command: 'Kommando',
     target_activity: 'Målaktivitet',
     target_layer: 'Mållag',
@@ -1246,8 +1245,6 @@ const nb: Catalog = {
     new_title: 'Ny knapp',
     edit_title: 'Rediger knapp',
     no_command: 'Velg en kommando for knappen.',
-    scope_devices: 'Enheter i denne aktiviteten',
-    other_devices: 'Andre enheter',
     on_keypad:
       'Talltastaturet har allerede denne tasten: knappen beholder plassen sin for de eldre fjernkontrollene, men Flere taster viser den ikke.',
     variant: 'Stil',

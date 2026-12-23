@@ -931,7 +931,6 @@ const fr: Catalog = {
     action_help: "Aide d'activité",
     action_sleep_timer: 'Minuteur de veille',
     action_layer_toggle: 'Basculer la couche',
-    target_device: 'Appareil cible',
     target_command: 'Commande',
     target_activity: 'Activité cible',
     target_layer: 'Couche cible',
@@ -1261,8 +1260,6 @@ const fr: Catalog = {
     new_title: 'Nouveau bouton',
     edit_title: 'Modifier le bouton',
     no_command: 'Choisissez une commande pour le bouton.',
-    scope_devices: 'Appareils de cette activité',
-    other_devices: 'Autres appareils',
     on_keypad:
       'Le pavé a déjà cette touche : le bouton garde sa place pour les anciennes télécommandes, mais « Plus de touches » ne l’affiche pas.',
     variant: 'Style',
