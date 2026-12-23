@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { pickCommand } from './support/pick-command.ts';
 import { companion, elite, empty, fakeHub, rfStatus } from './support/rf-hub.ts';
 
 /** The button map of a Harmony RF slot (docs/UI_INVENTORY.md 11.3), against a Hub with sign-in off. */
@@ -24,8 +25,7 @@ test('binds a key, keeps it through a live event, saves it and reverts the next 
   await key(page, 'Guide').click();
   const editor = page.getByRole('dialog', { name: /Guide/ });
   await editor.getByLabel('Action type').selectOption('command');
-  await editor.getByLabel('Target device').selectOption('Living Room TV');
-  await editor.getByRole('combobox', { name: 'Command' }).selectOption('Guide');
+  await pickCommand(editor, 'Guide', 'Living Room TV');
   await editor.getByRole('button', { name: 'Save' }).click();
 
   // A live event does not touch the unsaved map.
@@ -79,7 +79,7 @@ test('adds, edits and orders the on-screen buttons of an activity and of a devic
   for (const command of ['Guide', 'Mute']) {
     await page.getByRole('button', { name: 'Add a button' }).click();
     const sheet = page.getByRole('dialog', { name: 'New on-screen button' });
-    await sheet.getByRole('combobox', { name: 'Command' }).selectOption(command);
+    await pickCommand(sheet, command);
     await sheet.getByRole('button', { name: 'Save' }).click();
   }
   await page.getByRole('button', { name: 'More for Mute' }).click();

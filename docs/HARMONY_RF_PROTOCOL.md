@@ -280,6 +280,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
+| `0x47` | `RF_MSG_KEY_FEEDBACK` | Hub -> Remote | A key's long press fired: the remote gives a pulse of its vibration motor (issue #748). Sent once, no ACK; only to remotes that report `RF_CAP_KEY_FEEDBACK` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -353,8 +354,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
     (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
     `payload[23]`. Only such a remote gets `2`.
-  - `0x20`: reserved for the long-press vibration (`RF_CAP_KEY_FEEDBACK`, #1058); not to be
-    used for anything else.
+  - `0x20` (`RF_CAP_KEY_FEEDBACK`, `0x200000`): understands `RF_MSG_KEY_FEEDBACK`.
   - `0x40` (`RF_CAP_IR_RX`, `0x400000`): learns IR with its own receiver and sends the code to
     the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 - `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
@@ -376,13 +376,21 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps` or `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
 #### `RF_MSG_DEVICE_CMD_ICONS` (`0x46`, Hub -> Remote, ACK'd)
-Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when the next entry breaks it or after its seventh entry, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
+Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when a later entry with an icon or a flag does not follow it directly, after its seventh entry, or at the end of the page, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
 - `payload[0]`: device index (same as `0x12`, following the remote's `deviceOrder`)
 - `payload[1]`: first command index
 - `payload[2]`: count `n` (`1..7`); the remote ACKs and ignores a frame with `0` or more than 7
 - `payload[3 + 3k .. 5 + 3k]`: entry `k`: `icon_id` little endian (stock id, or custom id with `0x8000` as in `0x32`), `flags` (`RF_BTN_FLAG_ICON_ONLY` `0x04`, `RF_BTN_FLAG_CONFIRM` `0x08`).
 
 An entry's icon is its own `icon`, else the `icon` of the command it sends (the device and command it names, else the page's device; `commandId` before `command`). Not counted as a config chunk (`CONFIG_END` total unchanged). A `0x12` for an entry clears its stored `icon_id` and `flags`. The remote keeps them in its config file as `devices[].command_icons`, a list of `[cmd_idx, icon_id, flags]`.
+
+#### `RF_MSG_KEY_FEEDBACK` (`0x47`)
+- `payload[0]`: What happened: `0x01` (`RF_KEY_FEEDBACK_LONG`) the key's long press fired. A remote
+  ignores a value it does not know.
+- `payload[1..2]`: The key's code as in `RF_MSG_BUTTON_PRESS`, little endian; `0` for an on-screen
+  button or a favourite
+
+The Hub recognises long presses (docs/INPUT_MODEL.md), so only it knows when one fires. It sends the frame once, before the long press's action runs, without an ACK request: a pulse that comes late is worse than none. For the same reason it sends none when the key was let go before the Hub saw the long press (the action still runs), and none while an RF OTA runs. The remote answers with one pulse of the length of its Vibration setting (none when that is off).
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id
@@ -793,10 +801,10 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
-`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
-that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
-buttons bound to them work on every remote, because the Hub sends the command.
+**Status: implemented** on the Hub (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`) and in
+`remote_ui` (`remote_ha.c`), which reports `RF_CAP_HA_DEVICES`. A remote that does not report it gets
+none of these devices (docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on
+every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -989,16 +997,34 @@ and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
   the next frame).
 
 The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
-moves nothing is sent. From a key:
-- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`;
+moves nothing is sent. A sideways drag may start anywhere on the slider but in the 40 pixels at the
+left edge of the screen, which stay the page's (the swipe that goes Back); the track starts after
+them, so the knob can be taken at 0 % too (a closed cover, a light that is off). It moves the value
+by the distance dragged, from the value shown; with no value known it takes the point under the
+finger. On a slider whose state field is `volume` one drag adds at most `300`, and sends nothing
+while the volume is not known. A tap sends nothing. From a key:
+- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`, or the same from the
+  last value it sent when none is shown, and nothing when it sent none either: `0` could switch off
+  a light that is on and reports no level;
 - a slider whose state field is `volume` sends the value shown `+ 50`, at most `1000`, and nothing
   at `1000` or while the volume is not known, so a key never jumps to full volume or to silence;
 - a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the
   last one it sent when none is known.
 
-For 2 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE` with
-another value comes: that frame may have left before Home Assistant applied the value. It then
-shows the last value it got. A frame with the value sent ends the wait.
+For up to 6 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE`
+with another value comes: that frame may have left before Home Assistant applied the value. It then
+shows the last value it got. A frame with the value sent ends the wait; for a slider a value at most
+`10` away counts as the one sent, since it comes back rounded (a light keeps its brightness in steps
+of 1/255, a cover or a fan in whole percents). The new state usually takes
+2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md 13.4), and the Hub sends at most one
+event a second for a device.
+
+The icons and flags of `RF_MSG_DEVICE_CMD_ICONS` hold on these pages too. With **Confirm** the first
+press only asks on the row and the second one, within 4 s, sends: a slider or a `select` stepped
+with a key keeps the value asked for, which a tap on the slider or `OK` then sends (another drag
+sends the value it ends at); in the list of a `select`'s options each option asks for itself. A
+button or a switch shows its icon, alone with **Icon only**; a slider and a `select` show their name
+and value, without an icon.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,

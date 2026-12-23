@@ -338,11 +338,13 @@ int main(void) {
     a = nth_type(2, RF_MSG_ACT_DEVICES_CHUNK, 0);
     CHECK(a && a->p[2] == 2 && a->p[3] == 0 && a->p[4] == 1, "older remote: the activity's devices as 0, 1");
 
-    /* the icons of single commands (#741) go to the plain devices' pages; a HomeAssistant page draws its own rows */
+    /* the icons of single commands (#741) go out for a HomeAssistant device's page too */
     const frame_t *ic = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, 0);
-    CHECK(count_type(1, RF_MSG_DEVICE_CMD_ICONS) == 1 && ic && ic->p[0] == 0 && ic->p[1] == 0 && ic->p[2] == 1 &&
-          (ic->p[3] | ic->p[4]) && count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 1,
-          "RF_MSG_DEVICE_CMD_ICONS: the plain device's command only, none for the HomeAssistant device's");
+    const frame_t *ic2 = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, 1);
+    CHECK(count_type(1, RF_MSG_DEVICE_CMD_ICONS) == 2 && ic && ic->p[0] == 0 && ic->p[1] == 0 && ic->p[2] == 1 &&
+          (ic->p[3] | ic->p[4]) && ic2 && ic2->p[0] == 2 && ic2->p[1] == 0 && ic2->p[2] == 1 && (ic2->p[3] | ic2->p[4]) &&
+          ic2->p[5] == 0 && count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 1,
+          "RF_MSG_DEVICE_CMD_ICONS: the plain device's command and the HomeAssistant device's");
 
     /* the HomeAssistant device */
     const frame_t *h = nth_type(1, RF_MSG_HA_DEVICE, 0);
@@ -450,7 +452,8 @@ int main(void) {
                "{\"activities\": {}, \"devices\": {\"2\": {\"screen_buttons\": ["
                "{\"label\": \"Dim\", \"deviceId\": \"2\", \"command\": \"Brightness\"},"
                "{\"label\": \"TV play\", \"deviceId\": \"1\", \"command\": \"Play\"},"
-               "{\"label\": \"Half\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"value\": 0.5}]}}}");
+               "{\"label\": \"Half\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"value\": 0.5,"
+               " \"confirm\": true, \"icon\": \"bulb_on.png\", \"iconOnly\": true}]}}}");
     rf_keymap_invalidate_map(1);
     CHECK(value_frame("2", 1, RF_HA_KIND_SLIDER, 600, "Brightness") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
           "HA value: the page changed since the push: refused");
@@ -459,6 +462,13 @@ int main(void) {
     CHECK(h && h->p[2] == 3 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
           fields_of(h) == RF_HA_FIELD_LEVEL,
           "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value 0");
+    /* the last run of icons and flags is the HomeAssistant page's: entry 1 has its command's icon,
+     * entry 2 its own with both flags */
+    const frame_t *own = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, count_type(1, RF_MSG_DEVICE_CMD_ICONS) - 1);
+    CHECK(own && h && own->at > h->at && own->p[0] == h->p[0] && own->p[1] == 1 && own->p[2] == 2 &&
+          (own->p[3] | own->p[4]) != 0 && own->p[5] == 0 && (own->p[6] | own->p[7]) != 0 &&
+          own->p[8] == (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM),
+          "screen_buttons: a HomeAssistant page's icons, Icon only and Confirm go out too");
     CHECK(count_text(1, RF_HA_TEXT_OPTION) == 0 && count_text(1, RF_HA_TEXT_LABEL) == 0, "screen_buttons: no option or label text");
     CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 250, "Dim") == RF_HA_VALUE_SENT && strcmp(s_cmd, "Brightness") == 0 &&
           strcmp(s_value, "0.25") == 0, "screen_buttons: Dim sends Brightness 0.25");

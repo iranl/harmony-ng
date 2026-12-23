@@ -19,13 +19,15 @@ powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1
 ```
 
 The script will automatically:
-1. Install the signed RNDIS driver package into the Windows DriverStore via `pnputil`.
-2. Re-bind `USB\VID_0525&PID_A4A2` (unbinds `usbser.sys` and binds `rndismp.sys`). It also looks for `USB\VID_050D&PID_010D` and `USB\VID_0502&PID_3210`.
+1. Install the signed RNDIS driver package into the Windows DriverStore via `pnputil` (x86 and x64 Windows; exit status 259, "added but no device needed it", counts as done, and a package that does not install does not stop the steps below).
+2. Re-bind `USB\VID_0525&PID_A4A2` (unbinds `usbser.sys` and binds `rndismp.sys`). It also looks for `USB\VID_050D&PID_010D`, `USB\VID_0502&PID_3210` and the remotes' Logitech ids `USB\VID_046D&PID_C12B` / `PID_C132` (only a device bound as a network adapter, a serial port or to no driver; never the remote's HID function). A device the bundled driver does not take gets Windows' own RNDIS driver (step 2b).
 3. Locate the new `USB Ethernet/RNDIS Gadget` network adapter.
-4. Assign static IP `192.168.2.2/24` (leaving the default gateway empty so internet routing is not affected).
+4. Assign static IP `192.168.2.2/24` (leaving the default gateway empty so internet routing is not affected) when the adapter has no usable `192.168.2.x` address; `.3`, `.4`, ... when another adapter has `.2`.
 5. Verify connectivity to `192.168.2.1`.
 
-With `-AdapterGuid <guid>` (the adapter's `InterfaceGuid` from `Get-NetAdapter`) it does only step 4, on that adapter, and only when the adapter has no address but a self-assigned 169.254.x.x one. `tools/install_remote.py` runs it so when the driver is there and the address is missing.
+**Windows on ARM (ARM64, e.g. Snapdragon laptops):** the bundled package cannot be used there: `rndis.inf` declares only `NTx86`, `NTamd64` and `NTia64`, and adding an `NTarm64` section would break the signature in `RNDIS.cat`. Without it, Windows binds the stock remote's gadget (it has no Microsoft OS descriptor) to `usbser.sys` as a COM port. The script detects ARM64 (also from an x64 PowerShell under emulation), skips step 1, and in step 2b binds Windows' own RNDIS driver (`C:\Windows\INF\netrndis.inf`, **Remote NDIS Compatible Device**) to the remote's USB device the way Device Manager's "Let me pick" does: the device's class becomes Net, and the driver is installed although its ids are not in that INF. When that fails, it prints the Device Manager steps of Option B and exits with status 3; `tools/install_remote.py` then stops with the same steps in its hint (`hint.remote_driver_manual`). Steps 3 to 5 are the same on every architecture. A remote on the Linux 6.18 system announces RNDIS through its Microsoft OS descriptor, and Windows binds its own driver by itself.
+
+With `-AdapterGuid <guid>` (the adapter's `InterfaceGuid` from `Get-NetAdapter`) it does only step 4, on that adapter, and only when the adapter has no address but a self-assigned 169.254.x.x one, or no IPv4 address at all (Windows with automatic addressing turned off). `tools/install_remote.py` runs it so when the driver is there and the address is missing (after waiting 10 s for DHCP).
 
 > [!TIP]
 > A run of `python remote/setup_remote.py` without `--step` (`python tools/setup_remote.py` in the release bundle) launches this setup tool for you on Windows, right after it rebooted the remote from USB HID mode into USB network mode, when it finds a missing driver, a serial port binding or no `192.168.2.x` address. In every other case run the tool yourself: `--step 1` never starts it, and a run that finds the driver problem already at its start stops and asks you to install the driver.
@@ -34,7 +36,7 @@ With `-AdapterGuid <guid>` (the adapter's `InterfaceGuid` from `Get-NetAdapter`)
 
 ### Option B: Manual Device Manager Driver Selection
 
-If your Windows build allows manual selection:
+This is also what to do on Windows on ARM when the setup script could not bind the driver itself (exit status 3). If your Windows build allows manual selection:
 1. Connect the Hub or remote to your PC using a known **data-capable** Micro-USB cable.
 2. Press `Win + X` and select **Device Manager**.
 3. Locate the device under **Other devices** (or under **Ports (COM & LPT)** if bound as serial).
@@ -46,6 +48,8 @@ If your Windows build allows manual selection:
 8. In the model column on the right:
    - Select **USB Ethernet/RNDIS Gadget** (or **Remote NDIS Compatible Device**).
 9. Click **Next** and click **Yes** on the Update Driver Warning dialog.
+
+When the list in step 6 has no **Network adapters** (the device is listed under **Ports (COM & LPT)**), use **Have Disk...** in step 7 and open `C:\Windows\INF\netrndis.inf`, then pick **Remote NDIS Compatible Device**. Afterwards run `tools/setup_remote_driver.ps1` (or the install) again: it gives the new adapter its `192.168.2.x` address.
 
 ---
 

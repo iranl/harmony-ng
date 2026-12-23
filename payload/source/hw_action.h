@@ -210,6 +210,11 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
  * and the senders without a value (HW_VALUE_NONE: remote keys, activity steps, send_command
  * without "value") with HW_ERR_VALUE_MISSING. Other command types ignore the value. */
 int hw_device_command_send_value(const char *target, int match_mode, const char *command, int action, int value);
+/* The device's command whose keyCode is keycode (any case, "PS3:54"), as its name and id ("" when
+ * it has none): 1 found, 0 no such device or command. For a key passed through by its code (a BD
+ * remote's key to a PlayStation 3 device, docs/API.md 6.2c). */
+int hw_device_command_for_keycode(const char *target, const char *keycode,
+                                  char *name, size_t name_len, char *id, size_t id_len);
 int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,

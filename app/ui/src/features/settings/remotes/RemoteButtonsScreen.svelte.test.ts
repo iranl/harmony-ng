@@ -17,6 +17,7 @@ import type {
 } from '../../../lib/services/types';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import { holdNextCall } from '../../../test/mock-hub-http';
+import { pickCommand } from '../../../test/pick-command';
 import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
 
 const devices = [
@@ -101,6 +102,25 @@ describe('RemoteButtonsScreen', () => {
     await setLocale('en');
   });
 
+  it.each([
+    ['elite', 'Plug 1', 'Light 2'],
+    ['companion', 'Light 2', 'Plug 1'],
+  ])('names Ha2 and Ha3 as the %s sends them', async (model, ha2, ha3) => {
+    const slots = rfStatusFixture.slots!.map((slot) =>
+      slot.slot === 1 ? { ...slot, model, has_screen: model === 'elite' } : slot,
+    );
+    setup({
+      map: { activities: { '-1': { Ha2: tvMute, Ha3: ampMute } } },
+      rfStatus: { ...rfStatusFixture, slots } as RfStatusEvent,
+    });
+    await ready();
+
+    expect(key(ha2)).toHaveAccessibleName(`${ha2}: TV › Mute (Set here)`);
+    expect(key(ha3)).toHaveAccessibleName(`${ha3}: Amp › Mute (Set here)`);
+    await userEvent.click(key(ha2));
+    expect(screen.getByRole('heading', { name: ha2 })).toBeVisible();
+  });
+
   it('shows each key with what it does and where that comes from', async () => {
     setup();
     await ready();
@@ -173,8 +193,7 @@ describe('RemoteButtonsScreen', () => {
 
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
-    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
-    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await pickCommand(editor, 'Mute', { device: 'TV' });
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
 
@@ -239,18 +258,14 @@ describe('RemoteButtonsScreen', () => {
 
     await userEvent.click(key('Guide'));
     let editor = await screen.findByRole('dialog', { name: /Guide/ });
-    const command = within(editor).getByLabelText('Command');
-    expect(within(command).getByRole('option', { selected: true })).toHaveTextContent(
-      'PowerOn [IR]',
-    );
+    expect(within(editor).getByLabelText('Command')).toHaveTextContent('Projector › PowerOn IR');
     await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(save()).toBeDisabled();
 
     await userEvent.click(key('Mute'));
     editor = await screen.findByRole('dialog', { name: /Mute/ });
-    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'Projector');
-    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'PowerOn [IR]');
+    await pickCommand(editor, 'PowerOn IR', { device: 'Projector' });
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({
@@ -820,7 +835,7 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(within(typing).getByRole('button', { name: /^Letter Q:/ }));
     const editor = await screen.findByRole('dialog', { name: /Letter Q/ });
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'command');
-    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await pickCommand(editor, 'Mute');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(key('Letter Q')).toHaveAccessibleName('Letter Q: TV › Mute (Set here)');
 
@@ -1299,8 +1314,7 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(pad.getByRole('button', { name: /^Swipe up:/ }));
     const editor = await screen.findByRole('dialog', { name: /Swipe up/ });
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
-    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
-    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await pickCommand(editor, 'Mute', { device: 'TV' });
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await userEvent.click(save());
 

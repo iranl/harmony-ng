@@ -43,6 +43,21 @@ describe('remote layouts', () => {
     expect(http.post).toHaveBeenLastCalledWith('/api/ui-remote-layout', { ok: true, layouts: {} });
   });
 
+  it('sends nothing when the layout it would replace is refused', async () => {
+    const mine = { grid: [] };
+    const http = {
+      get: vi.fn(async () => ({ layouts: { activity_1001: mine } })),
+      post: vi.fn(),
+    };
+    const accept = vi.fn(() => false);
+
+    await expect(
+      saveRemoteLayout(http as unknown as HubHttpClient, 'activity_1001', null, accept),
+    ).resolves.toBeNull();
+    expect(accept).toHaveBeenCalledWith(mine);
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when the others cannot be read: the save would drop them', async () => {
     const http = { get: vi.fn(async () => Promise.reject(new Error('500'))), post: vi.fn() };
 

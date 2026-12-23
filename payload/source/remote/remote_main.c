@@ -9,6 +9,7 @@
 #include "remote_rf_sync.h"
 #include "remote_rf_ota.h"
 #include "remote_ui.h"
+#include "remote_ha.h"
 #include "remote_input.h"
 #include "remote_present.h"
 #include "remote_transition.h"
@@ -307,6 +308,9 @@ static void touch_released(void) {
     /* An evdev read burst can include movement and lift. Present the
      * newest pending position while the finger still owns the page. */
     if (s_page_drag && g_screen_dirty) render_screen();
+    /* A tap quicker than the press delay: show the press now, while the finger still counts as
+     * down, so the release ink after the action shows which row or key acted */
+    if (!s_page_drag && !s_touch_swallowed && ui_press_show_for_tap()) render_screen();
     g_touch_is_down = false;
     g_touch_need_down_latch = false;
     ui_press_cancel();
@@ -328,6 +332,10 @@ static void touch_released(void) {
         return;
     }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
+        reset_idle_timer();
+        return;
+    }
+    if (ha_slider_touch_up(g_touch_cur_x)) {
         reset_idle_timer();
         return;
     }
@@ -762,6 +770,9 @@ int main(int argc, char **argv) {
             /* wake when the send indicator goes out or turns back from red */
             int tx_ms = link_tx_next_ms(get_monotonic_ms());
             if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
+            /* and when a still finger's press highlight is due */
+            int press_ms = ui_press_wait_ms(get_monotonic_ms());
+            if (press_ms >= 0 && press_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(press_ms * 1000);
         } else {
             in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
@@ -774,6 +785,7 @@ int main(int argc, char **argv) {
         }
 
         uint64_t now_ms = get_monotonic_ms();
+        ui_press_tick(now_ms);
         remote_wdt_ping();
         if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
@@ -798,6 +810,7 @@ int main(int argc, char **argv) {
 
         if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
         pair_combo_check(now_ms);
+        remote_ha_tick(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
@@ -952,6 +965,8 @@ int main(int argc, char **argv) {
             if (g_has_hub_config) {
                 init_act_triggers();
                 load_rf_config();
+                /* the sync emptied the Home Assistant states: the Hub sends them again after a report */
+                send_version_report_rf();
             }
             g_screen_dirty = true;
         }
@@ -1229,6 +1244,7 @@ int main(int argc, char **argv) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
                         ui_press_cancel();
+                        ha_slider_touch_cancel();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1292,10 +1308,14 @@ int main(int argc, char **argv) {
                             home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             screen_btn_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            ha_slider_touch_down(g_touch_down_x, g_touch_down_y);
                         }
                     } else if (g_touch_is_down && gestures_touch_active()) {
                         /* a swipe goes to the Hub while the finger moves, not when it lifts */
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
+                    } else if (g_touch_is_down && !s_page_drag &&
+                               ha_slider_touch_move(g_touch_cur_x, g_touch_cur_y)) {
+                        /* a Home Assistant slider follows the finger; the page stays */
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
                         if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||

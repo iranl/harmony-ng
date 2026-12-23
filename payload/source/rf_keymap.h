@@ -29,9 +29,10 @@ _Static_assert(RF_VALUE_MAX >= 2 * HA_OPTION_MAX + 3, "RF_VALUE_MAX must hold an
  * text, NULL: none) */
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                     const char *tr, const char *plug, const char *value);
-/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") */
+/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") and
+ * the command's position on the remote's device page (the button event's screenButton), -1: not known */
 void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action);
+                                      const char *tr, const char *plug, const char *value, const char *action, int screen_btn);
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
@@ -152,6 +153,12 @@ typedef enum {
     RF_API_UNBOUND,          /* the key or favorite ran nothing: nothing was sent */
     RF_API_UNKNOWN_FAVORITE  /* the running activity has no favorite with that label */
 } rf_api_reason_t;
+
+/* Called when the long press of a key or an on-screen button of slot fires while it is held,
+ * once per long press and before its action runs (from the dispatch thread). button: the key's name,
+ * NULL for an on-screen button. Set it before dispatch_worker starts; NULL (the default) for none. */
+typedef void (*rf_long_press_cb_t)(uint8_t slot, const char *button);
+void rf_keymap_on_long_press(rf_long_press_cb_t cb);
 
 /* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
 const char *rf_api_reason_str(rf_api_reason_t r);

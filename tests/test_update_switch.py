@@ -4,8 +4,8 @@
 "update.sh apply" runs in the sandbox of tests/test_update_apply.py and is killed whole (kill -9 of
 its process group, no trap runs: a power cut) half way through each copy and after each rename. Then the
 Hub "starts": /tmp is empty and the installed init.sh runs, here only its block that calls
-finish_install.sh, followed by a record of the programs it would start. They must be all old or
-all new, with no *.new left, and the same update must then install.
+finish_install.sh and the one of the network, followed by a record of the programs it would start.
+They must be all old or all new, with no *.new left, and the same update must then install.
 
 Also: a rename that fails, a list that is damaged or half written, a new file that is damaged, and
 an update killed without a restart since.
@@ -18,6 +18,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -48,20 +49,31 @@ def init_block() -> str:
     return text[text.index("# An update cut while its new files"):text.index('echo "$$" > /tmp/harmony_watchdog.pid')]
 
 
+def network_block() -> str:
+    """The network, up to the last point where init.sh starts no service"""
+    text = INIT.read_text()
+    return text[text.index("# 5.2 Network Manager"):text.index("# 6. Unified")]
+
+
 class UpdateSwitch(unittest.TestCase):
     def setUp(self):
         u = self.u = tua.UpdateApply("run_apply")
         u.setUp()
         self.root = u.root
         self.list = u.data / "install_switch"
-        # init.sh: the block, then what it would start; "restart" (the end of an update) does nothing
+        # init.sh: the blocks, then what it would start; "restart" (the end of an update) does nothing
         for tag in ("old", "new"):
             text = (f"#!/bin/sh\n# {tag} init.sh\n[ \"$1\" = start ] || exit 0\nLOG={self.root}/init.log\n"
-                    + u.sandboxed(init_block()) + f"echo {tag} >> {self.root}/started\n")
+                    + u.sandboxed(init_block() + network_block()) + f"echo {tag} >> {self.root}/started\n")
             if tag == "old":
                 u.write(u.data / "init.sh", text, 0o755)
             else:
                 u.new_files["scripts/init.sh"] = text
+            manager = f"#!/bin/sh\n# {tag}\necho $1 >> {self.root}/network\n"
+            if tag == "old":
+                u.write(u.data / "network_manager.sh", manager, 0o755)
+            else:
+                u.new_files["scripts/network_manager.sh"] = manager
         u.serve_bundle()
         self.programs = {**u.targets(), "bin/busybox": self.root / "cache/bin/busybox"}
         self.etc_rcs = self.root / "etc/init.d/rcS.local"
@@ -91,16 +103,22 @@ class UpdateSwitch(unittest.TestCase):
         return rc
 
     def start(self) -> str:
-        """The Hub starts after a power cut; which init.sh got as far as the services"""
+        """The Hub starts after a power cut; which init.sh got as far as the services ("": none did)"""
         shutil.rmtree(self.root / "tmp")
         (self.root / "tmp").mkdir()
-        (self.root / "started").unlink(missing_ok=True)
+        for name in ("started", "network"):
+            (self.root / name).unlink(missing_ok=True)
         r = subprocess.run(["sh", str(self.u.data / "init.sh"), "start"], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        started = (self.root / "started").read_text().split()
-        self.assertEqual(len(started), 1, "the services start once")
-        return started[0]
+        end = time.monotonic() + 10
+        while not (self.root / "network").exists():   # in the background
+            self.assertLess(time.monotonic(), end, "the network does not start")
+            time.sleep(0.02)
+        started = self.root / "started"
+        lines = started.read_text().split() if started.exists() else [""]
+        self.assertEqual(len(lines), 1, "the services start once")
+        return lines[0]
 
     def installed_set(self) -> str:
         """old, new, or the names of the new ones among old ones"""
@@ -214,8 +232,8 @@ class UpdateSwitch(unittest.TestCase):
         self.assert_updates()
 
     def test_rename_that_fails_is_finished_at_the_next_start(self):
-        """hub_rf cannot be renamed: the update fails, the list stays, another update is refused,
-        and the next start finishes the switch"""
+        """hub_rf cannot be renamed: the update fails, the list stays, another update is refused, no
+        service starts, and the first start that can rename it finishes the switch"""
         fake = self.root / "fakebin/mv"
         self.u.write(fake, '#!/bin/sh\nfor last; do :; done\n[ "${last##*/}" = hub_rf ] && exit 1\nexec /bin/mv "$@"\n', 0o755)
         for _ in range(2):
@@ -225,11 +243,39 @@ class UpdateSwitch(unittest.TestCase):
             self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text())
             self.assertEqual(self.u.version(), tua.OLD_VER)
             self.assertTrue(self.list.exists())
+        # not at this start either: the network starts, no service does on new and old programs
+        self.assertEqual(self.start(), "")
+        self.assertIn("mixed", self.installed_set())
+        self.assertTrue(self.list.exists())
         fake.unlink()
         self.assertEqual(self.start(), "new")
         self.assertEqual(self.installed_set(), "new")
         self.assertFalse(self.list.exists())
         self.assert_updates()
+
+    def test_no_service_starts_while_going_back_has_not_ended(self):
+        """update_trial.sh boot could not put every previous file back: there may be no list then"""
+        for name in ("list", "back"):
+            self.u.write(self.u.data / "update_prev" / name, "files\n")
+        self.assertEqual(self.start(), "")
+        (self.u.data / "update_prev/list").unlink()   # ended, or a deploy from a PC
+        self.assertEqual(self.start(), "old")
+
+    def test_whole_old_or_new_programs_start(self):
+        """Nothing could be renamed, or everything was and only the list cannot be removed"""
+        never = '#!/bin/sh\nfor last; do :; done\ncase "$last" in %s) exit 1 ;; esac\nexec /bin/%s "$@"\n'
+        self.u.new_files["scripts/network_manager.sh"] = (self.u.data / "network_manager.sh").read_text()   # unchanged
+        self.u.serve_bundle()
+        files = f"{self.u.data}/*|{self.root}/cache/bin/*|{self.root}/etc/*"
+        self.u.write(self.root / "fakebin/mv", never % (f'*/install_switch) ;; {files}', "mv"), 0o755)
+        self.assertIn("restart the Hub, which finishes it", self.u.run_apply().stdout)
+        self.assertEqual(self.start(), "old")
+        self.assertTrue(self.list.exists())
+        (self.root / "fakebin/mv").unlink()
+        self.u.write(self.root / "fakebin/rm", never % ("*/install_switch", "rm"), 0o755)
+        self.assertEqual(self.start(), "old", "init.sh starts over only once the list is gone")
+        self.assertEqual(self.installed_set(), "new")
+        self.assertTrue(self.list.exists())
 
     def test_start_during_an_update_leaves_its_new_files(self):
         new = self.u.data / "bin/hub_rf.new"
