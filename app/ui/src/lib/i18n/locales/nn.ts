@@ -149,6 +149,8 @@ const nn: Catalog = {
     state_on: 'På',
     state_off: 'Av',
     state_unknown: 'Ukjend tilstand',
+    state_open: 'Open',
+    state_closed: 'Lukka',
     state_volume: 'Vol {volume}',
     state_muted: 'Dempa',
     state_playing: 'Spelar',
@@ -695,6 +697,9 @@ const nn: Catalog = {
     net_port: 'Port',
     net_port_hint: 'Tom: 80, eller 443 med TLS.',
     net_timeout: 'Tidsavbrot (ms)',
+    net_close_delay: 'Vent før lukking (ms)',
+    net_close_delay_hint:
+      'For ei eining som overser ein kommando når tilkoplinga blir lukka rett etter. 0: lukk med ein gong.',
     net_tls: 'Bruk TLS',
     net_tls_check: 'Sertifikatsjekk',
     net_check_verify: 'Klarert sertifiseringsinstans',
@@ -725,6 +730,7 @@ const nn: Catalog = {
     net_host_required: 'Skriv inn ein vert.',
     net_port_range: 'Ein port er frå 1 til 65535.',
     net_timeout_range: 'Frå 500 til 15000 ms.',
+    net_close_delay_range: 'Frå 0 til 1000 ms.',
     net_bad_header: 'Kvar linje er «Namn: verdi».',
     net_too_many_headers: 'Maks 8 headerar.',
     net_header_hub: 'Huben set Host, Connection, Content-Length og Transfer-Encoding sjølv.',
@@ -760,6 +766,10 @@ const nn: Catalog = {
       one: '{count} kommando er lagd til.',
       other: '{count} kommandoar er lagde til.',
     },
+    remote_learned: 'Lært på ein fjernkontroll',
+    remote_learned_item: 'Fjernkontroll {slot}, {time}',
+    remote_learned_use: 'Bruk',
+    remote_learned_refresh: 'Oppdater',
     learn_hint:
       'Hald fjernkontrollen 5 til 8 cm frå huben, trykk på Lær inn og trykk deretter éin gong på tasten.',
     learn_start: 'Lær inn',
@@ -1935,6 +1945,21 @@ const nn: Catalog = {
     sleep_cancel: 'Avbryt timaren',
     sleep_failed: 'Kunne ikkje stille inn sovetimaren: {error}',
   },
+  fix_it: {
+    title: 'Er det noko som ikkje stemmer?',
+    resend: 'Send alt som trengst på nytt',
+    off: 'Han er av',
+    switch_input: 'Byt til {input}',
+    already_on: 'Allereie på',
+    now_on: 'No på {input}',
+    already_selected: 'Allereie vald',
+    none: 'Det er ingenting å fikse enkeltvis i denne aktiviteten.',
+    sent: 'Sendt til {device}.',
+    nothing_to_send: 'Ingenting å sende til {device}.',
+    busy: 'Huben sender framleis kommandoar. Prøv igjen om ei lita stund.',
+    not_running: 'Denne aktiviteten køyrer ikkje lenger.',
+    failed: 'Huben gjorde det ikkje: {error}',
+  },
   activities: {
     list: 'Alle aktivitetar',
     refresh: 'Oppdater',
@@ -2106,6 +2131,9 @@ const nn: Catalog = {
     port_3: 'Huben og sendar 1',
     port_5: 'Huben og sendar 2',
     port_6: 'Sendar 1 og 2',
+    output_remote: 'RF-fjernkontroll',
+    output_remote_hint:
+      'Fjernkontrollen du trykkjer på, sender IR-koden frå sin eigen sendar. Peik han mot eininga. Hub og fjernkontroll som sender til same eining, kan forstyrre kvarandre.',
     output_hub: 'Hub',
     output_jack: 'Sendar {n}',
     port_all: 'Alle',
@@ -2769,6 +2797,22 @@ const nn: Catalog = {
     way_back_router: 'Finn adressa i lista over einingar på ruteren.',
     notice_applied:
       'IP-innstillingane er tekne i bruk. Viss denne sida sluttar å svare, opne huben på den nye adressa.',
+    notice_trial: {
+      one: 'Huben prøver denne adressa. Om ingenting når han der innan {count} minutt, går han tilbake til dei førre innstillingane.',
+      other:
+        'Huben prøver denne adressa. Om ingenting når han der innan {count} minutt, går han tilbake til dei førre innstillingane.',
+    },
+    notice_trial_next_start: {
+      one: 'Huben prøver denne adressa frå neste oppstart. Om ingenting når han der innan {count} minutt, går han tilbake til dei førre innstillingane.',
+      other:
+        'Huben prøver denne adressa frå neste oppstart. Om ingenting når han der innan {count} minutt, går han tilbake til dei førre innstillingane.',
+    },
+    reverted_no_answer:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: ingenting nådde han på {ip}.',
+    reverted_in_use:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: ei anna eining bruker {ip}.',
+    reverted_interrupted:
+      'Huben gjekk tilbake til dei førre IP-innstillingane: han starta på nytt medan han prøvde {ip}.',
     notice_restarting:
       'Huben startar på nytt med dei nye innstillingane: tilbake om om lag eitt minutt.',
     notice_joined: 'Huben er på {ssid}. Viss han fekk ei anna adresse, sluttar denne sida å svare.',
@@ -3005,6 +3049,7 @@ const nn: Catalog = {
     free: '{size} ledig',
     this_hub: 'Denne huben',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systemtema',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',

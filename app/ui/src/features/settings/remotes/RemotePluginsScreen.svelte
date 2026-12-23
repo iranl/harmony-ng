@@ -14,7 +14,7 @@
     appSnackbar,
     showFailure,
     type SnackbarService,
-  } from '../../../lib/components/snackbar.svelte';
+  } from '../../../lib/components/snackbar.svelte.js';
   import { formatNumber, t } from '../../../lib/i18n/index.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appSession } from '../../../lib/services/app-hub';

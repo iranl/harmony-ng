@@ -1,4 +1,5 @@
 #include "http_api_ota.h"
+#include "platform.h"
 #include "http_util.h"
 #include "config_store.h"
 #include "ota_source.h"
@@ -418,6 +419,28 @@ static void add_update_state(cJSON *obj, int with_step) {
     }
 }
 
+/* update_rolled_back: the update the Hub went back from by itself (update_trial.sh writes the file,
+ * the next good update removes it), while the version it went back to runs */
+static const char *rolled_back_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_ROLLED_BACK", "/data/harmony/update_rolled_back"); }
+
+static void add_rolled_back(cJSON *obj) {
+    char line[128], version[64] = "", to[64] = "", reason[32] = "";
+    FILE *f = fopen(rolled_back_path(), "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "version=", 8) == 0) snprintf(version, sizeof(version), "%s", line + 8);
+        else if (strncmp(line, "to=", 3) == 0) snprintf(to, sizeof(to), "%s", line + 3);
+        else if (strncmp(line, "reason=", 7) == 0) snprintf(reason, sizeof(reason), "%s", line + 7);
+    }
+    fclose(f);
+    if (!version[0] || strcmp(to, HARMONY_VERSION) != 0) return;
+    cJSON *rb = cJSON_AddObjectToObject(obj, "update_rolled_back");
+    cJSON_AddStringToObject(rb, "version", version);
+    cJSON_AddStringToObject(rb, "to", to);
+    cJSON_AddStringToObject(rb, "reason", reason);
+}
+
 /* The last check: try_up= the uptime when it ran (the hour between two of the Hub's own checks
  * counts from it), ok_at= the wall time of the last one that got an answer (kept when a later one
  * fails; not written while the clock is not set). In RAM: every check writes it, never the flash,
@@ -528,9 +551,13 @@ cJSON *ota_update_status(void) {
     cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
     cJSON_AddStringToObject(st, "fw_version", fw_str);
     cJSON_AddStringToObject(st, "firmware", fw_str);
-    cJSON_AddStringToObject(st, "rf_version", "0x20 CC2544");
-    cJSON_AddStringToObject(st, "bt_version", "BTstack v1.5 (UART)");
-    cJSON_AddStringToObject(st, "arch", "mips (AR9330)");
+    char rf_ver[64], bt_ver[64], arch_str[64];
+    platform_rf_version(rf_ver, sizeof(rf_ver));
+    platform_bt_version(bt_ver, sizeof(bt_ver));
+    platform_arch(arch_str, sizeof(arch_str));
+    cJSON_AddStringToObject(st, "rf_version", rf_ver);
+    cJSON_AddStringToObject(st, "bt_version", bt_ver);
+    cJSON_AddStringToObject(st, "arch", arch_str);
     cJSON_AddBoolToObject(st, "update_available", has_update);
     add_last_check(st);
     cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
@@ -538,6 +565,7 @@ cJSON *ota_update_status(void) {
     add_build_object(st);
 
     add_update_state(st, 1);
+    add_rolled_back(st);
     return st;
 }
 

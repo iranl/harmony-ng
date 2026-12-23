@@ -100,6 +100,8 @@ const en = {
       'The Linux 6.18 system is being written: keep the remote on its USB cable. This part is never cut short.',
     stopping_uncut:
       'Stopping once the Linux 6.18 system is written: keep the device plugged in until then.',
+    slow_link:
+      'The USB link is slow ({rate} KB/s): a backup can take an hour. Plug the cable into a port of the computer itself, not a hub, dock or monitor, or try another data cable.',
   },
   prompt: {
     submit: 'Continue',
@@ -144,6 +146,10 @@ const en = {
     unpaired_hint:
       'On the remote, open Settings > System > RF Pairing & Link > Start Pairing to Hub, then click Pair in the Hub’s web app (Settings > Remotes) within 30 seconds.',
     finish: 'Finish',
+    no_rollback:
+      'The backup was skipped: without one, there is no way back to Logitech’s firmware on this Hub.',
+    no_rollback_remote:
+      'A backup was skipped: without it, there is no way back to this remote’s original firmware.',
   },
   remote: {
     open: 'Install a remote',
@@ -158,7 +164,7 @@ const en = {
     root_hint:
       'A remote with its original firmware, once: gives this computer access to it and saves its original files.',
     kernel6_hint:
-      'The system the Harmony-NG interface runs on: about 20 minutes the first time, with the backup; updated with each new release.',
+      'The system the Harmony-NG interface runs on: 10 to 40 minutes the first time, with the backup; updated with each new release.',
     deploy_hint: 'The interface of the remote, updated with each new release.',
     next_remote:
       'Another remote: unplug this one, plug in the next and start again. With each new Harmony-NG release, install every remote again: the steps it already has are skipped.',
@@ -167,6 +173,8 @@ const en = {
     guide: 'Remote guide',
     start: 'Install on this remote',
     stopped: 'The install of the remote was stopped.',
+    plug_direct:
+      'Into a port of the computer itself: a hub, dock or monitor can make the backup very slow',
   },
   failed: {
     title: 'The install stopped',
@@ -176,6 +184,34 @@ const en = {
     unsupported_version:
       'This installer is newer than this app. Use the app from the same Harmony-NG release.',
     no_result: 'The installer stopped without saying how the install ended.',
+  },
+  backup: {
+    skip: 'Skip the backup',
+    skip_hint_hub:
+      'Only for a Hub whose original firmware you already saved. The installer asks before it goes on without a backup.',
+    skip_hint_remote:
+      'The installer already keeps a complete backup of this remote’s system when it finds one on this computer. Without one, it asks before it goes on.',
+  },
+  diagnose: {
+    help: 'Something does not work?',
+    hint: 'Check the way to the Hub and the remote, without installing anything',
+    open: 'Diagnostics',
+    title: 'Diagnostics',
+    intro:
+      'Checks this computer, and the Hub and the remote it reaches. Nothing is installed or changed on them.',
+    computer: 'This computer',
+    hub: 'Hub',
+    remote: 'Remote',
+    status_ok: 'OK',
+    status_warn: 'Look at this',
+    status_fail: 'Problem',
+    running: 'Checking… A slow link can take a minute.',
+    again: 'Check again',
+    export: 'Export report',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Report saved to {path}',
+    report_hint:
+      'The report holds these results and the debug log, with the log of the last install. It has no password, but names your Hubs and their network addresses: read it before you attach it to a public issue.',
   },
   hub: {
     address: 'Hub address for the next run: {address}',
@@ -214,6 +250,43 @@ const en = {
   // install_hub.py's and install_remote.py's texts, by their message keys (docs/INSTALL_HUB_EVENTS.md,
   // Translated texts).
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'The OpenSSH client was not found ({missing})',
+      ssh_key: 'SSH key {name}',
+      no_ssh_key: 'No Harmony-NG SSH key on this computer: the first install makes one',
+      hub_no_usb: 'No Hub on USB',
+      hub_usb: 'Hub on USB',
+      hub_usb_ng: 'Hub on USB, with Harmony-NG',
+      hubs: 'On the network: {names}',
+      no_hubs: 'No Hub answered on the network',
+      remote_no_usb: 'No remote on USB',
+      remote_hid: 'Remote on USB, original firmware {version}',
+      remote_driver: 'Remote on USB, but this computer has no driver for its USB network',
+      remote_usb: 'Remote on USB, on its USB network',
+      remote_address:
+        'The USB network adapter has only the address {ip}, which does not reach the remote',
+      address: 'USB network adapter at {ip}',
+      ssh_silent: '{ip} does not answer on SSH (original firmware not opened yet, or restarting)',
+      ssh_key_changed: 'The SSH host key of {ip} changed since this computer last saw it',
+      ssh_timeout:
+        'The SSH login at {ip} got no answer in time: the device may be busy or restarting. Check again in a minute',
+      ssh_refused: 'root does not log in over SSH at {ip} with this computer’s key',
+      ssh: 'root logs in over SSH at {ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB free in {folder}',
+      no_api: 'Harmony-NG’s services do not answer on the Hub',
+      channel_update: 'Update channel {channel}: {version} is available',
+      channel: 'Update channel {channel}: up to date',
+      plugins_stale: 'Plugins built for another platform, which do not start: {names}',
+      plugins: 'Plugins that fit this system: {count}',
+      no_speed: 'The speed test got no answer',
+      speed_slow:
+        'Slow USB link: {up} KB/s up, {down} KB/s down. Plug the cable into a port of the computer itself (not a hub, dock or monitor), or try another data cable',
+      speed: 'Link: {up} KB/s up, {down} KB/s down',
+    },
     detect: {
       looking: 'Looking for the Hub',
       ssh_system: 'The Hub at {ip} answers over SSH (Linux 6.18 system)',
@@ -323,7 +396,7 @@ const en = {
       remote_driver:
         'Install the USB network driver for the remote now? Windows asks for administrator rights.',
       remote_switch:
-        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (about 20 minutes with its backup). Continue?',
+        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (10 to 40 minutes with its backup). Continue?',
     },
     error: {
       host_key_changed: 'The SSH host key of {ip} changed.',

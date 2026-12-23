@@ -6,6 +6,7 @@
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
+#include "rf_ha.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -252,11 +253,18 @@ static void rf_api_write_json(int cli, cJSON *o) {
 }
 
 /* Routes for which slot 0 (or none) means every remote */
+static rf_api_ir_play_fn s_ir_play;
+
+void rf_api_set_ir_play(rf_api_ir_play_fn fn) {
+    s_ir_play = fn;
+}
+
 static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
            route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep") ||
            route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon") ||
+           route_is(buf, "POST /api/rf/ir-play") || /* 0: the remote that started the activity */
            route_is(buf, "GET /api/rf/plugin-status");
 }
 
@@ -315,7 +323,7 @@ static int rf_api_plugin_route(int cli, const char *buf, int qslot) {
             cJSON_AddNumberToObject(o, "slot", slot);
         } else if (rc == -1) {
             code = 409;
-            o = rf_api_err("busy", "a package transfer, a remote update or a config push runs");
+            o = rf_api_err("busy", "a package or IR transfer, a remote update or a config push runs");
         } else if (rc == -2) {
             code = 409;
             o = rf_api_err("unsupported", "this remote takes no plugins: Linux 6.18 remotes only, with a current remote_ui");
@@ -480,15 +488,18 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     char pending_diff[256] = "Hub configuration changed. Push settings to sync.";
     int pending_slot = rf_sync_pending_slot(pending_diff, sizeof(pending_diff));
 
-    bool any_active = false, any_screen_active = false;
+    bool any_active = false, any_screen_active = false, any_ha_active = false;
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
         if (!g_paired_remotes[i].active) continue;
         any_active = true;
         if (!no_screen[i]) any_screen_active = true;
+        if (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_HA_DEVICES)) any_ha_active = true;
     }
     if (sync_pending) {
         if (pending_slot >= 1 && pending_slot <= MAX_PAIRED_REMOTES && no_screen[pending_slot - 1]) sync_pending = false;
         if (!any_screen_active) sync_pending = false;
+        /* only HomeAssistant devices changed: only a remote that takes them needs the push */
+        if (!any_ha_active && rf_sync_pending_ha_only()) sync_pending = false;
     }
 
     pthread_mutex_lock(&g_ota_lock);
@@ -595,13 +606,16 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
-            "\"has_screen\":%s,\"gestures\":%s,\"device_icons\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
+            "\"has_screen\":%s,\"gestures\":%s,\"ir_tx\":%s,\"ir_rx\":%s,\"device_icons\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
             "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
             "\"plugin_api\":%u,\"theme_api\":%u,\"libc\":%u,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             no_screen[i] ? "false" : "true",
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
+            /* sends and learns IR itself */
+            (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_IR_TX)) ? "true" : "false",
+            (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_IR_RX)) ? "true" : "false",
             (!no_screen[i] && (g_remote_versions[i].caps9 & RF_CAP9_DEVICE_ICONS)) ? "true" : "false",
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
@@ -730,6 +744,21 @@ void *api_server_worker(void *arg) {
                     const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"pairing_started\"}";
                     write(cli, res, strlen(res));
                 }
+            } else if (route_is(buf, "POST /api/rf/ir-play")) {
+                /* a command bound to "RF remote" sent from a remote's own emitter (rf_ir_push.h),
+                 * hub_daemon's send path. Waits for the remote's ACK (about 1 s at most). */
+                const char *b = strstr(buf, "\r\n\r\n");
+                char *out = NULL;
+                int st = s_ir_play ? s_ir_play(b ? b + 4 : NULL, &out) : 501;
+                char hdr[160];
+                const char *txt = st == 200 ? "OK" : st == 400 ? "Bad Request" : st == 404 ? "Not Found"
+                                : st == 409 ? "Conflict" : st == 502 ? "Bad Gateway" : st == 504 ? "Gateway Timeout"
+                                : st == 501 ? "Not Implemented" : "Internal Server Error";
+                int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                                  st, txt);
+                write(cli, hdr, (size_t)hl);
+                if (out) write(cli, out, strlen(out));
+                free(out);
             } else if (route_is(buf, "GET /api/rf/stop-pair") || route_is(buf, "POST /api/rf/stop-pair")) {
                 /* both web UIs send POST: it got the status object and the pairing went on */
                 stop_pairing_mode();
@@ -777,6 +806,42 @@ void *api_server_worker(void *arg) {
                         write(cli, res, rlen);
                     }
                 }
+            } else if (route_is(buf, "POST /api/rf/ha-state")) {
+                /* hub_daemon: Home Assistant devices whose state changed (HARMONY_RF_PROTOCOL.md
+                 * 5.3, RF_MSG_HA_STATE): {"devices": [...]} as GET /api/device-state lists them,
+                 * with "all": [ids] when it starts to give every one of them */
+                char *body_start = strstr(buf, "\r\n\r\n");
+                cJSON *root = body_start ? cJSON_Parse(body_start + 4) : NULL;
+                int changed = rf_ha_states_set(cJSON_GetObjectItemCaseSensitive(root, "devices"),
+                                               cJSON_GetObjectItemCaseSensitive(root, "all"));
+                cJSON_Delete(root);
+                char res[160];
+                int rlen = changed < 0
+                    ? snprintf(res, sizeof(res), "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"devices must be a list\",\"ok\":false}")
+                    : snprintf(res, sizeof(res), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"changed\":%d,\"ok\":true}", changed);
+                write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/ha-icons")) {
+                /* hub_daemon: a Home Assistant level's custom icon came or went (5.3) */
+                rf_ha_icons_changed();
+                const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                write(cli, res, strlen(res));
+            } else if (route_is(buf, "POST /api/rf/ha-bridge")) {
+                /* hub_daemon: the Home Assistant bridge came or went (HARMONY_RF_PROTOCOL.md 5.3) */
+                char *body_start = strstr(buf, "\r\n\r\n");
+                cJSON *root = body_start ? cJSON_Parse(body_start + 4) : NULL;
+                const cJSON *jc = cJSON_GetObjectItemCaseSensitive(root, "connected");
+                if (cJSON_IsBool(jc)) {
+                    int changed = rf_ha_bridge_set(cJSON_IsTrue(jc));
+                    char res[160];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"changed\":%s,\"ok\":true}",
+                        changed ? "true" : "false");
+                    write(cli, res, rlen);
+                } else {
+                    const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"connected must be true or false\",\"ok\":false}";
+                    write(cli, res, strlen(res));
+                }
+                cJSON_Delete(root);
             } else if (route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep")) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";

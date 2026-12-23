@@ -54,6 +54,8 @@ remote_version_t g_remote_versions[MAX_PAIRED_REMOTES] = {
     RV_UNKNOWN, RV_UNKNOWN, RV_UNKNOWN, RV_UNKNOWN, RV_UNKNOWN, RV_UNKNOWN
 };
 #undef RV_UNKNOWN
+rf_ha_pages_t g_rf_ha_pages[MAX_PAIRED_REMOTES];
+pthread_mutex_t g_rf_ha_pages_lock = PTHREAD_MUTEX_INITIALIZER;
 
 remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 
@@ -480,6 +482,9 @@ void rf_slot_forget(uint8_t slot) {
     v->remote_id[0] = '\0';
     v->skin = 0;
     v->ota_sent[0] = '\0';
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
+    memset(&g_rf_ha_pages[i], 0, sizeof(g_rf_ha_pages[i]));
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
     memset(&g_remote_batteries[i], 0, sizeof(g_remote_batteries[i]));
     memset(&g_remote_link[i], 0, sizeof(g_remote_link[i])); /* the gone remote's frame and key counts */
     char path[160];
@@ -924,6 +929,20 @@ int rf_sync_pending_slot(char *diff, size_t diff_len) {
     return slot;
 }
 
+bool rf_sync_pending_ha_only(void) {
+    bool ha_only = false;
+    FILE *pdf = fopen("/data/harmony/rf_sync_pending_details.json", "r");
+    if (!pdf) return false;
+    char dline[512] = {0};
+    if (fread(dline, 1, sizeof(dline) - 1, pdf) > 0) {
+        cJSON *pj = cJSON_Parse(dline);
+        ha_only = pj && cJSON_IsTrue(cJSON_GetObjectItem(pj, "ha_only"));
+        cJSON_Delete(pj);
+    }
+    fclose(pdf);
+    return ha_only;
+}
+
 bool is_smart_keyboard_slot(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
     is_companion_slot(slot);
@@ -1260,21 +1279,27 @@ int http_request_local(int port, const char *method, const char *endpoint, const
     }
     shutdown(sock, SHUT_WR);
 
-    /* Keep the headers and as much of the body as fits; drain the rest */
-    char buf[4096], drain[512];
+    /* Keep the headers and as much of the body as fits; drain the rest. A caller with room for a
+     * longer body (GET /api/device-state) gets a buffer for it and the headers. */
+    char small[4096], drain[512];
+    size_t cap = sizeof(small);
+    char *big = resp && resp_len > sizeof(small) - 1024 ? malloc(resp_len + 1024) : NULL;
+    char *buf = big ? big : small;
+    if (big) cap = resp_len + 1024;
     size_t got = 0;
     for (;;) {
-        ssize_t r = got < sizeof(buf) - 1 ? read(sock, buf + got, sizeof(buf) - 1 - got) : read(sock, drain, sizeof(drain));
+        ssize_t r = got < cap - 1 ? read(sock, buf + got, cap - 1 - got) : read(sock, drain, sizeof(drain));
         if (r <= 0) break;
-        if (got < sizeof(buf) - 1) got += (size_t)r;
+        if (got < cap - 1) got += (size_t)r;
     }
     close(sock);
     buf[got] = '\0';
 
     int status = -1;
-    if (sscanf(buf, "HTTP/%*s %d", &status) != 1) return -1;
-    const char *body = strstr(buf, "\r\n\r\n");
+    if (sscanf(buf, "HTTP/%*s %d", &status) != 1) status = -1;
+    const char *body = status < 0 ? NULL : strstr(buf, "\r\n\r\n");
     if (resp && resp_len && body) snprintf(resp, resp_len, "%s", body + 4);
+    free(big);
     return status;
 }
 
@@ -1304,13 +1329,33 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld}\n",
-                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL));
+    char pages[RF_MAX_DEVICES * 22 + 64] = ""; /* one page: its id, 8 hex digits and 6 more characters */
+    const rf_ha_pages_t *h = &g_rf_ha_pages[slot - 1];
+    pthread_mutex_lock(&g_rf_ha_pages_lock);
+    if (h->valid && h->n > 0) {
+        size_t pl = (size_t)snprintf(pages, sizeof(pages), ",\"ha_pages\":{\"config_version\":%u,\"pages\":{",
+                                     h->config_version);
+        const char *sep = "";
+        for (int i = 0; i < h->n; i++) {
+            const char *c = h->page[i].id;
+            while ((unsigned char)*c >= 0x20 && *c != '"' && *c != '\\') c++;
+            if (*c) continue; /* an id no Hub gives (an edited import): it would spoil the whole file */
+            pl += (size_t)snprintf(pages + pl, sizeof(pages) - pl, "%s\"%s\":\"%08lx\"", sep, h->page[i].id,
+                                   (unsigned long)h->page[i].sum);
+            sep = ",";
+        }
+        snprintf(pages + pl, sizeof(pages) - pl, "}}");
+    }
+    pthread_mutex_unlock(&g_rf_ha_pages_lock);
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld%s}\n",
+                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL), pages);
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
+#define RF_VERSION_FILE_MAX 1200 /* with ha_pages */
+
 void rf_state_save_version_file(int slot) {
-    char buf[320];
+    char buf[RF_VERSION_FILE_MAX];
     if (rf_state_version_json(slot, buf, sizeof(buf)) < 0) return;
     /* synced temporary file renamed over the old one (atomic_file.h): a power cut or a full
      * flash during the write must not leave an empty or cut file */
@@ -1374,7 +1419,7 @@ void rf_state_load_version_file(int slot) {
     snprintf(vpath, sizeof(vpath), "%s/remote_slot%d_version.json", g_rf_version_dir, slot);
     FILE *fv = fopen(vpath, "r");
     if (!fv) return;
-    char vbuf[320] = {0};
+    char vbuf[RF_VERSION_FILE_MAX] = {0};
     if (fread(vbuf, 1, sizeof(vbuf) - 1, fv) > 0) {
         cJSON *vroot = cJSON_Parse(vbuf);
         if (vroot) {
@@ -1406,6 +1451,21 @@ void rf_state_load_version_file(int slot) {
                     if (slot == 1) memcpy(g_paired_addr, p->rf_addr, 4);
                 }
             }
+            rf_ha_pages_t *h = &g_rf_ha_pages[slot - 1];
+            pthread_mutex_lock(&g_rf_ha_pages_lock);
+            memset(h, 0, sizeof(*h));
+            const cJSON *jp = cJSON_GetObjectItemCaseSensitive(vroot, "ha_pages");
+            const cJSON *jpv = cJSON_GetObjectItemCaseSensitive(jp, "config_version");
+            const cJSON *pg = NULL;
+            cJSON_ArrayForEach(pg, cJSON_GetObjectItemCaseSensitive(jp, "pages")) {
+                if (h->n >= RF_MAX_DEVICES || !pg->string || strlen(pg->string) >= sizeof(h->page[0].id) ||
+                    !cJSON_IsString(pg)) continue;
+                snprintf(h->page[h->n].id, sizeof(h->page[0].id), "%s", pg->string);
+                h->page[h->n++].sum = (uint32_t)strtoul(pg->valuestring, NULL, 16);
+            }
+            h->valid = cJSON_IsNumber(jpv);
+            h->config_version = h->valid ? (uint8_t)jpv->valueint : 0;
+            pthread_mutex_unlock(&g_rf_ha_pages_lock);
             cJSON_Delete(vroot);
         }
     }

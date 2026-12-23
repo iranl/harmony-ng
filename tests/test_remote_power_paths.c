@@ -5,7 +5,8 @@
  *     gated), and a Hub SLEEP_REQ during a config sync does not suspend the remote.
  *  2. Settings > Reboot right after the remote left the cradle: the power source already reads
  *     "battery" but the debounced charging flag is still set. The remote must restart in place
- *     (execv), not reboot (a reboot on battery switches it off).
+ *     (execv), not reboot (a reboot on battery switches it off). On every external power source
+ *     the driver reports, a wall charger included, it reboots through safe_reboot.sh.
  *  3. A key that is waking the screen (input stamped, screen not lit yet) when the power thread
  *     reaches its suspend: no suspend.
  *  4. SIGUSR2 only asks for the deep standby; the handler itself suspends nothing.
@@ -27,6 +28,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <dlfcn.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 
@@ -54,7 +56,12 @@ int open(const char *path, int flags, ...) {
 }
 
 static int s_system_calls;
-int __wrap_system(const char *cmd) { (void)cmd; s_system_calls++; return 0; }
+static int *s_reboots; /* shared with the forked restarts */
+int __wrap_system(const char *cmd) {
+    s_system_calls++;
+    if (s_reboots && strstr(cmd, "/data/safe_reboot.sh")) (*s_reboots)++;
+    return 0;
+}
 int __wrap_execv(const char *path, char *const argv[]) { (void)path; (void)argv; errno = ENOENT; return -1; }
 
 static long s_clock_offset; /* what settimeofday() moved the clock by */
@@ -127,6 +134,23 @@ static void screen_off_standby_due(void) {
     g_last_activity_time = time(NULL) - 20;
 }
 
+/* Settings > Restart remote in a child: 0 for a reboot, 143 for a restart in place (execv fails
+ * here), 99 when it did neither. *s_reboots counts the calls of safe_reboot.sh. */
+static int restart_remote(void) {
+    *s_reboots = 0;
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_REBOOT;
+        execute_settings_action(1);
+        _exit(99);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 int main(void) {
     const char *md = getenv("HARMONY_MOCK_DIR");
     snprintf(s_mock, sizeof(s_mock), "%s", md && md[0] ? md : "/tmp/harmony_mock");
@@ -159,19 +183,49 @@ int main(void) {
     /* 2. Reboot right after leaving the cradle */
     on_battery();
     g_battery_info.charging = 1; /* the debounced flag, still set */
-    fflush(stdout);
-    pid_t pid = fork();
-    if (pid == 0) {
-        g_current_view = VIEW_SETTINGS;
-        g_settings_subview = SETTINGS_VIEW_REBOOT;
-        execute_settings_action(1);
-        _exit(0); /* not reached: both branches exit */
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 143,
+    s_reboots = mmap(NULL, sizeof(*s_reboots), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (s_reboots == MAP_FAILED) return 1;
+    CHECK(restart_remote() == 143 && *s_reboots == 0,
           "reboot on battery with the charging flag still set restarts in place (no reboot)");
     g_battery_info.charging = 0;
+
+    /* Every power source of the driver (harmony_tps6507x.c, the names of the stock kernel), and
+     * what is not one: only external power reboots */
+    static const struct { const char *source; bool reboots; } sources[] = {
+        {"battery\n", false}, {"cradle\n", true}, {"usb\n", true}, {"wall_adapter\n", true},
+        {"usb_charge\n", true}, {"other\n", false}, {"", false},
+    };
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
+        put_file("powersource", sources[i].source);
+        char msg[96];
+        snprintf(msg, sizeof(msg), "power source \"%.*s\": Restart remote %s",
+                 (int)strcspn(sources[i].source, "\n"), sources[i].source,
+                 sources[i].reboots ? "reboots" : "restarts in place");
+        int code = restart_remote();
+        CHECK(sources[i].reboots ? code == 0 && *s_reboots == 1 : code == 143 && *s_reboots == 0, msg);
+    }
+
+    /* No node at all (the mock would create a missing file: a link into nowhere keeps fopen failing) */
+    char node[400];
+    snprintf(node, sizeof(node), "%s/sysfs/powersource", s_mock);
+    unlink(node);
+    CHECK(symlink("/nonexistent/powersource", node) == 0, "no power source node");
+    CHECK(restart_remote() == 143 && *s_reboots == 0, "power source unreadable: Restart remote restarts in place");
+    unlink(node);
+
+    /* Lifted off the cradle and put back within 1.5 s: the second change wakes nothing, but the
+     * Restart remote page has to be drawn again */
+    g_screen_on = true;
+    g_last_activity_time = time(NULL);
+    put_file("powersource", "cradle\n");
+    run_power_thread(2000); /* past the 1.5 s since any earlier change */
+    put_file("powersource", "battery\n");
+    run_power_thread(500);
+    g_screen_dirty = false;
+    put_file("powersource", "cradle\n");
+    run_power_thread(500);
+    CHECK(g_screen_dirty, "a second power source change within 1.5 s redraws the screen");
+    g_charging_page_until_ms = 0;
 
     /* 3. A key is waking the screen when the power thread reaches its suspend */
     on_battery();

@@ -541,6 +541,27 @@ int g_dry_run = 0;
 __thread int g_live_remote_key = 0;
 __thread int g_macro_step = 0;
 __thread int g_timed_hold = 0;
+__thread int g_key_slot = 0;
+__thread int g_key_ir_sent = 0;
+__thread int g_key_ir_toggle = -1;
+
+static hw_remote_ir_handler_t s_remote_ir_handler = NULL;
+
+void hw_set_remote_ir_handler(hw_remote_ir_handler_t handler) {
+    s_remote_ir_handler = handler;
+}
+
+/* A command bound to "RF remote", sent from a screen remote: the key's own remote (g_key_slot),
+ * else hub_rf picks one. 0 sent; HW_ERR_REMOTE_IR when no remote can, or none answered. */
+static int hw_remote_ir_send(const char *dev_id, const char *command, const char *command_id, int action) {
+    if (g_dry_run) {
+        printf("[DRY-RUN] IR from the remote: %s/%s action %d\n", dev_id, command, action);
+        return 0;
+    }
+    if (!s_remote_ir_handler) return HW_ERR_REMOTE_IR;
+    int rc = s_remote_ir_handler(g_key_slot, dev_id, command, command_id, action, -1);
+    return rc == 0 ? 0 : HW_ERR_REMOTE_IR;
+}
 
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
                          const char *held_key, int wait_hold, ir_step_t *step);
@@ -676,6 +697,23 @@ static int toggle_take(const char *device_id, const char *keycode) {
     return toggle_take_key(key);
 }
 
+/* A press whose toggle bit a remote chose (it sent the press itself): that bit, and the next
+ * press sends the other one */
+static int toggle_follow(const char *device_id, const char *keycode, int bit) {
+    char key[sizeof(s_toggles[0].key)];
+    if (!toggle_key(device_id, keycode, key, sizeof(key))) return 0;
+    pthread_mutex_lock(&s_toggle_lock);
+    for (int i = 0; i < TOGGLE_MAX; i++) {
+        if (!s_toggles[i].key[0]) snprintf(s_toggles[i].key, sizeof(s_toggles[i].key), "%s", key);
+        if (strcmp(s_toggles[i].key, key) == 0) {
+            s_toggles[i].bit = !bit;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_toggle_lock);
+    return bit ? 1 : 0;
+}
+
 /* The bit to send for a press of the toggle bit key, flipped for the next one */
 static int toggle_take_key(const char *key) {
     if (!key || !key[0]) return 0;
@@ -740,7 +778,9 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
 
     uint8_t *bin = NULL;
     size_t bin_len = 0;
-    int toggle = toggle_take(device_id, keycode);
+    /* the remote sent the press too ("RF remote" and Hub outputs): the same toggle bit as it */
+    int toggle = (g_key_ir_sent && g_key_ir_toggle >= 0) ? toggle_follow(device_id, keycode, g_key_ir_toggle)
+                                                         : toggle_take(device_id, keycode);
     int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle, &bin, &bin_len);
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
@@ -1038,6 +1078,28 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
                            const char *dev_id, const char *command, int action, uint8_t default_repeats) {
     char held_key[200];
     snprintf(held_key, sizeof(held_key), "%s/%s", dev_id, command);
+    /* a command's own port (Emitter Port of the saved command) before the device's */
+    uint8_t cmd_ports = ir_ports;
+    cJSON *j_cport = cJSON_GetObjectItemCaseSensitive(target_cmd, "port");
+    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= IR_PORT_VALID) {
+        cmd_ports = (uint8_t)j_cport->valuedouble;
+    }
+    /* "RF remote" (IR_PORT_REMOTE): a screen remote sends it. Done when the key came from a
+     * remote that sent it itself (g_key_ir_sent), else hub_rf asks one. The bit never reaches
+     * the Hub's outputs: masked with them, an empty rest would mean every output. */
+    int remote_rc = 0, remote_only = 0;
+    if (cmd_ports & IR_PORT_REMOTE) {
+        cmd_ports &= IR_PORT_ALL;
+        remote_only = cmd_ports == 0;
+        if (!g_key_ir_sent && action != HW_BTN_ACTION_REPEAT) {
+            const cJSON *j_cid = cJSON_GetObjectItemCaseSensitive(target_cmd, "id");
+            remote_rc = hw_remote_ir_send(dev_id, command, cJSON_IsString(j_cid) ? j_cid->valuestring : NULL, action);
+            if (remote_rc != 0 && !remote_only)
+                printf("[!] IR '%s' of device '%s': the remote did not send it (%d); the Hub's outputs still do\n",
+                       command, dev_id, remote_rc);
+        }
+        if (remote_only) return action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT ? 0 : remote_rc;
+    }
     if (action == HW_BTN_ACTION_RELEASE) {
         ir_hold_release(held_key);
         return 0;
@@ -1057,12 +1119,6 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
     cJSON *j_pmr = cJSON_GetObjectItemCaseSensitive(target_dev, "pressMinRepeats");
     if (cJSON_IsNumber(j_pmr) && j_pmr->valuedouble >= 0 && j_pmr->valuedouble <= IR_PRESS_MIN_REPEATS_MAX) {
         press_min_repeats = (int)j_pmr->valuedouble;
-    }
-    /* a command's own port (Emitter Port of the saved command) before the device's */
-    uint8_t cmd_ports = ir_ports;
-    cJSON *j_cport = cJSON_GetObjectItemCaseSensitive(target_cmd, "port");
-    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= IR_PORT_ALL) {
-        cmd_ports = (uint8_t)j_cport->valuedouble;
     }
     /* a held key steps once per hold of the remote instead of streaming (the held-key player) */
     int per_hold = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(target_dev, "repeatPerHold"));
@@ -1105,6 +1161,8 @@ int hw_send_result_http(int rc, const char **text) {
     case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
     case HW_ERR_BT_SCRIPT_BUSY: code = 503; t = "another Bluetooth script is still running"; break;
     case HW_ERR_BT_SCRIPT_BAD: code = 409; t = "the Bluetooth script has a line that is no TEXT, KEY or WAIT step"; break;
+    /* a command bound to "RF remote" only, and no remote sent it */
+    case HW_ERR_REMOTE_IR: code = 504; t = HW_ERR_REMOTE_IR_TEXT; break;
     default: break;
     }
     if (text) *text = t;
@@ -1557,7 +1615,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(target_dev, "controlPort");
     if (j_cp && cJSON_IsNumber(j_cp)) {
         int cp_val = (int)j_cp->valuedouble;
-        if (cp_val >= 0 && cp_val <= IR_PORT_ALL) {
+        if (cp_val >= 0 && cp_val <= IR_PORT_VALID) { /* IR_PORT_REMOTE: send_ir_command() */
             ir_ports = (uint8_t)cp_val;
         }
     }

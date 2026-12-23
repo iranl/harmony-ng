@@ -524,3 +524,49 @@ describe('RevertSection', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });
+
+describe('SystemScreen on generic Linux', () => {
+  it('hides USB storage, kernel packages, stock revert, and absent zram/IR/RF controls', async () => {
+    const linuxInfo: SystemInfo = {
+      ...info,
+      platform: 'linux',
+      zram_available: false,
+      swap_total_kb: 0,
+      swap_used_kb: 0,
+      swap_free_kb: 0,
+      capabilities: { ir_tx: false, ir_rx: true, rf: false, bt: true },
+    };
+    const http = fakeHub({ '/api/system-info': linuxInfo });
+    render(SystemScreen, {
+      http,
+      hub: {
+        activityState: {
+          type: 'activity_state',
+          state: 0,
+          activity: '-1',
+          busy: false,
+          sending: false,
+          queued: '',
+        },
+        connection: 'connected',
+        snapshot: { hub: { ir_outputs: 7 } } as never,
+      },
+      inventory: { devices: inventoryFixture.devices, follow: () => () => undefined },
+    });
+
+    await screen.findByText('6.18.65-harmony');
+    expect(screen.queryByText('USB storage')).toBeNull();
+    expect(screen.queryByText('Revert to the stock firmware')).toBeNull();
+    expect(screen.queryByText('zram')).toBeNull();
+    expect(screen.queryByText('IR outputs')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Drivers' })).toBeNull();
+    expect(await screen.findByText('Bluetooth')).toBeInTheDocument();
+    expect(screen.queryByText('Harmony RF')).toBeNull();
+  });
+
+  it('hides the entire Services section when both RF and BT are absent', () => {
+    const http = fakeHub();
+    render(ServicesSection, { http, showRf: false, showBt: false });
+    expect(screen.queryByText('Services')).toBeNull();
+  });
+});

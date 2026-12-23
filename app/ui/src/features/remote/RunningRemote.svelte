@@ -2,9 +2,11 @@
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
-  import type { Snippet } from 'svelte';
+  import fixIcon from '@phosphor-icons/core/assets/regular/wrench.svg?raw';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
+  import Sheet from '../../lib/components/Sheet.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
@@ -13,10 +15,13 @@
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import ActivityStates from './ActivityStates.svelte';
+  import FixIt from './FixIt.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
   import { mappedKeys, readRemoteMaps } from './mapped-keys';
@@ -33,11 +38,16 @@
    * the header is then only a heading for screen readers, and Edit goes next to More keys.
    */
   interface Props {
-    control: Pick<ActivityControl, 'activities' | 'currentId' | 'startActivity' | 'powerOff'>;
+    control: Pick<
+      ActivityControl,
+      'activities' | 'currentId' | 'startActivity' | 'powerOff' | 'dismissFailure'
+    >;
     activity: Activity;
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
+    /** The devices' live state, and whether the Hub has the single fixes of Fix it. */
+    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -47,7 +57,10 @@
     wide?: { readonly current: boolean };
     /** No header of its own, from 840 px: the activity bar has it (section 6.1). */
     expanded?: { readonly current: boolean };
-    /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
+    /**
+     * Editing the on-screen buttons and sending the whole start sequence again are for admins
+     * (API.md 11.5).
+     */
     canEdit?: boolean;
   }
 
@@ -56,6 +69,7 @@
     activity,
     inventory,
     devicesLine,
+    hub,
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
@@ -67,6 +81,7 @@
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const editPaths = phosphorPaths(editIcon);
+  const fixPaths = phosphorPaths(fixIcon);
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
@@ -89,6 +104,16 @@
   });
   let switchOpen = $state(false);
   let editing = $state(false);
+  let fixOpen = $state(false);
+  const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
+  let editButton = $state<HTMLButtonElement>();
+
+  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
+  async function closeEditor(): Promise<void> {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
 </script>
 
 <div class="running">
@@ -117,14 +142,16 @@
           <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
         </p>
       </div>
-      {#if canEdit}{@render edit()}{/if}
-      <IconButton
-        class="power"
-        aria-label={t('terms.turn_off')}
-        icon={powerGlyph}
-        disabled={editing}
-        onclick={() => void control.powerOff()}
-      />
+      <div class="actions">
+        {@render actions()}
+        <IconButton
+          class="power"
+          aria-label={t('terms.turn_off')}
+          icon={powerGlyph}
+          disabled={editing}
+          onclick={() => void control.powerOff()}
+        />
+      </div>
     </header>
   {/if}
 
@@ -141,9 +168,10 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => (editing = false)}
+      onclose={() => void closeEditor()}
     />
   {:else}
+    <ActivityStates {devices} {hub} />
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
@@ -155,7 +183,7 @@
       {http}
       {sender}
       {wide}
-      moreAction={canEdit && expanded.current ? edit : undefined}
+      moreActions={(canEdit || canFix) && expanded.current ? actions : undefined}
     />
     {#if visibleDevices.length}
       <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -176,9 +204,34 @@
   onclose={() => (switchOpen = false)}
 />
 
+<Sheet
+  open={fixOpen}
+  title={t('fix_it.title')}
+  closeLabel={t('actions.close')}
+  onclose={() => (fixOpen = false)}
+>
+  <FixIt activityId={activity.id} {control} {hub} {http} canResend={canEdit} />
+</Sheet>
+
+{#snippet actions()}
+  {#if canEdit}{@render edit()}{/if}
+  {#if canFix}
+    <IconButton
+      aria-label={t('terms.fix_it')}
+      title={t('terms.fix_it')}
+      aria-haspopup="dialog"
+      icon={fixGlyph}
+      disabled={editing}
+      onclick={() => (fixOpen = true)}
+    />
+  {/if}
+{/snippet}
+
 {#snippet edit()}
   <IconButton
+    bind:element={editButton}
     aria-label={t('remote_edit.open')}
+    title={t('remote_edit.open')}
     icon={editGlyph}
     disabled={editing}
     onclick={() => (editing = true)}
@@ -187,6 +240,7 @@
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
+{#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
 
 <style>
   .access {
@@ -227,7 +281,7 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-2);
   }
 
   .titles {
@@ -289,8 +343,13 @@
     font-size: var(--size-subtitle);
   }
 
+  .actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+  }
+
   .head :global(.icon-button.power) {
-    flex: 0 0 auto;
     background: var(--power-container);
     color: var(--on-power-container);
   }

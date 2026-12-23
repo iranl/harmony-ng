@@ -150,6 +150,8 @@ const de: Catalog = {
     state_on: 'An',
     state_off: 'Aus',
     state_unknown: 'Zustand unbekannt',
+    state_open: 'Offen',
+    state_closed: 'Geschlossen',
     state_volume: 'Lautst. {volume}',
     state_muted: 'Stumm',
     state_playing: 'Wiedergabe',
@@ -704,6 +706,9 @@ const de: Catalog = {
     net_port: 'Port',
     net_port_hint: 'Leer: 80, oder 443 mit TLS.',
     net_timeout: 'Zeitlimit (ms)',
+    net_close_delay: 'Warten vor dem Schließen (ms)',
+    net_close_delay_hint:
+      'Für ein Gerät, das einen Befehl ignoriert, wenn die Verbindung direkt danach geschlossen wird. 0: sofort schließen.',
     net_tls: 'TLS verwenden',
     net_tls_check: 'Zertifikatsprüfung',
     net_check_verify: 'Vertrauenswürdige Zertifizierungsstelle',
@@ -734,6 +739,7 @@ const de: Catalog = {
     net_host_required: 'Geben Sie einen Host ein.',
     net_port_range: 'Ein Port liegt zwischen 1 und 65535.',
     net_timeout_range: 'Von 500 bis 15000 ms.',
+    net_close_delay_range: 'Von 0 bis 1000 ms.',
     net_bad_header: 'Jede Zeile ist „Name: Wert“.',
     net_too_many_headers: 'Höchstens 8 Header.',
     net_header_hub: 'Host, Connection, Content-Length und Transfer-Encoding setzt der Hub selbst.',
@@ -769,6 +775,10 @@ const de: Catalog = {
       one: '{count} Befehl hinzugefügt.',
       other: '{count} Befehle hinzugefügt.',
     },
+    remote_learned: 'Auf einer Fernbedienung gelernt',
+    remote_learned_item: 'Fernbedienung {slot}, {time}',
+    remote_learned_use: 'Verwenden',
+    remote_learned_refresh: 'Aktualisieren',
     learn_hint:
       'Halten Sie die Fernbedienung 5 bis 8 cm vor den Hub, tippen Sie auf Lernen und dann einmal auf die Taste.',
     learn_start: 'Lernen',
@@ -1972,6 +1982,21 @@ const de: Catalog = {
     sleep_cancel: 'Timer abbrechen',
     sleep_failed: 'Sleep-Timer konnte nicht gesetzt werden: {error}',
   },
+  fix_it: {
+    title: 'Stimmt etwas nicht?',
+    resend: 'Alles Nötige erneut senden',
+    off: 'Es ist aus',
+    switch_input: 'Zu {input} wechseln',
+    already_on: 'Bereits an',
+    now_on: 'Jetzt auf {input}',
+    already_selected: 'Bereits ausgewählt',
+    none: 'In dieser Aktivität gibt es nichts einzeln zu beheben.',
+    sent: 'An {device} gesendet.',
+    nothing_to_send: 'Nichts an {device} zu senden.',
+    busy: 'Der Hub sendet noch Befehle. Versuchen Sie es gleich noch einmal.',
+    not_running: 'Diese Aktivität läuft nicht mehr.',
+    failed: 'Der Hub hat es nicht ausgeführt: {error}',
+  },
   activities: {
     list: 'Alle Aktionen',
     refresh: 'Aktualisieren',
@@ -2144,6 +2169,9 @@ const de: Catalog = {
     port_3: 'Hub und Sender 1',
     port_5: 'Hub und Sender 2',
     port_6: 'Sender 1 und 2',
+    output_remote: 'RF-Fernbedienung',
+    output_remote_hint:
+      'Die gedrückte Fernbedienung sendet den IR-Code mit ihrem eigenen Sender. Richte sie auf das Gerät. Senden Hub und Fernbedienung an dasselbe Gerät, können sie sich stören.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',
@@ -2824,6 +2852,22 @@ const de: Catalog = {
     way_back_router: 'Seine Adresse steht in der Geräteliste Ihres Routers.',
     notice_applied:
       'Die IP-Einstellungen sind angewendet. Wenn diese Seite nicht mehr antwortet, öffnen Sie den Hub unter seiner neuen Adresse.',
+    notice_trial: {
+      one: 'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    notice_trial_next_start: {
+      one: 'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    reverted_no_answer:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Unter {ip} wurde er nicht erreicht.',
+    reverted_in_use:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
+    reverted_interrupted:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Er wurde beim Ausprobieren von {ip} neu gestartet.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:
@@ -3065,6 +3109,7 @@ const de: Catalog = {
     free: '{size} frei',
     this_hub: 'Dieser Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systemdesign',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',

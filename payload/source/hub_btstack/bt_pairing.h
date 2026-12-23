@@ -15,7 +15,9 @@ typedef struct {
     int8_t rssi;
 } discovered_remote_t;
 
+#ifndef MAX_DISCOVERED
 #define MAX_DISCOVERED 16
+#endif
 extern discovered_remote_t g_discovered[MAX_DISCOVERED];
 extern int g_discovered_count;
 extern bool g_user_scan_active;

@@ -48,3 +48,50 @@ export function testLearnedCode(
 ): Promise<unknown> {
   return http.post('/api/ir-test-learned', { deviceId, keycode: code });
 }
+
+/** A code a screen remote learned, waiting in the Hub's inbox (docs/API.md 5.2b). */
+export interface RemoteLearnedCode {
+  id: string;
+  /** The remote's slot (1 to 6). */
+  slot: number;
+  /** Unix time, seconds. */
+  learnedAt: number;
+  /** Harmony raw timings, as `LearnedCode.raw`. */
+  code: string;
+}
+
+/** The codes learned on the remotes, newest first (`GET /api/ir-learned`, admin). */
+export async function remoteLearnedCodes(
+  http: Pick<HubHttpClient, 'get'>,
+): Promise<RemoteLearnedCode[]> {
+  const reply = await http.get<{ codes?: RemoteLearnedCode[] }>('/api/ir-learned');
+  return Array.isArray(reply?.codes) ? reply.codes : [];
+}
+
+/** Takes one code out of the inbox (`DELETE /api/ir-learned/<id>`). */
+export function forgetRemoteLearned(
+  http: Pick<HubHttpClient, 'delete'>,
+  id: string,
+): Promise<unknown> {
+  return http.delete(`/api/ir-learned/${encodeURIComponent(id)}`);
+}
+
+/**
+ * A raw code's carrier, pulses, length and frames, as the Hub reports a press it learned: the
+ * carrier is the hex after `F` in Hz, a space of 20 ms or more ends a frame.
+ */
+export function learnedCodeStats(raw: string): LearnedCode {
+  const out: LearnedCode = { raw, pulses: 0, duration_us: 0, frames: 0 };
+  const carrier = /^[Ff]([0-9A-Fa-f]+)/.exec(raw);
+  if (carrier) out.carrier_hz = parseInt(carrier[1], 16);
+  let lastMark = false;
+  for (const m of raw.matchAll(/([PpSs])([0-9A-Fa-f]+)/g)) {
+    const us = parseInt(m[2], 16);
+    out.pulses = (out.pulses ?? 0) + 1;
+    out.duration_us = (out.duration_us ?? 0) + us;
+    lastMark = m[1] === 'P' || m[1] === 'p';
+    if (!lastMark && us >= 20_000) out.frames = (out.frames ?? 0) + 1;
+  }
+  if (lastMark) out.frames = (out.frames ?? 0) + 1;
+  return out;
+}

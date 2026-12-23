@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
@@ -96,6 +96,7 @@
   /** Why the Hub refused the save or the delete, and how the error banner says it. */
   let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
+  let stepElement = $state<HTMLElement>();
   /** The inputs proposed since the activity was opened, for Undo; null when none were. */
   let proposed = $state.raw<ProposedInputs | null>(null);
   let proposedFor: string | null = null;
@@ -225,9 +226,23 @@
     return problem.code === 'name_missing' && !powerOff ? 'name' : 'sequences';
   }
 
+  /** Moves to the field that solves a problem, once its step is drawn. */
+  async function reveal({ step: position }: DraftProblem): Promise<void> {
+    await tick();
+    const field = stepElement?.querySelector<HTMLElement>(
+      position
+        ? `ol.steps > li:nth-child(${position}) [data-missing='true'] select`
+        : '[aria-invalid="true"]',
+    );
+    // In the middle: the bar covers more of the page once it says the problem.
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+  }
+
   /**
    * Save, on any step of an existing activity. What Review would have shown is not skipped: a
-   * problem that stops the save opens its step, and a warning the changes brought opens Review.
+   * problem that stops the save opens its step at the field to change, and a warning the changes
+   * brought opens Review.
    */
   function saveNow(event: MouseEvent): void {
     // The second click of a double click would save past the warning the first one opened.
@@ -237,6 +252,7 @@
       open(steps.indexOf(stepOf(blocking)));
       sequence = blocking.sequence ?? 'start';
       tried = true;
+      void reveal(blocking);
     } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
       open(steps.indexOf('review'));
     } else {
@@ -380,7 +396,7 @@
     {/if}
 
     <!-- Off while saving: the editor closes on the answer, which would lose a later edit. -->
-    <fieldset disabled={saving}>
+    <fieldset disabled={saving} bind:this={stepElement}>
       {#if step === 'name'}
         <NameStep bind:draft showErrors={tried} {http} />
       {:else if step === 'devices'}

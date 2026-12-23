@@ -41,6 +41,7 @@ USERS = {
 }
 INST_A = "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f"
 INST_B = "0123456789abcdef0123456789abcdef"
+RF_CAP_HA_DEVICES = 0x040000  # rf_proto.h: the remote takes Home Assistant devices
 failed = 0
 
 
@@ -180,6 +181,27 @@ def ha_devices(hub):
 
 def sync_flag(hub):
     return os.path.join(hub.data_dir, "rf_sync_pending.flag")
+
+
+def write_sync_notice(hub, details):
+    with open(os.path.join(hub.data_dir, "rf_sync_pending_details.json"), "w") as f:
+        f.write(details)
+    with open(sync_flag(hub), "w") as f:
+        f.write("1\n")
+
+
+def write_remote_caps(hub, slot, caps):
+    """The version file hub_rf keeps of a paired remote, with these capabilities"""
+    with open(os.path.join(hub.data_dir, "remote_slot%d_version.json" % slot), "w") as f:
+        json.dump({"slot": slot, "version": "4.0.1", "config_version": 7, "caps": caps, "timestamp": 1}, f)
+
+
+def sync_details(hub):
+    try:
+        with open(os.path.join(hub.data_dir, "rf_sync_pending_details.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def frame_of(obj, size):
@@ -734,7 +756,9 @@ def main():
               and lights.get("ha", {}).get("key") == LIGHTS["key"] and lights.get("powerOnDelay") == 0,
               "12.3 fields of an exported device", json.dumps(lights)[:300])
         time.sleep(0.5)
-        check(not os.path.exists(sync_flag(hub)), "a catalog starts no remote sync (CFG_CHANGED_DEVICES_HA)")
+        check(os.path.exists(sync_flag(hub)) and sync_details(hub).get("ha_only") is True,
+              "a catalog marks a sync only for remotes that take Home Assistant devices (ha_only)",
+              str(sync_details(hub)))
         backup_ha = [dict(d) for d in ha_devices(hub)]  # for the import on a Hub without them, below
         st, r = call("POST", "/api/ir-send", {"deviceId": lights_id, "command": "PowerOn"}, session)
         check(st == 504 and (r or {}).get("error") == "Home Assistant did not answer",
@@ -790,12 +814,29 @@ def main():
         bridge.wait(11)
         check(bridge.pings > pings, "the bridge is pinged within 11 s", "%d pings" % (bridge.pings - pings))
 
+        # ---- no remote takes Home Assistant devices: the notice for one remote's settings stays
+        write_remote_caps(hub, 2, 0x10FFFF)
+        write_sync_notice(hub, '{"slot":2,"diff":"button mappings"}')
+        r = bridge.catalog(catalog([dict(renamed, area="Attic"), SCENES]))
+        check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True, "device moved to another area", str(r)[:300])
+        time.sleep(0.5)
+        check(sync_details(hub) == {"slot": 2, "diff": "button mappings"},
+              "no remote takes these devices: a notice for one remote is kept", str(sync_details(hub)))
+        time.sleep(5.2)
+
         # ---- kept names: a command renamed on the Hub stays renamed
+        write_remote_caps(hub, 3, 0x10FFFF | RF_CAP_HA_DEVICES)
         sent = dict(renamed, commands=[dict(c, name="Toggle") if c["key"] == "toggle" else c for c in renamed["commands"]])
+        write_sync_notice(hub, '{"slot":2,"diff":"brightness: 50->80"}')
         r = bridge.catalog(catalog([sent, SCENES]))
         check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True
               and r.get("keptNames") == [{"key": LIGHTS["key"], "command": "toggle", "name": "PowerToggle", "sent": "Toggle"}],
               "renamed device applied, the command keeps its name (keptNames)", str(r)[:300])
+        time.sleep(0.5)
+        check(sync_details(hub).get("slot") == 0 and "ha_only" not in sync_details(hub),
+              "a notice for one remote's settings does not hide a catalog's change: a sync for every remote", str(sync_details(hub)))
+        for slot in (2, 3):
+            os.unlink(os.path.join(hub.data_dir, "remote_slot%d_version.json" % slot))
 
         # ---- another instance: 409 with the stored one
         other = Bridge(admin_tok)
@@ -837,8 +878,12 @@ def main():
             {"type": "Command", "deviceId": scenes_id, "command": "Movie"}]}, session)
         check(st == 200, "activity naming the scenes saved", "%s %s" % (st, r))
         time.sleep(5.2)
+        write_sync_notice(hub, '{"slot":0,"diff":"kept"}')
         r = bridge.catalog(catalog([]))
         check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True, "catalog without entries applied", str(r))
+        time.sleep(0.5)
+        check(sync_details(hub).get("diff") == "kept", "a notice for every remote covers a catalog's change: kept",
+              str(sync_details(hub)))
         has = {d["id"]: d for d in ha_devices(hub)}
         check(lights_id not in has, "the lights, named by nothing, are removed", str(list(has)))
         sc = has.get(scenes_id, {})
@@ -853,7 +898,8 @@ def main():
         # a new device: the lowest free id, but not the retired one; before the HA devices
         st, r = call("POST", "/api/device-save", {"name": "Projector", "type": "IR"}, session)
         new_id = (r or {}).get("deviceId")
-        check(os.path.exists(sync_flag(hub)), "a save of a plain device does mark a remote sync (the check above sees it)")
+        check(os.path.exists(sync_flag(hub)) and "ha_only" not in sync_details(hub),
+              "a save of a plain device marks a sync for every remote (no ha_only)", str(sync_details(hub)))
         check(st == 200 and new_id and new_id != lights_id, "a new device skips the retired id", "%s %s (retired %s)" % (st, r, lights_id))
         order = [d["id"] for d in devices_file(hub)]
         check(order.index(new_id) < order.index(scenes_id), "a new device is stored before the HA devices", str(order))
@@ -871,6 +917,38 @@ def main():
         st, r = call("POST", "/api/device-save", {"deviceId": lights_id, "name": "Reuse", "type": "IR"}, session)
         check(st == 400 and lights_id not in [d["id"] for d in devices_file(hub)],
               "device-save with a retired id: 400", "%s %s" % (st, r))
+
+        # ---- the icons of the Home Assistant levels on the remotes (12.6): every role reads, admin sets
+        st, r = call("GET", "/api/ha-bridge/icons", tok=guest)
+        check(st == 200 and r.get("icons") == {}, "ha icons: none chosen", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_light": "bulb_on.png"}}, guest)
+        check(st == 403, "ha icons: setting needs admin", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_light": "../x.png"}}, session)
+        check(st == 400, "ha icons: a path is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"ha_climate": "bulb_on.png"}}, session)
+        check(st == 400, "ha icons: an unknown level is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ha-bridge/icons",
+                     {"icons": {"ha_light": "bulb_on.png", "homeassistant": "custom_home.png"}}, session)
+        check(st == 200 and r.get("icons") == {"ha_light": "bulb_on.png", "homeassistant": "custom_home.png"},
+              "ha icons: set two", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ha-bridge/icons", {"icons": {"homeassistant": ""}}, session)
+        check(st == 200 and r.get("icons") == {"ha_light": "bulb_on.png"}, "ha icons: \"\" takes one away",
+              "%s %s" % (st, r))
+        with open(os.path.join(hub.data_dir, "config", "ha_icons.json")) as f:
+            check(json.load(f) == {"ha_light": "bulb_on.png"}, "ha icons: stored in config/ha_icons.json")
+        levels = ["ha_light", "ha_switch", "ha_fan", "ha_cover"]
+        lost = 0
+        for n in range(5):
+            want = {level: "i%d_%d.png" % (n, i) for i, level in enumerate(levels)}
+            jobs = [threading.Thread(target=call, args=("POST", "/api/ha-bridge/icons", {"icons": {k: v}}, session))
+                    for k, v in want.items()]
+            for j in jobs:
+                j.start()
+            for j in jobs:
+                j.join()
+            st, r = call("GET", "/api/ha-bridge/icons", tok=session)
+            lost += r.get("icons") != want
+        check(lost == 0, "ha icons: four chosen at the same time are all kept", "%d of 5 rounds lost one" % lost)
 
         # ---- forget: the instance goes, the bridge is closed, the place is free
         time.sleep(5.2)

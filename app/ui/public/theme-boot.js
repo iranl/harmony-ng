@@ -4,9 +4,14 @@
 // app runs; "system" is left to the media query in tokens.css.
 try {
   const theme = localStorage.getItem('harmony-ng.theme');
-  if (theme === 'signature' || theme === 'dark' || theme === 'light') {
+  if (
+    theme === 'signature' ||
+    theme === 'signature-glass' ||
+    theme === 'dark' ||
+    theme === 'light'
+  ) {
     document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme === 'signature' ? 'dark' : theme;
+    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
   }
 } catch {
   // Storage blocked: the media query decides, as before.

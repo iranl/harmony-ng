@@ -149,6 +149,8 @@ const it: Catalog = {
     state_on: 'Acceso',
     state_off: 'Spento',
     state_unknown: 'Stato sconosciuto',
+    state_open: 'Aperto',
+    state_closed: 'Chiuso',
     state_volume: 'Vol {volume}',
     state_muted: 'Muto',
     state_playing: 'In riproduzione',
@@ -695,6 +697,9 @@ const it: Catalog = {
     net_port: 'Porta',
     net_port_hint: 'Vuoto: 80, o 443 con TLS.',
     net_timeout: 'Timeout (ms)',
+    net_close_delay: 'Attesa prima della chiusura (ms)',
+    net_close_delay_hint:
+      'Per un dispositivo che ignora un comando se la connessione si chiude subito dopo. 0: chiudi subito.',
     net_tls: 'Usa TLS',
     net_tls_check: 'Verifica del certificato',
     net_check_verify: 'Autorità di certificazione attendibile',
@@ -725,6 +730,7 @@ const it: Catalog = {
     net_host_required: 'Inserisci un host.',
     net_port_range: 'Una porta va da 1 a 65535.',
     net_timeout_range: 'Da 500 a 15000 ms.',
+    net_close_delay_range: 'Da 0 a 1000 ms.',
     net_bad_header: 'Ogni riga è «Nome: valore».',
     net_too_many_headers: 'Al massimo 8 intestazioni.',
     net_header_hub: 'Host, Connection, Content-Length e Transfer-Encoding li imposta l’Hub.',
@@ -760,6 +766,10 @@ const it: Catalog = {
       one: '{count} comando aggiunto.',
       other: '{count} comandi aggiunti.',
     },
+    remote_learned: 'Appreso su un telecomando',
+    remote_learned_item: 'Telecomando {slot}, {time}',
+    remote_learned_use: 'Usa',
+    remote_learned_refresh: 'Aggiorna',
     learn_hint: 'Tieni il telecomando a 5–8 cm dall’Hub, premi Impara, poi il tasto una volta.',
     learn_start: 'Impara',
     learn_again: 'Impara di nuovo',
@@ -1937,6 +1947,21 @@ const it: Catalog = {
     sleep_cancel: 'Annulla il timer',
     sleep_failed: 'Impossibile impostare il timer: {error}',
   },
+  fix_it: {
+    title: 'Qualcosa non va?',
+    resend: 'Invia di nuovo tutto il necessario',
+    off: 'È spento',
+    switch_input: 'Passa a {input}',
+    already_on: 'Già acceso',
+    now_on: 'Ora su {input}',
+    already_selected: 'Già selezionato',
+    none: 'Non c’è nulla da risolvere singolarmente in questa attività.',
+    sent: 'Inviato a {device}.',
+    nothing_to_send: 'Niente da inviare a {device}.',
+    busy: 'L’Hub sta ancora inviando comandi. Riprovare tra un momento.',
+    not_running: 'Questa attività non è più in corso.',
+    failed: 'L’Hub non l’ha fatto: {error}',
+  },
   activities: {
     list: 'Tutte le attività',
     refresh: 'Aggiorna',
@@ -2110,6 +2135,9 @@ const it: Catalog = {
     port_3: 'Hub ed emettitore 1',
     port_5: 'Hub ed emettitore 2',
     port_6: 'Emettitori 1 e 2',
+    output_remote: 'Telecomando RF',
+    output_remote_hint:
+      'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
     output_hub: 'Hub',
     output_jack: 'Emettitore {n}',
     port_all: 'Tutti',
@@ -2777,6 +2805,22 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
+    notice_trial: {
+      one: 'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    notice_trial_next_start: {
+      one: 'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    reverted_no_answer:
+      'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
+    reverted_in_use:
+      'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'L’Hub è tornato alle impostazioni IP precedenti: si è riavviato mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',
@@ -3014,6 +3058,7 @@ const it: Catalog = {
     free: '{size} liberi',
     this_hub: 'Questo Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Tema di sistema',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',

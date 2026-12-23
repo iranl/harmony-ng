@@ -302,4 +302,24 @@
     color: var(--primary);
     margin-top: var(--space-1);
   }
+
+  :global([data-theme='signature-glass']) .row {
+    margin-bottom: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-card);
+    background: var(--glass-row);
+    box-shadow: var(--glass-shadow);
+  }
+  :global([data-theme='signature-glass']) .row.active {
+    background: var(--glass-active);
+    box-shadow: var(--glass-active-shadow);
+  }
+  :global([data-theme='signature-glass']) .row .tile {
+    background: transparent;
+    color: var(--glass-icon);
+  }
+  :global([data-theme='signature-glass']) .row.active .tile {
+    background: var(--glass-active-icon);
+    color: var(--primary);
+  }
 </style>

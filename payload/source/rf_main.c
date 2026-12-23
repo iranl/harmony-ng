@@ -9,7 +9,10 @@
 #include "rf_config_push.h"
 #include "rf_help.h"
 #include "rf_sleep.h"
+#include "rf_ha.h"
 #include "rf_push_queue.h"
+#include "rf_ir_push.h"
+#include "rf_blob.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -95,7 +98,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
                         cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
                         cJSON *jcid = cJSON_IsObject(cmd) ? cJSON_GetObjectItem(cmd, "id") : NULL;
                         const char *cid_s = (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL;
-                        if (jn && cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix)) {
+                        if (jn && cJSON_IsString(jn) && rf_device_cmd_matches_prefix(dev, cmd, prefix)) {
                             if (c == cmd_idx) { cmd_name = jn->valuestring; cmd_id = cid_s; break; }
                             if (!cmd_name) { cmd_name = jn->valuestring; cmd_id = cid_s; } /* index moved: first name match */
                         }
@@ -124,7 +127,19 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
     }
 }
 
+static void handle_rf_frame_body(const rf_frame_t *f);
+
+/* The key frames carry RF_FLAG_IR_SENT / RF_FLAG_IR_TOGGLE when the remote sent the IR code
+ * itself: g_rf_key_ir_flags hands them to the key queue for this frame only */
 void handle_rf_frame(const rf_frame_t *f) {
+    uint8_t t = f->msg_type;
+    g_rf_key_ir_flags = (t == RF_MSG_BUTTON_PRESS || t == RF_MSG_DEVICE_CMD_REQUEST || t == RF_MSG_DEVICE_CMD_INDEX)
+                        ? (uint8_t)(f->flags & (RF_FLAG_IR_SENT | RF_FLAG_IR_TOGGLE)) : 0;
+    handle_rf_frame_body(f);
+    g_rf_key_ir_flags = 0;
+}
+
+static void handle_rf_frame_body(const rf_frame_t *f) {
     /* hub_rf keeps state for slots 1 to MAX_PAIRED_REMOTES; a frame from any other slot number
        is refused here, so it is never applied to the remote of another slot (its version,
        battery, keys, or an unpair notice that would unpair it) */
@@ -180,6 +195,7 @@ void handle_rf_frame(const rf_frame_t *f) {
                 enqueue_remote_button(slot, name, action, dev_id);
             }
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
+            rf_ha_heard(slot); /* awake: the Home Assistant states it missed */
 
             static uint32_t s_last_sync_ms = 0;
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
@@ -196,6 +212,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             char act_id[13] = {0};
             memcpy(act_id, f->payload, 12);
             printf("[*] ACTIVITY_REQUEST: %s\n", act_id);
+            rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
             enqueue_remote_activity(act_id);
             break;
         }
@@ -204,6 +221,18 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t slot = (f->dev_slot & 0x0F);
             if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
             enqueue_browsed_device_cmd(slot, f->payload, f->flags);
+            break;
+        }
+
+        case RF_MSG_HA_VALUE: {
+            uint8_t slot = (f->dev_slot & 0x0F);
+            if (slot < 1 || slot > MAX_PAIRED_REMOTES) break;
+            uint8_t status = rf_ha_value(slot, f->payload);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, slot, f->seq, status);
+                rf_send_frame(&ack);
+            }
             break;
         }
 
@@ -318,6 +347,7 @@ void handle_rf_frame(const rf_frame_t *f) {
 
             rf_send_hub_activity_query_reply(f->seq, slot);
             rf_sleep_remote_heard(slot, 0);
+            rf_ha_heard(slot & 0x0F); /* awake: the Home Assistant states it missed */
 
             if (req_type == 0x02) {
                 rf_sync_cache_invalidate();
@@ -421,6 +451,11 @@ void handle_rf_frame(const rf_frame_t *f) {
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);
             rf_send_frame(&ack);
+            /* remote_ui started: it lost the bridge's and the devices' states (5.3) */
+            rf_ha_slot_started(slot, cfg_ver == g_config_version);
+            /* a remote on the current config that sends IR: its IR config checked once after a
+             * hub_rf restart (rf_ir_push.h; a thread of its own) */
+            if (!caps_changed && cfg_ver == g_config_version) rf_ir_note_version_report(slot, cfg_ver);
 
             uint8_t uflags = rf_check_update_flags(slot);
             if (uflags) {
@@ -429,6 +464,13 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             break;
         }
+
+        case RF_MSG_BLOB_START:
+        case RF_MSG_BLOB_CHUNK:
+        case RF_MSG_BLOB_END:
+            /* a code learned on the remote (rf_blob.h, rf_ir_push.h) */
+            rf_blob_handle_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            break;
 
         case RF_MSG_PLUGIN_CTRL:
             /* remote plugins: the list, an app's state (rf_plugin.c) */
@@ -446,6 +488,10 @@ void handle_rf_frame(const rf_frame_t *f) {
             if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
             if (rf_slot_apply_unit_id(slot, f->payload)) rf_state_save_version_file(slot);
             rf_key_note_restart_hint(slot); /* follows every version report, which may have been lost */
+            if (get_monotonic_ms() - g_remote_versions[slot - 1].last_report_ms > 5000) {
+                rf_ha_states_lost(slot); /* it was: remote_ui may have started */
+                rf_ha_heard(slot);
+            }
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);
             rf_send_frame(&ack);
@@ -649,6 +695,7 @@ int main(int argc, char **argv) {
 
     /* Start local REST API thread and Hub button listener */
     pthread_t api_th;
+    rf_api_set_ir_play(rf_ir_play_api); /* POST /api/rf/ir-play (rf_ir_push.h) */
     if (rf_create_thread(&api_th, 64 * 1024, api_server_worker, NULL) != 0) {
         perror("pthread_create api_server_worker");
     } else {
@@ -675,6 +722,7 @@ int main(int argc, char **argv) {
     }
 
     printf("[+] hub_rf ready and operational.\n");
+    rf_ha_start(); /* the Home Assistant states: hub_daemon told them before hub_rf was up */
 
     /* Main loop: once a second, push the RF status to hub_daemon when it changed (battery,
      * charging, link state, pairing, model, version, config sync, OTA state). The daemon turns
@@ -697,6 +745,7 @@ int main(int argc, char **argv) {
             break;
         }
         rf_config_push_retry_skipped();
+        rf_ha_tick();
         rf_battery_fix_times(); /* a report from before the clock was set gets its reported_at */
         char key[8192]; /* 6 slots */
         if (rf_build_status_json(key, sizeof(key), RF_STATUS_STABLE_ONLY) < 0) continue;
