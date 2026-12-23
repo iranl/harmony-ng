@@ -72,7 +72,7 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
  * field holds no number. Empty lines, `#` comments and a header line are skipped.
  */
 export function parseChannelList(text: string): ChannelLine[] {
-  const lines = text.replace(/^﻿/, '').split(/\r\n|\r|\n/);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
   if (lines.some((line) => /^#EXTM3U/i.test(line.trim()))) return readM3u(lines);
   const out: ChannelLine[] = [];
   lines.forEach((raw, index) => {

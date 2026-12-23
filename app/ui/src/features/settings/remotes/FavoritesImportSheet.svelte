@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import FormSheet from '../../../lib/components/FormSheet.svelte';
   import RadioGroup from '../../../lib/components/RadioGroup.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
@@ -118,7 +119,7 @@
   const countries = $derived(listCatalogCountries(catalog ?? [], 'tv-logos'));
   /** The catalog icon of each channel to import that the list gives none, by its line. */
   const matches = $derived.by(() => {
-    const found = new Map<number, OnlineIconItem>();
+    const found = new SvelteMap<number, OnlineIconItem>();
     if (!matchIcons || !catalog) return found;
     for (const line of ok) {
       if (line.icon) continue;
@@ -164,10 +165,10 @@
    * used again. After a refused upload (the Hub's icon room is full) no more are tried.
    */
   async function addIcons(): Promise<{ files: Map<number, string>; missed: number }> {
-    const files = new Map<number, string>();
+    const files = new SvelteMap<number, string>();
     let missed = 0;
     if (matches.size === 0) return { files, missed };
-    const stored = new Set(
+    const stored = new SvelteSet(
       (await getCustomIcons(http).catch(() => [])).map((icon) => icon.filename),
     );
     let refused = false;
