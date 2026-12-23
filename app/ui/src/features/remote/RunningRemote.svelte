@@ -17,9 +17,8 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
-  import { shownState } from '../devices/devices';
-  import StateStrip from '../devices/StateStrip.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import ActivityStates from './ActivityStates.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
   import { mappedKeys, readRemoteMaps } from './mapped-keys';
@@ -76,7 +75,6 @@
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
-  const statedDevices = $derived(devices.filter(({ id }) => shownState(hub, id)));
   const visibleDevices = $derived(devices.filter((d) => !d.hideInDevicesTab));
   // The paired remotes' maps, read once: the activity's keys follow its Buttons step (section
   // 7.4) over the devices' guess. Until they answer, and when they cannot be read, the guess.
@@ -151,13 +149,7 @@
       onclose={() => (editing = false)}
     />
   {:else}
-    {#if statedDevices.length}
-      <div class="states">
-        {#each statedDevices as device (device.id)}
-          <StateStrip {device} {hub} named />
-        {/each}
-      </div>
-    {/if}
+    <ActivityStates {devices} {hub} />
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
@@ -203,12 +195,6 @@
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 
 <style>
-  .states {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-5);
-  }
-
   .access {
     display: flex;
     gap: 8px;

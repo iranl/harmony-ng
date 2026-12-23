@@ -309,6 +309,49 @@ for (const width of [360, 768, 1024, 1440]) {
   });
 }
 
+test('keeps the state of four devices on one row on a phone, with the whole keypad in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hub = await fakeHub(page, activityState('1001', 2));
+  const devices = ['TV', 'Receiver', 'Player', 'Console'].map((name, index) => ({
+    id: `300${index}`,
+    name,
+    type: 'IR',
+    commands: [{ name: 'Select' }, { name: 'VolumeUp' }],
+  }));
+  const deviceIds = devices.map(({ id }) => id);
+  const activity = { id: '1001', name: 'Watch TV', type: 'WatchTV', order: 1, deviceIds };
+  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
+  await page.route('**/api/activities', (route) =>
+    route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
+  );
+  await page.goto('/#/remote');
+  await expect(keypad(page)).toBeVisible();
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  const states = page.getByRole('group', { name: 'Device state' });
+  await expect(states.getByRole('list')).toHaveCount(4);
+
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  expect((await box(states)).height).toBeLessThanOrEqual(32);
+  const keys = await box(keypad(page));
+  const tabs = await box(page.getByRole('navigation'));
+  expect(keys.y + keys.height).toBeLessThanOrEqual(tabs.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  // The keyboard reaches the row and scrolls it to the last device.
+  const last = states.getByText('Example App').last();
+  await expect(last).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Turn off' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(states).toBeFocused();
+  for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
+  await expect(last).toBeInViewport();
+});
+
 test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.addInitScript(() => localStorage.setItem('harmony-ng.remote-layout', 'split'));
