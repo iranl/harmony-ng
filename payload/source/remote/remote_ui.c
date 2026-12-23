@@ -617,9 +617,16 @@ static int ui_row_size_extra(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
-    return (h < 40 ? 40 : h) + ui_row_size_extra();
+    h = g_theme.footer_navigation ? STOCK_ROW_PITCH - 6 : (h < 40 ? 40 : h) + ui_row_size_extra();
+    if (receiver_strip_h()) {
+        /* Fit whole rows above the strip. Scroll geometry and touch rectangles use this same
+         * pitch, including the last row at maximum scroll. */
+        int available = activity_screen_bottom() - UI_CONTENT_Y + 6;
+        int rows = available / (h + 6);
+        if (rows > 0) h = available / rows - 6;
+    }
+    return h;
 }
 
 int ui_list_row_h(void) {

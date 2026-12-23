@@ -671,7 +671,7 @@ int main(void) {
         ssize_t n;
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; }
-        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
+        CHECK(caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_RECEIVER), "version report payload[9] 0x%02X: device icons and the receiver", caps9);
         CHECK(p7 >= 0 && (p7 & (uint8_t)(RF_CAP_NAV_KEYS >> 16)), "the same report keeps payload[7] 0x%02X: RF_CAP_NAV_KEYS", p7);
     }
 
@@ -715,6 +715,35 @@ int main(void) {
         "pairing status 0 did not complete pairing (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
     while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
+    /* RF_MSG_RECEIVER_INFO: shown when every part is there, the texts kept while only the level moves */
+    {
+        uint8_t level[25] = {RF_RCV_PART_LEVEL, 7, RF_RCV_SHOWN | RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL, 45, '4'};
+        uint8_t mode[25] = {RF_RCV_PART_MODE, 7}, signal[25] = {RF_RCV_PART_SIGNAL, 7}, stale[25] = {RF_RCV_PART_MODE, 6};
+        memcpy(&level[8], "45.5", 4);
+        memcpy(&mode[2], "A.F.D. Multi", 12);
+        memcpy(&signal[2], "Dolby D+ 5.1", 12);
+        memcpy(&stale[2], "Stereo", 6);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, stale, 25);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, mode, 25);
+        CHECK(!g_receiver.shown, "receiver info shown before its last part");
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, signal, 25);
+        CHECK(g_receiver.shown && !g_receiver.muted && g_receiver.percent == 45 && !strcmp(g_receiver.device_id, "4") &&
+              !strcmp(g_receiver.level, "45.5") && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.signal, "Dolby D+ 5.1"),
+              "receiver info: %d%% %s, %s, %s", g_receiver.percent, g_receiver.level, g_receiver.mode, g_receiver.signal);
+        level[1] = 8;
+        level[2] = RF_RCV_SHOWN | RF_RCV_MUTED | RF_RCV_SAME_TEXTS;
+        level[3] = 200;
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        CHECK(g_receiver.muted && g_receiver.percent == RF_RCV_NO_VOLUME && !strcmp(g_receiver.mode, "A.F.D. Multi"),
+              "one frame did not mute and keep the texts");
+        level[1] = 9;
+        level[2] = 0;
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        CHECK(!g_receiver.shown, "a frame without RF_RCV_SHOWN left the receiver on the screen");
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+    }
 
     g_running = false;
     if (s_failures) {

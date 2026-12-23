@@ -161,8 +161,61 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     handle_hub_frame_body(f);
 }
 
+static void copy_text(char *dst, size_t dst_sz, const uint8_t *src, size_t max_bytes) {
+    size_t n = 0;
+    while (n < max_bytes && src[n] != '\0') n++;
+    if (n >= dst_sz) n = dst_sz - 1;
+    if (n) memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+/* RF_MSG_RECEIVER_INFO: shown once every part its first frame announces is there */
+static void handle_receiver_frame(const rf_frame_t *f) {
+    static remote_receiver_t stage;
+    static uint8_t seq, missing;
+    static bool open;
+    const uint8_t *p = f->payload;
+    if (p[0] == RF_RCV_PART_LEVEL) {
+        memset(&stage, 0, sizeof(stage));
+        seq = p[1];
+        open = true;
+        missing = p[2] & (RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL);
+        stage.shown = (p[2] & RF_RCV_SHOWN) != 0;
+        stage.muted = (p[2] & RF_RCV_MUTED) != 0;
+        stage.percent = p[3] <= 100 ? p[3] : RF_RCV_NO_VOLUME;
+        copy_text(stage.device_id, sizeof(stage.device_id), &p[4], RF_RCV_ID_LEN);
+        copy_text(stage.level, sizeof(stage.level), &p[4 + RF_RCV_ID_LEN], RF_RCV_LEVEL_LEN);
+        if (p[2] & RF_RCV_SAME_TEXTS) {
+            memcpy(stage.mode, g_receiver.mode, sizeof(stage.mode));
+            memcpy(stage.signal, g_receiver.signal, sizeof(stage.signal));
+        }
+    } else if (!open || p[1] != seq) {
+        return;
+    } else if (p[0] == RF_RCV_PART_MODE) {
+        copy_text(stage.mode, sizeof(stage.mode), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_MODE;
+    } else if (p[0] == RF_RCV_PART_SIGNAL) {
+        copy_text(stage.signal, sizeof(stage.signal), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_SIGNAL;
+    }
+    if (missing || !open) return;
+    open = false;
+    g_receiver = stage;
+    if (g_screen_on) g_screen_dirty = true;
+}
+
 static void handle_hub_frame_body(const rf_frame_t *f) {
     switch (f->msg_type) {
+        case RF_MSG_RECEIVER_INFO: {
+            handle_receiver_frame(f);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+                rf_send_frame(&ack);
+            }
+            break;
+        }
+
         case RF_MSG_ACTIVITY_SYNC: {
             if (f->payload[24] == RF_ACT_SYNC_QUERY || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) {
                 uint64_t asked_ms = link_note_reply(f->seq, get_monotonic_ms()); /* answer to a sync query */
@@ -1215,6 +1268,7 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    f.msg_type == RF_MSG_RECEIVER_INFO ||
                     (f.msg_type >= RF_MSG_BLOB_START && f.msg_type <= RF_MSG_PLUGIN_DATA) ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();

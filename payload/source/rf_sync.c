@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
 #include "rf_sleep.h"
+#include "rf_receiver.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -754,6 +755,7 @@ void *activity_sync_worker(void *arg) {
                 }
             }
             rf_sleep_poll(); /* the sleep timer icon on the remotes */
+            rf_receiver_poll(); /* the volume and sound mode on the remotes */
         }
         usleep(200000);
     }

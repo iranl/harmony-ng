@@ -78,6 +78,11 @@ void get_current_activity(char *out, size_t outlen) {
 }
 int is_activity_transitioning(void) { return 0; }
 int get_activity_target(char *out, size_t outlen) { if (outlen) out[0] = '\0'; return 0; }
+bool rf_keymap_volume_device(uint8_t slot, const char *act_id, char *out, size_t out_len) {
+    (void)slot; (void)act_id;
+    if (out_len) out[0] = '\0';
+    return false;
+}
 
 static void write_file(const char *path, const char *content) {
     FILE *f = fopen(path, "w");

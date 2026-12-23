@@ -1432,6 +1432,40 @@ static void test_report_media(void) {
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "elapsedAt")), "elapsedAt null after expiry");
     cJSON_Delete(o);
 
+    /* volumeText, soundMode and signal (device_state_audio), and the file hub_rf reads */
+    now += DS_REPORT_STALE_MS + 1000;
+    CHECK(rep(502, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 0.45, \"muted\": false,"
+                      " \"volumeText\": \"45.5\", \"soundMode\": \"A.F.D. Multi\", \"signal\": \"Dolby D+ 5.1\"}]", now) == 200, "sound fields accepted");
+    ev = take(now, WALL);
+    CHECK(strstr(ev, "\"volumeText\":\"45.5\"") && strstr(ev, "\"soundMode\":\"A.F.D. Multi\"") &&
+          strstr(ev, "\"signal\":\"Dolby D+ 5.1\""), "the event carries them (%s)", ev);
+    cJSON *au = ds_audio_locked();
+    char *at = cJSON_PrintUnformatted(au);
+    CHECK(at && strcmp(at, "[{\"device\":\"1\",\"volume\":0.45,\"muted\":false,\"volumeText\":\"45.5\",\"soundMode\":\"A.F.D. Multi\","
+                           "\"signal\":\"Dolby D+ 5.1\"}]") == 0, "hub_rf's list holds the device (%s)", at);
+    free(at);
+    cJSON_Delete(au);
+    now += 2000;
+    since0 = ent("1")->since_ms;
+    g_audio_dirty = 0;
+    CHECK(rep(502, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 0.45, \"muted\": false,"
+                      " \"volumeText\": \"45.5\", \"soundMode\": \"Stereo\", \"signal\": \"Dolby D+ 5.1\"}]", now) == 200 &&
+          ent("1")->dirty && g_audio_dirty && ent("1")->since_ms == since0, "another sound mode is a change, since stays");
+    now += 2000;
+    CHECK(rep(502, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volumeText\": \"123456789012\","
+                      " \"soundMode\": \"a\\u0001b\", \"signal\": 5}]", now) == 200 && strstr(s_ans, "\"accepted\":1") &&
+          !(ent("1")->rep.set & (DS_F_VOLUME_TEXT | DS_F_SOUND_MODE | DS_F_SIGNAL)) && ent("1")->power == DS_P_ON,
+          "a text that is too long or not text is null, the entry counts (%s)", s_ans);
+    au = ds_audio_locked();
+    CHECK(cJSON_GetArraySize(au) == 0, "a device that reports no sound state is not in hub_rf's list");
+    cJSON_Delete(au);
+    now += 2000;
+    CHECK(rep(502, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"off\", \"volume\": 0.45}]", now) == 200, "off with a volume");
+    au = ds_audio_locked();
+    CHECK(cJSON_GetArraySize(au) == 0, "a device that is off is not in it either");
+    cJSON_Delete(au);
+    reset_reporter();
+
     /* rejections */
     now += DS_REPORT_STALE_MS + 1000;
     static const char *const bad_media[][2] = {

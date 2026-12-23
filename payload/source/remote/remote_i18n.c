@@ -579,6 +579,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
     /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
     { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
+    /* STR_MUTED: in place of the volume, short */
+    { "Muted", "Stumm", "Muet", "Gedempt", "Silencio", "Muto", "מושתק" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

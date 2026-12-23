@@ -165,6 +165,30 @@
 #define RF_MSG_DEVICE_CMD_ICONS    0x46
 #define RF_DEVICE_CMD_ICONS_MAX    7
 
+/* Hub -> Remote: what the device on the remote's volume keys reports (ACK'd, rf_receiver.c); only to
+ * remotes that report RF_CAP9_RECEIVER in VERSION_REPORT payload[9].
+ *   payload[0] = part (RF_RCV_PART_*), payload[1] = seq (groups the parts of one update)
+ *   LEVEL:  payload[2] = flags (RF_RCV_*), payload[3] = volume 0..100 or RF_RCV_NO_VOLUME,
+ *           payload[4..7] = device id as in RF_MSG_DEVICE_LIST_CHUNK (first 4 bytes, NUL-padded),
+ *           payload[8..18] = the volume on the device's own scale ("45.5", "-34 dB"; empty: none)
+ *   MODE:   payload[2..24] = sound mode ("A.F.D. Multi", "Stereo")
+ *   SIGNAL: payload[2..24] = incoming signal ("Dolby D+ 5.1")
+ * The remote shows an update once every part its flags announce is there. Without RF_RCV_SHOWN it
+ * shows nothing; with RF_RCV_SAME_TEXTS it keeps the mode and the signal it has. Texts are UTF-8. */
+#define RF_MSG_RECEIVER_INFO       0x49
+#define RF_RCV_PART_LEVEL          0
+#define RF_RCV_PART_MODE           1
+#define RF_RCV_PART_SIGNAL         2
+#define RF_RCV_SHOWN               0x01
+#define RF_RCV_MUTED               0x02
+#define RF_RCV_HAS_MODE            0x04
+#define RF_RCV_HAS_SIGNAL          0x08
+#define RF_RCV_SAME_TEXTS          0x10
+#define RF_RCV_NO_VOLUME           0xFF
+#define RF_RCV_ID_LEN              4
+#define RF_RCV_LEVEL_LEN           11
+#define RF_RCV_TEXT_LEN            23
+
 /* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), only with RF_CAP_HA_DEVICES */
 #define RF_MSG_HA_DEVICE           0x3A  /* Hub -> Remote: a HomeAssistant device's command kinds (push, ACK'd) */
 #define RF_MSG_HA_TEXT             0x3B  /* Hub -> Remote: its group, area, a long label or a select option (push, ACK'd) */
@@ -519,6 +543,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+#define RF_CAP9_RECEIVER           0x04  /* shows RF_MSG_RECEIVER_INFO (0x49) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -596,7 +621,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -609,7 +634,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
