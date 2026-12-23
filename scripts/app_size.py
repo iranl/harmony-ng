@@ -15,6 +15,7 @@ import argparse
 import json
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 
 ASSET = "app-ui-size.json"
@@ -26,7 +27,8 @@ def gh_api(*args: str) -> str:
 
 def published_history(repo: str) -> list[dict]:
     """The sizes recorded so far, oldest first; empty when no full release has the file"""
-    for release in json.loads(gh_api(f"repos/{repo}/releases?per_page=100")):
+    pages = json.loads(gh_api("--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+    for release in chain.from_iterable(pages):
         if release["prerelease"] or release["draft"]:
             continue
         for asset in release["assets"]:
@@ -50,7 +52,10 @@ def notes_line(assets: str | Path) -> str | None:
     path = Path(assets) / ASSET
     if not path.is_file():
         return None
-    *before, now = json.loads(path.read_text(encoding="utf-8"))
+    history = json.loads(path.read_text(encoding="utf-8"))
+    if not history:
+        return None
+    *before, now = history
     line = (f"New app, gzipped: first load {_kib(now['first_load'])}, "
             f"whole app {_kib(now['whole_app'])} in {now['files']} files")
     if before:

@@ -38,6 +38,10 @@ describe('physicalKey', () => {
     expect(physicalKey(rf('Unknown', 'press'), 1, ids)).toBeNull();
   });
 
+  it("ignores an on-screen button whose command has a key's name", () => {
+    expect(physicalKey({ ...rf('VolumeUp', 'press'), screenButton: 0 }, 1, ids)).toBeNull();
+  });
+
   it("ignores another slot's keys and the commands clients send", () => {
     expect(physicalKey(rf('VolumeUp', 'press', 2), 1, ids)).toBeNull();
     expect(physicalKey(rf('VolumeUp', 'press', 1, 'api'), 1, ids)).toBeNull();

@@ -1329,6 +1329,16 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
             cJSON *jcid = cJSON_GetObjectItemCaseSensitive(req_j, "commandId");
             if (jcid && cJSON_IsString(jcid) && jcid->valuestring) strncpy(cmd_id, jcid->valuestring, sizeof(cmd_id) - 1);
+            /* "keyCode" alone: the device's command with that code (a BD remote key passed
+             * through to a PlayStation 3 device by its code, 6.2c) */
+            const char *jkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "keyCode"));
+            if (jkey && jkey[0] && !cmd_name[0] && !cmd_id[0] && dev_id[0] &&
+                !hw_device_command_for_keycode(dev_id, jkey, cmd_name, sizeof(cmd_name), cmd_id, sizeof(cmd_id))) {
+                cJSON_Delete(req_j);
+                send_json_error(client_fd, 404, "The device has no command with that keyCode");
+                close(client_fd);
+                return 1;
+            }
             cJSON *jctr = cJSON_GetObjectItemCaseSensitive(req_j, "transport");
             if (jctr && cJSON_IsString(jctr) && jctr->valuestring) strncpy(cmd_tr, jctr->valuestring, sizeof(cmd_tr) - 1);
             cJSON *jcplug = cJSON_GetObjectItemCaseSensitive(req_j, "plugin");

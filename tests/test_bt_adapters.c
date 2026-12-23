@@ -84,6 +84,7 @@ static void test_paths(void) {
     CHECK(strcmp(bt_path(BT_P_CMD_SOCK), "/tmp/hub_btstack-usb1.sock") == 0, "its socket");
     CHECK(strcmp(bt_path(BT_P_TLV_DB), "/data/harmony/bt/usb1/btstack_keys.tlv") == 0, "its link keys");
     CHECK(strcmp(bt_path(BT_P_BTHID_FIFO), "/tmp/bthid_input-usb1") == 0, "its key pipe");
+    CHECK(strcmp(bt_path(BT_P_CLASSIC_INPUT), "/data/harmony/bt/usb1/bt_classic_input") == 0, "its Classic HID input");
     CHECK(strcmp(bt_paths_instance(), "usb1") == 0, "its id");
     CHECK(bt_paths_set_instance("Bad!") == -1 && strcmp(bt_path(BT_P_CMD_SOCK), "/tmp/hub_btstack-usb1.sock") == 0,
           "an invalid id changes nothing");

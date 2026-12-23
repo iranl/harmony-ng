@@ -240,7 +240,24 @@ int main(void) {
     assert(wait_posts(1) >= 1);
     assert(strstr(s_posts[0].body, "\"command\":\"LightsDim\"") != NULL);
     enqueue_remote_screen_button(1, "100", 0, 0, "release");
+    assert(wait_posts(3) == 3); /* press, hold, release */
+    /* told apart from a key: the button's position, on every event (#715) */
+    for (int i = 0; i < 3; i++) assert(strstr(s_posts[i].body, "\"screenButton\":0") != NULL);
+
+    /* a command held on a device page has its position too; a physical key has none */
+    clear_posts();
+    enqueue_remote_device_cmd_action(1, "1", "Menu", NULL, NULL, NULL, NULL, "press", 3);
+    enqueue_remote_device_cmd_action(1, "1", "Menu", NULL, NULL, NULL, NULL, "release", 3);
     assert(wait_posts(2) >= 2);
+    assert(strstr(s_posts[0].body, "\"button\":\"Menu\"") != NULL);
+    assert(strstr(s_posts[0].body, "\"screenButton\":3") != NULL);
+    assert(strstr(s_posts[1].body, "\"screenButton\":3") != NULL);
+    clear_posts();
+    enqueue_remote_button(1, "Menu", "press", NULL);
+    enqueue_remote_button(1, "Menu", "release", NULL);
+    assert(wait_posts(2) >= 2);
+    assert(strstr(s_posts[0].body, "\"button\":\"Menu\"") != NULL);
+    assert(strstr(s_posts[0].body, "screenButton") == NULL);
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);
     pthread_join(th, NULL);
