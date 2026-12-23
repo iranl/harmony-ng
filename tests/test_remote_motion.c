@@ -17,14 +17,16 @@ enum { PIXELS = FB_WIDTH * FB_HEIGHT, TOP = 35 * FB_WIDTH };
 static uint16_t a[PIXELS], b[PIXELS], out[PIXELS], other[PIXELS], shown[PIXELS];
 static uint64_t now = 1000;
 static int presents;
-static bool can_flip = true, fail_next, paced_copy;
+static bool can_flip = true, fail_next, paced_copy, any_pace;
+static int last_pace = -1;
 
 uint64_t __wrap_get_monotonic_ms(void) { return now; }
 bool __wrap_fb_can_animate(void) { return can_flip || paced_copy; }
 
 bool __wrap_fb_present(const uint16_t *frame, bool pace) {
     assert(g_screen_on && g_fb_mem);
-    assert(pace == (can_flip || paced_copy));
+    if (!any_pace) assert(pace == (can_flip || paced_copy));
+    last_pace = pace;
     memcpy(shown, frame, FB_SIZE);
     presents++;
     if (fail_next) {
@@ -605,6 +607,46 @@ static void firmware_update(void) {
     puts("[+] Firmware update: arrival, measured arc, stall, resume, verification, install and restart");
 }
 
+/* Scroll frames are paced like slides while a drag or a fling runs, and frames after it are not
+   (fb_present() then shows a frame that took longer than the pace to draw at once) */
+static void scroll_pacing(void) {
+    any_pace = true;
+    bool touch = g_touch_enabled;
+    g_touch_enabled = true;
+    transition_reset();
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    list_scroll_to(0);
+    render_screen();
+    assert(!ui_scroll_active() && last_pace == 0);
+    g_touch_is_down = true;
+    list_scroll_touch_down(120, 200, now);
+    now += 16;
+    assert(list_scroll_touch_move(120, 160, now));
+    render_screen();
+    assert(ui_scroll_active() && last_pace == 1); /* drag */
+    now += 16;
+    list_scroll_touch_move(120, 110, now);
+    g_touch_is_down = false;
+    list_scroll_touch_up(120, 110, now);
+    assert(list_scroll_settling());
+    now += 16;
+    list_scroll_tick(now);
+    render_screen();
+    assert(ui_scroll_active() && last_pace == 1); /* fling */
+    for (int i = 0; i < 200 && list_scroll_settling(); i++) {
+        now += 16;
+        list_scroll_tick(now);
+    }
+    assert(!list_scroll_settling());
+    render_screen();
+    assert(!ui_scroll_active() && last_pace == 0);
+    g_current_view = VIEW_ACTIVITIES;
+    g_touch_enabled = touch;
+    any_pace = false;
+    puts("[+] Scroll frames: paced while a list is dragged or flung, not after");
+}
+
 int main(void) {
     compositor();
     playback();
@@ -614,6 +656,7 @@ int main(void) {
     pull_pad();
     presses();
     firmware_update();
+    scroll_pacing();
     puts("[+] Remote motion: drag, reverse, commit, cancel, scroll preservation, pad drag, interrupt, repaint, wake, pan failure, switch, Hub result, icon lifetime, key release, presses");
     return 0;
 }
