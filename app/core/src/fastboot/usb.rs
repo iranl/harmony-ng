@@ -62,6 +62,21 @@ pub fn hub_system_at(location: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a screen remote's own system runs on the USB port `location`: the RNDIS gadget of its
+/// Linux 6.18 system (0525:a4a2, build/kernel6_remote/usb_gadget.sh) appears there after `continue`.
+pub fn remote_system_at(location: &str) -> bool {
+    nusb::list_devices()
+        .wait()
+        .map(|mut found| {
+            found.any(|info| {
+                info.vendor_id() == 0x0525
+                    && info.product_id() == 0xa4a2
+                    && self::location(&info) == location
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn devices() -> Result<Vec<nusb::DeviceInfo>, FastbootError> {
     match nusb::list_devices().wait() {
         Ok(found) => Ok(found

@@ -135,6 +135,8 @@ const nn: InstallerCatalog = {
     recovery_title: 'Huben er reparert',
     recovery_hint:
       'Huben køyrer Linux 6.18-systemet i denne utgåva, med innstillingane sine. Ein Hub der installasjonen eller tilbakeføringa vart avbroten, må køyra det verktøyet på nytt. Nettgrensesnittet kan bruka eit minutt på å svara.',
+    recovery_remote_title: 'Fjernkontrollen er reparert',
+    recovery_remote_hint: 'Fjernkontrollen køyrer Harmony-NG igjen, med innstillingane sine.',
     title: 'Harmony-NG er installert',
     address: 'Adressa til Huben',
     open_web_ui: 'Opne nettgrensesnittet',
@@ -194,6 +196,8 @@ const nn: InstallerCatalog = {
       'Kopla frå Huben. Hald inne Pair medan du koplar han til denne datamaskina med ein USB-datakabel, til lampa vert gul.',
     auto: 'Ein Hub som stadig startar på nytt av seg sjølv, går i USB-gjenoppretting etter sju forsøk: lampa er gul. Ein Hub som heng eller vart kopla frå, gjer ikkje det: bruk Pair.',
     pro: 'Ein Hub Pro 2400 vert reparert over nettverket: kopla han til dette nettverket med Ethernet.',
+    remote:
+      'Ein fjernkontroll med skjerm og USB-gjenoppretting vert reparert over USB: kopla han til denne datamaskina og hald OK og Demp medan han startar, til skjermen viser fastboot-bandet. Ein fjernkontroll der systemet ikkje startar, viser det av seg sjølv.',
     steps: 'Steg',
     kernel6_hint: 'Kjernen og rotfilsystemet i denne utgåva.',
     verify_hint: 'Huben startar systemet sitt att.',
@@ -316,6 +320,7 @@ const nn: InstallerCatalog = {
       recovery_searching: 'Ser etter ein Hub i USB-gjenoppretting, over USB og på nettverket',
       recovery_usb: 'Fann ein Hub i USB-gjenoppretting over USB ({version})',
       recovery_udp: 'Fann ein Hub Pro 2400 i gjenoppretting på {address} ({version})',
+      recovery_remote: 'Fann ein fjernkontroll i USB-gjenoppretting på USB ({version})',
       looking: 'Leitar etter Huben',
       ssh_system: 'Huben på {ip} svarar over SSH (Linux 6.18-systemet)',
       ssh_ng3: 'Huben på {ip} svarar over SSH (opphavleg kjerne, Harmony-NG 3.x)',
@@ -368,6 +373,8 @@ const nn: InstallerCatalog = {
       recovery_writing: 'Skriv Linux 6.18-systemet i denne utgåva',
       recovery_kernel: 'Skriv kjernen',
       recovery_root: 'Skriv rotfilsystemet',
+      recovery_linux: 'Skriv kjernen til fjernkontrollen',
+      recovery_remote_done: 'Kjernen til fjernkontrollen er skriven',
       recovery_done: 'Kjernen og rotfilsystemet er skrivne',
       kept: 'Huben held på Linux 6.18-systemet sitt',
       moved: 'Huben køyrer Linux 6.18-systemet (flytta frå {old} til {new})',
@@ -390,6 +397,8 @@ const nn: InstallerCatalog = {
     verify: {
       recovery_starting: 'Startar Huben',
       recovery_done: 'Huben starta systemet sitt',
+      recovery_remote_starting: 'Startar fjernkontrollen',
+      recovery_remote_done: 'Fjernkontrollen starta systemet sitt',
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       moved: 'Huben flytta frå {old} til {new} etter installasjonen',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
@@ -447,6 +456,7 @@ const nn: InstallerCatalog = {
       recovery_device: 'Huben i USB-gjenoppretting slutta å svara: {detail}',
       recovery_write: 'Skriving av {part} mislukkast: {detail}',
       recovery_no_start: 'Huben starta ikkje systemet sitt innan {limit} s.',
+      recovery_remote_no_start: 'Fjernkontrollen starta ikkje systemet sitt innan {limit} s.',
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endra.',
       unknown_kernel: '{ip} køyrer kjernen {release}: ikkje ein Harmony Hub.',
       no_address: 'Inga adresse til Huben vart oppgitt.',
@@ -527,6 +537,8 @@ const nn: InstallerCatalog = {
         'La Huben vera tilkopla og start på nytt: han vert verande i USB-gjenoppretting til eit system er skrive.',
       recovery_no_start:
         'Er lampa gul, er han i USB-gjenoppretting att: start på nytt, og send den eksporterte loggen om det skjer att.',
+      recovery_remote_no_start:
+        'Viser han logoen med fastboot-bandet, er han i USB-gjenoppretting igjen: start på nytt, og send den eksporterte loggen viss det skjer igjen.',
       host_key_changed:
         'Sjekk at {ip} er Huben din, køyr deretter installasjonen på nytt og godta den nye nøkkelen.',
       check_address: 'Sjekk adressa til Huben.',
