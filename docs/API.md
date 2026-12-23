@@ -4329,7 +4329,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
-Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more.
+Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save that changes the file gives `config_changed` with `remote_layouts` (10.10).
 
 The Hub does not read the layouts, apart from the fixed values of 12.4: their format is the clients'.
 Every client sends back all of `layouts`, with the records it does not know as it read them.
@@ -5504,11 +5504,14 @@ in one pass of the main loop and the rest in the next ones (14.6).
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
 folders, read once a second):
-`devices`, `activities`, `settings` or `remote_map` (any slot's button map, `remote_slot1_map.json`
-to `remote_slot6_map.json`; the event does not say which). Reload the
+`devices`, `activities`, `settings`, `remote_map` (any slot's button map, `remote_slot1_map.json`
+to `remote_slot6_map.json`; the event does not say which) or `remote_layouts` (the web remote
+layouts, `POST /api/ui-remote-layout`, 7.6; the event does not say which layout). Reload the
 affected inventory over REST. One event names every file seen in that second. A file that is
 written again with the same content, or only touched, gives an event too: the event does not mean
-that the content differs.
+that the content differs. Only `remote_layouts` is named just when the content differs, whoever
+wrote it: a save, an import or a restore. A Hub that does not name it has no `remote_layouts` in
+`config.files` of the snapshot (10.14) either: compare the stored layout before saving there.
 ```json
 {"type": "config_changed", "seq": 19, "ts": 1762387200, "files": ["devices"]}
 ```
@@ -5682,7 +5685,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "sleep_timer": {"active": false, "activity": null, "minutes": null, "endsAt": null, "remainingS": null},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
-  "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
+  "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000, "remote_layouts": 1762387000}},
   "device_state": [{"device": "5", "source": "bt_link", "available": true, "power": "on", "input": null, "since": 1762387000, "age": 200}],
   "seq": 42,
   "ts": 1762387200

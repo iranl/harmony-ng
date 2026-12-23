@@ -1238,6 +1238,13 @@ const it: Catalog = {
     saved: 'Pulsanti a schermo salvati',
     save_failed: 'Impossibile salvare i pulsanti a schermo: {error}',
     unsaved: 'I pulsanti a schermo non sono ancora salvati.',
+    changed_elsewhere:
+      'Questi pulsanti sono stati modificati altrove. Ricarica per vedere la modifica; le tue modifiche non salvate andranno perse.',
+    reload: 'Ricarica',
+    replace_title: 'Sostituire la modifica fatta altrove?',
+    replace_message:
+      'Questi pulsanti sono stati salvati da un’altra finestra o app mentre modificavi. Salvando, i tuoi prendono il loro posto.',
+    replace: 'Sostituisci',
     new_title: 'Nuovo pulsante',
     edit_title: 'Modifica il pulsante',
     no_command: 'Scegli un comando per il pulsante.',

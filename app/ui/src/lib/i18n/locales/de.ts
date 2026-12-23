@@ -1257,6 +1257,13 @@ const de: Catalog = {
     saved: 'Bildschirmtasten gespeichert',
     save_failed: 'Bildschirmtasten konnten nicht gespeichert werden: {error}',
     unsaved: 'Die Bildschirmtasten sind noch nicht gespeichert.',
+    changed_elsewhere:
+      'Diese Tasten wurden anderswo geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
+    reload: 'Neu laden',
+    replace_title: 'Die anderswo gemachte Änderung ersetzen?',
+    replace_message:
+      'Diese Tasten wurden während der Bearbeitung in einem anderen Fenster oder einer anderen App gespeichert. Beim Speichern treten deine an ihre Stelle.',
+    replace: 'Ersetzen',
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',

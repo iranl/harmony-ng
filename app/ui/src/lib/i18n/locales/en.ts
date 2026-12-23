@@ -1229,6 +1229,13 @@ const en = {
     saved: 'On-screen buttons saved',
     save_failed: 'Could not save the on-screen buttons: {error}',
     unsaved: 'The on-screen buttons are not saved yet.',
+    changed_elsewhere:
+      'These buttons were changed elsewhere. Reload to see that change; your unsaved changes are then lost.',
+    reload: 'Reload',
+    replace_title: 'Replace the change made elsewhere?',
+    replace_message:
+      'These buttons were saved from another window or app while you were editing. Saving puts yours in their place.',
+    replace: 'Replace',
     new_title: 'New button',
     edit_title: 'Edit button',
     no_command: 'Choose a command for the button.',

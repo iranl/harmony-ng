@@ -1236,6 +1236,13 @@ const es: Catalog = {
     saved: 'Botones en pantalla guardados',
     save_failed: 'No se pudieron guardar los botones en pantalla: {error}',
     unsaved: 'Los botones en pantalla aún no están guardados.',
+    changed_elsewhere:
+      'Estos botones se cambiaron en otro sitio. Recarga para ver el cambio; tus cambios sin guardar se perderán.',
+    reload: 'Recargar',
+    replace_title: '¿Reemplazar el cambio hecho en otro sitio?',
+    replace_message:
+      'Estos botones se guardaron desde otra ventana o aplicación mientras editabas. Al guardar, los tuyos ocupan su lugar.',
+    replace: 'Reemplazar',
     new_title: 'Nuevo botón',
     edit_title: 'Editar el botón',
     no_command: 'Elige un comando para el botón.',

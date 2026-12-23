@@ -66,11 +66,20 @@ export interface ActivityProgressEvent extends HubEventEnvelope {
 }
 
 /** Configuration files the Hub watches (docs/API.md 10.10). */
-export const CONFIG_FILE_NAMES = ['devices', 'activities', 'settings', 'remote_map'] as const;
+export const CONFIG_FILE_NAMES = [
+  'devices',
+  'activities',
+  'settings',
+  'remote_map',
+  'remote_layouts',
+] as const;
 
 export type ConfigFileName = (typeof CONFIG_FILE_NAMES)[number];
 
-/** docs/API.md 10.10. A file written again with the same content is still an event. */
+/**
+ * docs/API.md 10.10. A file written again with the same content is still an event, except
+ * `remote_layouts`, which an older Hub never names.
+ */
 export interface ConfigChangedEvent extends HubEventEnvelope {
   type: 'config_changed';
   files: ConfigFileName[];

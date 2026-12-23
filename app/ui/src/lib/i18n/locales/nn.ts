@@ -1242,6 +1242,13 @@ const nn: Catalog = {
     saved: 'Skjermknappane er lagra',
     save_failed: 'Kunne ikkje lagre skjermknappane: {error}',
     unsaved: 'Skjermknappane er ikkje lagra enno.',
+    changed_elsewhere:
+      'Desse knappane vart endra ein annan stad. Last inn på nytt for å sjå endringa; endringane du ikkje har lagra, går då tapt.',
+    reload: 'Last inn på nytt',
+    replace_title: 'Erstatte endringa som vart gjord ein annan stad?',
+    replace_message:
+      'Desse knappane vart lagra frå eit anna vindauge eller ein annan app medan du redigerte. Når du lagrar, tek dine plassen deira.',
+    replace: 'Erstatt',
     new_title: 'Ny knapp',
     edit_title: 'Rediger knapp',
     no_command: 'Vel ein kommando for knappen.',

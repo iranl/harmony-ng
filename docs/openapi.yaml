@@ -206,6 +206,7 @@ paths:
             description: May also carry error (a step failed) and failedSteps
             example: {type: activity_progress, seq: 18, ts: 1762387200, activity: "123456", activityId: "123456", state: starting, stateCode: 1, step: 2, currentStep: 2, total: 6, totalSteps: 6, desc: TV PowerOn, stepDesc: TV PowerOn}
           config_changed:
+            description: "files names devices, activities, settings, remote_map (any slot's button map) and remote_layouts (the web remote layouts, only when their content differs)"
             example: {type: config_changed, seq: 19, ts: 1762387200, files: [devices]}
           bt_status:
             description: The GET /api/bt-status object when it changed
