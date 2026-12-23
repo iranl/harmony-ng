@@ -2363,8 +2363,11 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     warm-up included. The update's answer says `"status": "activity_switch"` and "An activity
     switch is running": during a device-power job that means the job's commands or warm-up;
   - a cancel (4.5) drops the steps not sent yet and sends its `Sequence cancelled` frame (10.9) as
-    for an activity; the job has ended then, and as after any job the next switch powers the device by
-    its own lists;
+    for an activity; the job has ended then. The Hub remembers the devices the job (and the jobs it
+    took over) had switched, as it does for a cancelled transition (4.5): the next activity start or
+    power off sends no toggle twice. A device whose power command had not gone out does not count, one
+    the next activity does not use is left as it is, and a new device-power request sends its steps
+    again;
   - a remote key or another command (5.1) is not part of the queue: it can go out between two
     steps of the job, as it can between two steps of an activity switch;
   - a dry run, and a request that sends nothing (`nothing_to_send`), answer at any time.
@@ -2422,7 +2425,9 @@ there was none); only a cancelled power off ends as PowerOff (`-1`, idle).
 The Hub remembers which devices the cancelled transition had switched, until the next one or a
 restart: the next start or power off is built from the devices that are on, as when it takes over from
 a running transition (4.3). So starting the same activity again sends no power toggle a second time,
-and a power off switches off what is on, also when the Hub counts as off. When only the steps after a
+and a power off switches off what is on, also when the Hub counts as off. A cancelled device power
+request (4.4b) is remembered the same way, but the activity did not change: asking for the one the Hub
+is in (or for a power off in PowerOff) does nothing. When only the steps after a
 `Switched` marker were cancelled, the activity runs, and asking for it again does nothing.
 - **Response `200 OK`**: `{"ok": true, "success": true, "message": "Activity cancelled / interlock reset"}`
 

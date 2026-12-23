@@ -26,7 +26,7 @@
  * 13. the activity and the step number every command carries (docs/API.md 14.2), a held key's
  *     release included, when another transition has taken over meanwhile
  * 14. a cancel keeps what the interrupted transition had switched: the next start sends no toggle
- *     twice, a power off reaches what is on
+ *     twice, a power off reaches what is on; so does one of a device-power job
  * 15. a power command whose refusal comes later: the device is as it was before it, whatever was
  *     sent since
  * 16. abort on a tail step: the power steps behind it still go out
@@ -63,6 +63,7 @@ static const char *s_fail_cmd = ""; /* "device/command" that cannot be sent */
 static int s_late;                  /* the result of a command comes later: late() */
 static unsigned s_late_token;       /* of the last one */
 static const char *s_during;        /* the result of the next command comes while it is sent */
+static const char *s_cancel_in = ""; /* "device/command": a cancel comes while it goes out */
 static void late(unsigned token, const char *result) {
     orch_step_result(token, result, "timed out");
     orch_tick();
@@ -79,6 +80,10 @@ int stub_send(const char *device, const char *command, int action) {
     }
     char what[128];
     snprintf(what, sizeof(what), "%s/%s", device, command);
+    if (strcmp(what, s_cancel_in) == 0) {
+        s_cancel_in = "";
+        orch_cancel();
+    }
     size_t l = strlen(s_ctx);
     if (action != HW_BTN_ACTION_REPEAT)
         snprintf(s_ctx + l, sizeof(s_ctx) - l, "%s%s%s=%s#%d", l ? " " : "",
@@ -946,7 +951,7 @@ static void t_cancel(void) {
     from("-1");
     orch_power_device("amp", 1, 0, &info, NULL);
     orch_cancel();
-    check(g_warm_n == 0, "a cancelled device-power job has ended: the activity says what is on");
+    check(g_warm_n == 0 && !g_left_act[0], "a job cancelled before its command: nothing to remember");
     cancel_after("-1", "A", "send tv/PowerOn");
     orch_power_device("amp", 1, 0, &info, NULL);
     orch_cancel(); /* before its command */
@@ -959,6 +964,122 @@ static void t_cancel(void) {
     go("A");
     run_out();
     check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/Hdmi1", "a job after a cancelled start: both are known to be on");
+}
+
+/* A device-power job whose power command goes out, then a cancel: cut 0: right after it, 1: while
+ * it goes out, 2: during the warm-up */
+static void job_cancelled(const char *in_act, const char *dev, int on, const char *cmd, int cut) {
+    orch_device_power_info_t info;
+    char text[80];
+    snprintf(text, sizeof(text), "send %s", cmd);
+    from(in_act);
+    orch_power_device(dev, on, 0, &info, NULL);
+    if (cut == 1) s_cancel_in = cmd;
+    run_to(text);
+    if (cut == 2) run_ms(500);
+    if (cut != 1) orch_cancel();
+    orch_tick();
+    check(!busy_or_sending() && in(in_act), "cancelled: nothing runs, the activity is the same");
+    s_now_ms += 20000;
+}
+
+static void t_cancel_job(void) {
+    printf("[-] 14b. a cancelled device-power job\n");
+    orch_device_power_info_t info;
+    static const char *const when[] = {"right after its toggle", "while its toggle goes out", "during its warm-up"};
+    for (int cut = 0; cut < 3; cut++) {
+        printf("      %s\n", when[cut]);
+        job_cancelled("-1", "amp", 1, "amp/PowerToggle", cut);
+        go("C");
+        run_out();
+        check_sends("send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner", "on: C does not send the toggle again");
+        check(in("C") && g_warm_n == 0, "in C, and from here on C says what is on");
+        if (cut == 2) continue; /* a power off has no warm-up */
+        job_cancelled("A", "amp", 0, "amp/PowerToggle", cut);
+        go("C");
+        run_out();
+        check(count("send amp/PowerToggle") == 2, "off: C, which uses it as A did, powers it on");
+        job_cancelled("A", "amp", 0, "amp/PowerToggle", cut);
+        go("-1");
+        run_out();
+        check(count("send amp/PowerToggle") == 1 && count("send tv/PowerOff") == 1, "off: a power off does not switch it on");
+    }
+    job_cancelled("A", "amp", 0, "amp/PowerToggle", 0);
+    check(go("A") == 0 && !orch_is_busy(), "the activity it was cancelled in, again: nothing to do");
+    job_cancelled("-1", "amp", 1, "amp/PowerToggle", 0);
+    rec_clear();
+    go("-1");
+    run_out();
+    check_sends("", "a power off in PowerOff: nothing to do");
+
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    s_cancel_in = "amp/PowerToggle";
+    s_fail_cmd = "amp/PowerToggle";
+    run_to("send amp/PowerToggle");
+    s_fail_cmd = "";
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "a toggle that fails while the cancel comes does not count");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    s_late = 1;
+    run_to("send amp/PowerToggle");
+    s_late = 0;
+    orch_cancel();
+    late(s_late_token, "failed");
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 2, "nor does one that is refused after the cancel");
+
+    from("-1");
+    orch_power_device("lamp", 1, 0, &info, NULL);
+    run_out();
+    go("C");
+    run_out();
+    check(count("send lamp/PowerToggle") == 2, "a job that ended by itself: the lists of the activity decide, as before");
+
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/PowerToggle");
+    run_ms(200);
+    check(orch_power_device("lamp", 1, 0, &info, NULL) == 0, "a second job takes over the warm-up of the first");
+    orch_cancel(); /* before the lamp's command */
+    go("C");
+    run_out();
+    check_sends("send amp/PowerToggle | send lamp/PowerToggle | send amp/Tuner", "cancelled: the amp counts, the lamp does not");
+
+    cancel_after("-1", "A", "send tv/PowerOn");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to("send amp/PowerToggle");
+    orch_cancel();
+    check(go("-1") == 0 && orch_is_busy(), "after a cancelled start: a power off still has something to do");
+    run_out();
+    check(count("send tv/PowerOff") == 1, "the TV that start switched on goes off");
+
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    s_cancel_in = "amp/PowerToggle";
+    run_to("send amp/PowerToggle");
+    go("C");
+    run_out();
+    check(at("send amp/Tuner") - at("send amp/PowerToggle") >= 1500, "C at once: it waits for the rest of the amp's warm-up");
+
+    from("-1"); /* an input before the toggle does not switch the device */
+    orch_power_device("amp", 1, 0, &info, NULL);
+    orch_step_t two[2] = {g_queue[0], g_queue[0]};
+    snprintf(two[0].command_name, sizeof(two[0].command_name), "Mute");
+    two[0].power_cmd = 0;
+    two[0].power_dev[0] = '\0';
+    memmove(&g_queue[2], &g_queue[1], (g_queue_len - 1) * sizeof(g_queue[0]));
+    memcpy(g_queue, two, sizeof(two));
+    AT_SET(g_queue_len, g_queue_len + 1);
+    g_job_cmd_end++;
+    run_to("send amp/Mute");
+    orch_cancel();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "cut between another command and its toggle: the amp is still off");
 }
 
 static void t_late(void) {
@@ -1285,6 +1406,7 @@ int main(void) {
     t_files();
     t_context();
     t_cancel();
+    t_cancel_job();
     t_late();
     t_tail_abort();
     t_left_out();

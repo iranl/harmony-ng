@@ -152,7 +152,7 @@ static size_t g_job_warm_from;
  * device is not counted as powered (no "running" answer, not in g_warm) */
 static size_t g_job_cmd_end;
 static int g_job_failed;
-static int g_job_sent; /* a command of it went out */
+static int g_job_sent; /* a power command of it went out */
 /* what g_warm had for the running job's device before this job (a job it took over powered it):
  * put back when its power command could not be sent, so the device keeps what the chain counted
  * (a power off that failed during the warm-up of its power on leaves it counted as on) */
@@ -826,13 +826,16 @@ static int help_runs(void) {
 
 /* The steps end at once, whatever is being sent: the command that is going out is the last one.
  * The held keys are released here, or by the thread that sends when its send ends. What a transition
- * had switched stays known (g_left_act); a device-power job just ends. */
+ * or a device-power job had switched stays known (g_left_act): the next switch sends no toggle twice. */
 void orch_cancel(void) {
     queue_lock();
     g_gen++;
     if (g_device_job[0]) {
-        /* its device counts from the start of the job: not when nothing went out */
-        if (!g_job_sent && g_sender != SENDER_MACHINE) job_power_failed();
+        /* its device counts from the start of the job: not when no power command went out. One that is
+         * going out now counts when its send ends (step_power_sent()). */
+        if (!g_job_sent) job_power_failed();
+        /* the activity did not change; nothing switched: nothing to remember */
+        if (!g_left_act[0] && (g_warm_n || g_sender == SENDER_MACHINE)) left_set(g_current_act, 1);
     } else if (help_runs()) {
         if (!g_left_act[0]) left_set(g_target_act, 1);
     } else if (orch_is_busy()) {
@@ -1541,7 +1544,7 @@ static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end)
     }
     if (end->rc) end->res = RES_FAILED;
     if (end->res != RES_FAILED && end->res != RES_SKIPPED) {
-        if (job && step->type != STEP_ACT_DELAY) g_job_sent = 1;
+        if (job && step->power_cmd) g_job_sent = 1;
         step_power_sent(step, from.token, job);
     }
     if (gen == g_gen) return 1;
@@ -2604,7 +2607,12 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
             f->was_ready_ms = job ? g_job_prev_ready : w >= 0 ? g_warm[w].ready_ms : 0;
         }
     }
-    if (job) return;
+    if (job) {
+        /* a running job's device is listed from its start; a cancel took it off while this went out */
+        if (!job_runs(job) && step->power_dir != ORCH_DIR_LINK)
+            warm_set(step->power_dev, on, on && g_job_warm_ms ? now + g_job_warm_ms : 0);
+        return;
+    }
     int i = step->power_dir == ORCH_DIR_LINK ? warm_find(step->power_dev)
                                              : warm_set(step->power_dev, on, on && step->ready_ms ? now + step->ready_ms : 0);
     if (i < 0) return;
