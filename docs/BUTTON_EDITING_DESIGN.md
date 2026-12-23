@@ -119,7 +119,8 @@ and Signature (computed). A colour is decoration: it never says a state, and the
 
 - **Mouse:** drag a key to another slot. On an empty slot it moves there; on another key the two
   swap places, as in 3.0. Nothing else moves. A press without movement selects.
-- **Touch:** hold a key for 300 ms, then drag. Before that, the finger scrolls the page.
+- **Touch:** hold a key for 300 ms, then drag. Before that, the finger scrolls the page. This does
+  not conflict with hold to repeat: while editing, no press or hold on a key sends anything.
 - **Without dragging, everywhere:** Move earlier, Move later and the section in the panel. This is
   the reference way; dragging is the shortcut (WCAG 2.5.7).
 - **Keyboard:** Tab reaches every key, Enter selects it and goes to its panel, Escape goes back to
@@ -296,6 +297,37 @@ to read that, and section 6 asks which one is meant:
 A is recommended. B only moves the surprise to the first edit, and someone who edits one activity
 then has two arrangements side by side. With A, the release notes say what moved.
 
+**Room in the file.** The Hub takes and serves less than 262144 bytes (256 KB) for all layouts
+together, and the new records come in addition to the legacy ones. Computed from sample records, as
+compact JSON, with names of 10 to 15 characters:
+
+| Record | Bytes |
+|---|---|
+| New, the default arrangement saved as it is | about 600 |
+| New, the default with 2 changed block keys and 12 buttons in a titled section | about 2100 |
+| New, full: all 36 keys changed and 20 more buttons, all sections titled | about 6400 |
+| The same, on plugin commands of combined devices (three more fields per button) | about 10600 |
+| Legacy, its 40 places filled | about 4800, 7800 on such devices |
+
+The Hub runs up to 24 activities. With a full legacy layout for each, 24 ordinary new records make
+about 167000 bytes in all, which fits. 24 full ones make about 270000, which does not: the limit is
+then at 23 activities, or 14 on combined devices. The layouts of devices, legacy ones today and
+`web_device_<id>` later, take from the same room. So the limit is far for most Hubs, but it can be
+reached.
+
+- **At the limit** the Hub answers `413` ("Mapping too large", the same check as for
+  `bt_remote_map.json`) and keeps what it had. The app computes the size before it sends, keeps the
+  editor open with its changes, and says that the layouts of all activities together are too large
+  for the Hub, and what makes room.
+- **"Back to the default" makes room**, but only that of the new record (`{}`). The legacy layout
+  stays, since the new app never writes it.
+- **Layouts of what was deleted stay in the file today:** deleting an activity or a device does not
+  touch it. When it saves, the new app leaves out the `web_` records of activities and devices that
+  no longer exist, so an activity that gets the same id later does not inherit one either.
+- **Saving one layout** (4.4, item 2) would not raise the limit: it makes the request smaller, not
+  the file, which the Hub also reads below 256 KB. More room needs a larger limit or one file per
+  layout. Neither is needed for activities; it is to be looked at again before `web_device_<id>`.
+
 ### 4.4 Also to add
 
 1. **A change event for the layouts:** `remote_layouts` among the files of `config_changed`
@@ -310,8 +342,11 @@ then has two arrangements side by side. With A, the release notes say what moved
 As avias8 notes in #848, the two do not fully match. "Copy from" can offer both kinds, with a rule
 that says what moves:
 
-- **Copied:** the 21 keys both have today (volume, mute, arrows, OK, Back, Exit, Menu, Info, Guide,
-  playback, record, channels), when they send a device command.
+- **Copied**, when they send a device command, the 21 keys both have today, by their name in the
+  button map: `VolumeUp`, `VolumeDown`, `VolumeMute`, `DirectionUp`, `DirectionDown`,
+  `DirectionLeft`, `DirectionRight`, `Select`, `Back`, `Exit`, `Menu`, `Info`, `Guide`, `Play`,
+  `Pause`, `Stop`, `Rewind`, `FastForward`, `Record`, `ChannelUp`, `ChannelDown`. The web remote
+  has the same names with a small first letter, but `mute`, `up`, `down`, `left` and `right`.
 - **Left alone on the target:** on-screen buttons and favourites, the web remote's own buttons and
   sections, long and double press, gestures, navigation keys, layers, and keys bound to something
   other than a device command. The sheet says how many keys will change and which are skipped.
@@ -346,19 +381,20 @@ keyboard alone, and with axe in the light and dark themes.
 ## 6. To agree
 
 Agreed in #997 by montezumeflex and Triskae, then by alexdelprete, whose summary iranl answered with
-"Agreed": the two buttons, the single page for the physical remotes, the arrows and volume block with
-a free grid around it, and a place of its own for the new layout so that the legacy interface keeps
-working. The larger budget they asked for first is on `main`.
+"Agreed": the two buttons, the single page for the physical remotes, the arrows and volume block
+with a free grid around it, and a place of its own for the new layout so that the legacy interface
+keeps working. The larger budget they asked for first is on `main`.
+
+Agreed by iranl in the review of #1024: a record beside the legacy one, `web_activity_<id>`, rather
+than a field inside it (4.3); Save closes the editor (2.5); `remote_layouts` in `config_changed`, a
+small Hub change, with the comparison before saving for older Hubs (4.4).
 
 Still open:
 
 1. **After the update** (4.3), for alexdelprete: is it enough that people keep their buttons, names,
    colours and order, in the new arrangement (A, recommended), or should today's arrangement stay
    until the first edit (B), with two displays to maintain?
-2. **A record beside the legacy one**, `web_activity_<id>`, rather than a field inside it (4.3).
-3. **Save closes the editor** (2.5).
-4. **`remote_layouts`** in `config_changed`, a small Hub change (4.4).
-5. **Phones and tablets:** montezumeflex is to send ideas. Until then, the phone layout of 2.1 is a
+2. **Phones and tablets:** montezumeflex is to send ideas. Until then, the phone layout of 2.1 is a
    starting point.
 
 Still to design: the "split" remote layout, which has Navigation and Playback pages today. The
