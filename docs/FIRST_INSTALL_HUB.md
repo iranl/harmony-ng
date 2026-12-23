@@ -301,6 +301,13 @@ later deployments leave the old setup out too, and the stock files stay on the H
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
 
+**The stock setup after the switch to Linux 6.18**: the switch erases the stock files from the Hub, but its backup keeps the stock data partition (`backups/<hub>-<time>/data.bin`). `python tools/stock_config_import.py show <backup-dir>` lists the stock activities and devices in it. `python tools/stock_config_import.py apply <backup-dir> --hub <hub-ip>` migrates them as a deploy does and puts them on the Hub:
+- It replaces the Hub's devices, activities and remote maps. The Hub's `settings.json` stays.
+- It saves the Hub's configuration to the backups folder first (`<hub>-config-before-stock-import-<time>.tar.gz`), then restarts the Hub's services.
+- It refuses a Hub that has activities of its own unless you add `--replace`. `--dry-run` lists the files it would write and changes nothing.
+- `export <backup-dir> --out <folder>` writes the migrated files to a folder instead.
+- The stock Bluetooth pairings are a separate step: `tools/stock_bt_import.py` (see "Bluetooth pairings of the stock Hub").
+
 The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
