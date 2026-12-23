@@ -724,8 +724,9 @@ def check_beat(tx, keys, label, dev, command, press_frames, step_frames, first, 
           % (label, ["%.0f" % a for a in starts], ["%.0f" % h for h in hold_sent]))
     check(min(before) >= step_ms - 1, "%s: at least a step's length (%.0f ms) of silence before every step (%s ms)"
           % (label, step_ms, ["%.0f" % b for b in before]))
-    late = [(f.start - t0) / 1000.0 for f in fr if (f.start - t0) / 1000.0 > release_sent + 5]
-    check(not late, "%s: nothing starts after the release at %.0f ms (%s)" % (label, release_sent, late))
+    # a step of several frames that started at the last hold is sent whole, past the release too
+    late = [at for at in starts if at > release_sent + 5]
+    check(not late, "%s: no step starts after the release at %.0f ms (%s)" % (label, release_sent, late))
     return starts
 
 
