@@ -102,14 +102,46 @@ if (-not $AdapterGuid) {
     # 3. Add Driver Package to Windows DriverStore via pnputil
     Write-Host "[*] Staging and installing WHQL-signed RNDIS driver package..." -ForegroundColor Yellow
     $pnpOutput = & pnputil.exe /add-driver "$infPath" /install
+    $pnpExit = $LASTEXITCODE
     $pnpText = $pnpOutput -join "`n"
 
-    if ($pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists" -or $LASTEXITCODE -eq 0) {
+    # 3010: installed, Windows wants a restart
+    if ($pnpExit -eq 0 -or $pnpExit -eq 3010 -or $pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists") {
         Write-Host "[+] Driver package installed in DriverStore." -ForegroundColor Green
     } else {
         Write-Host "[!] pnputil output:" -ForegroundColor Yellow
         Write-Host $pnpText -ForegroundColor Gray
-        throw "pnputil could not add the driver package (exit code $LASTEXITCODE). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
+        throw "pnputil could not add the driver package (exit code $pnpExit). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
+    }
+
+    # Installs the INF on the devices with this hardware ID even when Windows ranks another driver
+    # higher (INSTALLFLAG_FORCE), as Device Manager does for a driver chosen by hand
+    function Install-DriverByForce($hwId, $inf) {
+        try {
+            if (-not ("HngNewDev" -as [type])) {
+                Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class HngNewDev {
+    [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool UpdateDriverForPlugAndPlayDevices(
+        IntPtr hwndParent, string hardwareId, string fullInfPath, uint installFlags, out bool rebootRequired);
+}
+"@ -ErrorAction Stop
+            }
+            $reboot = $false
+            if (-not [HngNewDev]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero, $hwId, $inf, 1, [ref]$reboot)) {
+                $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                Write-Host "[!] Windows did not take the driver for $hwId (error $code)." -ForegroundColor Yellow
+            }
+        } catch {
+            Write-Host "[!] The driver could not be forced for ${hwId}: $_" -ForegroundColor Yellow
+        }
+    }
+
+    # A device that is gone needs nothing: it takes the driver when it comes back
+    function Test-NeedsRebind($dev) {
+        return [bool]($dev -and ($dev.Class -eq "Ports" -or $dev.Problem -ne "CM_PROB_NONE"))
     }
 
     # 4. Check for Connected Gadget & Force Re-binding
@@ -131,18 +163,26 @@ if (-not $AdapterGuid) {
                 Write-Host "    Current Class: $($dev.Class) | Status: $($dev.Status)" -ForegroundColor Gray
 
                 # If bound to Ports / COM serial or in Problem state, restart/remove to force driver re-match
-                if ($dev.Class -eq "Ports" -or $dev.Problem -ne "CM_PROB_NONE") {
+                if (Test-NeedsRebind $dev) {
                     Write-Host "[*] Device is bound to Serial or error state. Re-binding to RNDIS driver..." -ForegroundColor Yellow
                     & pnputil.exe /restart-device "$($dev.InstanceId)" 2>$null | Out-Null
                     Start-Sleep -Seconds 1
 
-                    # Re-check if still Ports
+                    # Re-check if still Ports or in Problem state
                     $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
-                    if ($recheck -and $recheck.Class -eq "Ports") {
+                    if (Test-NeedsRebind $recheck) {
                         Write-Host "[*] Forcing driver swap via device removal and PnP scan..." -ForegroundColor Yellow
                         & pnputil.exe /remove-device "$($dev.InstanceId)" 2>$null | Out-Null
                         Start-Sleep -Seconds 1
                         & pnputil.exe /scan-devices 2>$null | Out-Null
+                        Start-Sleep -Seconds 2
+
+                        $recheck = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+                            Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
+                        if (Test-NeedsRebind $recheck) {
+                            Write-Host "[*] Installing the RNDIS driver on the device directly..." -ForegroundColor Yellow
+                            Install-DriverByForce $hwId $infPath
+                        }
                     }
                 }
             }
