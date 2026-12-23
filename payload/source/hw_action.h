@@ -370,6 +370,10 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
  * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
 int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                 const char *transport, const char *plugin_id);
+/* 1 when nothing ever says whether the command arrived: it goes out over infrared, TCP or MQTT. 0
+ * for any other transport, for a macro and for a command that is not found. */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,

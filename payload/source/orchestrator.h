@@ -70,6 +70,8 @@ typedef struct {
     char power_dev[32];
     uint8_t power_dir;
     uint8_t power_toggle; /* a toggle, not a discrete power command */
+    uint8_t off_again; /* the second send of a power off that went out while the device was starting
+                        * (off_again_steps() in orchestrator_queue.c): the device counts as off already */
     uint32_t ready_ms;
     uint16_t stop_idx; /* a step of the leaving activity's stop sequence: its place there, from 1 */
     /* the step contract (docs/ACTIVITY_FSM_DESIGN.md 4): STEP_COMPLETE_*, STEP_ON_FAIL_*

@@ -114,6 +114,14 @@ int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     return addr != NULL;
 }
 
+/* infrared confirms nothing */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    char addr[32];
+    (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return !hw_device_bt_host(target, addr, sizeof(addr));
+}
+
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     char addr[32];
     (void)match_mode; (void)command;

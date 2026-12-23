@@ -33,6 +33,8 @@
  * 17. what the Hub finds out after it has built a plan: a toggle of it that is one too many is left
  *     out, on both tracks, and the steps behind it keep their times
  * 18. the answer to a Help question: the device is on from then on, unless its toggle is refused
+ * 19. a power off during a device's warm-up, over infrared (nothing confirms it): a discrete one at
+ *     once and again at the end of the warm-up, any other one only then; a next request plans both anew
  */
 #include <time.h>
 #include <pthread.h>
@@ -95,12 +97,21 @@ int stub_send(const char *device, const char *command, int action) {
 /* ---- the configuration -------------------------------------------------------------------------- */
 /* tv: discrete power, warm-up 3 s. amp: a toggle, warm-up 1.5 s. box: Bluetooth, its power by its own
  * sequences. spk: Bluetooth, always on. lamp: a toggle, no warm-up. menu: always on, its input is
- * reached through its menu. */
+ * reached through its menu. proj, old, cast: warm-up 2 s; proj's power-off sequence has a discrete
+ * power off, old's only keys of its menu; cast (discrete) and dong (a toggle) are Bluetooth hosts. */
 static struct ir_command c_tv[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Hdmi1"}, {.name = "Hdmi2"}};
 static struct ir_command c_amp[] = {{.name = "PowerToggle"}, {.name = "Tuner"}, {.name = "Mute"}};
 static struct ir_command c_box[] = {{.name = "Home"}, {.name = "Sleep"}, {.name = "Select"}};
 static struct ir_command c_lamp[] = {{.name = "PowerToggle"}};
 static struct ir_command c_menu[] = {{.name = "Source"}, {.name = "Down"}, {.name = "Ok"}};
+static struct ir_command c_proj[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Lid"}};
+static struct ir_command c_old[] = {{.name = "Wake"}, {.name = "Menu"}, {.name = "Ok"}};
+static struct activity_step s_proj_off[] = {{.type = "Command", .device_id = "proj", .command = "PowerOff", .delay_ms = 200},
+                                            {.type = "Command", .device_id = "proj", .command = "Lid", .delay_ms = 100}};
+static struct activity_step s_old_on[] = {{.type = "Command", .device_id = "old", .command = "Wake", .delay_ms = 100}};
+static struct activity_step s_old_off[] = {{.type = "Command", .device_id = "old", .command = "Menu", .delay_ms = 200},
+                                           {.type = "Delay", .delay_ms = 700},
+                                           {.type = "Command", .device_id = "old", .command = "Ok", .delay_ms = 100}};
 static struct activity_step s_box_on[] = {{.type = "Command", .device_id = "box", .command = "Home", .delay_ms = 400}};
 static struct activity_step s_box_off[] = {{.type = "Command", .device_id = "box", .command = "Sleep", .delay_ms = 600}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -113,6 +124,12 @@ int load_ir_inventory(struct ir_inventory *inv) {
         {.id = "spk", .name = "spk", .is_power_always_on = 1},
         {.id = "lamp", .name = "lamp", .command_count = N(c_lamp), .commands = c_lamp, .inter_device_delay = 100},
         {.id = "menu", .name = "menu", .command_count = N(c_menu), .commands = c_menu, .is_power_always_on = 1},
+        {.id = "proj", .name = "proj", .command_count = N(c_proj), .commands = c_proj, .power_on_delay = 2000,
+         .inter_device_delay = 100, .power_off_count = 2, .power_off_steps = s_proj_off},
+        {.id = "old", .name = "old", .command_count = N(c_old), .commands = c_old, .power_on_delay = 2000,
+         .power_on_count = 1, .power_on_steps = s_old_on, .power_off_count = 3, .power_off_steps = s_old_off},
+        {.id = "cast", .name = "cast", .command_count = N(c_proj), .commands = c_proj, .power_on_delay = 2000, .inter_device_delay = 100},
+        {.id = "dong", .name = "dong", .command_count = N(c_lamp), .commands = c_lamp, .power_on_delay = 2000, .inter_device_delay = 100},
     };
     inv->device_count = N(d);
     memcpy(inv->devices, d, sizeof(d));
@@ -176,6 +193,11 @@ int load_activity_inventory(struct activity_inventory *inv) {
     a = act(inv, "D", "spk", NULL, NULL); /* a device that needs its toggle twice */
     START("Command", "lamp", "PowerToggle", 300);
     START("Command", "lamp", "PowerToggle", 300);
+    act(inv, "P", "proj", "old", NULL);
+    act(inv, "K", "cast", "dong", NULL);
+    a = act(inv, "Q", "tv", NULL, NULL); /* its stop tail powers the TV off */
+    STOP("Switched", "", "", 0);
+    STOP("Command", "tv", "PowerOff", 100);
     for (int i = 0; s_deleted && i < inv->count; i++)
         if (strcmp(inv->items[i].id, s_deleted) == 0) inv->items[i] = inv->items[--inv->count];
     return 0;
@@ -205,7 +227,7 @@ cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char
 }
 int hw_macro_parse_steps(const cJSON *cmd, hw_macro_step_t *steps, int max) { (void)cmd; (void)steps; (void)max; return 0; }
 int hw_device_bt_host(const char *id, char *out, size_t len) {
-    if (strcmp(id, "box") != 0 && strcmp(id, "spk") != 0) return 0;
+    if (strcmp(id, "box") != 0 && strcmp(id, "spk") != 0 && strcmp(id, "cast") != 0 && strcmp(id, "dong") != 0) return 0;
     snprintf(out, len, "00:11:22:33:44:55");
     return 1;
 }
@@ -1387,9 +1409,172 @@ static void t_help_answer(void) {
     check(!g_failed_steps, "its refusal is no failed step of the switch that runs");
 }
 
+/* when text was recorded for the nth time (from 0), -1: it was not */
+static long nth(const char *text, int n) {
+    for (int i = 0; i < s_nrec; i++)
+        if (strcmp(s_rec[i].text, text) == 0 && n-- == 0) return (long)(s_rec[i].ms - s_t0);
+    return -1;
+}
+/* A starts from PowerOff: the TV on at 0 (up at 3100), the amp at 100 (up at 1700); then to, ms later */
+static void a_then(int ms, const char *to) {
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    run_ms(ms);
+    go(to);
+}
+static int near(long t, long want) { return t >= want && t <= want + 5; }
+
+static void t_warmup_off(void) {
+    printf("[-] 19. a power off during a warm-up\n");
+    const char *off = "send tv/PowerOff", *amp = "send amp/PowerToggle";
+    s_unconfirmed = 1;
+    a_then(500, "-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/PowerToggle | send tv/PowerOff",
+                "the TV goes off at once and again, the amp's toggle goes out once");
+    long on = at("send tv/PowerOn");
+    check(near(nth(off, 0) - on, 600), "the first one without a wait");
+    check(near(nth(off, 1) - on, 3100), "the second one when the TV is up");
+    check(near(nth(amp, 1) - on, 1700), "the toggle when the amp is up");
+    check(in("-1") && nth("state idle -1*", 0) <= nth(off, 0) + 200 && g_warm_n == 0, "the Hub is in PowerOff long before");
+    a_then(3500, "-1");
+    run_out();
+    check(count(off) == 1 && count(amp) == 2, "after the warm-ups: one each");
+    s_unconfirmed = 0;
+    a_then(500, "-1");
+    run_out();
+    check(count(off) == 1 && near(nth(amp, 1) - nth(off, 0), 100), "confirmed commands: at once, and once");
+    s_unconfirmed = 1;
+    /* a next request before the second one */
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    go("A");
+    run_out();
+    check(count(off) == 1 && count("send tv/PowerOn") == 2 && count(amp) == 1 && in("A"),
+          "back to A: the TV on again and no late power off, the amp was never off");
+    a_then(500, "-1");
+    run_to(off);
+    on = at("send tv/PowerOn");
+    run_ms(200);
+    go("C");
+    run_out();
+    check(count(off) == 2 && nth(off, 1) - on >= 3100 && count(amp) == 1 && in("C"),
+          "to C: the TV's second one still goes out, the amp stays on");
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    go("C");
+    run_ms(50);
+    go("A");
+    run_out();
+    check(count("send tv/PowerOn") == 2 && count(off) == 1 && in("A"), "to C and back to A: the TV counts as off and is powered on");
+    a_then(500, "H");
+    run_to(off);
+    run_ms(200);
+    go("-1");
+    run_out();
+    check(count(off) == 2 && near(nth(off, 1) - at("send tv/PowerOn"), 3100) && near(nth(amp, 1) - at("send tv/PowerOn"), 1700),
+          "a second power off: both keep their times");
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    orch_cancel();
+    orch_tick();
+    run_ms(500);
+    check(count(off) == 1 && !orch_is_sending(), "a cancel: nothing more goes out");
+    go("-1");
+    run_out();
+    check(count(off) == 2 && near(nth(off, 1) - at("send tv/PowerOn"), 3100) && count(amp) == 2, "but the next power off sends it");
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    state("tv", 1);
+    go("C");
+    run_out();
+    check(count(off) == 3 && near(nth(off, 2) - at("send tv/PowerOn"), 3100), "its state says still on: at once, and at the end");
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    orch_cancel();
+    orch_tick();
+    run_ms(4000);
+    go("C");
+    run_out();
+    check(count(off) == 2 && in("C"), "a cancel, and a switch after the warm-up: it is still owed");
+    go("-1");
+    run_out();
+    check(count(off) == 2, "and sent only once");
+    /* the other devices */
+    a_then(500, "T");
+    run_out();
+    check(near(nth(amp, 1) - at(amp), 500) && count(amp) == 3, "a device T's own sequence switches: off at once, then on by that sequence");
+    from("-1");
+    go("P");
+    run_to("send old/Wake");
+    run_ms(300);
+    go("-1");
+    run_out();
+    check_sends("send proj/PowerOn | send old/Wake | send proj/PowerOff | send proj/Lid | send proj/PowerOff | send old/Menu | send old/Ok",
+                "of a sequence, the discrete power off again; one without it waits as a whole");
+    check(near(nth("send proj/PowerOff", 1) - at("send proj/PowerOn"), 2100) && near(at("send old/Menu") - at("send old/Wake"), 2100) &&
+              near(at("send old/Ok") - at("send old/Menu"), 900), "with its gaps");
+    from("-1");
+    go("K");
+    run_to("send dong/PowerToggle");
+    run_ms(300);
+    go("-1");
+    run_out();
+    check_sends("send cast/PowerOn | send dong/PowerToggle | send cast/PowerOff | send cast/close | send dong/PowerToggle | send dong/close",
+                "Bluetooth hosts: at once and once, then the link is closed");
+    from("-1");
+    go("P");
+    run_to("send old/Wake");
+    run_ms(300);
+    go("-1");
+    run_to("send proj/Lid");
+    go("P");
+    run_out();
+    check(count("send proj/PowerOff") == 1 && count("send proj/PowerOn") == 2 && count("send old/Menu") == 0, "back to P, which has no steps: no late power off");
+    a_then(500, "H");
+    run_out();
+    check(count(off) == 1, "a device H's start sequence uses: once");
+    a_then(500, "-1");
+    run_to(off);
+    run_ms(200);
+    go("C");
+    run_ms(50);
+    state("tv", 0);
+    go("-1");
+    run_out();
+    check(count(off) == 2 && near(nth(off, 1) - at("send tv/PowerOn"), 3100), "a state that says off while it starts: it still goes out at the end");
+    orch_device_power_info_t info;
+    from("Q");
+    orch_power_device("tv", 0, 0, &info, NULL);
+    run_out();
+    orch_power_device("tv", 1, 0, &info, NULL);
+    run_to("send tv/PowerOn");
+    run_ms(300);
+    rec_clear();
+    go("-1");
+    run_out();
+    check(count(off) == 2 && nth(off, 1) - nth(off, 0) >= 2500, "a power off in the stop sequence's tail counts too");
+    from("-1");
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_to(amp);
+    run_ms(100);
+    go("C");
+    run_ms(200);
+    go("-1");
+    run_out();
+    check(count(amp) == 2 && near(nth(amp, 1) - nth(amp, 0), 1600), "a device that a device-power job switched on");
+    s_unconfirmed = 0;
+}
+
 int main(void) {
     sandbox_make();
-    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"}]}");
+    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"},{\"id\":\"P\"},{\"id\":\"K\"},{\"id\":\"Q\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
     s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
     t_stop_during_start();
@@ -1411,6 +1596,7 @@ int main(void) {
     t_tail_abort();
     t_left_out();
     t_help_answer();
+    t_warmup_off();
     orch_cancel();
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);

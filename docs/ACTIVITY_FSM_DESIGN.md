@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.12 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.13 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below); the rule of 5.3 on an old value after a command (new in 0.11)
 is proposed. Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
 that transport.
@@ -32,6 +32,10 @@ section 9. The format is in `docs/API.md` 4.3a, 4.6 and 10.9.
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.13, from the Hub test of #991: a device can ignore a power off while it starts (an
+Xbox ignored an infrared one 0.6 s after its power on), so a power off during a warm-up that
+nothing confirms is sent again, or only sent, when the warm-up is over (3).
 
 Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
 as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
@@ -173,6 +177,14 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   those the interrupted start powered on that are not in the activity being left; devices of
   the new activity that are off are powered on (with a known state, one already on gets no
   power step, 5.3).
+- A power off during the device's own warm-up: a device can ignore every command while it
+  starts, and over a transport that confirms nothing the Hub cannot see it. A discrete power off
+  goes out at once and again when the warm-up is over; any other one (a toggle, or a power-off
+  sequence without a discrete power off) goes out only then, because a toggle sent twice, or
+  ignored once, leaves the device on. They are tail steps after the `Switched` marker (so not
+  before the switch is done): the switch does not wait for them, and
+  a new transition drops them and plans them anew (next rule). With a state source, `verified`
+  (4) replaces the guess: the machine sees whether the device went off.
 - Tail steps that have not gone out yet are dropped when a new transition starts: a switch
   that takes over during a transition, a switch requested while the activity runs and a tail
   of the last transition still waits, and a power off. The new plan covers their power steps,

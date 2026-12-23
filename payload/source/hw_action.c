@@ -2624,6 +2624,22 @@ static int command_can_ack(const cJSON *dev, const cJSON *cmd) {
     return plugin_mgr_device_plugin_id(dev, plugin, sizeof(plugin)) || net_device_kind(dev) == NET_KIND_HTTP;
 }
 
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    int by_id = command_id && command_id[0];
+    if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int unconfirmed = cmd && !command_can_ack(dev, cmd);
+    release_device_list(&snap);
+    return unconfirmed;
+}
+
 int hw_steps_contract_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len) {
     if (!cJSON_IsArray(steps)) return 0;
     struct cfg_snap *snap = NULL;

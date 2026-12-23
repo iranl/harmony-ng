@@ -44,6 +44,12 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode, cons
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
     return 0;
 }
+static int s_unconfirmed; /* 1: nothing confirms a command, as for infrared */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return s_unconfirmed;
+}
 int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
