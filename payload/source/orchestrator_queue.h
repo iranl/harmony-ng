@@ -29,7 +29,8 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
 #define ORCH_WARM_MAX MAX_IR_DEVICES
 typedef struct {
     char device_id[32];
-    uint32_t rest_ms;
+    uint32_t rest_ms; /* what is left of its warm-up; also of one powered off during it, which may not
+                       * have heard that: the plan powers it off again then */
     int off;
     uint8_t seq;
     uint8_t link;

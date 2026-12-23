@@ -33,12 +33,18 @@ const screens: Record<string, string> = {
 };
 
 /** Sheets and dialogs, open over their screen and its scrim. */
-const overlays = [
+const overlays: { screen: string; button: string; name: string; role?: 'alertdialog' }[] = [
+  { screen: '/remote', button: 'Fix it', name: 'Something not right?' },
   { screen: '/devices/2001/commands', button: 'Send all', name: 'Send all: TV' },
   { screen: '/devices/2001/commands', button: 'Edit PowerOn', name: 'Edit PowerOn' },
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
-  { screen: '/settings/remotes', button: 'Unpair all', name: 'Unpair every remote?' },
+  {
+    screen: '/settings/remotes',
+    button: 'Unpair all',
+    name: 'Unpair every remote?',
+    role: 'alertdialog',
+  },
 ];
 
 /** WCAG 2.2 A and AA rules (docs/UI_DESIGN.md 3.1 and 12). */
@@ -95,16 +101,15 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         expect(await seriousViolations(page)).toEqual([]);
       });
 
-      for (const { screen, button, name } of overlays) {
+      for (const { screen, button, name, role } of overlays) {
         test(`${screen} with ${name} open has no serious accessibility violation`, async ({
           page,
         }) => {
           await a11yHub(page);
           await page.goto(`/#${screen}`);
           await page.getByRole('button', { name: button, exact: true }).click();
-          await expect(
-            page.getByRole(name.endsWith('?') ? 'alertdialog' : 'dialog'),
-          ).toHaveAccessibleName(name);
+          await expect(page.getByRole(role ?? 'dialog')).toHaveAccessibleName(name);
+          await page.waitForLoadState('networkidle');
           expect(await seriousViolations(page)).toEqual([]);
         });
       }

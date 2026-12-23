@@ -7,7 +7,7 @@
     ActivityControl,
     TransitionFailure,
   } from '../../lib/services/activity-control.svelte';
-  import { failureMessage, stepFailureLabel } from './transition';
+  import { failureMessage, resentMessage, stepFailureLabel } from './transition';
 
   interface Props {
     control: ActivityControl;
@@ -28,14 +28,7 @@
       return;
     }
     const toggles = await control.resend();
-    if (toggles === null) return;
-    snackbar.show(
-      toggles.length === 0
-        ? t('activity.resent')
-        : t('activity.resent_toggles', {
-            devices: toggles.map((device) => device.name).join(', '),
-          }),
-    );
+    if (toggles !== null) snackbar.show(resentMessage(toggles));
   }
 </script>
 

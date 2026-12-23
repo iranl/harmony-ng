@@ -258,8 +258,8 @@ Top to bottom:
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
-   On compact windows the strip is one row that scrolls sideways, by keyboard too, and the D-pad
-   gives back its height, so the keypad stays in view.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
+   end while there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
@@ -318,10 +318,14 @@ Info, DVR, record and stop, colour keys, number pad, then "All device commands" 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
 
-**Fix it** (sheet): "Something not right?", one card per device with the fixes that apply
-("It's off", "Switch to HDMI 2"), each with the state hint ("already on", "state unknown"), and
-"Resend everything that's needed" on top. A fix the state says is not needed is dimmed, still
-usable.
+**Fix it** (sheet, on a Hub with the capability `activity_help_fix`): "Something not right?", one
+card per device with the fixes that apply ("It's off", "Switch to HDMI 2"), each with the state hint
+("Already on", "State unknown"), and "Resend everything that's needed" on top, for admins only
+(API.md 11.5). A fix the state says is needed is filled; one it says is not needed is dimmed, still
+usable; an unknown state is no problem to point at. The sheet stays open after a fix, says what the
+Hub answered, and reads the list again when a device's power or input changes or the Hub has sent
+its commands. A power key left out of a resend, because it is a toggle and the state is unknown, is
+sent with that device's "It's off".
 
 **Power** turns the activity off at once, without a confirmation, as the remote's Off key does.
 
