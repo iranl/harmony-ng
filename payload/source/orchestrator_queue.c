@@ -268,19 +268,26 @@ static int shared_device_power_step(const struct ir_inventory *inv, const struct
 }
 
 /* The one place that says whether the device state may leave out a command that does no harm when it is
- * sent again: a discrete power on, a wake key, an input that one command selects. 1: as the skip table
- * has it (design 5.3). 0: they are always sent, and only toggles and menu walks are left out. */
-#define ORCH_SKIP_DISCRETE 1
+ * sent again: a discrete power on, a wake key, an input that one command selects. 0: they are always sent,
+ * since the state can be late, and a power on to a device that is on only saves its warm-up (design 5.3);
+ * toggles and menu walks are left out. 1, for tests: these are left out as well. */
+#ifndef ORCH_SKIP_DISCRETE
+#define ORCH_SKIP_DISCRETE 0
+#endif
 
-static uint8_t skip_discrete(int rule) { return ORCH_SKIP_DISCRETE ? (uint8_t)rule : ORCH_SKIP_NO; }
+static void skip_discrete(orch_step_t *s, int rule) {
+    s->skip = (uint8_t)rule;
+    s->always = !ORCH_SKIP_DISCRETE;
+}
 
 static const char *input_key(const cJSON *profile, const char *key) {
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(profile, key));
 }
 
 /* One contiguous group per device. Resolve every button before opening a menu.
- * Repeated Next presses must remain separated even when the device has no send delay. */
-static int append_input(const struct ir_device *dev, const char *id, const char *name,
+ * Repeated Next presses must remain separated even when the device has no send delay.
+ * at: the input the device is on; NULL: what its state shows, or the estimate. */
+static int append_input(const struct ir_device *dev, const char *id, const char *name, const char *at,
                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
     unsigned revision = 0;
     int from = -1;
@@ -306,8 +313,8 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
          * from before the Hub's last command (state_rule.h) only when there is no estimate. */
         device_view_t v;
         device_state_view(id, &v);
-        int seen = v.input[0] ? input_index(inputs, v.input) : -1;
-        if (seen >= 0) from = seen;
+        int seen = at ? input_index(inputs, at) : v.input[0] ? input_index(inputs, v.input) : -1;
+        if (seen >= 0 || at) from = seen;
         else if (from < 0 && v.shown_input[0]) from = input_index(inputs, v.shown_input);
         int fixed = !strcmp(mode, "fixed");
         if (fixed) from = 0;
@@ -355,7 +362,8 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
         s->input_revision = revision;
         s->input_key = sr_input_key(name);
-        if (i == 0) s->skip = direct_cmd && direct_cmd[0] ? skip_discrete(ORCH_SKIP_INPUT) : ORCH_SKIP_INPUT;
+        if (i == 0 && direct_cmd && direct_cmd[0]) skip_discrete(s, ORCH_SKIP_INPUT);
+        else if (i == 0) s->skip = ORCH_SKIP_INPUT;
         if (i == n-1) s->input_end = to+1;
         *elapsed += s->delay_ms;
     }
@@ -373,6 +381,34 @@ unavailable:
     return 0;
 }
 
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
+    *count = 0;
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    if (!inv || load_ir_inventory(inv) != 0) {
+        free(inv);
+        return -1;
+    }
+    int rc = -1;
+    config_store_lock();
+    for (int i = 0; i < inv->device_count; i++) {
+        if (strcmp(inv->devices[i].id, device_id) != 0) continue;
+        unsigned revision = 0;
+        int pos = 0;
+        uint32_t elapsed = 0;
+        const cJSON *inputs = NULL, *e = NULL;
+        (void)config_input_profile(device_id, &revision, &pos, &inputs);
+        cJSON_ArrayForEach(e, inputs) {
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+            if (rc != 0 && name && sr_input_key(name) == key)
+                rc = append_input(&inv->devices[i], device_id, name, from, steps, max, count, &elapsed);
+        }
+    }
+    config_store_unlock();
+    free_ir_inventory(inv);
+    free(inv);
+    return rc;
+}
+
 static int append_inputs(const struct activity_item *act, const struct ir_inventory *ir,
                          orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
     if (!act || !act->input_count) return 0;
@@ -386,7 +422,7 @@ static int append_inputs(const struct activity_item *act, const struct ir_invent
         const struct ir_device *dev = NULL;
         for (j = 0; j < ir->device_count; j++)
             if (!strcmp(ir->devices[j].id, id)) { dev = &ir->devices[j]; break; }
-        rc = append_input(dev, id, act->input_targets[i].name, steps, max, count, elapsed);
+        rc = append_input(dev, id, act->input_targets[i].name, NULL, steps, max, count, elapsed);
     }
     config_store_unlock();
     return rc;
@@ -599,6 +635,7 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
     for (int k = 0; k < n; k++) { /* left out as a whole, at its first command */
         if (ms[k].is_delay) continue;
         out[k].skip = in->skip;
+        out[k].always = in->always;
         out[k].warm_ms = in->warm_ms;
         break;
     }
@@ -881,9 +918,9 @@ static void skip_rule(const struct ir_inventory *inv, orch_step_t *s, int on) {
     if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return;
     int is_on = step_is_power(inv, s, 1), is_off = step_is_power(inv, s, 0);
     if (is_on || is_off) {
-        s->skip = is_on && is_off ? (on ? ORCH_SKIP_ON : ORCH_SKIP_TOGGLE_OFF)
-                  : is_on         ? skip_discrete(ORCH_SKIP_ON)
-                                  : ORCH_SKIP_NEVER;
+        if (is_on && is_off) s->skip = on ? ORCH_SKIP_ON : ORCH_SKIP_TOGGLE_OFF;
+        else if (is_on) skip_discrete(s, ORCH_SKIP_ON);
+        else s->skip = ORCH_SKIP_NEVER;
         return;
     }
     s->input_key = input_of_command(s->device_id, s->command_name);
@@ -894,7 +931,7 @@ static void skip_rule(const struct ir_inventory *inv, orch_step_t *s, int on) {
                                        s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
                                        cls, sizeof(cls)) && strcmp(cls, "input") == 0)
         s->input_key = sr_input_key(s->value + 1);
-    if (s->input_key) s->skip = skip_discrete(ORCH_SKIP_INPUT);
+    if (s->input_key) skip_discrete(s, ORCH_SKIP_INPUT);
 }
 
 /* Whether the step's command may be sent again after it failed, by its class (design section 6) */
@@ -1197,7 +1234,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     skip_rule(ir_inv, &main_steps[k], 1);
                     /* only here: in an activity's own sequence such a key does what it does ("Home") */
                     if (!main_steps[k].skip && is_wake_key(ir_inv, dev, main_steps[k].command_name))
-                        main_steps[k].skip = skip_discrete(ORCH_SKIP_ON);
+                        skip_discrete(&main_steps[k], ORCH_SKIP_ON);
                     if (!main_steps[k].power_dev[0]) continue;
                     main_steps[k].warm_ms = warm;
                     warm = 0;

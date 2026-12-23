@@ -83,6 +83,16 @@ static void play(const char *what, const char *line) {
     if (!ok) g_fails++;
 }
 
+/* whether the last power command found the state late (sr_cmd_t) */
+static void late(const char *what, const char *line, int want) {
+    char text[160];
+    snprintf(text, sizeof(text), "late %d: %s", want, what);
+    play(text, line);
+    if (s_r.power.late == want) return;
+    printf("  FAIL %s\n", text);
+    g_fails++;
+}
+
 int main(void) {
     printf("[-] what the source says, no command of the Hub\n");
     play("any state counts, however old", "=on/Tv@0 ?on/Tv@1 ?on/Tv@90000 ~0@1");
@@ -93,7 +103,32 @@ int main(void) {
     play("a state from before a power command: power and input are unknown, for good",
          "=on/Tv@0 off@1 ?-@2 ?-@46 ?-@900 ~0@2");
     play("one read at the same moment too", "=on@1 off@1 ?-@900");
-    play("one that agrees with the command as well: it was read before it", "=on@0 on@1 ?-@900");
+
+    printf("[-] a command that leads where the state is already: the state still counts\n");
+    play("a power on to a device that is on", "=on/Tv@0 on@1 ?on/Tv@1 ?on/Tv@900 ~0@2");
+    play("a power off to one that is off", "=off@0 off@1 ?off@2");
+    play("the input that is selected", "=on/Tv@0 Tv!@1 ?on/Tv@2 =on/Tv@3 ?on/Tv@3");
+    play("another input", "=on/Tv@0 Hdmi!@1 ?on@2");
+    play("a second one, after that", "=on@0 on@1 on@2 ?on@3");
+    play("not when the state did not count: set aside", "=on@0 off@1 =on@2 on@3 ?-@4 =on@5 ?on@5");
+    play("nor when it is unknown", "=-@0 on@1 ?-@2");
+    play("the state was late: off after it is set aside, on after that counts", "=on@0 on@1 =off@2 ?-@2 ~46@2 =on@5 ?on@5");
+    play("off for 45 s: the device did not go on", "=on@0 on@1 =off@2 ?-@45.9 ?off@46");
+    play("the input was late", "=on/Tv@0 Tv!@1 =on/Hdmi@2 ?on@2 =on/Tv@3 ?on/Tv@3");
+    play("a toggle after it goes by the state", "=on@0 on@1 toggle@2 =off@3 ?off@3");
+    play("undone", "=on@0 on@1 undo@2 ?on@2 #0@2");
+    play("it switches nothing on", "=on@0 on@1 #0@2");
+    play("the power on before it does", "=off@0 on@1 =on@2 on@3 #1@4 =on@5 #1@6");
+    play("unless the state was late", "=on@0 on@1 =off@2 #1@3 =on@4 #1@5");
+    late("the state agrees", "=on@0 on@1 =on@2", 0);
+    late("the state was late", "=on@0 on@1 =off@2", 1);
+    late("and still was, once it is on", "=on@0 on@1 =off@2 =on@3", 1);
+    late("two power ons, the off comes after both", "=on@0 on@1 on@2 =off@3 =on@4", 1);
+    late("between them", "=on@0 on@1 =off@1.5 on@2 =on@4", 1);
+    late("a power on later, after the state has agreed", "=on@0 on@1 =off@2 =on@3 on@60", 0);
+    late("a device that was off", "=off@0 on@1 =off@2 =on@3", 0);
+    late("switched off by hand after an on was seen", "=on@0 on@1 =on@2 =off@3 =on@4", 0);
+    late("a power off after it", "=on@0 on@1 =off@2 off@3", 0);
     play("before an input command only the input is unknown", "=on/Tv@0 Hdmi!@1 ?on@2 ?on@900");
 
     printf("[-] the table: a state after the command\n");
@@ -146,9 +181,9 @@ int main(void) {
 
     printf("[-] the keys of one macro are one command\n");
     play("a state between two power commands of a macro counts", "=off@0 macro@1 on@1 =on@1.5 on@2 ?on@2 end@2");
-    play("without a macro it is older than the second one", "=off@0 on@1 =on@1.5 on@2 ?-@2");
+    play("without a macro it is older than the second one", "=off@0 on@1 =on@1.5 off@2 ?-@2");
     play("a macro that switches off and on again: the last one counts", "=on@0 macro@1 off@1 =off@2 on@3 ?-@3 =on@4 ?on@4 end@4");
-    play("another macro is another command", "=off@0 macro@1 on@1 end@1 =on@1.5 macro@2 on@2 ?-@2 end@2");
+    play("another macro is another command", "=off@0 macro@1 on@1 end@1 =on@1.5 macro@2 off@2 ?-@2 end@2");
     play("an input a key of a macro names, and the keys after it",
          "=on/Tv@0 macro@1 Hdmi!@1 =on/Hdmi@1.5 any!@2 Hdmi!@3 ?on/Hdmi@3 end@3");
     play("the keys on the way to an input: the last one names it", "=on/Tv@0 macro@1 any!@1 =on/Tv@1.5 Hdmi!@2 =on/Tv@3 ?on@3 ~47@3 end@3");

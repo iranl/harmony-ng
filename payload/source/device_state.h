@@ -68,7 +68,10 @@ typedef struct {
     char shown_input[64];
     long long until_ms;   /* a value set aside counts from then on (CLOCK_MONOTONIC), 0: none is */
     long long read_ms;    /* since when the source can say what it shows (sr_state_t) */
-    long long on_ms;      /* the Hub's last power command, when it was no power off; 0 none */
+    long long on_ms;      /* when the Hub last switched it on, or may have (sr_on_ms()); 0 none */
+    long long power_ms;   /* the Hub's last power command, and its last input command; 0 none */
+    long long input_ms;
+    int power_late;       /* that power command found the state it was judged by late (sr_cmd_t) */
 } device_view_t;
 void device_state_view(const char *device, device_view_t *v);
 

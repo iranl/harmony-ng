@@ -1344,6 +1344,9 @@ void device_state_view(const char *device, device_view_t *v) {
         if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
         v->power = sr_usable(&e->rule, &s, now, &input, &v->until_ms);
         v->on_ms = sr_on_ms(&e->rule);
+        v->power_ms = e->rule.power.ms;
+        v->input_ms = e->rule.input.ms;
+        v->power_late = e->rule.power.late;
         if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
     }
     pthread_mutex_unlock(&g_lock);
@@ -1365,7 +1368,7 @@ unsigned device_state_command(const char *device, const char *ha_device, sr_kind
         sr_state_t s = ds_state_of(e);
         known = 1;
         counts |= sr_command(&e->rule, kind, input, &s, now, seq, macro);
-        if (kind == SR_CMD_TOGGLE && e->rule.power.want == SR_OFF) on = 0;
+        if ((kind == SR_CMD_TOGGLE && e->rule.power.want == SR_OFF) || (kind == SR_CMD_ON && e->rule.power.kept)) on = 0;
     }
     if (!known) counts = on;
     if (on) sr_last_on(&g_last_on, now, counts ? seq : 0);

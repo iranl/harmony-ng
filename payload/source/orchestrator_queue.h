@@ -61,6 +61,10 @@ int orch_build_steps(const char *current_id, const char *target_id,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms);
 
+/* The steps that select the input with that key (sr_input_key()) on a device, as an activity's start has
+ * them, but from the input from. 0; -1: the device has no such input, or no room. */
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count);
+
 /* The steps that power one device on (on = 1) or off, as an activity switch builds them for it
  * (fills info's name, reason, power_state and duration_ms)
  * (append_device_power): its power sequence, else PowerOn or PowerOff, else PowerToggle or Power

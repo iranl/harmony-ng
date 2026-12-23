@@ -86,14 +86,16 @@ typedef struct {
     /* the skip table (design 5.3): ORCH_SKIP_*, on the first command of a macro or of an input menu
      * walk for all of it. input_key: the input that is selected then (sr_input_key()) */
     uint8_t skip;
+    uint8_t always; /* sent all the same (a discrete command): what goes is the warm-up of a power on */
+    uint8_t was_on; /* such a power on went out to a device that the state shows on */
     uint32_t input_key;
     uint8_t input_part; /* a command of a macro that selects input_key: 1, its last command: 2 */
     uint8_t left_out;   /* the device state left it out, also as a part of its macro or menu walk */
     uint8_t start_part; /* a main step of the start part of the plan (orch_seq_t), 0: of the stop part */
     uint32_t plan_ms;   /* a main step's hold and delay as planned, 0 for a marker */
     uint64_t on_ms;     /* then, of a power on: when the Hub last sent the device one, 0 never */
-    /* the warm-up a start waits before its own steps: its length is that of the devices whose power
-     * step went out (their steps' warm_ms), at least the wait's own warm_ms */
+    /* the warm-up a start waits before its own steps: its length is that of the devices that were not
+     * on (their power steps' warm_ms), at least the wait's own warm_ms */
     uint8_t warmup;
     uint32_t warm_ms;
 } orch_step_t;
