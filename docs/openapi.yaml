@@ -2694,7 +2694,7 @@ paths:
                       commands:
                         type: [object, "null"]
                         maxProperties: 24
-                        description: "The state of single commands of the device by command name (capability device_state_commands); names are 1 to 47 bytes of UTF-8 text without control characters"
+                        description: "The state of single commands of the device by command name (capability device_state_commands); names are 1 to 63 bytes of UTF-8 text without control characters. What cannot be kept is left out and listed in commands_dropped, the entry is applied"
                         additionalProperties:
                           oneOf:
                             - {type: string, enum: ["on", "off", unknown]}
@@ -2712,10 +2712,10 @@ paths:
                 - {device: "12", available: true, power: "on", level: 0.5}
       responses:
         '200':
-          description: Accepted; the entries that could not be applied are listed with the reason in rejected. An entry whose input is not one of the names of a device with an input list is applied with input null and listed in inputs_dropped, which is left out when no input was dropped.
+          description: Accepted; the entries that could not be applied are listed with the reason in rejected. An entry whose input is not one of the names of a device with an input list is applied with input null and listed in inputs_dropped, which is left out when no input was dropped. Command states that cannot be kept are left out of the entry and listed with their names in commands_dropped, which is left out when there are none.
           content:
             application/json:
-              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}], inputs_dropped: [{device: "3", error: "input is not one of the device's inputs"}]}
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}], inputs_dropped: [{device: "3", error: "input is not one of the device's inputs"}], commands_dropped: [{device: "3", commands: [Lamp 2], error: "a command's power must be on, off or unknown"}]}
         '400':
           description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
           content:

@@ -550,14 +550,17 @@ the daemon writes them to `/tmp/cmd_state` (one line a command: device, power co
 and hub_rf (`rf_cmdstate.c`) draws them on the remotes:
 
 - The config push records, per slot, which on-screen or favourite button entry and which device
-  page row sends which command of a device with `"stateSource"` `ha` or `plugin` (the "targets"), and keeps
-  them on flash (`/data/harmony/rf_ui_targets_<slot>.txt`) with the config version, so they hold
-  after a Hub restart while the remote keeps that config.
-- hub_rf reads the state file every 200 ms and sends each change, acknowledged (3 tries), to every
+  page row sends which command of a device with `"stateSource"` `ha` or `plugin` (the "targets"): at most
+  256, the buttons and favourites first, then the rows. A button that sends one option of a select (a
+  text `value`) has none. It keeps them on flash (`/data/harmony/rf_ui_targets_<slot>.txt`) with the config version, so they hold
+  after a Hub restart while the remote keeps that config; they go when the remote is unpaired.
+- hub_rf looks at the state file every 200 ms and sends each change, acknowledged (3 tries), to every
   slot whose remote reports `RF_CAP_UI_STATE` and holds that config version. A remote that does not
   acknowledge gets what it missed the next time it is heard; a restarted one gets all of it. A new
   config draws nothing until its states are sent. A value sent without an ACK may have been drawn
   all the same, so the next value for it always goes out, also one equal to the last acknowledged.
+- Nothing is sent while a config push, a remote plugin transfer or an OTA runs; the changes wait for its
+  end. After a push that failed all values go again.
 
 Payload:
 - `payload[0]`: the config version the indexes belong to; the remote drops a frame of another

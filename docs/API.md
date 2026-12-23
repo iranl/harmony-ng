@@ -6757,7 +6757,7 @@ A reporter sends the state of every device it reports in one object:
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
 | `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open); may be null or left out |
-| `commands` | object or null, optional: the state of single commands of the device, by command name, for a device that is a group of things switched one command each (the lights of a room behind one MQTT device, for example). Each value is `"on"`, `"off"`, `"unknown"`, or `{"power": ..., "level": 0 to 1 or null}`. Names are 1 to 47 bytes of UTF-8 text without control characters, each once per device, at most 24 per device; a name the device does not have is kept and shown nowhere. A device whose `available` is false has every command `unknown`; a device left out of a report, or whose reporter went silent for 90 s, loses its command states. A plugin reporter may send them too. `GET /api/device-state` and the `device_state` event list them under `commands` (power and level), only for a device that has some. The remotes that report `RF_CAP_UI_STATE` draw them on the on-screen buttons, favourites and device page rows that send that command (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_UI_STATE`) |
+| `commands` | object or null, optional: the state of single commands of the device, by command name, for a device that is a group of things switched one command each (the lights of a room behind one MQTT device, for example). Each value is `"on"`, `"off"`, `"unknown"`, or `{"power": ..., "level": 0 to 1 or null}`. A level is kept in whole percent (0.455 is given out as 0.46). Names are 1 to 63 bytes of UTF-8 text without control characters, each once per device (without case for ASCII letters), at most 24 per device; a name the device does not have is kept and shown nowhere. `commands` never rejects the entry: what cannot be kept is left out and listed in `commands_dropped` (below). The name is that of the command on the Hub: after a command is renamed there, the reporter must send the new name. A device whose `available` is false has every command `unknown`; a device left out of a report, or whose reporter went silent for 90 s, loses its command states. A plugin reporter may send them too. `GET /api/device-state` and the `device_state` event list them under `commands` (power and level), only for a device that has some. The remotes that report `RF_CAP_UI_STATE` draw them on the on-screen buttons, favourites and device page rows that send that command, compared without case for ASCII letters, at most 256 per remote, the buttons first (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_UI_STATE`) |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
@@ -6779,7 +6779,12 @@ closes the connection, section 10), or 65535 bytes on a connection that upgraded
 token while authentication is on (the bridge's, 12.1), an MQTT packet of at most 8 KiB (a longer
 one is dropped, 8.1), a REST body of at most 64 KiB. A full report with display fields is about
 200 bytes per device, so about 15 devices fit a 4095-byte frame, 35 an MQTT packet, and all 96 a
-65535-byte frame; another reporter with more uses `POST /api/device-state`.
+65535-byte frame; another reporter with more uses `POST /api/device-state`. `commands` adds to that:
+24 names of 12 bytes are about 1.1 KB as objects with a level, 0.55 KB as plain `"on"` / `"off"`, so
+about 3 such devices with levels fit a 4095-byte frame, 7 an MQTT packet and 59 a 65535-byte frame.
+A reporter sends the plain form for a command without a level, and when a report gets too long it
+leaves out `commands` first: the rest of the entry matters more. The retained MQTT list (8.1) is not
+published while it is longer than 64 KB, which about 50 devices with 24 command states each reach.
 
 `"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
 it are taken from the bridge's connection only; from any other client the whole report is
@@ -6814,6 +6819,13 @@ match is rejected with that reason and is never in `inputs_dropped`. The WebSock
 reply of the `device_state` action on `<base>/cmd` carry the list like the REST answer;
 `<base>/device_state/report` has no reply and a plugin's state datagram gets no answer: for
 those the Hub logs the dropped input (on MQTT a warning at most once a minute).
+
+Command states that cannot be kept (a name that breaks the rule above or comes twice, a 25th name, a
+value that is not one of those listed) do not reject the entry either: it is applied with the others, and
+the answer lists the device in `commands_dropped`, left out when nothing was dropped, with the names
+(cut to 63 bytes; one that is not such text is not listed) and the first reason:
+`{"ok": true, "accepted": 1, "rejected": [], "commands_dropped": [{"device": "3", "commands": ["Lamp 2"], "error": "a command's power must be on, off or unknown"}]}`.
+It goes the same ways as `inputs_dropped`, the log included.
 
 Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in

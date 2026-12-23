@@ -37,6 +37,7 @@
 #define TEST_DEVICE_STATE 1
 #include "../payload/source/device_state.c"
 #include <math.h>
+#include <sys/stat.h>
 
 int g_log_level = LOG_LVL_DEFAULT;
 
@@ -1604,21 +1605,6 @@ static void test_report_commands(void) {
           strstr(text, "1\t2\t45\tKinkiet\n") && strstr(text, "1\t0\t-1\tLampa\n"),
           "the state file: device, power code, level, name (%s)", text ? text : "(null)");
     free(text);
-    char path[] = "/tmp/test_cmd_state_XXXXXX";
-    int fd = mkstemp(path);
-    if (fd >= 0) close(fd);
-    device_state_set_cmd_file(path);
-    device_state_tick();
-    FILE *f = fopen(path, "r");
-    char buf[512] = {0};
-    if (f) {
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-        buf[n] = '\0';
-        fclose(f);
-    }
-    CHECK(strstr(buf, "Kinkiet") && !g_cmd_dirty, "the tick writes the file and clears the flag");
-    unlink(path);
-    device_state_set_cmd_file(NULL);
     g_cmd_dirty = 0;
 
     c = rep(1, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
@@ -1635,22 +1621,27 @@ static void test_report_commands(void) {
     c = rep(1, 5, "[{\"device\": \"2\", \"available\": true, \"power\": \"off\"}]", 2004000);
     CHECK(c == 200 && ncmd_all() == 0, "a device left out loses its command states (%d)", ncmd_all());
 
-    static const struct { const char *cmds; const char *err; } bad[] = {
-        { "[1]", "commands must be an object" },
-        { "{\"\": \"on\"}", "a command name must be 1 to 47 bytes" },
-        { "{\"A\": \"dim\"}", "a command's power must be on, off or unknown" },
-        { "{\"A\": {\"level\": 0.5}}", "a command's power must be on, off or unknown" },
-        { "{\"A\": {\"power\": \"on\", \"level\": 2}}", "a command's level must be from 0 to 1" },
-        { "{\"A\": \"on\", \"A\": \"off\"}", "a command is named twice" },
-        { "{\"A\\u0001\": \"on\"}", "UTF-8 text without control characters" },
+    /* a bad "commands" never rejects the entry: the bad names are left out and listed */
+    static const struct { const char *cmds; const char *err; const char *names; int kept; } bad[] = {
+        { "[1]", "commands must be an object", "\"commands\":[]", 0 },
+        { "{\"\": \"on\", \"G\": \"on\"}", "a command name must be 1 to 63 bytes", "\"commands\":[\"\"]", 1 },
+        { "{\"A\": \"dim\", \"G\": \"on\"}", "a command's power must be on, off or unknown", "\"commands\":[\"A\"]", 1 },
+        { "{\"A\": {\"level\": 0.5}, \"G\": \"on\"}", "a command's power must be on, off or unknown", "\"commands\":[\"A\"]", 1 },
+        { "{\"A\": {\"power\": \"on\", \"level\": 2}, \"G\": \"on\"}", "a command's level must be from 0 to 1", "\"commands\":[\"A\"]", 1 },
+        { "{\"G\": \"on\", \"g\": \"off\"}", "a command is named twice", "\"commands\":[\"g\"]", 1 },
+        { "{\"A\\u0001\": \"on\", \"G\": \"on\"}", "UTF-8 text without control characters", "\"commands\":[]", 1 },
+        { "{\"A\": \"dim\", \"B\": 1}", "a command's power must be on, off or unknown", "\"commands\":[\"A\",\"B\"]", 0 },
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         char states[512];
         snprintf(states, sizeof(states), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": %s},"
                  " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"commands\": {\"B\": \"on\"}}]", bad[i].cmds);
         c = rep(1, 10 + (long long)i, states, 2010000 + (long long)i * 1000);
-        CHECK(c == 200 && strstr(s_ans, bad[i].err) && strstr(s_ans, "\"accepted\":1") && ncmd_all() == 1 &&
-              cmd_power("2", "B") == DS_P_ON, "%s: the entry is rejected, the other one applies (%s)", bad[i].cmds, s_ans);
+        CHECK(c == 200 && strstr(s_ans, "\"commands_dropped\":[{\"device\":\"1\"") && strstr(s_ans, bad[i].err) &&
+              strstr(s_ans, bad[i].names) && strstr(s_ans, "\"accepted\":2") && strstr(s_ans, "\"rejected\":[]") &&
+              ncmd_all() == 1 + bad[i].kept && (cmd_power("1", "G") == DS_P_ON) == bad[i].kept &&
+              ent("1")->power == DS_P_ON && cmd_power("2", "B") == DS_P_ON,
+              "%s: the entry applies without the bad names, which are listed (%s)", bad[i].cmds, s_ans);
     }
 
     char big[4096];
@@ -1659,13 +1650,117 @@ static void test_report_commands(void) {
         len += (size_t)snprintf(big + len, sizeof(big) - len, "%s\"c%d\": \"on\"", i ? ", " : "", i);
     snprintf(big + len, sizeof(big) - len, "}}]");
     c = rep(1, 30, big, 2030000);
-    CHECK(c == 200 && strstr(s_ans, "more than 24") && ncmd_all() == 0, "more than 24 commands: the entry is rejected (%s)", s_ans);
+    CHECK(c == 200 && strstr(s_ans, "more than 24") && strstr(s_ans, "\"commands\":[\"c24\"]") && ncmd_all() == 24,
+          "more than 24 commands: the first 24 are kept (%s)", s_ans);
 
-    c = rep(1, 31, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2031000);
+    /* names up to 63 bytes; a longer one is listed cut to 63, between characters */
+    char n63[64], n64[80], states[512];
+    memset(n63, 'n', 63);
+    n63[63] = '\0';
+    memset(n64, 'm', 62);
+    strcpy(n64 + 62, "\xC4\x85"); /* 62 + 2 bytes */
+    snprintf(states, sizeof(states), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": "
+             "{\"%s\": \"on\", \"%s\": \"on\"}}]", n63, n64);
+    c = rep(1, 32, states, 2032000);
+    n64[62] = '\0';
+    char listed[96];
+    snprintf(listed, sizeof(listed), "\"commands\":[\"%s\"]", n64);
+    CHECK(c == 200 && ncmd_all() == 1 && cmd_power("1", n63) == DS_P_ON && strstr(s_ans, listed),
+          "a name of 63 bytes is kept, one of 64 is left out (%s)", s_ans);
+    c = rep(1, 33, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": null}]", 2033000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1") && !strstr(s_ans, "commands_dropped") && ncmd_all() == 0,
+          "commands null: none, and nothing dropped (%s)", s_ans);
+    c = rep(1, 34, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"commands\": "
+                   "{\"Kinkiet\": {\"power\": \"on\", \"level\": 0.45}}}]", 2034000);
+    CHECK(c == 200 && cmd_power("1", "Kinkiet") == DS_P_UNKNOWN && cmd_level("1", "Kinkiet") == -1,
+          "an unavailable device's command has no level either");
+
+    /* a change of one command alone sends the event */
+    rep(1, 35, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2035000);
+    ent("1")->last_emit_ms = ent("2")->last_emit_ms = 0; /* kept from earlier cases' clocks */
+    pthread_mutex_lock(&g_lock);
+    cJSON_Delete(ds_take_event_locked(2037000, WALL));
+    cJSON *none = ds_take_event_locked(2039000, WALL);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(!none, "everything sent: no event");
+    cJSON_Delete(none);
+    rep(1, 36, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"off\"}}]", 2040000);
+    pthread_mutex_lock(&g_lock);
+    cJSON *ev = ds_take_event_locked(2042000, WALL);
+    pthread_mutex_unlock(&g_lock);
+    char *evt = ev ? cJSON_PrintUnformatted(ev) : NULL;
+    CHECK(evt && strstr(evt, "\"device\":\"1\"") && strstr(evt, "\"Sufit 1\":{\"power\":\"off\""),
+          "only a command changed: the event carries the device (%s)", evt ? evt : "(none)");
+    free(evt);
+    cJSON_Delete(ev);
+
+    /* a saved device list: the states stay with a device that keeps its source, go with one that
+     * leaves or changes it, and the file is due then */
+    rep(1, 37, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}},"
+               " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"commands\": {\"B\": \"on\"}}]", 2043000);
+    g_cmd_dirty = 0;
+    load(DEVS4, 2044000);
+    CHECK(ncmd_all() == 2 && g_cmd_dirty, "a rebuild of the same list keeps them, and writes the file again (%d)", ncmd_all());
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}]}", 2045000);
+    CHECK(ncmd_all() == 1 && cmd_power("1", "Sufit 1") == DS_P_ON && g_cmd_dirty,
+          "device 2 removed: its commands go and the file is due");
+    text = ds_cmd_file_text_locked();
+    CHECK(text && strcmp(text, "1\t2\t-1\tSufit 1\n") == 0, "the file then has device 1 only (%s)", text ? text : "(null)");
+    free(text);
+    g_cmd_dirty = 0;
+    load("{\"devices\": [{\"id\": \"1\"}]}", 2046000);
+    CHECK(ncmd_all() == 0 && g_cmd_dirty, "a device without a state source any more: the same");
+    reset_reporter();
+    load(DEVS4, 2047000);
+
+    c = rep(1, 48, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Sufit 1\": \"on\"}}]", 2048000);
     CHECK(c == 200 && ncmd_all() == 1, "one command state again");
     g_cmd_dirty = 0;
-    ds_tick_locked(2031000 + DS_REPORT_STALE_MS);
+    ds_tick_locked(2048000 + DS_REPORT_STALE_MS);
     CHECK(ncmd_all() == 0 && g_cmd_dirty, "90 s of silence: the command states go with the session");
+    g_cmd_dirty = 0;
+    reset_reporter();
+}
+
+/* The file hub_rf reads, written by the tick. The tick takes the monotonic clock, so the reports
+ * here carry it too (a made-up time would be 90 s old on a machine up for long enough). */
+static const char *file_text(const char *path) {
+    static char buf[512];
+    FILE *f = fopen(path, "r");
+    size_t n = f ? fread(buf, 1, sizeof(buf) - 1, f) : 0;
+    buf[n] = '\0';
+    if (f) fclose(f);
+    return buf;
+}
+
+static void test_command_file(void) {
+    printf("[-] 13.4 commands: the file for hub_rf\n");
+    char dir[] = "/tmp/test_cmd_state_XXXXXX", path[64], sub[80];
+    if (!mkdtemp(dir)) { CHECK(0, "mkdtemp"); return; }
+    snprintf(path, sizeof(path), "%s/state", dir);
+    reset_reporter();
+    load(DEVS4, mono_ms());
+    device_state_set_cmd_file(path);
+    rep(1, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"commands\": {\"Kinkiet\": {\"power\": \"on\", \"level\": 0.45}}}]", mono_ms());
+    device_state_tick();
+    CHECK(strcmp(file_text(path), "1\t2\t45\tKinkiet\n") == 0 && !g_cmd_dirty, "the tick writes it and clears the flag (%s)", file_text(path));
+
+    /* a failed write is tried again at the next tick */
+    snprintf(sub, sizeof(sub), "%s/later/state", dir);
+    device_state_set_cmd_file(sub);
+    device_state_tick();
+    CHECK(g_cmd_dirty, "a write that failed leaves it due");
+    char later[80];
+    snprintf(later, sizeof(later), "%s/later", dir);
+    mkdir(later, 0755);
+    device_state_tick();
+    CHECK(strcmp(file_text(sub), "1\t2\t45\tKinkiet\n") == 0 && !g_cmd_dirty, "and the next tick writes it");
+
+    unlink(sub);
+    rmdir(later);
+    unlink(path);
+    rmdir(dir);
+    device_state_set_cmd_file(NULL);
     g_cmd_dirty = 0;
     reset_reporter();
 }
@@ -1697,6 +1792,7 @@ int main(void) {
     test_report_order_and_bounds();
     test_plugin_reports();
     test_report_media();
+    test_command_file();
     test_input_follow_list();
     test_input_dropped();
     test_report_commands();

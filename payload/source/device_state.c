@@ -65,7 +65,7 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
 #define DS_CMD_PER_DEV 24              /* command states of one device (13.4 "commands") */
-#define DS_CMD_NAME 48                 /* a command name: 1 to 47 bytes */
+#define DS_CMD_NAME 64                 /* a command name: 1 to 63 bytes */
 
 /* The fields a report sets besides available and power: each bit says the field is not null */
 enum {
@@ -694,6 +694,8 @@ typedef struct {
     ds_fields_t f;
     ds_media_t *media;
     ds_cmds_t *cmds;
+    const char *cmd_dropped;  /* a name of "commands" was left out: the first reason; NULL: none */
+    cJSON *cmd_dropped_names; /* the names, those that are text; NULL: none */
 } ds_rep_entry_t;
 
 typedef struct {
@@ -708,6 +710,7 @@ static void ds_report_free(ds_report_t *r) {
     for (int i = 0; i < r->n; i++) {
         free(r->ent[i].media);
         free(r->ent[i].cmds);
+        cJSON_Delete(r->ent[i].cmd_dropped_names);
     }
     free(r);
 }
@@ -763,48 +766,84 @@ static int parse_text_field(const cJSON *j, char *out, size_t max,
     return 1;
 }
 
-/* "commands": the state of single commands of the device, by command name: "on", "off",
- * "unknown", or {"power": ..., "level": 0..1 or null}. Optional, at most DS_CMD_PER_DEV. The names
- * are not checked against the device's commands: a name the device does not have is kept and
- * shown on no button. */
-static const char *parse_entry_commands(const cJSON *it, ds_rep_entry_t *re) {
+/* The "commands" of a report entry (13.4): an object of command names, each "on", "off" or
+ * "unknown", or {"power": ..., "level": 0..1 or null}. Optional, at most DS_CMD_PER_DEV. They never
+ * reject the entry: a name that cannot be kept is left out and re->cmd_dropped says why (the
+ * first reason; the names go to the answer's commands_dropped). The names are checked as text
+ * only, not against the device's commands: a name nothing sends shows nowhere. */
+static void drop_command(ds_rep_entry_t *re, const char *name, const char *why) {
+    if (!re->cmd_dropped) re->cmd_dropped = why;
+    if (!name || !utf8_text_ok(name)) return; /* counted by the reason alone */
+    if (!re->cmd_dropped_names) re->cmd_dropped_names = cJSON_CreateArray();
+    if (cJSON_GetArraySize(re->cmd_dropped_names) >= DS_CMD_PER_DEV) return;
+    char cut[DS_CMD_NAME];
+    size_t len = strlen(name);
+    if (len >= sizeof(cut)) {
+        len = sizeof(cut) - 1;
+        while (len > 0 && ((unsigned char)name[len] & 0xC0) == 0x80) len--; /* whole characters */
+    }
+    memcpy(cut, name, len);
+    cut[len] = '\0';
+    cJSON *s = cJSON_CreateString(cut);
+    if (s) cJSON_AddItemToArray(re->cmd_dropped_names, s);
+}
+
+/* One value of "commands"; NULL, or why it cannot be kept */
+static const char *parse_command_state(const cJSON *c, int *power, int *level) {
+    const cJSON *jp = c;
+    *level = -1;
+    if (cJSON_IsObject(c)) {
+        jp = cJSON_GetObjectItemCaseSensitive(c, "power");
+        double lv = 0;
+        int lr = json_unit(cJSON_GetObjectItemCaseSensitive(c, "level"), &lv);
+        if (lr < 0) return "a command's level must be from 0 to 1, or null";
+        if (lr > 0) *level = (int)(lv * 100.0 + 0.5);
+    }
+    const char *p = cJSON_GetStringValue(jp);
+    if (p && strcmp(p, "on") == 0) *power = DS_P_ON;
+    else if (p && strcmp(p, "off") == 0) *power = DS_P_OFF;
+    else if (p && strcmp(p, "unknown") == 0) *power = DS_P_UNKNOWN;
+    else return "a command's power must be on, off or unknown";
+    if (*power == DS_P_UNKNOWN) *level = -1;
+    return NULL;
+}
+
+static void parse_entry_commands(const cJSON *it, ds_rep_entry_t *re) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "commands");
-    if (!j || cJSON_IsNull(j)) return NULL;
-    if (!cJSON_IsObject(j)) return "commands must be an object of command names, or null";
-    if (!j->child) return NULL;
-    ds_cmds_t *l = re->cmds = (ds_cmds_t *)calloc(1, sizeof(ds_cmds_t)); /* freed with the report */
-    if (!l) return "out of memory";
+    if (!j || cJSON_IsNull(j)) return;
+    if (!cJSON_IsObject(j)) {
+        drop_command(re, NULL, "commands must be an object of command names, or null");
+        return;
+    }
+    if (!j->child) return;
+    ds_cmds_t *l = (ds_cmds_t *)calloc(1, sizeof(ds_cmds_t)); /* freed with the report */
+    if (!l) {
+        drop_command(re, NULL, "out of memory");
+        return;
+    }
     const cJSON *c = NULL;
     cJSON_ArrayForEach(c, j) {
         const char *name = c->string;
         size_t len = name ? strlen(name) : 0;
-        if (len == 0 || len >= DS_CMD_NAME) return "a command name must be 1 to 47 bytes";
-        if (!utf8_text_ok(name)) return "a command name must be UTF-8 text without control characters";
-        for (int k = 0; k < l->n; k++) {
-            if (strcmp(l->c[k].name, name) == 0) return "a command is named twice";
+        int power = DS_P_UNKNOWN, level = -1, twice = 0;
+        for (int k = 0; k < l->n; k++) twice |= strcasecmp(l->c[k].name, name ? name : "") == 0;
+        const char *why = NULL;
+        if (len == 0 || len >= DS_CMD_NAME) why = "a command name must be 1 to 63 bytes";
+        else if (!utf8_text_ok(name)) why = "a command name must be UTF-8 text without control characters";
+        else if (twice) why = "a command is named twice";
+        else if (l->n >= DS_CMD_PER_DEV) why = "commands: more than 24 for one device";
+        else why = parse_command_state(c, &power, &level);
+        if (why) {
+            drop_command(re, name, why);
+            continue;
         }
-        if (l->n >= DS_CMD_PER_DEV) return "commands: more than 24 for one device";
-        const cJSON *jp = c;
-        int level = -1;
-        if (cJSON_IsObject(c)) {
-            jp = cJSON_GetObjectItemCaseSensitive(c, "power");
-            double lv = 0;
-            int lr = json_unit(cJSON_GetObjectItemCaseSensitive(c, "level"), &lv);
-            if (lr < 0) return "a command's level must be from 0 to 1, or null";
-            if (lr > 0) level = (int)(lv * 100.0 + 0.5);
-        }
-        const char *p = cJSON_GetStringValue(jp);
-        int power;
-        if (p && strcmp(p, "on") == 0) power = DS_P_ON;
-        else if (p && strcmp(p, "off") == 0) power = DS_P_OFF;
-        else if (p && strcmp(p, "unknown") == 0) power = DS_P_UNKNOWN;
-        else return "a command's power must be on, off or unknown";
         ds_cmd_t *dc = &l->c[l->n++];
-        memcpy(dc->name, name, len);
+        memcpy(dc->name, name, len); /* zero-filled */
         dc->power = (signed char)power;
-        dc->level = (signed char)(power == DS_P_UNKNOWN ? -1 : level);
+        dc->level = (signed char)level;
     }
-    return NULL;
+    if (l->n > 0) re->cmds = l;
+    else free(l);
 }
 
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
@@ -892,7 +931,8 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "duration"), &f->duration);
     if (r < 0) return "duration must be an integer from 0 to 2147483647, or null";
     if (r > 0) f->set |= DS_F_DURATION;
-    return parse_entry_commands(it, re);
+    parse_entry_commands(it, re);
+    return NULL;
 }
 
 /* The whole-report checks that need nothing but the object (13.4): 0, or 400 with the reason */
@@ -1001,7 +1041,9 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     cJSON *ans = cJSON_CreateObject();
     cJSON *rej = ans ? cJSON_CreateArray() : NULL;
     cJSON *dropped = rej ? cJSON_CreateArray() : NULL;
-    if (!dropped) {
+    cJSON *cdropped = dropped ? cJSON_CreateArray() : NULL;
+    if (!cdropped) {
+        cJSON_Delete(dropped);
         cJSON_Delete(rej);
         cJSON_Delete(ans);
         *out = NULL;
@@ -1045,6 +1087,17 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
                 cJSON_AddItemToArray(dropped, o);
             }
         }
+        if (re->cmd_dropped) { /* taken without those names, the others apply */
+            cJSON *o = cJSON_CreateObject();
+            if (o) {
+                cJSON_AddStringToObject(o, "device", re->device);
+                if (re->cmd_dropped_names) cJSON_AddItemToObject(o, "commands", re->cmd_dropped_names);
+                else cJSON_AddItemToObject(o, "commands", cJSON_CreateArray());
+                re->cmd_dropped_names = NULL; /* the answer's now */
+                cJSON_AddStringToObject(o, "error", re->cmd_dropped);
+                cJSON_AddItemToArray(cdropped, o);
+            }
+        }
         ds_set_reported(e, re->available, re->power, &re->f, re->media, now);
         if (!re->available && re->cmds) { /* rule 2: not seen is unknown, its commands too */
             for (int c = 0; c < re->cmds->n; c++) {
@@ -1078,6 +1131,8 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     cJSON_AddItemToObject(ans, "rejected", rej);
     if (cJSON_GetArraySize(dropped) > 0) cJSON_AddItemToObject(ans, "inputs_dropped", dropped);
     else cJSON_Delete(dropped); /* left out when no input was dropped */
+    if (cJSON_GetArraySize(cdropped) > 0) cJSON_AddItemToObject(ans, "commands_dropped", cdropped);
+    else cJSON_Delete(cdropped);
     *out = ans;
     return 200;
 }

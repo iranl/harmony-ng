@@ -457,6 +457,8 @@ void rf_battery_restore(void) {
     rf_battery_fix_times();
 }
 
+void (*g_rf_slot_forget_hook)(uint8_t slot) = NULL;
+
 void rf_slot_forget(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     int i = slot - 1;
@@ -486,6 +488,7 @@ void rf_slot_forget(uint8_t slot) {
     battery_cache_path(slot, path, sizeof(path));
     unlink(path);
     rf_state_save_version_file(slot);
+    if (g_rf_slot_forget_hook) g_rf_slot_forget_hook(slot);
 }
 
 /* [slot]: released (unpaired, moved, or gone from the CC2544's table) and no remote paired into it

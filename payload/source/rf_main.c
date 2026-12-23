@@ -526,6 +526,11 @@ bool rf_restart_due(void) {
            !g_pairing_mode;
 }
 
+/* A transfer the remotes wait for: the reported states wait for its end (rf_cmdstate.h) */
+static bool cmdstate_hold(void) {
+    return rf_config_push_active() || is_ota_busy() || rf_plugin_busy();
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = false;
@@ -638,6 +643,10 @@ int main(int argc, char **argv) {
         rf_spi_close();
         return 1;
     }
+
+    /* before the threads that send and forget them */
+    g_rf_slot_forget_hook = rf_cmdstate_forget;
+    rf_cmdstate_set_hold(cmdstate_hold);
 
     pthread_t sync_th;
     if (rf_create_thread(&sync_th, 64 * 1024, activity_sync_worker, NULL) != 0) {

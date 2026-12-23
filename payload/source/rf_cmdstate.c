@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -22,7 +23,12 @@ int rf_ui_targets_add(rf_ui_targets_t *l, uint8_t kind, uint8_t a, uint8_t b, co
     if (!l || !dev || !cmd || !dev[0] || !cmd[0]) return -1;
     if (strlen(dev) >= sizeof(l->t[0].dev) || strlen(cmd) >= sizeof(l->t[0].cmd)) return -1;
     if (strchr(dev, '\t') || strchr(dev, '\n') || strchr(cmd, '\t') || strchr(cmd, '\n')) return -1;
-    if (l->n >= RF_CMDSTATE_MAX_TARGETS) return -1;
+    if (l->n >= RF_CMDSTATE_MAX_TARGETS) {
+        if (!l->full) printf("[!] UI state: more than %d buttons and rows with a reported state, the rest show none\n",
+                             RF_CMDSTATE_MAX_TARGETS);
+        l->full = 1;
+        return -1;
+    }
     if (!l->t) {
         l->t = (rf_ui_target_t *)calloc(RF_CMDSTATE_MAX_TARGETS, sizeof(rf_ui_target_t));
         if (!l->t) return -1;
@@ -36,11 +42,19 @@ int rf_ui_targets_add(rf_ui_targets_t *l, uint8_t kind, uint8_t a, uint8_t b, co
     return 0;
 }
 
+void rf_ui_targets_append(rf_ui_targets_t *l, const rf_ui_targets_t *from) {
+    for (int i = 0; from && i < from->n; i++) {
+        const rf_ui_target_t *t = &from->t[i];
+        rf_ui_targets_add(l, t->kind, t->a, t->b, t->dev, t->cmd);
+    }
+}
+
 void rf_ui_targets_free(rf_ui_targets_t *l) {
     if (!l) return;
     free(l->t);
     l->t = NULL;
     l->n = 0;
+    l->full = 0;
 }
 
 /* ── the state file ── */
@@ -63,7 +77,7 @@ uint8_t rf_cmdstate_lookup(const char *text, const char *dev, const char *cmd, u
                 if (e2 && *e2 == '\t') {
                     const char *name = e2 + 1;
                     size_t nl = (size_t)((p + len) - name);
-                    if (nl == cl && strncmp(name, cmd, cl) == 0) {
+                    if (nl == cl && strncasecmp(name, cmd, cl) == 0) {
                         uint8_t code = pw == 2 ? RF_UI_STATE_ON : pw == 1 ? RF_UI_STATE_OFF : RF_UI_STATE_UNKNOWN;
                         if (level && code != RF_UI_STATE_UNKNOWN && lv >= 0 && lv <= 100) *level = (uint8_t)lv;
                         return code;
@@ -97,6 +111,8 @@ typedef struct {
     unsigned gen;             /* new for every target list: a send for an older list is dropped */
     ui_sent_t *sent;          /* per target */
     int kick;                 /* send what differs */
+    int pending;              /* a send did not finish, or the remote may show something else: the
+                                 next frame heard sends again (else nothing is looked up) */
     int inflight;
     int loaded;               /* the flash copy was tried once */
 } slot_ui_t;
@@ -105,12 +121,34 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *s_state_path = DEVICE_STATE_CMD_FILE;
 static const char *s_targets_dir = CMDSTATE_TARGETS_DIR;
 static char *s_text;                                   /* the state file as last read */
+/* and which file that was: it is renamed into place, so another inode, size or time is a new one */
+static struct {
+    int known, missing;
+    struct stat st;
+} s_sig;
 static slot_ui_t s_slot[MAX_PAIRED_REMOTES + 1];
+static bool (*s_hold)(void);
+/* The flash copies: taken before s_lock by whoever changes a slot's list and its file, so the two
+ * change in the same order, while a slow flash write never holds s_lock (the radio thread's) */
+static pthread_mutex_t s_file_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* A new, empty list: a send under way sees the new gen and stops, and clears inflight itself */
 static void slot_clear_locked(slot_ui_t *s) {
+    unsigned gen = s->gen;
+    int inflight = s->inflight;
     free(s->t);
     free(s->sent);
     memset(s, 0, sizeof(*s));
+    s->gen = gen + 1;
+    s->inflight = inflight; /* its worker is still sending: no second one */
+}
+
+static bool held(void) {
+    return s_hold && s_hold();
+}
+
+void rf_cmdstate_set_hold(bool (*hold)(void)) {
+    s_hold = hold;
 }
 
 void rf_cmdstate_set_files(const char *state_file, const char *targets_dir) {
@@ -119,11 +157,8 @@ void rf_cmdstate_set_files(const char *state_file, const char *targets_dir) {
     s_targets_dir = targets_dir ? targets_dir : CMDSTATE_TARGETS_DIR;
     free(s_text);
     s_text = NULL;
-    for (int i = 0; i <= MAX_PAIRED_REMOTES; i++) {
-        unsigned gen = s_slot[i].gen;
-        slot_clear_locked(&s_slot[i]);
-        s_slot[i].gen = gen + 1;
-    }
+    s_sig.known = 0;
+    for (int i = 0; i <= MAX_PAIRED_REMOTES; i++) slot_clear_locked(&s_slot[i]);
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -131,23 +166,27 @@ static void targets_path(uint8_t slot, char *out, size_t len) {
     snprintf(out, len, "%s/rf_ui_targets_%u.txt", s_targets_dir, (unsigned)slot);
 }
 
-/* Written whole and renamed; the first line is "v<version>", then "kind a b\tdev\tcmd" */
-static void save_targets_locked(uint8_t slot, const slot_ui_t *s) {
+/* Written whole and renamed; the first line is "v<version>", then "kind a b\tdev\tcmd". From the
+ * caller's list, without s_lock; s_file_lock held. */
+static void save_targets(uint8_t slot, uint8_t ver, const rf_ui_targets_t *l) {
     char path[256], tmp[264];
     targets_path(slot, path, sizeof(path));
-    if (!s->t || s->n == 0) {
+    if (!l || !l->t || l->n == 0) {
         unlink(path);
         return;
     }
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
-    if (!f) return;
-    int ok = fprintf(f, "v%u\n", (unsigned)s->ver) > 0;
-    for (int i = 0; ok && i < s->n; i++) {
-        ok = fprintf(f, "%u %u %u\t%s\t%s\n", s->t[i].kind, s->t[i].a, s->t[i].b, s->t[i].dev, s->t[i].cmd) > 0;
+    int ok = f != NULL && fprintf(f, "v%u\n", (unsigned)ver) > 0;
+    for (int i = 0; ok && i < l->n; i++) {
+        ok = fprintf(f, "%u %u %u\t%s\t%s\n", l->t[i].kind, l->t[i].a, l->t[i].b, l->t[i].dev, l->t[i].cmd) > 0;
     }
-    ok = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, path) != 0) unlink(tmp);
+    if (f) ok = (fclose(f) == 0) && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        /* an old list must not come back with the same version number later */
+        unlink(tmp);
+        unlink(path);
+    }
 }
 
 /* The flash copy, when it belongs to the config version the remote reports */
@@ -194,11 +233,10 @@ static void load_targets_locked(uint8_t slot, slot_ui_t *s) {
 
 void rf_cmdstate_set_targets(uint8_t slot, uint8_t ver, const rf_ui_targets_t *l) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    pthread_mutex_lock(&s_file_lock);
     pthread_mutex_lock(&s_lock);
     slot_ui_t *s = &s_slot[slot];
-    unsigned gen = s->gen;
     slot_clear_locked(s);
-    s->gen = gen + 1;
     s->loaded = 1;
     s->ver = ver;
     if (l && l->n > 0) {
@@ -214,10 +252,33 @@ void rf_cmdstate_set_targets(uint8_t slot, uint8_t ver, const rf_ui_targets_t *l
             s->sent = NULL;
         }
     }
-    save_targets_locked(slot, s);
     s->kick = 1;
     pthread_mutex_unlock(&s_lock);
+    save_targets(slot, ver, l);
+    pthread_mutex_unlock(&s_file_lock);
     if (l && l->n > 0) printf("[*] UI state: %d targets for slot %u (config v%u)\n", l->n, (unsigned)slot, (unsigned)ver);
+}
+
+void rf_cmdstate_push_failed(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    pthread_mutex_lock(&s_lock);
+    slot_ui_t *s = &s_slot[slot];
+    for (int i = 0; s->sent && i < s->n; i++) s->sent[i].unsure = 1;
+    s->kick = 1;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void rf_cmdstate_forget(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    char path[256];
+    pthread_mutex_lock(&s_file_lock);
+    pthread_mutex_lock(&s_lock);
+    slot_clear_locked(&s_slot[slot]);
+    s_slot[slot].loaded = 1; /* the file goes now */
+    pthread_mutex_unlock(&s_lock);
+    targets_path(slot, path, sizeof(path));
+    unlink(path);
+    pthread_mutex_unlock(&s_file_lock);
 }
 
 static int slot_shows_state(int slot) {
@@ -261,6 +322,12 @@ static void *send_worker(void *arg) {
         int count = job->n - done;
         if (count > RF_UI_STATE_ITEMS_MAX) count = RF_UI_STATE_ITEMS_MAX;
         slot_ui_t *s = &s_slot[job->slot];
+        if (held()) { /* a push, a plugin or an OTA started: the rest after it */
+            pthread_mutex_lock(&s_lock);
+            s->kick = 1;
+            pthread_mutex_unlock(&s_lock);
+            break;
+        }
         pthread_mutex_lock(&s_lock);
         int current = s->gen == job->gen && s->sent;
         for (int k = done; current && k < done + count; k++) s->sent[job->idx[k]].unsure = 1;
@@ -278,9 +345,10 @@ static void *send_worker(void *arg) {
         done += count;
     }
     printf("[*] UI state to slot %u: %d of %d changes%s\n", (unsigned)job->slot, done, job->n,
-           done == job->n ? "" : " (not acknowledged, again when the remote is heard)");
+           done == job->n ? "" : " (the rest later)");
     pthread_mutex_lock(&s_lock);
     s_slot[job->slot].inflight = 0;
+    if (done < job->n) s_slot[job->slot].pending = 1;
     pthread_mutex_unlock(&s_lock);
     free(job);
     return NULL;
@@ -288,14 +356,19 @@ static void *send_worker(void *arg) {
 
 /* Starts the sends the kicked slots need; s_lock held */
 static void dispatch_locked(void) {
+    if (held()) return; /* the slots stay kicked: the poll sends after the transfer */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
         slot_ui_t *s = &s_slot[slot];
         if (!s->kick || s->inflight) continue;
         if (!slot_shows_state(slot)) continue; /* kept kicked: sent once the remote says it can */
+        if (g_paired_remotes[slot - 1].link_lost) continue; /* asleep: any frame of it clears that */
         if (!s->loaded) load_targets_locked((uint8_t)slot, s);
+        /* another version: the remote's report of this config is still to be noted, or a push will
+           follow. Kept kicked, so the values go as soon as the versions agree. */
+        if (s->t && s->n && s->ver != g_remote_versions[slot - 1].config_version) continue;
         s->kick = 0;
+        s->pending = 0;
         if (!s->t || !s->n) continue;
-        if (s->ver != g_remote_versions[slot - 1].config_version) continue; /* a push will follow */
         send_job_t *job = NULL;
         for (int i = 0; i < s->n; i++) {
             ui_val_t v;
@@ -305,7 +378,10 @@ static void dispatch_locked(void) {
             const ui_sent_t *was = &s->sent[i];
             if (!was->unsure && v.state == was->v.state &&
                 (v.state == RF_UI_STATE_UNKNOWN || v.level == was->v.level)) continue;
-            if (!job && !(job = (send_job_t *)calloc(1, sizeof(*job)))) break;
+            if (!job && !(job = (send_job_t *)calloc(1, sizeof(*job)))) {
+                s->pending = 1; /* no memory: at the next frame heard */
+                break;
+            }
             job->idx[job->n] = i;
             job->val[job->n] = v;
             job->kind[job->n] = s->t[i].kind;
@@ -328,16 +404,21 @@ static void dispatch_locked(void) {
     }
 }
 
-/* The state file whole; NULL when it is missing (nothing reported: every state unknown) */
-static char *read_state_file(void) {
+/* The state file whole; NULL when it is missing (nothing reported: every state unknown). *st: of
+ * the file read. *failed: it is there and could not be read (no memory): try again. */
+static char *read_state_file(struct stat *st, int *failed) {
+    *failed = 0;
     FILE *f = fopen(s_state_path, "r");
-    if (!f) return NULL;
+    if (!f) {
+        *failed = errno != ENOENT;
+        return NULL;
+    }
     /* hub_daemon renames a new file into place, so the open one keeps its size */
-    struct stat st;
-    size_t size = fstat(fileno(f), &st) == 0 && st.st_size > 0 ? (size_t)st.st_size : 0;
+    size_t size = fstat(fileno(f), st) == 0 && st->st_size > 0 ? (size_t)st->st_size : 0;
     if (size > CMDSTATE_FILE_MAX) size = CMDSTATE_FILE_MAX;
     char *buf = (char *)malloc(size + 1);
     if (!buf) {
+        *failed = 1;
         fclose(f);
         return NULL;
     }
@@ -347,19 +428,40 @@ static char *read_state_file(void) {
     return buf;
 }
 
+/* The file is the one read last */
+static int same_file(void) {
+    struct stat st;
+    if (!s_sig.known) return 0;
+    if (stat(s_state_path, &st) != 0) return errno == ENOENT && s_sig.missing;
+    return !s_sig.missing && st.st_ino == s_sig.st.st_ino && st.st_size == s_sig.st.st_size &&
+           st.st_mtim.tv_sec == s_sig.st.st_mtim.tv_sec && st.st_mtim.tv_nsec == s_sig.st.st_mtim.tv_nsec;
+}
+
 void rf_cmdstate_poll(void) {
-    char *text = read_state_file();
-    pthread_mutex_lock(&s_lock);
-    int changed = (text == NULL) != (s_text == NULL) || (text && strcmp(text, s_text) != 0);
-    if (changed) {
-        free(s_text);
-        s_text = text;
-        text = NULL;
-        for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) s_slot[slot].kick = 1;
+    if (!same_file()) { /* s_sig: only this loop's */
+        struct stat st;
+        int failed;
+        memset(&st, 0, sizeof(st));
+        char *text = read_state_file(&st, &failed);
+        if (!failed) {
+            pthread_mutex_lock(&s_lock);
+            int changed = (text == NULL) != (s_text == NULL) || (text && strcmp(text, s_text) != 0);
+            if (changed) {
+                char *old = s_text;
+                s_text = text;
+                text = old;
+                for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) s_slot[slot].kick = 1;
+            }
+            s_sig.known = 1;
+            s_sig.missing = s_text == NULL;
+            s_sig.st = st;
+            pthread_mutex_unlock(&s_lock);
+        }
+        free(text);
     }
+    pthread_mutex_lock(&s_lock);
     dispatch_locked();
     pthread_mutex_unlock(&s_lock);
-    free(text);
 }
 
 void rf_cmdstate_remote_heard(uint8_t slot, int restarted) {
@@ -371,7 +473,7 @@ void rf_cmdstate_remote_heard(uint8_t slot, int restarted) {
         for (int i = 0; i < s->n; i++) memset(&s->sent[i].v, 0, sizeof(s->sent[i].v));
         s->gen++;                                              /* a send under way says nothing now */
     }
-    s->kick = 1;
+    if (restarted || s->pending || !s->loaded) s->kick = 1; /* else it shows all it should */
     dispatch_locked();
     pthread_mutex_unlock(&s_lock);
 }
