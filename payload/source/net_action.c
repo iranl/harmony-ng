@@ -888,6 +888,7 @@ static int job_run(net_job *j)
                     /* the held connection went away: once more on a new one */
                     net_conn_close(c);
                     c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
+                    sent = c != NULL;
                     if (c) {
                         ok = net_conn_write(c, j->payload, j->payload_len) == 0;
                         if (!ok) snprintf(err, sizeof err, "%s", net_conn_error(c));

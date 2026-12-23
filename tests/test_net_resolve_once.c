@@ -25,6 +25,7 @@ static int s_lookups;           /* lookups of "rebind.test" / "local.test" */
 static int s_loopback_connects; /* connect() calls to 127.x */
 static int s_connects;
 static int s_connect_ok;        /* connect() succeeds, and the first write fails: there is no connection */
+static int s_connect_dead;      /* the next connect() succeeds, quiet until the write, which fails */
 static const char *s_fetch_status; /* what hub_fetch writes to its status file */
 static char s_fetch_args[1024]; /* hub_fetch's argument list, joined */
 
@@ -76,14 +77,23 @@ void freeaddrinfo(struct addrinfo *res)
     }
 }
 
+static int s_pair[2];
+
 int connect(int fd, const struct sockaddr *sa, socklen_t len)
 {
-    (void)fd;
     (void)len;
     s_connects++;
     if (sa->sa_family == AF_INET &&
             (ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr) >> 24) == 127)
         s_loopback_connects++;
+    if (s_connect_dead) {
+        s_connect_dead = 0;
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, s_pair) != 0) return -1;
+        shutdown(s_pair[0], SHUT_WR);
+        dup2(s_pair[0], fd);
+        close(s_pair[0]);
+        return 0;
+    }
     if (s_connect_ok) return 0;
     errno = ECONNREFUSED;
     return -1;
@@ -154,8 +164,7 @@ static int taken_back(net_job *j)
     j->event = dcmd_take();
     s_undone = 0;
     job_run(j);
-    const cJSON *ok = cJSON_GetObjectItemCaseSensitive(j->result, "ok");
-    check(cJSON_IsFalse(ok), "the send fails");
+    if (j->sync) check(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j->result, "ok")), "the send fails");
     job_free(j);
     return s_undone == seq;
 }
@@ -175,6 +184,28 @@ static void t_never_sent(void)
             check(taken_back(j) == !written, written ? "a connection that breaks while it is written: it may have arrived"
                                                      : "no connection: it never went out");
         }
+    }
+    /* tcpCloseDelayMs: the held connection is dead, so the command goes to a new one */
+    for (int again = 0; again < 2; again++) {
+        net_conn_opts opts;
+        char pin[NET_PIN_HEX_LEN + 1], err[160];
+        memset(&opts, 0, sizeof opts);
+        opts.timeout_ms = 1000;
+        opts.connect_addrs = "192.0.2.7";
+        s_connect_dead = 1;
+        net_conn *held = net_conn_open("192.0.2.7", 7, &opts, pin, err, sizeof err);
+        check(held != NULL, "a held connection");
+        if (!held) continue;
+        linger_add(held, "192.0.2.7", 7, mono_ms() + 60000);
+        net_job *j = tcp_job("192.0.2.7", 0);
+        j->sync = 0;
+        j->close_delay_ms = 1000;
+        s_connect_ok = again;
+        s_connects = 0;
+        check(taken_back(j) == !again, again ? "a new one that breaks while it is written: it may have arrived"
+                                             : "no new one: it never went out");
+        check(s_connects > 0 && !linger_next(), "the held one was tried first, then a new one");
+        close(s_pair[1]);
     }
     s_connect_ok = 0;
     s_fetch_status = "status=0\nfingerprint=\nsent=0\nerror=connection refused\n";
