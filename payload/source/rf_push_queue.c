@@ -104,7 +104,7 @@ void push_queue_add(push_queue_t *q, const rf_frame_t *f) {
 static bool is_config_chunk(uint8_t msg_type) {
     return msg_type == RF_MSG_ACTIVITY_LIST_CHUNK || msg_type == RF_MSG_DEVICE_LIST_CHUNK ||
            msg_type == RF_MSG_DEVICE_CMD_CHUNK || msg_type == RF_MSG_BUTTON_LIST_CHUNK ||
-           msg_type == RF_MSG_STEP_LIST_CHUNK;
+           msg_type == RF_MSG_STEP_LIST_CHUNK || msg_type == RF_MSG_HA_DEVICE || msg_type == RF_MSG_HA_TEXT;
 }
 
 /* Send a remote its queued config, opened by CONFIG_END clear carrying the chunk total.

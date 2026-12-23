@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -330,10 +331,21 @@ void rf_keymap_invalidate_map(uint8_t slot) {
     pthread_mutex_unlock(&g_map_lock);
 }
 
+/* The caller holds rf_devices_cache_lock(). hub_daemon saves the devices (a Home Assistant
+ * catalog, an edit) without telling hub_rf: a new file (saved by rename) reloads the list, as
+ * get_remote_map_unlocked() does for the maps. */
 cJSON *rf_get_devices_cache(void) {
+    static struct stat s_devs_st;
+    struct stat st;
+    if (g_rf_devices_cache && stat("/data/harmony/config/devices.json", &st) == 0 &&
+        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime || st.st_size != s_devs_st.st_size)) {
+        cJSON_Delete(g_rf_devices_cache);
+        g_rf_devices_cache = NULL;
+    }
     if (!g_rf_devices_cache) {
         FILE *fd = fopen("/data/harmony/config/devices.json", "r");
         if (fd) {
+            if (fstat(fileno(fd), &s_devs_st) != 0) memset(&s_devs_st, 0, sizeof(s_devs_st));
             fseek(fd, 0, SEEK_END);
             long sz = ftell(fd);
             fseek(fd, 0, SEEK_SET);
@@ -597,6 +609,19 @@ bool rf_label_matches_prefix(const char *label, const char *prefix) {
     }
     san[i] = '\0';
     return strncmp(san, prefix, 20) == 0;
+}
+
+bool rf_is_ha_device(const cJSON *dev) {
+    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    return cJSON_IsString(jt) && strcasecmp(jt->valuestring, "HomeAssistant") == 0 &&
+           cJSON_IsString(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(dev, "ha"), "key"));
+}
+
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix) {
+    const cJSON *jl = rf_is_ha_device(dev) ? cJSON_GetObjectItemCaseSensitive(cmd, "label") : NULL;
+    if (cJSON_IsString(jl) && jl->valuestring[0]) return rf_label_matches_prefix(jl->valuestring, prefix);
+    const cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItemCaseSensitive(cmd, "name");
+    return cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix);
 }
 
 static const char *sbtn_display_label(const cJSON *item) {

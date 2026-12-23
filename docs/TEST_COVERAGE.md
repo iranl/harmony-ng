@@ -69,6 +69,7 @@ The number is the section of API.md.
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
 | 2.3 Apply an update: signature, digests, full flash, power cut | `test_update_apply.py`, `test_ota_verify.c`, `test_update_downloads.py`, `test_update_sh.py` | asserted | |
 | 2.3 Apply an update: kernel and root file system | `test_update_kernel6.py`, `test_flash_image.c`, `test_kernel_incomplete_gates.py` | asserted | |
+| 2.3 Apply an update: goes back when the new version does not work | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
 | 2.3 Apply an update: not during an activity switch | `test_update_activity_guard.py`, `test_update_reboot_waits.py` | asserted | |
 | 2.4 Development builds | `test_update_dev_api.py`, `test_update_dev_channel.py`, `test_dev_ota_workflow.py`, `test_publish_dev_ota.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |
@@ -80,7 +81,7 @@ The number is the section of API.md.
 | 3.6 Batch import of commands | `test_combined_device.py`, `test_command_api_edge_cases.py` | asserted | |
 | 3.7 Delete a command | `test_command_api_edge_cases.py` | partly | the `/ir/` and `/bt/` aliases |
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
-| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
+| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
 | 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |

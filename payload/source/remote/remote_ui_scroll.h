@@ -26,7 +26,8 @@ bool home_scroll_touch_move(int x, int y, uint64_t ms);
 bool home_scroll_touch_up(int x, int y, uint64_t ms);
 /* Advances a settle; returns whether the screen needs a new frame */
 bool home_scroll_tick(uint64_t ms);
-/* A drag or settle is running: frames are paced to the display, and slow work waits */
+/* A drag or settle is running: frames are paced to the display (a slow frame is shown at
+   once), and slow work waits */
 bool home_scroll_active(void);
 /* A settle is running: the main loop draws its frames without waiting for input */
 bool home_scroll_settling(void);
@@ -77,7 +78,8 @@ bool list_scroll_active(void);
 bool list_scroll_settling(void);
 void list_scroll_cancel(void);
 
-/* Either scroller is moving: frames are paced to the display, and slow work waits */
+/* Either scroller is moving: frames are paced to the display (a slow frame is shown at
+   once), and slow work waits */
 bool ui_scroll_active(void);
 /* Either is settling: the main loop draws its frames without waiting for input */
 bool ui_scroll_settling(void);

@@ -34,6 +34,12 @@ elif [ ! -s /usr/sbin/dropbear ]; then
 	fi
 fi
 
+# An update on trial that did not get the Hub going goes back to the previous version, before
+# anything of it runs (here and not in init.sh, which may be what does not work)
+if [ -f /data/harmony/update_trial.sh ]; then
+	sh /data/harmony/update_trial.sh boot
+fi
+
 # 1. Reboot counter emergency check
 COUNT=0
 REBOOT_FILE="/data/harmony/reboot_counter"

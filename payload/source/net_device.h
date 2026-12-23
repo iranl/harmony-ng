@@ -5,7 +5,8 @@
  * Stored fields (config_sanitize.c keeps only valid ones):
  *   device:  type "HTTP" | "TCP", netHost, netPort, netTls, netTlsVerify ("verify" | "pin" |
  *            "insecure"), netTimeoutMs; HTTP also httpHeaders [{name, value}], httpAuthType
- *            ("none" | "basic" | "bearer"), httpUser, httpPassword, httpToken
+ *            ("none" | "basic" | "bearer"), httpUser, httpPassword, httpToken; TCP also
+ *            tcpCloseDelayMs (1 to NET_CLOSE_DELAY_MAX_MS, absent = 0: plain TCP only, see below)
  *   command: keyCode "HTTP:<name>" with httpMethod, httpPath, httpBody, httpContentType and
  *            optional httpHeaders of its own (sent before the device's), or
  *            keyCode "TCP:<name>" with tcpPayload, tcpFormat ("text" | "hex")
@@ -22,6 +23,11 @@ enum { NET_KIND_NONE = 0, NET_KIND_HTTP = 1, NET_KIND_TCP = 2 };
 #define NET_TIMEOUT_DEFAULT_MS 3000
 #define NET_TIMEOUT_MAX_MS 15000
 #define NET_TIMEOUT_MIN_MS 500
+/* tcpCloseDelayMs: after a plain TCP command is written, the connection stays open this long, or
+ * until the device answers or closes, before it is closed. Some receivers drop a command when the
+ * close comes right after it (harmony-ng#884). The send worker holds it without waiting
+ * (net_action.c), and the next command for the device goes over the same connection. */
+#define NET_CLOSE_DELAY_MAX_MS 1000
 #define NET_BODY_MAX 2048
 #define NET_PINS_FILE_NAME "tls_pins.json"
 

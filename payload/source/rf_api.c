@@ -6,6 +6,7 @@
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
+#include "rf_ha.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -487,15 +488,18 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     char pending_diff[256] = "Hub configuration changed. Push settings to sync.";
     int pending_slot = rf_sync_pending_slot(pending_diff, sizeof(pending_diff));
 
-    bool any_active = false, any_screen_active = false;
+    bool any_active = false, any_screen_active = false, any_ha_active = false;
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
         if (!g_paired_remotes[i].active) continue;
         any_active = true;
         if (!no_screen[i]) any_screen_active = true;
+        if (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_HA_DEVICES)) any_ha_active = true;
     }
     if (sync_pending) {
         if (pending_slot >= 1 && pending_slot <= MAX_PAIRED_REMOTES && no_screen[pending_slot - 1]) sync_pending = false;
         if (!any_screen_active) sync_pending = false;
+        /* only HomeAssistant devices changed: only a remote that takes them needs the push */
+        if (!any_ha_active && rf_sync_pending_ha_only()) sync_pending = false;
     }
 
     pthread_mutex_lock(&g_ota_lock);
@@ -802,6 +806,42 @@ void *api_server_worker(void *arg) {
                         write(cli, res, rlen);
                     }
                 }
+            } else if (route_is(buf, "POST /api/rf/ha-state")) {
+                /* hub_daemon: Home Assistant devices whose state changed (HARMONY_RF_PROTOCOL.md
+                 * 5.3, RF_MSG_HA_STATE): {"devices": [...]} as GET /api/device-state lists them,
+                 * with "all": [ids] when it starts to give every one of them */
+                char *body_start = strstr(buf, "\r\n\r\n");
+                cJSON *root = body_start ? cJSON_Parse(body_start + 4) : NULL;
+                int changed = rf_ha_states_set(cJSON_GetObjectItemCaseSensitive(root, "devices"),
+                                               cJSON_GetObjectItemCaseSensitive(root, "all"));
+                cJSON_Delete(root);
+                char res[160];
+                int rlen = changed < 0
+                    ? snprintf(res, sizeof(res), "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"devices must be a list\",\"ok\":false}")
+                    : snprintf(res, sizeof(res), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"changed\":%d,\"ok\":true}", changed);
+                write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/ha-icons")) {
+                /* hub_daemon: a Home Assistant level's custom icon came or went (5.3) */
+                rf_ha_icons_changed();
+                const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                write(cli, res, strlen(res));
+            } else if (route_is(buf, "POST /api/rf/ha-bridge")) {
+                /* hub_daemon: the Home Assistant bridge came or went (HARMONY_RF_PROTOCOL.md 5.3) */
+                char *body_start = strstr(buf, "\r\n\r\n");
+                cJSON *root = body_start ? cJSON_Parse(body_start + 4) : NULL;
+                const cJSON *jc = cJSON_GetObjectItemCaseSensitive(root, "connected");
+                if (cJSON_IsBool(jc)) {
+                    int changed = rf_ha_bridge_set(cJSON_IsTrue(jc));
+                    char res[160];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"changed\":%s,\"ok\":true}",
+                        changed ? "true" : "false");
+                    write(cli, res, rlen);
+                } else {
+                    const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"connected must be true or false\",\"ok\":false}";
+                    write(cli, res, strlen(res));
+                }
+                cJSON_Delete(root);
             } else if (route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep")) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";

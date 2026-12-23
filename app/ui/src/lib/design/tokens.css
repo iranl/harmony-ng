@@ -368,7 +368,8 @@ textarea {
 }
 
 /* Signature keeps opaque controls over a soft wash of colour. */
-[data-theme='signature'] {
+[data-theme='signature'],
+[data-theme='signature-glass'] {
   --canvas: #0a1017;
   --shell-background:
     radial-gradient(ellipse 105% 30rem at 0 0, #123c40, transparent),
@@ -393,4 +394,27 @@ textarea {
   --equipment-kicker: #5ccfe6;
   --equipment-key-pressed-bg: #10465a;
   --equipment-key-pressed-ink: #c8f5ff;
+}
+
+[data-theme='signature-glass'] {
+  --canvas: #06131f;
+  --shell-background:
+    radial-gradient(ellipse 96% 61% at -12% 5%, #10706c, transparent 80%),
+    radial-gradient(ellipse 92% 58% at 111% 76%, #23448b, transparent 82%),
+    linear-gradient(145deg, #091e28, #050e18 54%, #101f37);
+  --nav: #06152bee;
+  --card: #112a40;
+  --key: #193951de;
+  --key-raised: #20506a;
+  --primary: #54deff;
+  --text-variant: #bed3e5;
+  --running: #0b4450;
+  --glass-row: linear-gradient(115deg, #18445670, #112a4266);
+  --glass-shadow: inset 0 1px #a0edff24, inset 0 -1px #a0edff17, 0 4px 12px #02091533;
+  --glass-active: linear-gradient(110deg, #0a535be6, #083342ed);
+  --glass-active-shadow: inset 0 1px #67ecff52, 0 4px 16px #00101955;
+  --glass-icon: #86e5fc;
+  --glass-active-icon: #053948;
+  --glass-pad: linear-gradient(145deg, #21506be6, #0a2037ed);
+  --glass-ok: linear-gradient(145deg, #a1efff, #45ceee);
 }

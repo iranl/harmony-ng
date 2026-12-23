@@ -701,6 +701,9 @@ const fr: Catalog = {
     net_port: 'Port',
     net_port_hint: 'Vide : 80, ou 443 avec TLS.',
     net_timeout: 'Délai (ms)',
+    net_close_delay: 'Attente avant fermeture (ms)',
+    net_close_delay_hint:
+      'Pour un appareil qui ignore une commande quand la connexion se ferme juste après. 0 : fermer tout de suite.',
     net_tls: 'Utiliser TLS',
     net_tls_check: 'Vérification du certificat',
     net_check_verify: 'Autorité de certification reconnue',
@@ -731,6 +734,7 @@ const fr: Catalog = {
     net_host_required: 'Saisissez un hôte.',
     net_port_range: 'Un port va de 1 à 65535.',
     net_timeout_range: 'De 500 à 15000 ms.',
+    net_close_delay_range: 'De 0 à 1000 ms.',
     net_bad_header: 'Chaque ligne est « Nom: valeur ».',
     net_too_many_headers: '8 en-têtes au plus.',
     net_header_hub:
@@ -3064,6 +3068,7 @@ const fr: Catalog = {
     free: '{size} libres',
     this_hub: 'Ce Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Thème du système',
     theme_dark: 'Sombre',
     theme_light: 'Clair',

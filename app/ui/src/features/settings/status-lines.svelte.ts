@@ -1,5 +1,5 @@
 import { initTheme, type ThemeStore } from '../../lib/design/theme.svelte';
-import { getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
+import { getLocale, LOCALES, type MessageKey, t } from '../../lib/i18n/index.svelte';
 import { appHubHttp, appHubs } from '../../lib/services/app-hub';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
@@ -14,6 +14,8 @@ import type { HubUpdate } from '../update/hub-update.svelte';
 import type { Updates } from '../update/updates.svelte';
 import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
+
+type ThemeLabel = Extract<MessageKey, `status.theme_${string}`>;
 
 /** The parts of a status line, shown with a middle dot between them. */
 const line = (...parts: (string | null | undefined | false)[]): string | undefined =>
@@ -85,7 +87,7 @@ export class SettingsStatus {
       : undefined,
     hubs: this.hubs.active?.name ?? t('status.this_hub'),
     app: line(
-      t(`status.theme_${this.theme.preference}`),
+      t(`status.theme_${this.theme.preference.replaceAll('-', '_')}` as ThemeLabel),
       LOCALES.find((locale) => locale.code === getLocale())?.name,
     ),
   }));

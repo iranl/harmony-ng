@@ -549,4 +549,31 @@
       overflow-wrap: break-word;
     }
   }
+
+  :global([data-theme='signature-glass']) .dpad {
+    background: var(--glass-pad);
+  }
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* Fade the gradient over the raised key. Pointer capture can clear :active during a hold. */
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--glass-ok);
+    opacity: var(--ok-highlight, 0);
+    transition: opacity var(--dur-short) var(--ease-standard);
+  }
+
+  :global([data-theme='signature-glass'])
+    .ok
+    > :global(.remote-key:enabled:not(.pressed):not(:active)) {
+    --ok-highlight: 1;
+    color: var(--on-primary);
+  }
 </style>
