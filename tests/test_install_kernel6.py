@@ -1770,7 +1770,9 @@ class KernelSha256Check(unittest.TestCase):
     def test_stock_under_uboot_ng_is_seen(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(self.ubootng_probe("U-Boot-NG"))
-        self.assertFalse(self.ubootng_probe("Pimento K"))   # the stock kernel at 0x10000
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG v2026.10 hub\n"))   # as hub_util prints it
+        self.assertFalse(self.ubootng_probe("Pimento Kernel Image\n"))   # the stock kernel at 0x10000
         self.assertFalse(self.ubootng_probe(""))
 
     def test_a_kernel_too_large_for_behind_uboot_ng_is_refused(self):

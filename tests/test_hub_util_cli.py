@@ -190,6 +190,7 @@ class UbootNgInstall(unittest.TestCase):
                 d.mkdir(parents=True)
                 (d / "offset").write_text(f"{off}\n")
             (r / "fw" / mfg_node).mkdir(parents=True)
+            (r / "sys" / "class" / "mtd" / "mtd6").mkdir(parents=True, exist_ok=True)
             os.symlink(r / "fw" / mfg_node, r / "sys" / "class" / "mtd" / "mtd6" / "of_node")
             if bootstate:
                 b = r / "sys" / "devices" / "platform" / "bootstate"
@@ -227,6 +228,19 @@ class UbootNgInstall(unittest.TestCase):
         res = self.run_install(self.GOOD, proc_mtd=self.STOCK.replace('"kernel2"', '"spare"'))
         self.assertEqual(res.returncode, 3)
         self.assertIn("not the stock layout", res.stderr)
+
+    def test_offsets_from_proc_mtd_without_sysfs(self):
+        """The stock kernel (2.6.31) has no /sys/class/mtd/mtdN/offset: the partitions follow each other
+        from 0, so their offsets are the sums of the sizes before them in /proc/mtd."""
+        res = self.run_install(self.GOOD, offsets={})
+        self.assertNotIn("not the stock layout", res.stderr)
+        self.assertIn("update first", self.run_install(self.GOOD, offsets={}, bootstate=False).stderr)
+        res = self.run_install(self.GOOD, proc_mtd=self.STOCK.replace("mtd1: 000f0000", "mtd1: 000e0000"),
+                               offsets={})
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("not the stock layout", res.stderr)
+        res = self.run_install(self.GOOD, proc_mtd=self.STOCK.replace("mtd0:", "mtd9:"), offsets={})
+        self.assertIn("not the stock layout", res.stderr)   # a gap: not one flash from 0
 
     def test_kernel_without_the_uboot_ng_layout(self):
         res = self.run_install(self.GOOD, bootstate=False)

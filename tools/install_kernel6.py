@@ -120,9 +120,10 @@ STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_T
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # behind U-Boot-NG and its env (0x70000) up to the stock root (0x1f0000): payload/source/ubootng.h
 UBOOTNG_KERNEL_MAX = 0x1f0000 - 0x70000
-# the uImage name at the start of the stock "kernel" partition (its first 9 bytes)
+# the uImage name at the start of the stock "kernel" partition, by the static hub_util (the stock
+# BusyBox has no dd)
 UBOOTNG_PROBE = ("k=$(grep '\"kernel\"' /proc/mtd | cut -d: -f1); "
-                 "[ -n \"$k\" ] && dd if=/dev/$k bs=1 skip=32 count=9 2>/dev/null; true")
+                 "[ -n \"$k\" ] && /tmp/k6_hub_util uimage-name /dev/$k 2>/dev/null; true")
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
 KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 # the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
@@ -544,11 +545,15 @@ class Installer:
         out = self.hub.run(f"(/cache/bin/busybox df -k '{path}' || df -k '{path}') 2>/dev/null | "
                            "awk 'NR == 2 { print $4 }'").strip()
         if not out.isdigit():
-            if self.hub.run("[ -x /tmp/k6_hub_util ] && echo ok; true").strip() != "ok":
-                self.hub.push(self.hub_util, "/tmp/k6_hub_util")
-                self.hub.run("chmod 755 /tmp/k6_hub_util")
+            self.push_hub_util()
             out = self.hub.run(f"/tmp/k6_hub_util df '{path}' 2>/dev/null; true").strip()
         return int(out) if out.isdigit() else -1   # -1: could not be measured
+
+    def push_hub_util(self) -> None:
+        """The static hub_util at /tmp/k6_hub_util, for what the stock BusyBox lacks (df, dd)"""
+        if self.hub.run("[ -x /tmp/k6_hub_util ] && echo ok; true").strip() != "ok":
+            self.hub.push(self.hub_util, "/tmp/k6_hub_util")
+            self.hub.run("chmod 755 /tmp/k6_hub_util")
 
     def size_kb(self, paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> int:
         """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
@@ -976,8 +981,9 @@ class Installer:
         with U-Boot-NG, the stock kernel is behind it (hub_util restore keeps U-Boot-NG). The switch
         then writes the 6.18 kernel behind it too (flash-image --keep-ubootng); it must fit before
         the stock root (0x1f0000), which stays mounted until the restart."""
+        self.push_hub_util()
         name = self.hub.run(UBOOTNG_PROBE, check=False)
-        if name != "U-Boot-NG":
+        if not name.startswith("U-Boot-NG"):
             return False
         if self.flash.is_file() and self.flash.stat().st_size > UBOOTNG_KERNEL_MAX:
             raise SystemExit(f"Error: {self.flash.name} is {self.flash.stat().st_size} bytes: behind U-Boot-NG "

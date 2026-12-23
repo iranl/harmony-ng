@@ -847,8 +847,28 @@ static long long mtd_offset(int n) {
     if (f) {
         if (fscanf(f, "%lld", &off) != 1) off = -1;
         fclose(f);
+        return off;
     }
-    return off;
+    /* The stock kernel (2.6.31) has no offset file: its partitions of the one flash follow each
+     * other from 0 (mtd0 "u-boot"), so the offset is the sum of the sizes before it (/proc/mtd). */
+    f = proc_open("mtd");
+    if (!f) return -1;
+    char line[128];
+    int next = 0;
+    off = 0;
+    while (next < n && fgets(line, sizeof(line), f)) {
+        int num;
+        unsigned long size;
+        if (sscanf(line, "mtd%d: %lx", &num, &size) != 2) continue;
+        if (num != next) {   /* a gap: not one flash from 0 */
+            off = -1;
+            break;
+        }
+        off += (long long)size;
+        next++;
+    }
+    fclose(f);
+    return next == n ? off : -1;
 }
 
 /* the running kernel knows the U-Boot-NG layout: its device tree has the boot state node (bound by
@@ -1152,6 +1172,28 @@ static int run_df(int argc, char **argv) {
     return 0;
 }
 
+/* hub_util uimage-name <file>: the name in the uImage header at the start of file (a partition),
+ * exit 1 when it has none. The stock BusyBox has no dd: tools/install_kernel6.py sees with it
+ * whether the stock system runs under U-Boot-NG ("kernel" starts with it). */
+static int run_uimage_name(int argc, char **argv) {
+    uint8_t hdr[64];
+    if (argc != 2) {
+        fprintf(stderr, "usage: hub_util uimage-name <file>\n");
+        return 2;
+    }
+    int fd = open(argv[1], O_RDONLY);
+    if (fd < 0) {
+        perror(argv[1]);
+        return 1;
+    }
+    ssize_t n = pread(fd, hdr, sizeof(hdr), 0);
+    close(fd);
+    if (n != (ssize_t)sizeof(hdr) || !ubootng_uimage_len(hdr, sizeof(hdr)))
+        return 1;
+    printf("%.32s\n", (const char *)hdr + 32);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *name = get_progname(argv[0]);
 
@@ -1184,6 +1226,8 @@ int main(int argc, char **argv) {
             return run_mfg(argc - 1, argv + 1);
         if (strcmp(cmd, "df") == 0)
             return run_df(argc - 1, argv + 1);
+        if (strcmp(cmd, "uimage-name") == 0)
+            return run_uimage_name(argc - 1, argv + 1);
         if (strcmp(cmd, "usbhid") == 0)
             return usbhid_relay_main(argc - 1, argv + 1);
         if (strcmp(cmd, "usbwifi") == 0 || strcmp(cmd, "hub_usbwifi") == 0)
@@ -1200,6 +1244,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "  restore       Write the stock system back from a migration backup (Linux 6.18)\n");
     fprintf(stderr, "  ubootng-install  Install U-Boot-NG, the USB recovery bootloader (Linux 6.18)\n");
     fprintf(stderr, "  mfg skin      Print the factory skin number (115 = Hub Pro 2400)\n");
+    fprintf(stderr, "  uimage-name   Print the uImage name at the start of a file or partition\n");
     fprintf(stderr, "  usbhid        Relay the USB HID gadget to hub_util usbwifi (Linux 6.18)\n");
     fprintf(stderr, "  usbwifi       USB Wi-Fi setup: answers the stock usbhid on 127.0.0.1:16716\n");
     return 1;
