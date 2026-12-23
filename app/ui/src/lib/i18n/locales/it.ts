@@ -3018,6 +3018,33 @@ const it: Catalog = {
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
   },
+  bt_adapters: {
+    title: 'Adattatori Bluetooth',
+    intro:
+      'Con un secondo adattatore (una chiavetta USB) ogni compito può usare la propria radio. Il salvataggio riavvia il Bluetooth.',
+    running: 'In funzione',
+    stopped: 'Fermo',
+    default_label: 'Integrato',
+    label: 'Nome',
+    found: 'Collegato: {hci} ({bus})',
+    add: 'Aggiungi',
+    remove: 'Rimuovi',
+    roles: 'Compiti',
+    role_ble_remote: 'Telecomando Bluetooth',
+    role_hid_host: 'Tastiera e mouse per gli host',
+    role_page: 'Risveglio della console',
+    role_adv: 'Annunci per i plugin',
+    page_unsupported:
+      'Questo adattatore non può cambiare indirizzo: il risveglio della console non funziona con esso.',
+    save: 'Salva adattatori',
+    saved: 'Adattatori salvati: il Bluetooth si riavvia.',
+    failed: 'Adattatori non salvati: {error}',
+    device_adapter: 'Adattatore Bluetooth',
+    device_adapter_default: 'Predefinito ({name})',
+    device_adapter_hint: 'Un host associato spostato su un altro adattatore va associato di nuovo.',
+    repair:
+      'Salvato. Questo dispositivo ora usa un altro adattatore Bluetooth: associa di nuovo il suo host.',
+  },
   bt: {
     status: 'Stato',
     service: 'Servizio Bluetooth',

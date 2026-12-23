@@ -14,7 +14,9 @@ export function saveNetConnection(
   connection: NetConnectionSave,
   combined?: NetTransport,
 ): Promise<void> {
-  return saveDevice(http, deviceId, combined ? { [combined]: connection } : connection);
+  return saveDevice(http, deviceId, combined ? { [combined]: connection } : connection).then(
+    () => undefined,
+  );
 }
 
 /** What a test run said (docs/API.md 3.9): `ok` false with `error` when it failed. */

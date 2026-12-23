@@ -3043,6 +3043,34 @@ const fr: Catalog = {
     theme_dark: 'Sombre',
     theme_light: 'Clair',
   },
+  bt_adapters: {
+    title: 'Adaptateurs Bluetooth',
+    intro:
+      'Avec un second adaptateur (une clé USB), chaque tâche peut utiliser sa propre radio. Enregistrer redémarre le Bluetooth.',
+    running: 'Actif',
+    stopped: 'Arrêté',
+    default_label: 'Intégré',
+    label: 'Nom',
+    found: 'Branché : {hci} ({bus})',
+    add: 'Ajouter',
+    remove: 'Retirer',
+    roles: 'Tâches',
+    role_ble_remote: 'Télécommande Bluetooth',
+    role_hid_host: 'Clavier et souris pour les hôtes',
+    role_page: 'Réveil de la console',
+    role_adv: 'Annonces pour les plugins',
+    page_unsupported:
+      'Cet adaptateur ne peut pas changer son adresse : le réveil de la console ne fonctionne pas avec lui.',
+    save: 'Enregistrer les adaptateurs',
+    saved: 'Adaptateurs enregistrés : le Bluetooth redémarre.',
+    failed: 'Adaptateurs non enregistrés : {error}',
+    device_adapter: 'Adaptateur Bluetooth',
+    device_adapter_default: 'Par défaut ({name})',
+    device_adapter_hint:
+      'Un hôte appairé déplacé vers un autre adaptateur doit être appairé à nouveau.',
+    repair:
+      'Enregistré. Cet appareil utilise maintenant un autre adaptateur Bluetooth : appairez à nouveau son hôte.',
+  },
   bt: {
     status: 'État',
     service: 'Service Bluetooth',

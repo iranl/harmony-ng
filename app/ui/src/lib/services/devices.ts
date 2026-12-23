@@ -63,6 +63,8 @@ export interface DeviceChanges extends NetConnectionSave {
   btVendorId?: number | null;
   btProductId?: number | null;
   btName?: string | null;
+  /** null goes back to the adapter of the device's role (docs/API.md 6.10). */
+  btAdapter?: string | null;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
   /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
@@ -72,19 +74,23 @@ export interface DeviceChanges extends NetConnectionSave {
   tcp?: NetConnectionSave;
 }
 
-/** Saves settings of a device the Hub has (docs/API.md 3.2). */
+/**
+ * Saves settings of a device the Hub has (docs/API.md 3.2). `repair`: the save moved the device's
+ * host to another Bluetooth adapter, which has no link key for it (6.10).
+ */
 export async function saveDevice(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   changes: DeviceChanges,
-): Promise<void> {
-  const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-save', {
-    deviceId,
-    ...changes,
-  });
+): Promise<{ repair: boolean }> {
+  const reply = await http.post<{ ok?: boolean; repair?: boolean } | undefined>(
+    '/api/device-save',
+    { deviceId, ...changes },
+  );
   if (reply?.ok === false) {
     throw new HubError('http', 'The Hub did not save the device', { status: 200, data: reply });
   }
+  return { repair: reply?.repair === true };
 }
 
 /**

@@ -3020,6 +3020,33 @@ const es: Catalog = {
     theme_dark: 'Oscuro',
     theme_light: 'Claro',
   },
+  bt_adapters: {
+    title: 'Adaptadores Bluetooth',
+    intro:
+      'Con un segundo adaptador (una llave USB) cada tarea puede usar su propia radio. Guardar reinicia Bluetooth.',
+    running: 'En marcha',
+    stopped: 'Detenido',
+    default_label: 'Integrado',
+    label: 'Nombre',
+    found: 'Conectado: {hci} ({bus})',
+    add: 'Añadir',
+    remove: 'Quitar',
+    roles: 'Tareas',
+    role_ble_remote: 'Mando Bluetooth',
+    role_hid_host: 'Teclado y ratón para hosts',
+    role_page: 'Activar la consola',
+    role_adv: 'Anuncios para plugins',
+    page_unsupported:
+      'Este adaptador no puede cambiar su dirección: activar la consola no funciona con él.',
+    save: 'Guardar adaptadores',
+    saved: 'Adaptadores guardados: Bluetooth se reinicia.',
+    failed: 'Adaptadores no guardados: {error}',
+    device_adapter: 'Adaptador Bluetooth',
+    device_adapter_default: 'Predeterminado ({name})',
+    device_adapter_hint: 'Un host emparejado que pasa a otro adaptador debe emparejarse de nuevo.',
+    repair:
+      'Guardado. Este dispositivo usa ahora otro adaptador Bluetooth: vuelva a emparejar su host.',
+  },
   bt: {
     status: 'Estado',
     service: 'Servicio Bluetooth',

@@ -270,6 +270,12 @@ describe('saveDevice', () => {
 
     await expect(saveDevice(http, '7', { name: 'TV' })).rejects.toBeInstanceOf(HubError);
   });
+  it('says when the host has to pair again with its new adapter', async () => {
+    const moved = mockHubHttp(vi.fn(), async () => ({ ok: true, repair: true }));
+    await expect(saveDevice(moved, '7', { btAdapter: 'usb1' })).resolves.toEqual({ repair: true });
+    const kept = mockHubHttp(vi.fn(), async () => ({ ok: true }));
+    await expect(saveDevice(kept, '7', { name: 'TV' })).resolves.toEqual({ repair: false });
+  });
 });
 
 describe('deleteDevice', () => {

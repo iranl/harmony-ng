@@ -27,6 +27,7 @@
   import { errorMessage } from '../../../lib/util/errors';
   import { BtLog } from './bt-log.svelte';
   import { hasAddress, linkState } from './bt-model';
+  import BtAdaptersSection from './BtAdaptersSection.svelte';
   import BtHostCard from './BtHostCard.svelte';
   import BtLogView from './BtLogView.svelte';
   import BtPairingForm from './BtPairingForm.svelte';
@@ -212,6 +213,8 @@
     {t('bt.disconnect_all')}
   </Button>
 </div>
+
+<BtAdaptersSection {http} {snackbar} />
 
 <SectionLabel label={t('bt.pairing')} id="bt-pairing" />
 <BtPairingForm

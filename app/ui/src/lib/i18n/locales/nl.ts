@@ -3042,6 +3042,34 @@ const nl: Catalog = {
     theme_dark: 'Donker',
     theme_light: 'Licht',
   },
+  bt_adapters: {
+    title: 'Bluetooth-adapters',
+    intro:
+      'Met een tweede adapter (een USB-dongle) kan elke taak een eigen radio gebruiken. Opslaan herstart Bluetooth.',
+    running: 'Actief',
+    stopped: 'Niet actief',
+    default_label: 'Ingebouwd',
+    label: 'Naam',
+    found: 'Aangesloten: {hci} ({bus})',
+    add: 'Toevoegen',
+    remove: 'Verwijderen',
+    roles: 'Taken',
+    role_ble_remote: 'Bluetooth-afstandsbediening',
+    role_hid_host: 'Toetsenbord en muis voor hosts',
+    role_page: 'Console wekken',
+    role_adv: 'Advertenties voor plugins',
+    page_unsupported:
+      'Deze adapter kan zijn adres niet wijzigen: console wekken werkt er niet mee.',
+    save: 'Adapters opslaan',
+    saved: 'Adapters opgeslagen: Bluetooth herstart.',
+    failed: 'Adapters niet opgeslagen: {error}',
+    device_adapter: 'Bluetooth-adapter',
+    device_adapter_default: 'Standaard ({name})',
+    device_adapter_hint:
+      'Een gekoppelde host die naar een andere adapter gaat, moet opnieuw gekoppeld worden.',
+    repair:
+      'Opgeslagen. Dit apparaat gebruikt nu een andere Bluetooth-adapter: koppel de host opnieuw.',
+  },
   bt: {
     status: 'Status',
     service: 'Bluetooth-dienst',

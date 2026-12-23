@@ -77,6 +77,15 @@ describe('deviceForm', () => {
     );
   });
 
+  it('reads and sends the Bluetooth adapter of a host', () => {
+    expect(deviceForm(player).btAdapter).toBe('');
+    expect(deviceForm({ ...player, btAdapter: 'usb1' }).btAdapter).toBe('usb1');
+    expect(edited(player, (form) => (form.btAdapter = 'usb1'))).toEqual({ btAdapter: 'usb1' });
+    expect(edited({ ...player, btAdapter: 'usb1' }, (form) => (form.btAdapter = ''))).toEqual({
+      btAdapter: null,
+    });
+  });
+
   it('reads and sends the Bluetooth identity of a host', () => {
     expect(deviceForm(player)).toMatchObject({ btName: '', btVendorId: '', btProductId: '' });
     const identified = deviceForm({

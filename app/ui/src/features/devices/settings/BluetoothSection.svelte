@@ -15,6 +15,7 @@
     cancelBtPin,
     connectBtHost,
     disconnectBtHost,
+    getBtAdapters,
     getBtStatus,
     linkBtDevice,
     sendBtPin,
@@ -25,7 +26,12 @@
   import { commandOf } from '../../../lib/services/devices';
   import type { HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
-  import type { BtPairingRequest, BtStatus, Device } from '../../../lib/services/types';
+  import type {
+    BtAdaptersInfo,
+    BtPairingRequest,
+    BtStatus,
+    Device,
+  } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import {
     hasAddress,
@@ -33,6 +39,11 @@
     hostState,
     sameAddress,
   } from '../../settings/bluetooth/bt-model';
+  import {
+    adapterName,
+    defaultDeviceAdapter,
+    isAdaptersInfo,
+  } from '../../settings/bluetooth/bt-adapters';
   import BtPairingForm from '../../settings/bluetooth/BtPairingForm.svelte';
   import BtPinPrompt from '../../settings/bluetooth/BtPinPrompt.svelte';
   import BtCalibrationSheet from './BtCalibrationSheet.svelte';
@@ -63,6 +74,21 @@
   let linkTo = $state('');
   let unlinking = $state(false);
   let calibrating = $state(false);
+  /** The Hub's Bluetooth adapters: the picker shows with more than one (docs/API.md 6.10). */
+  let adapters = $state.raw<BtAdaptersInfo | null>(null);
+  const adapterOptions = $derived.by(() => {
+    if (!adapters?.multi) return [];
+    const fallback = defaultDeviceAdapter(adapters);
+    return [
+      {
+        value: '',
+        label: t('bt_adapters.device_adapter_default', {
+          name: fallback ? adapterName(fallback) : 'default',
+        }),
+      },
+      ...adapters.adapters.map((each) => ({ value: each.id, label: adapterName(each) })),
+    ];
+  });
 
   // A pushed status is newer than the one read when the page opened.
   const status = $derived(hub.btStatus ?? read);
@@ -169,7 +195,17 @@
     snackbar.show(t('device_settings.calibrate_applied', { delay }));
   }
 
-  onMount(() => untrack(() => void refresh()));
+  onMount(() =>
+    untrack(() => {
+      void refresh();
+      getBtAdapters(http).then(
+        (info) => {
+          if (isAdaptersInfo(info)) adapters = info;
+        },
+        () => undefined, // an older Hub: one adapter
+      );
+    }),
+  );
 </script>
 
 <section aria-labelledby="ds-bt">
@@ -309,6 +345,16 @@
 
   <SectionLabel label={t('device_settings.bt_identity')} id="ds-bt-identity" level={3} />
   <ListGroup labelledby="ds-bt-identity">
+    {#if adapterOptions.length}
+      <li class="field">
+        <SelectField
+          label={t('bt_adapters.device_adapter')}
+          options={adapterOptions}
+          hint={t('bt_adapters.device_adapter_hint')}
+          bind:value={form.btAdapter}
+        />
+      </li>
+    {/if}
     <li class="field">
       <TextField
         label={t('device_settings.bt_name')}

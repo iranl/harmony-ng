@@ -32,6 +32,10 @@ const storedSteps = (steps: ActivityStep[]) =>
     deviceId: deviceId || '0',
   }));
 
+/** What `GET /api/bt/adapters` answers (an older Hub: 404), and whether a save asks to pair again. */
+let btAdapters: unknown = null;
+let saveRepair = false;
+
 /**
  * The page of one device on a Hub that stores what a device save sends (docs/API.md 3.2) and
  * answers the other calls as `post` says.
@@ -50,6 +54,7 @@ function setup(
     async (path: string): Promise<unknown> => {
       if (path === '/api/bt-status') return btStatusFixture;
       if (path === '/api/plugins') return pluginsFixture;
+      if (path === '/api/bt/adapters' && btAdapters) return btAdapters;
       throw new HubError('http', 'not here', { status: 404 });
     },
     async (path: string, body: { deviceId: string }): Promise<unknown> => {
@@ -61,7 +66,7 @@ function setup(
         const steps = changes[field];
         if (Array.isArray(steps)) devices[index][field] = storedSteps(steps);
       }
-      return { ok: true, deviceId };
+      return { ok: true, deviceId, ...(saveRepair && { repair: true }) };
     },
   );
   const router = createRouter();
@@ -85,6 +90,8 @@ async function setNumber(name: string, value: number): Promise<void> {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  btAdapters = null;
+  saveRepair = false;
 });
 
 describe('DeviceSettingsScreen', () => {
@@ -820,6 +827,46 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       deviceId: '2002',
       btAutoReconnect: 0,
     });
+  });
+
+  it('picks the Bluetooth adapter of the host with more than one, and says to pair again', async () => {
+    btAdapters = {
+      ok: true,
+      multi: true,
+      configured: true,
+      adapters: [
+        { id: 'default', label: 'Internal', roles: ['ble_remote', 'adv'], running: true },
+        { id: 'usb1', label: 'Dongle', roles: ['hid_host', 'page'], running: true },
+      ],
+      roles: { ble_remote: 'default', hid_host: 'usb1', page: 'usb1', adv: 'default' },
+      present: [],
+    };
+    saveRepair = true;
+    const { http, snackbar } = setup('2002');
+    const picker = await screen.findByRole('combobox', { name: 'Bluetooth adapter' });
+    expect(picker).toHaveValue('');
+    expect(within(picker).getByRole('option', { name: 'Default (Dongle)' })).toBeInTheDocument();
+    await userEvent.selectOptions(picker, 'default');
+    await userEvent.click(save());
+
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '2002',
+        btAdapter: 'default',
+      }),
+    );
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'Saved. This device now uses another Bluetooth adapter: pair its host again.',
+        { duration: 10000 },
+      ),
+    );
+  });
+
+  it('shows no adapter picker with one adapter', async () => {
+    setup('2002');
+    await screen.findByRole('link', { name: /Bluetooth HID codes/ });
+    expect(screen.queryByRole('combobox', { name: 'Bluetooth adapter' })).toBeNull();
   });
 
   it('links to the Bluetooth HID code reference in a new tab', async () => {
