@@ -54,6 +54,7 @@ const en = {
     bt_remote: 'Bluetooth remote',
     gallery: 'Component gallery',
     placeholder: 'This screen is not available yet.',
+    hidden_devices: 'Hidden devices',
     ir_lab: 'IR lab',
     capture_monitor: 'Capture monitor',
     bt_keyboard: 'Bluetooth keyboard',
@@ -132,7 +133,9 @@ const en = {
     views: 'Device views',
     none: 'There are no devices on this Hub yet.',
     all_hidden:
-      'All devices are hidden from this tab. Clear "Hide in Devices tab" in the device settings to show one.',
+      'All devices are hidden from this tab. Clear "Hide in Devices" in the device settings to show one.',
+    hidden_count: 'Hidden devices ({count})',
+    none_hidden: 'No device is hidden from the Devices tab.',
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',

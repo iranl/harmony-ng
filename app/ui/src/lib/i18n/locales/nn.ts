@@ -43,6 +43,7 @@ const nn: Catalog = {
     bt_remote: 'Bluetooth-fjernkontroll',
     gallery: 'Komponentgalleri',
     placeholder: 'Denne skjermen er ikkje tilgjengeleg enno.',
+    hidden_devices: 'Skjulte einingar',
     ir_lab: 'IR-lab',
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
@@ -121,7 +122,9 @@ const nn: Catalog = {
     views: 'Einingsvisingar',
     none: 'Det er ingen einingar på denne huben enno.',
     all_hidden:
-      'Alle einingar er skjulte i denne fana. Fjern «Skjul i fana Einingar» i einingsinnstillingane for å vise ei.',
+      'Alle einingar er skjulte i denne fana. Fjern «Skjul i Einingar» i einingsinnstillingane for å vise ei.',
+    hidden_count: 'Skjulte einingar ({count})',
+    none_hidden: 'Inga eining er skjult i fana Einingar.',
     no_match: 'Inga eining eller kommando passar til «{query}».',
     no_command_match: 'Ingen kommando passar til «{query}».',
     no_commands: 'Denne eininga har ingen kommandoar enno.',

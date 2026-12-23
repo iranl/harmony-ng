@@ -240,6 +240,7 @@ for (const layout of layouts) {
         /TV.*On · HDMI 1 · Example Panel-1 · 3 commands.*IR/,
         /Media Player.*Example Stream-1 · 2 commands.*Bluetooth/,
         /Lamp.*1 command.*Home Assistant/,
+        /Hidden devices \(1\)/,
       ]);
       await expect(list.getByText('Projector')).toHaveCount(0);
 
@@ -252,6 +253,30 @@ for (const layout of layouts) {
       await expect(page.getByText('Sent Input HDMI 1 to TV')).toBeVisible();
       expect(hub.sent).toEqual([{ deviceId: '2001', command: 'Input HDMI 1', live: true }]);
       await expect(page).toHaveURL(/#\/devices$/);
+    });
+
+    test('leads to a hidden device and its settings, and back', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices');
+
+      await page.getByRole('link', { name: 'Hidden devices (1)' }).click();
+      await expect(page).toHaveURL(/#\/devices\/hidden$/);
+      await expect(page.getByRole('heading', { name: 'Hidden devices' })).toBeVisible();
+      const list = page.getByRole('list', { name: 'Hidden devices' });
+      await expect(list.getByRole('link')).toHaveText([/Projector.*1 command.*IR/]);
+
+      await list.getByRole('link', { name: /Projector/ }).click();
+      await expect(page).toHaveURL(/#\/devices\/2003$/);
+      await page
+        .getByRole('button', { name: 'Device settings' })
+        .or(page.getByRole('link', { name: 'Device settings' }))
+        .click();
+      await expect(page.getByRole('switch', { name: /Hide in Devices/ })).toBeChecked();
+
+      for (const address of [/2003$/, /hidden$/, /devices$/]) {
+        await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
+        await expect(page).toHaveURL(address);
+      }
     });
 
     test('opens a device, sends its commands and power, and goes back', async ({ page }) => {
@@ -376,6 +401,8 @@ test('says so when every device is hidden from the tab', async ({ page }) => {
   await page.goto('/#/devices');
 
   await expect(page.getByText(/All devices are hidden from this tab/)).toBeVisible();
+  await page.getByRole('link', { name: 'Hidden devices (4)' }).click();
+  await expect(page.getByRole('list', { name: 'Hidden devices' }).getByRole('link')).toHaveCount(4);
 });
 
 test('filters a device of several hundred commands at once', async ({ page }) => {
