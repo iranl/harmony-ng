@@ -92,6 +92,8 @@ export interface ButtonEvent extends HubEventEnvelope {
   action: 'press' | 'release' | 'tap';
   /** Present only for a key with a long or double press. */
   pressType?: 'short' | 'long' | 'double';
+  /** Present only for an on-screen button: its position. `button` is then a command's name. */
+  screenButton?: number;
   source: string;
   deviceId?: string;
   command?: string;
