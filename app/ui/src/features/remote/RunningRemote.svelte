@@ -13,9 +13,12 @@
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
+  import { shownState } from '../devices/devices';
+  import StateStrip from '../devices/StateStrip.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
@@ -38,6 +41,8 @@
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
+    /** The live state of the devices, for the state strip. */
+    hub: Pick<HubStore, 'connection' | 'deviceStates'>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -56,6 +61,7 @@
     activity,
     inventory,
     devicesLine,
+    hub,
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
@@ -70,6 +76,7 @@
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
+  const statedDevices = $derived(devices.filter(({ id }) => shownState(hub, id)));
   const visibleDevices = $derived(devices.filter((d) => !d.hideInDevicesTab));
   // The paired remotes' maps, read once: the activity's keys follow its Buttons step (section
   // 7.4) over the devices' guess. Until they answer, and when they cannot be read, the guess.
@@ -144,6 +151,13 @@
       onclose={() => (editing = false)}
     />
   {:else}
+    {#if statedDevices.length}
+      <div class="states">
+        {#each statedDevices as device (device.id)}
+          <StateStrip {device} {hub} named />
+        {/each}
+      </div>
+    {/if}
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
@@ -189,6 +203,12 @@
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 
 <style>
+  .states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+
   .access {
     display: flex;
     gap: 8px;

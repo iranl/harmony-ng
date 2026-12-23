@@ -74,8 +74,9 @@ export function completedFrame(activity: string, failedSteps = 0): ActivityProgr
 export function activityHarness(
   options: { state?: ActivityStateEvent | null; connected?: boolean } = {},
 ) {
-  // `configRevisions` too, so a screen test can hand the same store to the inventory.
-  const hub: ActivityHub & Pick<HubStore, 'configRevisions'> = $state({
+  // `configRevisions` and `deviceStates` too, so a screen test can hand the same store to the
+  // inventory and to the screen.
+  const hub: ActivityHub & Pick<HubStore, 'configRevisions' | 'deviceStates'> = $state({
     connection: options.connected === false ? 'unreachable' : 'connected',
     snapshot: snapshotFixture,
     activityState: options.state === undefined ? activityState('-1', 0) : options.state,
@@ -83,6 +84,7 @@ export function activityHarness(
     sleepTimer: null,
     configChanged: null,
     configRevisions: {},
+    deviceStates: {},
     staleFiles: [],
     expectTransition: vi.fn(),
     markFresh: vi.fn((files: readonly ConfigFileName[]) => {

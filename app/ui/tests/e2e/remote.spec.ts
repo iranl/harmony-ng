@@ -1,4 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  deviceStateOnFixture,
+  deviceStateUnknownFixture,
+} from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
@@ -259,6 +263,51 @@ for (const [width, height] of [
     await page.keyboard.press('Tab');
     await expect(edit).toBeFocused();
   });
+
+for (const width of [360, 768, 1024, 1440]) {
+  test(`shows the live state of the activity’s devices above the keypad at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const hub = await fakeHub(page, activityState('1001', 2));
+    await page.goto('/#/remote');
+    const moreKeys = page.getByText('More keys').first();
+    await expect(moreKeys).toBeVisible();
+    const strips = page.getByRole('list', { name: /^Device state/ });
+    await expect(strips).toHaveCount(0);
+
+    const tv = { ...deviceStateOnFixture, device: '2001', input: 'HDMI 2 (the streaming box)' };
+    hub.send({
+      type: 'device_state',
+      devices: [tv, { ...deviceStateUnknownFixture, device: '2002' }],
+    });
+    await expect(strips).toHaveCount(2);
+    await expect(strips.nth(0).getByRole('listitem')).toHaveText([
+      'Living Room TV · On',
+      'HDMI 2 (the streaming box)',
+      'Vol 35',
+      'Playing',
+      'Example App',
+    ]);
+    await expect(strips.nth(1).getByRole('listitem')).toHaveText(['Amplifier · State unknown']);
+    const keypadTop = (await moreKeys.boundingBox())!.y;
+    for (const strip of await strips.all()) {
+      const { y, height } = (await strip.boundingBox())!;
+      expect(y + height).toBeLessThan(keypadTop);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    hub.send({
+      type: 'device_state',
+      devices: [
+        { ...tv, power: 'off', input: null },
+        { device: '2002', removed: true },
+      ],
+    });
+    await expect(strips).toHaveCount(1);
+    await expect(strips.getByRole('listitem')).toHaveText(['Living Room TV · Off']);
+  });
+}
 
 test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
