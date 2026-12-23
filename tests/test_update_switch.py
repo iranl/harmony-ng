@@ -261,6 +261,22 @@ class UpdateSwitch(unittest.TestCase):
         (self.u.data / "update_prev/list").unlink()   # ended, or a deploy from a PC
         self.assertEqual(self.start(), "old")
 
+    def test_whole_old_or_new_programs_start(self):
+        """Nothing could be renamed, or everything was and only the list cannot be removed"""
+        never = '#!/bin/sh\nfor last; do :; done\ncase "$last" in %s) exit 1 ;; esac\nexec /bin/%s "$@"\n'
+        self.u.new_files["scripts/network_manager.sh"] = (self.u.data / "network_manager.sh").read_text()   # unchanged
+        self.u.serve_bundle()
+        files = f"{self.u.data}/*|{self.root}/cache/bin/*|{self.root}/etc/*"
+        self.u.write(self.root / "fakebin/mv", never % (f'*/install_switch) ;; {files}', "mv"), 0o755)
+        self.assertIn("restart the Hub, which finishes it", self.u.run_apply().stdout)
+        self.assertEqual(self.start(), "old")
+        self.assertTrue(self.list.exists())
+        (self.root / "fakebin/mv").unlink()
+        self.u.write(self.root / "fakebin/rm", never % ("*/install_switch", "rm"), 0o755)
+        self.assertEqual(self.start(), "old", "init.sh starts over only once the list is gone")
+        self.assertEqual(self.installed_set(), "new")
+        self.assertTrue(self.list.exists())
+
     def test_start_during_an_update_leaves_its_new_files(self):
         new = self.u.data / "bin/hub_rf.new"
         self.u.write(new, "being written\n")

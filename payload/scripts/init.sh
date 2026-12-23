@@ -148,19 +148,28 @@ if [ -f /data/harmony/finish_install.sh ] && sh /data/harmony/finish_install.sh 
   echo "$(date) the last update was cut while its files took their place: finished" >> "$LOG"
   exec /bin/sh "$0" "$@"
 fi
-# One that could not be finished, nor undone (update_trial.sh boot), leaves new and old programs: a
-# file of its list still waits, or going back has begun and not ended. As on a platform mismatch (4b)
-# no Hub service starts then, and the network and SSH stay. The next start tries again.
+# One that could not be finished, nor undone (update_trial.sh boot), leaves new and old programs: some
+# files of its list still wait and some do not (all of them: the old programs are whole), or going
+# back has begun and not ended (also when only settings of the new version are left). As on a
+# platform mismatch (4b) no Hub service starts then, and the network and SSH stay. The next start
+# tries again.
 SWITCH_UNFINISHED=""
 if [ -f /data/harmony/update_prev/list ] && [ -f /data/harmony/update_prev/back ]; then
   SWITCH_UNFINISHED=1
 elif [ -f /data/harmony/install_switch ]; then
+  _waits=""
+  _placed=""
   while read -r _md5 _file; do
-    [ -f "$_file.new" ] && SWITCH_UNFINISHED=1
+    [ "$_md5" = end ] && break
+    if [ -f "$_file.new" ]; then _waits=1; else _placed=1; fi
   done < /data/harmony/install_switch
+  [ -n "$_waits" ] && SWITCH_UNFINISHED=$_placed
 fi
 if [ -n "$SWITCH_UNFINISHED" ]; then
-  echo "$(date) The files of the last update could not all be put in place: no Hub service is started. Over SSH, check that /data is neither full nor read-only (df /data, mount, dmesg; the lines above may name the file), then restart the Hub, which tries again." >> "$LOG"
+  _way="check that /data and /cache are neither full nor read-only (df, mount, dmesg; the lines above may name the file), then restart the Hub, which tries again"
+  # (deploy_hub.py refuses while the list is there)
+  [ -f /data/harmony/install_switch ] || _way="$_way, or deploy a release from a PC (build/deploy_hub.py)"
+  echo "$(date) The files of the last update could not all be put in place: no Hub service is started. Over SSH, $_way." >> "$LOG"
   echo "init.sh: the last update is half installed: no Hub service started" > /dev/kmsg 2>/dev/null || true
 fi
 echo "$$" > /tmp/harmony_watchdog.pid

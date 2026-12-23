@@ -289,8 +289,13 @@ begin() {
     sh /data/harmony/finish_install.sh >> "$LOG" 2>&1
     if [ -f "$SWITCH_LIST" ]; then
       [ "$1" = boot ] && undo_switch
-      return
+      return 0
     fi
+  fi
+  # the rest of a cut switch was damaged and is dropped: some new files are in place already
+  if [ "$1" = boot ] && can_undo && [ "$(installed)" = mixed ]; then
+    going_back_files && go_back
+    return 0
   fi
   active || return 0
   if [ -f "$PREV/back" ]; then
@@ -319,13 +324,29 @@ begin() {
   echo $! > "$WATCH_PID"
 }
 
-# undo_switch: goes back from an update that cannot put every new file in place. No service has run
-# since, so the settings are still the ones of the previous version. Not when that is not certain
-# (going back had begun), nor for an update during the trial of another: some files are of neither
-# version of its list.
+# can_undo: 0 when an update that is not whole in place can go back. No service of it has run, so the
+# settings are still the ones of the previous version. Not when that is not certain (going back had
+# begun), nor for an update during the trial of another: some files are of neither version of its list.
+can_undo() {
+  whole "$PREV/list" && [ ! -f "$PREV/list.before" ] && [ ! -f "$PREV/back" ]
+}
+
+going_back_files() {
+  echo files > "$PREV/back.new" && mv -f "$PREV/back.new" "$PREV/back"
+}
+
+# kept_whole: 0 when every kept program is
+kept_whole() {
+  while read -r _was _md5 _file; do
+    [ "$_was" = end ] && break
+    [ "$(file_md5 "$PREV/files$_file")" = "$_was" ] || return 1
+  done < "$PREV/list"
+}
+
+# undo_switch: goes back from an update that cannot put every new file in place. Not when a kept file
+# is damaged: a later start may still finish the switch.
 undo_switch() {
-  [ -n "$(waiting)" ] && whole "$PREV/list" && [ ! -f "$PREV/list.before" ] && [ ! -f "$PREV/back" ] &&
-    save_settings || return
+  [ -n "$(waiting)" ] && can_undo && kept_whole || return
   # one rename both ends the switch and begins going back: a cut leaves one of them
   mv -f "$SWITCH_LIST" "$PREV/back" || return
   sh /data/harmony/finish_install.sh   # without a list: the new names go
@@ -424,9 +445,12 @@ list_waiting() {
 go_back() {
   _bad=$(cat "$PREV/version")
   _to=$(cat "$PREV/prev_version")
+  whole "$PREV/back" && going_back_files   # undo_switch
+  # not kept yet, as no service of the update ran (after the new files went: on a full flash they
+  # took the room). Without them put_back does nothing
+  [ "$(cat "$PREV/back" 2>/dev/null)" = files ] && save_settings
   rm -f "$PREV/room"   # first: on a full flash "back" needs it already
   [ -s "$PREV/back" ] || echo "$1" > "$PREV/back"
-  whole "$PREV/back" && echo files > "$PREV/back.new" && mv -f "$PREV/back.new" "$PREV/back"   # undo_switch
   say "v$_bad does not work ($(cat "$PREV/back")): going back to v$_to"
   # (old: a switch that a start finished. The settings may have changed since, and stay)
   [ "$(installed)" = old ] || put_back >> "$LOG" 2>&1

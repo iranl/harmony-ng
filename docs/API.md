@@ -1089,9 +1089,12 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   installed programs stay. A cut during the renames is finished at the next start, before any
   service starts (`/data/harmony/finish_install.sh`, from the list `/data/harmony/install_switch`).
   When a file still cannot take its place at that start, the Hub puts the previous programs back
-  (2.1, going back by itself). When it cannot do that either, or nothing was kept to go back to, no
-  Hub service starts on the mix of new and old programs: only the network and SSH do,
-  `/tmp/harmony-init.log` says so, and the next start tries again.
+  (2.1, going back by itself), except for an update installed during the trial of another one. When
+  it cannot do that, or nothing was kept to go back to, no Hub service starts on the mix of new and
+  old programs, nor on the old programs with settings of the new version: only the network and SSH
+  do, `/tmp/harmony-init.log` says so, and the next start tries again. Not covered: a new file that
+  is damaged on flash after others took their place, when nothing was kept to go back to. The mix
+  starts then, until the update runs again.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
