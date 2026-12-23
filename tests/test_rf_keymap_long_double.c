@@ -246,7 +246,8 @@ int main(void) {
     assert(strstr(s_posts[0].body, "\"command\":\"Mute\"") != NULL);
     assert(s_long_n == 1); /* a double press and a short tap report none */
 
-    /* let go past the threshold before the tick saw it: the long action runs, and is reported */
+    /* let go past the threshold before the tick saw it: the long action runs, but no pulse:
+     * the key is up already */
     clear_posts();
     s_now_ms = 4500;
     dispatch_remote_button(1, "VolumeMute", "press", NULL);
@@ -254,7 +255,7 @@ int main(void) {
     dispatch_remote_button(1, "VolumeMute", "release", NULL);
     drain_key_sock();
     assert(s_post_count == 1 && strstr(s_posts[0].body, "\"command\":\"SubwooferToggle\"") != NULL);
-    assert(s_long_n == 2);
+    assert(s_long_n == 1);
     printf("[+] 3. Double press & deferred single short tap verified.\n");
 
     /* 4. On-screen button PRESS -> HOLD (triggers longPress) -> RELEASE via dispatch_worker */
@@ -275,7 +276,7 @@ int main(void) {
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);
     pthread_join(th, NULL);
-    assert(s_long_n == 3 && strcmp(s_long_button, "(screen)") == 0);
+    assert(s_long_n == 2 && strcmp(s_long_button, "(screen)") == 0);
     printf("[+] 4. On-screen button PRESS/HOLD/RELEASE -> longPress verified.\n");
 
     /* 5. Screenless Companion PowerOffActivity & activity key longPress */

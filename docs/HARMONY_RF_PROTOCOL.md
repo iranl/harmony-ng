@@ -390,7 +390,7 @@ An entry's icon is its own `icon`, else the `icon` of the command it sends (the 
 - `payload[1..2]`: The key's code as in `RF_MSG_BUTTON_PRESS`, little endian; `0` for an on-screen
   button or a favourite
 
-The Hub recognises long presses (docs/INPUT_MODEL.md), so only it knows when one fires. It sends the frame once, before the long press's action runs, without an ACK request: a pulse that comes late is worse than none. It sends none while an RF OTA runs. The remote answers with one pulse of the length of its Vibration setting (none when that is off).
+The Hub recognises long presses (docs/INPUT_MODEL.md), so only it knows when one fires. It sends the frame once, before the long press's action runs, without an ACK request: a pulse that comes late is worse than none. For the same reason it sends none when the key was let go before the Hub saw the long press (the action still runs), and none while an RF OTA runs. The remote answers with one pulse of the length of its Vibration setting (none when that is off).
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id

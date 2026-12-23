@@ -1753,11 +1753,12 @@ emit_screen:
 static rf_long_press_cb_t s_long_press_cb;
 void rf_keymap_on_long_press(rf_long_press_cb_t cb) { s_long_press_cb = cb; }
 
-/* The start of a long press, not its holds and release. KD_OUT_TAP: the key was let go past the
- * threshold before the tick saw it, and the long action runs all the same. */
+/* The start of a long press, not its holds and release. Not for KD_OUT_TAP either (the key was let go
+ * past the threshold before the tick saw it): the long action runs, but the pulse says "you can let
+ * go now", and the key is up already. */
 static void note_long_press(const kd_emit_t *em, const char *button) {
-    if (s_long_press_cb && em->stage == KD_STAGE_LONG &&
-        (em->action == KD_OUT_PRESS || em->action == KD_OUT_TAP)) s_long_press_cb(em->slot, button);
+    if (s_long_press_cb && em->stage == KD_STAGE_LONG && em->action == KD_OUT_PRESS)
+        s_long_press_cb(em->slot, button);
 }
 
 static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
