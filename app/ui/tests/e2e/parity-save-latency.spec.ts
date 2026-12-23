@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { hubSettingsFixture } from '../../src/test/fixtures/settings.ts';
 import { a11yHub } from './support/a11y-hub.ts';
+import { pickCommand } from './support/pick-command.ts';
 
 /**
  * A slow Hub (the parity audit ran the suite with 100 ms of round trip, docs/PARITY_REPORT.md):
@@ -75,18 +76,18 @@ test('the on-screen buttons editor keeps Done off while it saves, and an edit ma
   await page.goto('/#/remote');
   await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
   const editor = page.getByRole('region', { name: 'On-screen buttons' });
-  const addButton = async (index: number) => {
+  const addButton = async (command: string) => {
     await editor.getByRole('button', { name: 'Add a button' }).click();
     const sheet = page.getByRole('dialog', { name: 'New button' });
-    await sheet.getByLabel('Command').selectOption({ index });
+    await pickCommand(sheet, command);
     await sheet.getByRole('button', { name: 'Save' }).click();
   };
-  await addButton(1);
+  await addButton('PowerOff');
   await editor.getByRole('button', { name: 'Save to the Hub' }).click();
   await expect(editor.getByRole('button', { name: 'Done' })).toBeDisabled();
 
   // Not in the request: still unsaved once the Hub answers.
-  await addButton(2);
+  await addButton('Input HDMI 1');
   await tab(page, 'Devices').click();
   await expect(discard(page)).toHaveCount(0);
   release();

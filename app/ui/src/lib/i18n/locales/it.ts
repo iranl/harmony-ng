@@ -627,6 +627,10 @@ const it: Catalog = {
     repeats_more: 'Più ripetizioni',
     repeats_hint:
       'Salvato con il comando: una pressione invia le ripetizioni impostate sul dispositivo.',
+    repeats_once_hint:
+      'Questo codice non ha una parte di ripetizione: una pressione lo invia una volta, qualunque siano le ripetizioni.',
+    let_repeat_hint: 'Alcuni dispositivi ignorano un codice inviato una sola volta.',
+    let_repeat: 'Fallo ripetere',
     port_label: 'Porta di emissione',
     test: 'Prova',
     code_sent: 'Codice inviato.',
@@ -923,7 +927,6 @@ const it: Catalog = {
     action_help: 'Aiuto attività',
     action_sleep_timer: 'Timer spegnimento',
     action_layer_toggle: 'Attiva/disattiva livello',
-    target_device: 'Dispositivo destinazione',
     target_command: 'Comando',
     target_activity: 'Attività destinazione',
     target_layer: 'Livello destinazione',
@@ -1248,8 +1251,6 @@ const it: Catalog = {
     new_title: 'Nuovo pulsante',
     edit_title: 'Modifica il pulsante',
     no_command: 'Scegli un comando per il pulsante.',
-    scope_devices: 'Dispositivi di questa attività',
-    other_devices: 'Altri dispositivi',
     on_keypad:
       'Il tastierino ha già questo tasto: il pulsante mantiene il suo posto per i telecomandi più vecchi, ma «Altri tasti» non lo mostra.',
     variant: 'Stile',

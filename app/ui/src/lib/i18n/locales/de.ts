@@ -634,6 +634,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',
@@ -936,7 +940,6 @@ const de: Catalog = {
     action_help: 'Aktionshilfe',
     action_sleep_timer: 'Schlaf-Timer',
     action_layer_toggle: 'Tastenebene umschalten',
-    target_device: 'Zielgerät',
     target_command: 'Befehl',
     target_activity: 'Zielaktion',
     target_layer: 'Zielebene',
@@ -1267,8 +1270,6 @@ const de: Catalog = {
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',
-    scope_devices: 'Geräte dieser Aktivität',
-    other_devices: 'Andere Geräte',
     on_keypad:
       'Das Tastenfeld hat diese Taste schon: Die Taste behält ihren Platz für die älteren Fernbedienungen, aber „Weitere Tasten“ zeigt sie nicht.',
     variant: 'Stil',

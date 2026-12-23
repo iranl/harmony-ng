@@ -96,6 +96,9 @@ static void running(const char *id) {
 #define PAD_X    (FB_WIDTH / 2)
 #define PAD_Y    200
 
+static int s_haptic_taps;
+void __wrap_remote_haptic_tap(void) { s_haptic_taps++; }
+
 int main(void) {
     printf("[*] test_remote_gestures\n");
 
@@ -423,9 +426,9 @@ int main(void) {
                 s_fake_release = releases[k];
                 while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
                 send_version_report_rf();
-                int lib = -1, hi = -1;
+                int lib = -1, hi = -1, third = -1;
                 while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
-                    if (f[5] == RF_MSG_VERSION_REPORT) { lib = f[7 + 6]; hi = f[7 + 5]; }
+                    if (f[5] == RF_MSG_VERSION_REPORT) { lib = f[7 + 6]; hi = f[7 + 5]; third = f[7 + 7]; }
                 int want = k == 1 ? cases[c].want : 0;
                 char msg[200];
                 snprintf(msg, sizeof(msg), "%s on the %s kernel: libc byte %d (got %d)", cases[c].what,
@@ -435,6 +438,7 @@ int main(void) {
                                RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK | RF_CAP_BUTTON_LABELS |
                                (k == 1 ? RF_CAP_TIME64_KERNEL : 0)) >> 8;
                 CHECK(hi == want_hi, "no capability bit in payload[5] for the library");
+                CHECK(third == (RF_CAP_NAV_KEYS | RF_CAP_KEY_FEEDBACK) >> 16, "payload[7]: the third capability byte");
             }
         }
         char cmd[400];
@@ -442,6 +446,25 @@ int main(void) {
         CHECK(system(cmd) == 0, "fake /lib removed");
         g_rf_libc_dir = "/lib";
         s_fake_release = NULL;
+    }
+    /* RF_MSG_KEY_FEEDBACK (#748): one pulse when the Hub says a long press fired, and no ACK */
+    {
+        rf_frame_t kf;
+        uint8_t f[64];
+        memset(&kf, 0, sizeof(kf));
+        kf.report_id = 0x20;
+        kf.dev_slot = 1;
+        kf.seq = 3;
+        kf.msg_type = RF_MSG_KEY_FEEDBACK;
+        kf.payload[0] = RF_KEY_FEEDBACK_LONG;
+        while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
+        s_haptic_taps = 0;
+        handle_hub_frame_remote(&kf);
+        CHECK(s_haptic_taps == 1, "a long press the Hub reports gives one pulse");
+        kf.payload[0] = 0x7F;
+        handle_hub_frame_remote(&kf);
+        CHECK(s_haptic_taps == 1, "a kind of feedback this version does not know gives none");
+        CHECK(read(s_rx_fd, f, sizeof(f)) <= 0, "the long press feedback is not ACKed");
     }
     /* the release rule itself, on both sides of it */
     CHECK(!rf_kernel_has_time64("2.6.37"), "stock 2.6.37: no 64-bit time calls");

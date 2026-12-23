@@ -622,6 +622,10 @@ const nb: Catalog = {
     repeats_less: 'Færre gjentakelser',
     repeats_more: 'Flere gjentakelser',
     repeats_hint: 'Lagres med kommandoen: et trykk sender gjentakelsene som er satt på enheten.',
+    repeats_once_hint:
+      'Denne koden har ingen gjentakelsesdel: et trykk sender den én gang, uansett gjentakelser.',
+    let_repeat_hint: 'Noen enheter ignorerer en kode som bare sendes én gang.',
+    let_repeat: 'La den gjentas',
     port_label: 'Senderport',
     test: 'Test',
     code_sent: 'Koden er sendt.',
@@ -919,7 +923,6 @@ const nb: Catalog = {
     action_help: 'Aktivitetshjelp',
     action_sleep_timer: 'Sovetimer',
     action_layer_toggle: 'Slå tastelag av/på',
-    target_device: 'Målenhet',
     target_command: 'Kommando',
     target_activity: 'Målaktivitet',
     target_layer: 'Mållag',
@@ -1246,8 +1249,6 @@ const nb: Catalog = {
     new_title: 'Ny knapp',
     edit_title: 'Rediger knapp',
     no_command: 'Velg en kommando for knappen.',
-    scope_devices: 'Enheter i denne aktiviteten',
-    other_devices: 'Andre enheter',
     on_keypad:
       'Talltastaturet har allerede denne tasten: knappen beholder plassen sin for de eldre fjernkontrollene, men Flere taster viser den ikke.',
     variant: 'Stil',

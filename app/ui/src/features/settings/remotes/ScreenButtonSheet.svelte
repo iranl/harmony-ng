@@ -7,6 +7,8 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { choiceOf, pickedFields } from '../../devices/command-choice';
+  import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
   import { haValueSpec } from '../../devices/ha-value';
   import { iconFileLabel } from '../../../lib/icons/icon-catalog';
@@ -18,7 +20,6 @@
     summarizeBinding,
     type Names,
   } from './button-map';
-  import { commandChoices, deviceOptions } from './command-options';
   import { effectiveHoldBehavior } from '../../devices/hold-behavior';
   import {
     MAX_LABEL_LENGTH,
@@ -178,22 +179,11 @@
       bind:value={form.sleepMinutes}
     />
   {:else if form.action === 'command'}
-    {#if onActivity}
-      <SelectField
-        label={t('remotes.target_device')}
-        bind:value={form.deviceId}
-        options={deviceOptions(devices)}
-        onchange={(device) => {
-          form.commandIndex = commandsOf(deviceById(devices, device))[0] ? '0' : '';
-          form.value = '';
-        }}
-      />
-    {/if}
-    <SelectField
-      label={t('remotes.target_command')}
-      bind:value={form.commandIndex}
-      options={commandChoices(commands)}
-      onchange={() => (form.value = '')}
+    <CommandField
+      devices={onActivity ? devices : devices.filter(({ id }) => String(id) === form.deviceId)}
+      inventory={devices}
+      current={choiceOf(form)}
+      onpick={(match) => Object.assign(form, pickedFields(match))}
     />
     <HaValueField spec={valueSpec} bind:value={form.value} />
   {/if}

@@ -623,6 +623,10 @@ const es: Catalog = {
     repeats_more: 'Más repeticiones',
     repeats_hint:
       'Se guarda con el comando: una pulsación envía las repeticiones ajustadas en el dispositivo.',
+    repeats_once_hint:
+      'Este código no tiene parte de repetición: una pulsación lo envía una vez, sean cuales sean las repeticiones.',
+    let_repeat_hint: 'Algunos dispositivos ignoran un código enviado una sola vez.',
+    let_repeat: 'Permitir que se repita',
     port_label: 'Puerto emisor',
     test: 'Probar',
     code_sent: 'Código enviado.',
@@ -921,7 +925,6 @@ const es: Catalog = {
     action_help: 'Ayuda de actividad',
     action_sleep_timer: 'Temporizador',
     action_layer_toggle: 'Alternar capa de teclas',
-    target_device: 'Dispositivo destino',
     target_command: 'Comando',
     target_activity: 'Actividad destino',
     target_layer: 'Capa destino',
@@ -1246,8 +1249,6 @@ const es: Catalog = {
     new_title: 'Nuevo botón',
     edit_title: 'Editar el botón',
     no_command: 'Elige un comando para el botón.',
-    scope_devices: 'Dispositivos de esta actividad',
-    other_devices: 'Otros dispositivos',
     on_keypad:
       'El teclado ya tiene esta tecla: el botón conserva su sitio para los mandos antiguos, pero «Más teclas» no lo muestra.',
     variant: 'Estilo',
