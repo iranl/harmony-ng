@@ -1,0 +1,186 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../../lib/i18n/index.svelte';
+import type { LayoutButton } from '../../lib/services/remote-layouts';
+import { lamp, receiver, remoteDevicesFixture, streamer, tv } from '../../test/fixtures/remote';
+import { bindKeys } from './keys';
+import { EDITABLE_KEYS } from './layout';
+import { asKey, legacyKeypadCell } from './layout-edit';
+import { legacyDefaultGrid } from './legacy-layout';
+import { usableSections, webLayout, webRemote, type LayoutSource } from './web-layout';
+
+const scope = [receiver, streamer, tv];
+const source: LayoutSource = {
+  bindings: bindKeys(scope),
+  devices: remoteDevicesFixture,
+  keypadCell: legacyKeypadCell(scope, remoteDevicesFixture),
+};
+const lampToggle = { deviceId: lamp.id, command: 'Toggle' };
+
+/** The remote of activity 1 with these stored layouts. */
+const remoteOf = (layouts: Record<string, unknown>, from = source) =>
+  webRemote(webLayout(layouts as never, 'activity_1', from), from);
+
+/** Each usable section as `title: caption, caption`, an empty slot as `-`. */
+const shown = (remote: ReturnType<typeof remoteOf>) =>
+  usableSections(remote.sections).map(
+    ({ title, keys }) => `${title}: ${keys.map((key) => key?.label ?? '-').join(', ')}`,
+  );
+
+const DEFAULT = [
+  'Playback: Rewind, Play, Fast forward, Replay',
+  'Navigation: Back, Home, Exit, Menu, Channel up, Channel down',
+  'Other keys: Guide, Info',
+  'Colour keys: Red, Green, Yellow, Blue',
+  'On-screen buttons: Input',
+];
+
+/** The legacy grid of the activity, changed in some slots. */
+const legacy = (cells: Record<number, LayoutButton>) => ({
+  grid: legacyDefaultGrid(scope).map((cell, slot) => cells[slot] ?? cell),
+});
+const slotOf = (role: 'guide' | 'mute') => EDITABLE_KEYS.get(role)!;
+
+describe('the web remote’s layout', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('makes a default of the keys the devices have, with the whole block', () => {
+    const remote = remoteOf({});
+
+    expect(shown(remote)).toEqual(DEFAULT);
+    expect(Object.values(remote.block!).map(({ label }) => label)).toEqual([
+      'Up',
+      'Left',
+      'OK',
+      'Right',
+      'Down',
+      'Volume down',
+      'Mute',
+      'Volume up',
+    ]);
+  });
+
+  it('is the same default for a legacy layout never edited', () => {
+    expect(shown(remoteOf({ activity_1: legacy({}) }))).toEqual(DEFAULT);
+    const every = { grid: legacyDefaultGrid(remoteDevicesFixture) };
+    expect(shown(remoteOf({ activity_1: every }))).toEqual(DEFAULT);
+  });
+
+  it('keeps the buttons and the changed keys of a legacy layout, in the new arrangement', () => {
+    const remote = remoteOf({
+      activity_1: legacy({
+        [slotOf('mute')]: asKey({ ...lampToggle, variant: 'warning' }, 'mute'),
+        [slotOf('guide')]: asKey(
+          { ...lampToggle, label: 'Lights', variant: 'danger', holdRepeat: true },
+          'guide',
+        ),
+        // Slots the legacy default leaves empty.
+        9: {
+          deviceId: receiver.id,
+          command: 'InputHdmi1',
+          label: 'Console',
+          variant: 'accent',
+          holdRepeat: true,
+        },
+        39: { deviceId: tv.id, command: 'PowerToggle', label: 'TV power' },
+      }),
+    });
+
+    expect(remote.block!.mute).toMatchObject({ role: 'mute', label: 'Toggle' });
+    expect(remote.block!.mute.tint).toBeUndefined();
+    expect(shown(remote)).toContain('Other keys: Lights, Info');
+    expect(remote.key('guide')).toMatchObject({
+      label: 'Lights',
+      tint: 'red',
+      repeats: true,
+      binding: { device: lamp },
+    });
+    const buttons = remote.sections.at(-1)!;
+    expect(buttons.title).toBe('On-screen buttons');
+    expect(buttons.keys.map((key) => [key?.label, key?.tint, key?.repeats])).toEqual(
+      expect.arrayContaining([
+        ['Console', 'green', true],
+        ['TV power', undefined, false],
+      ]),
+    );
+    expect(buttons.keys.map((key) => key?.label).indexOf('Console')).toBeLessThan(
+      buttons.keys.map((key) => key?.label).indexOf('TV power'),
+    );
+  });
+
+  it('gives a changed key no colour when it has the style of its legacy slot', () => {
+    // The legacy default draws PLAY with the accent style, which nobody chose.
+    const play = EDITABLE_KEYS.get('play')!;
+    const cell = { ...lampToggle, variant: 'accent' };
+    const remote = remoteOf({ activity_1: legacy({ [play]: asKey(cell, 'play') }) });
+
+    expect(remote.key('play')).toMatchObject({ label: 'Toggle', tint: undefined });
+  });
+
+  it('reads the new record alone once there is one, and an empty one as the default', () => {
+    const activity_1 = legacy({ 9: { ...lampToggle, label: 'Lamp' } });
+
+    expect(shown(remoteOf({ activity_1, web_activity_1: {} }))).toEqual(DEFAULT);
+    expect(
+      shown(
+        remoteOf({
+          activity_1,
+          web_activity_1: {
+            sections: [
+              { preset: 'playback', keys: [{ key: 'rewind' }, null, { key: 'play' }, null] },
+              { title: 'My lights', keys: [{ ...lampToggle, label: 'Lamp 2' }] },
+              { title: 'Empty', keys: [null, null] },
+            ],
+          },
+        }),
+      ),
+    ).toEqual(['Playback: Rewind, -, Play', 'My lights: Lamp 2']);
+  });
+
+  it('leaves a gap for a key whose device or command is gone, so the others stay in place', () => {
+    const keys = [
+      { deviceId: '9999', command: 'Power', label: 'Gone' },
+      { key: 'pause' },
+      { key: 'play', deviceId: '9999', command: 'Play' },
+    ];
+
+    // Pause has no command here; Play goes back to the app's own command.
+    expect(shown(remoteOf({ web_activity_1: { sections: [{ title: 'A', keys }] } }))).toEqual([
+      'A: -, -, Play',
+    ]);
+  });
+
+  it('does not fail on a record it cannot read', () => {
+    const records = [
+      null,
+      'text',
+      { block: 3, sections: 'x' },
+      { block: { keys: { mute: 'x' } }, sections: [1, null, {}, { keys: 5 }] },
+      { sections: [{ preset: 'constructor', title: 4, keys: [7, 'a', {}, { key: 'warp' }] }] },
+    ];
+    for (const web_activity_1 of records) {
+      const remote = remoteOf({ web_activity_1 });
+      expect(remote.block!.mute.label).toBe('Mute');
+      expect(shown(remote).length).toBeOneOf([0, DEFAULT.length]);
+    }
+  });
+
+  it('gives the keyboard no key of a hidden block, and the shown key for the others', () => {
+    const remote = remoteOf({
+      web_activity_1: {
+        block: { hidden: true },
+        sections: [{ title: '', keys: [{ key: 'back', ...lampToggle }, { key: 'mute' }] }],
+      },
+    });
+
+    expect(remote.block).toBeNull();
+    expect(remote.sections[0]!.title).toBeNull();
+    expect(remote.key('up')).toBeNull();
+    // In the grid, a key of the block is there again.
+    expect(remote.key('mute')?.binding?.device).toBe(receiver);
+    expect(remote.key('back')?.binding?.device).toBe(lamp);
+    // Not shown, it sends what the devices have.
+    expect(remote.key('play')?.binding?.device).toBe(streamer);
+  });
+});

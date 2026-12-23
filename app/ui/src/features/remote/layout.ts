@@ -1,5 +1,5 @@
 import { commandOf } from '../../lib/services/devices';
-import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
+import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import {
   commandKeyName,
@@ -37,6 +37,9 @@ const TINTS: ReadonlyMap<unknown, KeyColour> = new Map([
   ['danger', 'red'],
 ]);
 
+/** The colour a saved style is drawn in; undefined for the dark one, or one the app does not know. */
+export const tintOf = (variant: unknown): KeyColour | undefined => TINTS.get(variant);
+
 /**
  * A saved button as a key, or null when its device or its command is no longer on the Hub. Names
  * match as the legacy engine matched them; among one name on several transports of a combined
@@ -65,7 +68,7 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     label,
     binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
     repeats: button.holdRepeat ?? holdRepeats(command, label),
-    tint: TINTS.get(button.variant),
+    tint: tintOf(button.variant),
   };
 }
 
@@ -128,21 +131,6 @@ export function savedKeypadKeys(
 }
 
 /**
- * The keys with those the saved grid changes over them, for a layout that is the whole remote
- * (given `keypadCell`); the keys as they are otherwise.
- */
-export function withSavedKeys(
-  bindings: KeyBindings,
-  grid: readonly (LayoutButton | null | undefined)[] | undefined,
-  devices: readonly Device[],
-  keypadCell?: (button: LayoutButton, slot: number) => boolean,
-): KeyBindings {
-  return keypadCell && grid
-    ? { ...bindings, ...savedKeypadKeys(grid, devices, keypadCell) }
-    : bindings;
-}
-
-/**
  * Whether two keys send one command. A combined device can name two commands alike, one per
  * transport: their ids tell them apart.
  */
@@ -196,23 +184,18 @@ export function onScreenSlots(
 }
 
 /**
- * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
- * buttons in their order (onScreenSlots()). A layout with none left, or none saved, gives the
- * buttons of the default layout instead.
+ * The on-screen buttons the user saved in a legacy grid, in their order (onScreenSlots()): none
+ * when it is still an older legacy default, never edited.
  */
-export function onScreenKeys(
-  layout: RemoteLayout | undefined,
+export function savedButtons(
+  grid: readonly (LayoutButton | null)[],
   devices: readonly Device[],
   bindings: KeyBindings,
   options: OnScreenOptions = {},
-): RemoteKey[] {
-  const grid = layout?.grid ?? [];
-  const saved = isOldActivityDefault(grid, devices)
+): LayoutButton[] {
+  return isOldActivityDefault(grid, devices)
     ? []
-    : onScreenSlots(grid, devices, bindings, options).flatMap(
-        (slot) => savedKey(grid[slot]!, devices) ?? [],
-      );
-  return saved.length > 0 ? saved : defaultOnScreenKeys(bindings, options.split);
+    : onScreenSlots(grid, devices, bindings, options).map((slot) => grid[slot]!);
 }
 
 /** The on-screen buttons of a remote without a saved layout, or with none left in it. */

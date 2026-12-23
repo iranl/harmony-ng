@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Icon from '../../lib/components/Icon.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
+  import { keyIcon } from './key-icons';
   import { KeyPress } from './key-press';
-  import { keyTarget, type KeyColour, type RemoteKey } from './keys';
+  import { KEY_COLOURS, keyTarget, type RemoteKey } from './keys';
 
   /**
    * One key of the remote (docs/UI_DESIGN.md 8, 10.1): a button named by its caption, which sends
@@ -11,20 +13,20 @@
   interface Props {
     key: RemoteKey;
     sender: Pick<CommandSender, 'send'>;
-    /** `key` a keypad key, `round` OK, `segment` a part of the D-pad ring or of a rocker. */
+    /** `key` a keypad key, `round` OK, `segment` a part of the D-pad ring. */
     shape?: 'key' | 'round' | 'segment';
-    /** The bar of a colour key; a saved button's own colour is `key.tint`. */
-    colour?: KeyColour;
     /** What the key sends, for the status line while a mouse is over it; null when it leaves. */
     onpreview?: (text: string | null) => void;
-    /** The key's face; its caption when left out. */
+    /** The key's face; its icon or its caption when left out. */
     children?: Snippet;
   }
 
-  let { key, sender, shape = 'key', colour, onpreview, children }: Props = $props();
+  let { key, sender, shape = 'key', onpreview, children }: Props = $props();
 
   let element = $state<HTMLButtonElement>();
   let pressed = $state(false);
+
+  const icon = $derived(keyIcon(key));
 
   const press = $derived(
     new KeyPress(async (action) => {
@@ -113,7 +115,7 @@
   class:pressed
   class:repeats={key.repeats}
   data-shape={shape}
-  data-colour={colour}
+  data-colour={KEY_COLOURS.find((colour) => colour === key.role)}
   data-tint={key.tint}
   aria-label={key.label}
   disabled={key.binding === null}
@@ -126,7 +128,11 @@
   onclick={click}
   oncontextmenu={(event) => event.preventDefault()}
 >
-  {#if children}{@render children()}{:else}<span class="caption">{key.label}</span>{/if}
+  {#if children}{@render children()}{:else if icon}<Icon paths={icon} />{:else}<span
+      class="caption"
+    >
+      {key.label}
+    </span>{/if}
 </button>
 
 <style>

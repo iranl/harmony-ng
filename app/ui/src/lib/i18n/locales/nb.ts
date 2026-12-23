@@ -1751,7 +1751,6 @@ const nb: Catalog = {
     keypad_hint:
       'Piltastene flytter, Enter er OK, Tilbaketast er Tilbake; medietastene spiller av, pauser og spoler.',
     volume_overline: 'Vol',
-    channel_overline: 'Kan',
     modes: 'Fjernkontrollmodus',
     mode_buttons: 'Knapper',
     mode_keyboard: 'Tastatur',

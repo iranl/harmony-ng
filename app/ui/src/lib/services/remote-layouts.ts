@@ -42,6 +42,9 @@ export function layoutKey(scope: 'activity' | 'device', id: string): string {
   return `${scope}_${id}`;
 }
 
+/** The key of the web remote's own layout, beside the legacy one of `key` (docs/API.md 7.6). */
+export const webLayoutKey = (key: string): string => `web_${key}`;
+
 /**
  * `POST /api/ui-remote-layout` for one layout, or none to go back to the default: the Hub stores
  * the whole body as one file, so the other layouts are read first and sent back as they were. A

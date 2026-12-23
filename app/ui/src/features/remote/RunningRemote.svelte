@@ -3,7 +3,7 @@
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import fixIcon from '@phosphor-icons/core/assets/regular/wrench.svg?raw';
-  import { tick, type Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -29,7 +29,7 @@
   import { isOldActivityDefault } from './legacy-layout';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { expandedWindow, wideWindow } from './wide-window.svelte';
+  import { expandedWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
@@ -53,9 +53,10 @@
     /** Reads the activity's layout; the keys send with it too. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     sender?: CommandSender;
-    /** More keys beside the keypad, from 1100 px (section 6.1). */
-    wide?: { readonly current: boolean };
-    /** No header of its own, from 840 px: the activity bar has it (section 6.1). */
+    /**
+     * From 840 px (section 6.1): no header of its own, as the activity bar has it, and the grid of
+     * keys beside the block.
+     */
     expanded?: { readonly current: boolean };
     /**
      * Editing the on-screen buttons and sending the whole start sequence again are for admins
@@ -73,7 +74,6 @@
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
-    wide = wideWindow(),
     expanded = expandedWindow(),
     canEdit = false,
   }: Props = $props();
@@ -108,12 +108,14 @@
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
   let editButton = $state<HTMLButtonElement>();
 
-  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
-  async function closeEditor(): Promise<void> {
-    editing = false;
-    await tick();
-    editButton?.focus();
-  }
+  // Done gives the focus back to Edit, which shows (or is enabled) again with the keypad, once the
+  // layout was read.
+  let edited = $state(false);
+  $effect(() => {
+    if (!edited || editing || !editButton) return;
+    edited = false;
+    editButton.focus();
+  });
 </script>
 
 <div class="running">
@@ -168,7 +170,10 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => void closeEditor()}
+      onclose={() => {
+        editing = false;
+        edited = true;
+      }}
     />
   {:else}
     <ActivityStates {devices} {hub} />
@@ -182,7 +187,7 @@
       numberDevice={mapped.numberDevice}
       {http}
       {sender}
-      {wide}
+      wide={expanded}
       moreActions={(canEdit || canFix) && expanded.current ? actions : undefined}
     />
     {#if visibleDevices.length}
