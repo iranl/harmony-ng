@@ -623,6 +623,10 @@ const es: Catalog = {
     repeats_more: 'Más repeticiones',
     repeats_hint:
       'Se guarda con el comando: una pulsación envía las repeticiones ajustadas en el dispositivo.',
+    repeats_once_hint:
+      'Este código no tiene parte de repetición: una pulsación lo envía una vez, sean cuales sean las repeticiones.',
+    let_repeat_hint: 'Algunos dispositivos ignoran un código enviado una sola vez.',
+    let_repeat: 'Permitir que se repita',
     port_label: 'Puerto emisor',
     test: 'Probar',
     code_sent: 'Código enviado.',

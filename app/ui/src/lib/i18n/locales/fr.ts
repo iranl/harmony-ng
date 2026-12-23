@@ -630,6 +630,10 @@ const fr: Catalog = {
     repeats_more: 'Plus de répétitions',
     repeats_hint:
       'Gardé avec la commande : un appui envoie les répétitions réglées sur l’appareil.',
+    repeats_once_hint:
+      'Ce code n’a pas de partie répétée : un appui l’envoie une fois, quelles que soient les répétitions.',
+    let_repeat_hint: 'Certains appareils ignorent un code envoyé une seule fois.',
+    let_repeat: 'Le laisser se répéter',
     port_label: 'Port d’émission',
     test: 'Tester',
     code_sent: 'Code envoyé.',
