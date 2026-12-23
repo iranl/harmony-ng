@@ -2835,7 +2835,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "es": [
     "b25.typing",
@@ -5674,7 +5684,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "fr": [
     "b25.typing",
@@ -8514,7 +8534,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "it": [
     "b25.typing",
@@ -11353,7 +11383,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "nl": [
     "b25.typing",
@@ -14193,7 +14233,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "nb": [
     "b25.typing",
@@ -17129,7 +17179,17 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ],
   "nn": [
     "b25.typing",
@@ -20065,6 +20125,16 @@
     "remote_plugins.version",
     "remote_plugins.no_answer",
     "remote_plugins.space",
-    "remote_plugins.no_room"
+    "remote_plugins.no_room",
+    "update.rolled_back",
+    "update.rolled_back_hub_daemon",
+    "update.rolled_back_hub_rf",
+    "update.rolled_back_hub_btstack",
+    "update.rolled_back_restarts",
+    "update.rolled_back_starts",
+    "update.rolled_back_unknown",
+    "update.rolled_back_lost",
+    "updates.skipped_rolled_back",
+    "updates.nothing_new"
   ]
 }
