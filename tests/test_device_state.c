@@ -1681,7 +1681,8 @@ static void test_view(void) {
     bt("00:11:22:33:44:55", 1, NULL, t, 1, t);
     device_state_command("21", NULL, SR_CMD_ON, 0, 0);
     device_state_view("21", &v);
-    CHECK(v.on_ms == ent("21")->rule.power.ms && v.on_ms, "when the Hub last sent it a power on");
+    CHECK(v.on_ms == 0 && v.power_ms == ent("21")->rule.power.ms && v.power_ms && !v.power_late,
+          "a power on to a device that is on did not switch it on");
     bt("00:11:22:33:44:55", 0, "host", t + 1000, 1, t + 1000);
     s_changed = 0;
     pthread_mutex_lock(&g_lock);
@@ -1723,6 +1724,13 @@ static void test_view(void) {
     g_last_on.ms_was = 5;
     device_state_command_failed(seq);
     CHECK(device_state_last_on_ms() > 5, "a later one is not forgotten then");
+    rep(9100, 19, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 400000);
+    g_last_on.ms = 5;
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "a power on to a device that is on is none");
+    device_state_command("20", NULL, SR_CMD_INPUT, 7, 0);
+    device_state_view("20", &v);
+    CHECK(v.input_ms == ent("20")->rule.input.ms && v.input_ms && v.power_ms, "when the last commands went out");
 }
 
 int main(void) {

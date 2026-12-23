@@ -15,6 +15,9 @@
  * A toggle leads to the opposite of the state, or of what the last power command leads to while the
  * state does not count; the activity machine says itself which way its own go.
  * A Bluetooth link is live: never older than a command.
+ * A command that leads where a state that counts already is (a power on to a device that is on) changes
+ * nothing: the state still counts (sr_cmd_t.kept). When the source then says the opposite, it was late:
+ * the device was not there, and the command did switch it (sr_cmd_t.late).
  *
  * Pure: the caller holds the lock and gives the time (CLOCK_MONOTONIC ms). device_state.c keeps one
  * state_rule_t per device, in RAM; device_state_view() is what the machine reads.
@@ -42,6 +45,9 @@ typedef struct {
     uint32_t want; /* what it leads to: a power (SR_OFF, SR_ON) or an input key; 0: cannot tell */
     uint32_t was;  /* cannot tell: the value it is compared with, 0 while none was seen */
     uint8_t done;  /* the state has agreed (or changed) since */
+    uint8_t kept;  /* the state said so already: it still counts */
+    uint8_t late;  /* it did not: a value read after the command said the opposite */
+    long long kept_on_ms; /* kept: sr_on_ms() before it */
 } sr_cmd_t;
 enum { SR_OFF = 1, SR_ON = 2 };
 
@@ -71,6 +77,10 @@ static inline int sr_counts(const sr_cmd_t *cmd, long long now) {
 
 static inline void sr_seen_value(sr_cmd_t *cmd, uint32_t value) {
     if (!cmd->ms || cmd->done || !value) return;
+    if (cmd->kept && value != cmd->want) {
+        cmd->kept = 0;
+        cmd->late = 1;
+    }
     if (cmd->want) cmd->done = value == cmd->want;
     else if (!cmd->was) cmd->was = value;
     else cmd->done = value != cmd->was;
@@ -97,14 +107,15 @@ static inline int sr_usable(const state_rule_t *r, const sr_state_t *s, long lon
     if (s->link) {
         if (power < 0 && r->power.ms && r->power.want == SR_OFF && r->power.done) return 0;
     } else if (s->read_ms <= r->power.ms) {
-        return -1;
+        if (!r->power.kept) return -1;
+        power_ok = 1;
     }
     if (!power_ok) {
         if (power >= 0 || s->input) *until = r->power.ms + STATE_RULE_ASIDE_MS;
         return -1;
     }
-    if (s->input && s->read_ms > r->input.ms) {
-        if (sr_counts(&r->input, now)) *input = s->input;
+    if (s->input && (s->read_ms > r->input.ms || r->input.kept)) {
+        if (s->read_ms <= r->input.ms || sr_counts(&r->input, now)) *input = s->input;
         else *until = r->input.ms + STATE_RULE_ASIDE_MS;
     }
     return power;
@@ -116,8 +127,11 @@ static inline int sr_same_macro(const sr_cmd_t *last, uint32_t want, unsigned ma
     return macro && last->ms && last->want && (!want || want == last->want) && (int)(last->seq - macro) >= 0;
 }
 
-/* When the Hub's last power command went out (the last key of a macro), unless it was a power off: 0 */
-static inline long long sr_on_ms(const state_rule_t *r) { return r->power.want == SR_OFF ? 0 : r->power.last_ms; }
+/* When the Hub last switched the device on, or may have (the last key of a macro): 0 after a power off. A
+ * power on to a device that was on is none. */
+static inline long long sr_on_ms(const state_rule_t *r) {
+    return r->power.want == SR_OFF ? 0 : r->power.kept ? r->power.kept_on_ms : r->power.last_ms;
+}
 
 /* The last time the Hub switched any device on, or may have: also one without a state source */
 typedef struct {
@@ -143,26 +157,31 @@ static inline int sr_command(state_rule_t *r, sr_kind_t kind, uint32_t input, co
                              unsigned seq, unsigned macro) {
     if (kind == SR_CMD_NONE) return 0;
     sr_cmd_t c;
+    uint32_t in;
+    long long until;
+    int known = sr_usable(r, s, now, &in, &until);
     memset(&c, 0, sizeof(c));
     c.ms = c.last_ms = now;
     c.seq = seq;
     if (kind == SR_CMD_INPUT) {
         if (sr_same_macro(&r->input, input, macro)) return 0;
         c.want = input;
+        c.kept = input && in == input;
         if (!input) c.was = s->input;
         r->input_was = r->input;
         r->input = c;
         return 1;
     }
     if (kind == SR_CMD_TOGGLE) {
-        uint32_t in;
-        long long until;
-        int known = sr_usable(r, s, now, &in, &until);
         if (known >= 0) c.want = known ? SR_OFF : SR_ON;
         else if (r->power.want && !r->power.done) c.want = r->power.want == SR_ON ? SR_OFF : SR_ON;
         else c.was = s->link && s->power < 0 ? SR_OFF : sr_power_key(s->power);
     } else {
         c.want = kind == SR_CMD_ON ? SR_ON : SR_OFF;
+        c.kept = known == (kind == SR_CMD_ON);
+        c.kept_on_ms = c.kept ? sr_on_ms(r) : 0;
+        /* one after the other to a device whose state was late: neither has been seen to arrive */
+        c.late = r->power.late && !r->power.done && r->power.want == c.want;
     }
     if (sr_same_macro(&r->power, c.want, macro)) {
         r->power.last_ms = now;

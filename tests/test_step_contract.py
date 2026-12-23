@@ -9,8 +9,8 @@ How a sequence step completes and what its failure does (docs/API.md 4.2, docs/A
     nothing; "class" of a command: stored, removed, refused
   - a config file with a "verify" this firmware does not know (a later version's) runs it as sent with
     its delay, and keeps it
-  - verified: the next step waits for the device state (13.4); a device that is on already gets no
-    power on, and its command's event says skipped
+  - verified: the next step waits for the device state (13.4); a device that is on already, and on its
+    input, gets its discrete commands all the same, and nothing waits
   - acked: the next step waits for the web server's, the plugin's or the Bluetooth host's answer; without
     it a plugin's refusal is counted when it comes, and a plugin that never answers changes nothing
   - retry: a refused command goes out once more, only when its class allows it; no answer is not a
@@ -381,10 +381,11 @@ def runs(hub, cfg, plugin, fake):
     # Power Off switched nothing: the device is always on, and has not been told anything since
     ws.drain()
     t = run("40")
-    check(t is not None and t < 0.6 and paths()[0] == "/ok", "on, and on that input: neither is sent", (t, paths()))
+    check(t is not None and t < 0.6 and paths()[:3] == ["/on", "/aux", "/ok"],
+          "on, and on that input: both are sent, without a wait for the state", (t, paths()))
     _, frames = ws.wait_for("activity_progress", 5, lambda m: m.get("desc") == "Transition completed")
-    check(event(frames, "PowerOn") == [("skipped", "already on")] and
-          event(frames, "Aux") == [("skipped", "already on HDMI 1")], "their events say why", frames)
+    check(event(frames, "PowerOn") == [("verified", None)] and event(frames, "Aux") == [("verified", None)],
+          "their events say that the state shows it", frames)
     # a key of a remote switched it off, and the source still shows the old value: it goes out, and fails
     hub.http_post("/api/ir-send", {"deviceId": "65", "command": "PowerOff"})
     time.sleep(1.1)

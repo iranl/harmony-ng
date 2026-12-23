@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HubHttpClient } from '../../../lib/services/http';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
@@ -27,6 +27,10 @@ const ticked = () =>
     .map((box) => box.parentElement?.textContent?.trim());
 
 describe('IrLabScreen', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('ticks every command of the first device, and sends the ones left ticked in order', async () => {
     const { http } = renderLab();
     await screen.findByRole('combobox', { name: 'Device' });
@@ -102,7 +106,8 @@ describe('IrLabScreen', () => {
   it('stops the run when the screen is left', async () => {
     const { run, unmount } = renderLab();
     await screen.findByRole('combobox', { name: 'Device' });
-    await userEvent.click(screen.getByRole('button', { name: 'Send 3 commands' }));
+    vi.useFakeTimers();
+    await fireEvent.click(screen.getByRole('button', { name: 'Send 3 commands' }));
     expect(run.running).toBe(true);
     expect(screen.getByRole('combobox', { name: 'Device' })).toHaveProperty('disabled', true);
 

@@ -56,8 +56,17 @@ void ui_local_key_used(void);
 bool ui_local_focus(void);
 void ui_clear_panel(void);
 void ui_empty(const char *title, const char *hint, const char *detail);
+/* The press highlight waits this long with the finger still before it shows */
+#define UI_PRESS_DELAY_MS 100
 void ui_press_begin(void);
 void ui_press_cancel(void);
+/* ms until an armed press should show (0: now), -1 when none is waiting */
+int ui_press_wait_ms(uint64_t now_ms);
+/* Shows an armed press once its delay has passed (asks for a frame) */
+void ui_press_tick(uint64_t now_ms);
+/* A tap lifting before the delay: show its press now so the release ink can fade it.
+ * Returns whether a frame is needed. */
+bool ui_press_show_for_tap(void);
 bool ui_press_was_drawn(void);
 bool ui_pressed(int x, int y, int w, int h);
 /* Overlay renderers already hold their own locks, so skip modal checks. */

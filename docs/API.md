@@ -274,6 +274,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
   - `wifi_country`: the stored Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf`), or `""` when unset / default world domain (`00`). Set with `POST /api/wifi-country` or `country` in `POST /api/wifi-save`.
+  - `wifi_ssid`: the name of the Wi-Fi network the Hub is on, written as in `wifi_fallbacks`.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
     (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
@@ -2110,7 +2111,7 @@ Switches to or starts the target activity sequence.
   `GET /api/activity` shows the queued id in `queued` (`null` when none), and so does the
   `activity_state` event (10.8), sent whenever the queue changes.
 - **The device state** (13) decides in every switch, for a device whose state is known: a step whose
-  result it shows already is left out (4.6b), and a device that both activities use and that is off (the
+  result it shows already is left out when sending it could do harm (4.6b), and a device that both activities use and that is off (the
   user switched it off by hand) is powered on.
 - `id` is accepted for `activity`. The body must be JSON.
 - **With `"dry_run": true`** nothing is sent and nothing changes: the answer is the plan of the
@@ -2706,19 +2707,22 @@ use activity Help to retry or switch activities. Check every pair of sources and
 cold start before relying on a profile.
 
 ### 4.6b What the device state leaves out
-Before each step of an activity switch, the Hub looks at the state of the step's device (13). A step
-whose result the state shows already is not sent. It needs no field in the configuration, and a device
-without a state source, or whose state is `unknown`, is handled as if there were no states.
+Before each step of an activity switch, the Hub looks at the state of the step's device (13). A toggle or
+an input menu walk whose result the state shows already is not sent, and a device that is on needs no
+warm-up. Discrete commands always go out: they do no harm, and the state can be late. It needs no field in
+the configuration, and a device without a state source, or whose state is `unknown`, is handled as if
+there were no states (its warm-up always runs).
 
 | Step | State | Action |
 |---|---|---|
-| discrete power on (`PowerOn`, class `power_on`) | `on` | left out |
-| wake key (class `wake`, or a key such as `Home`) in the device's own `powerOnSequence` | `on` | left out |
+| discrete power on (`PowerOn`, class `power_on`) | `on` | sent, without the device's warm-up |
+| wake key (class `wake`, or a key such as `Home`) in the device's own `powerOnSequence` | `on` | sent, without the device's warm-up |
 | discrete power off (`PowerOff`, class `power_off`) | any | sent: "everything off" must work also when the state lags the device |
 | power toggle that is to switch on | `on` | left out |
 | power toggle that is to switch off | `off` | left out |
 | power toggle | `unknown` | as without a state: the Hub goes by what it sent |
-| input (a command an entry of `inputs` names, a menu walk of 4.6a, an option of a Home Assistant input select) | `on` and that input | left out |
+| direct input command (one an entry of `inputs` names, an option of a Home Assistant input select) | any | sent |
+| input menu walk (4.6a) | `on` and that input | left out |
 | any other, also a wake key in the activity's own sequence | any | sent |
 
 - A step left out counts as done. A macro or a menu walk goes as a whole. A `verified` step (4.6) is left
@@ -2729,6 +2733,12 @@ without a state source, or whose state is `unknown`, is handled as if there were
   offs is one sequence, the power ons with the start sequence the other, each with its background steps.
 - A device that was on already needs no warm-up: the `Warmup delay` step is as long as the longest warm-up
   of the devices that were switched on.
+- **When that state was late:** if the source says `off` after the power on and then `on` within the warm-up
+  that was left out, the device was off and its input command was lost. The Hub waits the rest of the
+  warm-up and sends the device's last input command again, once, when nothing else is being sent. The
+  activity stays as it is; `sending` of the `activity_state` event (10.8) is true meanwhile, and the commands
+  give their `device_command` events (14). Not when the device or its input was switched meanwhile, nor
+  after a cancel or a power off. Other commands of the start are not sent again.
 - When the Hub switched a device on a moment ago (a key of a remote, a request or the power request of
   one device (4.4b), also a cancelled one, then the start; or a switch that this one takes over), the rest
   of its warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
@@ -2738,8 +2748,9 @@ without a state source, or whose state is `unknown`, is handled as if there were
   go with it give no frame, so step numbers can jump.
 - Help (4.11) and the power request of one device (4.4b) have tables of their own, with the same rules for
   the state.
-- The Hub knows no more than the source: a device switched off with its own remote while its source still
-  says `on` is not switched on by a start until the source has noticed. Start again then, or use Help.
+- The Hub knows no more than the source: a device with only a power toggle that was switched off with its own
+  remote while its source still says `on` is not switched on by a start until the source has noticed. Start
+  again then, or use Help.
 
 **Which state counts.** A state can be older than the Hub's last command to the device, or still show
 the old value after it (a player that Home Assistant polls every 30 s, a probe that needs two failures,
@@ -2747,7 +2758,8 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 `verified` steps and for everything else in this chapter that decides by the state:
 - a state read before the Hub's last power command to the device, whoever asked for it (an activity, a
   remote key, a REST, WebSocket or MQTT client), says nothing about its power and its input; one read before
-  the last input command nothing about its input;
+  the last input command nothing about its input. A command that leads where the state already is (a power on
+  to a device that is on) does not make it old;
 - a state read after the command counts at once when it agrees with the command. One that contradicts it
   counts 45 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
   switched it on). Only a report of the state source agrees, never what the Hub itself thinks its command
@@ -3142,7 +3154,10 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
   different `(transport, plugin)` slots of a Combined device without disambiguation, `POST /api/ir-send`
   and WebSocket `send_command` answer `409 Conflict` (`"Multiple commands match that name; specify commandId or transport"`).
   A request with `"live": true` (a person's press) is not refused: like a remote key, it sends
-  the first match. `commandId` may be passed without `command`.
+  the first match. `commandId` may be passed without `command`. `"keyCode"` may be passed in place
+  of `command` and `commandId` to select the device's command whose `keyCode` (or `raw`) matches
+  case-insensitively (e.g. `"PS3:54"`, see 6.2c); with no match the answer is `404`
+  `"The device has no command with that keyCode"`.
 - **Value (plugin commands)**: `"value": 42` (an integer, or a string holding one; `1.9`,
   `"abc"` or `true` answers `400` "value must be an integer") reaches the plugin as the
   datagram's `value`. A plugin command with `"range": [min, max]` refuses a value outside it with
@@ -3518,7 +3533,10 @@ entered for it: pair it again from the host) or `waiting` (its PIN request is he
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
 `wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
 held host dropped the link). `target` and `remote` are the
-Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` writes the file in
+Bluetooth LE remote, not a host; `state` is that link's state. `classic_input` is present only when a
+Classic Bluetooth HID remote input is registered or being paired:
+`{"scoped_mapping": true, "addr": "AA:BB:CC:DD:EE:FF", "connected": false, "pairing": false}`
+(see 6.2b). `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
 (`tests/bt_status_sample.c`).
 - **Response `200 OK`**:
@@ -3617,6 +3635,49 @@ send `0000`.
 - **Errors**: `400` for a PIN that is not 1 to 16 digits (a JSON number is refused: it loses
   leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
   `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
+
+### 6.2b Classic HID Remote as an input
+#### `POST /api/bt-classic-input`
+
+Registers a Classic Bluetooth HID remote control to the Hub as an input, or forgets it. Pairing needs
+a running remote input plugin whose `remote_definition.transport` is `classic-hid-input-v1` (such as
+`ps3-bd-remote` from the official plugin catalog, `docs/PLUGINS.md`); with none installed, stopped,
+or disabled, pairing returns `409`. Forgetting remains available. One such plugin holds the Hub's
+Classic HID input channel at a time; another waits and starts when the holder stops. Pairing
+parameters (Class of Device, inquiry mode `limited`/`general`, and optional legacy PIN) come from
+the active plugin's `remote_definition.pairing`.
+
+Keys go through the Bluetooth remote map (`POST /api/remote-mapping-save`). A `classic:<button>`
+entry takes priority over the shared `<button>` entry (matching `classic_input.scoped_mapping` in
+`GET /api/bt-status`). Button names come from the active plugin's manifest, not the Hub (for
+example, the `ps3-bd-remote` manifest maps `0x5d` to `back` and `0x0e` to `return`). Admin only,
+like `/api/bt-pairing`.
+
+- **Request Body**: `{"action": "pair"}` (runs an inquiry for a matching Classic HID remote in pairing mode for about 10 s, answers any legacy PIN configured in the plugin's `pairing` metadata, and connects) or `{"action": "forget"}`
+- **Response `200 OK`**: `{"ok": true, "action": "pair"|"forget", "message": "..."}`. Which keys to hold on the remote is the plugin's `remote_definition.pairing_hint`.
+- **Errors**: `400` invalid `action`; `409` no running `classic-hid-input-v1` remote input plugin (on `pair`); `503` Bluetooth is off; `500` could not reach `hub_btstack`
+
+### 6.2c Classic HID Remote passed through to a compatible output device
+
+The Hub also speaks the BD Remote protocol the other way: paired with a PlayStation 3 as Sony's
+BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device command whose code is
+`PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
+(`docs/PLUGINS.md` "Output plugins") defines such a device with every BD remote key.
+
+A remote whose input plugin declares `"code_space": "ps3-bd"` sends those same key codes, so an
+activity can pass it straight through: a binding `"classic:*"` in the remote map
+
+```json
+{"activities": {"4": {"classic:*": {"action": "passthrough", "deviceId": "12"}}}}
+```
+
+sends each Classic HID remote key that has no `classic:<button>` binding of its own to device `12`
+as its own code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"`
+instead of a command name. Like `classic:<button>`, `classic:*` in activity `-1` is the default for
+every activity; an activity's own wins. A key the input plugin does not name, or a code the device
+has no command for (`404`), sends nothing. With an input plugin that does not declare
+`"code_space": "ps3-bd"`, `classic:*` does nothing: its keys use the shared `<button>` entries.
+The BLE remote is not affected.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
@@ -4583,7 +4644,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
-Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more.
+Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save that changes the file gives `config_changed` with `remote_layouts` (10.10).
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
 is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
@@ -4925,6 +4986,10 @@ Scans for nearby 2.4GHz Wi-Fi networks via `wpa_cli -i ath0 scan` and returns de
     ]
   }
   ```
+- `ssid` is the network's real name, as `POST /api/wifi-test` and `POST /api/wifi-save` take it. A
+  name that is not UTF-8 text without control bytes is listed in wpa_cli's escaped form (`Ca\xe9`),
+  as in `wifi_fallbacks` (1.5); the Hub cannot join such a network through this API. An access
+  point that hides its name with zero bytes is listed that way too (`\x00\x00`).
 
 #### `POST /api/wifi-test`
 Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The previous network stays stored below it as a fallback (see `POST /api/wifi-save`), also after a test alone. The answer comes when the test has ended.
@@ -5760,11 +5825,14 @@ With the capability `fsm` a step's frame says more. All of these fields are opti
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
 folders, read once a second):
-`devices`, `activities`, `settings` or `remote_map` (any slot's button map, `remote_slot1_map.json`
-to `remote_slot6_map.json`; the event does not say which). Reload the
+`devices`, `activities`, `settings`, `remote_map` (any slot's button map, `remote_slot1_map.json`
+to `remote_slot6_map.json`; the event does not say which) or `remote_layouts` (the web remote
+layouts, `POST /api/ui-remote-layout`, 7.6; the event does not say which layout). Reload the
 affected inventory over REST. One event names every file seen in that second. A file that is
 written again with the same content, or only touched, gives an event too: the event does not mean
-that the content differs.
+that the content differs. Only `remote_layouts` is named just when the content differs, whoever
+wrote it: a save, an import or a restore. A Hub that does not name it has no `remote_layouts` in
+`config.files` of the snapshot (10.14) either: compare the stored layout before saving there.
 ```json
 {"type": "config_changed", "seq": 19, "ts": 1762387200, "files": ["devices"]}
 ```
@@ -5796,7 +5864,10 @@ only on its release gives one `"tap"` with `"long"`). Calls of
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
 that `slot`, for its tap, press and release. `slot` is present only for a key of an RF remote or
-of a slot. The device command a key results in
+of a slot. `screenButton` is present only for an on-screen button of a touchscreen remote that is
+held (a tap gives no button event): its position, from 0, in the list the remote shows (the
+activity's buttons or its favorites, or the commands of a device page). `button` is then the
+command's name, which can be the same as a key's. The device command a key results in
 also gives a `device_command` event (10.13g).
 ```json
 {
@@ -5938,7 +6009,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "sleep_timer": {"active": false, "activity": null, "minutes": null, "endsAt": null, "remainingS": null},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
-  "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
+  "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000, "remote_layouts": 1762387000}},
   "device_state": [{"device": "5", "source": "bt_link", "available": true, "power": "on", "input": null, "since": 1762387000, "age": 200}],
   "seq": 42,
   "ts": 1762387200

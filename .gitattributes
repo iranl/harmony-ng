@@ -1,4 +1,8 @@
 * text=auto
+# Test fixtures are compared byte for byte (the orchestrator traces of tests/test_orch_trace.c):
+# LF in every checkout, also on Windows, where `text=auto` alone writes CRLF. Binary fixtures stay
+# binary (text=auto), and the rules below still win (*.i2s, ha/ssdp_response.txt).
+tests/fixtures/** text=auto eol=lf
 
 *.md text eol=lf
 *.c text eol=lf

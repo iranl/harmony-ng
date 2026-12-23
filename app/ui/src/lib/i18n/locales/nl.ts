@@ -1070,7 +1070,7 @@ const nl: Catalog = {
       'Opgeslagen script: {script}. De Hub voert geen scripts uit vanaf toetsen van de afstandsbediening: kies een andere actie.',
     preset_navigation: 'Navigatie en volume van een apparaat',
     preset_navigation_detail:
-      "De pijlen, OK, Terug, volume, kanaal en afspelen nemen de gelijknamige commando's van het apparaat.",
+      "De pijlen, OK, Terug, volume, kanaal, afspelen en de kleurtoetsen nemen de gelijknamige commando's van het apparaat.",
     preset_numbers: 'Cijfertoetsen van een apparaat',
     preset_numbers_detail:
       "0 tot 9, het streepje en Enter nemen de cijfercommando's van het apparaat.",
@@ -1244,6 +1244,13 @@ const nl: Catalog = {
     saved: 'Schermknoppen opgeslagen',
     save_failed: 'Kon de schermknoppen niet opslaan: {error}',
     unsaved: 'De schermknoppen zijn nog niet opgeslagen.',
+    changed_elsewhere:
+      'Deze knoppen zijn elders gewijzigd. Laad opnieuw om die wijziging te zien; je niet-opgeslagen wijzigingen gaan dan verloren.',
+    reload: 'Opnieuw laden',
+    replace_title: 'De elders gemaakte wijziging vervangen?',
+    replace_message:
+      'Deze knoppen zijn vanuit een ander venster of een andere app opgeslagen terwijl je bewerkte. Bij het opslaan komen de jouwe ervoor in de plaats.',
+    replace: 'Vervangen',
     new_title: 'Nieuwe knop',
     edit_title: 'Knop bewerken',
     no_command: 'Kies een commando voor de knop.',
@@ -2549,7 +2556,19 @@ const nl: Catalog = {
     unchanged: 'De update is klaar, maar de Hub draait nog versie {version}.',
     repair_failed: 'Het systeem is nog steeds niet geschreven: installeer de update opnieuw.',
     failed: 'De update is mislukt: {error}',
+    rolled_back: 'Versie {version} werkte niet: terug naar {to}.',
+    rolled_back_hub_daemon: 'De Hub-software startte niet of antwoordde niet meer.',
+    rolled_back_hub_rf: 'Het deel dat met de Harmony-afstandsbedieningen praat, werkte niet.',
+    rolled_back_hub_btstack: 'Bluetooth werkte niet.',
+    rolled_back_restarts: 'Een deel van de Hub-software bleef opnieuw starten.',
+    rolled_back_starts:
+      'De Hub is drie keer gestart voordat de nieuwe versie lang genoeg had gewerkt.',
+    rolled_back_unknown: 'De nieuwe versie werkte niet goed.',
+    rolled_back_lost:
+      'De Hub is vanzelf teruggegaan. Instellingen, accounts en wachtwoorden die na de update zijn gewijzigd, zijn weer zoals ervoor. Koppel Bluetooth-apparaten en afstandsbedieningen die je sindsdien hebt gekoppeld opnieuw.',
     timed_out: 'De Hub heeft de update niet afgerond: controleer hem en herstart hem zo nodig.',
+    restart_timed_out:
+      'De Hub is nog niet terug. Wacht nog ongeveer tien minuten, want hij kan vanzelf teruggaan naar de vorige versie, en herstart hem pas daarna.',
     no_restart: 'De Hub is niet aan de update begonnen.',
   },
   updates: {
@@ -2573,6 +2592,7 @@ const nl: Catalog = {
     skipped_kernel6: 'Heeft eerst Linux 6.18 via USB nodig',
     skipped_bundle: 'Alleen te installeren met het releasepakket',
     skipped_sign_in: 'Zet aanmelden aan om plugins te installeren',
+    skipped_rolled_back: 'Werkte de vorige keer niet',
     rebuild: 'Opnieuw bouwen voor deze Hub',
     available: 'Update beschikbaar',
     update: 'Bijwerken',
@@ -2601,6 +2621,7 @@ const nl: Catalog = {
     stopped: 'Gestopt bij {name}',
     in_order: 'Alles op volgorde bijwerken',
     nothing: 'Alles is bijgewerkt.',
+    nothing_new: 'Geen andere update om te installeren.',
     carry_on: 'Doorgaan',
     update_all: 'Alles bijwerken',
     group_hub: '1 · Hub',

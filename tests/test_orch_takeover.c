@@ -42,6 +42,8 @@
  * 22. a toggle device without a state source: what the Hub thinks a toggle did is not a state
  * 23. a power off during a device's warm-up, over infrared (nothing confirms it): a discrete one at
  *     once and again at the end of the warm-up, any other one only then; a next request plans both anew
+ * 24. a discrete power on and an input command are sent whatever the state says, only the warm-up goes; a
+ *     state that was late: the input command again. Built with ORCH_SKIP_DISCRETE=1 too, without this one
  */
 #include <time.h>
 #include <pthread.h>
@@ -111,7 +113,9 @@ int stub_send(const char *device, const char *command, int action) {
  * sequences. spk: Bluetooth, always on. lamp: a toggle, no warm-up. menu: always on, its input is
  * reached through its menu. proj, old, cast: warm-up 2 s; proj's power-off sequence has a discrete
  * power off, old's only keys of its menu; cast (discrete) and dong (a toggle) are Bluetooth hosts. */
-static struct ir_command c_tv[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Hdmi1"}, {.name = "Hdmi2"}};
+static struct ir_command c_tv[] = {{.name = "PowerOn"}, {.name = "PowerOff"}, {.name = "Hdmi1"}, {.name = "Hdmi2"},
+                                   {.name = "Source"}, {.name = "Down"}, {.name = "Ok"}};
+static void tv_power_is(const char *name) { snprintf(c_tv[0].name, sizeof(c_tv[0].name), "%s", name); }
 static struct ir_command c_amp[] = {{.name = "PowerToggle"}, {.name = "Tuner"}, {.name = "Mute"}};
 static struct ir_command c_box[] = {{.name = "Home"}, {.name = "Sleep"}, {.name = "Select"}};
 static struct ir_command c_lamp[] = {{.name = "PowerToggle"}};
@@ -178,6 +182,7 @@ static void step(struct activity_step *steps, int *n, const char *type, const ch
 /* The activities X and Y of section 20: their devices and sequences as the test writes them, "tv/PowerOn:100
  * -:3000 ! lamp/Next:100": a command and its delay, a Delay, the Switched marker. A command with "=5000r"
  * is verified (on, or of an input "Hdmi..." that one) within 5 s; r, q: on_fail retry, ask. */
+static const char *s_x_input; /* the input X selects on the TV, through the menu (s_tv_menu) */
 static struct { const char *id, *devs, *start, *stop; } s_xy[2] = {{"X", "", "", ""}, {"Y", "", "", ""}};
 static void steps_of(struct activity_step *steps, int *n, const char *spec) {
     char buf[512], *save = NULL;
@@ -252,6 +257,10 @@ int load_activity_inventory(struct activity_inventory *inv) {
             snprintf(a->device_ids[a->device_count++], 32, "%s", d);
         steps_of(a->start_steps, &a->start_count, s_xy[i].start);
         steps_of(a->stop_steps, &a->stop_count, s_xy[i].stop);
+        if (i || !s_x_input) continue;
+        snprintf(a->input_targets[0].id, sizeof(a->input_targets[0].id), "tv");
+        snprintf(a->input_targets[0].name, sizeof(a->input_targets[0].name), "%s", s_x_input);
+        a->input_count = 1;
     }
     act(inv, "P", "proj", "old", NULL);
     act(inv, "K", "cast", "dong", NULL);
@@ -264,11 +273,12 @@ int load_activity_inventory(struct activity_inventory *inv) {
 }
 
 static cJSON *s_inputs, *s_profile, *s_tv_inputs;
+static int s_position; /* the Hub's estimate of the input */
 const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
     if (strcmp(id, "tv") == 0) *inputs_out = s_tv_inputs;
-    if (strcmp(id, "menu") != 0) return NULL;
+    if (strcmp(id, s_x_input ? "tv" : "menu") != 0) return NULL;
     *revision = 7;
-    *position = 0;
+    *position = s_position;
     *inputs_out = s_inputs;
     return s_profile;
 }
@@ -364,6 +374,14 @@ static void from(const char *act_id) {
 }
 static int go(const char *act_id) { return orch_switch_activity(act_id, 0, NULL, 0); }
 static int in(const char *act_id) { return strcmp(orch_get_current_activity(), act_id) == 0; }
+
+static long nth(const char *text, int n) {
+    for (int i = 0; i < s_nrec; i++)
+        if (strcmp(s_rec[i].text, text) == 0 && n-- == 0) return (long)(s_rec[i].ms - s_t0);
+    return -1;
+}
+static long gap(const char *a, const char *b) { return at(b) - at(a); }
+static int near(long ms, long want) { return ms >= want - 2 && ms < want + 60; }
 
 /* ---- the scenarios -------------------------------------------------------------------------------- */
 static void t_stop_during_start(void) {
@@ -629,7 +647,9 @@ static void t_state(void) {
     dev_says_at("tv", 1, "", (long long)s_now_ms - 50000, 0);
     go("A");
     run_out();
-    check_sends("send amp/PowerToggle | send tv/Hdmi1", "a TV its source shows on: no power on (the Hub sent it nothing)");
+    check_sends(ORCH_SKIP_DISCRETE ? "send amp/PowerToggle | send tv/Hdmi1" : "send amp/PowerToggle | send tv/PowerOn | send tv/Hdmi1",
+                "a TV its source shows on (the Hub sent it nothing): only its discrete power on goes out");
+    check(gap("send amp/PowerToggle", "send tv/Hdmi1") < 2000, "without its warm-up");
     from("-1");
     go("A");
     run_to("send tv/PowerOn");
@@ -669,8 +689,8 @@ static void t_state(void) {
     state("tv", 1);
     go("A");
     run_out();
-    check(count("send tv/PowerOn") == 0 && count("skipped tv/PowerOn: already on") == 1,
-          "a switch that takes nothing over: no power on for a TV that is on");
+    check(count("send tv/PowerOn") == !ORCH_SKIP_DISCRETE && count("skipped tv/PowerOn: already on") == ORCH_SKIP_DISCRETE &&
+          gap("send amp/PowerToggle", "send tv/Hdmi1") < 2000, "a switch that takes nothing over: no warm-up for a TV that is on");
     /* devices a switch before the last one left on: the state decides for them too */
     for (int k = 0; k < 2; k++) {
         from("A");
@@ -1538,9 +1558,10 @@ static void t_plan_state(void) {
         state("tv", 1);
         go("A");
         run_out();
-        check(count("send tv/PowerOn") == (k == 0),
-              k == 0 ? "a Power Off, the old on once more, a start: the TV is powered on"
-              : k == 1 ? "off, then on by hand: no power on"
+        check(count("send tv/PowerOn") == (k == 0 || !ORCH_SKIP_DISCRETE) &&
+              (at("send tv/Hdmi1") - nth("send amp/PowerToggle", 1) < 2000) == (k > 0),
+              k == 0 ? "a Power Off, the old on once more, a start: the TV is powered on, and warms up"
+              : k == 1 ? "off, then on by hand: no warm-up"
                        : "on again more than 45 s after the Power Off: it counts");
     }
     from("A");
@@ -1678,8 +1699,6 @@ static void x_is(const char *devs, const char *start) {
     s_xy[0].start = start;
     s_xy[0].stop = "";
 }
-static long gap(const char *a, const char *b) { return at(b) - at(a); }
-static int near(long ms, long want) { return ms >= want - 2 && ms < want + 60; }
 static int json_count(const char *js, const char *text) {
     int n = 0;
     for (const char *p = js; (p = strstr(p, text)); p++) n++;
@@ -1689,15 +1708,16 @@ static int json_count(const char *js, const char *text) {
 static void t_goes_with(void) {
     printf("[-] 20. what goes with a step that the state leaves out\n");
     static char js[16384];
+    tv_power_is("PowerToggle"); /* here the TV has a toggle: a discrete power on is always sent (24) */
     static const struct { const char *what, *start; int tv, lamp; long want; } delays[] = {
         /* lamp/Next after lamp/PowerToggle, or after the start when the state leaves that out too */
-        {"a Delay for two devices, one of them was on: it stays", "lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100", 1, 0, 3200},
-        {"the other way round", "tv/PowerOn:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 1, 0, 3100},
-        {"both were on: it goes", "lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100", 1, 1, 0},
-        {"one behind another Delay: both stay", "lamp/PowerToggle:100 -:1000 tv/PowerOn:100 -:3000 lamp/Next:100", 1, 0, 4200},
-        {"two Delay steps: they stay", "lamp/PowerToggle:100 tv/PowerOn:100 -:1000 -:2000 lamp/Next:100", 1, 0, 3200},
-        {"any command counts", "lamp/PowerToggle:100 -:500 menu/Ok:100 tv/PowerOn:100 -:2000 lamp/Next:100", 1, 0, 2800},
-        {"also one to another device", "menu/Ok:100 tv/PowerOn:100 -:2000 lamp/PowerToggle:100 lamp/Next:100", 1, 1, 2300},
+        {"a Delay for two devices, one of them was on: it stays", "lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100", 1, 0, 3200},
+        {"the other way round", "tv/PowerToggle:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 1, 0, 3100},
+        {"both were on: it goes", "lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100", 1, 1, 0},
+        {"one behind another Delay: both stay", "lamp/PowerToggle:100 -:1000 tv/PowerToggle:100 -:3000 lamp/Next:100", 1, 0, 4200},
+        {"two Delay steps: they stay", "lamp/PowerToggle:100 tv/PowerToggle:100 -:1000 -:2000 lamp/Next:100", 1, 0, 3200},
+        {"any command counts", "lamp/PowerToggle:100 -:500 menu/Ok:100 tv/PowerToggle:100 -:2000 lamp/Next:100", 1, 0, 2800},
+        {"also one to another device", "menu/Ok:100 tv/PowerToggle:100 -:2000 lamp/PowerToggle:100 lamp/Next:100", 1, 1, 2300},
     };
     for (int tail = 0; tail < 2; tail++) {
         for (int i = 0; i < N(delays); i++) {
@@ -1712,12 +1732,12 @@ static void t_goes_with(void) {
             long ms = delays[i].lamp ? at("send lamp/Next") - t0 : gap("send lamp/PowerToggle", "send lamp/Next");
             char what[160];
             snprintf(what, sizeof(what), "%s%s", delays[i].what, tail ? " (tail)" : "");
-            check(near(ms, delays[i].want) && count("send tv/PowerOn") == 0, what);
+            check(near(ms, delays[i].want) && count("send tv/PowerToggle") == 0, what);
             if (!near(ms, delays[i].want)) printf("      %ld ms, %ld expected\n", ms, delays[i].want);
         }
         s_macros[0] = "lamp/PowerToggle Code -500 Ok";
-        x_is("spk", tail ? "! lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100"
-                         : "lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100");
+        x_is("spk", tail ? "! lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100"
+                         : "lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100");
         state("tv", 1);
         state("lamp", 0);
         go("X");
@@ -1747,11 +1767,11 @@ static void t_goes_with(void) {
         }
         go("X");
         run_out();
-        check(count("send tv/PowerOn") == 0 && near(at("send tv/Hdmi1") - t0, k ? 0 : 2100),
+        check(count("send tv/PowerToggle") == 0 && near(at("send tv/Hdmi1") - t0, k ? 0 : 2100),
               k ? "it is up when its warm-up is over" : "a device switched on 1 s ago: what is left of its delay and warm-up");
     }
     for (int tail = 0; tail < 2; tail++) {
-        x_is("spk", tail ? "! tv/PowerOn:100 -:1000 -:2000 tv/Hdmi1:100" : "tv/PowerOn:100 -:1000 -:2000 tv/Hdmi1:100");
+        x_is("spk", tail ? "! tv/PowerToggle:100 -:1000 -:2000 tv/Hdmi1:100" : "tv/PowerToggle:100 -:1000 -:2000 tv/Hdmi1:100");
         run_ms(1);
         device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
         state("tv", 1);
@@ -1759,11 +1779,11 @@ static void t_goes_with(void) {
         long t0 = (long)(s_now_ms - s_t0);
         go("X");
         run_out();
-        check(count("send tv/PowerOn") == 0 && near(at("send tv/Hdmi1") - t0, 1600),
+        check(count("send tv/PowerToggle") == 0 && near(at("send tv/Hdmi1") - t0, 1600),
               tail ? "the rest of the Delay steps after the power on (tail)" : "the rest of the Delay steps after the power on");
     }
     /* what is left of all of them, for any device switched on just now, with a state source or without */
-    static const char *const both = "lamp/PowerToggle:100 -:500 tv/PowerOn:100 -:3000 lamp/Next:100";
+    static const char *const both = "lamp/PowerToggle:100 -:500 tv/PowerToggle:100 -:3000 lamp/Next:100";
     for (int tail = 0; tail < 2; tail++) {
         char spec[128];
         snprintf(spec, sizeof(spec), "%s%s", tail ? "! " : "", both);
@@ -1780,8 +1800,8 @@ static void t_goes_with(void) {
         check(near(at("send lamp/Next") - t0, 2700), tail ? "a key 1 s before the start: the rest of both Delay steps (tail)"
                                                          : "a key 1 s before the start: the rest of both Delay steps");
         for (int known = 0; known < 2; known++) {
-            x_is("lamp tv", tail ? "! lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100"
-                                 : "lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100");
+            x_is("lamp tv", tail ? "! lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100"
+                                 : "lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100");
             s_xy[1] = s_xy[0];
             s_xy[1].id = "Y";
             state("tv", 1);
@@ -1797,9 +1817,9 @@ static void t_goes_with(void) {
                         : "also of a device without a state source");
         }
     }
-    x_is("spk", "! tv/PowerOn:100 -:3000 lamp/PowerToggle:100 lamp/Next:100");
+    x_is("spk", "! tv/PowerToggle:100 -:3000 lamp/PowerToggle:100 lamp/Next:100");
     state("lamp", 1);
-    state("tv", 1);
+    state("tv", 0);
     device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
     state("tv", 1);
     run_ms(495);
@@ -1834,8 +1854,8 @@ static void t_goes_with(void) {
     run_out();
     check(near(at("send lamp/Next") - t0, 6995), "two steps of a tail left out one after the other: not later than planned");
     s_xy[1].stop = "";
-    x_is("spk", "! tv/PowerOn:100 -:3000 lamp/PowerToggle:100 -:500 amp/PowerToggle:100 -:500 lamp/Next:100");
-    state("tv", 1);
+    x_is("spk", "! tv/PowerToggle:100 -:3000 lamp/PowerToggle:100 -:500 amp/PowerToggle:100 -:500 lamp/Next:100");
+    state("tv", 0);
     state("amp", 1);
     state("lamp", 1);
     device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
@@ -1852,28 +1872,28 @@ static void t_goes_with(void) {
     s_xy[1].start = "";
     state("lamp", 1);
     go("Y");
-    run_to("send tv/PowerOn");
+    run_to("send tv/PowerToggle");
     go("X");
     run_out();
-    check(near(gap("send tv/PowerOn", "send tv/Hdmi1"), 3200), "a switch that takes over: the rest of the warm-up and the delay before it");
+    check(near(gap("send tv/PowerToggle", "send tv/Hdmi1"), 3200), "a switch that takes over: the rest of the warm-up and the delay before it");
     x_is("tv amp lamp", "tv/Hdmi1:100");
     state("amp", 1);
     go("Y");
-    run_to("send tv/PowerOn");
+    run_to("send tv/PowerToggle");
     go("X");
     run_out();
-    check(count("send lamp/PowerToggle") == 1 && near(gap("send tv/PowerOn", "send tv/Hdmi1"), 3300), "also when another device is switched on");
+    check(count("send lamp/PowerToggle") == 1 && near(gap("send tv/PowerToggle", "send tv/Hdmi1"), 3300), "also when another device is switched on");
     x_is("tv", "tv/Hdmi1:100");
     s_xy[1].devs = "tv amp";
     s_xy[1].start = "-:3000";
     state("amp", 0);
     go("Y");
-    run_to("send tv/PowerOn");
+    run_to("send tv/PowerToggle");
     go("X");
     run_out();
-    check(count("send amp/PowerToggle") == 0 && near(gap("send tv/PowerOn", "send tv/Hdmi1"), 3200), "and when a power off before it is left out");
+    check(count("send amp/PowerToggle") == 0 && near(gap("send tv/PowerToggle", "send tv/Hdmi1"), 3200), "and when a power off before it is left out");
     s_xy[1].start = "";
-    x_is("spk", "tv/PowerOn:100 -:3000 lamp/Next:100");
+    x_is("spk", "tv/PowerToggle:100 -:3000 lamp/Next:100");
     s_xy[1].devs = "amp";
     s_xy[1].start = s_xy[1].stop = "";
     from("Y");
@@ -1881,7 +1901,7 @@ static void t_goes_with(void) {
     go("X");
     run_out();
     check(near(gap("send amp/PowerToggle", "send lamp/Next"), 100), "a power off before the start sequence keeps none of its waits");
-    s_macros[0] = "tv/PowerOn Code -1500 Ok";
+    s_macros[0] = "tv/PowerToggle Code -1500 Ok";
     x_is("tv", "tv/Hdmi1:100");
     s_xy[1].devs = "tv spk";
     s_xy[1].start = "tv/Hdmi2:100";
@@ -1908,7 +1928,7 @@ static void t_goes_with(void) {
     dev_silent();
     go("Y");
     run_out();
-    check(count("send tv/PowerOn") == 0 && near(at("send tv/Hdmi2") - t0, 3195), "a switch that takes over waits for it too");
+    check(count("send tv/PowerToggle") == 0 && near(at("send tv/Hdmi2") - t0, 3195), "a switch that takes over waits for it too");
 
     /* the warm-up of the others */
     x_is("tv dumb", "tv/Hdmi1:100");
@@ -1929,10 +1949,10 @@ static void t_goes_with(void) {
     /* a device-power job that a cancel cuts, the start 0.5 s after its command: as after a key, all
      * Delay steps count */
     static const struct { const char *dev, *cmd, *spec; long want; const char *what; } cut[] = {
-        {"lamp", "send lamp/PowerToggle", "tv/PowerOn:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 3100,
+        {"lamp", "send lamp/PowerToggle", "tv/PowerToggle:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 3100,
          "a job cancelled after its power command: the rest of the Delay steps"},
-        {"lamp", "send lamp/PowerToggle", "! tv/PowerOn:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 3100, "the same on a tail"},
-        {"amp", "send amp/PowerToggle", "tv/PowerOn:100 -:1000 amp/Tuner:100", 1600, "and of its warm-up, not later than planned"},
+        {"lamp", "send lamp/PowerToggle", "! tv/PowerToggle:100 lamp/PowerToggle:100 -:3000 lamp/Next:100", 3100, "the same on a tail"},
+        {"amp", "send amp/PowerToggle", "tv/PowerToggle:100 -:1000 amp/Tuner:100", 1600, "and of its warm-up, not later than planned"},
     };
     for (int i = 0; i < N(cut); i++) {
         for (int source = 0; source < 2; source++) {
@@ -1949,10 +1969,10 @@ static void t_goes_with(void) {
             run_ms(source ? 445 : 450);
             go("X");
             run_out();
-            check(count(cut[i].cmd) == 1 && count("send tv/PowerOn") == 0 && near(gap(cut[i].cmd, next), cut[i].want), cut[i].what);
+            check(count(cut[i].cmd) == 1 && count("send tv/PowerToggle") == 0 && near(gap(cut[i].cmd, next), cut[i].want), cut[i].what);
         }
     }
-    s_macros[0] = "tv/PowerOn Code -500 Ok";
+    s_macros[0] = "tv/PowerToggle Code -500 Ok";
     x_is("tv amp", "tv/Hdmi1:100");
     state("amp", 1);
     go("X");
@@ -1960,14 +1980,20 @@ static void t_goes_with(void) {
     check(near(gap("send tv/Ok", "send tv/Hdmi1"), 3200), "a power on that is a macro, the other device was on: its own warm-up");
     s_macros[0] = NULL;
 
+    tv_power_is("PowerOn");
     printf("[-] 20. a wake key\n");
     x_is("wake", "wake/Next:100");
     state("wake", 1);
     t0 = (long)(s_now_ms - s_t0);
     go("X");
     run_out();
-    check_sends("send wake/Next", "a key that is the device's power on: left out as a discrete one");
-    check(at("send wake/Next") - t0 < 60 && count("skipped wake/Home: already on") == 2, "without its warm-up");
+    if (ORCH_SKIP_DISCRETE) {
+        check_sends("send wake/Next", "a key that is the device's power on: left out as a discrete one");
+        check(at("send wake/Next") - t0 < 60 && count("skipped wake/Home: already on") == 2, "without its warm-up");
+    } else {
+        check_sends("send wake/Home | send wake/Home | send wake/Next", "a key that is the device's power on: always sent");
+        check(near(at("send wake/Next") - t0, 800) && count("skipped *") == 0, "without its warm-up");
+    }
     x_is("wake", "wake/Next:100");
     state("wake", 0);
     go("X");
@@ -1977,7 +2003,8 @@ static void t_goes_with(void) {
     state("wake", 1);
     go("X");
     run_out();
-    check_sends("send wake/Home", "the same key in the activity's own sequence is a key like any other");
+    check_sends(ORCH_SKIP_DISCRETE ? "send wake/Home" : "send wake/Home | send wake/Home | send wake/Home",
+                "the same key in the activity's own sequence is a key like any other");
 
     printf("[-] 20. a macro that selects an input, or powers a device\n");
     s_tv_inputs = cJSON_Parse("[{\"name\":\"Hdmi1\",\"command\":\"Hdmi1\"},{\"name\":\"Hdmi2\",\"command\":\"Hdmi2\"},"
@@ -2131,35 +2158,36 @@ static void t_goes_with(void) {
     run_out();
     check(count("send amp/PowerToggle") == 2, "somebody said the amp is on, its state says off: the toggle goes out");
 
+    tv_power_is("PowerToggle");
     from("X");
     s_xy[0].devs = "spk";
-    s_xy[0].stop = "tv/Hdmi2:100";
+    s_xy[0].stop = "tv/PowerToggle:100";
     s_xy[1].devs = "amp lamp";
     s_xy[1].start = "";
-    state_input("tv", 1, "Hdmi2");
+    state("tv", 0);
     go("Y");
     run_to("send amp/PowerToggle");
-    check(count("skipped tv/Hdmi2: *") == 1, "a stop step that the state leaves out");
-    state_input("tv", 1, "Hdmi1");
+    check(count("skipped tv/PowerToggle: already off") == 1, "a stop step that the state leaves out");
+    state("tv", 1);
     go("M");
     run_out();
-    check(count("send tv/Hdmi2") == 0, "is done for the switch that takes over");
+    check(count("send tv/PowerToggle") == 0, "is done for the switch that takes over");
     s_xy[0].stop = "";
 
     printf("[-] 20. the dry run\n");
-    x_is("spk", "tv/PowerOn:100 -:3000 lamp/PowerToggle:100 -:2000 lamp/Next:100");
+    x_is("spk", "tv/PowerToggle:100 -:3000 lamp/PowerToggle:100 -:2000 lamp/Next:100");
     state("tv", 1);
     state("lamp", 0);
     orch_switch_activity("X", 1, js, sizeof(js));
     check(json_count(js, "\"notSent\":\"already on\"") == 2 && json_count(js, "\"delayMs\":2000") == 1,
           "the Delay steps that go with a step say so too, the others do not");
-    x_is("spk", "lamp/PowerToggle:100 tv/PowerOn:100 -:3000 lamp/Next:100");
+    x_is("spk", "lamp/PowerToggle:100 tv/PowerToggle:100 -:3000 lamp/Next:100");
     state("tv", 1);
     state("lamp", 0);
     orch_switch_activity("X", 1, js, sizeof(js));
     check(json_count(js, "notSent") == 1, "nor a Delay after a step that would be sent");
     for (int k = 0; k < 2; k++) {
-        x_is("spk", "tv/PowerOn:100 -:3000 tv/Hdmi1:100");
+        x_is("spk", "tv/PowerToggle:100 -:3000 tv/Hdmi1:100");
         s_xy[1].devs = "spk";
         s_xy[1].stop = "lamp/Next:2000";
         if (k) from("Y");
@@ -2180,6 +2208,7 @@ static void t_goes_with(void) {
     state("amp", 1);
     orch_switch_activity("X", 1, js, sizeof(js));
     check(json_count(js, "notSent") == 3, "and none when every device is on");
+    tv_power_is("PowerOn");
     cJSON_Delete(s_tv_inputs);
     s_tv_inputs = NULL;
 }
@@ -2193,7 +2222,8 @@ static void t_goes_with(void) {
 typedef struct {
     char dev[8], cmd[12];
     long long ms;
-    int on; /* switches it on */
+    int power; /* a power on */
+    int on;    /* and it was not on */
 } sent_t;
 typedef struct {
     sent_t s[SENT_MAX];
@@ -2213,9 +2243,13 @@ static void random_sent(const char *device, const char *command) {
     snprintf(s->dev, sizeof(s->dev), "%s", device);
     snprintf(s->cmd, sizeof(s->cmd), "%s", command);
     s->ms = (long long)s_now_ms;
-    s->on = on;
+    s->on = s->power = on;
     for (int i = 0; i < 3; i++) {
         if (strcmp(s_real_id[i], device) != 0 || !(on || off)) continue;
+        if (on && s_real[i].source && s_real[i].on && !s_real[i].says_ms) { /* it was on, and its source says so */
+            s->on = 0;
+            continue;
+        }
         s_real[i].on = on;
         s_real[i].says_ms = (long long)s_now_ms + s_lag;
     }
@@ -2296,10 +2330,14 @@ static long long others_warm_up(const char *dev, const char *cmd) {
     return all > own ? all - own : 0;
 }
 
-static long long last_on(const sent_list_t *l, int before, const char *dev, int *n) {
+/* When dev's last power on went out; any: also one to a device that was on. *n: how many went out. */
+static long long last_on(const sent_list_t *l, int before, const char *dev, int any, int *n) {
     long long ms = 0;
-    for (int i = *n = 0; i < before; i++)
-        if (l->s[i].on && strcmp(l->s[i].dev, dev) == 0) ms = l->s[i].ms, ++*n;
+    for (int i = *n = 0; i < before; i++) {
+        if (!l->s[i].power || strcmp(l->s[i].dev, dev) != 0) continue;
+        ++*n;
+        if (any || l->s[i].on) ms = l->s[i].ms;
+    }
     return ms;
 }
 
@@ -2398,7 +2436,7 @@ static void t_random(void) {
                 continue;
             }
             int on_n, plan_n;
-            long long planned = plan.s[p].ms, on = last_on(&s_sent, i, s->dev, &on_n), on_plan = last_on(&plan, p, s->dev, &plan_n);
+            long long planned = plan.s[p].ms, on = last_on(&s_sent, i, s->dev, 0, &on_n), on_plan = last_on(&plan, p, s->dev, 1, &plan_n);
             long long waits = planned - (on_plan > t_go ? on_plan : t_go) - warm[p];
             int bad = s->ms > planned + 5;
             late_n += bad;
@@ -2452,11 +2490,6 @@ static void t_no_source(void) {
 }
 
 /* when text was recorded for the nth time (from 0), -1: it was not */
-static long nth(const char *text, int n) {
-    for (int i = 0; i < s_nrec; i++)
-        if (strcmp(s_rec[i].text, text) == 0 && n-- == 0) return (long)(s_rec[i].ms - s_t0);
-    return -1;
-}
 /* A starts from PowerOff: the TV on at 0 (up at 3100), the amp at 100 (up at 1700); then to, ms later */
 static void a_then(int ms, const char *to) {
     from("-1");
@@ -2613,6 +2646,247 @@ static void t_warmup_off(void) {
     s_unconfirmed = 0;
 }
 
+/* ---- 24: a discrete command is always sent --------------------------------------------------------- */
+#if !ORCH_SKIP_DISCRETE
+/* X with the TV, which its state shows on, from Power Off; its power on has just gone out */
+static void on_x(const char *devs, const char *start) {
+    x_is(devs, start);
+    state_input("tv", 1, "Hdmi1");
+    go("X");
+    run_to("send tv/PowerOn");
+}
+/* the source says off, then on, so many ms after the power on */
+static void was_late(int off_ms, int on_ms) {
+    run_ms(off_ms - 5);
+    state("tv", 0);
+    run_ms(on_ms - off_ms - 5);
+    state("tv", 1);
+}
+
+static void t_discrete(void) {
+    printf("[-] 24. a discrete command is always sent, only the warm-up goes\n");
+    static char js[16384];
+    s_tv_inputs = cJSON_Parse("[{\"name\":\"Hdmi1\",\"command\":\"Hdmi1\"},{\"name\":\"Hdmi2\",\"command\":\"Hdmi2\"}]");
+    on_x("tv", "tv/Hdmi1:100");
+    run_out();
+    check_sends("send tv/PowerOn | send tv/Hdmi1", "a TV that is on, on its input: both go out");
+    check(gap("send tv/PowerOn", "send tv/Hdmi1") <= 105 && count("skipped *") == 0, "without the warm-up");
+    run_ms(500);
+    snprintf(g_current_act, sizeof(g_current_act), "-1");
+    set_state(ORCH_STATE_IDLE);
+    rec_clear();
+    go("X");
+    run_out();
+    check(count("send tv/PowerOn") == 1 && gap("send tv/PowerOn", "send tv/Hdmi1") <= 105,
+          "a second start before the source has said anything new: the first power on has not made the state old");
+    on_x("tv", "tv/Hdmi1:100");
+    run_ms(20000);
+    check(count("send *") == 2 && !g_early_n, "nothing more is sent");
+    x_is("tv", "tv/PowerOn:100=8000 tv/Hdmi1:100");
+    state("tv", 1);
+    go("X");
+    run_out();
+    check(count("verdict verified") == 1 && gap("send tv/PowerOn", "send tv/Hdmi1") <= 105, "a verified power on of a TV that is on: no wait");
+    x_is("tv amp", "");
+    state("tv", 1);
+    orch_switch_activity("X", 1, js, sizeof(js));
+    check(json_count(js, "notSent") == 0 && strstr(js, "\"Warmup delay 1500ms\""), "the dry run: the warm-up of the other device");
+    state("amp", 1);
+    orch_switch_activity("X", 1, js, sizeof(js));
+    check(json_count(js, "notSent") == 2 && !strstr(js, "\"delayMs\":3000"), "none when every device is on");
+    x_is("tv", "tv/Hdmi1:100");
+    run_ms(1);
+    device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
+    state("tv", 1);
+    run_ms(995);
+    long t0 = (long)(s_now_ms - s_t0);
+    go("X");
+    run_out();
+    check(count("send tv/PowerOn") == 1 && near(at("send tv/Hdmi1") - t0, 2100), "switched on 1 s ago by a key: the rest of its warm-up");
+
+    x_is("tv", "tv/Hdmi1:100");
+    s_xy[1].devs = "tv";
+    s_xy[1].start = "tv/Hdmi2:100";
+    s_xy[1].stop = "";
+    state("tv", 0);
+    device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
+    state("tv", 1);
+    run_ms(995);
+    t0 = (long)(s_now_ms - s_t0);
+    go("X");
+    run_to("send tv/PowerOn");
+    go("Y");
+    run_out();
+    check(at("send tv/Hdmi2") - t0 >= 1990 && at("send tv/Hdmi2") - t0 < 2200, "also for a switch that takes over then");
+
+    printf("[-] 24. a state that was late: off, then on within the warm-up\n");
+    static const struct { int off, on, again; const char *what; } late_on[] = {
+        {500, 1500, 1, "off, then on: the input goes out again"},
+        {50, 200, 1, "before the first one went out, too"},
+        {500, 2900, 1, "on just before the warm-up is over"},
+        {500, 3200, 0, "on after it: not"},
+        {3100, 3300, 0, "off and on after it: not"},
+    };
+    for (int i = 0; i < N(late_on); i++) {
+        on_x("tv", "tv/Hdmi1:100");
+        was_late(late_on[i].off, late_on[i].on);
+        if (i == 0) {
+            queue_lock();
+            uint64_t next = next_move_ms(s_now_ms);
+            queue_unlock();
+            check(next && near((long)(next - s_t0) - at("send tv/PowerOn"), 3000), "the machine wakes up for it");
+        }
+        run_ms(10000);
+        check(count("send tv/Hdmi1") == 1 + late_on[i].again && count("send tv/PowerOn") == 1, late_on[i].what);
+        if (late_on[i].again) check(near(nth("send tv/Hdmi1", 1) - at("send tv/PowerOn"), 3000), "when the warm-up is over");
+        check(!g_early_n && !busy_or_sending() && in("X"), "once, and the activity stays");
+    }
+    on_x("tv", "tv/Hdmi1:100");
+    run_ms(500);
+    state("tv", 0);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 1, "off, and never on: not");
+    on_x("tv", "tv/Hdmi1:100");
+    run_ms(500);
+    state("tv", 1);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 1, "on once more: not");
+    x_is("tv", "tv/Hdmi1:100");
+    state("tv", 0);
+    go("X");
+    run_to("send tv/PowerOn");
+    was_late(500, 1500);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 1 && gap("send tv/PowerOn", "send tv/Hdmi1") >= 3000, "a TV that was off has its warm-up: not");
+
+    printf("[-] 24. somebody else was faster\n");
+    static const struct { sr_kind_t kind; const char *what; } theirs[] = {
+        {SR_CMD_INPUT, "an input chosen meanwhile stays"},
+        {SR_CMD_OFF, "switched off meanwhile: nothing"},
+        {SR_CMD_ON, "a power on meanwhile, as somebody who looks after it: nothing"},
+    };
+    for (int i = 0; i < N(theirs); i++) {
+        on_x("tv", "tv/Hdmi1:100");
+        was_late(500, 1500);
+        device_state_command("tv", NULL, theirs[i].kind, theirs[i].kind == SR_CMD_INPUT ? sr_input_key("Hdmi2") : 0, 0);
+        run_ms(10000);
+        check(count("send tv/Hdmi1") == 1 && !g_early_n, theirs[i].what);
+    }
+    on_x("tv", "tv/Hdmi1:100");
+    run_ms(500);
+    state("tv", 0);
+    device_state_command("tv", NULL, SR_CMD_ON, 0, 0);
+    run_ms(1000);
+    state("tv", 1);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 1 && !g_early_n, "a power on of a key while the source says off: nothing");
+    for (int k = 0; k < 5; k++) {
+        on_x("tv", "tv/Hdmi1:100");
+        s_xy[1].devs = k == 1 ? "spk" : "tv";
+        s_xy[1].start = k == 1 || k == 4 ? "" : "tv/Hdmi2:100";
+        s_xy[1].stop = "";
+        was_late(500, 1500);
+        if (k == 2) orch_cancel();
+        else go(k == 3 ? "-1" : "Y");
+        run_ms(10000);
+        if (k == 0) {
+            check(count("send tv/Hdmi2") == 2 && count("send tv/Hdmi1") == 1 && in("Y"), "a switch to an activity with the TV: that one's input");
+            check(near(nth("send tv/Hdmi2", 1) - at("send tv/PowerOn"), 3000), "when the TV is up");
+        } else {
+            check(count("send tv/Hdmi1") == 1 && !g_early_n, k == 1 ? "a switch to one without it: nothing" : k == 2 ? "a cancel: nothing"
+                                                                          : k == 3 ? "a power off: nothing" : "to one that chooses no input: not the last one's");
+        }
+    }
+
+    printf("[-] 24. while something else is sent, and other kinds of input commands\n");
+    on_x("tv", "tv/Hdmi1:100 -:5000 lamp/Next:100");
+    was_late(500, 1500);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 2 && nth("send tv/Hdmi1", 1) >= at("send lamp/Next") + 100, "the start still runs: after its last step");
+    on_x("tv", "tv/Hdmi1:100 ! -:5000 lamp/Next:100");
+    was_late(500, 1500);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 2 && nth("send tv/Hdmi1", 1) >= at("send lamp/Next"), "or its tail");
+    on_x("tv", "tv/Hdmi1:100 -:5000 tv/Hdmi2:100");
+    was_late(500, 1500);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 1 && count("send tv/Hdmi2") == 1, "the start itself sends another input after the warm-up: nothing");
+    on_x("tv", "! -:500 tv/Hdmi1:100");
+    was_late(1000, 1500);
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 2, "an input of the tail");
+    on_x("tv", "tv/Hdmi1:100");
+    was_late(500, 1500);
+    orch_device_power_info_t info;
+    check(orch_power_device("amp", 1, 0, &info, NULL) == 0, "a device-power job of the amp");
+    run_ms(10000);
+    check(count("send tv/Hdmi1") == 2 && nth("send tv/Hdmi1", 1) >= at("send amp/PowerToggle") + 1500, "goes first");
+    s_macros[0] = "tv/Hdmi1 Source -300 Ok";
+    on_x("tv", "tv/Hdmi1:100");
+    was_late(500, 1500);
+    run_ms(10000);
+    s_macros[0] = NULL;
+    check_sends("send tv/PowerOn | send tv/Source | send tv/Ok | send tv/Source | send tv/Ok", "a macro that selects it: all its keys");
+    check(nth("send tv/Ok", 1) - nth("send tv/Source", 1) >= 300, "with its own delay");
+    s_macros[0] = "tv/PowerOn Code -500 Ok";
+    x_is("tv", "tv/Hdmi1:100");
+    state("tv", 1);
+    go("X");
+    run_to("send tv/Code");
+    was_late(1000, 1500);
+    run_ms(10000);
+    s_macros[0] = NULL;
+    check(count("send tv/Hdmi1") == 2 && count("send tv/Code") == 1, "a power on that is a macro");
+
+    printf("[-] 24. an input that is reached through a menu\n");
+    cJSON *direct = s_tv_inputs;
+    s_tv_inputs = s_inputs;
+    static const struct { const char *before, *after, *sends, *what; } walks[] = {
+        {"", "", "send tv/PowerOn | send tv/Source | send tv/Down | send tv/Down | send tv/Ok | "
+                 "send tv/Source | send tv/Down | send tv/Down | send tv/Ok", "no input known: the walk once more"},
+        {"", "Three", "send tv/PowerOn | send tv/Source | send tv/Down | send tv/Down | send tv/Ok", "it is on that input: nothing"},
+        {"One", "Two", "send tv/PowerOn | send tv/Source | send tv/Down | send tv/Down | send tv/Ok | "
+                       "send tv/Source | send tv/Down | send tv/Ok", "it came up on another one: the walk from there"},
+        {"One", "Four", "send tv/PowerOn | send tv/Source | send tv/Down | send tv/Down | send tv/Ok | "
+                        "send tv/Source | send tv/Down | send tv/Down | send tv/Ok", "on one that the list does not have: the walk once more"},
+    };
+    for (int i = 0; i < N(walks); i++) {
+        x_is("tv", "");
+        s_x_input = "Three";
+        state_input("tv", 1, walks[i].before);
+        go("X");
+        run_to("send tv/Ok");
+        s_position = 2;
+        run_ms(200);
+        state("tv", 0);
+        run_ms(200);
+        state_input("tv", 1, walks[i].after);
+        run_ms(10000);
+        check_sends(walks[i].sends, walks[i].what);
+        s_position = 0;
+    }
+    x_is("amp tv", "");
+    s_x_input = "Three";
+    state_input("tv", 1, "One");
+    go("X");
+    run_to("send amp/PowerToggle");
+    state_input("tv", 1, "Three");
+    run_to("send tv/PowerOn");
+    run_ms(2000);
+    check(count("send tv/Source") == 0, "somebody chose it just before: left out");
+    state("tv", 0);
+    run_ms(200);
+    state_input("tv", 1, "Two");
+    run_ms(10000);
+    check_sends("send amp/PowerToggle | send tv/PowerOn | send tv/Source | send tv/Down | send tv/Ok", "that was late too: the walk from where it came up");
+    s_x_input = NULL;
+    s_tv_inputs = NULL;
+    cJSON_Delete(direct);
+    s_xy[1].devs = "spk";
+    s_xy[1].start = "";
+}
+#endif
+
 int main(void) {
     sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"},{\"id\":\"R\"},{\"id\":\"X\"},{\"id\":\"Y\"},{\"id\":\"P\"},{\"id\":\"K\"},{\"id\":\"Q\"}]}");
@@ -2642,6 +2916,9 @@ int main(void) {
     t_random();
     t_no_source();
     t_warmup_off();
+#if !ORCH_SKIP_DISCRETE
+    t_discrete();
+#endif
     orch_cancel();
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
