@@ -72,17 +72,6 @@ await t.check('a recorded switch on and off ends on PowerOff', async () => {
   assert.equal(store.get('activities.transitioning'), false);
 });
 
-await t.check('a step after the Switched marker changes nothing', async () => {
-  api.onWsMessage({ type: 'activity_state', activity: '-1', state: 1, stateName: 'starting', busy: true });
-  const step = { type: 'activity_progress', activityId: '10', state: 'starting', stateCode: 1, currentStep: 1, totalSteps: 2 };
-  api.onWsMessage(step);
-  api.onWsMessage({ ...step, currentStep: 3, totalSteps: 3, tail: true });
-  assert.equal(store.get('activities.progress').currentStep, 1);
-  api.onWsMessage({ type: 'activity_state', activity: '-1', state: 0, stateName: 'idle', busy: false });
-  api.onWsMessage({ ...step, state: 'running', stateCode: 2, currentStep: 3, tail: true });
-  assert.equal(store.get('activities.currentId'), '-1');
-});
-
 await t.check('a WebSocket that comes back after a drop reloads the activities', async () => {
   api.onWsStatus(true);
   await tick(5);

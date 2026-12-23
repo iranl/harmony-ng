@@ -134,8 +134,6 @@ class ConnectionMonitor {
     } else if (data.type === 'activity_state') {
       this.applyActivityState(data);
     } else if (data.type === 'activity_progress') {
-      // a step after the Switched marker: activity_state says what runs
-      if (data.tail) return;
       // state "running"/2 or "idle"/0 means the switch finished
       const actId = String(data.activityId || data.activity || '-1');
       const finished = data.state === 'running' || data.state === 'idle' || data.stateCode === 2 || data.stateCode === 0;
