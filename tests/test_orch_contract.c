@@ -200,7 +200,10 @@ static void powers(orch_step_t *s, int dir) {
     snprintf(s->power_dev, sizeof(s->power_dev), "%s", s->device_id);
     s->power_dir = (uint8_t)dir;
 }
-static void go(const char *to) { check(orch_switch_activity(to, 0, NULL, 0) == 0, "the request is accepted"); }
+static void go(const char *to) {
+    int rc = orch_switch_activity(to, 0, NULL, 0);
+    check(rc == 0 || rc == 1, "the request is accepted"); /* 1: it waits for the command that is going out */
+}
 #define ACKED STEP_COMPLETE_ACKED
 #define SENT STEP_COMPLETE_SENT
 #define NONE 0
