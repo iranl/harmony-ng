@@ -34,7 +34,8 @@ info:
     `/api/icons/archive`, `/assets/icons.tar.gz`, `/api/custom-icons`, `/api/ui-remote-layout`,
     `/api/activity-keys`, `/api/favorites`;
     `POST` `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/poweroff`,
-    `/api/activity-stop`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`,
+    `/api/activity-stop`, `/api/activity-cancel`, `/api/activity/step-answer`, `/api/ir-send`,
+    `/ir/send`, `/api/ir-raw`,
     `/api/button-press`, `/api/mqtt-publish`, `/api/bt-mouse`, `/api/v1/bt/mouse`,
     `/api/activity-key`, `/api/favorite`.
     The other names of `/api/activity-cancel` (`/api/activity-reset`, `/api/interlock-reset`)
@@ -195,6 +196,7 @@ paths:
           activity_help_fix: {reply: ack, fields: [device, fix, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
+          activity_step_answer: {reply: ack, fields: [answer, activity, step], description: "As POST /api/activity/step-answer (user role): retry, skip or abort for a step that waits for an answer; 409 when none does (docs/API.md 4.3a)"}
           device_power: {reply: ack, fields: [device, power, dry_run], description: "As POST /api/device-power (docs/API.md 10.6d); a 409 also carries busy and busyId"}
           device_state: {reply: ack, fields: [reporter, session, seq, states], description: "A device state report, as POST /api/device-state (admin; docs/API.md 10.7e, 13.4). The ack carries every field of the answer, a refusal's too"}
           ha_catalog: {reply: ack, description: "The Home Assistant bridge's catalog (docs/API.md 12.2): WebSocket only, admin token"}
@@ -204,7 +206,7 @@ paths:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
           activity_progress:
             description: May also carry error (a step failed) and failedSteps
-            example: {type: activity_progress, seq: 18, ts: 1762387200, activity: "123456", activityId: "123456", state: starting, stateCode: 1, step: 2, currentStep: 2, total: 6, totalSteps: 6, desc: TV PowerOn, stepDesc: TV PowerOn}
+            example: {type: activity_progress, seq: 18, ts: 1762387200, activity: "123456", activityId: "123456", state: starting, stateCode: 1, step: 2, currentStep: 2, total: 6, totalSteps: 6, desc: TV PowerOn, stepDesc: TV PowerOn, result: sent, elapsedMs: 41}
           config_changed:
             description: "files names devices, activities, settings, remote_map (any slot's button map) and remote_layouts (the web remote layouts, only when their content differs)"
             example: {type: config_changed, seq: 19, ts: 1762387200, files: [devices]}
@@ -251,7 +253,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -292,7 +294,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1829,6 +1831,7 @@ paths:
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
                 commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
                 icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name ([A-Za-z0-9._-], no leading '.' or '..'). null or empty removes it; left out, the stored one is kept"}
+                class: {type: [string, "null"], enum: [power_on, power_off, power_toggle, input, wake, toggle, step, action, "", null], description: "What the command does to its device (docs/API.md 3.5): which command powers it, and whether a failed step may send it again. Left out, it follows from the name; null or empty removes it"}
                 macroSteps:
                   type: array
                   maxItems: 32
@@ -1930,6 +1933,7 @@ paths:
                       transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                       commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
                       icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name, as in /api/command-save"}
+                      class: {type: [string, "null"], enum: [power_on, power_off, power_toggle, input, wake, toggle, step, action, "", null], description: "What the command does to its device, as in /api/command-save"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -1986,23 +1990,28 @@ paths:
       tags:
         - Activities
       summary: Current activity and state
-      description: Returns active activity ID, state, busy status (interlock held), sending flag (pending command transmission) and the request queued behind the running transition (null when none). Also available under /api/current_activity.
+      description: Returns active activity ID, state, busy status (interlock held), sending flag (pending command transmission) and the request that waits for the next step boundary (null when none). A step that waits for an answer is in ask, one that ended the last transition in failed (docs/API.md 4.3a). Also available under /api/current_activity.
       responses:
         '200':
           description: Current activity ID and orchestrator state
           content:
             application/json:
-              example:
-                activity: "-1"
-                state: 0
-                busy: false
-                queued: null
-                sending: false
+              examples:
+                idle:
+                  value: {activity: "-1", state: 0, busy: false, queued: null, sending: false}
+                asking:
+                  value:
+                    activity: "-1"
+                    state: 1
+                    busy: true
+                    queued: null
+                    sending: true
+                    ask: {activity: "123456", step: 2, device: "70321456", command: InputHdmi2, reason: host not connected}
     post:
       tags:
         - Activities
       summary: Start or switch activity
-      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but queued behind it (state queued). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
+      description: Initiates transition to target activity. Also available under /api/activity-start. A request made while another transition runs is not refused but takes over from it at the next step boundary, with a plan built from the devices that are on (state starting, or queued while a command, an input menu walk or the commands of a device power request go out). With dry_run true nothing is sent and the reply is the list of steps the switch would run.
       requestBody:
         required: true
         content:
@@ -2018,7 +2027,7 @@ paths:
               dry_run: false
       responses:
         '200':
-          description: Transition initiated (state starting) or queued behind the running one (state queued). With dry_run the step preview instead.
+          description: Transition initiated (state starting) or waiting for the next step boundary (state queued). With dry_run the step preview instead.
           content:
             application/json:
               examples:
@@ -2066,6 +2075,48 @@ paths:
                 busy: false
                 queued: null
                 sending: false
+
+  /api/activity/step-answer:
+    post:
+      tags:
+        - Activities
+      summary: Answer about a step that failed
+      description: |
+        For a step with "on_fail": "ask" (docs/API.md 4.3a): the transition waits for up to 60 s, and
+        the activity state has the step as ask. retry sends its command again, skip goes on with the
+        next step, abort ends the transition in the activity the Hub is in. Capability fsm. Open to
+        the user role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answer: {type: string, enum: [retry, skip, abort]}
+                activity: {type: string, description: "The activity in ask; left out, whichever transition runs"}
+                step: {type: integer, minimum: 1, description: "The step number in ask"}
+              required: [answer, step]
+            example:
+              answer: retry
+              activity: "123456"
+              step: 2
+      responses:
+        '200':
+          description: The answer is taken
+          content:
+            application/json:
+              example:
+                ok: true
+        '400':
+          description: answer is not retry, skip or abort, step is missing or not a step number, or activity is not an activity id
+        '409':
+          description: No such step waits for an answer
+          content:
+            application/json:
+              example:
+                ok: false
+                error: No step waits for an answer
 
   /api/activity/help:
     get:
@@ -2233,7 +2284,8 @@ paths:
       summary: Answer help power toggle prompt
       description: |
         Answers the question for one device of the last Help. "on": false sends that device's
-        power toggle; "on": true sends nothing. Each device takes one answer. The questions are
+        power toggle; "on": true sends nothing. Either way the device counts as on from then on,
+        unless the toggle is refused. Each device takes one answer. The questions are
         void once the Hub left the Help's activity or after 5 minutes (409).
       requestBody:
         required: true
@@ -2535,7 +2587,7 @@ paths:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs the request is queued behind it (state queued). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
+      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
       requestBody:
         required: false
         content:
@@ -2548,7 +2600,7 @@ paths:
               dry_run: false
       responses:
         '200':
-          description: Power-off sequence initiated (state stopping) or queued behind the running transition (state queued). With dry_run the step preview instead.
+          description: Power-off sequence initiated (state stopping) or waiting for the next step boundary (state queued). With dry_run the step preview instead.
           content:
             application/json:
               examples:
@@ -3007,8 +3059,8 @@ paths:
                   maxProperties: 8
                   additionalProperties: {type: string}
                   description: "Participating device IDs mapped to desired input names. Omit to preserve, send {} to clear."
-                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
-                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms. verified is reserved (400)"}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}, complete: {type: string, enum: [sent, acked, timed], description: "When the step is complete (docs/API.md 4.6); acked only for a transport that confirms. verified is reserved (400)"}, on_fail: {type: string, enum: [retry, ask, abort], description: "What a failure does (docs/API.md 4.3a); left out, it is reported and the sequence goes on"}}}}
                 deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
             example:
               id: "123456"

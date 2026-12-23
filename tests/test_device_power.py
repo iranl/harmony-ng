@@ -137,6 +137,14 @@ def devices(probe_port):
          "powerOnSequence": [{"type": "Command", "deviceId": "10", "command": "PowerToggle"},
                              {"type": "Command", "deviceId": "10", "command": "InputCd"}]},
         # long gaps, so a request lands in its command gap or its warm-up on a slow runner too
+        # two commands 1.5 s apart: a switch asked between them waits for the second one
+        {"id": "90", "name": "TwoStep", "type": "Television", "powerOnDelay": 3000,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7},
+                      {"name": "InputHdmi1", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "90", "command": "PowerOn"}, {"type": "Delay", "delay": 1500},
+                             {"type": "Command", "deviceId": "90", "command": "InputHdmi1"}],
+         "powerOffSequence": [{"type": "Command", "deviceId": "90", "command": "PowerOff"}, {"type": "Delay", "delay": 1500},
+                              {"type": "Command", "deviceId": "90", "command": "PowerOff"}]},
         {"id": "20", "name": "SlowTV", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
          "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7},
                       {"name": "InputHdmi1", "raw": PRONTO, "port": 7}]},
@@ -440,35 +448,35 @@ def main_checks():
             check(st == 200 and r.get("state") == "nothing_to_send", "a request that sends nothing still answers", r)
             check(wait_quiet(hub), "activity 11 started")
             mark = log_len(log_path)
-            st, r = power(hub, "20", "on")
+            st, r = power(hub, "90", "on")
             check(st == 200 and r.get("state") == "started" and isinstance(r.get("jobId"), int),
-                  "power the slow TV in activity 11: started, with a job id", r)
+                  "power the two-step TV in activity 11: started, with a job id", r)
             st2, r2 = power(hub, "3", "on")
-            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "20",
-                  "a second device job while its command goes out: 409 naming the first", r2)
+            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "90",
+                  "a second device job while its commands go out: 409 naming the first", r2)
             st3, r3 = hub.http_post("/api/activity/help", {})
             check(st3 == 409, "Help during a job: 409", r3)
             st, r = hub.http_post("/api/activity", {"activity": "10"})
-            check(st == 200 and r.get("state") == "queued", "an activity switch during the job's command is queued", r)
+            check(st == 200 and r.get("state") == "queued", "an activity switch during the job's commands is queued", r)
             s = activity(hub)
             check(s.get("activity") == "11" and s.get("queued") == "10" and s.get("busy") is False and s.get("sending") is True,
                   "GET /api/activity: still 11, 10 queued, sending", s)
-            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            w0, w1 = wait_log(log_path, mark, "Power on TwoStep: InputHdmi1 (type=2")
             q0, q1 = wait_log(log_path, mark, "Orch: starting the queued request 10")
-            check(w1 is not None and q1 is not None and q1 - w0 < 1.5,
-                  "10 starts when the job's warm-up begins, not after its 3 s", [w0, w1, q1])
+            check(w1 is not None and q1 is not None and q1 - w0 < 1.0,
+                  "10 starts when the job's last command is out, not after its 3 s of warm-up", [w0, w1, q1])
             check(wait_quiet(hub), "then 10 runs")
             text = log_since(log_path, mark)
             steps = orch_steps(text)
-            warm = steps.index("Warmup delay 3000ms") if "Warmup delay 3000ms" in steps else -1
+            last = steps.index("Power on TwoStep: InputHdmi1") if "Power on TwoStep: InputHdmi1" in steps else -1
             start = next((i for i, d in enumerate(steps) if d.startswith("Starting:")), -1)
-            check(warm >= 0 and start > warm and "activity 10 takes over its warm-up" in text,
-                  "the job's command went out first, then the switch took over its warm-up",
+            check(last >= 0 and start > last and "Warmup delay 3000ms" not in steps and "activity 10 takes over its warm-up" in text,
+                  "the job's commands went out first, then the switch took over its warm-up",
                   [steps, [ln for ln in text.splitlines() if "takes over" in ln]])
             ws.drain(0.2)
             mark2 = log_len(log_path)
-            st, r = power(hub, "20", "off")
-            check(st == 200 and r.get("state") == "started", "the slow TV off, in 10", r)
+            st, r = power(hub, "90", "off")
+            check(st == 200 and r.get("state") == "started", "the two-step TV off, in 10", r)
             hub.http_post("/api/activity", {"activity": "11"})
             frames = ws.drain(0.3)
             check(any(f.get("type") == "activity_state" and f.get("queued") == "11" for f in frames),
@@ -751,20 +759,19 @@ def rules_checks():
             wait_quiet(hub)
             mark = log_len(log_path)
             t0 = time.time()
-            st, r = power(hub, "20", "on")
+            st, r = power(hub, "90", "on")
             st, r = hub.http_post("/api/activity", {"activity": "31"})
-            check(st == 200 and r.get("state") == "queued", "a switch while the job's command goes out: queued", r)
-            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
-            wait_log(log_path, mark, "Orch: starting the queued request 31")
+            check(st == 200 and r.get("state") == "queued", "a switch while the job's commands go out: queued", r)
+            w0, w1 = wait_log(log_path, mark, "Orch: starting the queued request 31")
             st2, r2 = power(hub, "26", "off")
             check(st2 == 409 and r2.get("busy") == "activity_switch",
-                  "once the warm-up begins the switch runs: another device is refused, not let in before it", r2)
+                  "once the commands are out the switch runs: another device is refused, not let in before it", r2)
             end = time.time() + 10
             while time.time() < end and activity(hub).get("activity") != "31":
                 time.sleep(0.05)
-            check(activity(hub).get("activity") == "31" and time.time() - w0 < 2.5 and
+            check(activity(hub).get("activity") == "31" and w1 is not None and time.time() - w1 < 2.5 and
                   "activity 31 takes over its warm-up" in log_since(log_path, mark),
-                  "the switch started when the warm-up began, it did not wait it out", time.time() - w0)
+                  "the switch started when the commands were out, it did not wait for the warm-up", [w0, w1, time.time()])
             wait_quiet(hub)
 
             print("[-] an activity switch during a job's warm-up")
@@ -899,6 +906,14 @@ def review_devices(probe_on, probe_off):
         {"id": "41", "name": "ProbeOn", "type": "Television", "powerOnDelay": 0, "interDeviceDelay": 1500,
          "stateSource": "probe", "stateProbe": {"host": "127.0.0.1", "port": probe_on},
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+        # two commands 1.5 s apart: a switch asked between them waits for the second one
+        {"id": "90", "name": "TwoStep", "type": "Television", "powerOnDelay": 3000,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7},
+                      {"name": "InputHdmi1", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "90", "command": "PowerOn"}, {"type": "Delay", "delay": 1500},
+                             {"type": "Command", "deviceId": "90", "command": "InputHdmi1"}],
+         "powerOffSequence": [{"type": "Command", "deviceId": "90", "command": "PowerOff"}, {"type": "Delay", "delay": 1500},
+                              {"type": "Command", "deviceId": "90", "command": "PowerOff"}]},
         {"id": "20", "name": "SlowTV", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
          "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
         {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
@@ -1180,7 +1195,8 @@ def review2_checks():
             check(st == 200 and r.get("state") == "started" and descs(r) == ["Power off Toggle73: PowerOff"],
                   "73 off during its warm-up: taken over", r)
             st, r = hub.http_post("/api/activity", {"activity": "82"})
-            check(st == 200 and r.get("state") == "queued", "an activity that uses 73, queued behind the power off", r)
+            check(st == 200 and r.get("state") in ("queued", "starting"),
+                  "an activity that uses 73, which takes over once the power off's command is out", r)
             check(wait_quiet(hub) and activity(hub).get("activity") == "82", "then 82 runs")
             text = log_since(log_path, mark)
             check("step 'Power off Toggle73: PowerOff' not sent" in text, "the power off could not be sent",
@@ -1700,10 +1716,14 @@ def ha_checks():
             check(st == 200 and ns == [("PowerOn", "Home Assistant not connected")],
                   "no bridge: the dry run marks the Combined device's ha step notSent", r)
             # the fan's toggle Flip (a power command by class) cannot be sent: the fan is not
-            # counted as on, so a second power on during the warm-up is not answered "running"
+            # counted as on, so a second power on during the warm-up is not answered "running" (until
+            # the machine's thread has tried the toggle, "running" is right: wait for its log line)
+            mark = log_len(log_path)
             st, r = power(hub, fan, "on", headers=auth)
+            w0, w1 = wait_log(log_path, mark, "step 'Power on DP fan' not sent")
             st2, r2 = power(hub, fan, "on", headers=auth)
-            check(st == 200 and r.get("state") == "started" and not (st2 == 200 and r2.get("state") == "running"),
+            check(st == 200 and r.get("state") == "started" and w1 is not None
+                  and not (st2 == 200 and r2.get("state") == "running"),
                   "no bridge: a toggle by class that could not be sent does not count the fan as on", "%s %s" % (r, r2))
             wait_quiet(hub, headers=auth)
             ws.close()

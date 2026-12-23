@@ -109,6 +109,9 @@ typedef struct {
     int addr_ok;
     long long resolve_due_ms; /* next lookup; 0: at the next round */
     int fails;                /* probes failed in a row */
+    long long round_ms;       /* monotonic start of the last round that gave a result */
+    long long read_ms;        /* start of the first round power was read from: the last one for on, the
+                               * one before it for off (two failures) */
     int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
     /* ha and plugin: input and the display fields of the last accepted report (13.4) */
@@ -995,6 +998,7 @@ static void ds_tick_locked(long long now) {
  * route, no address, no socket): the device was not asked, so it is no failure; two such rounds
  * in a row make it unknown, not off. Dropped when the entry was set up again meanwhile. */
 enum { DS_RES_NONE = -1, DS_RES_FAIL = 0, DS_RES_OK = 1 };
+static long long g_round_ms; /* when the round whose results come in began; 0: when they came in */
 static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     ds_entry_t *e = find_gen(gen);
     if (!e || e->source != STATE_SRC_PROBE) return;
@@ -1008,13 +1012,17 @@ static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     }
     e->no_start = 0;
     e->value_ms = now;
+    long long began = g_round_ms ? g_round_ms : now;
     if (res == DS_RES_OK) {
         e->fails = 0;
+        e->read_ms = began;
         ds_set(e, 1, DS_P_ON, now);
     } else {
         if (e->fails < 1000) e->fails++;
+        if (e->fails >= 2) e->read_ms = e->round_ms;
         ds_set(e, 1, e->fails >= 2 ? DS_P_OFF : e->power, now);
     }
+    e->round_ms = began;
 }
 
 /* A lookup of a probe host ended: rc 0 with addr (network order), -1 not resolved, -2 the Hub
@@ -1275,6 +1283,22 @@ cJSON *device_state_entries(const char *device) {
     cJSON *arr = ds_entries_locked(device, now, wall_ms);
     pthread_mutex_unlock(&g_lock);
     return arr;
+}
+
+int device_state_power(const char *device, long long *read_ms, int *link) {
+    follow_config();
+    int p = -1;
+    *read_ms = 0;
+    *link = 0;
+    pthread_mutex_lock(&g_lock);
+    const ds_entry_t *e = find_entry(device);
+    if (e && e->available && (e->power == DS_P_ON || e->power == DS_P_OFF)) {
+        p = e->power == DS_P_ON;
+        *read_ms = e->source == STATE_SRC_PROBE ? e->read_ms : e->value_ms;
+        *link = e->source == STATE_SRC_BT_LINK;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return p;
 }
 
 /* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
@@ -1667,7 +1691,9 @@ static void probe_round(void) {
     pthread_mutex_lock(&g_lock);
     for (int i = 0; i < n; i++) {
         if (pfd[i].fd >= 0) close(pfd[i].fd);
+        g_round_ms = start;
         ds_probe_result_locked(s_jobs[i].gen, res[i], end);
+        g_round_ms = 0;
     }
     pthread_mutex_unlock(&g_lock);
 }

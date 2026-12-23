@@ -49,6 +49,20 @@ int dcmd_is_release(const dcmd_t *ev);
 /* Emits and frees it, on any thread (NULL: nothing) */
 void dcmd_done(dcmd_t *ev, const char *result, const char *reason);
 
+/* The activity machine's: fn(token, result, reason) with the event's result when a command sent
+ * with a step_token (ha_send_ctx_t) ends, result NULL when its event is dropped (no result will
+ * come). Not for a release. fn runs on any thread, also with a transport's lock held: it must
+ * neither wait nor call back here. */
+typedef void (*dcmd_step_fn)(unsigned token, const char *result, const char *reason);
+void dcmd_set_step_listener(dcmd_step_fn fn);
+
+/* For a transport whose event does not wait for the result that comes later (a plugin's reply): the
+ * event of the calling thread's send says nothing to the machine any more, dcmd_step_done() does,
+ * once, on any thread. Returns the token, 0 without one; dcmd_give_step() puts it back. */
+unsigned dcmd_take_step(void);
+void dcmd_give_step(unsigned token);
+void dcmd_step_done(unsigned token, const char *result, const char *reason);
+
 #ifdef __cplusplus
 }
 #endif

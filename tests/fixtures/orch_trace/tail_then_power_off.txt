@@ -36,39 +36,32 @@
    5802 file /tmp/activity_switches: 2
    5802 btstack stop_reconnect
    5802 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
-   5802 progress -1 state=3 0/10 error=0 failed=-1 "Starting switch..."
+   5802 progress -1 state=3 0/6 error=0 failed=-1 "Starting switch..."
    5802   -> 0
    5802   status movie target=-1 state=3 busy=1 sending=1 queued=
-   5802 progress -1 state=3 1/10 error=0 failed=-1 "Tail of the last switch: Delay 400ms"
-   6202 send amp VolumeUp press origin=activity activity=-1 step=2 hold rc=0
-   6287 progress -1 state=3 2/10 error=0 failed=-1 "Tail of the last switch: Start tail: VolumeUp"
-   6527 send amp VolumeUp repeat origin=activity activity=-1 step=2 hold rc=0
-   6847 send amp VolumeUp repeat origin=activity activity=-1 step=2 hold rc=0
-   7127 send amp VolumeUp release origin=activity activity=-1 step=2 hold rc=0
-   7407 send box Up tap origin=activity activity=-1 step=3 rc=0
-   7409 progress -1 state=3 3/10 error=0 failed=-1 "Tail of the last switch: Start tail: Up"
-   7569 send tv VolumeDown tap origin=activity activity=-1 step=4 rc=0
-   7629 progress -1 state=3 4/10 error=0 failed=-1 "Tail of the last switch: Start tail: VolumeDown"
-   7909 send box Sleep tap origin=activity activity=-1 step=5 rc=0
-   7911 progress -1 state=3 5/10 error=0 failed=-1 "Stop: Sleep"
-   8151 send box Sleep tap origin=activity activity=-1 step=7 rc=0
-   8153 progress -1 state=3 7/10 error=0 failed=-1 "Power off Streamer: Sleep"
-   8513 send tv PowerOff tap origin=activity activity=-1 step=0 rc=0
-   8773 send box Sleep tap origin=activity activity=-1 step=8 rc=0
-   8775 progress -1 state=3 8/10 error=0 failed=-1 "PowerOff: Sleep"
-   9135 bt disconnect box
-   9135 progress -1 state=3 9/10 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
-   9255 file /tmp/current_activity: -1
-   9255 file /data/harmony/current_activity: -1
-   9255 file /tmp/activity_target: (none)
-   9255 file /tmp/activity_state: idle
-   9255 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
-   9255 progress -1 state=0 10/10 error=0 failed=-1 "Activity switched"
-   9295 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   9575 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
-  10835 send amp PowerToggle tap origin=activity activity=-1 step=0 rc=0
-  10895 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
-  10895 end in -1
+   5802 send box Sleep tap origin=activity activity=-1 step=1 rc=0
+   5804 progress -1 state=3 1/6 error=0 failed=-1 "Stop: Sleep"
+   6044 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   6046 progress -1 state=3 3/6 error=0 failed=-1 "Power off Streamer: Sleep"
+   6406 send tv PowerOff tap origin=activity activity=-1 step=7 rc=0
+   6466 progress -1 state=3 7/9 error=0 failed=-1 "Stop tail: PowerOff"
+   6666 send box Sleep tap origin=activity activity=-1 step=4 rc=0
+   6668 progress -1 state=3 4/6 error=0 failed=-1 "PowerOff: Sleep"
+   7028 bt disconnect box
+   7028 progress -1 state=3 5/6 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   7148 file /tmp/current_activity: -1
+   7148 file /data/harmony/current_activity: -1
+   7148 file /tmp/activity_target: (none)
+   7148 file /tmp/activity_state: idle
+   7148 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   7148 progress -1 state=0 6/6 error=0 failed=-1 "Activity switched"
+   7188 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   7468 send tv VolumeDown tap origin=activity activity=-1 step=9 rc=0
+   7528 progress -1 state=0 9/9 error=0 failed=-1 "Start tail: VolumeDown"
+   8728 send amp PowerToggle tap origin=activity activity=-1 step=8 rc=0
+   8788 progress -1 state=0 8/9 error=0 failed=-1 "Stop tail: PowerToggle"
+   8788 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   8788 end in -1
 # main loop every 1 ms
       0 file /data/harmony/current_activity: -1
       0 file /tmp/current_activity: -1
@@ -107,36 +100,29 @@
    5800 file /tmp/activity_switches: 2
    5800 btstack stop_reconnect
    5800 event activity_state {"activity":"movie","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
-   5800 progress -1 state=3 0/10 error=0 failed=-1 "Starting switch..."
+   5800 progress -1 state=3 0/6 error=0 failed=-1 "Starting switch..."
    5800   -> 0
    5800   status movie target=-1 state=3 busy=1 sending=1 queued=
-   5800 progress -1 state=3 1/10 error=0 failed=-1 "Tail of the last switch: Delay 292ms"
-   6092 send amp VolumeUp press origin=activity activity=-1 step=2 hold rc=0
-   6177 progress -1 state=3 2/10 error=0 failed=-1 "Tail of the last switch: Start tail: VolumeUp"
-   6417 send amp VolumeUp repeat origin=activity activity=-1 step=2 hold rc=0
-   6717 send amp VolumeUp repeat origin=activity activity=-1 step=2 hold rc=0
-   7017 send amp VolumeUp release origin=activity activity=-1 step=2 hold rc=0
-   7277 send box Up tap origin=activity activity=-1 step=3 rc=0
-   7279 progress -1 state=3 3/10 error=0 failed=-1 "Tail of the last switch: Start tail: Up"
-   7429 send tv VolumeDown tap origin=activity activity=-1 step=4 rc=0
-   7489 progress -1 state=3 4/10 error=0 failed=-1 "Tail of the last switch: Start tail: VolumeDown"
-   7739 send box Sleep tap origin=activity activity=-1 step=5 rc=0
-   7741 progress -1 state=3 5/10 error=0 failed=-1 "Stop: Sleep"
-   7942 send box Sleep tap origin=activity activity=-1 step=7 rc=0
-   7944 progress -1 state=3 7/10 error=0 failed=-1 "Power off Streamer: Sleep"
-   8341 send tv PowerOff tap origin=activity activity=-1 step=0 rc=0
-   8544 send box Sleep tap origin=activity activity=-1 step=8 rc=0
-   8546 progress -1 state=3 8/10 error=0 failed=-1 "PowerOff: Sleep"
-   8896 bt disconnect box
-   8896 progress -1 state=3 9/10 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
-   8996 file /tmp/current_activity: -1
-   8996 file /data/harmony/current_activity: -1
-   8996 file /tmp/activity_target: (none)
-   8996 file /tmp/activity_state: idle
-   8996 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
-   8996 progress -1 state=0 10/10 error=0 failed=-1 "Activity switched"
-   8997 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   9296 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
-  10641 send amp PowerToggle tap origin=activity activity=-1 step=0 rc=0
-  10701 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
-  10701 end in -1
+   5800 send box Sleep tap origin=activity activity=-1 step=1 rc=0
+   5802 progress -1 state=3 1/6 error=0 failed=-1 "Stop: Sleep"
+   6003 send box Sleep tap origin=activity activity=-1 step=3 rc=0
+   6005 progress -1 state=3 3/6 error=0 failed=-1 "Power off Streamer: Sleep"
+   6402 send tv PowerOff tap origin=activity activity=-1 step=7 rc=0
+   6462 progress -1 state=3 7/9 error=0 failed=-1 "Stop tail: PowerOff"
+   6605 send box Sleep tap origin=activity activity=-1 step=4 rc=0
+   6607 progress -1 state=3 4/6 error=0 failed=-1 "PowerOff: Sleep"
+   6957 bt disconnect box
+   6957 progress -1 state=3 5/6 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   7057 file /tmp/current_activity: -1
+   7057 file /data/harmony/current_activity: -1
+   7057 file /tmp/activity_target: (none)
+   7057 file /tmp/activity_state: idle
+   7057 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+   7057 progress -1 state=0 6/6 error=0 failed=-1 "Activity switched"
+   7058 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   7357 send tv VolumeDown tap origin=activity activity=-1 step=9 rc=0
+   7417 progress -1 state=0 9/9 error=0 failed=-1 "Start tail: VolumeDown"
+   8702 send amp PowerToggle tap origin=activity activity=-1 step=8 rc=0
+   8762 progress -1 state=0 8/9 error=0 failed=-1 "Stop tail: PowerToggle"
+   8762 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   8762 end in -1

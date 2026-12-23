@@ -3,7 +3,7 @@
  *
  * The clock: s_now_ms is CLOCK_MONOTONIC in ms and moves only when the test moves it, so a check of a
  * time is exact however loaded the machine is. Build with -Wl,--wrap=clock_gettime (hw_hold.c reads
- * the clock too).
+ * the clock too). While s_real_clock is set, it is the real clock: for the machine on its own thread.
  *
  * The files: orchestrator.c writes /tmp/activity_target, /tmp/current_activity and others, and
  * /data/harmony/current_activity: names that other tests and a Hub simulator on this machine use too.
@@ -22,10 +22,11 @@
 #include <unistd.h>
 
 static uint64_t s_now_ms = 1000000;
+static int s_real_clock;
 
 int __real_clock_gettime(clockid_t clk, struct timespec *ts);
 int __wrap_clock_gettime(clockid_t clk, struct timespec *ts) {
-    if (clk != CLOCK_MONOTONIC) return __real_clock_gettime(clk, ts);
+    if (clk != CLOCK_MONOTONIC || s_real_clock) return __real_clock_gettime(clk, ts);
     ts->tv_sec = (time_t)(s_now_ms / 1000);
     ts->tv_nsec = (long)(s_now_ms % 1000) * 1000000L;
     return 0;
