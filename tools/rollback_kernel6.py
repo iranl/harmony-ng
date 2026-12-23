@@ -16,8 +16,9 @@ A Hub with U-Boot-NG (USB recovery, install_kernel6.py --uboot-ng) keeps it: the
 behind it (0x70000) and U-Boot-NG starts it with the stock boot arguments; the stock root goes where
 the stock kernel looks for it (0x1f0000). Pair held at power on then starts fastboot (USB recovery)
 instead of the stock factory reset, also on the stock firmware, and a cut write needs no serial
-console: the installer app repairs the Hub over USB. install_kernel6.py later writes the 6.18 kernel
-behind U-Boot-NG again.
+console: the installer app repairs the Hub over USB. That repair writes the 6.18 system of the app's
+release, not the stock firmware: the Hub then runs 6.18 without Harmony-NG's programs, and this tool
+has to be run again. install_kernel6.py later writes the 6.18 kernel behind U-Boot-NG again.
 
 --factory-fresh: for a backup without data.bin/cache.bin (made by the old shell tool): the data
 and cache partitions are erased instead, and the stock firmware starts like a new Hub.

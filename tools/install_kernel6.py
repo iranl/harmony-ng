@@ -448,6 +448,17 @@ class Hub:
         return f"/dev/{n}" if n else ""
 
 
+
+def kernel_tag(uimage: pathlib.Path) -> str:
+    """The data CRC of a uImage header, 8 hex digits ("" when it is no uImage): the tag of the
+    kernel a staged root goes with (/cache/kernel6/rootfs.sqfs.kernel, build/kernel6/init.c)."""
+    try:
+        hdr = uimage.read_bytes()[:64]
+    except OSError:
+        return ""
+    return hdr[24:28].hex() if len(hdr) == 64 and hdr[:4] == b"\x27\x05\x19\x56" else ""
+
+
 class Installer:
     def __init__(self, hub: Hub, files: pathlib.Path, scripts: pathlib.Path, stock_root: pathlib.Path | None,
                  backups: pathlib.Path, force: bool = False):
@@ -617,9 +628,16 @@ class Installer:
         for s in RESCUE_SCRIPTS:
             self.hub.push((self.scripts / s).read_bytes().replace(b"\r\n", b"\n"), f"{kernel6_dir}/{s}")
         self.hub.run(f"chmod 755 '{kernel6_dir}'/*.sh")
+        # the kernel the root goes with (build/kernel6/init.c drops a staged root whose kernel is not
+        # in flash, as after a cut install repaired with another release)
+        tag = kernel_tag(self.flash)
         if not self.rootfs_staged:
             self.hub.push(self.rootfs, f"{kernel6_dir}/rootfs.sqfs.new")
+            if tag:
+                self.hub.run(f"echo {tag} > '{kernel6_dir}/rootfs.sqfs.kernel'")
             self.hub.run(f"mv -f '{kernel6_dir}/rootfs.sqfs.new' '{kernel6_dir}/rootfs.sqfs'")
+        elif tag:
+            self.hub.run(f"echo {tag} > '{kernel6_dir}/rootfs.sqfs.kernel'")
         if not self.rescue_bb:
             print("[!] No static BusyBox (tools/bin/busybox, or LINK=static build/build_busybox.sh mips): the "
                   "fallback boot will have no rescue shell")
@@ -794,15 +812,17 @@ class Installer:
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
         raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
                          "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "
-                         "will not boot, recover over serial with tools/uboot_mm_load.py and "
-                         "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "will not boot: with U-Boot-NG (USB recovery) it starts fastboot (amber), repair it with "
+                         "the installer app over USB; without it, recover over serial with tools/uboot_mm_load.py "
+                         "and harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def install_uboot_ng(self, image: pathlib.Path) -> bool:
         """--uboot-ng (opt-in): U-Boot-NG, the USB fastboot recovery bootloader, on a Hub that runs this
         6.18 system (hub_util ubootng-install, payload/source/ubootng.c). On the stock layout it moves
         the kernel to 0x70000 and stages the root for 0x250000; True when the Hub must restart for
         that. On a Hub that has U-Boot-NG it writes the newer one in place (no restart). Exit 3 of
-        hub_util: nothing written; 4: nothing written, an earlier install was cut; anything else
+        hub_util: nothing written (a warning, the run goes on: U-Boot-NG is optional); 4: nothing written, an earlier install was cut; 5: the update in
+        place was cut (only U-Boot-NG was written: run it again, never restart first); anything else
         stops the run with what to do (never "run it again": the moved kernel is gone from flash)."""
         print("=== U-Boot-NG (USB recovery bootloader) ===")
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
@@ -827,14 +847,23 @@ class Installer:
             self.start_services()   # a newer U-Boot-NG in place: it starts at the next boot
             return False
         if rc in ("2", "3", "126", "127"):
+            # U-Boot-NG is optional: a refusal (a Hub Pro 2400, no room in /cache, a staged update)
+            # wrote nothing, and the run goes on (install_hub.py: the deploy follows)
             self.start_services()
-            raise SystemExit("Error: U-Boot-NG was not installed (nothing was written; the reason is above). "
-                             "The Hub runs on as before.")
+            print("[!] U-Boot-NG was not installed (nothing was written; the reason is above). The Hub runs on "
+                  "as before; the rest of the install goes on.")
+            return False
         if rc == "4":
             # an earlier run was cut: its kernel is gone from flash, nothing this run could write fixes it
             self.start_services()
             raise SystemExit("Error: an earlier U-Boot-NG install on this Hub was cut (above: what to do). Nothing "
                              "was written now. Do not run --uboot-ng again.")
+        if rc == "5":
+            # the update in place: kernel and root untouched, U-Boot-NG alone is cut; a run finishes it
+            self.start_services()
+            raise SystemExit("Error: updating U-Boot-NG in place failed (above: the reason). The kernel and root "
+                             "are untouched. Do not restart the Hub (it would need the serial console): run this "
+                             "tool again with --uboot-ng now, it writes U-Boot-NG again.")
         raise SystemExit("Error: writing U-Boot-NG failed (above: the reason and what to do). Running this tool "
                          "again cannot finish it: the kernel it moved is no longer in flash. Keep the Hub running "
                          "until you have read the message. After a restart, amber means USB recovery (fastboot: "

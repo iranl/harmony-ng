@@ -26,6 +26,7 @@ static int failed;
 
 static int kfd, k2fd;
 static int nops, fail_erase_at = -1, fail_once;   /* fail_once: the failing erase works when tried again */
+static int reads_fail_after_erase, reads_fail;   /* every read fails once the failing erase has failed */
 static uint32_t last_ng_op, first_kernel_op;   /* op numbers: U-Boot-NG area / kernel area */
 
 /* the flash offset of (fd, off): kernel at 0x10000, kernel2 at 0x100000 */
@@ -43,6 +44,7 @@ static void note(int fd, uint32_t off) {
 static int f_erase(int fd, uint32_t off, uint32_t len) {
     if (nops == fail_erase_at) {
         if (fail_once) fail_erase_at = -1;
+        if (reads_fail_after_erase) reads_fail = 1;
         return -1;
     }
     note(fd, off);
@@ -54,6 +56,7 @@ static int f_erase(int fd, uint32_t off, uint32_t len) {
 }
 
 static long f_pread(int fd, void *buf, uint32_t len, uint32_t off) {
+    if (reads_fail) return -1;
     return pread(fd, buf, len, off);
 }
 
@@ -93,6 +96,7 @@ static void reset_parts(uint8_t fill) {
     last_ng_op = first_kernel_op = 0;
     fail_erase_at = -1;
     fail_once = 0;
+    reads_fail_after_erase = reads_fail = 0;
 }
 
 /* bytes at flash offset a (kernel + kernel2 files) */
@@ -188,6 +192,16 @@ int main(void) {
     flash_read(UBOOTNG_KERNEL_OFF, buf, klen);
     CHECK(rc == 0 && memcmp(buf, kimg, klen) == 0, "kernel erase failing once: tried again, 0, the kernel whole");
 
+    /* a first try that failed after its erase, then a try that fails at its first read: the
+     * U-Boot-NG area may be erased, so never "nothing written" (-2) */
+    reset_parts(0x55);
+    fail_erase_at = 0;
+    fail_once = 1;
+    reads_fail_after_erase = 1;
+    rc = ubootng_write(&kp, &k2p, &ops, ung, ulen, kimg, klen, &written, err, sizeof(err));
+    CHECK(rc == -1, "a failed erase, then a failed read on the next try: -1, not -2");
+    reads_fail_after_erase = reads_fail = 0;
+
     printf("ubootng_write_at: the stock images over the U-Boot-NG layout (hub_util restore)\n");
     {
         /* u-boot-ng 0x10000, u-boot-env 0x60000, kernel 0x70000, root 0x250000 */
@@ -207,17 +221,23 @@ int main(void) {
             if (ng[i].fd < 0 || pwrite(ng[i].fd, fill, sz[i], 0) != (ssize_t)sz[i]) return 2;
             free(fill);
         }
-        size_t kl = 0x1e0000, rl = 0x2a0000;
+        /* as restore does now: U-Boot-NG stays; the stock kernel alone (up to the stock root, so at
+         * most 0x180000) to "kernel" at 0x70000, the stock root 0x180000 into "kernel" (0x1f0000) */
+        size_t kl = 0x170000, rl = 0x2a0000;
         uint8_t *kern = malloc(kl), *rt = malloc(rl), *got = malloc(0x5e0000);
         for (size_t i = 0; i < kl; i++) kern[i] = (uint8_t)(i * 3 + 1);
         for (size_t i = 0; i < rl; i++) rt[i] = (uint8_t)(i * 5 + 2);
-        int ok1 = ubootng_write_at(ng, 3, 0, &ops, kern, kl, &written, err, sizeof(err)) == 0;
+        int ok1 = ubootng_write_at(ng + 2, 1, 0, &ops, kern, kl, &written, err, sizeof(err)) == 0;
         int ok2 = ubootng_write_at(ng + 2, 2, 0x180000, &ops, rt, rl, &written, err, sizeof(err)) == 0;
         CHECK(ok1 && ok2, "both written");
         /* the flash 0x10000-0x5f0000 from the four files */
         for (int i = 0; i < 4; i++)
             if (pread(ng[i].fd, got + (at[i] - 0x10000), sz[i], 0) != (ssize_t)sz[i]) return 2;
-        CHECK(memcmp(got, kern, kl) == 0, "the stock kernels at 0x10000-0x1f0000");
+        int ng_kept = 1;
+        for (size_t i = 0; i < 0x60000; i++) ng_kept &= got[i] == 0x33;
+        CHECK(ng_kept, "U-Boot-NG and its env (0x10000-0x70000) untouched");
+        CHECK(memcmp(got + 0x60000, kern, kl) == 0, "the stock kernel at 0x70000");
+        CHECK(got[0x60000 + kl] == 0x33, "nothing between the kernel and the stock root");
         CHECK(memcmp(got + 0x1e0000, rt, rl) == 0, "the stock root from 0x1f0000");
         CHECK(got[0x1e0000 + rl] == 0x33, "nothing past the root image");
         CHECK(ubootng_write_at(ng + 2, 2, 0x180001, &ops, rt, rl, &written, err, sizeof(err)) == -2,

@@ -94,6 +94,12 @@ int ubootng_write_at(const struct flash_part *parts, int nparts, uint32_t off, c
     return rc;
 }
 
+int ubootng_kernel_marked(const uint8_t *hdr) {
+    const char *name = (const char *)hdr + 32;
+    size_t n = strnlen(name, 32), m = strlen(UBOOTNG_KERNEL_MARK);
+    return n >= m && memcmp(name + n - m, UBOOTNG_KERNEL_MARK, m) == 0;
+}
+
 int ubootng_write(const struct flash_part *kernel, const struct flash_part *kernel2,
                   const struct flash_ops *ops, const uint8_t *ubootng, size_t ulen,
                   const uint8_t *kimg, size_t klen, int *written, char *err, size_t errlen) {
@@ -120,14 +126,17 @@ int ubootng_write(const struct flash_part *kernel, const struct flash_part *kern
     head.size = UBOOTNG_AREA;
     /* each step is tried again in this process: the kernel exists only in kimg from now on (its
      * flash copy is being overwritten), so a later run cannot finish what this one began */
-    int rc = -1;
+    int rc = -1, cut = 0;
     for (int t = 0; t < UBOOTNG_TRIES && rc == -1; t++) {
         n1 = 0;
         rc = flash_write_image(&head, 1, ops, area, UBOOTNG_AREA, &n1, err, errlen);
         *written += n1;
+        if (rc == -1) cut = 1;
     }
     free(area);
-    if (rc != 0) return rc;   /* -2: nothing written; -1: U-Boot-NG may be incomplete */
+    /* -2: nothing written; -1: U-Boot-NG may be incomplete. A try that failed after its erase
+     * leaves 0x10000 erased: a later try that fails before writing does not undo that */
+    if (rc != 0) return cut ? -1 : rc;
 
     /* 2. the kernel at 0x70000: the rest of "kernel", then "kernel2" */
     const struct flash_part parts[2] = { *kernel, *kernel2 };

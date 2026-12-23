@@ -272,5 +272,47 @@ class UbootNgInstall(unittest.TestCase):
         self.assertIn("320 KB partition at 0x10000", res.stderr)
 
 
+class FlashImageUbootNgMark(unittest.TestCase):
+    """With U-Boot-NG installed, flash-image writes only a kernel that takes its mtdparts= (uImage
+    name ending in " mtdparts"): an older one runs on the stock partitions, and its own next update
+    writes over U-Boot-NG. Refused before any device is opened: exit 3."""
+    NG = ('dev:    size   erasesize  name\nmtd0: 00010000 00010000 "u-boot"\n'
+          'mtd1: 00050000 00010000 "u-boot-ng"\nmtd2: 00010000 00010000 "u-boot-env"\n'
+          'mtd3: 001e0000 00010000 "kernel"\nmtd4: 003a0000 00010000 "root"\n')
+
+    @classmethod
+    def setUpClass(cls):
+        HubUtilCli.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def flash(self, name: bytes, proc_mtd: str = NG):
+        with tempfile.TemporaryDirectory() as root:
+            r = pathlib.Path(root)
+            (r / "proc").mkdir()
+            (r / "proc" / "mtd").write_text(proc_mtd)
+            img = r / "k.uImage"
+            img.write_bytes(uimage(name, 0x80060000, b"\x5d" * 4096))
+            return subprocess.run([str(self.bin), "flash-image", "--dry-run", str(img), "/dev/mtd3"],
+                                  capture_output=True, text=True, timeout=30,
+                                  env=dict(os.environ, HUB_UTIL_TEST_ROOT=root))
+
+    def test_an_older_kernel_is_refused(self):
+        res = self.flash(b"Linux-6.18.65-harmony")
+        self.assertEqual(res.returncode, 3, res.stderr)
+        self.assertIn("does not know the U-Boot-NG layout", res.stderr)
+
+    def test_a_marked_kernel_passes_the_mark_check(self):
+        res = self.flash(b"Linux-6.18.65-harmony mtdparts")
+        self.assertNotIn("does not know the U-Boot-NG layout", res.stderr)
+
+    def test_the_stock_layout_takes_any_kernel(self):
+        stock = self.NG.replace('"u-boot-ng"', '"kernel2"')
+        res = self.flash(b"Linux-6.18.65-harmony", stock)
+        self.assertNotIn("does not know the U-Boot-NG layout", res.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

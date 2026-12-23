@@ -35,6 +35,13 @@
  * that fits its 320 KB */
 int ubootng_image_check(const uint8_t *img, size_t len, char *err, size_t errlen);
 
+/* A kernel that knows the U-Boot-NG layout (CONFIG_MTD_CMDLINE_PARTS: it takes U-Boot-NG's
+ * mtdparts=) ends its uImage name with UBOOTNG_KERNEL_MARK (build/build_kernel6.sh). An older one
+ * ignores mtdparts= and runs on the stock partitions: its next update writes over U-Boot-NG.
+ * 1 when the uImage header hdr (at least 64 bytes) is marked. */
+#define UBOOTNG_KERNEL_MARK " mtdparts"
+int ubootng_kernel_marked(const uint8_t *hdr);
+
 /* bytes of the uImage at the start of buf (header + data), 0 when it is none */
 uint32_t ubootng_uimage_len(const uint8_t *buf, size_t len);
 

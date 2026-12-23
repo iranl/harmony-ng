@@ -137,7 +137,7 @@ const en = {
   done: {
     recovery_title: 'The Hub is repaired',
     recovery_hint:
-      'The Hub runs Harmony-NG again, with its settings. Its web UI can take a minute to answer.',
+      'The Hub runs the Linux 6.18 system of this release, with its settings. A Hub whose install or rollback was cut short needs that tool run again. Its web UI can take a minute to answer.',
     title: 'Harmony-NG is installed',
     address: 'Hub address',
     open_web_ui: 'Open the web UI',
@@ -194,7 +194,7 @@ const en = {
     before: 'Before you start',
     enter:
       'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
-    auto: 'A Hub that failed to start three times in a row is in USB recovery already: its light is amber.',
+    auto: 'A Hub that keeps restarting by itself enters USB recovery on its own after seven tries: its light is amber. A Hub that hangs or was unplugged does not: use Pair.',
     pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
     steps: 'Steps',
     kernel6_hint: 'The kernel and the root file system of this release.',
@@ -377,6 +377,8 @@ const en = {
       unchanged: 'The Hub already has this kernel and root file system',
       done: 'The Hub runs the Linux 6.18 system',
       uboot_ng: 'The Hub runs the Linux 6.18 system, with USB recovery (U-Boot-NG)',
+      uboot_ng_refused:
+        'The Hub runs the Linux 6.18 system; USB recovery (U-Boot-NG) was not installed, nothing was written',
       remote_kept: 'The remote keeps its Linux 6.18 system',
       remote_preparing: 'Installing what the switch needs on the original kernel',
       remote_done: 'The remote runs the Linux 6.18 system',
@@ -439,6 +441,8 @@ const en = {
       recovery_several: '{count} Hubs in USB recovery were found.',
       recovery_images: 'The Linux 6.18 system of this release cannot be used: {detail}',
       recovery_usb_access: 'The Hub in USB recovery cannot be opened: {detail}',
+      recovery_not_hub:
+        'The device in fastboot mode is not a Hub in USB recovery ({version}): nothing was written.',
       recovery_device: 'The Hub in USB recovery stopped answering: {detail}',
       recovery_write: 'Writing the {part} failed: {detail}',
       recovery_no_start: 'The Hub did not start its system within {limit} s.',
@@ -506,6 +510,7 @@ const en = {
       recovery_images: 'Use the installer of a complete Harmony-NG release.',
       recovery_usb_access:
         'On Linux, install the udev rule of the release (tools/udev/60-harmony.rules), plug the Hub in again, then start again.',
+      recovery_not_hub: 'Unplug other devices in fastboot mode, such as a phone, and start again.',
       recovery_device:
         'Keep the Hub plugged in: it stays in USB recovery until a system is written. Start again; if its light is off, hold Pair while you plug it in.',
       recovery_write:

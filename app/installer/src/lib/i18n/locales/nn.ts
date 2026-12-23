@@ -134,7 +134,7 @@ const nn: InstallerCatalog = {
   done: {
     recovery_title: 'Huben er reparert',
     recovery_hint:
-      'Huben køyrer Harmony-NG att, med innstillingane sine. Det kan ta eit minutt før nettgrensesnittet svarar.',
+      'Huben køyrer Linux 6.18-systemet i denne utgåva, med innstillingane sine. Ein Hub der installasjonen eller tilbakeføringa vart avbroten, må køyra det verktøyet på nytt. Nettgrensesnittet kan bruka eit minutt på å svara.',
     title: 'Harmony-NG er installert',
     address: 'Adressa til Huben',
     open_web_ui: 'Opne nettgrensesnittet',
@@ -192,7 +192,7 @@ const nn: InstallerCatalog = {
     before: 'Før du byrjar',
     enter:
       'Kopla frå Huben. Hald inne Pair medan du koplar han til denne datamaskina med ein USB-datakabel, til lampa vert gul.',
-    auto: 'Ein Hub som ikkje klarte å starta tre gonger på rad, er alt i USB-gjenoppretting: lampa er gul.',
+    auto: 'Ein Hub som stadig startar på nytt av seg sjølv, går i USB-gjenoppretting etter sju forsøk: lampa er gul. Ein Hub som heng eller vart kopla frå, gjer ikkje det: bruk Pair.',
     pro: 'Ein Hub Pro 2400 vert reparert over nettverket: kopla han til dette nettverket med Ethernet.',
     steps: 'Steg',
     kernel6_hint: 'Kjernen og rotfilsystemet i denne utgåva.',
@@ -376,6 +376,8 @@ const nn: InstallerCatalog = {
       unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
       done: 'Huben køyrer Linux 6.18-systemet',
       uboot_ng: 'Huben køyrer Linux 6.18-systemet, med USB-gjenoppretting (U-Boot-NG)',
+      uboot_ng_refused:
+        'Huben køyrer Linux 6.18-systemet; USB-gjenoppretting (U-Boot-NG) vart ikkje installert, ingenting vart skrive',
       remote_kept: 'Fjernkontrollen held på Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det bytet treng på den opphavlege kjernen',
       remote_done: 'Fjernkontrollen køyrer Linux 6.18-systemet',
@@ -440,6 +442,8 @@ const nn: InstallerCatalog = {
       recovery_several: 'Fann {count} Hubar i USB-gjenoppretting.',
       recovery_images: 'Linux 6.18-systemet i denne utgåva kan ikkje brukast: {detail}',
       recovery_usb_access: 'Huben i USB-gjenoppretting kan ikkje opnast: {detail}',
+      recovery_not_hub:
+        'Eininga i fastboot-modus er ikkje ein Hub i USB-gjenoppretting ({version}): ingenting vart skrive.',
       recovery_device: 'Huben i USB-gjenoppretting slutta å svara: {detail}',
       recovery_write: 'Skriving av {part} mislukkast: {detail}',
       recovery_no_start: 'Huben starta ikkje systemet sitt innan {limit} s.',
@@ -515,6 +519,8 @@ const nn: InstallerCatalog = {
       recovery_images: 'Bruk installasjonsprogrammet frå ei komplett Harmony-NG-utgåve.',
       recovery_usb_access:
         'På Linux: installer udev-regelen frå utgåva (tools/udev/60-harmony.rules), kopla til Huben att og start på nytt.',
+      recovery_not_hub:
+        'Kopla frå andre einingar i fastboot-modus, til dømes ein telefon, og start på nytt.',
       recovery_device:
         'La Huben vera tilkopla: han vert verande i USB-gjenoppretting til eit system er skrive. Start på nytt; er lampa av, hald inne Pair medan du koplar han til.',
       recovery_write:

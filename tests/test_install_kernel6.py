@@ -537,9 +537,11 @@ class InstallUbootNg(unittest.TestCase):
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
 
     def test_nothing_written(self):
-        hub, _restart, err = self.run_install("ubootng-install: the running kernel does not know the U-Boot-NG "
-                                              "layout\nrc=3\n")
-        self.assertIn("nothing was written", err)
+        """U-Boot-NG is optional: a refusal is a warning and the run goes on (no SystemExit), so
+        install_hub.py deploys Harmony-NG all the same"""
+        hub, restart, err = self.run_install("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n")
+        self.assertIsNone(err)
+        self.assertFalse(restart)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
 
     def test_failed_write(self):
@@ -556,6 +558,16 @@ class InstallUbootNg(unittest.TestCase):
         self.assertIn("was cut", err)
         self.assertIn("Do not run --uboot-ng again", err)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_update_in_place_cut(self):
+        """exit 5: only U-Boot-NG was rewritten (kernel and root untouched): run it again, never
+        restart first; never the "cannot finish it" of a first install"""
+        hub, restart, err = self.run_install("ubootng-install: erase failed. U-Boot-NG may be incomplete; the "
+                                             "kernel and root are untouched. Do not restart: run it again\nrc=5\n")
+        self.assertIn("run this tool again with --uboot-ng", err)
+        self.assertIn("Do not restart", err)
+        self.assertNotIn("cannot finish it", err)
+        self.assertFalse(restart)
 
 
 class RunAgain(unittest.TestCase):

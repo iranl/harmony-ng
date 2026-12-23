@@ -3,7 +3,7 @@
 # that the stock U-Boot 1.1.4 boots from 0x9f010000 (its bootcmd, "bootm 0x9f010000"). The stock
 # U-Boot in the first 64 KB is never written; U-Boot-NG takes the 320 KB after it (the first part
 # of the stock "kernel" partition) and starts Linux from 0x70000, or fastboot over USB for
-# recovery (Pair held at power on, no bootable kernel, three boots without a healthy one,
+# recovery (Pair held at power on, no bootable kernel, seven boots without a healthy one,
 # "reboot fastboot"). Layout and boot state: build/kernel6/ar9330_logitech_harmony-hub.dts,
 # build/kernel6/drivers/harmony_bootstate.c; installed by hub_util ubootng-install. The way back to
 # stock keeps it (hub_util restore): a stock kernel at 0x70000 boots as the stock U-Boot starts
@@ -20,6 +20,8 @@ set -euo pipefail
 UBOOT_TAG=v2026.10
 UBOOT_COMMIT=5508406582f6f7120dce0c4b3059819a41788db2
 UBOOT_URL=https://source.denx.de/u-boot/u-boot.git
+# the GitHub mirror, when denx.de does not answer: the same commit (checked below)
+UBOOT_MIRROR=https://github.com/u-boot/u-boot.git
 SLOT_SIZE=$((0x50000))  # 0x10000-0x60000; the env block follows
 LOADADDR=0x80100000     # CONFIG_TEXT_BASE of harmony_hub_defconfig
 
@@ -47,7 +49,11 @@ if ! git -C "$SRC" cat-file -e "$UBOOT_COMMIT^{commit}" 2>/dev/null; then
     [ -z "${UBOOT_SRC:-}" ] || { echo "Error: $UBOOT_SRC has no commit $UBOOT_COMMIT ($UBOOT_TAG)" >&2; exit 1; }
     echo "=== Fetching U-Boot $UBOOT_TAG ==="
     rm -rf "$SRC"
-    git clone -q --depth 1 --branch "$UBOOT_TAG" "$UBOOT_URL" "$SRC"
+    git clone -q --depth 1 --branch "$UBOOT_TAG" "$UBOOT_URL" "$SRC" || {
+        echo "=== $UBOOT_URL failed: the mirror $UBOOT_MIRROR ==="
+        rm -rf "$SRC"
+        git clone -q --depth 1 --branch "$UBOOT_TAG" "$UBOOT_MIRROR" "$SRC"
+    }
 fi
 [ "$(git -C "$SRC" rev-parse "$UBOOT_TAG^{commit}" 2>/dev/null || git -C "$SRC" rev-parse "$UBOOT_COMMIT")" = "$UBOOT_COMMIT" ] \
     || { echo "Error: $UBOOT_TAG is not commit $UBOOT_COMMIT in $SRC" >&2; exit 1; }

@@ -258,10 +258,19 @@ echo "=== Building the flash image ==="
     echo "nod /dev/console 600 0 0 c 5 1"
     echo "file /init $WORK/flash-init 755 0 0"
 } > flash.list
-build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony" NONE
+# " mtdparts" ends the name of a kernel that takes U-Boot-NG's mtdparts= (UBOOTNG_KERNEL_MARK of
+# payload/source/ubootng.h): hub_util flash-image writes no other one while U-Boot-NG is installed
+build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony mtdparts" NONE
 size=$(stat -c %s "$OUT_DIR/harmony-hub-flash.uImage")
 if [ "$size" -gt "$SLOT_SIZE" ]; then
     echo "Error: harmony-hub-flash.uImage is $size bytes, the slot holds $SLOT_SIZE" >&2
+    exit 1
+fi
+# U-Boot-NG: ubootng-install and the stock system under U-Boot-NG keep the kernel between 0x70000
+# and the stock root at 0x1f0000 (UBOOTNG_KERNEL_MAX of payload/source/ubootng.h)
+UBOOTNG_KERNEL_MAX=$((0x1f0000 - 0x70000))
+if [ "$size" -gt "$UBOOTNG_KERNEL_MAX" ]; then
+    echo "Error: harmony-hub-flash.uImage is $size bytes, over $UBOOTNG_KERNEL_MAX: U-Boot-NG could not be installed" >&2
     exit 1
 fi
 

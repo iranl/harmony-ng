@@ -281,6 +281,36 @@ static int our_root(int n) {
  * read-back. An image that is not valid is set aside (.failed); a flash error keeps it for the
  * next boot (block 0 is erased first, so the half-written root is not mounted meanwhile: the
  * fallback boot runs) */
+/* The kernel a staged root goes with: pending.kernel holds the data CRC of its uImage header
+ * (8 hex digits; written by update.sh, tools/install_kernel6.py and hub_util ubootng-install). A
+ * root staged by an update that was cut in the kernel write, after which another release's kernel
+ * and root were written (the installer app's repair), belongs to no kernel in flash: it is dropped,
+ * never written under the wrong kernel. 1: write it (no tag, or the tag matches, or the kernel
+ * cannot be read); 0: drop it. */
+static int kernel_tag_matches(const char *tag, const uint8_t *hdr, int hlen) {
+    char have[16];
+    if (strlen(tag) < 8 || hlen < 64 || hdr[0] != 0x27 || hdr[1] != 0x05 || hdr[2] != 0x19 || hdr[3] != 0x56)
+        return 1;   /* no tag, or no uImage in flash: nothing to compare, written as before */
+    snprintf(have, sizeof(have), "%02x%02x%02x%02x", hdr[24], hdr[25], hdr[26], hdr[27]);
+    return strncmp(have, tag, 8) == 0;
+}
+
+static int pending_root_matches(const char *tagfile) {
+    char tag[16] = "", dev[32];
+    uint8_t hdr[64];
+    int fd = open(tagfile, O_RDONLY), n;
+    if (fd < 0) return 1;
+    n = read(fd, tag, sizeof(tag) - 1);
+    close(fd);
+    if (n < 8) return 1;
+    tag[8] = '\0';
+    snprintf(dev, sizeof(dev), "/dev/mtd%d", mtd_num("kernel"));
+    if (mtd_num("kernel") < 0 || (fd = open(dev, O_RDONLY)) < 0) return 1;
+    n = read(fd, hdr, sizeof(hdr));
+    close(fd);
+    return kernel_tag_matches(tag, hdr, n);
+}
+
 static void write_pending_root(const char *pending) {
     char dev[32], err[128] = "";
     struct mtd_info_user mi;
@@ -289,7 +319,19 @@ static void write_pending_root(const char *pending) {
     uint8_t *img = NULL;
     int n = mtd_num("root"), fd = -1, mfd = -1, written = 0, ok = 0, flash_error = 0;
 
-    if (stat(pending, &st) != 0) return;
+    char tagfile[96];
+    snprintf(tagfile, sizeof(tagfile), "%s.kernel", pending);
+    if (stat(pending, &st) != 0) {
+        unlink(tagfile);   /* a tag left by a root that is gone would drop the next one */
+        return;
+    }
+    if (!pending_root_matches(tagfile)) {
+        msg("staged root file system dropped: it belongs to another kernel than the one in flash", pending, 0);
+        unlink(pending);
+        unlink(tagfile);
+        sync();
+        return;
+    }
     msg("writing", pending, 0);
     snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
     if (n < 0 || (mfd = open(dev, O_RDWR)) < 0 || ioctl(mfd, MEMGETINFO, &mi) != 0) {
@@ -317,6 +359,7 @@ static void write_pending_root(const char *pending) {
     free(img);
     if (ok) {
         unlink(pending);
+        unlink(tagfile);
         dprintf(2, "init: root file system written (%d blocks)\n", written);
     } else if (flash_error) {
         msg("root file system not written (kept for the next boot):", err, 0);

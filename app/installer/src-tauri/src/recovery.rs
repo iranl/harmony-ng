@@ -40,7 +40,7 @@ pub struct Timing {
     pub find: Duration,
     /// Between two looks.
     pub poll: Duration,
-    /// For the Hub to start its system after `continue`.
+    /// For the Hub to start its system after the restart.
     pub start: Duration,
 }
 
@@ -50,6 +50,15 @@ impl Timing {
         poll: Duration::from_secs(1),
         start: Duration::from_secs(180),
     };
+}
+
+/// U-Boot-NG on a Hub: its version (`version-bootloader`) and the size of its `kernel` partition
+/// (`partition-size:kernel`, hex).
+fn hub_bootloader(version: &str, kernel_size: Option<&str>) -> bool {
+    version.starts_with("U-Boot")
+        && kernel_size
+            .and_then(|s| usize::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+            == Some(KERNEL_SIZE)
 }
 
 /// A Hub in USB recovery that was found.
@@ -337,6 +346,15 @@ impl Repair {
                 ))
             }
         };
+        // Google's fastboot id (18d1:4ee0) is also a phone's bootloader's, and anything may answer
+        // over UDP: only U-Boot-NG with the Hub's kernel partition is written to
+        if !hub_bootloader(&version, fb.getvar("partition-size:kernel").ok().as_deref()) {
+            self.log(
+                LogLevel::Error,
+                &format!("not a Hub in USB recovery: version-bootloader {version:?}"),
+            );
+            return Ok(self.fail(StepId::Detect, "recovery_not_hub", texts::not_hub(&version)));
+        }
         let address = match &found {
             Found::Usb { location } => {
                 self.log(
@@ -411,9 +429,11 @@ impl Repair {
 
         // verify
         self.step(StepId::Verify, StepStatus::Start, texts::starting());
-        if let Err(error) = fb.continue_boot() {
+        // a restart, not continue: the boot decides again (fastboot after "the kernel did not
+        // boot" would end at U-Boot's prompt, and a stock system's entry left no mtdparts)
+        if let Err(error) = fb.reboot() {
             // the Hub can leave before its answer comes: it starts all the same
-            self.log(LogLevel::Debug, &format!("continue: {error}"));
+            self.log(LogLevel::Debug, &format!("reboot: {error}"));
         }
         drop(fb);
         let started = Instant::now();
@@ -547,6 +567,7 @@ mod tests {
         download: Option<usize>,
         received: usize,
         fail_flash: bool,
+        bootloader: &'static str,
     }
 
     impl Transport for FakeTransport {
@@ -577,7 +598,13 @@ mod tests {
                     self.pending.push_back(b"OKAY".to_vec());
                 }
             } else if command == "getvar:version-bootloader" {
-                self.pending.push_back(b"OKAYU-Boot 2026.10".to_vec());
+                self.pending
+                    .push_back(format!("OKAY{}", self.bootloader).into_bytes());
+            } else if command == "reboot" {
+                self.flashed.lock().unwrap().push(("reboot".into(), 0));
+                self.pending.push_back(b"OKAY".to_vec());
+            } else if command == "getvar:partition-size:kernel" {
+                self.pending.push_back(b"OKAY0x00000000001e0000".to_vec());
             } else {
                 self.pending.push_back(b"OKAY".to_vec());
             }
@@ -604,6 +631,8 @@ mod tests {
         starts: bool,
         /// Every look fails, as a computer with no network does.
         look_fails: bool,
+        /// What `version-bootloader` answers.
+        bootloader: &'static str,
     }
 
     impl FakeHardware {
@@ -614,6 +643,7 @@ mod tests {
                 fail_flash: false,
                 starts: true,
                 look_fails: false,
+                bootloader: "U-Boot 2026.10",
             }
         }
     }
@@ -638,6 +668,7 @@ mod tests {
                 download: None,
                 received: 0,
                 fail_flash: self.fail_flash,
+                bootloader: self.bootloader,
             }))
         }
 
@@ -738,7 +769,9 @@ mod tests {
             *hardware.flashed.lock().unwrap(),
             [
                 ("kernel".to_string(), 300_000),
-                ("root".to_string(), 500_000)
+                ("root".to_string(), 500_000),
+                // a restart, not continue: the boot decides again
+                ("reboot".to_string(), 0)
             ]
         );
         // the writes report bytes, uncut, up to the total
@@ -845,6 +878,36 @@ mod tests {
             (StepId::Kernel6, "recovery_write")
         );
         assert!(error.message.contains("erase failed"), "{}", error.message);
+    }
+
+    #[test]
+    fn another_fastboot_device_is_never_written() {
+        let dir = images();
+        let mut hardware = FakeHardware::new(vec![vec![Found::Usb {
+            location: "a".into(),
+        }]]);
+        // a phone's bootloader has the same USB id
+        hardware.bootloader = "slider-1.3-123456";
+        let hardware = Arc::new(hardware);
+        let (_run, rx) = run(Arc::clone(&hardware), dir.path());
+        let all = outputs(rx);
+        let error = result(&all).error.as_ref().unwrap();
+        assert_eq!(
+            (error.step, error.code.as_str()),
+            (StepId::Detect, "recovery_not_hub")
+        );
+        assert!(hardware.flashed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_hub_bootloader_is_u_boot_with_the_hub_kernel_partition() {
+        assert!(hub_bootloader("U-Boot 2026.10", Some("0x00000000001e0000")));
+        assert!(!hub_bootloader(
+            "U-Boot 2026.10",
+            Some("0x0000000000100000")
+        ));
+        assert!(!hub_bootloader("U-Boot 2026.10", None));
+        assert!(!hub_bootloader("slider-1.3", Some("0x00000000001e0000")));
     }
 
     #[test]

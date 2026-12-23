@@ -50,6 +50,18 @@ https://busybox.net/downloads/, check the hash (`sha256sum -c`), replace the fil
 `BB_VER` and `BB_SHA256` in `build/build_busybox.sh`, the file name in
 `tests/test_build_downloads.sh` and the table above.
 
+## U-Boot (U-Boot-NG)
+
+| | |
+|---|---|
+| Upstream | U-Boot `v2026.10`, commit `5508406582f6f7120dce0c4b3059819a41788db2`, from https://source.denx.de/u-boot/u-boot.git (mirror: https://github.com/u-boot/u-boot.git) |
+| Changes | `build/uboot_ng/patches` (applied in order) |
+| Licence | GPL-2.0+ (`Licenses/` in the U-Boot tree) |
+
+Not kept here: `build/build_uboot_ng.sh` clones that commit (checks it), applies the patches and
+builds `u-boot-ng-hub.uImage`, the USB recovery boot loader the release ships. The upstream
+commit and the patches together are the corresponding source the GPL asks for.
+
 ## Theme fonts and icons
 
 | | |

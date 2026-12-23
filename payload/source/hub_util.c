@@ -234,6 +234,7 @@ static int mtd_mounted(int num) {
 }
 
 static long long mtd_offset(int n);
+static int mtd_by_name(const char *want);
 
 /* Kernel: a uImage over "kernel" (and "kernel2"). Root file system: an XZ squashfs over "root",
  * which may not be mounted (the Linux 6.18 system writes a new root from its fallback boot:
@@ -295,6 +296,17 @@ static int run_flash_image(int argc, char **argv) {
         return 3;
     }
 
+    /* the U-Boot-NG layout: only a kernel that takes its mtdparts= (an older one would run on the
+     * stock partitions, and its own next update would write over U-Boot-NG) */
+    if (!root && !keep && mtd_by_name("u-boot-ng") >= 0 && !ubootng_kernel_marked(img)) {
+        fprintf(stderr, "flash-image: %s does not know the U-Boot-NG layout (its uImage name \"%.32s\" does "
+                        "not end with \"%s\": a kernel of an older release). Nothing written. With U-Boot-NG "
+                        "installed, take a release that has it, or the way back to stock first "
+                        "(tools/rollback_kernel6.py)\n", image, (const char *)img + 32, UBOOTNG_KERNEL_MARK);
+        free(img);
+        return 3;
+    }
+
     struct flash_part parts[2];
     int prev = -1, first_num = -1, rc = 3;   /* 3 until the flash may have changed */
     for (int i = 0; i < nparts; i++) parts[i].fd = -1;
@@ -341,9 +353,11 @@ static int run_flash_image(int argc, char **argv) {
                      ubootng_uimage_len(hdr, sizeof(hdr)) && strncmp((const char *)hdr + 32, "U-Boot-NG", 9) == 0;
         if (has_ng && !keep) {
             fprintf(stderr, "flash-image: \"kernel\" starts with U-Boot-NG, which is never written over (nothing "
-                            "written). The stock system under U-Boot-NG: --keep-ubootng. The 6.18 system: an install "
-                            "of U-Boot-NG was cut; restart the Hub, it starts through U-Boot-NG or its fastboot "
-                            "(amber) for the installer app's repair\n");
+                            "written). The stock system under U-Boot-NG: --keep-ubootng. The 6.18 system: the running "
+                            "kernel ignores U-Boot-NG's layout (a kernel of an older release: update to a release "
+                            "with U-Boot-NG, or take the way back to stock, tools/rollback_kernel6.py), or an install "
+                            "of U-Boot-NG was cut (restart the Hub: it starts through U-Boot-NG or its fastboot, "
+                            "amber, for the installer app's repair)\n");
             goto out;
         }
         if (keep) {
@@ -403,8 +417,9 @@ out:
  * keeps U-Boot-NG (USB recovery): the stock kernel alone (the first uImage of kernels.bin) goes
  * to "kernel" at 0x70000, which U-Boot-NG boots with the stock bootargs, and root.bin to 0x1f0000,
  * where the stock kernel's fixed partition table has it (from 0x180000 into "kernel" on). The
- * stock kernel's own "kernel" and "kernel2" partitions then hold U-Boot-NG and that kernel: the
- * stock system only reads them. datacache.bin (the
+ * stock kernel's own "kernel" and "kernel2" partitions then hold U-Boot-NG and that kernel. The
+ * stock system itself only reads them, but a Logitech firmware update writes its kernels there,
+ * over U-Boot-NG (docs/FIRST_INSTALL_HUB.md). datacache.bin (the
  * raw stock data then cache partitions, 10 MB) over "data" and the partition after it ("state"
  * on the merged layout, "cache" on the stock one). Run a static hub_util from /tmp. The files
  * are mapped, not copied: tmpfs pages from /tmp, or (32 MB Hubs, too little /tmp) page-cache
@@ -988,15 +1003,28 @@ static int run_ubootng_install(int argc, char **argv) {
         } else if (process_running("hub_rf") || process_running("hub_btstack")) {
             fprintf(stderr, "ubootng-install: stop hub_rf and hub_btstack first (killall -9)\n");
         } else {
-            int wr = flash_write_image(&up, 1, &flash_mtd_ops, ung, ulen, &written, err, sizeof(err));
+            /* tried again here as in a first install; a try that failed after its erase leaves the
+             * area cut, whatever a later try reports */
+            int wr = -1, cut = 0;
+            for (int t = 0; t < UBOOTNG_TRIES && wr == -1; t++) {
+                int n = 0;
+                wr = flash_write_image(&up, 1, &flash_mtd_ops, ung, ulen, &n, err, sizeof(err));
+                written += n;
+                if (wr == -1) cut = 1;
+            }
             sync();
             if (wr == 0) {
                 printf("ubootng-install: U-Boot-NG updated, %d blocks rewritten and verified\n", written);
                 rc = 0;
+            } else if (!cut) {
+                fprintf(stderr, "ubootng-install: %s (nothing written)\n", err);
+                rc = 3;
             } else {
-                fprintf(stderr, "ubootng-install: %s%s\n", err, wr == -2 ? " (nothing written)" :
-                        ". Do not restart: run it again (a restart now needs the serial console)");
-                rc = wr == -2 ? 3 : 1;
+                /* only U-Boot-NG was being rewritten: the kernel and root stay where they are, so a
+                 * second run finishes it; a restart before that needs the serial console */
+                fprintf(stderr, "ubootng-install: %s. U-Boot-NG may be incomplete; the kernel and root are "
+                                "untouched. Do not restart: run it again\n", err);
+                rc = 5;
             }
         }
         close(up.fd);
@@ -1120,6 +1148,12 @@ static int run_ubootng_install(int argc, char **argv) {
         goto out;
     }
     staged = 1;
+    /* the kernel this root goes with (init drops a staged root whose kernel is not in flash) */
+    FILE *tf = fopen(UBOOTNG_STAGED ".kernel", "w");
+    if (tf) {
+        fprintf(tf, "%02x%02x%02x%02x\n", kimg[24], kimg[25], kimg[26], kimg[27]);
+        fclose(tf);
+    }
     sync();
 
     /* 5. U-Boot-NG, then the kernel */
@@ -1147,7 +1181,10 @@ static int run_ubootng_install(int argc, char **argv) {
         rc = 0;
     }
 out:
-    if (staged) unlink(UBOOTNG_STAGED);
+    if (staged) {
+        unlink(UBOOTNG_STAGED);
+        unlink(UBOOTNG_STAGED ".kernel");
+    }
     if (kp.fd >= 0) close(kp.fd);
     if (k2p.fd >= 0) close(k2p.fd);
     free(ung);

@@ -148,6 +148,21 @@ pub fn usb_access(detail: &str) -> (Text, Text) {
     )
 }
 
+pub fn not_hub(version: &str) -> (Text, Text) {
+    (
+        text(
+            "error.recovery_not_hub",
+            "The device in fastboot mode is not a Hub in USB recovery ({version}): nothing was written.",
+            &[("version", version.into())],
+        ),
+        text(
+            "hint.recovery_not_hub",
+            "Unplug other devices in fastboot mode, such as a phone, and start again.",
+            &[],
+        ),
+    )
+}
+
 pub fn device(detail: &str) -> (Text, Text) {
     (
         text(

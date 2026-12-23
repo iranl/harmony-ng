@@ -135,7 +135,7 @@ const de: InstallerCatalog = {
   done: {
     recovery_title: 'Der Hub ist repariert',
     recovery_hint:
-      'Der Hub läuft wieder mit Harmony-NG und seinen Einstellungen. Bis die Web-Oberfläche antwortet, kann es eine Minute dauern.',
+      'Der Hub läuft mit dem Linux-6.18-System dieser Version, mit seinen Einstellungen. Bei einem Hub, dessen Installation oder Rückkehr abgebrochen wurde, muss dieses Werkzeug erneut laufen. Seine Weboberfläche kann eine Minute brauchen, bis sie antwortet.',
     title: 'Harmony-NG ist installiert',
     address: 'Adresse des Hub',
     open_web_ui: 'Weboberfläche öffnen',
@@ -194,7 +194,7 @@ const de: InstallerCatalog = {
     before: 'Bevor Sie beginnen',
     enter:
       'Trennen Sie den Hub. Halten Sie Pair gedrückt, während Sie ihn mit einem USB-Datenkabel an diesen Computer anschließen, bis seine Leuchte gelb wird.',
-    auto: 'Ein Hub, der dreimal hintereinander nicht starten konnte, ist bereits in der USB-Wiederherstellung: seine Leuchte ist gelb.',
+    auto: 'Ein Hub, der sich immer wieder selbst neu startet, wechselt nach sieben Versuchen von selbst in die USB-Wiederherstellung: Seine Leuchte ist gelb. Ein Hub, der hängt oder vom Strom getrennt wurde, nicht: Verwenden Sie Pair.',
     pro: 'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
     steps: 'Schritte',
     kernel6_hint: 'Der Kernel und das Root-Dateisystem dieses Releases.',
@@ -384,6 +384,8 @@ const de: InstallerCatalog = {
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
       done: 'Der Hub läuft mit dem Linux-6.18-System',
       uboot_ng: 'Der Hub läuft mit dem Linux-6.18-System, mit USB-Wiederherstellung (U-Boot-NG)',
+      uboot_ng_refused:
+        'Der Hub läuft mit dem Linux-6.18-System; die USB-Wiederherstellung (U-Boot-NG) wurde nicht installiert, es wurde nichts geschrieben',
       remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
       remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
       remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',
@@ -450,6 +452,8 @@ const de: InstallerCatalog = {
       recovery_images: 'Das Linux-6.18-System dieses Releases ist nicht verwendbar: {detail}',
       recovery_usb_access:
         'Der Hub in der USB-Wiederherstellung kann nicht geöffnet werden: {detail}',
+      recovery_not_hub:
+        'Das Gerät im Fastboot-Modus ist kein Hub in der USB-Wiederherstellung ({version}): Es wurde nichts geschrieben.',
       recovery_device: 'Der Hub in der USB-Wiederherstellung antwortet nicht mehr: {detail}',
       recovery_write: 'Schreiben von {part} fehlgeschlagen: {detail}',
       recovery_no_start: 'Der Hub hat sein System nicht innerhalb von {limit} s gestartet.',
@@ -526,6 +530,8 @@ const de: InstallerCatalog = {
       recovery_images: 'Verwenden Sie den Installer eines vollständigen Harmony-NG-Releases.',
       recovery_usb_access:
         'Installieren Sie unter Linux die udev-Regel des Releases (tools/udev/60-harmony.rules), schließen Sie den Hub erneut an und starten Sie erneut.',
+      recovery_not_hub:
+        'Trennen Sie andere Geräte im Fastboot-Modus, etwa ein Telefon, und starten Sie erneut.',
       recovery_device:
         'Lassen Sie den Hub angeschlossen: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist. Starten Sie erneut; ist seine Leuchte aus, halten Sie beim Anschließen Pair gedrückt.',
       recovery_write:

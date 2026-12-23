@@ -45,8 +45,8 @@ On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `def
 5. A healthy boot (network and SSH up) resets U-Boot-NG's boot count, as on the flash.
 
 No stick, no `boot.env`, no kernel: the flash boots. A stick system that does not reach a healthy
-boot is not tried again: the next start boots the flash, and the `bootlimit`-th failed start after
-that goes to fastboot (amber), as before. Pair at power on still starts fastboot.
+boot is not tried again: the next start boots the flash, and the 8th failed start in a row after
+that (`bootlimit` 7) goes to fastboot (amber), as before. Pair at power on still starts fastboot.
 
 ## The stick
 

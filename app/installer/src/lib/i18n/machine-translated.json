@@ -416,7 +416,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "es": [
     "start.title",
@@ -834,7 +837,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "fr": [
     "start.title",
@@ -1252,7 +1258,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "it": [
     "start.title",
@@ -1670,7 +1679,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "nl": [
     "start.title",
@@ -2088,7 +2100,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "nb": [
     "start.title",
@@ -2506,7 +2521,10 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ],
   "nn": [
     "start.title",
@@ -2924,6 +2942,9 @@
     "script.check.no_speed",
     "script.check.speed_slow",
     "script.check.speed",
-    "script.backup.skipped_none"
+    "script.backup.skipped_none",
+    "script.error.recovery_not_hub",
+    "script.hint.recovery_not_hub",
+    "script.kernel6.uboot_ng_refused"
   ]
 }

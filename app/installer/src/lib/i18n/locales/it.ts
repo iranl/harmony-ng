@@ -134,7 +134,7 @@ const it: InstallerCatalog = {
   done: {
     recovery_title: 'L’Hub è riparato',
     recovery_hint:
-      'L’Hub esegue di nuovo Harmony-NG, con le sue impostazioni. La sua interfaccia web può impiegare un minuto a rispondere.',
+      'L’Hub esegue il sistema Linux 6.18 di questa versione, con le sue impostazioni. Un Hub la cui installazione o il cui ritorno è stato interrotto deve eseguire di nuovo quello strumento. La sua interfaccia web può impiegare un minuto a rispondere.',
     title: 'Harmony-NG è installato',
     address: 'Indirizzo dell’Hub',
     open_web_ui: 'Apri l’interfaccia web',
@@ -191,7 +191,7 @@ const it: InstallerCatalog = {
     before: 'Prima di iniziare',
     enter:
       'Scollega l’Hub. Tieni premuto Pair mentre lo colleghi a questo computer con un cavo USB dati, finché la sua luce diventa ambra.',
-    auto: 'Un Hub che non è riuscito ad avviarsi tre volte di seguito è già in ripristino USB: la sua luce è ambra.',
+    auto: 'Un Hub che continua a riavviarsi da solo entra da sé in ripristino USB dopo sette tentativi: la sua luce è ambra. Un Hub bloccato o scollegato no: usa Pair.',
     pro: 'Un Hub Pro 2400 si ripara via rete: collegalo a questa rete via Ethernet.',
     steps: 'Passaggi',
     kernel6_hint: 'Il kernel e il file system root di questa release.',
@@ -376,6 +376,8 @@ const it: InstallerCatalog = {
       unchanged: 'L’Hub ha già questo kernel e questo file system root',
       done: 'L’Hub usa il sistema Linux 6.18',
       uboot_ng: 'L’Hub usa il sistema Linux 6.18, con il ripristino via USB (U-Boot-NG)',
+      uboot_ng_refused:
+        'L’Hub esegue il sistema Linux 6.18; il ripristino USB (U-Boot-NG) non è stato installato, non è stato scritto nulla',
       remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
       remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
       remote_done: 'Il telecomando usa il sistema Linux 6.18',
@@ -440,6 +442,8 @@ const it: InstallerCatalog = {
       recovery_several: 'Trovati {count} Hub in ripristino USB.',
       recovery_images: 'Il sistema Linux 6.18 di questa release non è utilizzabile: {detail}',
       recovery_usb_access: 'Impossibile aprire l’Hub in ripristino USB: {detail}',
+      recovery_not_hub:
+        'Il dispositivo in modalità fastboot non è un Hub in ripristino USB ({version}): non è stato scritto nulla.',
       recovery_device: 'L’Hub in ripristino USB non risponde più: {detail}',
       recovery_write: 'Scrittura di {part} non riuscita: {detail}',
       recovery_no_start: 'L’Hub non ha avviato il suo sistema entro {limit} s.',
@@ -514,6 +518,8 @@ const it: InstallerCatalog = {
       recovery_images: 'Usa il programma di installazione di una release completa di Harmony-NG.',
       recovery_usb_access:
         'Su Linux, installa la regola udev della release (tools/udev/60-harmony.rules), ricollega l’Hub, poi ricomincia.',
+      recovery_not_hub:
+        'Scollega gli altri dispositivi in modalità fastboot, come un telefono, e ricomincia.',
       recovery_device:
         'Lascia l’Hub collegato: resta in ripristino USB finché non viene scritto un sistema. Ricomincia; se la sua luce è spenta, tieni premuto Pair mentre lo colleghi.',
       recovery_write:

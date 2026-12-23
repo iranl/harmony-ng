@@ -581,7 +581,13 @@ class Installer(ToolSteps):
             self.ui.log("info", f"Hub moved from {old_ip} to {relocated} after the Linux 6.18 reboot.")
             self.ip = relocated
         self.mode = install_kernel6.CURRENT
-        if self.args.uboot_ng and "=== U-Boot-NG" in out:   # written even when kernel and root were current
+        if self.args.uboot_ng and "U-Boot-NG was not installed" in out:
+            # optional: refused with nothing written (a Hub Pro 2400, no room, a staged update); the
+            # deploy goes on
+            self.ui.log("warn", "U-Boot-NG was not installed (nothing written); see the output above.")
+            self.ui.step("kernel6", "done", text("kernel6.uboot_ng_refused", "The Hub runs the Linux 6.18 system; "
+                                                 "USB recovery (U-Boot-NG) was not installed, nothing was written"))
+        elif self.args.uboot_ng and "=== U-Boot-NG" in out:   # written even when kernel and root were current
             self.ui.step("kernel6", "done", text("kernel6.uboot_ng", "The Hub runs the Linux 6.18 system, with USB "
                                                  "recovery (U-Boot-NG)"))
         elif "nothing to write" in out:
