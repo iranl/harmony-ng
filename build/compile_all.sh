@@ -274,6 +274,8 @@ build_daemon() {
         payload/source/http_api_backup.c \
         payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
+        payload/source/http_api_ssh_keys.c \
+        payload/source/ssh_keys.c \
         payload/source/http_api_plugins.c \
         payload/source/http_api_remote_plugins.c \
         payload/source/remote_plugin_pkg.c \

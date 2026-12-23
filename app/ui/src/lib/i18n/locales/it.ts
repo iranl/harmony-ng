@@ -506,6 +506,38 @@ const it: Catalog = {
       'Ciò che usa questo token, come Home Assistant o uno script, smette di funzionare.',
     revoked: 'Token di accesso {name} revocato',
   },
+  ssh_keys: {
+    title: 'Chiavi SSH',
+    intro:
+      'Chiavi pubbliche che possono accedere all’Hub via SSH come root. Il server SSH dell’Hub accetta solo chiavi Ed25519.',
+    need_sign_in:
+      'Attiva l’accesso per aggiungere o rimuovere chiavi SSH: una chiave dà una shell root sull’Hub.',
+    load_failed: 'Impossibile leggere le chiavi SSH.',
+    none: 'Nessuna chiave SSH',
+    not_for_server: 'non accettata dal server SSH dell’Hub',
+    has_options: 'con opzioni della chiave',
+    add: 'Aggiungi una chiave SSH',
+    add_detail: 'Incolla una chiave pubblica, ad esempio la riga di ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Chi possiede la chiave privata di questa chiave pubblica può accedere all’Hub come root.',
+    add_submit: 'Aggiungi',
+    key: 'Chiave pubblica',
+    key_hint: 'Una riga: ssh-ed25519 AAAA… e un commento facoltativo.',
+    key_required: 'Incolla una chiave pubblica.',
+    key_one_line: 'Incolla una sola chiave su una riga.',
+    key_type:
+      'Inizia con il tipo di chiave (ssh-ed25519, ssh-rsa o ecdsa-sha2-nistp256/384/521), senza opzioni prima.',
+    added: 'Chiave SSH {name} aggiunta',
+    remove: 'Rimuovi',
+    remove_named: 'Rimuovi {name}',
+    remove_title: 'Rimuovere {name}?',
+    remove_message:
+      'I computer che accedono con questa chiave non potranno più usare SSH sull’Hub.',
+    removed: 'Chiave SSH {name} rimossa',
+    keep_last: 'L’ultima chiave SSH resta: aggiungine prima un’altra.',
+    keep_last_ed25519:
+      'L’ultima chiave Ed25519 resta: il server SSH dell’Hub accetta solo queste. Aggiungine prima un’altra.',
+  },
   access_check: {
     banner:
       'L’accesso è stato attivato: controlla gli account e i token di accesso che potevano usare l’Hub.',

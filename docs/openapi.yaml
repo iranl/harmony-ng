@@ -1195,6 +1195,104 @@ paths:
         '503':
           description: The token list is busy, try again
 
+  /api/ssh-keys:
+    get:
+      tags:
+        - Authentication & Users
+      summary: List the Hub's SSH authorized keys (Admin only)
+      description: >-
+        The keys in root's .ssh/authorized_keys (docs/API.md 11.8), by type, OpenSSH SHA256
+        fingerprint and comment. Never the key data.
+      responses:
+        '200':
+          description: Keys listed
+          content:
+            application/json:
+              example:
+                ok: true
+                auth_enabled: true
+                max_keys: 32
+                keys:
+                  - type: ssh-ed25519
+                    fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                    comment: me@laptop
+        '403':
+          description: Forbidden (Admin role required)
+        '500':
+          description: The file cannot be read or is larger than 64 KB
+    post:
+      tags:
+        - Authentication & Users
+      summary: Add an SSH public key (Admin only)
+      description: >-
+        Adds one public key line (ssh-ed25519, ssh-rsa of 2048 bits or more, ecdsa-sha2-nistp256,
+        -nistp384 or -nistp521; no key options; at most 4096 bytes of printable ASCII). Refused
+        while authentication is off, and with an access token: an admin logged in with an account
+        (session or Basic). The Hub's SSH server takes Ed25519 keys only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key:
+                  type: string
+                  example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NHO me@laptop"
+      responses:
+        '201':
+          description: Key added
+          content:
+            application/json:
+              example:
+                ok: true
+                key:
+                  type: ssh-ed25519
+                  fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+                  comment: me@laptop
+        '400':
+          description: Not a key line that is taken (the error says why)
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '409':
+          description: The key is already authorized, or 32 keys are stored
+        '500':
+          description: The file could not be read or written (left unchanged)
+    delete:
+      tags:
+        - Authentication & Users
+      summary: Remove an SSH public key (Admin only)
+      description: >-
+        Removes every line of the key with this fingerprint. Refused while authentication is off,
+        with an access token (an admin logged in with an account only), for the last key, and for
+        the last ssh-ed25519 key.
+      parameters:
+        - name: fingerprint
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+      responses:
+        '200':
+          description: Key removed
+          content:
+            application/json:
+              example:
+                ok: true
+                fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+        '400':
+          description: No fingerprint given
+        '403':
+          description: Not an admin, authentication is off, or called with an access token
+        '404':
+          description: No key with this fingerprint
+        '409':
+          description: It is the last key, or the last ssh-ed25519 key
+        '500':
+          description: The file could not be read or written (left unchanged)
+
   /api/users/delete:
     post:
       tags:

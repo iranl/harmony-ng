@@ -1,0 +1,247 @@
+/*
+ * Root's SSH authorized_keys from the web UI (payload/source/ssh_keys.c, docs/API.md 11.8,
+ * issue #931): the check of a pasted key, its OpenSSH SHA256 fingerprint, the list, add and remove
+ * of a file's content (duplicates, the 32-key limit, the last-key and last-Ed25519 guards, lines
+ * that are no key kept as they are) and the file write (mode 0600, .ssh created 0700).
+ *
+ * The keys are public test keys made with ssh-keygen for this test; the fingerprints are the
+ * ones ssh-keygen -lf -E sha256 printed for them.
+ *
+ * Build: gcc -Wall -Wextra -O2 -fsanitize=address -Ipayload/source tests/test_ssh_keys.c \
+ *            payload/source/ssh_keys.c payload/source/sha256.c -lpthread
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "ssh_keys.h"
+
+static int g_failures;
+#define CHECK(cond, msg) do { if (!(cond)) { g_failures++; printf("  FAIL %s\n", msg); } else printf("  PASS %s\n", msg); } while (0)
+
+#define ED_B64 "AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NHO"
+#define ED_FP "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
+#define ED2_LINE "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID8ANsRz0sa7zp2505InbtKU6qVC2i43tb+QQjGVxM5r second"
+#define ED2_FP "SHA256:hQ3AY11Ww5Smq4oIvxEBjpOGI62UgrEqOSFCzaiwDss"
+#define RSA_B64 "AAAAB3NzaC1yc2EAAAADAQABAAABAQDrCAwYoqBlTcDhOipl8nyaT685+m4v8PDYt5efhayrvSsd9gNpBNN4F6Qhd/QU5AbSMvtyG1m2ldiHgdY7LXqTYqHxJHesQTM5IAfXxE2uP2IUMopbyA1B2+7AzuXMnXGU3Lct3tYJzj79S7ryQ1lo7x459o2FR9x/JYZYZbfkhcWxU0MoTL28G3LYm0h+QgzajOJ0ZNMXGei42Wm2LOmHtIxKc3ZUG0LBSFRY1pajgMGJWlBYB/l1bqVmj+W1/8yo5gBT0/nGOM0sOcRNYvoN2E4ZatolgdwouI/P/N6Bb5c2tbcbVr3RCqSzkCZaynrn5zyrabqScg/sfIYdSaRn"
+#define RSA_LINE "ssh-rsa " RSA_B64 " test-rsab2048"
+#define RSA_FP "SHA256:dnaJYb2Yqi+oLvYPuXOLK++FXDYbONMOrQQ3wc5JNCI"
+#define RSA1024_LINE "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCmPf27lKmBP4Djlm11YV7TxKzTejsH2gFTu9uhqiyPKpcIt6qxLC9dRN3ow3LZL3hEtBBxSbTDDUBdPu9r3/PpcrWLkELCZnS6qW/9w1ExJdfrfvvzwZPjkbuPqQZNSR20ndyUXJFKFMgcETmBwt+SGByYv2xx7dT+nhAuEtcjFQ== test-rsab1024"
+#define P256_LINE "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCFPjp/cRX88uOc9epOZoPph3Fdyanpqd/tdQTPdtMCPkwVzAHTYYnY91+xOpCSslaOCsB7GU9a0LttH6B/fD2I= test-ecdsab256"
+#define P256_FP "SHA256:xvRJLYZcku0eYgoROzP4xrEB/fNRgfhC2vcr1VREji8"
+#define P384_LINE "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBKXKCVnIxgAQm1wILvcWaqNy1R1DpJeO/eoMHh7XrvH60rgofmwtTpYQ//PODexCu/fMZVxtUBIIJD1Vj+9WiwaJL/uO/Uvg4PrPZStY5zTMWvkYDmwLrgCMJ4/ksMp4Lw== test-ecdsab384"
+#define P384_FP "SHA256:5YlRaxZPiXg3g2eKb+u84JzQRjdPc565gDYkeYymLrA"
+#define P521_LINE "ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBAHUCt5I78fV+5JcFO/gV64kRwuLzy8fSvwHm8HF4mDtofB88SdfQauLI7OuoxYQNzq6BY7uCAXZHE+uHdNCgN5BRgGFhZ4+SGulRSvhkSkHCxRPQYbUXkIRfWLbuPvrf/zN9bwuykKdSnk8UcbjoYWt+mKZQz5qSWsQvxQzQuVzs4wkvQ== test-ecdsab521"
+#define P521_FP "SHA256:fKXxwjYPxgYTl1RU3Mnqf9ZXz0v9peBD0Y1Pcl78B+Y"
+
+static char g_canon[SSH_KEY_LINE_MAX + 2];
+
+static int validate(const char *text, struct ssh_key_entry *e) {
+    struct ssh_key_entry tmp;
+    return ssh_key_validate_new(text, e ? e : &tmp, g_canon, sizeof(g_canon));
+}
+
+static void accepts(const char *line, const char *type, const char *fp, const char *comment) {
+    struct ssh_key_entry e;
+    char msg[160];
+    int rc = validate(line, &e);
+    snprintf(msg, sizeof(msg), "%s is taken with fingerprint %s", type, fp);
+    CHECK(rc == SSH_KEY_OK && strcmp(e.type, type) == 0 && strcmp(e.fingerprint, fp) == 0 &&
+          strcmp(e.comment, comment) == 0, msg);
+}
+
+static void refuses(const char *text, int want, const char *what) {
+    char msg[160];
+    snprintf(msg, sizeof(msg), "refused (%d): %s", want, what);
+    CHECK(validate(text, NULL) == want, msg);
+}
+
+/* An Ed25519 key line with a made-up public key (only the structure counts here) */
+static void synthetic_ed25519(int n, char *out, size_t size) {
+    static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    unsigned char blob[51] = {0, 0, 0, 11, 's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9', 0, 0, 0, 32};
+    for (int i = 0; i < 32; i++) blob[19 + i] = (unsigned char)(n * 7 + i);
+    char b64[80];
+    size_t o = 0;
+    for (size_t i = 0; i < sizeof(blob); i += 3) {
+        unsigned v = ((unsigned)blob[i] << 16) | ((unsigned)blob[i + 1] << 8) | blob[i + 2];
+        b64[o++] = tbl[(v >> 18) & 63];
+        b64[o++] = tbl[(v >> 12) & 63];
+        b64[o++] = tbl[(v >> 6) & 63];
+        b64[o++] = tbl[v & 63];
+    }
+    b64[o] = '\0';
+    snprintf(out, size, "ssh-ed25519 %s key-%d", b64, n);
+}
+
+static void test_validate(void) {
+    printf("[validate and fingerprint]\n");
+    accepts("ssh-ed25519 " ED_B64 " test-ed25519", "ssh-ed25519", ED_FP, "test-ed25519");
+    accepts(RSA_LINE, "ssh-rsa", RSA_FP, "test-rsab2048");
+    accepts(P256_LINE, "ecdsa-sha2-nistp256", P256_FP, "test-ecdsab256");
+    accepts(P384_LINE, "ecdsa-sha2-nistp384", P384_FP, "test-ecdsab384");
+    accepts(P521_LINE, "ecdsa-sha2-nistp521", P521_FP, "test-ecdsab521");
+    accepts("ssh-ed25519 " ED_B64, "ssh-ed25519", ED_FP, "");
+
+    struct ssh_key_entry e;
+    int rc = validate("  ssh-ed25519   " ED_B64 "   me@laptop work  \r\n", &e);
+    CHECK(rc == SSH_KEY_OK && strcmp(g_canon, "ssh-ed25519 " ED_B64 " me@laptop work") == 0,
+          "blanks at the ends and one CRLF are taken off; the comment keeps its inner blanks");
+
+    refuses("", SSH_KEY_ERR_EMPTY, "empty");
+    refuses("   \n", SSH_KEY_ERR_EMPTY, "blank");
+    refuses("ssh-ed25519 " ED_B64 " a\nssh-ed25519 " ED_B64 " b", SSH_KEY_ERR_MULTILINE, "two lines");
+    refuses("ssh-ed25519 " ED_B64 "\n\n", SSH_KEY_ERR_MULTILINE, "two line breaks");
+    refuses("ssh-ed25519\t" ED_B64, SSH_KEY_ERR_CONTROL, "a tab");
+    refuses("ssh-ed25519 " ED_B64 " a\x01" "b", SSH_KEY_ERR_CONTROL, "a control character in the comment");
+    refuses("ssh-ed25519 " ED_B64 " caf\xc3\xa9", SSH_KEY_ERR_CONTROL, "non-ASCII in the comment");
+    refuses("from=\"10.0.0.1\" ssh-ed25519 " ED_B64, SSH_KEY_ERR_OPTIONS, "from= option");
+    refuses("command=\"/bin/sh\" ssh-ed25519 " ED_B64, SSH_KEY_ERR_OPTIONS, "command= option");
+    refuses("no-pty ssh-ed25519 " ED_B64, SSH_KEY_ERR_OPTIONS, "option word without =");
+    refuses("ssh-dss AAAAB3NzaC1kc3M=", SSH_KEY_ERR_TYPE, "DSA");
+    refuses("sk-ssh-ed25519@openssh.com " ED_B64, SSH_KEY_ERR_TYPE, "security key type (listed, never added)");
+    refuses("ssh-rsa " ED_B64, SSH_KEY_ERR_BLOB, "type word and blob type differ");
+    refuses("ssh-ed25519", SSH_KEY_ERR_BLOB, "no key data");
+    refuses("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NH*", SSH_KEY_ERR_BASE64, "not base64");
+    refuses("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh2NH", SSH_KEY_ERR_BASE64, "base64 length");
+    refuses("ssh-ed25519 AAAA=AAA", SSH_KEY_ERR_BASE64, "padding inside");
+    refuses("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWhuslh", SSH_KEY_ERR_BLOB, "cut key");
+    refuses("ssh-ed25519 " ED_B64 "AAAA", SSH_KEY_ERR_BLOB, "bytes after the key");
+    refuses(RSA1024_LINE, SSH_KEY_ERR_WEAK, "RSA 1024 bits");
+
+    char longc[SSH_KEY_COMMENT_MAX + 128];
+    snprintf(longc, sizeof(longc), "ssh-ed25519 %s ", ED_B64);
+    size_t l = strlen(longc);
+    memset(longc + l, 'c', SSH_KEY_COMMENT_MAX);
+    longc[l + SSH_KEY_COMMENT_MAX] = '\0';
+    refuses(longc, SSH_KEY_ERR_COMMENT, "comment of 256 bytes");
+
+    char *huge = malloc(SSH_KEY_LINE_MAX + 100);
+    snprintf(huge, SSH_KEY_LINE_MAX + 100, "ssh-ed25519 %s ", ED_B64);
+    l = strlen(huge);
+    memset(huge + l, 'x', SSH_KEY_LINE_MAX + 98 - l);
+    huge[SSH_KEY_LINE_MAX + 98] = '\0';
+    refuses(huge, SSH_KEY_ERR_TOO_LONG, "line over 4096 bytes");
+    free(huge);
+
+    char fp[SSH_KEY_FP_MAX];
+    ssh_key_fingerprint((const unsigned char *)"", 0, fp);
+    CHECK(strcmp(fp, "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU") == 0,
+          "fingerprint of no bytes: unpadded base64 of SHA-256");
+}
+
+static void test_parse_line(void) {
+    printf("[file lines]\n");
+    struct ssh_key_entry e;
+    const char *opt = "no-pty,from=\"10.0.0.1 10.0.0.2\",command=\"echo \\\"hi\\\"\" ssh-ed25519 " ED_B64 " with options\r";
+    CHECK(ssh_key_parse_line(opt, strlen(opt), &e) == 0 && e.has_options && strcmp(e.fingerprint, ED_FP) == 0 &&
+          strcmp(e.comment, "with options") == 0, "a line with quoted options is listed, flagged");
+    const char *odd = "ssh-ed25519 " ED_B64 " caf\xc3\xa9\x01";
+    CHECK(ssh_key_parse_line(odd, strlen(odd), &e) == 0 && strcmp(e.comment, "caf???") == 0,
+          "bytes outside printable ASCII in a comment are shown as ?");
+    CHECK(ssh_key_parse_line("# ssh-ed25519 " ED_B64, 14 + strlen(ED_B64), &e) != 0, "a comment line is no key");
+    CHECK(ssh_key_parse_line("garbage here", 12, &e) != 0, "garbage is no key");
+    CHECK(ssh_key_parse_line("ssh-rsa " ED_B64, 8 + strlen(ED_B64), &e) != 0, "a type mismatch is no key");
+}
+
+static void test_content(void) {
+    printf("[list, add, remove]\n");
+    const char *file = "# keys\nssh-ed25519 " ED_B64 " first\nnot a key line\n" RSA_LINE;
+    struct ssh_key_entry keys[4];
+    CHECK(ssh_keys_list_content(file, keys, 4) == 2 && strcmp(keys[0].fingerprint, ED_FP) == 0 &&
+          strcmp(keys[1].fingerprint, RSA_FP) == 0, "two keys listed, the other lines skipped");
+
+    char *out = NULL;
+    int rc = ssh_keys_add_content(file, ED2_LINE, &out);
+    CHECK(rc == SSH_KEY_OK && out && strcmp(out + strlen(file), "\n" ED2_LINE "\n") == 0 &&
+          strncmp(out, file, strlen(file)) == 0, "add keeps every line and appends the key after a line break");
+    free(out);
+    out = NULL;
+    CHECK(ssh_keys_add_content(file, "ssh-ed25519 " ED_B64 " other comment", &out) == SSH_KEY_ERR_DUPLICATE && !out,
+          "the same key with another comment is a duplicate");
+    rc = ssh_keys_add_content("", ED2_LINE, &out);
+    CHECK(rc == SSH_KEY_OK && strcmp(out, ED2_LINE "\n") == 0, "add to an empty file");
+    free(out);
+
+    char *full = calloc(1, SSH_KEYS_MAX * 160);
+    char line[160];
+    for (int i = 0; i < SSH_KEYS_MAX; i++) {
+        synthetic_ed25519(i, line, sizeof(line));
+        strcat(full, line);
+        strcat(full, "\n");
+    }
+    CHECK(ssh_keys_list_content(full, NULL, 0) == SSH_KEYS_MAX, "32 made-up keys listed");
+    out = NULL;
+    CHECK(ssh_keys_add_content(full, ED2_LINE, &out) == SSH_KEY_ERR_FULL && !out, "a 33rd key is refused");
+    free(full);
+
+    struct ssh_key_entry gone;
+    out = NULL;
+    rc = ssh_keys_remove_content(file, RSA_FP, &out, &gone);
+    CHECK(rc == SSH_KEY_OK && strcmp(out, "# keys\nssh-ed25519 " ED_B64 " first\nnot a key line\n") == 0 &&
+          strcmp(gone.type, "ssh-rsa") == 0, "remove takes out only that key's line");
+    free(out);
+    out = NULL;
+    CHECK(ssh_keys_remove_content(file, ED_FP, &out, NULL) == SSH_KEY_ERR_LAST_ED25519 && !out,
+          "the last Ed25519 key stays while an RSA key is left");
+    CHECK(ssh_keys_remove_content("ssh-ed25519 " ED_B64 "\n", ED_FP, &out, NULL) == SSH_KEY_ERR_LAST,
+          "the last key stays");
+    CHECK(ssh_keys_remove_content(file, ED2_FP, &out, NULL) == SSH_KEY_ERR_NOT_FOUND, "unknown fingerprint");
+    CHECK(ssh_keys_remove_content(file, "", &out, NULL) == SSH_KEY_ERR_NOT_FOUND, "empty fingerprint");
+    const char *dup = "ssh-ed25519 " ED_B64 " a\n" ED2_LINE "\nssh-ed25519 " ED_B64 " b\n";
+    rc = ssh_keys_remove_content(dup, ED_FP, &out, NULL);
+    CHECK(rc == SSH_KEY_OK && strcmp(out, ED2_LINE "\n") == 0, "every line of the key goes");
+    free(out);
+}
+
+static void test_file(void) {
+    printf("[file]\n");
+    char dir[] = "/tmp/test_ssh_keys_XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "temporary directory");
+        return;
+    }
+    char path[256];
+    snprintf(path, sizeof(path), "%s/home/.ssh/authorized_keys", dir);
+    setenv("HARMONY_AUTHORIZED_KEYS", path, 1);
+    char got[256];
+    CHECK(strcmp(ssh_keys_path(got, sizeof(got)), path) == 0, "HARMONY_AUTHORIZED_KEYS names the file");
+
+    int count = -1;
+    CHECK(ssh_keys_list_file(path, NULL, 0, &count) == SSH_KEY_OK && count == 0, "no file: no keys");
+    struct ssh_key_entry e;
+    CHECK(ssh_keys_add_file(path, "ssh-ed25519 " ED_B64 " first\n", &e) == SSH_KEY_OK && strcmp(e.fingerprint, ED_FP) == 0,
+          "first key added, home and .ssh created");
+    struct stat st;
+    char sshdir[256];
+    snprintf(sshdir, sizeof(sshdir), "%s/home/.ssh", dir);
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600, "authorized_keys has mode 0600");
+    CHECK(stat(sshdir, &st) == 0 && (st.st_mode & 0777) == 0700, ".ssh has mode 0700");
+    CHECK(ssh_keys_add_file(path, ED2_LINE, NULL) == SSH_KEY_OK, "second key added");
+    CHECK(ssh_keys_add_file(path, ED2_LINE, NULL) == SSH_KEY_ERR_DUPLICATE, "the second key again is a duplicate");
+    chmod(path, 0644);
+    CHECK(ssh_keys_remove_file(path, ED_FP, &e) == SSH_KEY_OK && strcmp(e.comment, "first") == 0, "first key removed");
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600, "a rewrite makes the mode 0600 again");
+    CHECK(ssh_keys_remove_file(path, ED2_FP, NULL) == SSH_KEY_ERR_LAST, "the only key left is not removed");
+    char *content = NULL;
+    CHECK(ssh_keys_read_file(path, &content) == SSH_KEY_OK && strcmp(content, ED2_LINE "\n") == 0, "the file holds the second key");
+    free(content);
+
+    char cmd[300];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0, "clean up");
+}
+
+int main(void) {
+    test_validate();
+    test_parse_line();
+    test_content();
+    test_file();
+    if (g_failures) {
+        printf("test_ssh_keys: %d failure(s)\n", g_failures);
+        return 1;
+    }
+    printf("test_ssh_keys: all passed\n");
+    return 0;
+}

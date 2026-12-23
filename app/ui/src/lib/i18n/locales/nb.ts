@@ -504,6 +504,38 @@ const nb: Catalog = {
       'Det som bruker dette tokenet, for eksempel Home Assistant eller et skript, slutter å fungere.',
     revoked: 'Tilgangstokenet {name} er tilbakekalt',
   },
+  ssh_keys: {
+    title: 'SSH-nøkler',
+    intro:
+      'Offentlige nøkler som kan logge inn på huben over SSH som root. Hubens SSH-server tar bare Ed25519-nøkler.',
+    need_sign_in:
+      'Slå på innlogging for å legge til eller fjerne SSH-nøkler: en nøkkel gir et root-skall på huben.',
+    load_failed: 'SSH-nøklene kunne ikke leses.',
+    none: 'Ingen SSH-nøkler',
+    not_for_server: 'tas ikke imot av hubens SSH-server',
+    has_options: 'med nøkkelvalg',
+    add: 'Legg til en SSH-nøkkel',
+    add_detail: 'Lim inn en offentlig nøkkel, for eksempel linjen i ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Den som har den private nøkkelen til denne offentlige nøkkelen, kan logge inn på huben som root.',
+    add_submit: 'Legg til',
+    key: 'Offentlig nøkkel',
+    key_hint: 'Én linje: ssh-ed25519 AAAA… og en valgfri kommentar.',
+    key_required: 'Lim inn en offentlig nøkkel.',
+    key_one_line: 'Lim inn én nøkkel på én linje.',
+    key_type:
+      'Begynn med nøkkeltypen (ssh-ed25519, ssh-rsa eller ecdsa-sha2-nistp256/384/521), uten valg foran.',
+    added: 'SSH-nøkkelen {name} er lagt til',
+    remove: 'Fjern',
+    remove_named: 'Fjern {name}',
+    remove_title: 'Fjerne {name}?',
+    remove_message:
+      'Datamaskiner som logger inn med denne nøkkelen, kan ikke lenger bruke SSH på huben.',
+    removed: 'SSH-nøkkelen {name} er fjernet',
+    keep_last: 'Den siste SSH-nøkkelen blir værende: legg til en annen først.',
+    keep_last_ed25519:
+      'Den siste Ed25519-nøkkelen blir værende: hubens SSH-server tar bare slike. Legg til en annen først.',
+  },
   access_check: {
     banner: 'Pålogging ble slått på: sjekk kontoene og tilgangstokenene som kunne bruke huben.',
     open: 'Sjekk',

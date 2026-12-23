@@ -511,6 +511,38 @@ const de: Catalog = {
       'Was dieses Token nutzt, etwa Home Assistant oder ein Skript, funktioniert nicht mehr.',
     revoked: 'Zugriffstoken {name} widerrufen',
   },
+  ssh_keys: {
+    title: 'SSH-Schlüssel',
+    intro:
+      'Öffentliche Schlüssel, die sich per SSH als root am Hub anmelden dürfen. Der SSH-Server des Hubs nimmt nur Ed25519-Schlüssel.',
+    need_sign_in:
+      'Schalte die Anmeldung ein, um SSH-Schlüssel hinzuzufügen oder zu entfernen: Ein Schlüssel gibt eine root-Shell auf dem Hub.',
+    load_failed: 'Die SSH-Schlüssel konnten nicht gelesen werden.',
+    none: 'Keine SSH-Schlüssel',
+    not_for_server: 'vom SSH-Server des Hubs nicht angenommen',
+    has_options: 'mit Schlüsseloptionen',
+    add: 'SSH-Schlüssel hinzufügen',
+    add_detail: 'Füge einen öffentlichen Schlüssel ein, etwa die Zeile aus ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wer den privaten Schlüssel zu diesem öffentlichen Schlüssel hat, kann sich als root am Hub anmelden.',
+    add_submit: 'Hinzufügen',
+    key: 'Öffentlicher Schlüssel',
+    key_hint: 'Eine Zeile: ssh-ed25519 AAAA… und ein optionaler Kommentar.',
+    key_required: 'Füge einen öffentlichen Schlüssel ein.',
+    key_one_line: 'Füge einen Schlüssel in einer Zeile ein.',
+    key_type:
+      'Beginne mit dem Schlüsseltyp (ssh-ed25519, ssh-rsa oder ecdsa-sha2-nistp256/384/521), ohne Optionen davor.',
+    added: 'SSH-Schlüssel {name} hinzugefügt',
+    remove: 'Entfernen',
+    remove_named: '{name} entfernen',
+    remove_title: '{name} entfernen?',
+    remove_message:
+      'Computer, die sich mit diesem Schlüssel anmelden, können SSH auf dem Hub nicht mehr nutzen.',
+    removed: 'SSH-Schlüssel {name} entfernt',
+    keep_last: 'Der letzte SSH-Schlüssel bleibt: Füge zuerst einen weiteren hinzu.',
+    keep_last_ed25519:
+      'Der letzte Ed25519-Schlüssel bleibt: Der SSH-Server des Hubs nimmt nur diese. Füge zuerst einen weiteren hinzu.',
+  },
   access_check: {
     banner:
       'Die Anmeldung wurde eingeschaltet: Prüfen Sie die Konten und Zugriffstoken, die den Hub nutzen konnten.',
