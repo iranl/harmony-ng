@@ -1078,7 +1078,7 @@ const fr: Catalog = {
       "Script enregistré : {script}. Le Hub n'exécute pas de script depuis une touche de télécommande : choisissez une autre action.",
     preset_navigation: "Navigation et volume d'un appareil",
     preset_navigation_detail:
-      "Les flèches, OK, Retour, le volume, les chaînes et la lecture prennent les commandes du même nom de l'appareil.",
+      "Les flèches, OK, Retour, le volume, les chaînes, la lecture et les touches de couleur prennent les commandes du même nom de l'appareil.",
     preset_numbers: "Touches numériques d'un appareil",
     preset_numbers_detail:
       "0 à 9, le tiret et Entrée prennent les commandes de chiffres de l'appareil.",
@@ -1251,6 +1251,13 @@ const fr: Catalog = {
     saved: 'Boutons à l’écran enregistrés',
     save_failed: 'Impossible d’enregistrer les boutons à l’écran : {error}',
     unsaved: 'Les boutons à l’écran ne sont pas encore enregistrés.',
+    changed_elsewhere:
+      'Ces boutons ont été modifiés ailleurs. Rechargez pour voir ce changement ; vos modifications non enregistrées seront alors perdues.',
+    reload: 'Recharger',
+    replace_title: 'Remplacer la modification faite ailleurs ?',
+    replace_message:
+      'Ces boutons ont été enregistrés depuis une autre fenêtre ou application pendant votre modification. L’enregistrement met les vôtres à leur place.',
+    replace: 'Remplacer',
     new_title: 'Nouveau bouton',
     edit_title: 'Modifier le bouton',
     no_command: 'Choisissez une commande pour le bouton.',
@@ -2554,7 +2561,20 @@ const fr: Catalog = {
     unchanged: 'La mise à jour est terminée, mais le Hub fonctionne toujours en version {version}.',
     repair_failed: 'Le système n’est toujours pas écrit : installez la mise à jour de nouveau.',
     failed: 'La mise à jour a échoué : {error}',
+    rolled_back: 'La version {version} n’a pas fonctionné : retour à la {to}.',
+    rolled_back_hub_daemon: 'Le logiciel du Hub n’a pas démarré ou ne répondait plus.',
+    rolled_back_hub_rf:
+      'La partie qui communique avec les télécommandes Harmony n’a pas fonctionné.',
+    rolled_back_hub_btstack: 'Le Bluetooth n’a pas fonctionné.',
+    rolled_back_restarts: 'Une partie du logiciel du Hub redémarrait sans cesse.',
+    rolled_back_starts:
+      'Le Hub a démarré trois fois avant que la nouvelle version ait fonctionné assez longtemps.',
+    rolled_back_unknown: 'La nouvelle version n’a pas fonctionné correctement.',
+    rolled_back_lost:
+      'Le Hub est revenu en arrière tout seul. Les réglages, comptes et mots de passe modifiés après la mise à jour ont repris leur état d’avant. Appairez de nouveau les appareils Bluetooth et les télécommandes appairés depuis.',
     timed_out: 'Le Hub n’a pas terminé la mise à jour : vérifiez-le, puis redémarrez-le si besoin.',
+    restart_timed_out:
+      'Le Hub n’est pas encore revenu. Attendez encore une dizaine de minutes, car il peut revenir seul à la version précédente, et ne le redémarrez qu’ensuite.',
     no_restart: 'Le Hub n’a pas lancé la mise à jour.',
   },
   updates: {
@@ -2578,6 +2598,7 @@ const fr: Catalog = {
     skipped_kernel6: 'Demande d’abord Linux 6.18 par USB',
     skipped_bundle: 'S’installe uniquement avec le paquet de la version',
     skipped_sign_in: 'Activez la connexion pour installer des plugins',
+    skipped_rolled_back: 'N’a pas fonctionné la dernière fois',
     rebuild: 'Recompiler pour ce Hub',
     available: 'Mise à jour disponible',
     update: 'Mettre à jour',
@@ -2606,6 +2627,7 @@ const fr: Catalog = {
     stopped: 'Arrêté à {name}',
     in_order: 'Tout mettre à jour dans l’ordre',
     nothing: 'Tout est à jour.',
+    nothing_new: 'Aucune autre mise à jour à installer.',
     carry_on: 'Continuer',
     update_all: 'Tout mettre à jour',
     group_hub: '1 · Hub',

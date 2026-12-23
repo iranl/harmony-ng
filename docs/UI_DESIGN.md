@@ -526,6 +526,10 @@ version, and plugins are built for it, so the Hub comes first.
   first failure, which says what to do ("Carry on" resumes).
 - The Hub's update blocks the app as before; after its restart the app reloads (the Hub serves
   the new app) and carries on with the rest.
+- When the Hub went back from an update by itself (docs/API.md 2.1, `update_rolled_back`), the
+  screen says so on top, with the reason in plain words and what was lost. That version is not
+  offered as new: Update all leaves it out, nothing waits for it, and its line has Retry. The
+  banner tells it once, until it is hidden.
 - A remote that is asleep or out of range, below 40% battery, or that needs USB first, says so;
   one known not to be ready before the start is skipped with its reason, not counted as a failure.
   A plugin built for another platform is offered again as "Rebuild", from the same release.

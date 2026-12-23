@@ -195,6 +195,17 @@ def main():
             ids = sock.wait_ids(4)
             check(len(ids) == 4 and len(set(ids)) == 4, "command datagrams carry unique request ids", str(ids))
 
+            # A "PS3:<code>" command of a plugin with a process is the plugin's, not a Bluetooth key
+            st, res = hub.http_post("/ir/new-device", {
+                "name": "Bidir PS3", "type": "plugin:" + PID, "plugin": PID,
+                "config": json.dumps({"host": "192.168.1.91"}),
+                "commands": json.dumps([{"name": "OkCmd", "keyCode": "PS3:54"}]),
+            })
+            ps3_id = str(res.get("deviceId") or res.get("id")) if isinstance(res, dict) else ""
+            st, res = hub.http_post("/api/ir-send", {"deviceId": ps3_id, "command": "OkCmd", "wait": True})
+            check(st == 200 and res.get("reply", {}).get("ok") is True,
+                  "a process plugin's PS3: command goes to the plugin", str((st, res)))
+
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})
             check(st == 200 and res.get("ok") is True, "SendState acknowledged", str((st, res)))

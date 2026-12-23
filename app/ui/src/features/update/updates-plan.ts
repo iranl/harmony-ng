@@ -13,7 +13,12 @@ import type {
   RfSlot,
   RfStatus,
 } from '../../lib/services/types';
-import { plainVersion, updateOffer as hubOffer, type UpdateOffer } from '../../lib/services/update';
+import {
+  isRolledBack,
+  plainVersion,
+  updateOffer as hubOffer,
+  type UpdateOffer,
+} from '../../lib/services/update';
 
 /**
  * What the Updates screen offers (docs/UI_DESIGN.md 10.2, Updates in order): the Hub first, then
@@ -30,12 +35,16 @@ export const OTA_MIN_BATTERY = 40;
  * - `locked`: waits for the Hub's update;
  * - `skipped`: cannot be updated from here, for `reason`: `battery` (below 40%), `usb` (one
  *   update over USB first), `kernel6` (Linux 6.18 over USB first), `bundle` (a Hub release that
- *   installs with the release bundle only), `sign_in` (plugins install with sign-in on only).
+ *   installs with the release bundle only), `sign_in` (plugins install with sign-in on only),
+ *   `rolled_back` (the Hub went back from that version by itself: only its own Retry tries again).
  */
 export type ItemState =
   | { kind: 'ready' }
   | { kind: 'locked' }
-  | { kind: 'skipped'; reason: 'battery' | 'usb' | 'kernel6' | 'bundle' | 'sign_in' };
+  | {
+      kind: 'skipped';
+      reason: 'battery' | 'usb' | 'kernel6' | 'bundle' | 'sign_in' | 'rolled_back';
+    };
 
 interface ItemBase {
   /** `hub`, `remote:<slot>`, `plugin:<id>`: also the key of the item's result. */
@@ -65,9 +74,12 @@ export interface PluginItem extends ItemBase {
 
 export type UpdateItem = HubItem | RemoteItem | PluginItem;
 
-/** A Hub offer that must be installed before the rest; another major version waits for nobody. */
+/**
+ * A Hub offer that must be installed before the rest. Another major version, or one the Hub went
+ * back from, holds nothing: the remotes and the plugins follow the version that runs.
+ */
 export function hubPending(offer: UpdateOffer | null): boolean {
-  return offer !== null && offer.kind !== 'nextMajor';
+  return offer !== null && offer.kind !== 'nextMajor' && !isRolledBack(offer);
 }
 
 export function hubItem(status: HubUpdateStatus | null): HubItem | null {
@@ -80,7 +92,11 @@ export function hubItem(status: HubUpdateStatus | null): HubItem | null {
     current: plainVersion(status?.current_version),
     available: offer.version,
     offer,
-    state: bundle ? { kind: 'skipped', reason: 'bundle' } : { kind: 'ready' },
+    state: bundle
+      ? { kind: 'skipped', reason: 'bundle' }
+      : isRolledBack(offer)
+        ? { kind: 'skipped', reason: 'rolled_back' }
+        : { kind: 'ready' },
   };
 }
 

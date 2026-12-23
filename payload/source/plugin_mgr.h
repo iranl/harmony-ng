@@ -56,6 +56,13 @@ extern "C" {
    hub_daemon, starts enabled plugins */
 int plugin_mgr_init(void);
 
+/* The remote plugin whose decoder the Classic HID input channel uses: 1 and its id, 0 when none */
+int plugin_mgr_classic_input(char *id, size_t cap);
+
+/* Data-only output plugin state: 0 if not an output plugin, 1 if enabled and running, -1 if stopped or disabled.
+   For the key path: no manifest is read. */
+int plugin_mgr_output_plugin_state(const char *plugin_id);
+
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);
 

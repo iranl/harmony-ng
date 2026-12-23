@@ -182,7 +182,9 @@ size_t usbwifi_status_text(char *out, size_t len) {
     else if (st.completed) cs = "connected";
     else if (recent && g_last_ok == 1) cs = "connecting";
     else cs = "inactive";
-    put_line(out, len, "ssid", st.ssid);
+    char ssid[WIFI_SSID_TXT_MAX];
+    wifi_config_ssid_name(st.ssid, ssid, sizeof(ssid));
+    put_line(out, len, "ssid", ssid);
     put_line(out, len, "encryption", st.key_mgmt);
     put_line(out, len, "password", "");
     put_line(out, len, "connect_status", cs);

@@ -227,7 +227,7 @@ int net_get_usb_host_mode(void) {
 void net_get_wifi_ssid(char *ssid_out, size_t ssid_len) {
     if (!ssid_out || !ssid_len) return;
     ssid_out[0] = '\0';
-    static char s_cached_ssid[64] = {0};
+    static char s_cached_ssid[WIFI_SSID_TXT_MAX] = {0};
     static time_t s_last_ssid_check = 0;
     time_t now = time(NULL);
     if (s_last_ssid_check > 0 && (now - s_last_ssid_check) < 5) {
@@ -239,16 +239,15 @@ void net_get_wifi_ssid(char *ssid_out, size_t ssid_len) {
     snprintf(cmd, sizeof(cmd), "/usr/sbin/wpa_cli -i %s status 2>/dev/null", platform_wifi_iface(wifi_if, sizeof(wifi_if)));
     FILE *f = popen(cmd, "r");
     if (f) {
-        char line[128];
+        char line[256]; /* a name takes up to WIFI_SSID_TXT_MAX */
         while (fgets(line, sizeof(line), f)) {
             if (strncmp(line, "ssid=", 5) == 0) {
                 char *s = line + 5;
                 char *nl = strchr(s, '\n'); if (nl) *nl = '\0';
                 nl = strchr(s, '\r'); if (nl) *nl = '\0';
-                strncpy(s_cached_ssid, s, sizeof(s_cached_ssid) - 1);
-                s_cached_ssid[sizeof(s_cached_ssid) - 1] = '\0';
+                wifi_config_ssid_name(s, s_cached_ssid, sizeof(s_cached_ssid));
                 s_last_ssid_check = now;
-                strncpy(ssid_out, s, ssid_len - 1);
+                snprintf(ssid_out, ssid_len, "%s", s_cached_ssid);
                 break;
             }
         }
@@ -314,7 +313,7 @@ struct wifi_ap_entry {
     int signal;
     char flags[128];
     char security[32];
-    char ssid[64];
+    char ssid[WIFI_SSID_TXT_MAX]; /* as wpa_cli prints it: two names never look the same */
 };
 
 int net_scan_wifi_networks(cJSON *out_array) {
@@ -327,14 +326,14 @@ int net_scan_wifi_networks(cJSON *out_array) {
 
     struct wifi_ap_entry aps[MAX_SCAN_APS];
     int count = 0;
-    char line[256];
+    char line[512]; /* the longest name (WIFI_SSID_TXT_MAX) after long flags */
 
     while (fgets(line, sizeof(line), f)) {
         char *nl = strchr(line, '\r'); if (nl) *nl = '\0';
         nl = strchr(line, '\n'); if (nl) *nl = '\0';
-        if (!line[0] || line[0] == 'b') continue;
+        if (!line[0]) continue;
 
-        char *bssid = line;
+        char *bssid = line; /* the header line has no tab */
         char *t1 = strchr(bssid, '\t');
         if (!t1) continue;
         *t1 = '\0';
@@ -406,8 +405,10 @@ int net_scan_wifi_networks(cJSON *out_array) {
     }
 
     for (int i = 0; i < count; i++) {
+        char ssid[WIFI_SSID_TXT_MAX];
+        wifi_config_ssid_name(aps[i].ssid, ssid, sizeof(ssid));
         cJSON *item = cJSON_CreateObject();
-        cJSON_AddStringToObject(item, "ssid", aps[i].ssid);
+        cJSON_AddStringToObject(item, "ssid", ssid);
         cJSON_AddStringToObject(item, "bssid", aps[i].bssid);
         cJSON_AddNumberToObject(item, "signal", aps[i].signal);
         cJSON_AddNumberToObject(item, "channel", aps[i].channel);

@@ -538,6 +538,16 @@ static void build_time_sync_payload(uint8_t slot, uint8_t *payload) {
     }
 }
 
+void rf_send_long_press_feedback(uint8_t slot, const char *button) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    if (!(g_remote_versions[slot - 1].caps & RF_CAP_KEY_FEEDBACK) || is_ota_busy()) return;
+    uint16_t code = button ? rf_button_name_to_code(button) : 0;
+    uint8_t payload[3] = { RF_KEY_FEEDBACK_LONG, (uint8_t)(code & 0xFF), (uint8_t)(code >> 8) };
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_KEY_FEEDBACK, ++g_tx_seq, 0, payload, sizeof(payload));
+    rf_send_frame(&f);
+}
+
 static void send_time_sync_payload(uint8_t slot, const uint8_t *payload) {
     rf_frame_t f;
     rf_build_frame(&f, slot ? slot : 0x01, RF_MSG_TIME_SYNC, ++g_tx_seq, 0, payload, TIME_SYNC_PAYLOAD_LEN);
