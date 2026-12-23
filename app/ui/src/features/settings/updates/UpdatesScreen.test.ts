@@ -189,6 +189,17 @@ describe('UpdatesScreen', () => {
     expect(update.pendingInstall).toEqual({ token: '' });
   });
 
+  it('still offers Retry when Update all failed with the version the Hub went back from', async () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' };
+    const { updates } = await setup({ ...hubOffers, update_rolled_back: back });
+    updates.finished = {
+      hub: { item: updates.hubEntry!, result: { kind: 'failed', message: 'It went back.' } },
+    };
+    const hub = group('1 · Hub');
+    expect(await hub.findByText('4.0.0 → 4.1.0 · It went back.')).toBeInTheDocument();
+    expect(hub.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
   it('points a version for the release bundle to its release page, without Update', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await setup(current('4.0.0', { update_available: true, remote_version: '5.0.0' }));
