@@ -1828,6 +1828,52 @@ void rf_keymap_tick_disambig(void) {
     s_key_disambig = 0;
 }
 
+/* The home control keys: the Elite's lights, plugs and rocker. -1 for any other key */
+static int home_key_index(const char *name) {
+    static const char *const names[] = { "Ha1", "Ha2", "Ha3", "Ha4", "RockerUp", "RockerDown" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return -1;
+}
+
+/* Whether a home control key pressed on the page of dev_id acts as it does outside the page: the
+ * page has no entry for it and the device no command of its name. A key that asks for a confirm
+ * does not: on a device page the remote knows only that page's confirm keys (RF_MSG_CONFIRM_KEY
+ * "d:<id>"), so it did not ask. */
+static int home_key_leaves_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    char cmd[64], np[64], act[32] = "-1";
+    if (lookup_device_cache_cmd(dev_id, button_name, cmd, sizeof(cmd))) return 0;
+    unsigned long switches = get_activity_switches();
+    get_current_activity(act, sizeof(act));
+    pthread_mutex_lock(&g_map_lock);
+    cJSON *map = get_remote_map_unlocked(slot);
+    cJSON *devs = map ? cJSON_GetObjectItemCaseSensitive(map, "devices") : NULL;
+    cJSON *page = devs ? cJSON_GetObjectItemCaseSensitive(devs, dev_id) : NULL;
+    int leaves = !(page && cJSON_GetObjectItemCaseSensitive(page, button_name));
+    if (leaves) {
+        cJSON *b = resolve_hard_btn_cfg_unlocked(slot, button_name, NULL, act, switches, np, sizeof(np), NULL);
+        leaves = b && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "confirm"));
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return leaves;
+}
+
+/* The device a key is for: dev_id, the page the remote has open, or NULL for a home control key
+ * that acts as outside the page. Decided at the press, for its hold and release too, whatever page
+ * is open by then. */
+static const char *key_page_device(uint8_t slot, const char *button_name, const char *dev_id, kd_ev_t ev) {
+    enum { UNKNOWN = 0, LEAVES, STAYS };
+    static uint8_t s_home_key[MAX_PAIRED_REMOTES + 1][6]; /* the dispatch thread's own */
+    int k = home_key_index(button_name);
+    if (k < 0 || !layer_slot_ok(slot)) return dev_id;
+    uint8_t *st = &s_home_key[slot][k];
+    if (ev == KD_EV_PRESS || *st == UNKNOWN)
+        *st = (!dev_id || !dev_id[0] || home_key_leaves_page(slot, button_name, dev_id)) ? LEAVES : STAYS;
+    int leaves = *st == LEAVES;
+    if (ev == KD_EV_RELEASE) *st = UNKNOWN;
+    return leaves ? NULL : dev_id;
+}
+
 /* Sends a key: the mapped device command and the button event, as one event on the key
  * channel. ts_ms is when hub_rf received the key (hub_daemon skips a stale press or hold). */
 static void dispatch_remote_button_run(uint8_t slot, const char *button_name, const char *action_state,
@@ -1835,6 +1881,7 @@ static void dispatch_remote_button_run(uint8_t slot, const char *button_name, co
     const char *action = action_state ? action_state : "press";
     kd_ev_t ev = (strcmp(action, "press") == 0) ? KD_EV_PRESS
                : (strcmp(action, "hold") == 0) ? KD_EV_HOLD : KD_EV_RELEASE;
+    dev_id = key_page_device(slot, button_name, dev_id, ev);
     char kd_key[64];
     if (dev_id && dev_id[0]) snprintf(kd_key, sizeof(kd_key), "%.40s@%.20s", button_name, dev_id);
     else snprintf(kd_key, sizeof(kd_key), "%s", button_name);
