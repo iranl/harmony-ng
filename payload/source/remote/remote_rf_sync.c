@@ -7,6 +7,7 @@
 #include "remote_rf_ota.h"
 #include "remote_plugin.h"
 #include "remote_ui.h"
+#include "remote_input.h"
 #include "remote_ir.h"
 #include "remote_blob.h"
 
@@ -631,6 +632,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             g_screen_dirty = true;
             break;
         }
+
+        case RF_MSG_KEY_FEEDBACK:
+            /* no ACK: the Hub sends it once. A kind this version does not know gives no pulse */
+            if (f->payload[0] == RF_KEY_FEEDBACK_LONG) remote_haptic_tap();
+            break;
 
         case RF_MSG_CONFIRM_KEY: {
             sync_touch_chunk();
