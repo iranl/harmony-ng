@@ -172,6 +172,34 @@ describe('UpdatesScreen', () => {
     resume.mockRestore();
   });
 
+  it('says why the Hub went back from an update and what was lost, and lets it be tried again', async () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' };
+    const { update } = await setup({ ...hubOffers, update_rolled_back: back });
+    const notice = screen.getByRole('region', {
+      name: 'Version 4.1.0 did not work: back to 4.0.0.',
+    });
+    expect(notice).toHaveTextContent('talks to the Harmony remotes did not work.');
+    expect(notice).toHaveTextContent(/Settings, accounts and passwords .* Pair again/);
+
+    const hub = group('1 · Hub');
+    expect(hub.getByText('4.0.0 → 4.1.0 · Did not work last time')).toBeInTheDocument();
+    // The remotes and the plugins follow the version that runs.
+    expect(group('2 · Remotes').getByRole('button', { name: 'Update' })).toBeEnabled();
+    await userEvent.click(hub.getByRole('button', { name: 'Retry' }));
+    expect(update.pendingInstall).toEqual({ token: '' });
+  });
+
+  it('still offers Retry when Update all failed with the version the Hub went back from', async () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' };
+    const { updates } = await setup({ ...hubOffers, update_rolled_back: back });
+    updates.finished = {
+      hub: { item: updates.hubEntry!, result: { kind: 'failed', message: 'It went back.' } },
+    };
+    const hub = group('1 · Hub');
+    expect(await hub.findByText('4.0.0 → 4.1.0 · It went back.')).toBeInTheDocument();
+    expect(hub.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
   it('points a version for the release bundle to its release page, without Update', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await setup(current('4.0.0', { update_available: true, remote_version: '5.0.0' }));

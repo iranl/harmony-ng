@@ -454,6 +454,31 @@ test('edits a combined device’s command on the transport picked', async ({ pag
   ]);
 });
 
+test('lets a Pronto code that goes out once per press repeat (issue #1022)', async ({ page }) => {
+  const receiver: Device = {
+    id: '2040',
+    name: 'Receiver',
+    type: 'IR',
+    commands: [{ name: 'PowerToggle', keyCode: '0000 0068 0002 0000 0156 00AB 0015 05DC' }],
+  };
+  const hub = await fakeHub(page, () => [receiver]);
+  await page.goto('/#/devices/2040/commands');
+
+  await page.getByRole('button', { name: 'Edit PowerToggle' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit PowerToggle' });
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeDisabled();
+  await expect(editor.getByText(/a press sends it once/)).toBeVisible();
+  await editor.getByRole('button', { name: 'Let it repeat' }).click();
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeEnabled();
+  expect(hub.saved).toEqual([]);
+
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  expect(hub.saved).toEqual([
+    expect.objectContaining({ raw: '0000 0068 0000 0002 0156 00AB 0015 05DC' }),
+  ]);
+});
+
 test('lights the IR badge of a plugin command whose alternative is on, and tests it', async ({
   page,
 }) => {

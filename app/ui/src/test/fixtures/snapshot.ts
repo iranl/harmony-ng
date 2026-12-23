@@ -55,6 +55,7 @@ export const snapshotFixture = {
       activities: 1762387000,
       settings: 1762380000,
       remote_map: 1762387000,
+      remote_layouts: 1762387000,
     },
   },
   seq: 42,

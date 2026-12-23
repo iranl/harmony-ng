@@ -626,6 +626,10 @@ const nn: Catalog = {
     repeats_more: 'Fleire gjentakingar',
     repeats_hint:
       'Blir lagra med kommandoen: eit trykk sender gjentakingane som er sette på eininga.',
+    repeats_once_hint:
+      'Denne koden har ingen gjentakingsdel: eit trykk sender han éin gong, uansett gjentakingar.',
+    let_repeat_hint: 'Nokre einingar ignorerer ein kode som berre blir send éin gong.',
+    let_repeat: 'La han gjentakast',
     port_label: 'Sendarport',
     test: 'Test',
     code_sent: 'Koden er send.',
@@ -926,7 +930,6 @@ const nn: Catalog = {
     action_help: 'Aktivitetshjelp',
     action_sleep_timer: 'Sovetimar',
     action_layer_toggle: 'Slå tastelag av/på',
-    target_device: 'Måleining',
     target_command: 'Kommando',
     target_activity: 'Målaktivitet',
     target_layer: 'Mållag',
@@ -1070,7 +1073,7 @@ const nn: Catalog = {
       'Lagra skript: {script}. Huben køyrer ikkje skript frå fjernkontrolltastar: vel ei anna handling.',
     preset_navigation: 'Navigasjon og volum frå ei eining',
     preset_navigation_detail:
-      'Pilene, OK, Tilbake, volum-, kanal- og avspelingstastane får kommandoane til eininga med same namn.',
+      'Pilene, OK, Tilbake, volum-, kanal-, avspelings- og fargetastane får kommandoane til eininga med same namn.',
     preset_numbers: 'Taltastar frå ei eining',
     preset_numbers_detail: '0 til 9, bindestreken og Enter får sifferkommandoane til eininga.',
     preset_device: 'Eining',
@@ -1242,11 +1245,16 @@ const nn: Catalog = {
     saved: 'Skjermknappane er lagra',
     save_failed: 'Kunne ikkje lagre skjermknappane: {error}',
     unsaved: 'Skjermknappane er ikkje lagra enno.',
+    changed_elsewhere:
+      'Desse knappane vart endra ein annan stad. Last inn på nytt for å sjå endringa; endringane du ikkje har lagra, går då tapt.',
+    reload: 'Last inn på nytt',
+    replace_title: 'Erstatte endringa som vart gjord ein annan stad?',
+    replace_message:
+      'Desse knappane vart lagra frå eit anna vindauge eller ein annan app medan du redigerte. Når du lagrar, tek dine plassen deira.',
+    replace: 'Erstatt',
     new_title: 'Ny knapp',
     edit_title: 'Rediger knapp',
     no_command: 'Vel ein kommando for knappen.',
-    scope_devices: 'Einingar i denne aktiviteten',
-    other_devices: 'Andre einingar',
     on_keypad:
       'Taltastaturet har allereie denne tasten: knappen held på plassen sin for dei eldre fjernkontrollane, men Fleire tastar viser han ikkje.',
     variant: 'Stil',
@@ -2520,8 +2528,20 @@ const nn: Catalog = {
     unchanged: 'Oppdateringa vart avslutta, men huben køyrer framleis versjon {version}.',
     repair_failed: 'Systemet er framleis ikkje skrive: installer oppdateringa på nytt.',
     failed: 'Oppdateringa mislukkast: {error}',
+    rolled_back: 'Versjon {version} fungerte ikkje: tilbake til {to}.',
+    rolled_back_hub_daemon: 'Hub-programvara starta ikkje eller slutta å svare.',
+    rolled_back_hub_rf: 'Delen som snakkar med Harmony-fjernkontrollane, fungerte ikkje.',
+    rolled_back_hub_btstack: 'Bluetooth fungerte ikkje.',
+    rolled_back_restarts: 'Ein del av hub-programvara starta på nytt heile tida.',
+    rolled_back_starts:
+      'Huben vart starta tre gonger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_unknown: 'Den nye versjonen fungerte ikkje som han skulle.',
+    rolled_back_lost:
+      'Huben gjekk tilbake av seg sjølv. Innstillingar, kontoar og passord som vart endra etter oppdateringa, er slik dei var før ho. Par på nytt Bluetooth-einingar og fjernkontrollar du har para sidan då.',
     timed_out:
       'Huben er ikkje ferdig med oppdateringa: sjekk han, og start han på nytt om nødvendig.',
+    restart_timed_out:
+      'Huben er ikkje tilbake enno. Vent om lag ti minutt til, sidan han kan gå tilbake til førre versjon av seg sjølv, og start han først då på nytt.',
     no_restart: 'Huben starta ikkje oppdateringa.',
   },
   updates: {
@@ -2545,6 +2565,7 @@ const nn: Catalog = {
     skipped_kernel6: 'Treng først Linux 6.18 over USB',
     skipped_bundle: 'Vert berre installert med utgjevingspakken',
     skipped_sign_in: 'Slå på innlogging for å installere programtillegg',
+    skipped_rolled_back: 'Fungerte ikkje førre gongen',
     rebuild: 'Bygg på nytt for denne huben',
     available: 'Oppdatering tilgjengeleg',
     update: 'Oppdater',
@@ -2573,6 +2594,7 @@ const nn: Catalog = {
     stopped: 'Stoppa ved {name}',
     in_order: 'Oppdater alt i rekkjefølgje',
     nothing: 'Alt er oppdatert.',
+    nothing_new: 'Ingen andre oppdateringar å installere.',
     carry_on: 'Hald fram',
     update_all: 'Oppdater alt',
     group_hub: '1 · Hub',

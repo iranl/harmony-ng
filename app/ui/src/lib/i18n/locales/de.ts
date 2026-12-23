@@ -634,6 +634,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',
@@ -937,7 +941,6 @@ const de: Catalog = {
     action_help: 'Aktionshilfe',
     action_sleep_timer: 'Schlaf-Timer',
     action_layer_toggle: 'Tastenebene umschalten',
-    target_device: 'Zielgerät',
     target_command: 'Befehl',
     target_activity: 'Zielaktion',
     target_layer: 'Zielebene',
@@ -1083,7 +1086,7 @@ const de: Catalog = {
       'Gespeichertes Skript: {script}. Der Hub führt keine Skripte über Fernbedienungstasten aus: Wählen Sie eine andere Aktion.',
     preset_navigation: 'Navigation und Lautstärke von einem Gerät',
     preset_navigation_detail:
-      'Pfeile, OK, Zurück, Lautstärke, Kanal und Wiedergabe übernehmen die gleichnamigen Befehle des Geräts.',
+      'Pfeile, OK, Zurück, Lautstärke, Kanal, Wiedergabe und die Farbtasten übernehmen die gleichnamigen Befehle des Geräts.',
     preset_numbers: 'Zifferntasten von einem Gerät',
     preset_numbers_detail:
       '0 bis 9, Bindestrich und Enter übernehmen die Zifferbefehle des Geräts.',
@@ -1257,11 +1260,16 @@ const de: Catalog = {
     saved: 'Bildschirmtasten gespeichert',
     save_failed: 'Bildschirmtasten konnten nicht gespeichert werden: {error}',
     unsaved: 'Die Bildschirmtasten sind noch nicht gespeichert.',
+    changed_elsewhere:
+      'Diese Tasten wurden anderswo geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
+    reload: 'Neu laden',
+    replace_title: 'Die anderswo gemachte Änderung ersetzen?',
+    replace_message:
+      'Diese Tasten wurden während der Bearbeitung in einem anderen Fenster oder einer anderen App gespeichert. Beim Speichern treten deine an ihre Stelle.',
+    replace: 'Ersetzen',
     new_title: 'Neue Taste',
     edit_title: 'Taste bearbeiten',
     no_command: 'Wähle einen Befehl für die Taste.',
-    scope_devices: 'Geräte dieser Aktivität',
-    other_devices: 'Andere Geräte',
     on_keypad:
       'Das Tastenfeld hat diese Taste schon: Die Taste behält ihren Platz für die älteren Fernbedienungen, aber „Weitere Tasten“ zeigt sie nicht.',
     variant: 'Stil',
@@ -2570,8 +2578,21 @@ const de: Catalog = {
     repair_failed:
       'Das System ist immer noch nicht geschrieben: Installieren Sie das Update erneut.',
     failed: 'Das Update ist fehlgeschlagen: {error}',
+    rolled_back: 'Version {version} hat nicht funktioniert: zurück zu {to}.',
+    rolled_back_hub_daemon: 'Die Hub-Software ist nicht gestartet oder hat nicht mehr geantwortet.',
+    rolled_back_hub_rf:
+      'Der Teil, der mit den Harmony-Fernbedienungen spricht, hat nicht funktioniert.',
+    rolled_back_hub_btstack: 'Bluetooth hat nicht funktioniert.',
+    rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
+    rolled_back_starts:
+      'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
+    rolled_back_lost:
+      'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
+    restart_timed_out:
+      'Der Hub ist noch nicht zurück. Warten Sie noch etwa zehn Minuten, da er von selbst zur vorherigen Version zurückkehren kann, und starten Sie ihn erst dann neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
   },
   updates: {
@@ -2595,6 +2616,7 @@ const de: Catalog = {
     skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
     skipped_bundle: 'Nur mit dem Release-Paket installierbar',
     skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    skipped_rolled_back: 'Hat beim letzten Mal nicht funktioniert',
     rebuild: 'Für diesen Hub neu bauen',
     available: 'Aktualisierung verfügbar',
     update: 'Aktualisieren',
@@ -2624,6 +2646,7 @@ const de: Catalog = {
     stopped: 'Angehalten bei {name}',
     in_order: 'Alles der Reihe nach aktualisieren',
     nothing: 'Alles ist aktuell.',
+    nothing_new: 'Kein anderes Update zu installieren.',
     carry_on: 'Fortsetzen',
     update_all: 'Alles aktualisieren',
     group_hub: '1 · Hub',

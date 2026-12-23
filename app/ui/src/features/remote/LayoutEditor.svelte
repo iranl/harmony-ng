@@ -19,13 +19,13 @@
   import { guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import {
-    getRemoteLayouts,
     layoutKey,
-    saveRemoteLayout,
     type LayoutButton,
     type RemoteLayout,
   } from '../../lib/services/remote-layouts';
+  import { followStoredLayout } from '../../lib/services/stored-layout.svelte';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import { roleLabel, type KeyBindings, type KeyRole } from './keys';
@@ -76,6 +76,7 @@
     split?: boolean;
     fallback: DefaultLayout;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The layout the Hub holds once saved. */
     onsaved?: (layout: RemoteLayout | undefined) => void;
@@ -92,6 +93,7 @@
     split = false,
     fallback,
     http = appHubHttp,
+    hub,
     snackbar = appSnackbar(),
     onsaved,
     onclose,
@@ -101,14 +103,11 @@
   const morePaths = phosphorPaths(moreIcon);
   const key = $derived(layoutKey(scope, id));
 
-  /** The layout as the Hub holds it: its other fields go back with the grid. */
-  let stored = $state.raw<RemoteLayout | undefined>();
   /** The grid as read, cleaned of buttons whose device or command is gone. */
   let base = $state.raw<Grid | null>(null);
   let draft = $state.raw<Grid | null>(null);
   /** Buttons cleared on reading because their device or command is gone (3.13). */
   let dropped = $state(0);
-  let loadError = $state<string | null>(null);
   let saving = $state(false);
   /** The button being edited, in its slot (null for a new one), or a key (`role`) in its slot. */
   let editing = $state<
@@ -117,6 +116,8 @@
     | null
   >(null);
   let confirmingClose = $state(false);
+  /** The question asked before a save replaces a layout saved elsewhere. */
+  let confirmingReplace = $state(false);
 
   const keypadCell = $derived(fallback.keypadCell);
   /** The keys the draft changes, which come before the others (docs/UI_DESIGN.md 7.3). */
@@ -133,40 +134,41 @@
 
   guardUnsavedChanges(() => dirty, { saving: () => saving });
 
-  async function load(): Promise<void> {
-    loadError = null;
-    try {
-      const layouts = await getRemoteLayouts(http);
-      stored = layouts.layouts?.[key];
-      const read = editableGrid(stored?.grid, inventory, fallback);
+  /** The layout as the Hub holds it: its other fields go back with the grid. */
+  // svelte-ignore state_referenced_locally
+  const stored = followStoredLayout({
+    http,
+    key: () => key,
+    busy: () => dirty || saving || editing !== null,
+    show: (layout) => {
+      const read = editableGrid(layout?.grid, inventory, fallback);
       base = draft = read.grid;
       dropped = read.dropped;
-    } catch (error) {
-      loadError = errorMessage(error);
-    }
-  }
-  void load();
+    },
+    hub,
+  });
+  stored.load();
 
   /**
    * Saves the draft as it is now: an edit made while the Hub answers stays unsaved. A draft that
-   * is the default is saved as no layout, so the remote follows its devices again.
+   * is the default is saved as no layout, so the remote follows its devices again. A layout saved
+   * elsewhere meanwhile is replaced only once the user said so (`replace`).
    */
-  async function save(): Promise<void> {
+  async function save(replace = false): Promise<void> {
     if (!draft || saving) return;
     const sent = draft;
     const toDefault = JSON.stringify(sent) === JSON.stringify(fallback.grid());
     saving = true;
     try {
-      const layouts = await saveRemoteLayout(
-        http,
-        key,
-        toDefault ? null : { ...stored, grid: sent },
-      );
-      stored = layouts.layouts?.[key];
+      const layout = toDefault ? null : { ...stored.opened, grid: sent };
+      if (!(await stored.save(layout, replace))) {
+        confirmingReplace = true;
+        return;
+      }
       base = sent;
       dropped = 0;
       snackbar.show(t('remote_edit.saved'));
-      onsaved?.(stored);
+      onsaved?.(stored.opened);
     } catch (error) {
       showFailure(snackbar, t('remote_edit.save_failed', { error: errorMessage(error) }));
     } finally {
@@ -270,13 +272,20 @@
   </header>
   <p class="note">{t('remote_edit.help')}</p>
 
-  {#if loadError}
+  {#if stored.loadError}
     <Banner
       tone="error"
-      message={t('remote.layout_failed', { error: loadError })}
-      action={{ label: t('actions.retry'), onclick: () => void load() }}
+      message={t('remote.layout_failed', { error: stored.loadError })}
+      action={{ label: t('actions.retry'), onclick: () => stored.load() }}
     />
   {:else if draft}
+    {#if stored.changedElsewhere}
+      <Banner
+        tone="warning"
+        message={t('remote_edit.changed_elsewhere')}
+        action={{ label: t('remote_edit.reload'), busy: saving, onclick: () => stored.load() }}
+      />
+    {/if}
     {#if dropped > 0}
       <Banner tone="info" message={t('remote_edit.dropped', { count: dropped })} />
     {/if}
@@ -347,7 +356,7 @@
     {/if}
     <SaveBar label={t('remote_edit.save')} {dirty} {saving} onsave={() => void save()}>
       {#snippet secondary(off)}
-        <Button variant="text" disabled={off || !dirty} onclick={() => void load()}>
+        <Button variant="text" disabled={off || !dirty} onclick={() => stored.load()}>
           {t('remote_edit.restore')}
         </Button>
       {/snippet}
@@ -388,6 +397,20 @@
     onclose();
   }}
   oncancel={() => (confirmingClose = false)}
+/>
+
+<Dialog
+  open={confirmingReplace}
+  destructive
+  title={t('remote_edit.replace_title')}
+  message={t('remote_edit.replace_message')}
+  confirmLabel={t('remote_edit.replace')}
+  cancelLabel={t('unsaved.keep_editing')}
+  onconfirm={() => {
+    confirmingReplace = false;
+    void save(true);
+  }}
+  oncancel={() => (confirmingReplace = false)}
 />
 
 <style>

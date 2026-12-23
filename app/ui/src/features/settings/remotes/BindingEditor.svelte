@@ -8,6 +8,8 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { commandIndex } from '../../../lib/services/devices';
+  import { choiceOf, pickedFields } from '../../devices/command-choice';
+  import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
   import { haValueSpec } from '../../devices/ha-value';
   import type { Activity, Device, RemoteKeyBinding } from '../../../lib/services/types';
@@ -31,7 +33,6 @@
     type StageKey,
   } from './button-map';
   import { hasOwnPress, type NoneAction } from './binding-source';
-  import { commandChoices, deviceOptions } from './command-options';
   import HoldBehaviorCard from './HoldBehaviorCard.svelte';
   import { effectiveHoldBehavior } from '../../devices/hold-behavior';
 
@@ -97,7 +98,6 @@
     { id: 'doublePress', label: t('remotes.stage_double') },
   ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId) ?? devices[0]));
-  const devicesShown = $derived(deviceOptions(devices));
   const overrides = $derived(stage === 'short' && none !== null);
   /** Whether a stage's form was changed: an untouched key is not saved. */
   let changed = false;
@@ -163,11 +163,6 @@
     form = formAt(draft, stage);
   }
 
-  const firstCommand = (deviceId: string) =>
-    commandsOf(deviceById(devices, deviceId))[0]?.name ?? '';
-  const commandOptions = (deviceId: string): SelectOption[] =>
-    commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
-  const commandsShown = $derived(commandChoices(commands));
   /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
   const valueSpec = $derived(
     haValueSpec(
@@ -176,11 +171,19 @@
       devices,
     ),
   );
-  const layerValueSpec = (deviceId: string, command: string) => {
+  /** What a layer toggle sends as it turns the layer on or off: stored by its name. */
+  function layerChoice(which: 'On' | 'Off') {
+    const deviceId = form[`layer${which}Device`];
     const device = deviceById(devices, deviceId);
     const all = commandsOf(device);
-    return haValueSpec(device, all[commandIndex(all, { command })], devices);
-  };
+    const slot = commandIndex(all, { command: form[`layer${which}Command`] });
+    return { current: { deviceId, slot }, spec: haValueSpec(device, all[slot], devices) };
+  }
+  function setLayerCommand(which: 'On' | 'Off', deviceId: string, command: string): void {
+    form[`layer${which}Device`] = deviceId;
+    form[`layer${which}Command`] = command;
+    form[`layer${which}Value`] = '';
+  }
   const selectedDevice = $derived(deviceById(devices, form.deviceId) ?? devices[0] ?? null);
   const selectedCommand = $derived(
     form.action === 'command' && form.commandIndex !== ''
@@ -198,28 +201,16 @@
   );
 </script>
 
-{#snippet commandOf(label: string, which: 'On' | 'Off')}
-  <SelectField
+{#snippet layerCommand(label: string, which: 'On' | 'Off')}
+  {@const { current, spec } = layerChoice(which)}
+  <CommandField
     {label}
-    bind:value={form[`layer${which}Device`]}
-    options={[{ value: '', label: t('remotes.action_none') }, ...devicesShown]}
-    onchange={(device) => {
-      form[`layer${which}Command`] = firstCommand(device);
-      form[`layer${which}Value`] = '';
-    }}
+    {devices}
+    {current}
+    onpick={({ device, command }) => setLayerCommand(which, String(device.id), command.name)}
+    onnone={() => setLayerCommand(which, '', '')}
   />
-  {#if form[`layer${which}Device`]}
-    <SelectField
-      label={t('remotes.target_command')}
-      bind:value={form[`layer${which}Command`]}
-      options={commandOptions(form[`layer${which}Device`])}
-      onchange={() => (form[`layer${which}Value`] = '')}
-    />
-    <HaValueField
-      spec={layerValueSpec(form[`layer${which}Device`], form[`layer${which}Command`])}
-      bind:value={form[`layer${which}Value`]}
-    />
-  {/if}
+  <HaValueField {spec} bind:value={form[`layer${which}Value`]} />
 {/snippet}
 
 <Sheet open title={`${t('remotes.edit_key')}: ${title}`} closeLabel={t('actions.close')} {onclose}>
@@ -237,23 +228,14 @@
       options={actionOptions}
     />
 
-    {#if form.action === 'command' && fixedDevice === null}
-      <SelectField
-        label={t('remotes.target_device')}
-        bind:value={form.deviceId}
-        options={devicesShown}
-        onchange={(device) => {
-          form.commandIndex = firstCommand(device) ? '0' : '';
-          form.value = '';
-        }}
-      />
-    {/if}
     {#if form.action === 'command'}
-      <SelectField
-        label={t('remotes.target_command')}
-        bind:value={form.commandIndex}
-        options={commandsShown}
-        onchange={() => (form.value = '')}
+      <CommandField
+        devices={fixedDevice === null
+          ? devices
+          : devices.filter(({ id }) => String(id) === fixedDevice)}
+        inventory={devices}
+        current={choiceOf(form)}
+        onpick={(match) => Object.assign(form, pickedFields(match))}
       />
       <HaValueField spec={valueSpec} bind:value={form.value} />
       {#if selectedCommand && holdInfo}
@@ -300,8 +282,8 @@
           ...layerNames.map((name) => ({ value: name, label: name })),
         ]}
       />
-      {@render commandOf(t('remotes.layer_on_cmd'), 'On')}
-      {@render commandOf(t('remotes.layer_off_cmd'), 'Off')}
+      {@render layerCommand(t('remotes.layer_on_cmd'), 'On')}
+      {@render layerCommand(t('remotes.layer_off_cmd'), 'Off')}
     {/if}
 
     {#if stage === 'short' && !screenless && !screenItem}

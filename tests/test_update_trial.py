@@ -358,7 +358,7 @@ class UpdateTrial(unittest.TestCase):
         for path in (self.data / "VERSION", self.data / "remote_ui.version", self.root / "etc/harmony_version"):
             self.assertEqual(path.read_text().strip(), tua.OLD_VER, path.name)
         self.assertFalse(self.prev.exists(), "the copy of the settings goes")
-        self.assertEqual(self.u.leftovers(), [])
+        self.assertEqual([p for p in self.u.leftovers() if not p.startswith("serve/")], [])   # (save)
         self.assertEqual(list(self.data.glob("config/*.new")), [])
 
     def rolled_back(self) -> dict[str, str]:
@@ -710,6 +710,156 @@ class UpdateTrial(unittest.TestCase):
         self.assert_old_is_back()
         self.assertEqual((self.data / "config/later.json").read_text(), "new later\n")
         self.assertEqual(self.rolled_back()["reason"], "starts")
+
+    # --- an update whose files cannot all take their place ---
+
+    def switch_that_stays_cut(self) -> str:
+        """An update that could not rename hub_rf, then the power is cut; the body of an mv that never can"""
+        self.start_services()
+        self.wait(self.answers, 10, "the old services start")
+        never = 'case "$last" in */bin/hub_rf) exit 1 ;; esac'
+        self.fake("mv", never)
+        r = self.update()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("restart the Hub, which finishes it", r.stdout)
+        self.assertEqual(self.program_set(), "mixed")
+        self.power_cut()
+        return never
+
+    def test_a_switch_that_cannot_be_finished_goes_back(self):
+        """The file that cannot be renamed is still the old one: only the others have to go back"""
+        self.switch_that_stays_cut()
+        self.boot()
+        self.assert_is_going_back("files")
+
+    def test_a_switch_that_the_next_start_finishes_is_on_trial(self):
+        self.switch_that_stays_cut()
+        (self.root / "fakebin/mv").unlink()
+        self.boot()
+        self.assertEqual(self.program_set(), "new")
+        self.trial_ends()
+        self.assertEqual(self.rolled_back(), {})
+
+    def test_a_switch_that_can_neither_be_finished_nor_undone(self):
+        """What going back needs stays, with the reason that keeps init.sh from starting the services"""
+        self.switch_that_stays_cut()
+        self.fake("ln", "exit 1")
+        for _ in range(2):
+            self.assertEqual(self.boot_trial(), 0)
+            self.assertEqual(self.program_set(), "mixed")
+            self.assertEqual((self.prev / "back").read_text(), "files\n")
+            self.assertTrue((self.prev / "list").exists())
+            self.power_cut()
+        (self.root / "fakebin/ln").unlink()
+        self.boot()
+        self.assert_is_going_back("files")
+
+    def test_a_damaged_new_file_after_others_took_their_place(self):
+        """The switch is dropped, and the Hub goes back"""
+        self.switch_that_stays_cut()
+        (self.data / "bin/hub_rf.new").write_text("cut")
+        self.boot()
+        self.assert_is_going_back("files")
+
+    def test_a_damaged_kept_file_leaves_the_switch(self):
+        """Nothing is given up: the start that can rename the file finishes the update"""
+        self.switch_that_stays_cut()
+        path = self.prev / f"files{self.data}/bin/hub_daemon"
+        path.unlink()
+        path.write_text("damaged\n")
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertEqual(self.program_set(), "mixed")
+        self.assertFalse((self.prev / "back").exists())
+        (self.root / "fakebin/mv").unlink()
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertEqual(self.program_set(), "new")
+
+    def test_no_room_for_the_settings_until_the_new_files_go(self):
+        self.switch_that_stays_cut()
+        self.fake("cp", f'case "$*" in "-p "*) [ ! -e {self.data}/bin/hub_rf.new ] || exit 1 ;; esac')
+        self.boot()
+        self.assert_is_going_back("files")
+
+    def test_no_room_for_the_settings_at_all(self):
+        """They are kept once there is room"""
+        self.switch_that_stays_cut()
+        self.fake("cp", 'case "$*" in "-p "*) exit 1 ;; esac')
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertEqual(self.program_set(), "mixed")
+        self.assertEqual((self.prev / "back").read_text(), "files\n")
+        (self.root / "fakebin/cp").unlink()
+        self.power_cut()
+        self.boot()
+        self.assert_is_going_back("files")
+
+    def test_only_a_start_of_the_hub_undoes_a_switch(self):
+        self.switch_that_stays_cut()
+        subprocess.run(["sh", str(self.data / "update_trial.sh"), "start"], env=self.env(), timeout=60)
+        self.assertEqual(self.program_set(), "mixed")
+        self.assertFalse((self.prev / "back").exists())
+
+    def test_a_list_that_cannot_be_removed(self):
+        """Every new file is in place: nothing to undo"""
+        self.switch_that_stays_cut()
+        (self.root / "fakebin/mv").unlink()
+        self.fake("rm", 'case "$last" in */install_switch) exit 1 ;; esac')
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertEqual(self.program_set(), "new")
+        self.assertFalse((self.prev / "back").exists())
+
+    def test_going_back_that_fails_twice_keeps_its_reason(self):
+        self.at_the_fourth_start()
+        self.fake("mv", 'case "$last" in */bin/hub_rf) exit 1 ;; esac')
+        for _ in range(2):
+            self.assertEqual(self.boot_trial(), 0)
+            self.assertEqual(self.program_set(), "mixed")
+            self.assertEqual((self.prev / "back").read_text(), "starts\n")
+            self.power_cut()
+        (self.root / "fakebin/mv").unlink()
+        self.boot()
+        self.assert_is_going_back("starts")
+
+    def test_an_update_during_the_trial_is_not_undone(self):
+        """Some files are of neither version of its list: only a later start finishes it"""
+        self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
+        self.wait(lambda: (self.prev / "settings").exists(), 5, "the settings are kept")
+        self.kill_all()
+        self.serve_version("2.9.10")
+        self.service("hub_rf", "new", "slow")
+        (self.root / "tmp/harmony_kernel_incomplete").touch()   # what lets another version in
+        self.fake("mv", 'case "$last" in */bin/hub_rf) exit 1 ;; esac')
+        self.assertEqual(self.update().returncode, 1)
+        self.assertTrue((self.prev / "list.before").exists())
+        self.power_cut()
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertFalse((self.prev / "back").exists())
+        self.assertTrue((self.data / "install_switch").exists())
+        (self.root / "fakebin/mv").unlink()
+        self.assertEqual(self.boot_trial(), 0)
+        self.assertEqual(self.program_set(), "new")
+        self.assertEqual((self.prev / "version").read_text().strip(), "2.9.10")
+
+    def test_a_cut_at_each_rename_of_undoing_a_switch(self):
+        never = self.switch_that_stays_cut()
+        kept = self.save()
+        call = 0
+        while True:
+            call += 1
+            self.restore(kept)
+            self.cutting("mv")
+            cut = self.root / "fakebin/mv"
+            cut.write_text(cut.read_text().replace("\nn=", f"\n{never}\nn=", 1))
+            rc = self.boot_trial(UPD_CUT=str(call))
+            self.fake("mv", never)
+            if rc == 0:
+                break
+            with self.subTest(call=call):
+                self.assertEqual(rc, -9)
+                self.power_cut()
+                self.assertEqual(self.boot_trial(), 0)
+                self.assert_old_is_back()
+                self.assertEqual(self.rolled_back()["reason"], "files")
+        self.assertGreater(call, 3)
 
     def test_new_settings_without_a_list_go(self):
         self.u.write(self.data / "config/devices.json.new", "x\n")

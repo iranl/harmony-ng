@@ -48,7 +48,16 @@
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
     /** The devices' live state, and whether the Hub has the single fixes of Fix it. */
-    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+    hub: Pick<
+      HubStore,
+      | 'connection'
+      | 'snapshot'
+      | 'activityState'
+      | 'deviceStates'
+      | 'configChanged'
+      | 'staleFiles'
+      | 'markFresh'
+    > &
       Partial<Pick<HubStore, 'rfStatus'>>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
@@ -170,6 +179,7 @@
       {split}
       fallback={layoutDefault}
       {http}
+      {hub}
       onclose={() => void closeEditor()}
     />
   {:else}

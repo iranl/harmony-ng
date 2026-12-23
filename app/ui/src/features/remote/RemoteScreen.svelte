@@ -33,7 +33,16 @@
 
   interface Props {
     control?: ActivityControl;
-    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+    hub?: Pick<
+      HubStore,
+      | 'connection'
+      | 'snapshot'
+      | 'activityState'
+      | 'deviceStates'
+      | 'configChanged'
+      | 'staleFiles'
+      | 'markFresh'
+    > &
       Partial<Pick<HubStore, 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
