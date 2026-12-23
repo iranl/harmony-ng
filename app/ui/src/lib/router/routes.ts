@@ -78,6 +78,16 @@ const tabRoutes: readonly AppRoute[] = [
     load: () => import('../../features/remote/RemoteScreen.svelte'),
   },
   {
+    name: 'remote-edit',
+    pattern: '/remote/edit/:id',
+    tab: 'remote',
+    titleKey: 'remote_edit.title',
+    parent: '/remote',
+    adminOnly: true,
+    wide: true,
+    load: () => import('../../features/remote/WebRemoteEditor.svelte'),
+  },
+  {
     name: 'activities',
     pattern: '/activities',
     tab: 'activities',

@@ -10,17 +10,18 @@ import {
   streamer,
   tv,
 } from '../../test/fixtures/remote';
+import { asKey } from '../../test/legacy-key';
 import { bindKeys, roleKey, type RemoteKey } from './keys';
 import {
   DEFAULT_ON_SCREEN,
   EDITABLE_KEYS,
   KEYPAD_KEY,
+  legacyKeypadCell,
   savedButtons,
   savedKey,
   savedKeyLabel,
   savedKeypadKeys,
 } from './layout';
-import { asKey, legacyKeypadCell } from './layout-edit';
 import { legacyDefaultGrid } from './legacy-layout';
 
 const bindings = bindKeys([receiver, streamer, tv]);
@@ -214,7 +215,7 @@ describe('the keys a saved grid changes', () => {
 
     expect(legacy[dvr]).toBeNull();
     expect(savedKeypadKeys(grid, devices, keypadCell)).toEqual({});
-    expect(captions(buttonKeys(grid, devices, bindings, { keypadCell }))).toContain(
+    expect(captions(buttonKeys(grid, devices, bindings, keypadCell))).toContain(
       'Lights = Lamp: Toggle',
     );
   });

@@ -4,7 +4,6 @@ import {
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
-import { pickCommand } from './support/pick-command.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
 const cards = (page: Page) => page.getByRole('list', { name: 'Activities' });
@@ -263,7 +262,7 @@ for (const [width, height] of [
     expect(keys.y + keys.height).toBeLessThanOrEqual(height);
 
     // Edit is level with More keys, on its right.
-    const edit = page.getByRole('button', { name: 'Edit on-screen buttons' });
+    const edit = page.getByRole('link', { name: 'Edit web remote' });
     const more = keypad(page).getByRole('button', { name: 'More keys' });
     const [editBox, moreBox] = [await box(edit), await box(more)];
     expect(editBox.x).toBeGreaterThanOrEqual(moreBox.x + moreBox.width);
@@ -394,7 +393,7 @@ test('keeps Edit level with the split layout’s More keys', async ({ page }) =>
     return box.y + box.height / 2;
   };
   const more = await middle(keypad(page).getByRole('button', { name: 'More keys' }));
-  const edit = await middle(page.getByRole('button', { name: 'Edit on-screen buttons' }));
+  const edit = await middle(page.getByRole('link', { name: 'Edit web remote' }));
   expect(Math.abs(edit - more)).toBeLessThanOrEqual(1);
 });
 
@@ -577,103 +576,6 @@ test('draws the colour of a saved on-screen button, at rest and under the mouse'
   expect(red).not.toBe(plain);
   await buttons.getByRole('button', { name: 'Red' }).hover();
   await expect.poll(() => face('Red')).not.toBe(red);
-});
-
-test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const editor = page.getByRole('region', { name: 'On-screen buttons' });
-  await expect(editor.getByText(/^1 button was taken out/)).toBeVisible();
-  await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
-  await editor.getByRole('button', { name: 'Add a button' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New button' });
-  await pickCommand(sheet, 'PowerToggle');
-  await sheet.getByLabel('Label').fill('TV power');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
-
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  const { body } = hub.posts.find(({ path }) => path === 'ui-remote-layout')!;
-  const grid = (body as { layouts: { activity_1001: { grid: unknown[] } } }).layouts.activity_1001
-    .grid;
-  expect(grid).toHaveLength(40);
-  expect(grid.slice(0, 2)).toEqual([
-    { deviceId: '2001', command: 'Source', label: 'TV input' },
-    { deviceId: '2001', command: 'PowerToggle', label: 'TV power' },
-  ]);
-
-  await editor.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
-});
-
-test('gives a keypad key another device in the editor, saves it, and the keypad sends to it', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await expect(keypad(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const keys = page.getByRole('list', { name: 'Keypad keys' });
-  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
-    'Amplifier › VolumeUp · found by name',
-  );
-  await keys.getByRole('button', { name: /^Volume up/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
-  await pickCommand(sheet, 'VolumeUp', 'Living Room TV');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
-    'Living Room TV › VolumeUp · changed here',
-  );
-  await page.getByRole('button', { name: 'Save to the Hub' }).click();
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  await page.getByRole('button', { name: 'Done' }).click();
-
-  await keypad(page).getByRole('button', { name: 'Volume up' }).click();
-  await expect
-    .poll(() => irSends(hub).at(-1))
-    .toEqual({ deviceId: '2001', command: 'VolumeUp', live: true });
-});
-
-test('gives Menu an MQTT command under a caption, saves it, and the key shows and sends it', async ({
-  page,
-}) => {
-  const hub = await fakeHub(page, activityState('1001', 2));
-  await page.goto('/#/remote');
-  await expect(keypad(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-
-  const keys = page.getByRole('list', { name: 'Keypad keys' });
-  await keys.getByRole('button', { name: /^Menu/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Key: Menu' });
-  await pickCommand(sheet, 'TVGuide', 'Set-top Box');
-  await sheet.getByLabel('Label').fill('TV guide');
-  await sheet.getByRole('button', { name: 'Save' }).click();
-  await expect(keys.getByRole('button', { name: /^Menu/ })).toContainText(
-    'Set-top Box › TVGuide · shows “TV guide” · changed here',
-  );
-  await page.getByRole('button', { name: 'Save to the Hub' }).click();
-  await expect
-    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
-    .toBe(1);
-  await page.getByRole('button', { name: 'Done' }).click();
-
-  const navigation = keypad(page).getByRole('region', { name: 'Navigation' });
-  await expect(navigation.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
-  await navigation.getByRole('button', { name: 'TV guide' }).hover();
-  await expect(page.getByText('TV guide → Set-top Box · TVGuide')).toBeVisible();
-  await navigation.getByRole('button', { name: 'TV guide' }).click();
-  await expect
-    .poll(() => irSends(hub).at(-1))
-    .toEqual({ deviceId: '2004', command: 'TVGuide', live: true });
 });
 
 test('the activity tiles keep an outline in forced colours, where fills are dropped', async ({

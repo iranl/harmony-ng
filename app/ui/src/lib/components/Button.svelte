@@ -80,7 +80,7 @@
     data-variant={variant}
     data-size={size}
     {disabled}
-    aria-disabled={loading ? 'true' : undefined}
+    aria-disabled={loading ? 'true' : rest['aria-disabled']}
     aria-busy={loading || undefined}
     onclick={handleClick}
   >

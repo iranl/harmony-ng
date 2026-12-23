@@ -5,14 +5,19 @@ import {
   commandKeyName,
   holdRepeats,
   isRoleCommand,
-  roleKey,
   type KeyBinding,
   type KeyBindings,
   type KeyColour,
   type KeyRole,
   type RemoteKey,
 } from './keys';
-import { isOldActivityDefault, LEGACY_SLOT_ROLES, legacyCaption } from './legacy-layout';
+import {
+  isOldActivityDefault,
+  LEGACY_SLOT_ROLES,
+  legacyCaption,
+  legacyDefaultGrid,
+  sameCell,
+} from './legacy-layout';
 
 /**
  * The keys of the legacy default layout that the keypad and More keys do not have a place of
@@ -87,6 +92,26 @@ export const EDITABLE_KEYS: ReadonlyMap<KeyRole, number> = new Map(
 export const KEYPAD_KEY = 'keypadKey';
 
 /**
+ * Whether a cell is a key of the keypad that a legacy default put in that slot, unchanged: the
+ * default of the scope's devices, or the older one of every device. Its device can differ from
+ * the keypad's own (the legacy remote picks devices its own way), so it is told by its slot.
+ */
+export function legacyKeypadCell(
+  scopeDevices: readonly Device[],
+  devices: readonly Device[],
+): (button: LayoutButton, slot: number) => boolean {
+  const defaults = [legacyDefaultGrid(scopeDevices), legacyDefaultGrid(devices)];
+  return (button, slot) => {
+    const role = LEGACY_SLOT_ROLES.get(slot);
+    return (
+      role !== undefined &&
+      !DEFAULT_ON_SCREEN.includes(role) &&
+      defaults.some((grid) => sameCell(grid[slot], button))
+    );
+  };
+}
+
+/**
  * The caption of a key saved in its slot (docs/UI_DESIGN.md 7.3): the cell's label, else the
  * name of its command when that is none of the key's; undefined when the key keeps its role's
  * name and icon. The slot's caption in the legacy default (`MENU`) is no label of the admin's:
@@ -152,18 +177,6 @@ export function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
   );
 }
 
-/** How a remote shows its on-screen buttons. */
-export interface OnScreenOptions {
-  /** The split layout: Playback has Replay and Skip, so More keys leaves them out. */
-  split?: boolean;
-  /** A key of the keypad left where a default layout put it (legacyKeypadCell()). */
-  keypadCell?: (button: LayoutButton, slot: number) => boolean;
-}
-
-/** The default on-screen buttons a remote shows: Playback has Replay and Skip when split. */
-const shownDefaults = (split: boolean): KeyRole[] =>
-  DEFAULT_ON_SCREEN.filter((role) => !split || (role !== 'replay' && role !== 'skip'));
-
 /** Whether a button that sends what a key does has a name or a colour the legacy default gives none. */
 function isPersonal({ label, command, variant }: LayoutButton, role: KeyRole): boolean {
   const usual = legacyCaption(EDITABLE_KEYS.get(role) ?? -1);
@@ -175,57 +188,36 @@ function isPersonal({ label, command, variant }: LayoutButton, role: KeyRole): b
 }
 
 /**
- * The slots of a saved grid that are on-screen buttons: those whose device and command are still
- * on the Hub (UI_INVENTORY 3.13), in their order.
+ * The on-screen buttons the user saved in a legacy grid, in their order: those whose device and
+ * command are still on the Hub (UI_INVENTORY 3.13), and none when the grid is still an older
+ * legacy default, never edited.
  *
  * A layout saved by the legacy remote is the whole remote, keypad included
- * (engine_base.js `generateDefaultLayout`): a cell that is the key of its slot is left out, and one
- * that only repeats a key the remote has. A button with a name or a colour of the user's stays,
- * whatever it sends.
- */
-export function onScreenSlots(
-  grid: readonly (LayoutButton | null | undefined)[],
-  devices: readonly Device[],
-  bindings: KeyBindings,
-  { split = false, keypadCell = () => false }: OnScreenOptions = {},
-): number[] {
-  // Every role has a key of its own but the defaults shown, and Power: the header's Power ends
-  // the activity.
-  const buttons: readonly KeyRole[] = ['power', ...shownDefaults(split)];
-  const placed = (Object.keys(bindings) as KeyRole[]).filter(
-    (role) => bindings[role] && !buttons.includes(role),
-  );
-  return grid.flatMap((button, slot) => {
-    const binding =
-      button && !keypadCell(button, slot) ? savedKey(button, devices)?.binding : undefined;
-    if (!button || !binding) return [];
-    const isKey = placed.some(
-      (role) =>
-        sameCommand(binding, bindings[role]!) &&
-        (isKeyCell(button, slot, role) || !isPersonal(button, role)),
-    );
-    return isKey ? [] : [slot];
-  });
-}
-
-/**
- * The on-screen buttons the user saved in a legacy grid, in their order (onScreenSlots()): none
- * when it is still an older legacy default, never edited.
+ * (engine_base.js `generateDefaultLayout`): a key a default layout put there (`keypadCell`,
+ * legacyKeypadCell()) is left out, as are a cell that is the key of its slot, and one that only
+ * repeats a key the remote has. A button with a name or a colour of the user's stays, whatever it
+ * sends.
  */
 export function savedButtons(
   grid: readonly (LayoutButton | null)[],
   devices: readonly Device[],
   bindings: KeyBindings,
-  options: OnScreenOptions = {},
+  keypadCell: (button: LayoutButton, slot: number) => boolean = () => false,
 ): LayoutButton[] {
-  return isOldActivityDefault(grid, devices)
-    ? []
-    : onScreenSlots(grid, devices, bindings, options).map((slot) => grid[slot]!);
-}
-
-/** The on-screen buttons of a remote without a saved layout, or with none left in it. */
-export function defaultOnScreenKeys(bindings: KeyBindings, split = false): RemoteKey[] {
-  return shownDefaults(split)
-    .filter((role) => bindings[role])
-    .map((role) => roleKey(role, bindings));
+  if (isOldActivityDefault(grid, devices)) return [];
+  // Power is the header's, which ends the activity: a button can send a device's.
+  const placed = (Object.keys(bindings) as KeyRole[]).filter(
+    (role) => bindings[role] && role !== 'power' && !DEFAULT_ON_SCREEN.includes(role),
+  );
+  return grid.flatMap((button, slot) => {
+    if (!button || keypadCell(button, slot)) return [];
+    const binding = savedKey(button, devices)?.binding;
+    if (!binding) return [];
+    const isKey = placed.some(
+      (role) =>
+        sameCommand(binding, bindings[role]!) &&
+        (isKeyCell(button, slot, role) || !isPersonal(button, role)),
+    );
+    return isKey ? [] : [button];
+  });
 }

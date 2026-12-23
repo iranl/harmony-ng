@@ -184,6 +184,8 @@
   const startAligned = $derived(expanded && !needsHub && !signInShown);
   const compact = $derived(windowSize.current === 'compact');
   const activeTab = $derived(router.route?.tab ?? '');
+  /** The remote itself: its editor has a bar of its own there. */
+  const onRemote = $derived(router.route?.name === 'remote');
   const subPage = $derived(router.route?.subPage === true);
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
@@ -375,10 +377,10 @@
         {#if !signInNeeded}
           <!-- Only on Remote: where the user configures, a tap would change what someone watches. -->
           <ActivityBanner
-            hideSwitcher={activeTab !== 'remote'}
+            hideSwitcher={!onRemote}
             control={activities}
             canRepair={session.role === 'admin'}
-            details={activeTab !== 'remote'}
+            details={!onRemote}
             wide={expanded}
           />
         {/if}
