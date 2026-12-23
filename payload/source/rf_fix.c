@@ -255,7 +255,7 @@ static void *fix_worker(void *arg) {
 
 void rf_fix_request(const rf_frame_t *f) {
     fix_job_t job = { .slot = f->dev_slot & 0x0F, .op = f->payload[0], .nr = f->payload[21] };
-    if (job.slot < 1 || job.slot > MAX_PAIRED_REMOTES) job.slot = 1;
+    if (job.slot < 1 || job.slot > MAX_PAIRED_REMOTES) return; /* of no remote of ours: no other one gets the answer */
     copy_id(job.activity, &f->payload[1], sizeof(job.activity) - 1);
     copy_id(job.device, &f->payload[13], sizeof(job.device) - 1);
     if (job.op > RF_FIX_INPUT) return; /* of a newer remote: as from a Hub that knows no fixes */

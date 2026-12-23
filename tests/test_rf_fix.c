@@ -295,6 +295,11 @@ int main(void) {
     s_slow_ms = 0;
 
     again();
+    request(0, RF_FIX_INPUT, "51", "1", 70);
+    request(MAX_PAIRED_REMOTES + 1, RF_FIX_INPUT, "51", "1", 70);
+    CHECK(frames(0) == 0 && s_posts == 0, "a slot that no remote has: nothing is sent, and no other remote gets the answer");
+
+    again();
     s_fix_state = "started";
     s_sending = 1000;
     request(1, RF_FIX_POWER, "51", "2", 68);
