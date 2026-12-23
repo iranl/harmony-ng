@@ -2916,7 +2916,9 @@ One fix of the list for one device of the running activity, nothing else: no oth
 touched and the activity stays running. Capability `activity_help_fix`. Open to the `user` role,
 as `POST /api/device-power` (11.5).
 - **Request Body**: `{"device": "1", "fix": "power", "dry_run": false}`. `device` is the device id;
-  `fix` is `power` or `input`; `dry_run` (optional) lists the steps and sends nothing.
+  `fix` is `power` or `input`; `dry_run` (optional) lists the steps and sends nothing;
+  `activity` (optional) is the id of the activity the fix is for: when another one runs by now,
+  nothing is sent (`409`).
 - **`power`**: the device's power-on steps exactly as `POST /api/device-power` with `"power": "on"`
   sends them (4.4b: its power sequence or fallback command, the warm-up, the same job, the same
   `409` rules), except that the device state leaves nothing out: the user says the device is off,
@@ -2933,10 +2935,11 @@ as `POST /api/device-power` (11.5).
   ```
   `state` is `sent` or `dry_run`.
 - **Error `400`**: `JSON object required`, `device required (a device id)`, `fix must be "power"
-  or "input"`.
+  or "input"`, `activity is not an activity id`.
 - **Error `404`**: `Device is not in the running activity`, `The activity selects no input of this
   device`, `Device not found`.
-- **Error `409`**: `Activity is not running`; for `power` the busy replies of 4.4b (`busy`,
+- **Error `409`**: `Activity is not running`; `That activity is no longer running` (with
+  `activity`); for `power` the busy replies of 4.4b (`busy`,
   `busyId`); for `input`, `Busy: an activity switch, Help or a device-power job is sending
   commands` while one runs.
 - WebSocket and MQTT: the `activity_help_fix` action (10.6b, 8.1).
@@ -4871,7 +4874,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
 `device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d),
 `get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
-`activity_help_list` (`activity`) and `activity_help_fix` (`device`, `fix`, `dry_run`; 4.11, 10.6b),
+`activity_help_list` (`activity`) and `activity_help_fix` (`device`, `fix`, `activity`, `dry_run`; 4.11, 10.6b),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
 replies carry the key's fields and `reason`), `activity_step_answer` (`answer`, `activity`, `step`; 4.3a, 10.6f).
 
@@ -5478,7 +5481,7 @@ the refusal's code and text, and the question stays open.
 {"type": "ack", "action": "activity_help_answer", "ok": true, "msgId": 52, "sent": true}
 ```
 `activity_help_list` is `GET /api/activity/help` (`activity`, optional) and `activity_help_fix` is
-`POST /api/activity/help/fix` (`device`, `fix`, `dry_run`); the ack carries the fields of the REST
+`POST /api/activity/help/fix` (`device`, `fix`, `activity`, `dry_run`); the ack carries the fields of the REST
 reply (a `409` of a power fix also `busy` and `busyId`). Both are open to a `user` token.
 ```json
 {"action": "activity_help_list", "msgId": 53}

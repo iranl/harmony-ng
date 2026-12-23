@@ -646,8 +646,19 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
         return 400;
     }
     int dry_run = req_dry_run(req);
-    /* a fix is for the running activity only, and for one of its devices */
-    char act_id[32] = "";
+    /* a fix is for the running activity only (the one the caller means, when it says so), and for
+     * one of its devices */
+    char act_id[32], want[32];
+    snprintf(act_id, sizeof(act_id), "%s", orch_get_current_activity());
+    req_activity_id(req, want, sizeof(want));
+    if (!want[0] && cJSON_HasObjectItem(req, "activity")) {
+        *out = dp_error("activity is not an activity id");
+        return 400;
+    }
+    if (want[0] && strcmp(want, act_id) != 0) {
+        *out = dp_error(HELP_FIX_ERR_OTHER_ACTIVITY);
+        return 409;
+    }
     struct activity_inventory *inv = (struct activity_inventory *)calloc(1, sizeof(*inv));
     if (!inv) return 500;
     int code = 200;

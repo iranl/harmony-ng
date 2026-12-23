@@ -193,7 +193,7 @@ paths:
           get_sleep_timer: {reply: ack, description: "As GET /api/sleep-timer: the ack carries the timer's state (docs/API.md 10.6e)"}
           sleep_timer: {reply: ack, fields: [minutes, activity], description: "As POST /api/sleep-timer (minutes 1 to 240 start or replace the timer, 0 cancels it; same codes and role). The ack carries the timer's state"}
           activity_help_list: {reply: ack, fields: [activity], description: "As GET /api/activity/help (user role); the ack carries the reply's fields"}
-          activity_help_fix: {reply: ack, fields: [device, fix, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
+          activity_help_fix: {reply: ack, fields: [device, fix, activity, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
           activity_step_answer: {reply: ack, fields: [answer, activity, step], description: "As POST /api/activity/step-answer (user role): retry, skip or abort for a step that waits for an answer; 409 when none does (docs/API.md 4.3a)"}
@@ -2245,6 +2245,9 @@ paths:
                 fix:
                   type: string
                   enum: [power, input]
+                activity:
+                  type: string
+                  description: The activity the fix is for; when another one runs by now, nothing is sent (409)
                 dry_run:
                   type: boolean
                   default: false
@@ -2270,11 +2273,11 @@ paths:
                     deviceId: "1"
                     command: InputHdmi1
         '400':
-          description: JSON object required, no device, or fix is not power or input
+          description: JSON object required, no device, fix is not power or input, or activity is not an activity id
         '404':
           description: Device is not in the running activity, the activity selects no input of this device, or Device not found
         '409':
-          description: Activity is not running, or busy (an activity switch, Help or a device-power job is sending commands; for power, busy and busyId as for POST /api/device-power)
+          description: Activity is not running, the activity named is no longer running, or busy (an activity switch, Help or a device-power job is sending commands; for power, busy and busyId as for POST /api/device-power)
 
   /api/activity/help/answer:
     post:
