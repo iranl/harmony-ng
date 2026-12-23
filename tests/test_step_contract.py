@@ -17,7 +17,8 @@ How a sequence step completes and what its failure does (docs/API.md 4.2, docs/A
     refusal
   - events (10.8, 10.9, 14.2): each step's frame with its result, the steps after Switched too, with
     the number their device_command event has; the question of "ask" and its answer over REST and
-    WebSocket; a failed transition in activity_state, GET /api/activity and get_state
+    WebSocket; a failed transition in activity_state, GET /api/activity and get_state, and its step in
+    the file hub_rf reads for the remotes
 """
 
 import json
@@ -37,6 +38,7 @@ from test_bt_ack import FakeBtstack  # noqa: E402
 PORT = 9750
 HTTP_PORT = 9751
 PLUGIN = "contract-plug"
+STEP_FILE = "/tmp/activity_step"
 BOX = "00:11:22:33:44:01"  # test address, not a real device
 IR = "0000 006D 0000 0002 0010 0010 0010 0010"
 ON = {"condition": "on"}
@@ -519,6 +521,10 @@ def events(hub):
     check(s.get("failed") == dict(want, activity="32", step=2) and s.get("activity") == "-1" and s.get("state") == 0 and
           s.get("busy") is False, "GET /api/activity says which step", s)
     check(not any(f.get("tail") for f in frames), "the steps after Switched are dropped", frames)
+    # what hub_rf reads for the remotes' switch screen (activity_step_file.h)
+    lines = [line.split("\t") for line in open(STEP_FILE).read().splitlines()]
+    check([x[1:] for x in lines] == [["32", "2", "3", "failed", "0", "61", "Bad", "HTTP 500"]] * 2 and lines[0][0] == lines[1][0],
+          STEP_FILE + " has the last step, and the one that failed", lines)
     hub.http_post("/api/activity-cancel", {})
     check("failed" not in state(), "a cancel clears it", state())
     ws.close()

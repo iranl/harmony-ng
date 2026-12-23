@@ -71,3 +71,8 @@ rm -rf "$RF50_MOCK"
 # RF_MSG_SLEEP_STATUS answer (issue #338)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sleep" "$SCRIPT_DIR/test_rf_sleep.c" \
     "$REPO_ROOT/payload/source/rf_sleep.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_sleep"
+
+# The step of a running switch for the remotes' switch screen: hub_daemon's file, and the
+# RF_MSG_STEP_STATE frames hub_rf makes of it (who gets one, when, and what it says)
+build_test -Wall -Wextra -O2 -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_step_state" \
+    "$SCRIPT_DIR/test_rf_step_state.c" "$REPO_ROOT"/payload/source/{activity_step_file,rf_step_state}.c -lpthread && "$BUILD_DIR/test_rf_step_state"
