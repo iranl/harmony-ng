@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 #include <pthread.h>
 #include "cJSON.h"
 #include "rf_proto.h"
@@ -64,16 +65,6 @@ typedef enum {
 #define RF_EQUAD_SPRITE_B       0x4027  /* Sprite (Companion) */
 #define RF_EQUAD_USB_DONGLE     0x880E
 
-/* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
- * the stock remote UI does (harmony.lua MODEL_NAME); any other skin is "Harmony Touch" there */
-#define RF_SKIN_ULTIMATE        0x64
-#define RF_SKIN_ULTIMATE_ONE    0x66
-#define RF_SKIN_ULTIMATE_HOME_A 0x69
-#define RF_SKIN_ULTIMATE_HOME_B 0x6C
-#define RF_SKIN_ELITE           0x6F
-#define RF_SKIN_950             0x70
-#define RF_SKIN_PRO_2400        0x74
-
 typedef struct {
     uint8_t slot;
     uint8_t rf_addr[4];
@@ -83,7 +74,9 @@ typedef struct {
     /* a harmony-ng frame came from the slot since hub_rf started: a pipe table entry alone can be
      * an old pairing (a used Hub, a replaced Companion) that no remote answers on */
     bool heard;
-    uint64_t last_seen_ms;
+    /* CLOCK_MONOTONIC seconds of the last frame, 0 = none. Written by the receive thread and read
+     * by others without a lock: 32 bits, so the Hub's CPU never reads it half written */
+    uint32_t last_seen_mono_s;
     remote_model_t model;
     uint16_t equad_id;
 } paired_remote_t;
@@ -101,9 +94,12 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint32_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], [5], [7]) */
+    uint32_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT: payload[4], payload[5] bits 8-15, payload[7] bits 16-23 */
+    uint8_t caps9;            /* RF_CAP9_* from VERSION_REPORT payload[9] */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
+    uint8_t plugin_api;       /* VERSION_REPORT payload[10]: the remote plugin (app) API, 0 = none (not saved) */
+    uint8_t theme_api;        /* VERSION_REPORT payload[11]: the theme package API, 0 = none (not saved) */
     uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next
                                * update sends the static one (not saved) */
     uint64_t last_report_ms;
@@ -115,6 +111,19 @@ typedef struct {
                                * is the version it runs (a development build has a fourth field);
                                * another report drops it (the remote was changed over USB). */
 } remote_version_t;
+
+/* The pages of the HomeAssistant devices the slot's last completed push sent, each as a checksum
+ * (docs/HARMONY_RF_PROTOCOL.md 5.3, "The page a remote holds"); kept as "ha_pages" in
+ * remote_slot<N>_version.json */
+typedef struct {
+    bool valid;
+    uint8_t config_version;   /* of that push */
+    int n;
+    struct {
+        char id[8];
+        uint32_t sum;
+    } page[RF_MAX_DEVICES];
+} rf_ha_pages_t;
 
 /* RF traffic with one remote since hub_rf started, for diagnosing the link */
 typedef struct {
@@ -162,6 +171,8 @@ extern volatile bool g_pairing_mode;
 extern uint8_t g_config_version;
 extern remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
 extern remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
+extern rf_ha_pages_t g_rf_ha_pages[MAX_PAIRED_REMOTES];
+extern pthread_mutex_t g_rf_ha_pages_lock; /* around each use of it; taken last */
 extern remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 extern paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 /* True while any slot holds a paired remote */
@@ -204,6 +215,54 @@ uint64_t get_monotonic_ms(void);
  * remote_* names unless those exist. Returns the number of files moved. */
 int rf_migrate_legacy_names_in(const char *harmony_dir, const char *cache_dir);
 void rf_migrate_legacy_names(void); /* /data/harmony and /cache */
+
+/* Physical navigation keys (navKeys of a context in the remote map, docs/API.md): the key code
+ * of each RF_NAV_ROLE_* of the map entry aobj, 0 where none or the name is not a key. Returns
+ * how many roles have a key. */
+int rf_map_entry_nav_keys(const cJSON *aobj, uint16_t out[RF_NAV_ROLE_COUNT]);
+/* whether the map entry aobj holds nothing but its navKeys: it binds nothing of its own, so the
+ * number pad still comes from the fallback entry (rf_keymap.c) */
+static inline int rf_map_entry_nav_only(const cJSON *aobj) {
+    /* inline: rf_keymap.c uses it, and several tests link rf_keymap.c without rf_state.c */
+    const cJSON *c = NULL;
+    int n = 0;
+    if (!cJSON_IsObject(aobj)) return 0;
+    cJSON_ArrayForEach(c, aobj) {
+        if (!c->string || strcmp(c->string, "navKeys") != 0) return 0;
+        n++;
+    }
+    return n > 0;
+}
+/* The old Physical Button Nav fields a slot's settings file still holds (the migration kept them:
+ * the map could not be read or saved) copied into cfg, a new version of that file, so that its
+ * writers (the settings route, the remote's backup) do not drop the switch before the next start
+ * migrates it. Nothing is copied once the slot's map has navigation keys: the switch is done.
+ * The settings route calls it only when the request names none of the switch's fields (one that
+ * does turns it on or off itself). */
+void rf_nav_keep_legacy_switch_in(const char *harmony_dir, int slot, cJSON *cfg);
+void rf_nav_keep_legacy_switch(int slot, cJSON *cfg); /* /data/harmony */
+/* whether a context of the map ("activities" -> id, "-1" included) has a navigation key */
+int rf_map_has_nav_keys(const cJSON *map);
+/* SETTINGS_PUSH payload[23] for a slot: RF_NAV_KEYS_PER_ACTIVITY when its map in harmony_dir has
+ * navigation keys, else RF_NAV_KEYS_NONE */
+int rf_slot_nav_mode_in(const char *harmony_dir, int slot);
+int rf_slot_nav_mode(int slot); /* /data/harmony */
+/* What SETTINGS_PUSH payload[23] tells this remote: the map's mode for a remote that reports
+ * RF_CAP_NAV_KEYS, else RF_NAV_KEYS_NONE. An older remote takes any value but 0 for the old switch,
+ * which would give the rocker and home keys to the screen in every activity. */
+int rf_remote_nav_mode(int slot);
+/* The old Physical Button Nav switch turned on (by an older client, or on an older remote): when
+ * the slot's map has no navigation key yet, every context (no activity, and each activity of
+ * config/activities.json) gets the switch's keys (rf_nav_legacy_key_name()). An older map with its
+ * activities at the top level gets an "activities" object first. 1 when the map changed, 0 when it
+ * has navigation keys already, -1 when it cannot be read (it is left as it is) or saved. */
+int rf_nav_keys_apply_legacy_in(const char *harmony_dir, int slot);
+int rf_nav_keys_apply_legacy(int slot); /* /data/harmony */
+/* Once, at start: each slot whose settings have the switch on gets its keys in the map
+ * (rf_nav_keys_apply_legacy_in()), and the switch leaves the settings; when the map cannot be read
+ * or saved the switch stays, for the next start. Returns the slots changed. */
+int rf_migrate_physical_nav_in(const char *harmony_dir);
+int rf_migrate_physical_nav(void); /* /data/harmony */
 
 /* The last battery report per slot, kept in RAM across hub_rf and hub_daemon restarts
  * (<dir>/hub_rf_battery_slot<N>.json, dir /tmp; never on flash): a restart shows the last value
@@ -320,6 +379,9 @@ bool is_smart_keyboard_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */
 int rf_sync_pending_slot(char *diff, size_t diff_len);
+/* The pending sync is for a change of HomeAssistant devices only ("ha_only"): only remotes that
+ * report RF_CAP_HA_DEVICES need it */
+bool rf_sync_pending_ha_only(void);
 /* Family name for logs: "juniper", "companion", "smart_control", "unknown" */
 const char *get_remote_model_name(remote_model_t model);
 

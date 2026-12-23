@@ -243,6 +243,9 @@ bool send_host_ps3_code(unsigned int code) { record("ps3 %02x%s", code, g_host_s
 void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
+void bt_classic_input_poll(void) {}
+void bt_classic_input_pair_start(void) { record("classic_input_pair"); }
+void bt_classic_input_forget(void) { record("classic_input_forget"); }
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"

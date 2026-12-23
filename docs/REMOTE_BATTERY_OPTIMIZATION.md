@@ -41,8 +41,8 @@ This properly cuts power to the display controller, saving ~68.5 mA and extendin
 The Power setting **Clean Wake** (off by default) turns this off: a blank then only switches
 the backlight off, at the price of the display controller running until the remote suspends. A
 powered-down panel is initialised again at the unblank and shows white until it has settled and
-the first frame is scanned out; the backlight stays at 0 through that (at least 120 ms after the
-unblank and 30 ms after the first frame) and then fades up, so neither setting shows a flash.
+the first frame is scanned out; the backlight stays at 0 through that (at least 130 ms from the
+start of the unblank and 30 ms after the first frame) and then fades up, so neither setting shows a flash.
 
 ---
 

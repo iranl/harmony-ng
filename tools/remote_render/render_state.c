@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_link.h"
 #include "remote_ui.h"
+#include "remote_rf.h"
 #include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
 
@@ -147,6 +148,7 @@ static void set_view(const render_options_t *o) {
 
 void render_load(const render_options_t *o) {
     g_language = remote_lang_from_code(o->language);
+    g_remote_skin_id = (uint8_t)o->skin;
     g_settings_subview = o->settings_page;
     g_fs_root = o->root ? o->root : "";
     /* The status bar shows localtime(); mktime() makes it the requested time in any time zone
@@ -185,6 +187,16 @@ void render_load(const render_options_t *o) {
     g_active_activity_name[0] = '\0';
     if (o->active) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", o->active);
+        const rf_activity_t *act = rf_activity_by_id(o->active);
+        if (o->receiver && act && act->dev_count && act->devs[act->dev_count - 1] < g_rf_device_count) {
+            g_receiver = (remote_receiver_t){ .shown = true, .percent = RF_RCV_NO_VOLUME };
+            int percent = -1;
+            snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%.4s", g_rf_devices[act->devs[act->dev_count - 1]].id);
+            sscanf(o->receiver, "%11[^/]/%23[^/]/%23[^/]/%23[^/]/%d", g_receiver.level, g_receiver.mode,
+                   g_receiver.signal, g_receiver.input, &percent);
+            if (percent >= 0 && percent <= 100) g_receiver.percent = (uint8_t)percent;
+            g_receiver.muted = !strcmp(g_receiver.level, "muted");
+        }
         for (int i = 0; i < g_activity_count; i++) {
             if (strcmp(g_activities[i].id, o->active) == 0) {
                 snprintf(g_active_activity_name, sizeof(g_active_activity_name), "%s", g_activities[i].name);

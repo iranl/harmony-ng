@@ -147,6 +147,10 @@ void ha_bridge_changed(void);
 /* ha_bridge_daemon.c: installs the daemon's hooks, reads the stored instance and makes the
  * catalog the config store's write gate (hub_daemon, after config_store_init) */
 void ha_bridge_daemon_init(void);
+/* Each pass of hub_daemon's main loop, after device_state_tick(): starts the thread that gives
+ * hub_rf "connected" and the Home Assistant devices' states, all of them once after the start and
+ * again some seconds after a failed post. It never waits for hub_rf. */
+void ha_bridge_daemon_tick(void);
 
 #ifdef __cplusplus
 }

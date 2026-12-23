@@ -117,7 +117,8 @@ typedef enum {
     SETTINGS_VIEW_REBOOT,
     SETTINGS_VIEW_SUSPEND,
     SETTINGS_VIEW_THEME_SCHEDULE,
-    SETTINGS_VIEW_THEME_PICKER
+    SETTINGS_VIEW_THEME_PICKER,
+    SETTINGS_VIEW_IR_LEARN       /* System > Learn infrared (remote_ui_ir_learn.c) */
 } settings_subview_t;
 
 
@@ -146,6 +147,7 @@ typedef struct {
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
     uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
+    uint16_t nav_keys[RF_NAV_ROLE_COUNT]; /* its physical navigation keys (RF_ACT_FLAG_NAV_KEYS), 0 none */
 } rf_activity_t;
 
 typedef struct {
@@ -163,6 +165,8 @@ typedef struct {
 typedef struct {
     uint8_t dev_idx;  /* index into g_rf_devices */
     uint8_t cmd_idx;  /* index into the device's commands on the Hub */
+    uint16_t icon_id; /* stock id or custom id (0x8000 set) from RF_MSG_DEVICE_CMD_ICONS; 0 = none */
+    uint8_t flags;    /* RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM */
     char name[23];
 } rf_dev_cmd_t;
 
@@ -255,6 +259,29 @@ extern char g_active_activity_id[32];
 extern char g_active_activity_name[48];
 extern bool g_initial_sync_received;
 
+/* What the receiver on the volume keys reports (RF_MSG_RECEIVER_INFO). The texts are the
+ * reporter's own, so neither the Hub nor the remote knows a brand. */
+typedef struct {
+    bool shown;          /* the volume device reports something */
+    bool muted;
+    uint8_t percent;     /* 0..100, RF_RCV_NO_VOLUME when only the texts are known */
+    char device_id[8];   /* the device the volume keys reach */
+    char level[12];      /* the receiver's own scale ("45.5", "-34 dB"); empty: the percentage */
+    char mode[24];       /* sound mode: "A.F.D. Multi", "Stereo" */
+    char signal[24];     /* incoming format: "Dolby D+ 5.1" */
+    char input[24];      /* the selected input's name on the Hub: "TV" */
+} remote_receiver_t;
+extern remote_receiver_t g_receiver;
+void receiver_track(void);
+int receiver_strip_h(void);
+void render_receiver_strip(void);
+bool receiver_strip_hit(int x, int y);
+bool receiver_row_is(const char *device_id);
+void receiver_level_text(char *out, size_t sz);
+int draw_receiver_level(int right, int cy, const font_aa_t *font);
+int receiver_level_width(const font_aa_t *font);
+void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w);
+
 extern int g_selected_device_cmd;
 extern int g_numpad_sel; /* the number pad key the rocker and OK act on */
 extern rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
@@ -327,7 +354,19 @@ extern int g_factory_reset_stage;
 extern uint64_t g_suspend_countdown_start_ms;
 extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
+/* The old Physical Button Nav switch (RF_NAV_KEYS_LEGACY): the rocker and home control keys
+ * (rf_nav_legacy_key()) drive the screen in every context. Set by an older Hub, or by a config.ini
+ * written before the keys were per activity. */
 extern bool g_physical_nav_enabled;
+/* RF_NAV_KEYS_PER_ACTIVITY: each activity's own navigation keys (rf_activity_t.nav_keys), and
+ * g_off_nav_keys with no activity running */
+extern bool g_nav_keys_per_activity;
+/* true while handle_navigation_key() acts: a confirmation armed then was armed by a key */
+extern bool g_nav_key_input;
+/* the pending activity switch or power off was armed by a key, not a tap: its prompt names the
+ * key that selects (activity_confirm_prompt()) */
+extern bool g_confirm_by_key;
+extern uint16_t g_off_nav_keys[RF_NAV_ROLE_COUNT];
 extern bool g_cap_buttons_enabled;
 /* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
@@ -488,6 +527,20 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
+/* The key (RF code) that does a navigation role (RF_NAV_ROLE_*) now: the running activity's, or
+ * the no-activity keys. With the touch screen off, and in Settings and Pairing, a role without a key
+ * falls back to its old Physical Button Nav key (rf_nav_legacy_key()) when no other role has it. */
+uint16_t nav_role_key(int role);
+/* The role the key (RF code) does now, -1 for none: then it goes to the Hub. With the touch screen off,
+ * and in Settings and Pairing, the Back key goes back when no role has it. */
+int nav_role_of_key(uint16_t rf_code);
+/* whether the context has navigation keys of its own (the old switch counts): the screen then
+ * shows a selection the keys move */
+bool nav_keys_active(void);
+/* whether any context has navigation keys: the home layout is then the list */
+bool nav_keys_lock_list(void);
+/* The name of a physical key (RF code) as the remote shows it in "Press ... to confirm" */
+const char *nav_key_label(uint16_t rf_code);
 /* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
    caller falls back to the commands when that page is off */
 uint8_t activity_start_page(void);

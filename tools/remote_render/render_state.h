@@ -33,6 +33,8 @@ typedef struct {
     const char *np_app;
     uint32_t np_elapsed_s;
     uint32_t np_duration_s;
+    int skin;            /* the remote's skin id (0x64 the Ultimate, 0x70 the 950); 0 unknown, drawn as the Elite */
+    const char *receiver; /* LEVEL/MODE/SIGNAL[/INPUT] of the running activity's last device, as if the volume keys reached it (LEVEL "muted" too) */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

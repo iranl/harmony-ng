@@ -42,6 +42,9 @@ net_conn *net_conn_open(const char *host, int port, const net_conn_opts *opts,
 int net_conn_write(net_conn *c, const void *buf, size_t len);
 /* Up to len bytes: > 0, 0 at the end of the stream, -1 on error or timeout. */
 ssize_t net_conn_read(net_conn *c, void *buf, size_t len);
+/* Plain TCP: waits up to ms for the peer to send something or close. 1 when it did (a read then
+ * returns at once), 0 after ms, -1 on a TLS connection or an error. */
+int net_conn_wait_readable(net_conn *c, int ms);
 void net_conn_close(net_conn *c);
 /* Message of the last error on c (TLS alert, timeout ...). */
 const char *net_conn_error(const net_conn *c);

@@ -2,7 +2,7 @@
 # packets leave), the full send queue, live sends (a person's press dropped when late); update.sh
 # downloads that fail TLS, its lock, the init.sh repair loop log
 build_test -Wall -Wno-format-truncation -O1 -g -fsanitize=address -pthread -DNET_NO_TLS -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_resolve_once" "$SCRIPT_DIR/test_net_resolve_once.c" \
-    "$REPO_ROOT"/payload/source/{tls_client,http_client,cJSON}.c -lm && "$BUILD_DIR/test_net_resolve_once"
+    "$REPO_ROOT"/payload/source/{tls_client,http_client,device_command,cJSON}.c -lm && "$BUILD_DIR/test_net_resolve_once"
 python3 "$SCRIPT_DIR/test_net_queue_full.py"
 python3 "$SCRIPT_DIR/test_net_live_sends.py"
 # the BLE remote's device commands go to hub_daemon as live sends

@@ -30,6 +30,18 @@ The Settings lists fit four to six rows below the back heading. Each target is a
 
 Colour, Day theme and Night theme open the same two-column picker. Each 54 px target previews the installed theme’s own background, text and accent. Moving focus or leaving the page preserves the saved choices. Picking a manual colour turns off automatic switching.
 
+### The receiver's state
+
+![The receiver's level, sound mode, input and signal on four pages, and the panel in other themes](images/remote_receiver_info.png)
+
+What the device on the volume keys reports (`RF_MSG_RECEIVER_INFO`) is in the device's own row on the running activity. A page of keys, the number pad and the device's own page have a panel instead: the level over a thin meter at the left, the sound mode over the input and the signal at the right. The meter shows the volume in percent. A panel of one line has no meter, nor has a device that reports no percentage. Mute turns the level red and empties the meter. When a line is too long, the input goes first, then the signal. Render it with `--receiver "45.5/A.F.D. Multi/Dolby D+ 5.1/TV/42"`.
+
+### What plays
+
+![The media card and the dock with the receiver's values, on three pages, and in other themes](images/remote_now_playing.png)
+
+While something plays, the running activity's mark and name make room for a card: the source, the title in the largest face that fits, the programme and the time in one line. The receiver's level, mode, input and signal close the card on a darker foot, and its row is then a row like the others. A page of keys and the number pad have one dock for both: the title over the programme, the level over the sound mode, and the progress along the lower rim. Pause turns the marks amber and leaves the panel as it is. Without a receiver the card and the dock have what plays alone. Render it with the `--np-*` options.
+
 ### Type and artwork
 
 Colourful and its three palettes, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The gear and RF signal sit on the left. The battery and clock sit on the right. The title stays centred on the 120 px midpoint, even when a translated link warning, timer or update symbol is present.
@@ -51,13 +63,14 @@ The active page is an 18 × 4 px stroke. Its leading edge advances first and the
 | Start an activity | 192 ms | When its icon is available and fully visible on a plain theme surface, it moves into the switch screen. |
 | Receive the Hub result | 192 ms | A matching overview can retain the mark and its short caption. A previous activity restored after a failure must keep its own artwork. |
 | Change menu visibility | 136 ms | The status strip stays in place during the fade. |
+| Show a pressed control | after 100 ms still | A swipe or scroll starting on a row never lights it. A quicker tap lights it at the lift, then it fades. |
 | Release a pressed control | 92 ms | The input has already been handled. A new press interrupts the fade. |
 
 These are target times for full travel. A partial swipe settles over the remaining distance and the Hub can take longer to complete an activity. For a direct comparison, release at the same position once above and once below the navigation threshold.
 
 `remote_transition.c` holds two 150 KiB RGB565 snapshots. A moving icon uses a temporary private RGBA copy of up to 19,600 bytes so a cache reload can safely discard the source. The main loop presents one frame per tick and can handle input between frames. Blank clears motion state. The first full wake frame follows the existing backlight policy.
 
-Horizontal drags track the finger once the gesture is clear. The remote draws the two pages once, then moves the seam between them. A lift settles from the last visible position. Returning to the start cancels without activating a row. On a single framebuffer page or after a failed pan, the remote paces direct copies using display refreshes or the monotonic clock. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
+Horizontal drags track the finger once the gesture is clear. The remote draws the two pages once, then moves the seam between them. A lift settles from the last visible position. Returning to the start cancels without activating a row. A row or key shows as pressed only once the finger has stayed put for 100 ms (`UI_PRESS_DELAY_MS`), so the row a swipe or scroll starts on never looks pressed. A tap that lifts sooner shows its press at the lift. On a single framebuffer page or after a failed pan, the remote paces direct copies using display refreshes or the monotonic clock. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
 
 ## Reproduce the screen review
 

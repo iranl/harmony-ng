@@ -19,8 +19,10 @@ export interface NewCommand {
   readonly code: string;
 }
 
-/** A command a database offers: its code is '' when the Hub cannot send it. */
+/** A command a database or a pasted list offers: its code is '' when it cannot be imported. */
 export interface ImportCode extends NewCommand {
+  /** Why it has no code, in words. */
+  readonly problem?: string;
   /** What the code is, as the database tells it (a protocol, an encoding). */
   readonly detail?: string;
 }
@@ -64,21 +66,26 @@ export function nameInSlot(device: Device, choice: TransportChoice, name: string
   return nameTaken(device, slotStub(choice), name);
 }
 
+/** The names of the device's commands with that code in the choice's slot. */
+export function namesOfCode(device: Device, choice: TransportChoice, code: string): string[] {
+  const wanted = code.toUpperCase();
+  return device.commands
+    .map(commandOf)
+    .filter(
+      (command) =>
+        commandCode(command).toUpperCase() === wanted &&
+        (device.type !== 'Combined' || onTransport(device, command, choice)),
+    )
+    .map(({ name }) => name);
+}
+
 /** Whether the device has that command already in the choice's slot: by its name, or its code. */
 export function hasCommand(
   device: Device,
   choice: TransportChoice,
   { name, code }: NewCommand,
 ): boolean {
-  if (nameInSlot(device, choice, name)) return true;
-  const wanted = code.toUpperCase();
-  return device.commands
-    .map(commandOf)
-    .some(
-      (command) =>
-        commandCode(command).toUpperCase() === wanted &&
-        (device.type !== 'Combined' || onTransport(device, command, choice)),
-    );
+  return nameInSlot(device, choice, name) || namesOfCode(device, choice, code).length > 0;
 }
 
 /** The plugin a new command of the choice goes to: the one picked, else the device's. */

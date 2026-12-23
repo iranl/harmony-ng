@@ -40,7 +40,7 @@ def make_bundle(root: pathlib.Path) -> pathlib.Path:
     for sub in ("bin", "www", "scripts", "tools", "modules", "config"):
         (b / sub).mkdir(parents=True)
     shutil.copy(REPO / "build" / "deploy_hub.py", b / "deploy_hub.py")
-    for tool in ("ssh_hostkeys.py", "icon_pack.py"):
+    for tool in ("ssh_hostkeys.py", "ssh_session.py", "icon_pack.py"):
         shutil.copy(REPO / "tools" / tool, b / "tools" / tool)
     with tarfile.open(b / "icons.tar.gz", "w:gz") as tf:
         for i in range(5):

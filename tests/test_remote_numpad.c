@@ -221,6 +221,46 @@ int main(void) {
     g_browse_dev = -1;
     g_activity_count = saved_acts;
 
+    /* The receiver's strip below the pad: a tap opens the receiver's page and Back returns. Its room
+     * is there from the first frame of an activity that had one, before the state arrives */
+    int saved_devs = g_rf_device_count, first_x, full_y, strip_y, wait_y;
+    g_rf_device_count = 1;
+    memset(&g_rf_devices[0], 0, sizeof(g_rf_devices[0]));
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
+    snprintf(g_rf_devices[0].name, sizeof(g_rf_devices[0].name), "Receiver");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &full_y);
+    g_receiver = (remote_receiver_t){ .shown = true, .percent = 45, .device_id = "7", .mode = "Stereo", .signal = "PCM 2.0", .input = "TV" };
+    render_frame();
+    key_centre(9, &first_x, &strip_y);
+    CHECK(strip_y < full_y && receiver_strip_hit(120, FB_HEIGHT - 20) && numpad_key_at(120, FB_HEIGHT - 20) == -1,
+          "the receiver's strip is below the keys");
+    drain(kf, 16);
+    touch(120, FB_HEIGHT - 20, 120, FB_HEIGHT - 20);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 0 && drain(kf, 16) == 0, "a tap on it opens the receiver's page");
+    device_browser_back();
+    CHECK(g_current_view == VIEW_NUMPAD, "and Back returns to the pad");
+    usleep(3100 * 1000); /* the state counts for the activity a moment after it started */
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_receiver.shown = false;
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == strip_y && !receiver_strip_hit(120, FB_HEIGHT - 20), "started again: the room is kept before the state is there");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == full_y, "a run without a state gives the room back at the next one");
+    memset(&g_receiver, 0, sizeof(g_receiver));
+    g_rf_device_count = saved_devs;
+
     /* A report during a config sync: the activity is set under the sync screen. The pad of the
      * same activity stays, another activity or a stop does not leave the pad up */
     g_initial_sync_received = true;

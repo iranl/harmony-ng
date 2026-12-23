@@ -49,6 +49,11 @@ void device_state_feed_bt_links(const struct bt_ack_link *links, int n, int aliv
  * none when it has no state source). Any thread. */
 cJSON *device_state_entries(const char *device);
 
+/* Called on the main loop with each device_state event's payload ({"devices": [...]}) before it
+ * goes out; hub_daemon passes the Home Assistant devices' changes to hub_rf with it (remotes,
+ * docs/HARMONY_RF_PROTOCOL.md 5.3). NULL: none. */
+void device_state_set_listener(void (*fn)(const cJSON *payload));
+
 /* Something changed devices.json (a save, an import, a cache reload): the next tick rebuilds the
  * table. Any thread; the config store calls it. */
 void device_state_config_changed(void);

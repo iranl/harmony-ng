@@ -271,3 +271,37 @@ describe('autoMap', () => {
     expect(autoMap(map, '-1', { ...tv, commands: [] }).count).toBe(0);
   });
 });
+
+describe('a binding saved under a generic Consumer name', () => {
+  const stop = { action: 'activity_stop' };
+  const start = { action: 'activity_start', activityId: '1001' };
+
+  it('is the named key’s, unless the key has one under its own name', () => {
+    const old: BtRemoteMap = { activities: { '-1': { consumer_0x00e9: stop } } };
+    expect(bindingOf(old, '-1', 'vol_up')).toEqual(stop);
+    expect(keyState(old, '10', 'vol_up')).toBe('inherited');
+    const both = { activities: { '-1': { consumer_0x00e9: stop, vol_up: start } } };
+    expect(bindingOf(both, '-1', 'vol_up')).toEqual(start);
+  });
+
+  it('takes the first of a key’s usages in the Hub’s order', () => {
+    const blue = { activities: { '-1': { consumer_0x006d: stop, consumer_0x006b: start } } };
+    expect(bindingOf(blue, '-1', 'blue')).toEqual(start);
+  });
+
+  it('is replaced when the key is bound or cleared, in that context only', () => {
+    const old: BtRemoteMap = {
+      activities: { '-1': { consumer_0x00e9: stop }, '10': { consumer_0x00e9: stop } },
+    };
+    expect(withBinding(old, '-1', 'vol_up', start).activities).toEqual({
+      '-1': { vol_up: start },
+      '10': { consumer_0x00e9: stop },
+    });
+    expect(withBinding(old, '-1', 'vol_up', null).activities?.['-1']).toEqual({});
+  });
+
+  it('keeps nothing in a layer as nothing', () => {
+    const map: BtRemoteMap = { layers: { menu: { consumer_0x00e9: null } } };
+    expect(bindingKind(bindingOf(map, 'menu', 'vol_up', 'layers'))).toBe('none');
+  });
+});

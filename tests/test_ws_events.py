@@ -91,6 +91,38 @@ def test_activity_switch(hub):
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
 
 
+def test_remote_layouts(hub):
+    """config_changed names remote_layouts for every way the file is written (10.10), and only when
+    its content differs. The legacy web UI saves by the same POST as the app."""
+    print("[-] 3.3 config_changed remote_layouts")
+    ws = hub.ws()
+    time.sleep(1.5)  # let the watcher take its baselines
+    ws.drain(0.3)
+
+    def layouts(label):
+        return {"layouts": {"activity_10": {"grid": [{"deviceId": "1", "command": "Mute", "label": label}]}}}
+
+    def written(name, want, route, body):
+        st, r = hub.http_post(route, body)
+        check(st == 200, "%s: stored" % name, "%s %s" % (st, r))
+        if want:
+            msg, frames = ws.wait_for("config_changed", 5, lambda m: "remote_layouts" in m.get("files", []))
+            check(msg is not None, "%s: remote_layouts named" % name, str(frames))
+        extra = [m for m in ws.drain(1.5) if "remote_layouts" in m.get("files", [])]
+        check(extra == [], "%s: %s" % (name, "once" if want else "not named"), str(extra))
+
+    written("a save", True, "/api/ui-remote-layout", layouts("A"))
+    written("the same save again", False, "/api/ui-remote-layout", layouts("A"))
+    for target in ("ui-remote-layout", "ui_remote_layout"):
+        written("an import of " + target, True, "/import", {"target": target, "payload": layouts(target)})
+    st, bundle = hub.http_get("/export/bundle")
+    check(st == 200 and bundle.get("ui_remote_layout") == layouts("ui_remote_layout"), "the layouts in the backup", str(st))
+    written("a restore of the same layouts", False, "/import", {"target": "bundle", "payload": bundle})
+    written("another save", True, "/api/ui-remote-layout", layouts("B"))
+    written("a restore of a backup", True, "/import", {"target": "bundle", "payload": bundle})
+    ws.close()
+
+
 def test_state_watcher(hub):
     print("[-] 3.3 config_changed and bt_status from the state watcher")
     ws = hub.ws()
@@ -254,7 +286,7 @@ def test_snapshot(hub):
               "bt_status is the last payload or null", str(first.get("bt_status")))
         check(first.get("rf_status", {}).get("type") == "rf_status", "rf_status is the last pushed payload", str(first.get("rf_status")))
         files = first.get("config", {}).get("files", {})
-        check(all(isinstance(files.get(k), int) for k in ("devices", "activities", "settings", "remote_map")),
+        check(all(isinstance(files.get(k), int) for k in ("devices", "activities", "settings", "remote_map", "remote_layouts")),
               "config.files mtimes", str(files))
         check(files.get("devices", 0) > 0 and files.get("remote_map", 0) > 0, "mtimes of present files are set", str(files))
         check(isinstance(first.get("seq"), int) and isinstance(first.get("ts"), int), "seq and ts", str(first))
@@ -421,6 +453,7 @@ def main():
     with HubHarness(port=PORT) as hub:
         test_activity_switch(hub)
         test_state_watcher(hub)
+        test_remote_layouts(hub)
         test_button_events(hub)
         test_rf_status_push(hub)
         test_snapshot(hub)

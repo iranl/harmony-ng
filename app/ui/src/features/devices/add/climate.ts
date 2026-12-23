@@ -1,13 +1,11 @@
 import type { ClimateState } from '../../../lib/services/ir-files';
+import { REMOTE_COMMANDS_MAX } from '../devices';
 
 /**
  * The air conditioner picker of a SmartIR climate file (legacy `climateOptions`, `climateMatch`,
  * since #347): every state of the unit is a code, so the file is imported for the modes, fan
  * speeds, swing and temperature range picked, and the device stays small.
  */
-
-/** A remote takes at most this many commands of a device (legacy `irdb_ac_too_many`). */
-export const REMOTE_COMMANDS_MAX = 255;
 
 /** What a climate file's states offer, in the file's order, or what is picked of it. */
 export interface ClimateChoice {

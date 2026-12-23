@@ -59,6 +59,15 @@ describe('onScreenKeys', () => {
     ]);
   });
 
+  it('gives the saved buttons their colour, and none to the dark style or an unknown one', () => {
+    const styles = ['primary', 'accent', 'warning', 'danger', '', 'glow', undefined];
+    const grid = styles.map((variant) => ({ deviceId: '3004', command: 'Toggle', variant }));
+
+    expect(
+      onScreenKeys({ grid }, remoteDevicesFixture, bindings).map(({ tint }) => tint ?? null),
+    ).toEqual(['blue', 'green', 'yellow', 'red', null, null, null]);
+  });
+
   it('leaves out the keys of a whole remote saved by the legacy one, which the keypad has', () => {
     // As the legacy default layout fills the grid: the keypad's keys, More keys' and the colour
     // keys, then power and the buttons the keypad has no place for.

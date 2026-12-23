@@ -45,6 +45,7 @@
   import { OFF_ID } from './binding-source';
   import CopySlotSheet from './CopySlotSheet.svelte';
   import KeyMap from './KeyMap.svelte';
+  import { incompleteNavContexts, withDefaultNavKeys } from './nav-keys';
   import { remoteModel } from './remote-drawings';
   import { slotLabel } from './slot-summary';
 
@@ -224,6 +225,23 @@
     }
   }
 
+  /**
+   * Without the touchscreen the remote moves through its screen with its keys only: Off and every
+   * activity need all six navigation keys before the map can be saved.
+   */
+  const touchOff = $derived(config['touchEnabled'] === false || config['touch'] === 0);
+  const navMissing = $derived(
+    pushable && touchOff && draft ? incompleteNavContexts(draft, activities) : [],
+  );
+  const contextName = (id: string) =>
+    id === OFF_ID
+      ? t('remote_map.nav_keys_off')
+      : (activities.find((activity) => String(activity.id) === id)?.name ?? id);
+
+  function fillNavDefaults(): void {
+    if (draft) draft = navMissing.reduce((map, id) => withDefaultNavKeys(map, id), draft);
+  }
+
   const offerSetup = $derived(
     !!remote && isRemote(remote) && !!draft && !dirty && !saving && emptyButtonMap(draft),
   );
@@ -344,6 +362,15 @@
     {#if dirty && pushable}
       <p class="note">{t('remote_map.push_after_save')}</p>
     {/if}
+    {#if navMissing.length > 0}
+      <Banner
+        tone="error"
+        message={t('remote_map.nav_keys_required', {
+          contexts: navMissing.map(contextName).join(', '),
+        })}
+        action={{ label: t('remote_map.nav_keys_defaults_all'), onclick: fillNavDefaults }}
+      />
+    {/if}
     {#if changes.changedElsewhere}
       <Banner
         tone="warning"
@@ -379,6 +406,7 @@
         label={t('remote_map.save')}
         {dirty}
         {saving}
+        problem={navMissing.length > 0 ? t('remote_map.nav_keys_problem') : undefined}
         locked={busy !== null}
         onsave={() => void save()}
       >

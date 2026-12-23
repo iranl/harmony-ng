@@ -1,0 +1,72 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > state tv=on
+      0   status movie target=movie state=2 busy=0 sending=0 queued=
+      0 > help movie
+      0 file /tmp/activity_state: starting
+      0 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress movie state=1 0/6 error=0 failed=-1 "Help: re-sending the activity's commands"
+      0   -> 0
+      0   ask amp PowerToggle
+      0   tv PowerOn power=on action=1
+      0   amp PowerToggle power= action=2
+      0   status movie target=movie state=1 busy=1 sending=1 queued=
+      0 send box Home tap origin=repair activity=movie step=1 rc=0
+      2 progress movie state=1 1/6 error=0 failed=-1 "Power on Streamer: Home"
+    402 progress movie state=1 2/6 error=0 failed=-1 "Warmup delay 3000ms"
+   3402 send tv InputHdmi1 tap origin=repair activity=movie step=3 rc=0
+   3462 progress movie state=1 3/6 error=0 failed=-1 "Starting: InputHdmi1"
+   3782 progress movie state=1 4/6 error=0 failed=-1 "Starting: Delay 500ms"
+   4302 send amp InputCD tap origin=repair activity=movie step=5 rc=0
+   4362 progress movie state=1 5/6 error=0 failed=-1 "Starting: InputCD"
+   4642 file /tmp/activity_state: running
+   4642 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4642 progress movie state=2 6/6 error=0 failed=-1 "Activity switched"
+   4682 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
+   5242 send amp VolumeUp press origin=repair activity=movie step=0 hold rc=0
+   5567 send amp VolumeUp repeat origin=repair activity=movie step=0 hold rc=0
+   5887 send amp VolumeUp repeat origin=repair activity=movie step=0 hold rc=0
+   6167 send amp VolumeUp release origin=repair activity=movie step=0 hold rc=0
+   6367 send box Up tap origin=repair activity=movie step=0 rc=0
+   6529 send tv VolumeDown tap origin=repair activity=movie step=0 rc=0
+   6589 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   6589 end in movie
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > state tv=on
+      0   status movie target=movie state=2 busy=0 sending=0 queued=
+      0 > help movie
+      0 file /tmp/activity_state: starting
+      0 event activity_state {"activity":"movie","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress movie state=1 0/6 error=0 failed=-1 "Help: re-sending the activity's commands"
+      0   -> 0
+      0   ask amp PowerToggle
+      0   tv PowerOn power=on action=1
+      0   amp PowerToggle power= action=2
+      0   status movie target=movie state=1 busy=1 sending=1 queued=
+      0 send box Home tap origin=repair activity=movie step=1 rc=0
+      2 progress movie state=1 1/6 error=0 failed=-1 "Power on Streamer: Home"
+    402 progress movie state=1 2/6 error=0 failed=-1 "Warmup delay 3000ms"
+   3402 send tv InputHdmi1 tap origin=repair activity=movie step=3 rc=0
+   3462 progress movie state=1 3/6 error=0 failed=-1 "Starting: InputHdmi1"
+   3762 progress movie state=1 4/6 error=0 failed=-1 "Starting: Delay 500ms"
+   4262 send amp InputCD tap origin=repair activity=movie step=5 rc=0
+   4322 progress movie state=1 5/6 error=0 failed=-1 "Starting: InputCD"
+   4572 file /tmp/activity_state: running
+   4572 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4572 progress movie state=2 6/6 error=0 failed=-1 "Activity switched"
+   4573 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
+   5172 send amp VolumeUp press origin=repair activity=movie step=0 hold rc=0
+   5497 send amp VolumeUp repeat origin=repair activity=movie step=0 hold rc=0
+   5797 send amp VolumeUp repeat origin=repair activity=movie step=0 hold rc=0
+   6097 send amp VolumeUp release origin=repair activity=movie step=0 hold rc=0
+   6297 send box Up tap origin=repair activity=movie step=0 rc=0
+   6447 send tv VolumeDown tap origin=repair activity=movie step=0 rc=0
+   6507 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   6507 end in movie

@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
   import { KeyPress } from './key-press';
-  import { keyTarget, type RemoteKey } from './keys';
+  import { keyTarget, type KeyColour, type RemoteKey } from './keys';
 
   /**
    * One key of the remote (docs/UI_DESIGN.md 8, 10.1): a button named by its caption, which sends
@@ -13,7 +13,8 @@
     sender: Pick<CommandSender, 'send'>;
     /** `key` a keypad key, `round` OK, `segment` a part of the D-pad ring or of a rocker. */
     shape?: 'key' | 'round' | 'segment';
-    colour?: 'red' | 'green' | 'yellow' | 'blue';
+    /** The bar of a colour key; a saved button's own colour is `key.tint`. */
+    colour?: KeyColour;
     /** What the key sends, for the status line while a mouse is over it; null when it leaves. */
     onpreview?: (text: string | null) => void;
     /** The key's face; its caption when left out. */
@@ -113,6 +114,7 @@
   class:repeats={key.repeats}
   data-shape={shape}
   data-colour={colour}
+  data-tint={key.tint}
   aria-label={key.label}
   disabled={key.binding === null}
   onpointerdown={down}
@@ -164,6 +166,32 @@
   .remote-key:hover:not(:disabled),
   .remote-key.pressed {
     background: var(--key-raised);
+  }
+
+  /* A saved button's colour tints the key: the label keeps its contrast in every theme. */
+  .remote-key[data-tint] {
+    background: color-mix(in srgb, var(--tint) 28%, var(--key));
+  }
+
+  .remote-key[data-tint]:hover:not(:disabled),
+  .remote-key[data-tint].pressed {
+    background: color-mix(in srgb, var(--tint) 28%, var(--key-raised));
+  }
+
+  .remote-key[data-tint='red'] {
+    --tint: var(--key-red);
+  }
+
+  .remote-key[data-tint='green'] {
+    --tint: var(--key-green);
+  }
+
+  .remote-key[data-tint='yellow'] {
+    --tint: var(--key-yellow);
+  }
+
+  .remote-key[data-tint='blue'] {
+    --tint: var(--key-blue);
   }
 
   .remote-key:disabled {

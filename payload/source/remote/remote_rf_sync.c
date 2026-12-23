@@ -5,7 +5,11 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
+#include "remote_plugin.h"
 #include "remote_ui.h"
+#include "remote_input.h"
+#include "remote_ir.h"
+#include "remote_blob.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,11 +92,40 @@ static void stream_start(void) {
 void remote_stream_tick(uint64_t now_ms) {
     if (!s_stream_active || ms_since(now_ms, s_stream_last_ms) < STREAM_QUIET_MS) return;
     s_stream_active = false;
-    if (!g_is_ota_updating) remote_rf_set_power_mode(RF_PM_ACTIVE);
+    if (!g_is_ota_updating && !remote_blob_active() && !remote_plugin_blob_active()) remote_rf_set_power_mode(RF_PM_ACTIVE);
     printf("[*] Streamed config push ended (%u frames in order)\n", (unsigned)s_stream_contig);
 }
 
 static void handle_hub_frame_body(const rf_frame_t *f);
+
+/* The blob frames (RF_MSG_BLOB_*) have two receivers: remote_plugin.c takes the plugin packages
+ * (RF_BLOB_KIND_PLUGIN), remote_blob.c the IR kinds. A START goes by its kind, a CHUNK or an END
+ * to the receiver with a blob open, else to the one of the last START (a repeated END after the
+ * install). While one of them has a blob open, a START for the other is refused as busy: one
+ * blob at a time. */
+static bool s_blob_to_plugin;
+
+static bool blob_frame_route(const rf_frame_t *f) {
+    if (f->msg_type == RF_MSG_BLOB_START) {
+        bool plugin = f->payload[0] == RF_BLOB_KIND_PLUGIN;
+        if (plugin ? remote_blob_active() : remote_plugin_blob_active()) {
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, RF_BLOB_BUSY);
+                rf_send_frame(&ack);
+            }
+            return true;
+        }
+        s_blob_to_plugin = plugin;
+    } else if (f->msg_type != RF_MSG_BLOB_CHUNK && f->msg_type != RF_MSG_BLOB_END) {
+        return false;
+    } else if (remote_plugin_blob_active()) {
+        s_blob_to_plugin = true; /* the receiver with a blob open takes its frames */
+    } else if (remote_blob_active()) {
+        s_blob_to_plugin = false;
+    }
+    return s_blob_to_plugin ? remote_plugin_handle_frame(f) : remote_blob_handle_frame(f);
+}
 
 void handle_hub_frame_remote(const rf_frame_t *f) {
     if (f->dev_slot & 0x0F) g_remote_slot = f->dev_slot & 0x0F;
@@ -103,6 +136,9 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     pthread_mutex_unlock(&g_ota_lock);
     if (ota_frame) return;
     if (handle_icon_frame(f)) return;
+    if (blob_frame_route(f)) return; /* RF_MSG_BLOB_*: a plugin package or an IR kind */
+    if (remote_ir_handle_frame(f)) return; /* IR_PLAY (remote_ir.h) */
+    if (remote_plugin_handle_frame(f)) return; /* PLUGIN_CTRL, PLUGIN_DATA */
 
     if (f->flags & RF_FLAG_STREAM) {
         if (!s_stream_active) return; /* left over from a push that ended */
@@ -126,7 +162,7 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     handle_hub_frame_body(f);
 }
 
-static void np_copy_field(char *dst, size_t dst_sz, const uint8_t *src, size_t max_bytes) {
+static void copy_text(char *dst, size_t dst_sz, const uint8_t *src, size_t max_bytes) {
     size_t n = 0;
     while (n < max_bytes && src[n] != '\0') n++;
     if (n >= dst_sz) n = dst_sz - 1;
@@ -149,7 +185,7 @@ static uint32_t np_get_u32_le(const uint8_t *p) {
 
 static bool np_view_visible(void) {
     return g_screen_on &&
-           (g_current_view == VIEW_DEVICES ||
+           (g_current_view == VIEW_DEVICES || g_current_view == VIEW_NUMPAD ||
             (g_current_view == VIEW_ACTIVITIES && home_layout_is_carousel()));
 }
 
@@ -174,7 +210,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
         s_np_stage.state = state;
         s_np_stage.seq = seq;
         s_np_stage.flags = f->payload[2];
-        np_copy_field(s_np_stage.title, sizeof(s_np_stage.title), &f->payload[3], 22);
+        copy_text(s_np_stage.title, sizeof(s_np_stage.title), &f->payload[3], 22);
         s_np_got = 0;
     } else if (part == RF_NP_PART_TIME && (f->payload[2] & RF_NP_TIME_ONLY)) {
         if (g_now_playing.state != RF_NP_STOPPED && g_now_playing.seq == seq) {
@@ -194,7 +230,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
                 s_np_got |= RF_NP_FLAG_HAS_TITLE2;
             }
         } else if (part == RF_NP_PART_ARTIST) {
-            np_copy_field(s_np_stage.artist, sizeof(s_np_stage.artist), &f->payload[2], 23);
+            copy_text(s_np_stage.artist, sizeof(s_np_stage.artist), &f->payload[2], 23);
             s_np_got |= RF_NP_FLAG_HAS_ARTIST;
         } else if (part == RF_NP_PART_ARTIST2) {
             if (!(s_np_got & RF_NP_FLAG_HAS_ARTIST2)) {
@@ -203,9 +239,9 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
                 s_np_got |= RF_NP_FLAG_HAS_ARTIST2;
             }
         } else if (part == RF_NP_PART_APP) {
-            np_copy_field(s_np_stage.device_id, sizeof(s_np_stage.device_id), &f->payload[2], 6);
+            copy_text(s_np_stage.device_id, sizeof(s_np_stage.device_id), &f->payload[2], 6);
             sanitize_ascii(s_np_stage.device_id, sizeof(s_np_stage.device_id));
-            np_copy_field(s_np_stage.app, sizeof(s_np_stage.app), &f->payload[8], 17);
+            copy_text(s_np_stage.app, sizeof(s_np_stage.app), &f->payload[8], 17);
             s_np_got |= RF_NP_FLAG_HAS_APP;
         } else if (part == RF_NP_PART_TIME) {
             s_np_stage.elapsed_s = np_get_u32_le(&f->payload[3]);
@@ -224,11 +260,60 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
     }
 }
 
+/* RF_MSG_RECEIVER_INFO: shown once every part its first frame announces is there */
+static void handle_receiver_frame(const rf_frame_t *f) {
+    static remote_receiver_t stage;
+    static uint8_t seq, missing;
+    static bool open;
+    const uint8_t *p = f->payload;
+    if (p[0] == RF_RCV_PART_LEVEL) {
+        memset(&stage, 0, sizeof(stage));
+        seq = p[1];
+        open = true;
+        missing = p[2] & (RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL | RF_RCV_HAS_INPUT);
+        stage.shown = (p[2] & RF_RCV_SHOWN) != 0;
+        stage.muted = (p[2] & RF_RCV_MUTED) != 0;
+        stage.percent = p[3] <= 100 ? p[3] : RF_RCV_NO_VOLUME;
+        copy_text(stage.device_id, sizeof(stage.device_id), &p[4], RF_RCV_ID_LEN);
+        copy_text(stage.level, sizeof(stage.level), &p[4 + RF_RCV_ID_LEN], RF_RCV_LEVEL_LEN);
+        if (p[2] & RF_RCV_SAME_TEXTS) {
+            memcpy(stage.mode, g_receiver.mode, sizeof(stage.mode));
+            memcpy(stage.signal, g_receiver.signal, sizeof(stage.signal));
+            memcpy(stage.input, g_receiver.input, sizeof(stage.input));
+        }
+    } else if (!open || p[1] != seq) {
+        return;
+    } else if (p[0] == RF_RCV_PART_MODE) {
+        copy_text(stage.mode, sizeof(stage.mode), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_MODE;
+    } else if (p[0] == RF_RCV_PART_SIGNAL) {
+        copy_text(stage.signal, sizeof(stage.signal), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_SIGNAL;
+    } else if (p[0] == RF_RCV_PART_INPUT) {
+        copy_text(stage.input, sizeof(stage.input), &p[2], RF_RCV_TEXT_LEN);
+        missing &= (uint8_t)~RF_RCV_HAS_INPUT;
+    }
+    if (missing || !open) return;
+    open = false;
+    g_receiver = stage;
+    if (g_screen_on) g_screen_dirty = true;
+}
+
 static void handle_hub_frame_body(const rf_frame_t *f) {
     switch (f->msg_type) {
         case RF_MSG_NOW_PLAYING:
             handle_now_playing_frame(f);
             break;
+        case RF_MSG_RECEIVER_INFO: {
+            handle_receiver_frame(f);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+                rf_send_frame(&ack);
+            }
+            break;
+        }
+
         case RF_MSG_ACTIVITY_SYNC: {
             if (f->payload[24] == RF_ACT_SYNC_QUERY || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) {
                 uint64_t asked_ms = link_note_reply(f->seq, get_monotonic_ms()); /* answer to a sync query */
@@ -393,6 +478,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_button_count = 0;
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
+                memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
                 init_act_triggers();
                 pthread_mutex_unlock(&g_sync_lock);
                 g_screen_dirty = true;
@@ -474,6 +560,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_activities[idx].icon_id = icon_id;
                 g_rf_activities[idx].dev_count = 0; /* RF_MSG_ACT_DEVICES_CHUNK follows on Hubs that send it */
                 g_rf_activities[idx].ui_flags = 0;
+                memset(g_rf_activities[idx].nav_keys, 0, sizeof(g_rf_activities[idx].nav_keys));
                 map_icon_type_to_str(itype, g_rf_activities[idx].name, g_rf_activities[idx].icon, sizeof(g_rf_activities[idx].icon));
                 if (idx >= g_rf_activity_count) g_rf_activity_count = idx + 1;
                 printf("[*] Activity chunk %d: %s (%s, icon=%s, icon_id=0x%04X)\n", idx, g_rf_activities[idx].name, g_rf_activities[idx].id, g_rf_activities[idx].icon, icon_id);
@@ -618,6 +705,34 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_DEVICE_CMD_ICONS: {
+            /* [0] device index, [1] first command index, [2] count (1..7),
+             * [3+3k..5+3k] icon_id LE, flags (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM) */
+            sync_touch_chunk();
+            uint8_t dev_idx = f->payload[0];
+            uint8_t first = f->payload[1];
+            uint8_t count = f->payload[2];
+            if (dev_idx < MAX_RF_DEVICES && count >= 1 && count <= RF_DEVICE_CMD_ICONS_MAX &&
+                (int)first + (int)count <= 256) {
+                for (int k = 0; k < count; k++) {
+                    uint8_t cidx = (uint8_t)(first + k);
+                    uint16_t icid = (uint16_t)(f->payload[3 + 3 * k] | (f->payload[4 + 3 * k] << 8));
+                    uint8_t dflags = (uint8_t)(f->payload[5 + 3 * k] & (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM));
+                    for (int j = 0; j < g_rf_dev_cmd_count; j++) {
+                        if (g_rf_dev_cmds[j].dev_idx == dev_idx && g_rf_dev_cmds[j].cmd_idx == cidx) {
+                            g_rf_dev_cmds[j].icon_id = icid;
+                            g_rf_dev_cmds[j].flags = dflags;
+                            break;
+                        }
+                    }
+                }
+            }
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
         case RF_MSG_BUTTON_LIST_CHUNK: {
             sync_touch_chunk();
             uint8_t idx = f->payload[0];
@@ -653,10 +768,18 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             char ctx[13] = {0};
             memcpy(ctx, f->payload, 12);
             sanitize_ascii(ctx, sizeof(ctx));
-            for (int i = 0; i < g_rf_activity_count; i++) {
+            uint16_t *nav = NULL;
+            if (strcmp(ctx, "-1") == 0) nav = g_off_nav_keys;
+            for (int i = 0; !nav && i < g_rf_activity_count; i++) {
                 if (strcmp(g_rf_activities[i].id, ctx) == 0) {
                     g_rf_activities[i].ui_flags = f->payload[12];
-                    break;
+                    nav = g_rf_activities[i].nav_keys;
+                }
+            }
+            if (nav) {
+                bool has_nav = (f->payload[12] & RF_ACT_FLAG_NAV_KEYS) != 0;
+                for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+                    nav[r] = has_nav ? (uint16_t)((f->payload[13 + 2 * r] << 8) | f->payload[14 + 2 * r]) : 0;
                 }
             }
             rf_frame_t ack;
@@ -665,6 +788,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             g_screen_dirty = true;
             break;
         }
+
+        case RF_MSG_KEY_FEEDBACK:
+            /* no ACK: the Hub sends it once. A kind this version does not know gives no pulse */
+            if (f->payload[0] == RF_KEY_FEEDBACK_LONG) remote_haptic_tap();
+            break;
 
         case RF_MSG_CONFIRM_KEY: {
             sync_touch_chunk();
@@ -756,8 +884,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_language = (remote_lang_t)f->payload[20];
             }
             if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
-            g_physical_nav_enabled = (f->payload[23] != 0);
-            if (g_physical_nav_enabled) {
+            g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
+            g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
+            if (nav_keys_lock_list()) {
                 g_home_layout = HOME_LAYOUT_LIST;
                 g_selected_activity = 0;
                 home_select_running();
@@ -976,6 +1105,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
+            remote_blob_note_ack(f); /* a blob to the Hub (a learned code) */
             break;
 
         case RF_MSG_PING: {
@@ -1143,8 +1273,13 @@ void *rf_rx_worker(void *arg) {
            mode (remote_ui restarted while the Hub still sends a transfer) one is dropped: the byte
            where a typed frame has its type is part of the chunk index, and rf_is_valid_frame()
            below would take it for an unpair notice, a settings push or a sleep request. */
-        if (n >= 32 && pkt[0] == 0x20 && pkt[2] == 0x12 && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
-            if (g_is_ota_updating) {
+        if (n >= 32 && pkt[0] == 0x20 && RF_IS_HUB_SUBID(pkt[2]) && (pkt[4] & 0xE0) == RF_OTA_HDR_DATA) {
+            if (!g_is_ota_updating && (remote_blob_active() || remote_plugin_blob_active())) {
+                /* the same frames carry a blob (RF_MSG_BLOB_START): to the receiver that has it open */
+                g_last_hub_frame_ms = get_monotonic_ms();
+                if (remote_plugin_blob_active()) remote_plugin_blob_data(pkt);
+                else remote_blob_data(pkt);
+            } else if (g_is_ota_updating) {
                 g_last_hub_frame_ms = get_monotonic_ms();
                 pthread_mutex_lock(&g_ota_lock);
                 handle_ota_data_frame(pkt);
@@ -1242,6 +1377,8 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    f.msg_type == RF_MSG_RECEIVER_INFO ||
+                    (f.msg_type >= RF_MSG_BLOB_START && f.msg_type <= RF_MSG_PLUGIN_DATA) ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();
                     if (!g_rf_link_connected) {

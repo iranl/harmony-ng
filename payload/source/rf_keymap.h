@@ -29,9 +29,10 @@ _Static_assert(RF_VALUE_MAX >= 2 * HA_OPTION_MAX + 3, "RF_VALUE_MAX must hold an
  * text, NULL: none) */
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                     const char *tr, const char *plug, const char *value);
-/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") */
+/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") and
+ * the command's position on the remote's device page (the button event's screenButton), -1: not known */
 void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action);
+                                      const char *tr, const char *plug, const char *value, const char *action, int screen_btn);
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
@@ -46,6 +47,9 @@ const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_co
 void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
+/* The device the slot's VolumeUp key reaches in the activity (its layer, its own keys, else the
+ * fallback's); false when the key sends no device command */
+bool rf_keymap_volume_device(uint8_t slot, const char *act_id, char *out, size_t out_len);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
 bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);
 bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);
@@ -58,6 +62,12 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                                         char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
                                         char *out_value, size_t value_sz);
 bool rf_label_matches_prefix(const char *label, const char *prefix);
+/* A HomeAssistant device of the bridge (docs/API.md 12.3): type HomeAssistant with ha.key. One
+ * without ha.key is a plain device and is sent as any other. */
+bool rf_is_ha_device(const cJSON *dev);
+/* Whether an entry of dev's "commands" is the one a remote named: by what the push sent for it,
+ * the label of a HomeAssistant device's command (12.2; its name when it has none), else the name */
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */
 bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx);
@@ -147,6 +157,12 @@ typedef enum {
     RF_API_UNKNOWN_FAVORITE  /* the running activity has no favorite with that label */
 } rf_api_reason_t;
 
+/* Called when the long press of a key or an on-screen button of slot fires while it is held,
+ * once per long press and before its action runs (from the dispatch thread). button: the key's name,
+ * NULL for an on-screen button. Set it before dispatch_worker starts; NULL (the default) for none. */
+typedef void (*rf_long_press_cb_t)(uint8_t slot, const char *button);
+void rf_keymap_on_long_press(rf_long_press_cb_t cb);
+
 /* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
 const char *rf_api_reason_str(rf_api_reason_t r);
 /* "command", "activity_start", "activity_stop", "help", "sleep_timer", "layer", "none" */
@@ -172,6 +188,12 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
  * also "bindings": {name: what its press runs, in the fields of POST /api/activity-key's answer,
  * with "longPress" and "doublePress" when the binding has them} (docs/API.md 4.12) */
 cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason);
+/* rf_keymap_api_keys_ex() with detail for activity as it is with no layer on, also when it runs
+ * (the bindings a remote may send by itself, rf_ir_push.c); NULL when the slot has no map */
+cJSON *rf_keymap_bindings_no_layer(uint8_t slot, const char *activity);
+/* Set on the receive thread while it queues a key frame: its RF_FLAG_IR_SENT and
+ * RF_FLAG_IR_TOGGLE bits, which the key channel then carries as "irSent" and "irToggle" */
+extern __thread uint8_t g_rf_key_ir_flags;
 
 #ifdef __cplusplus
 }

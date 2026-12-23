@@ -56,8 +56,17 @@ void ui_local_key_used(void);
 bool ui_local_focus(void);
 void ui_clear_panel(void);
 void ui_empty(const char *title, const char *hint, const char *detail);
+/* The press highlight waits this long with the finger still before it shows */
+#define UI_PRESS_DELAY_MS 100
 void ui_press_begin(void);
 void ui_press_cancel(void);
+/* ms until an armed press should show (0: now), -1 when none is waiting */
+int ui_press_wait_ms(uint64_t now_ms);
+/* Shows an armed press once its delay has passed (asks for a frame) */
+void ui_press_tick(uint64_t now_ms);
+/* A tap lifting before the delay: show its press now so the release ink can fade it.
+ * Returns whether a frame is needed. */
+bool ui_press_show_for_tap(void);
 bool ui_press_was_drawn(void);
 bool ui_pressed(int x, int y, int w, int h);
 /* Overlay renderers already hold their own locks, so skip modal checks. */
@@ -260,7 +269,10 @@ int gestures_threshold(void);
 /* (x, y) is on the activity screen's handle */
 bool gestures_pull_handle_at(int x, int y);
 /* The bottom of the activity screen's content: above the handle while it is drawn */
+#define HERO_DEVICE_ROWS 4
 int activity_screen_bottom(void);
+/* The page being drawn: during a slide also the one that comes in */
+ui_view_t ui_render_view(void);
 /* The main loop gives each touch here first: true when the gesture code takes it (a touch on the
  * gesture screen below the status bar, or on the activity screen's handle); its moves and its end
  * then come here too and nowhere else. gestures_touch_up() also releases a key a swipe holds. */
@@ -285,6 +297,9 @@ void render_pairing_screen(void);
 void render_not_paired_screen(void);
 
 int activity_list_count(void);
+/* The pending switch's or power off's prompt: "Press <the Select key> to confirm" when a key armed
+ * it, else "Tap again to confirm" */
+const char *activity_confirm_prompt(void);
 int browser_item_count(void);
 const rf_dev_cmd_t *browser_cmd(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
@@ -300,6 +315,7 @@ void device_browser_back(void);
 bool ui_go_back(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
+bool device_browser_ok_confirm(void);
 
 void trigger_activity_switch(const char *target_id, const char *target_name);
 void trigger_activity_switch_external(const char *id, const char *name);
@@ -327,6 +343,11 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
+/* The Settings categories: six, and Apps (SETTINGS_CATEGORY_APPS) while apps are installed, so
+ * a remote driven by its hard keys only (touch and the capacitive keys off) reaches them */
+#define SETTINGS_CATEGORY_APPS 6
+#define SETTINGS_CATEGORY_MAX  7
+int settings_category_count(void);
 /* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int x, int y);
@@ -351,9 +372,37 @@ enum {
     SETTINGS_POWER_COUNT
 };
 enum {
-    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK,
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK, SETTINGS_SYSTEM_IR_LEARN,
     SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
 };
+
+/* Settings > System > Learn infrared (remote_ui_ir_learn.c) */
+typedef enum {
+    IR_LEARN_IDLE = 0,
+    IR_LEARN_LISTEN,      /* waiting for the first press */
+    IR_LEARN_AGAIN,       /* heard one (or more that differ): press the same key again */
+    IR_LEARN_RESULT,      /* two presses matched */
+    IR_LEARN_SAVING,
+    IR_LEARN_SAVED,       /* in the Hub's inbox */
+    IR_LEARN_SAVED_LATER, /* kept on the remote: goes to the Hub when it is back */
+    IR_LEARN_TIMEOUT,     /* no press in 30 s */
+    IR_LEARN_FAILED       /* the receiver or the save failed */
+} ir_learn_stage_t;
+
+typedef struct {
+    ir_learn_stage_t stage;
+    int presses, weak, no_receiver, seconds_left;
+    uint32_t carrier_hz;
+    unsigned frames, length_ms;
+} ir_learn_info_t;
+
+void ui_ir_learn_open(void);
+void ui_ir_learn_close(void);
+ir_learn_stage_t ui_ir_learn_stage(void);
+void ui_ir_learn_info(ir_learn_info_t *info);
+int ui_ir_learn_button_count(void);
+void ui_ir_learn_action(int idx);
+void ui_ir_learn_tick(uint64_t now_ms);
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
 int ui_menu_item_count(void);
@@ -399,7 +448,12 @@ bool np_active(void);
 int now_playing_bar_h(void);
 void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
                       uint16_t accent, uint16_t track);
+int dock_room(void); /* the height the dock takes: the media bar or the receiver's strip */
 void render_now_playing_bar(void);
+bool now_playing_bar_hit(int x, int y);
+int np_matching_dev_idx(const rf_activity_t *act);
+void ui_panel(int x, int y, int w, int h, bool pressed);
+void draw_receiver_sound(int x, int y, int w, int h);
 
 #ifdef __cplusplus
 }

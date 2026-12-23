@@ -1,4 +1,4 @@
-/* End-to-end unit test for Remote Now Playing (RF_MSG_NOW_PLAYING 0x37,
+/* End-to-end unit test for Remote Now Playing (RF_MSG_NOW_PLAYING 0x3F,
  * RF_CAP_NOW_PLAYING in VERSION_REPORT payload[7], anti-flooding resend,
  * and device_state_select_now_playing priority).
  *

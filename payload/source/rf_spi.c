@@ -640,10 +640,17 @@ void *rx_worker(void *arg) {
     return NULL;
 }
 
+/* The radio's device: the Hub's CC2544 driver, or on another Linux system a USB radio that
+ * gives the same frames, such as a /dev/hidrawN node (RF_SPI_DEV) */
+const char *rf_spi_dev(void) {
+    const char *dev = getenv("RF_SPI_DEV");
+    return (dev && dev[0]) ? dev : RFSPI_DEV;
+}
+
 int rf_spi_open(void) {
-    g_rf_fd = open(RFSPI_DEV, O_RDWR);
+    g_rf_fd = open(rf_spi_dev(), O_RDWR);
     if (g_rf_fd < 0) {
-        perror("open /dev/rfspi");
+        perror(rf_spi_dev());
         return -1;
     }
     fcntl(g_rf_fd, F_SETFD, FD_CLOEXEC); /* one user of /dev/rfspi: no helper may keep it */

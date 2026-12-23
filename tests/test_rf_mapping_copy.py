@@ -4,7 +4,7 @@ POST /api/rf-mapping-copy (docs/API.md): copy one slot's button mappings, its re
 both, to another slot.
 - copyMappings (default on) copies the map; to a slot without a screen (targetHasScreen false, or
   left out and hub_rf's status gives the slot has_screen false) the screen-only parts go:
-  screen_buttons, favourites and their switches, the gesture keys, the activity icons and the
+  screen_buttons, favourites and their switches, the navigation keys, the gesture keys, the activity icons and the
   device pages
 - copySettings copies remote_slot<from>_config.json with the target's slot number; a screenless
   target takes no settings: settings alone to it are refused (400), nothing written, no pending push
@@ -61,6 +61,7 @@ MAP = {
             "numpadDisabled": True,
             "numpadFirst": True,
             "startPage": "favorites",
+            "navKeys": {"up": "RockerUp", "select": "Ha1"},
         }
     },
     "devices": {"1": {"Play": {"type": "command", "action": "device_cmd", "deviceId": "1", "command": "Play"}}},
@@ -111,7 +112,7 @@ def main():
         a = (m2 or {}).get("activities", {}).get("10", {})
         check(st == 200 and body.get("copiedMappings") and not body.get("copiedSettings")
               and body.get("sanitizedForScreenless"), "both to a screenless remote: the map only", str(body))
-        check("VolumeUp" in a and not any(k in a for k in ("screen_buttons", "favorites", "favoritesEnabled", "numpadFirst", "startPage", "Tap"))
+        check("VolumeUp" in a and not any(k in a for k in ("screen_buttons", "favorites", "favoritesEnabled", "numpadFirst", "startPage", "Tap", "navKeys"))
               and "devices" not in (m2 or {}), "its screen-only parts removed, the hard keys kept", str(m2))
         check(c2 is None, "no settings written for a screenless remote")
 

@@ -22,7 +22,6 @@
     pushRemoteConfig,
     setRfService,
     sleepRemote,
-    startRemoteUpdate,
     stopPairing,
     syncRemotes,
     unpairRemote,
@@ -32,8 +31,10 @@
   import type { HubServices, RfStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import {
+    followOta,
     hasAddress,
     isRemote,
+    NO_OTA_TRACK,
     otaView,
     rfActionsLocked,
     rfSlots,
@@ -65,11 +66,10 @@
   let services = $state<HubServices | null>(null);
   /** The slot the open pairing window was asked for, while this page knows it. */
   let pairingSlot = $state(0);
-  /** The slot whose update was sending, to tell a transfer that stopped without a result. */
-  let sendingSlot = $state(0);
-  let stoppedSlot = $state(0);
+  /** The update under way and how the last one ended, which the status stops saying. */
+  let otaTrack = $state(NO_OTA_TRACK);
   let confirm = $state<{
-    action: 'unpair' | 'unpair_all' | 'pull' | 'update';
+    action: 'unpair' | 'unpair_all' | 'pull';
     slot: number;
   } | null>(null);
   let reads = 0;
@@ -127,21 +127,10 @@
   });
 
   $effect(() => {
-    const { phase, slot } = ota;
-    untrack(() => {
-      if (phase === 'sending') {
-        sendingSlot = slot;
-        stoppedSlot = 0;
-      } else if (phase === 'idle' && sendingSlot) {
-        // Idle with the update still offered: the transfer stopped. A remote that already reports
-        // the new version is offered nothing: the update is done, even if no read caught the
-        // "installing" phase in between.
-        const offered = slots.find((s) => s.slot === sendingSlot)?.ota_available === true;
-        if (offered) stoppedSlot = sendingSlot;
-      }
-      if (phase !== 'sending') sendingSlot = 0;
-    });
+    const next = status;
+    untrack(() => (otaTrack = followOta(otaTrack, next, Date.now())));
   });
+  const stoppedSlot = $derived(otaTrack.outcome?.kind === 'stopped' ? otaTrack.outcome.slot : 0);
 
   // The chosen slot is forgotten when the window closes, not before it has opened.
   let pairingWasOpen = false;
@@ -218,11 +207,7 @@
     confirm = null;
     if (action === 'unpair') void act(() => unpairRemote(http, slot), t('rf.unpaired', { slot }));
     else if (action === 'unpair_all') void act(() => unpairRemote(http, 0), t('rf.unpaired_all'));
-    else if (action === 'pull') void act(() => pullRemoteConfig(http, slot), t('rf.pulled'));
-    else {
-      stoppedSlot = 0;
-      void act(() => startRemoteUpdate(http, slot));
-    }
+    else void act(() => pullRemoteConfig(http, slot), t('rf.pulled'));
   }
 
   /** Unpair all also unpairs a USB dongle, which is not a remote: each is named apart. */
@@ -272,13 +257,6 @@
           title: t('rf.pull_title', { slot: confirm.slot }),
           message: t('rf.pull_message'),
           confirmLabel: t('rf.pull'),
-          destructive: false,
-        };
-      case 'update':
-        return {
-          title: t('rf.update_title', { name }),
-          message: t('rf.update_message'),
-          confirmLabel: t('rf.update_start'),
           destructive: false,
         };
     }
@@ -374,9 +352,10 @@
       hubConfigVersion={status?.hub_config_version}
       hubVersion={hub.snapshot?.hub.version}
       {ota}
-      stopped={stoppedSlot === slot.slot && slotKind(slot) === 'screen'}
+      outcome={otaTrack.outcome?.slot === slot.slot && slotKind(slot) === 'screen'
+        ? otaTrack.outcome
+        : null}
       locked={locked || !running}
-      updateLocked={updating}
       onaction={(action) => onslot(slot.slot, action)}
     />
   {/each}

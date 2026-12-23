@@ -3,7 +3,9 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include "remote_plugin.h"
 #include "mono_cond.h"
+#include "remote_ir.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -420,13 +422,17 @@ void rf_send_button_event(uint16_t key_code, int value) {
     static pthread_mutex_t s_key_lock = PTHREAD_MUTEX_INITIALIZER;
 
     static uint8_t s_key_counter = 0;
+    /* a key the IR config binds goes out from the remote's emitter now; the frame tells the Hub
+     * (RF_FLAG_IR_SENT), which then sends only its own outputs of the command */
+    uint8_t ir_flags = remote_ir_key(key_code, value);
     bool want_ack = g_key_ack_enabled && g_rf_link_connected && (value == 1 || value == 0);
     pthread_mutex_lock(&s_key_lock);
     s_key_counter = rf_key_counter_next(s_key_counter);
     uint8_t counter = s_key_counter;
     payload[RF_KEY_COUNTER_OFF] = counter;
     uint8_t seq = ++g_tx_seq;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, want_ack ? RF_FLAG_ACK_REQ : 0, payload, sizeof(payload));
+    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, (uint8_t)((want_ack ? RF_FLAG_ACK_REQ : 0) | ir_flags),
+                   payload, sizeof(payload));
     if (want_ack) {
         pthread_mutex_lock(&s_key_ack_lock);
         if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
@@ -524,7 +530,11 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     payload[10] = btn_idx;
     strncpy((char *)&payload[11], label, 12);
     payload[23] = cmd_flags;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, 0x01, payload, sizeof(payload));
+    int ir_value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
+                   (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
+    uint8_t ir_flags = remote_ir_screen_button(act_id, btn_idx, (cmd_flags & RF_CMD_FLAG_FAVORITE) != 0, ir_value);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, (uint8_t)(0x01 | ir_flags), payload,
+                   sizeof(payload));
     /* Flag 0x01 here only says that payload[23] holds the command flags: the Hub sends no ACK */
     int value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
                 (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
@@ -691,7 +701,8 @@ void send_remote_config_backup_rf(void) {
     payload[19] = (uint8_t)(g_language & 0xFF);
     payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
-    payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
+    payload[22] = (uint8_t)(g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY
+                            : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
                             (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
@@ -781,11 +792,18 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    payload[7] = (uint8_t)(RF_CAP_NOW_PLAYING >> 16);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 8);
+    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, the long-press pulse, Now Playing, and IR
+     * sending and learning (remote_ir.h, set at run time); payload[9]: RF_CAP9_*; payload[10]: the
+     * remote plugin (app) API, payload[11]: the theme package API (0 on the stock kernel).
+     * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_KEY_FEEDBACK | RF_CAP_NOW_PLAYING | remote_ir_caps()) >> 16);
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_RECEIVER;
+    payload[10] = remote_plugin_api_version();
+    payload[11] = remote_theme_api_version();
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
-           payload[6]);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,
+           g_config_version, payload[6], payload[9]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

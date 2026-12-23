@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
@@ -47,6 +48,8 @@
     bindings?: KeyBindings;
     /** The number pad's device until another is picked, by id. */
     numberDevice?: string | null;
+    /** Buttons next to More keys, on an Expanded window: beside its key, or in its panel. */
+    moreActions?: Snippet;
   }
 
   let {
@@ -59,6 +62,7 @@
     keypadCell,
     bindings: given,
     numberDevice,
+    moreActions,
   }: Props = $props();
 
   const uid = $props.id();
@@ -122,18 +126,26 @@
 >
   {#if mode === 'buttons'}
     <div class="keypad-column">
-      <Keypad
-        {split}
-        {bindings}
-        {sender}
-        onmore={wide.current ? undefined : () => (moreOpen = true)}
-        onpreview={(text) => (preview = text)}
-      />
+      <div class:with-actions={moreActions && !wide.current} class:split>
+        <Keypad
+          {split}
+          {bindings}
+          {sender}
+          onmore={wide.current ? undefined : () => (moreOpen = true)}
+          onpreview={(text) => (preview = text)}
+        />
+        {#if moreActions && !wide.current}
+          <div class="actions">{@render moreActions()}</div>
+        {/if}
+      </div>
       <SendStatus {sender} {preview} />
     </div>
     {#if wide.current}
       <aside class="panel" aria-labelledby={`${uid}-more`}>
-        <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
+        <div class="panel-head">
+          <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
+          {#if moreActions}<div class="actions">{@render moreActions()}</div>{/if}
+        </div>
         {@render more()}
       </aside>
     {/if}
@@ -191,6 +203,34 @@
     min-width: 0;
   }
 
+  /*
+   * The keypad stays centred, and the actions are level with the More keys key: at the end of
+   * the first row, or of the last one in the split layout.
+   */
+  .with-actions {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 440px) 1fr;
+    align-items: start;
+    column-gap: var(--space-2);
+  }
+
+  .with-actions.split {
+    align-items: end;
+  }
+
+  .with-actions > :global(.keypad) {
+    grid-column: 2;
+  }
+
+  .with-actions > .actions {
+    margin-block: calc((var(--key-min) - var(--touch-min)) / 2);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+
   .keypad-column > :global(.status) {
     text-align: center;
   }
@@ -200,11 +240,17 @@
     flex: 1 1 0;
     flex-direction: column;
     gap: var(--space-4);
-    max-width: 440px;
     min-width: 0;
     padding: var(--space-4);
     border-radius: var(--radius-card);
     background: var(--card);
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
   }
 
   .panel h2 {

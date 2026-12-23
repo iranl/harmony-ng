@@ -1,6 +1,7 @@
 import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
 import { fixedValue, keptValue, NOTHING } from '../remotes/button-map';
+import { genericNames, reportedName } from './consumer-keys';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
 export const DEFAULT_CONTEXT = '-1';
@@ -16,15 +17,30 @@ const EDITED_KINDS = ['device_cmd', 'activity_start', 'activity_stop', 'layer_to
  */
 export type BindingKind = 'unmapped' | 'none' | 'other' | (typeof EDITED_KINDS)[number];
 
-/** The key's binding in that context, as the Hub stores it; `null` in a layer is nothing. */
+/**
+ * The key's binding in that context, as the Hub stores it; `null` in a layer is nothing. Without
+ * one under the key's own name, one saved under a generic name of it counts, as on the Hub.
+ */
 export function bindingOf(
   map: BtRemoteMap,
   context: string,
   key: string,
   section: MapSection = 'activities',
 ): BtKeyBinding | undefined {
-  const binding = map[section]?.[context]?.[key];
+  const keys = map[section]?.[context];
+  const name = [key, ...genericNames(key)].find((each) => keys && each in keys) ?? key;
+  const binding = keys?.[name];
   return binding === null && section === 'layers' ? { ...NOTHING } : (binding ?? undefined);
+}
+
+/** Resolve aliases within each activity before checking toggles and activity fallback. */
+export function resolvedActivities(map: BtRemoteMap) {
+  return Object.fromEntries(
+    Object.entries(map.activities ?? {}).map(([id, keys]) => {
+      const names = new Set(Object.keys(keys ?? {}).map(reportedName));
+      return [id, Object.fromEntries([...names].map((key) => [key, bindingOf(map, id, key)]))];
+    }),
+  );
 }
 
 /** The action `hub_btstack` reads: `action`, else the older `type`. */
@@ -114,7 +130,10 @@ export function keyBinding(
   return { action: 'device_cmd', ...sentCommand(device, index, prev, edit) };
 }
 
-/** The map with that key bound, or unbound for `null`; the map given is not changed. */
+/**
+ * The map with that key bound, or unbound for `null`; the map given is not changed. The key's
+ * generic names go, so that an old binding under one does not come back.
+ */
 export function withBinding(
   map: BtRemoteMap,
   context: string,
@@ -123,6 +142,7 @@ export function withBinding(
   section: MapSection = 'activities',
 ): BtRemoteMap {
   const keys: Record<string, BtKeyBinding | null> = { ...map[section]?.[context] };
+  for (const name of genericNames(key)) delete keys[name];
   if (binding) keys[key] = binding;
   else delete keys[key];
   return { ...map, [section]: { ...map[section], [context]: keys } };

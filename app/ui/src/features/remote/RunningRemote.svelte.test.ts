@@ -12,6 +12,8 @@ import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
+import { snapshotFixture } from '../../test/fixtures/snapshot';
 import {
   lamp,
   movieActivity,
@@ -74,6 +76,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
+      hub: harness.hub,
       inventory,
       session,
       noHub: false,
@@ -86,7 +89,18 @@ function setup({
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, inventory, router, sends, user: userEvent.setup() };
+  /** Another client's save. */
+  const store = (next: RemoteLayouts) => (layouts = next);
+  return { ...harness, inventory, router, sends, store, user: userEvent.setup() };
+}
+
+/** A window this wide, and tall enough not to be a phone on its side; jsdom has no media queries. */
+function windowWidth(width: number): void {
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), {
+      matches: width >= Number(/min-width: (\d+)px/.exec(query)![1]),
+    }),
+  );
 }
 
 describe('RunningRemote', () => {
@@ -97,6 +111,7 @@ describe('RunningRemote', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     for (const stop of stops.splice(0)) stop();
   });
 
@@ -312,6 +327,175 @@ describe('RunningRemote', () => {
     await user.click(screen.getByRole('button', { name: 'Turn everything off' }));
 
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
+  });
+
+  describe('on an Expanded window, under the activity bar', () => {
+    const edit = () => screen.queryByRole('button', { name: 'Edit on-screen buttons' });
+
+    it.each([840, 1100])('keeps only the heading of its header at %i px', async (width) => {
+      windowWidth(width);
+      setup();
+      await findKeypad();
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toHaveAttribute(
+        'tabindex',
+        '-1',
+      );
+      expect(screen.queryByRole('button', { name: 'Watch a Movie' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+      expect(screen.queryByText('AV Receiver, Streaming Box, Living Room TV')).toBeNull();
+      // The devices stay one click away, under the keypad.
+      expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
+    });
+
+    it('has the whole header just below 840 px', async () => {
+      windowWidth(839);
+      setup();
+      await findKeypad();
+
+      expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
+      expect(edit()).toBeInTheDocument();
+    });
+
+    it('gives the focus back to Edit in the header too, once the editor is closed', async () => {
+      windowWidth(839);
+      const { user } = setup();
+      await findKeypad();
+      await user.click(edit()!);
+      await user.click(await screen.findByRole('button', { name: 'Done' }));
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+    });
+
+    it('still shows a failed start', async () => {
+      windowWidth(1100);
+      const { control } = setup();
+      await findKeypad();
+      control.failure = {
+        target: movieActivity.id,
+        activity: movieActivity.id,
+        count: 1,
+        steps: [],
+      };
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Watch a Movie');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    it('has Edit in the More keys panel, and right after the keypad when they are in a sheet', async () => {
+      windowWidth(1100);
+      setup();
+      await findKeypad();
+      const panel = screen.getByRole('complementary', { name: 'More keys' });
+      expect(within(panel).getByRole('button', { name: 'Edit on-screen buttons' })).toBe(edit());
+
+      document.body.innerHTML = '';
+      for (const stop of stops.splice(0)) stop();
+      windowWidth(840);
+      setup();
+      expect((await findKeypad()).nextElementSibling).toContainElement(edit());
+    });
+
+    it('opens and closes the editor from there, and offers it to admins only', async () => {
+      windowWidth(1100);
+      const { user } = setup();
+      await findKeypad();
+      expect(edit()).toHaveAttribute('title', 'Edit on-screen buttons');
+      await user.click(edit()!);
+      const editor = await screen.findByRole('region', { name: 'On-screen buttons' });
+      expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toBeInTheDocument();
+      await user.click(within(editor).getByRole('button', { name: 'Done' }));
+      expect(await findKeypad()).toBeInTheDocument();
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+
+      document.body.innerHTML = '';
+      for (const stop of stops.splice(0)) stop();
+      setup({ admin: false });
+      await findKeypad();
+      expect(edit()).toBeNull();
+    });
+  });
+
+  describe('Fix it', () => {
+    const fix = () => screen.queryByRole('button', { name: 'Fix it' });
+    const supported = {
+      ...snapshotFixture,
+      hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
+    };
+
+    it('shows once the Hub has the single fixes, for every role, and opens the sheet', async () => {
+      const { push, user } = setup({ admin: false });
+      await findKeypad();
+      expect(fix()).toBeNull();
+
+      push({ snapshot: supported });
+      await user.click(fix()!);
+      expect(screen.getByRole('dialog', { name: 'Something not right?' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Resend everything/ })).toBeNull();
+    });
+
+    it('is next to More keys on an expanded window, and waits while the buttons are edited', async () => {
+      windowWidth(1100);
+      const { push, user } = setup();
+      await findKeypad();
+      push({ snapshot: supported });
+      const panel = within(screen.getByRole('complementary', { name: 'More keys' }));
+      expect(panel.getByRole('button', { name: 'Fix it' })).toBe(fix());
+
+      windowWidth(839);
+      document.body.innerHTML = '';
+      const narrow = setup();
+      await findKeypad();
+      narrow.push({ snapshot: supported });
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(fix()).toBeDisabled();
+    });
+  });
+
+  describe('the state strip', () => {
+    const strips = () =>
+      screen.queryAllByRole('list', { name: /^Device state/ }).map((strip) =>
+        within(strip)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent?.trim()),
+      );
+
+    it('names each device of the activity that has a state, and says what it reports', async () => {
+      const { hub, push } = setup();
+      await findKeypad();
+      expect(strips()).toEqual([]);
+
+      push({
+        deviceStates: {
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id },
+          [streamer.id]: { ...deviceStateUnknownFixture, device: streamer.id },
+          [lamp.id]: { ...deviceStateOnFixture, device: lamp.id },
+        },
+      });
+      // The receiver has no state source, and the lamp is not in the activity.
+      expect(strips()).toEqual([
+        ['Streaming Box · State unknown'],
+        ['Living Room TV · On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App'],
+      ]);
+
+      push({
+        deviceStates: {
+          ...hub.deviceStates,
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id, power: 'off', input: null },
+        },
+      });
+      expect(strips()).toContainEqual(['Living Room TV · Off']);
+    });
+
+    it('leaves the page while the on-screen buttons are edited', async () => {
+      const { push, user } = setup();
+      await findKeypad();
+      push({ deviceStates: { [tv.id]: { ...deviceStateOnFixture, device: tv.id } } });
+      expect(strips()).toHaveLength(1);
+
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(strips()).toEqual([]);
+    });
   });
 
   it('sends a key when it is let go, and says what it sent', async () => {
@@ -894,6 +1078,7 @@ describe('the on-screen buttons editor', () => {
   const tvPower = { deviceId: tv.id, command: 'PowerToggle', label: 'TV power' };
   const mute = { deviceId: receiver.id, command: 'Mute', label: 'MUTE' };
   const toggle = { deviceId: lamp.id, command: 'Toggle', label: 'Lamp' };
+  const lampOn = { deviceId: lamp.id, command: 'Toggle', label: 'Light' };
   const gridOf = (...buttons: (LayoutButton | null)[]) => [
     ...buttons,
     ...Array<null>(40 - buttons.length).fill(null),
@@ -1387,6 +1572,68 @@ describe('the on-screen buttons editor', () => {
     const labels = layouts.activity_1101.grid.flatMap((cell) => cell?.label ?? []);
     expect(labels).toEqual(expect.arrayContaining(playback));
     expect(layouts.activity_1101.grid.some((cell) => cell?.command === 'Toggle')).toBe(true);
+  });
+
+  describe('a layout changed elsewhere', () => {
+    const mine = { ok: true, layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } } };
+    const theirs = {
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(mute, tvPower, lampOn) } },
+    };
+    const notice = () => within(editor()).queryByText(/^These buttons were changed elsewhere/);
+    const question = () =>
+      screen.findByRole('alertdialog', { name: 'Replace the change made elsewhere?' });
+
+    /** The editor with "Lamp" removed, and another client's save, named by the Hub or not. */
+    async function changedWhileEditing(named: boolean) {
+      const harness = await openEditor(mine);
+      await harness.user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+      await harness.user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+      harness.store(theirs);
+      if (named) {
+        harness.push({
+          configChanged: { type: 'config_changed', files: ['remote_layouts'], seq: 2, ts: 2 },
+        });
+        await vi.waitFor(() => expect(notice()).toBeInTheDocument());
+      }
+      return harness;
+    }
+
+    it('says so before Save, and Reload takes the Hub’s', async () => {
+      const { http, user } = await changedWhileEditing(true);
+      expect(rows()).toEqual(['TV power Living Room TV › PowerToggle']);
+
+      await user.click(within(editor()).getByRole('button', { name: 'Reload' }));
+      await vi.waitFor(() => expect(notice()).toBeNull());
+      expect(rows()).toHaveLength(2);
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+      expect(saved(http)).toEqual([]);
+    });
+
+    // An older Hub names nothing: the save finds out by itself (docs/API.md 10.10).
+    it.each([
+      ['a Hub that names the file', true],
+      ['an older Hub', false],
+    ])('asks before Save replaces it, on %s', async (_hub, named) => {
+      const { http, user } = await changedWhileEditing(named);
+      expect(notice() !== null).toBe(named);
+      const save = within(editor()).getByRole('button', { name: 'Save to the Hub' });
+
+      await user.click(save);
+      await user.click(within(await question()).getByRole('button', { name: 'Keep editing' }));
+      expect(saved(http)).toEqual([]);
+      expect(rows()).toEqual(['TV power Living Room TV › PowerToggle']);
+      await vi.waitFor(() => expect(notice()).toBeInTheDocument());
+
+      await user.click(save);
+      await user.click(within(await question()).getByRole('button', { name: 'Replace' }));
+      await vi.waitFor(() =>
+        expect(saved(http)).toEqual([
+          { ok: true, layouts: { activity_1101: { grid: gridOf(tvPower) } } },
+        ]),
+      );
+      await vi.waitFor(() => expect(notice()).toBeNull());
+    });
   });
 
   it('says More keys shows the default buttons once none is left', async () => {

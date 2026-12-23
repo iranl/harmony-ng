@@ -50,6 +50,8 @@
     onmultipress?: () => void;
     /** Where the icon picker reads the Hub's icons; the app's client by default. */
     iconHttp?: IconPickerHttp;
+    /** Whether the selected remote reports device_icons support (false shows an update note). */
+    remoteDeviceIcons?: boolean;
   }
 
   let {
@@ -63,6 +65,7 @@
     onclose,
     onmultipress,
     iconHttp,
+    remoteDeviceIcons = true,
   }: Props = $props();
 
   const devices = $derived(names.devices);
@@ -140,6 +143,7 @@
       devices,
       t('remotes.action_sleep_timer'),
       at.scope === 'device' ? at.deviceId : undefined,
+      Boolean(selectedCommand?.icon),
     );
     missing = built === null;
     if (built) onsave(built);
@@ -225,24 +229,30 @@
       />
     </div>
   {/if}
-  {#if onActivity}
-    {#if !favourite}
-      <SelectField
-        label={t('screen_buttons.width')}
-        bind:value={form.width}
-        options={[
-          { value: '100', label: t('screen_buttons.width_full') },
-          { value: '50', label: t('screen_buttons.width_half') },
-          { value: '33', label: t('screen_buttons.width_third') },
-        ]}
-      />
-    {/if}
-    <!-- The remote leaves the label out only for a button that has an icon to show. -->
-    {#if form.icon}
-      <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
-    {/if}
-    <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
+  {#if !form.icon && selectedCommand?.icon}
+    <p class="note">
+      {t('screen_buttons.uses_command_icon', { icon: iconFileLabel(selectedCommand.icon) })}
+    </p>
   {/if}
+  {#if !onActivity && !remoteDeviceIcons}
+    <p class="note">{t('screen_buttons.device_icons_update_remote')}</p>
+  {/if}
+  {#if onActivity && !favourite}
+    <SelectField
+      label={t('screen_buttons.width')}
+      bind:value={form.width}
+      options={[
+        { value: '100', label: t('screen_buttons.width_full') },
+        { value: '50', label: t('screen_buttons.width_half') },
+        { value: '33', label: t('screen_buttons.width_third') },
+      ]}
+    />
+  {/if}
+  <!-- The remote leaves the label out only for a button that has an icon to show. -->
+  {#if form.icon || selectedCommand?.icon}
+    <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
+  {/if}
+  <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {#if form.action === 'command' && selectedCommand && holdInfo}
     <div class="hold-summary">
       <div class="hold-summary-text">

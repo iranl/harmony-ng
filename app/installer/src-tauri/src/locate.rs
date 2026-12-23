@@ -22,6 +22,16 @@ pub const SCRIPT_NAME: &str = "install_hub.py";
 /// `remote/` (scripts/package_installer.py).
 pub const REMOTE_SCRIPTS: [&str; 2] = ["tools/install_remote.py", "remote/tools/install_remote.py"];
 
+/// The diagnostics script, beside install_hub.py (`script`), or where it was looked for.
+pub fn diagnose_script(script: &Path) -> Result<PathBuf, PathBuf> {
+    let path = script.with_file_name("diagnose.py");
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(path)
+    }
+}
+
 /// The remote installer of `bundle` (the folder of install_hub.py's `tools/`), or the first place
 /// it was looked for.
 pub fn remote_script(bundle: &Path) -> Result<PathBuf, PathBuf> {
@@ -586,6 +596,11 @@ mod tests {
         let program = folder.join("python3");
         fs::write(&program, format!("#!/bin/sh\necho 'Python {version}'\n")).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // A process another test starts during the write holds the file open until its exec, and
+        // Linux refuses to run it until then (ETXTBSY).
+        while let Err(error) = Command::new(&program).output() {
+            assert_eq!(error.kind(), std::io::ErrorKind::ExecutableFileBusy);
+        }
         program
     }
 

@@ -155,6 +155,18 @@ describe('screen buttons', () => {
 });
 
 describe('the button editor', () => {
+  it('keeps Icon only for a button that shows its command’s icon (#741)', () => {
+    const stored: ScreenButton = { label: 'Power', deviceId: '3005', command: 'PowerOn' };
+    const form = { ...screenButtonForm(stored, devices, ''), iconOnly: true };
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep', undefined, true)).toMatchObject({
+      iconOnly: true,
+    });
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')).not.toHaveProperty('iconOnly');
+    expect(
+      screenButtonFromForm({ ...form, icon: 'power' }, stored, devices, 'Sleep'),
+    ).toMatchObject({ icon: 'power', iconOnly: true });
+  });
+
   it('sets a Home Assistant slider or select’s value from the form', () => {
     const lounge: Device = {
       id: '21',

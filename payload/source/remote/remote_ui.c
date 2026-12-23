@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_plugin_app.h"
 #include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_status_glyphs.h"
@@ -18,14 +19,19 @@
 #include <time.h>
 
 /* A positional highlight, not a second input path. It never sends a command.
- * The input loop arms it on SYN, after both coordinates and wake suppression. */
+ * The input loop arms it on SYN, after both coordinates and wake suppression.
+ * It shows only once the finger has stayed put for UI_PRESS_DELAY_MS, as phones do: a swipe
+ * or a scroll moves on before that, so the row it starts on never looks pressed. A tap that
+ * lifts sooner shows it at the lift (ui_press_show_for_tap), and the release ink fades it. */
 static bool s_press;
+static bool s_press_shown;
+static uint64_t s_press_since_ms;
 static bool s_press_drawn;
 static ui_view_t s_press_view;
 static bool s_local_keys;
 
 bool ui_key_focus(void) {
-    return g_physical_nav_enabled || !g_touch_enabled;
+    return nav_keys_active() || !g_touch_enabled;
 }
 
 /* Settings and the menu also accept the rocker with physical nav off.
@@ -36,19 +42,40 @@ bool ui_local_focus(void) { return s_local_keys || ui_key_focus(); }
 void ui_press_begin(void) {
     s_local_keys = false;
     s_press = true;
+    s_press_shown = false;
+    s_press_since_ms = get_monotonic_ms();
     s_press_view = g_current_view;
-    g_screen_dirty = true;
 }
 
 void ui_press_cancel(void) {
-    if (s_press) g_screen_dirty = true;
+    if (s_press && s_press_shown) g_screen_dirty = true;
     s_press = false;
+    s_press_shown = false;
+}
+
+int ui_press_wait_ms(uint64_t now_ms) {
+    if (!s_press || s_press_shown) return -1;
+    uint64_t due = s_press_since_ms + UI_PRESS_DELAY_MS;
+    return now_ms >= due ? 0 : (int)(due - now_ms);
+}
+
+void ui_press_tick(uint64_t now_ms) {
+    if (ui_press_wait_ms(now_ms) != 0) return;
+    s_press_shown = true;
+    g_screen_dirty = true;
+}
+
+bool ui_press_show_for_tap(void) {
+    if (!s_press || s_press_shown) return false;
+    s_press_shown = true;
+    g_screen_dirty = true;
+    return true;
 }
 
 bool ui_press_was_drawn(void) { return s_press_drawn; }
 
 bool ui_panel_pressed(int x, int y, int w, int h) {
-    bool hit = s_press && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
+    bool hit = s_press && s_press_shown && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
            g_touch_down_x >= x && g_touch_down_x < x + w && g_touch_down_y >= y && g_touch_down_y < y + h;
     if (hit) s_press_drawn = true;
     return hit;
@@ -602,7 +629,7 @@ static void draw_header(ui_view_t page, bool live) {
     if (tm_info) format_clock(tm_info, time_str, sizeof(time_str));
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
-    if (ui_footer_visible()) render_footer_title(&l);
+    if (ui_footer_visible() && !g_theme.glass_rows) render_footer_title(&l);
     else draw_page_title(&l, page);
 }
 
@@ -616,9 +643,16 @@ static int ui_row_size_extra(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
-    return (h < 40 ? 40 : h) + ui_row_size_extra();
+    h = g_theme.footer_navigation ? STOCK_ROW_PITCH - 6 : (h < 40 ? 40 : h) + ui_row_size_extra();
+    if (receiver_strip_h()) {
+        /* Fit whole rows above the strip. Scroll geometry and touch rectangles use this same
+         * pitch, including the last row at maximum scroll. */
+        int available = activity_screen_bottom() - UI_CONTENT_Y + 6;
+        int rows = available / (h + 6);
+        if (rows > 0) h = available / rows - 6;
+    }
+    return h;
 }
 
 int ui_list_row_h(void) {
@@ -904,10 +938,15 @@ void render_page_indicator(int page, int pages) {
 void render_key_hint(void) {
     ui_clear_panel();
     ui_label(12, 42, 216, 40, tr(STR_KEY_HINT_TITLE), &g_font_title, RGB_TEAL, false);
-    const remote_str_id_t hints[] = {STR_KEY_HINT_ACTIVITIES,
-        home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
-        STR_KEY_HINT_OFF,
-        g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU};
+    const bool printed = remote_keys_activities_devices(); /* else a star and a house */
+    const remote_str_id_t right = home_opens_activities()
+        ? (printed ? STR_KEY_HINT_DEVICES_ACTIVITIES : STR_KEY_HINT_HOME_ACTIVITIES)
+        : (printed ? STR_KEY_HINT_DEVICES : STR_KEY_HINT_HOME_DEVICES);
+    const remote_str_id_t menu = g_theme.footer_navigation
+        ? (printed ? STR_ORIGINAL_MENU_HINT : STR_ORIGINAL_MENU_HINT_STAR)
+        : (printed ? STR_KEY_HINT_MENU : STR_KEY_HINT_MENU_STAR);
+    const remote_str_id_t hints[] = {printed ? STR_KEY_HINT_ACTIVITIES : STR_KEY_HINT_STAR,
+        right, STR_KEY_HINT_OFF, menu};
     for (int i = 0; i < 4; i++) {
         int y = 82 + i * 45;
         const char *msg = tr(hints[i]);
@@ -1130,9 +1169,19 @@ void render_sync_overlay(void) {
     ui_label(10, 275, 220, 42, tr(STR_SCREEN_LOCKED_SYNC), g_theme.font_main_base, RGB_TEXT_MUTED, true);
 }
 
+/* The page being drawn: during a slide also the one that comes in */
+static ui_view_t s_preview_view = VIEW_COUNT;
+ui_view_t ui_render_view(void) {
+    return s_preview_view == VIEW_COUNT ? g_current_view : s_preview_view;
+}
+
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    s_preview_view = page;
+    /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
+       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
+    theme_select_fonts(page, false);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1149,10 +1198,22 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    s_preview_view = VIEW_COUNT;
+    theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
+
+/* The app runtime (remote_plugin_app.c); the host renderer (tools/remote_render) has none and
+ * takes these */
+__attribute__((weak)) bool remote_plugin_app_foreground(void) { return false; }
+__attribute__((weak)) void remote_plugin_app_draw(void) {}
+__attribute__((weak)) bool ui_apps_active(void) { return false; }
+__attribute__((weak)) void render_apps(void) {}
+__attribute__((weak)) int remote_plugin_app_count(void) { return 0; }
+__attribute__((weak)) void ui_apps_open(void) {}
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    receiver_track();
     theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_heading = (ui_heading_t){0};
@@ -1170,6 +1231,8 @@ void render_frame(void) {
         render_switching_view();
     } else if (ui_charging_page_active()) {
         render_charging_page(); /* full screen: nothing under it is drawn */
+    } else if (remote_plugin_app_foreground()) {
+        remote_plugin_app_draw(); /* an app of a remote plugin owns the whole screen */
     } else {
         render_header();
 
@@ -1190,11 +1253,12 @@ void render_frame(void) {
 
         render_stock_footer();
         /* Overlays may cover the status bar: the send light then waits for whole frames */
-        if (ui_help_active() || ui_sleep_active() || g_menu_open || g_link_panel_open ||
+        if (ui_help_active() || ui_sleep_active() || ui_apps_active() || g_menu_open || g_link_panel_open ||
             (g_key_hint_pending && is_remote_paired()))
             s_dot.valid = false;
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
+        if (ui_apps_active()) render_apps();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
         else if (g_link_panel_open) render_link_panel();
@@ -1262,6 +1326,8 @@ static const char *screen_name(void) {
     if (g_menu_open) return "menu";
     if (ui_help_active()) return "help";
     if (ui_sleep_active()) return "sleep";
+    if (remote_plugin_app_foreground()) return "app";
+    if (ui_apps_active()) return "apps";
     if (g_current_view == VIEW_SETTINGS) {
         snprintf(name, sizeof(name), "settings/%d", (int)g_settings_subview);
         return name;
@@ -1292,6 +1358,8 @@ void render_screen(void) {
     bool flipped = false;
     if (transition != TRANSITION_NONE) s_dot.valid = false; /* the shown frame may be another */
     if (transition != TRANSITION_NONE) flipped = transition_play(transition);
+    /* Scroll frames (drags, flings) are paced like slides. A frame that took longer than the pace
+       to draw is shown at once (wait_for_paced_refresh() in remote_present.c). */
     else flipped = fb_present(g_backbuffer, ui_scroll_active());
     uint64_t t2 = get_monotonic_us();
     if (frame_timing_enabled()) {

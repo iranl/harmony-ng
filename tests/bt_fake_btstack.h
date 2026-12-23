@@ -76,6 +76,7 @@ typedef enum { BD_ADDR_TYPE_LE_PUBLIC = 0, BD_ADDR_TYPE_LE_RANDOM = 1 } bd_addr_
 typedef enum { HID_PROTOCOL_MODE_BOOT = 0, HID_PROTOCOL_MODE_REPORT = 1 } hid_protocol_mode_t;
 typedef struct btstack_timer_source {
     void (*process)(struct btstack_timer_source *ts);
+    void *context;
     uint32_t timeout;
     bool armed;
 } btstack_timer_source_t;
@@ -198,6 +199,8 @@ void btstack_run_loop_add_timer(btstack_timer_source_t *ts) {
 int btstack_run_loop_remove_timer(btstack_timer_source_t *ts) { ts->armed = false; return 0; }
 void btstack_run_loop_set_timer(btstack_timer_source_t *ts, uint32_t ms) { ts->timeout = ms; }
 void btstack_run_loop_set_timer_handler(btstack_timer_source_t *ts, void (*h)(btstack_timer_source_t *)) { ts->process = h; }
+void btstack_run_loop_set_timer_context(btstack_timer_source_t *ts, void *context) { ts->context = context; }
+void *btstack_run_loop_get_timer_context(btstack_timer_source_t *ts) { return ts->context; }
 uint32_t btstack_run_loop_get_time_ms(void) { return s_now_ms; }
 static int s_exit_calls; /* counted: test_bt_hub_btstack.c checks reload_map leaves the run loop */
 void btstack_run_loop_trigger_exit(void) { s_exit_calls++; }
@@ -371,5 +374,16 @@ void bt_pin_pairing_end(void) {}
 #include "../payload/source/hub_btstack/bt_pin.c"
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
+/* Classic inquiry (bt_classic_input.c registers a Classic HID remote with one) */
+static uint32_t s_inquiry_lap;
+static int s_inquiry_rc;
+void gap_inquiry_set_lap(uint32_t lap) { s_inquiry_lap = lap; }
+int gap_inquiry_start(uint8_t duration) { record("inquiry_start %u lap %06x", duration, (unsigned)s_inquiry_lap); return s_inquiry_rc; }
+int gap_inquiry_stop(void) { record("inquiry_stop"); return 0; }
+#ifndef CLASSIC_INPUT_FILE
+#define CLASSIC_INPUT_FILE TEST_DIR "/bt_classic_input"
+#define HARMONY_PLUGINS_RUN_DIR TEST_DIR
+#endif
+#include "../payload/source/hub_btstack/bt_classic_input.c"
 
 #endif
