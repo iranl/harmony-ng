@@ -917,6 +917,35 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
     return true;
 }
 
+bool blit_png_file_faded(int x, int y, int tw, int th, const char *path) {
+    if (!path || !path[0] || tw <= 0 || th <= 0) return false;
+    char themed[160], key[192], fs_path[256];
+    path = theme_stock_path(path, themed, sizeof(themed));
+    snprintf(key, sizeof(key), "%s@%dx%d!faded", path, tw, th);
+    cached_png_t *cached = png_cache_find(key);
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN, false); return true; }
+    int w = 0, h = 0, comp = 0;
+    cached_png_t *original = png_cache_find(path);
+    unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
+    if (!raw) return false;
+    if (original) { w = original->w; h = original->h; }
+    else g_png_decodes++;
+    unsigned char *scaled = scale_rgba(raw, w, w, h, tw, th, false);
+    g_png_scales++;
+    if (!original && !png_cache_add(path, w, h, raw)) stbi_image_free(raw);
+    if (!scaled) return false;
+    /* grey, and a little more than a third as opaque: the same art, switched off */
+    for (int n = 0; n < tw * th; n++) {
+        unsigned char *px = scaled + n * 4;
+        unsigned grey = (px[0] * 77u + px[1] * 150u + px[2] * 29u) >> 8;
+        px[0] = px[1] = px[2] = (unsigned char)grey;
+        px[3] = (unsigned char)(px[3] * 2u / 5u);
+    }
+    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN, false);
+    if (!png_cache_add(key, tw, th, scaled)) free(scaled);
+    return true;
+}
+
 void load_wallpaper_asset(void) {
     g_has_wallpaper = false;
     s_background_cached = false;

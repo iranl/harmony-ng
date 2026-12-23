@@ -438,7 +438,8 @@ int main(void) {
                                RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK | RF_CAP_BUTTON_LABELS |
                                (k == 1 ? RF_CAP_TIME64_KERNEL : 0)) >> 8;
                 CHECK(hi == want_hi, "no capability bit in payload[5] for the library");
-                CHECK(third == (RF_CAP_NAV_KEYS | RF_CAP_KEY_FEEDBACK) >> 16, "payload[7]: the third capability byte");
+                CHECK(third == (RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16,
+                      "payload[7]: the third capability byte");
             }
         }
         char cmd[400];

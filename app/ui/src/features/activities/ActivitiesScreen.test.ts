@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
@@ -19,6 +19,7 @@ import type {
 import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { activityIconPaths } from '../../lib/icons/item-icons';
+import { rememberSlot } from '../settings/remotes/remote-page';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -369,20 +370,19 @@ describe('ActivitiesScreen', () => {
     expect(snackbar.current?.message).toBe('Icon of Music changed');
   });
 
-  it('opens an activity’s keys on the remote picked among those paired', async () => {
-    const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
-    const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
-    expect(within(sheet).getByRole('button', { name: /Harmony Ultimate/ })).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
-
-    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
-    expect(screen.queryByRole('dialog', { name: /on which remote/ })).toBeNull();
+  it('opens an activity’s keys on the first remote, or on the last one edited', async () => {
+    onTestFinished(() => localStorage.clear());
+    for (const slot of [1, 2]) {
+      const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
+      await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
+      expect(navigate).toHaveBeenLastCalledWith(`/settings/remotes/${slot}/buttons/2`);
+      cleanup();
+      rememberSlot(2);
+    }
   });
 
-  it('opens the keys at once with one remote, and offers no Buttons entry without one', async () => {
+  it('opens the keys on the only remote, and offers no Buttons entry without one', async () => {
     const one = { ...rfStatusFixture, slots: rfStatusFixture.slots.slice(1, 2) } as RfStatusEvent;
     const { navigate } = renderScreen({ rfStatus: one });
 
@@ -560,14 +560,12 @@ describe('ActivitiesScreen', () => {
       expect(control.startActivity).not.toHaveBeenCalled();
     });
 
-    it('opens the keys of an activity from its row, on the remote picked among those paired', async () => {
+    it('opens the keys of an activity from its row', async () => {
       const { navigate } = await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
 
       await userEvent.click(screen.getByRole('button', { name: 'Buttons of Music' }));
-      const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
-      await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
 
-      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/remotes/2/buttons/2');
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/remotes/1/buttons/2');
     });
 
     it('offers no keys to edit without a remote', async () => {

@@ -21,6 +21,7 @@
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import ActivityStates from './ActivityStates.svelte';
+  import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityKeys, readRemoteMaps } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
@@ -43,7 +44,8 @@
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
     /** The devices' live state, and whether the Hub has the single fixes of Fix it. */
-    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'>;
+    hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+      Partial<Pick<HubStore, 'rfStatus'>>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -155,6 +157,7 @@
       {/each}
     </div>
   {/if}
+  {#if !expanded.current}{@render editRemotes()}{/if}
 </div>
 
 <SwitchActivitySheet
@@ -174,6 +177,7 @@
 </Sheet>
 
 {#snippet moreActions()}
+  {#if expanded.current}{@render editRemotes()}{/if}
   {#if canEdit}
     <Button
       variant="tonal"
@@ -184,6 +188,10 @@
     </Button>
   {/if}
   {#if canFix && expanded.current}{@render fix()}{/if}
+{/snippet}
+
+{#snippet editRemotes()}
+  {#if canEdit}<EditRemotes status={hub.rfStatus} activityId={activity.id} />{/if}
 {/snippet}
 
 {#snippet fix()}

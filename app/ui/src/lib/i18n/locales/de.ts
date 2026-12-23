@@ -43,6 +43,7 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    hidden_devices: 'Ausgeblendete Geräte',
     ir_lab: 'IR-Labor',
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
@@ -121,7 +122,9 @@ const de: Catalog = {
     views: 'Geräteansichten',
     none: 'Auf diesem Hub gibt es noch keine Geräte.',
     all_hidden:
-      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „Im Tab Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „In Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+    hidden_count: 'Ausgeblendete Geräte ({count})',
+    none_hidden: 'Kein Gerät ist im Tab Geräte ausgeblendet.',
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
@@ -901,6 +904,7 @@ const de: Catalog = {
       'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
+    edit: 'Fernbedienungen bearbeiten',
     rename_layer: 'Umbenennen',
     rename_layer_title: 'Ebene {name} umbenennen',
     layer_name: 'Name der Ebene',
@@ -960,7 +964,6 @@ const de: Catalog = {
     clear_map_title: 'Belegung von Slot {slot} löschen?',
     clear_map_message:
       'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
-    slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
     no_buttons: 'Keine Tasten zugewiesen.',
@@ -1625,7 +1628,6 @@ const de: Catalog = {
     double_press_longer: 'Längeres Doppeldruck-Fenster',
     load_failed: 'Die Einstellungen dieser Fernbedienung konnten nicht gelesen werden.',
     no_remote: 'Keine Fernbedienung in Slot {slot}.',
-    no_settings: 'Diese Fernbedienung hat keinen Bildschirm und daher keine Einstellungen.',
     activities: 'Aktivitäten',
     language: 'Sprache',
     confirm_activity: 'Aktivitätswechsel bestätigen',
@@ -1689,7 +1691,6 @@ const de: Catalog = {
     system: 'System',
     debug: 'Energie-Debug-Protokoll',
     debug_detail: 'Wird auf der Fernbedienung in /tmp/power_debug.log geschrieben',
-    save: 'Speichern und senden',
     saved:
       'Gespeichert. Eine Fernbedienung im Ruhezustand erhält die Einstellungen beim Aufwachen.',
     save_failed: 'Die Einstellungen wurden nicht gespeichert: {error}',
@@ -2025,7 +2026,6 @@ const de: Catalog = {
     edit_name: '{name} bearbeiten',
     buttons: 'Tasten',
     buttons_name: 'Tasten von {name}',
-    buttons_remote: 'Tasten von {name} auf welcher Fernbedienung?',
     change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
     duplicate_name: '{name} duplizieren',
@@ -2579,6 +2579,7 @@ const de: Catalog = {
     rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
     rolled_back_starts:
       'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_files: 'Nicht alle Dateien der neuen Version konnten installiert werden.',
     rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
     rolled_back_lost:
       'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',
