@@ -10,6 +10,10 @@
 #                                 boot from U-Boot (loady/loadb to 0x81000000, bootm 0x81000000).
 #   harmony-hub-recovery.uImage   same kernel with Dropbear SSH + USB NCM gadget in RAM, for
 #                                 serial recovery (requires BUSYBOX; uses RECOVERY_DROPBEAR).
+#   harmony-hub-usb.uImage        same kernel booted from a USB stick by U-Boot-NG (harmony.usb=):
+#                                 init.c, BusyBox, the USB host and storage drivers and
+#                                 build/kernel6/usb_root.sh in RAM (requires BUSYBOX;
+#                                 tools/install_usb_boot.py puts it on the stick)
 #   modules.tar.gz, config, System.map, Module.symvers
 #   kernel6-modules.tgz           the modules of the Hub's root file system (build/kernel6/modules.list
 #                                 + needs), with one modules.dep for them and the packages' modules
@@ -282,6 +286,36 @@ tr -d '\r' < "$SRC/initramfs_init" > initramfs-init
 build_with_initramfs "$WORK/initramfs.list" "$OUT_DIR/harmony-hub-initramfs.uImage" "Linux-$KVER-harmony-initramfs"
 
 echo "harmony-hub-initramfs.uImage: $(stat -c %s "$OUT_DIR/harmony-hub-initramfs.uImage") bytes (RAM boot only)"
+
+echo "=== Building the USB boot image ==="
+# The drivers of usb_root.sh with what they need (modules.dep), as the recovery image does
+rm -rf usbmod && mkdir -p "usbmod/lib/modules/$KREL"
+(cd "modroot/lib/modules/$KREL" && \
+    for name in phy-ath79-usb ci_hdrc_usb2 usb-storage sd_mod ext4 loop; do
+        line=$(grep "/${name}\.ko:" modules.dep) || { echo "Error: ${name}.ko not in modules.dep" >&2; exit 1; }
+        echo "${line%%:*}"
+        echo "${line#*:}" | tr ' ' '\n' | grep . || true
+    done | sort -u | while read -r m; do
+        mkdir -p "$WORK/usbmod/lib/modules/$KREL/$(dirname "$m")"
+        cp "$m" "$WORK/usbmod/lib/modules/$KREL/$m"
+    done)
+cp "modroot/lib/modules/$KREL/modules.dep" "modroot/lib/modules/$KREL"/modules.builtin* \
+    "modroot/lib/modules/$KREL/modules.alias" "usbmod/lib/modules/$KREL/"
+tr -d '\r' < "$SRC/usb_root.sh" > usb-root-sh
+tr -d '\r' < "$SRC/modprobe.sh" > usb-modprobe
+{
+    for d in /bin /sbin /dev /proc /sys /tmp /usb /rom /cache /newroot /lib /lib/modules; do echo "dir $d 755 0 0"; done
+    echo "nod /dev/console 600 0 0 c 5 1"
+    echo "file /init $WORK/flash-init 755 0 0"
+    echo "file /usb_root.sh $WORK/usb-root-sh 755 0 0"
+    echo "file /bin/busybox $BUSYBOX 755 0 0"
+    echo "slink /bin/sh busybox 777 0 0"
+    echo "file /sbin/modprobe $WORK/usb-modprobe 755 0 0"
+    (cd usbmod && find "lib/modules/$KREL" -type d | sort | sed 's|^|dir /|; s|$| 755 0 0|')
+    (cd usbmod && find "lib/modules/$KREL" -type f | sort | sed "s|.*|file /& $WORK/usbmod/& 644 0 0|")
+} > usb.list
+build_with_initramfs "$WORK/usb.list" "$OUT_DIR/harmony-hub-usb.uImage" "Linux-$KVER-harmony-usb"
+echo "harmony-hub-usb.uImage: $(stat -c %s "$OUT_DIR/harmony-hub-usb.uImage") bytes (USB stick boot)"
 
 if [ -f "$RECOVERY_DROPBEAR" ]; then
     echo "=== Building the emergency recovery image ==="

@@ -392,6 +392,8 @@ done
 pressed() { [ "$(cat /sys/class/input/input0/button 2>/dev/null)" = 1 ]; }
 UBOOTNG=0
 grep -q '"u-boot-ng"' /proc/mtd 2>/dev/null && UBOOTNG=1
+# booted from a USB stick by U-Boot-NG (its flash partitions read-only, no "u-boot-ng" among them)
+grep -q 'harmony.usb=' /proc/cmdline && UBOOTNG=1
 if [ $UBOOTNG = 0 ] && pressed; then
     i=0
     while [ $i -lt 10 ] && pressed; do sleep 0.5; i=$((i + 1)); done

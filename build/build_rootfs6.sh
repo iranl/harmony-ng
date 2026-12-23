@@ -146,7 +146,7 @@ else
 fi
 
 # boot and helper scripts
-for f in rc.sh modprobe.sh udhcpc.sh usb_gadget.sh usb_storage.sh; do
+for f in rc.sh modprobe.sh udhcpc.sh usb_gadget.sh usb_storage.sh usb_boot.sh; do
     tr -d '\r' < "$SRC/$f" > "usr/lib/kernel6/$f"
     chmod 755 "usr/lib/kernel6/$f"
 done
