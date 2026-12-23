@@ -95,6 +95,10 @@ function Get-PnpDevice {
     [pscustomobject]@{ InstanceId = '%(device)s'; FriendlyName = 'USB Serial Device (COM5)'; Class = '%(cls)s';
                        Status = 'OK'; Problem = 'CM_PROB_NONE' }
 }
+function Get-PnpDeviceProperty {
+    [CmdletBinding()] param($InstanceId, $KeyName)
+    [pscustomobject]@{ KeyName = $KeyName; Data = @(%(compat)s) }
+}
 $global:bound = %(bound_before)s
 function Get-NetAdapter {
     if ($global:bound) {
@@ -127,17 +131,21 @@ namespace HarmonyNg {
 '@
 """
 DEVICE = r"USB\VID_0525&PID_A4A2\5&1A2B3C4D&0&1"
+# An interface of the remote in USB HID mode (046D:C12B) with no driver: not its USB network
+HID_CHILD = r"USB\VID_046D&PID_C12B&MI_01\6&2B3C4D5E&0&0001"
+HID_COMPAT = "'USB\\Class_03&SubClass_00&Prot_00', 'USB\\Class_03&SubClass_00', 'USB\\Class_03'"
+RNDIS_COMPAT = "'USB\\Class_E0&SubClass_01&Prot_03', 'USB\\Class_E0&SubClass_01', 'USB\\Class_E0'"
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "no PowerShell")
 class Driver(unittest.TestCase):
     def run_script(self, arch: str = "ARM64", cpu: int = 12, cls: str = "Ports", bind_rc: int = 0,
-                   pnputil: int = 0) -> tuple[int, list[str], str]:
+                   pnputil: int = 0, device: str = DEVICE, compat: str = "") -> tuple[int, list[str], str]:
         with tempfile.TemporaryDirectory() as tmp:
             # the fake binder sets the adapter up once it is called (the bound flag is read by Get-NetAdapter)
             binder_sets = "$global:bound = $true; " if bind_rc == 0 else ""
-            fakes = FULL_FAKES % {"arch": arch, "cpu": cpu, "root": tmp, "pnputil": pnputil, "device": DEVICE,
-                                  "cls": cls, "bound_before": "$true" if cls == "Net" else "$false",
+            fakes = FULL_FAKES % {"arch": arch, "cpu": cpu, "root": tmp, "pnputil": pnputil, "device": device,
+                                  "cls": cls, "compat": compat, "bound_before": "$true" if cls == "Net" else "$false",
                                   "remote": REMOTE, "bind_rc": bind_rc}
             lines = SCRIPT.read_text(encoding="utf-8").splitlines()
             at = next(i for i, line in enumerate(lines) if line.startswith(ADMIN_CHECK))
@@ -165,6 +173,21 @@ class Driver(unittest.TestCase):
         self.assertEqual((rc, changes), (3, [f"CHANGE bind {DEVICE} netrndis.inf"]))
         self.assertIn("Remote NDIS Compatible Device", out)
         self.assertIn("netrndis.inf", out)
+
+    def test_a_logitech_node_that_is_no_rndis_function_is_left_alone(self):
+        """046D:C12B is also the remote in USB HID mode (and C132 the Pro 2400 Hub): a driverless interface
+        whose compatible ids show no RNDIS function gets no restart, removal or driver"""
+        for arch, cpu in (("ARM64", 12), ("AMD64", 9)):
+            with self.subTest(arch=arch):
+                rc, changes, out = self.run_script(arch=arch, cpu=cpu, cls="", device=HID_CHILD, compat=HID_COMPAT)
+                pnputil = ["CHANGE pnputil /add-driver"] if arch == "AMD64" else []
+                self.assertEqual((rc, changes), (0, pnputil))
+                self.assertNotIn("Detected remote hardware", out)
+
+    def test_a_logitech_rndis_function_is_bound(self):
+        rc, changes, _ = self.run_script(cls="", device=HID_CHILD, compat=RNDIS_COMPAT)
+        self.assertEqual((rc, changes), (0, ["CHANGE add 192.168.2.2/24 on 3 gateway=",
+                                             f"CHANGE bind {HID_CHILD} netrndis.inf"]))
 
     def test_x64_uses_the_bundled_driver(self):
         """The remote bound already: pnputil adds the package but installs it nowhere (259), which is no

@@ -272,6 +272,25 @@ function Install-InboxRndis([string]$InstanceId) {
     return $false
 }
 
+# A Logitech id (046D) also names the remote in USB HID mode and the Pro 2400 Hub: one of their
+# nodes is the USB network only when its compatible ids show an RNDIS function.
+$rndisCompatibleIds = @(
+    "USB\Class_E0&SubClass_01&Prot_03",
+    "USB\Class_EF&SubClass_04&Prot_01",
+    "USB\Class_02&SubClass_02&Prot_FF",
+    "USB\MS_COMP_RNDIS"
+)
+
+function Test-RndisFunction([string]$InstanceId) {
+    $prop = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName "DEVPKEY_Device_CompatibleIds" -ErrorAction SilentlyContinue
+    foreach ($id in @($prop.Data)) {
+        foreach ($rndis in $rndisCompatibleIds) {
+            if ([string]$id -like "$rndis*") { return $true }
+        }
+    }
+    return $false
+}
+
 function Write-ManualRndisSteps {
     Write-Host ""
     Write-Host "[!] Bind Windows' own RNDIS driver to the remote by hand:" -ForegroundColor Yellow
@@ -294,7 +313,8 @@ if (-not $AdapterGuid) {
     # Remote USB ids: the gadget of the stock and the 6.18 system (0525:A4A2), older gadgets, and the
     # Logitech ids of a remote whose USB network is part of its composite device. Only a device bound as
     # a network adapter, as a serial port (COM), or to no driver at all is the USB network: never the
-    # remote's HID function or its composite parent.
+    # remote's HID function or its composite parent. A Logitech id node must also be an RNDIS function
+    # (Test-RndisFunction): the same ids name the remote in USB HID mode and the Pro 2400 Hub.
     $hardwareIds = @(
         "USB\VID_0525&PID_A4A2",
         "USB\VID_050D&PID_010D",
@@ -365,7 +385,8 @@ if (-not $AdapterGuid) {
 
     foreach ($hwId in $hardwareIds) {
         $devices = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
-            $_.InstanceId -like "*$hwId*" -and $networkClasses -contains [string]$_.Class
+            $_.InstanceId -like "*$hwId*" -and $networkClasses -contains [string]$_.Class -and
+            ($hwId -notlike "USB\VID_046D&*" -or (Test-RndisFunction $_.InstanceId))
         })
         foreach ($dev in $devices) {
             $gadgetFound = $true
@@ -391,6 +412,13 @@ if (-not $AdapterGuid) {
                     $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
                 }
                 $bound = ($recheck -and $recheck.Class -eq "Net" -and "$($recheck.Problem)" -eq "CM_PROB_NONE")
+                # The bundled driver may take a few seconds more to bind: wait before Windows' own
+                # driver is put over it
+                for ($wait = 0; -not $bound -and $wait -lt 5; $wait++) {
+                    Start-Sleep -Seconds 1
+                    $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
+                    $bound = ($recheck -and $recheck.Class -eq "Net" -and "$($recheck.Problem)" -eq "CM_PROB_NONE")
+                }
             }
 
             # Windows on ARM, or a device the bundled driver does not match: Windows' own RNDIS driver

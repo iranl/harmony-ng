@@ -497,7 +497,7 @@ const es: InstallerCatalog = {
       remote_driver:
         'Instale el controlador (Windows pide derechos de administrador) y vuelva a ejecutar la instalación.',
       remote_driver_manual:
-        'Windows no pudo instalar por sí solo el controlador de la red USB del mando (Windows on ARM no tiene ninguno para él). En el Administrador de dispositivos, haga clic derecho en el mando (un dispositivo serie USB o puerto COM, o un dispositivo con un signo de advertencia) y elija Actualizar controlador > Buscar controladores en mi equipo > Elegir en una lista de controladores disponibles en el equipo > Adaptadores de red > Microsoft > Remote NDIS Compatible Device, y confirme. Si la lista no tiene Adaptadores de red, use Usar disco y abra C:\\Windows\\INF\\netrndis.inf. Después vuelva a ejecutar la instalación.',
+        'Windows no pudo instalar por sí solo el controlador de la red USB del mando. En el Administrador de dispositivos, haga clic derecho en el mando (un dispositivo serie USB o puerto COM, o un dispositivo con un signo de advertencia) y elija Actualizar controlador > Buscar controladores en mi equipo > Elegir en una lista de controladores disponibles en el equipo > Adaptadores de red > Microsoft > Remote NDIS Compatible Device, y confirme. Si la lista no tiene Adaptadores de red, use Usar disco y abra C:\\Windows\\INF\\netrndis.inf. Después vuelva a ejecutar la instalación.',
       remote_no_ssh:
         'Ejecute la instalación en el ordenador que abrió este mando: tiene su clave SSH.',
       remote_address_windows:

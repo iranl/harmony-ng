@@ -380,7 +380,7 @@ class Installer(ToolSteps):
                     "on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device. When the list "
                     "has no Network adapters, use Have Disk and open C:\\Windows\\INF\\netrndis.inf.",
                     text("hint.remote_driver_manual", "Windows could not install the remote's USB network driver by "
-                         "itself (Windows on ARM has none for it). In Device Manager, right-click the remote (a USB "
+                         "itself. In Device Manager, right-click the remote (a USB "
                          "serial device or COM port, or a device with a warning sign), then Update driver > Browse my "
                          "computer for drivers > Let me pick from a list of available drivers on my computer > "
                          "Network adapters > Microsoft > Remote NDIS Compatible Device, and confirm. When the list "
