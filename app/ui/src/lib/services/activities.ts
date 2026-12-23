@@ -63,6 +63,54 @@ export function resendActivity(http: ActivitiesHttp, id: string): Promise<Activi
   return http.post<ActivityHelpResponse>('/api/activity/help', { activity: id });
 }
 
+/** docs/API.md 4.11. `needed` is null when the device's state cannot tell. */
+export interface ActivityHelpDevice {
+  id: string;
+  name: string;
+  /** `assumed` without a state source. */
+  source: string;
+  power: {
+    expected: 'on';
+    /** Null without a state source. */
+    observed: 'on' | 'off' | 'unknown' | null;
+    kind: 'discrete' | 'toggle' | 'always_on' | 'none' | (string & {});
+    needed: boolean | null;
+  };
+  /** Null when the activity selects no input of the device. */
+  input: {
+    expected: string;
+    command: string;
+    observed: string | null;
+    needed: boolean | null;
+  } | null;
+}
+
+export interface ActivityHelpList {
+  activity: string;
+  name: string;
+  running: boolean;
+  devices: ActivityHelpDevice[];
+}
+
+export type ActivityFix = 'power' | 'input';
+
+/** docs/API.md 4.11: what the activity expects of each device, and what its state shows. */
+export function getActivityHelp(http: ActivitiesHttp, id: string): Promise<ActivityHelpList> {
+  return http.get<ActivityHelpList>(`/api/activity/help?activity=${encodeURIComponent(id)}`);
+}
+
+/**
+ * docs/API.md 4.11: one fix for one device of the running activity. `power` sends a toggle too,
+ * whatever the state says: the user says the device is off.
+ */
+export function fixActivityDevice(
+  http: ActivitiesHttp,
+  device: string,
+  fix: ActivityFix,
+): Promise<{ state: 'started' | 'running' | 'nothing_to_send' | 'sent' }> {
+  return http.post('/api/activity/help/fix', { device, fix });
+}
+
 /**
  * docs/API.md 4.4a: 1 to 240 minutes starts the timer, 0 cancels it. With `activity`, the Hub
  * refuses the start (409) once another activity runs, so a pick made on an old screen never
