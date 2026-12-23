@@ -1134,6 +1134,9 @@ void render_sync_overlay(void) {
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
+       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
+    theme_select_fonts(page, false);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1150,6 +1153,7 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
 
 /* The app runtime (remote_plugin_app.c); the host renderer (tools/remote_render) has none and
