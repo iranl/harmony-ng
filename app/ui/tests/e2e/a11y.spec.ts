@@ -9,6 +9,7 @@ import { a11yHub } from './support/a11y-hub.ts';
  */
 const screens: Record<string, string> = {
   '/remote': 'TV · On',
+  '/remote/edit/1001': 'Add a section',
   '/activities': 'Listen to Music',
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',
@@ -118,14 +119,13 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         page,
       }) => {
         await a11yHub(page);
-        await page.goto('/#/remote');
-        await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-        await page.getByRole('button', { name: 'Add a button' }).click();
-        await page.getByRole('button', { name: /^Command / }).click();
-        await expect(page.getByRole('option', { selected: true })).toBeVisible();
+        await page.goto('/#/remote/edit/1001');
+        await page.getByRole('button', { name: /^HDMI 1,/ }).click();
+        const list = page.getByRole('listbox');
+        await expect(list.getByRole('option', { selected: true })).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
-        await page.getByRole('combobox', { name: 'Search commands' }).fill('power');
-        await expect(page.getByRole('option', { name: /PowerToggle/ })).toBeVisible();
+        await page.getByRole('combobox', { name: 'Search commands' }).fill('toggle');
+        await expect(list.getByRole('option', { name: /PowerToggle/ }).first()).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
       });
 

@@ -4338,7 +4338,8 @@ Every client sends back all of `layouts`, with the records it does not know as i
   empty or a button: `deviceId`, `command`, `label`, `variant` (colour: `primary` blue, `accent`
   green, `warning` yellow, `danger` red) and `holdRepeat`.
 - `web_activity_<id>`: the remote of the new web app. While an activity has none, that app makes its
-  remote from the legacy layout; `{}` is the app's default, whatever the legacy layout.
+  remote from the legacy layout; `{}` is the app's default, whatever the legacy layout. The new app
+  writes these records only, and sends the legacy ones back as it read them.
   `web_device_<id>` is reserved for the same record of a device.
 
 ```json
