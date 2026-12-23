@@ -995,6 +995,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
               <label for="pairModalHost" id="pairModalHostLabel" style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;"></label>
               <input id="pairModalHost" class="form-control" type="text" placeholder="192.168.1.50" />
             </div>
+            <div id="pairStep1Status" class="muted mini" style="display: none; margin-bottom: 10px;"></div>
             <div id="pairStep1Error" style="display: none; color: var(--danger); font-size: 12px; margin-bottom: 10px;"></div>
             <div style="display: flex; justify-content: flex-end; gap: 8px;">
               <button type="button" class="btn btn-sm btn-outline" id="pairModalCancelBtn">${t('cancel')}</button>
@@ -1049,7 +1050,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const needsHost = modal._pairNeedsHost;
         const host = needsHost ? modal.querySelector('#pairModalHost').value.trim() : '';
         const errEl = modal.querySelector('#pairStep1Error');
+        const statusEl = modal.querySelector('#pairStep1Status');
         errEl.style.display = 'none';
+        statusEl.style.display = 'none';
         if (needsHost && !host) {
           errEl.textContent = t('plg_pair_host_required');
           errEl.style.display = 'block';
@@ -1080,8 +1083,14 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
               throw new Error(error);
             }
             if (res?.stage === 'done') {
-              const msg = res.message || (isConfirm ? t('plg_paired_toast') : t('plg_listen_done'));
-              modal.querySelector('#pairSuccessMsg').textContent = msg;
+              // No device form here: nothing was filled in, so show the
+              // values the plugin found for the user to copy into a device.
+              const found = Object.entries(res.config || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+              const msg = res.message || t('plg_paired_desc');
+              const successEl = modal.querySelector('#pairSuccessMsg');
+              successEl.style.whiteSpace = 'pre-line';
+              successEl.textContent = found ? `${msg}\n\n${found}` : msg;
+              statusEl.style.display = 'none';
               modal.querySelector('#pairStep1').style.display = 'none';
               modal.querySelector('#pairStep3').style.display = 'block';
               if (modal._statusId) {
@@ -1094,18 +1103,25 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
             if (left <= 0) {
               throw new Error(isConfirm ? t('plg_confirm_timeout') : '');
             }
+            statusEl.textContent = res?.message ? `${res.message} (${left} s)`
+              : (isConfirm ? tf('plg_confirm_running', { s: left }) : tf('plg_listen_running', { s: left }));
+            statusEl.style.display = 'block';
             await new Promise(r => setTimeout(r, 1000));
             if (modal._pairPollGen !== pollGen) return;
             res = await this.client.pairPlugin(modal._currentPluginId, 'status', host);
           }
         } catch (err) {
+          if (modal._pairPollGen !== pollGen) return;
+          statusEl.style.display = 'none';
           errEl.textContent = isListen
             ? tf('plg_listen_failed', { error: err.message })
             : tf('plg_pairing_failed', { error: err.message });
           errEl.style.display = 'block';
         } finally {
-          startBtn.disabled = false;
-          startBtn.textContent = modal._startBtnLabel || t('plg_start_pairing');
+          if (modal._pairPollGen === pollGen) {
+            startBtn.disabled = false;
+            startBtn.textContent = modal._startBtnLabel || t('plg_start_pairing');
+          }
         }
       });
 
@@ -1172,6 +1188,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     modal.querySelector('#pairModalHostWrap').style.display = modal._pairNeedsHost ? '' : 'none';
     modal.querySelector('#pairModalPrompt').textContent = promptText;
     modal.querySelector('#pairModalStartBtn').textContent = btnLabelText;
+    modal.querySelector('#pairModalStartBtn').disabled = false;
     modal.querySelector('#pairSuccessMsg').textContent = t('plg_paired_desc');
     const pinInput = modal.querySelector('#pairModalPin');
     pinInput.maxLength = pinLen;
@@ -1187,6 +1204,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     modal.querySelector('#pairStep2').style.display = 'none';
     modal.querySelector('#pairStep3').style.display = 'none';
     modal.querySelector('#pairStep1Error').style.display = 'none';
+    modal.querySelector('#pairStep1Status').style.display = 'none';
     modal.style.display = 'flex';
     if (!modal._pairNeedsHost || effHost) {
       modal.querySelector('#pairModalStartBtn').focus();
