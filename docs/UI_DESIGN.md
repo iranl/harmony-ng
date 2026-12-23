@@ -258,8 +258,8 @@ Top to bottom:
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
-   On compact windows the strip is one row that scrolls sideways, by keyboard too, and the D-pad
-   gives back its height, so the keypad stays in view.
+   On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
+   end while there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
    Touchpad (apps with touch input).
 4. **Keypad:** transport row (rewind, play, pause, forward, more), D-pad ring with OK, a VOL
