@@ -69,7 +69,7 @@ done
 emcc "${flags[@]}" "${rf[@]}" -c "$R/remote_rf.c" -o rf.o
 sources=(motion.o "$R"/remote_{fb,config,ui,ui_activities,ui_devices,ui_numpad,ui_favorites,ui_gestures,ui_settings,nav,ui_pairing,ui_menu,ui_help,ui_sleep,ui_activity,link,rf_ota,i18n,theme,ui_scroll}.c
          payload/source/{remote_stock_icons,sha256,cJSON}.c "$H/render_state.c" /sim/host.c state.o input.o rf.o)
-for src in "$R"/remote_{ui_netpair,layouts,ui_btpair}.c; do
+for src in "$R"/remote_{ui_netpair,layouts,ui_btpair,ui_steps}.c; do
     if [[ -f "$src" ]]; then sources+=("$src"); fi
 done
 # Remote plugins (themes and apps): remote_input.c, remote_rf.c and the Settings actions call them

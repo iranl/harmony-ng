@@ -339,6 +339,22 @@ typedef enum {
     STR_APPS_NONE,
     STR_APP_FAILED,
     STR_CAT_APPS_DESC,
+
+    /* The step of a running switch, and the single fixes of Help */
+    STR_STEP_WAITING,
+    STR_STEP_SENT,
+    STR_STEP_ACKED,
+    STR_STEP_VERIFIED,
+    STR_STEP_SKIPPED,
+    STR_STEP_FAILED,
+    STR_STEP_ASK,
+    STR_WHY_ALREADY_ON,
+    STR_WHY_ALREADY_OFF,
+    STR_WHY_ALREADY_SET,
+    STR_WHY_NO_ANSWER,
+    STR_WHY_NOT_CONNECTED,
+    STR_WHY_REFUSED,
+    STR_WHY_NOT_CONFIRMED,
     STR_COUNT
 } remote_str_id_t;
 

@@ -931,6 +931,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_STEP_STATE:
+            ui_steps_on_frame(f);
+            break;
+
         case RF_MSG_HELP_STATUS: {
             ui_help_on_status(f);
             if (f->flags & RF_FLAG_ACK_REQ) {

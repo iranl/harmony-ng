@@ -797,7 +797,7 @@ void send_version_report_rf(void) {
      * API, payload[11]: the theme package API (0 on the stock kernel). payload[8] belongs to
      * another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
     payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | remote_ir_caps()) >> 16);
-    payload[9] = RF_CAP9_DEVICE_ICONS;
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);

@@ -577,6 +577,34 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
     /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
     { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
+    /* STR_STEP_WAITING: the step of a running switch: sent, its result is waited for */
+    { "Waiting for an answer", "Warte auf Antwort", "Attend une reponse", "Wacht op antwoord", "Espera respuesta", "Attende risposta", "ממתין לתשובה" },
+    /* STR_STEP_SENT */
+    { "Sent", "Gesendet", "Envoye", "Verzonden", "Enviado", "Inviato", "נשלח" },
+    /* STR_STEP_ACKED: the device, or its transport, said it took the command */
+    { "Received", "Empfangen", "Recu", "Ontvangen", "Recibido", "Ricevuto", "התקבל" },
+    /* STR_STEP_VERIFIED: the device's state shows the result */
+    { "Confirmed", "Bestaetigt", "Confirme", "Bevestigd", "Confirmado", "Confermato", "אושר" },
+    /* STR_STEP_SKIPPED */
+    { "Skipped", "Uebersprungen", "Ignore", "Overgeslagen", "Omitido", "Saltato", "דולג" },
+    /* STR_STEP_FAILED */
+    { "Failed", "Fehlgeschlagen", "Echec", "Mislukt", "Fallo", "Non riuscito", "נכשל" },
+    /* STR_STEP_ASK: the step failed and the Hub asks what to do; the question is answered in an app */
+    { "Failed: answer in the app", "Fehler: Antwort in der App", "Echec : repondez dans l'app", "Mislukt: antwoord in de app", "Fallo: responda en la app", "Errore: rispondi nell'app", "נכשל: ענה באפליקציה" },
+    /* STR_WHY_ALREADY_ON */
+    { "already on", "schon an", "deja allume", "al aan", "ya encendido", "gia acceso", "כבר פועל" },
+    /* STR_WHY_ALREADY_OFF */
+    { "already off", "schon aus", "deja eteint", "al uit", "ya apagado", "gia spento", "כבר כבוי" },
+    /* STR_WHY_ALREADY_SET */
+    { "already set", "schon gewaehlt", "deja choisie", "al gekozen", "ya elegida", "gia scelto", "כבר נבחר" },
+    /* STR_WHY_NO_ANSWER */
+    { "no answer", "keine Antwort", "pas de reponse", "geen antwoord", "sin respuesta", "nessuna risposta", "אין תשובה" },
+    /* STR_WHY_NOT_CONNECTED */
+    { "not connected", "nicht verbunden", "non connecte", "niet verbonden", "sin conexion", "non connesso", "לא מחובר" },
+    /* STR_WHY_REFUSED */
+    { "refused", "abgelehnt", "refuse", "geweigerd", "rechazado", "rifiutato", "נדחה" },
+    /* STR_WHY_NOT_CONFIRMED: the device's state says otherwise */
+    { "not confirmed", "nicht bestaetigt", "non confirme", "niet bevestigd", "no confirmado", "non confermato", "לא אושר" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */
