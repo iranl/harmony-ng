@@ -8,6 +8,8 @@ root's SSH keys.
 3  an admin session and Basic login add and remove keys; the file has mode 0600
 4  an operator (role user) gets 403 on every method
 5  while authentication is off, adding and removing answer 403
+6  a first key that is not Ed25519 is refused with 409: it would end the password login, and the
+   Hub's SSH server takes Ed25519 only
 
 The file is a temporary one (HARMONY_AUTHORIZED_KEYS), never the host's.
 """
@@ -43,6 +45,14 @@ KEY1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlxnKJUyEfORZgIsnWAFutSSY7yDZtKgfWh
 FP1 = "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
 KEY2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID8ANsRz0sa7zp2505InbtKU6qVC2i43tb+QQjGVxM5r second"
 FP2 = "SHA256:hQ3AY11Ww5Smq4oIvxEBjpOGI62UgrEqOSFCzaiwDss"
+RSA_KEY = (
+    "ssh-rsa "
+    "AAAAB3NzaC1yc2EAAAADAQABAAABAQDrCAwYoqBlTcDhOipl8nyaT685+m4v8PDYt5efhayrvSsd9gNpBNN4F6Qhd/QU5AbS"
+    "MvtyG1m2ldiHgdY7LXqTYqHxJHesQTM5IAfXxE2uP2IUMopbyA1B2+7AzuXMnXGU3Lct3tYJzj79S7ryQ1lo7x459o2FR9x/"
+    "JYZYZbfkhcWxU0MoTL28G3LYm0h+QgzajOJ0ZNMXGei42Wm2LOmHtIxKc3ZUG0LBSFRY1pajgMGJWlBYB/l1bqVmj+W1/8yo"
+    "5gBT0/nGOM0sOcRNYvoN2E4ZatolgdwouI/P/N6Bb5c2tbcbVr3RCqSzkCZaynrn5zyrabqScg/sfIYdSaRn"
+    " test-rsab2048"
+)
 
 
 def check(cond, name, detail=""):
@@ -163,6 +173,16 @@ def main():
             check(st == 403, "4  an operator cannot list", str(st))
             st, _ = call("POST", "/api/ssh-keys", {"key": KEY1}, G)
             check(st == 403, "4  an operator cannot add", str(st))
+
+            print("[-] 6  no RSA or ECDSA key first")
+            with open(keys, "w") as f:
+                f.write("# no key yet\n")
+            st, r = call("POST", "/api/ssh-keys", {"key": RSA_KEY}, A)
+            check(st == 409 and "Ed25519 key first" in str((r or {}).get("error", "")),
+                  "6  an RSA key into a file without an Ed25519 key is 409", "%s %s" % (st, r))
+            check(read(keys) == "# no key yet\n", "6  the file is left alone")
+            with open(keys, "w") as f:
+                f.write(KEY2 + "\n")
 
         print("[-] 5  authentication off")
         with HubHarness(port=PORT, host=HOST, env=env, extra_config_files={"users.json": USERS_OFF}):

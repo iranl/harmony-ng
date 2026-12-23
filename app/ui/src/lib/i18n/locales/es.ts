@@ -533,6 +533,8 @@ const es: Catalog = {
     keep_last: 'La última clave SSH se queda: añade otra primero.',
     keep_last_ed25519:
       'La última clave Ed25519 se queda: el servidor SSH del Hub solo acepta esas. Añade otra primero.',
+    ed25519_first:
+      'Añade primero una clave Ed25519: el servidor SSH del Hub solo acepta esas, y el inicio de sesión con contraseña termina en cuanto el archivo tiene una clave.',
   },
   access_check: {
     banner:

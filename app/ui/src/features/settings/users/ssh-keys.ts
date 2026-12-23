@@ -15,15 +15,20 @@ export const SERVER_KEY_TYPE = 'ssh-ed25519';
 
 /**
  * Why the Hub would refuse this pasted public key, as far as the page can tell: empty, more than
- * one line, or not starting with a key type it takes (key options included). Null when it may be
- * sent; the Hub checks the key data itself. One line break at the end is fine (a copied file).
+ * one line, not starting with a key type it takes (key options included), or not Ed25519 while
+ * `keys` holds no Ed25519 key (the first key ends the password login, and the Hub's SSH server
+ * takes Ed25519 only). Null when it may be sent; the Hub checks the key data itself. One line
+ * break at the end is fine (a copied file).
  */
-export function sshKeyProblem(typed: string): MessageKey | null {
+export function sshKeyProblem(typed: string, keys: readonly SshKey[] = []): MessageKey | null {
   const text = typed.replace(/\r?\n$/, '').trim();
   if (!text) return 'ssh_keys.key_required';
   if (/[\r\n]/.test(text)) return 'ssh_keys.key_one_line';
   const type = text.split(' ', 1)[0];
   if (!ADDABLE.includes(type)) return 'ssh_keys.key_type';
+  if (type !== SERVER_KEY_TYPE && !keys.some((k) => k.type === SERVER_KEY_TYPE)) {
+    return 'ssh_keys.ed25519_first';
+  }
   return null;
 }
 

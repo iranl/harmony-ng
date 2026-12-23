@@ -538,6 +538,8 @@ const fr: Catalog = {
     keep_last: 'La dernière clé SSH reste : ajoutez-en d’abord une autre.',
     keep_last_ed25519:
       'La dernière clé Ed25519 reste : le serveur SSH du Hub n’accepte que celles-ci. Ajoutez-en d’abord une autre.',
+    ed25519_first:
+      'Ajoutez d’abord une clé Ed25519 : le serveur SSH du Hub n’accepte que celles-ci, et la connexion par mot de passe cesse dès que le fichier contient une clé.',
   },
   access_check: {
     banner:

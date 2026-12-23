@@ -66,6 +66,7 @@ const char *ssh_key_result_text(int result) {
     case SSH_KEY_ERR_NOT_FOUND: return "No SSH key with this fingerprint";
     case SSH_KEY_ERR_LAST: return "This is the last SSH key: add another before removing it";
     case SSH_KEY_ERR_LAST_ED25519: return "This is the last Ed25519 key, the only type the Hub's SSH server takes: add another Ed25519 key before removing it";
+    case SSH_KEY_ERR_ED25519_FIRST: return "Add an Ed25519 key first: the Hub's SSH server takes only those, and its password login ends as soon as the file holds a key";
     case SSH_KEY_ERR_READ: return "The authorized_keys file cannot be read (or is larger than 64 KB)";
     case SSH_KEY_ERR_WRITE: return "The authorized_keys file could not be written (flash full?); it was left as it was";
     default: return "SSH key error";
@@ -78,7 +79,8 @@ int ssh_key_result_http_status(int result) {
     case SSH_KEY_ERR_DUPLICATE:
     case SSH_KEY_ERR_FULL:
     case SSH_KEY_ERR_LAST:
-    case SSH_KEY_ERR_LAST_ED25519: return 409;
+    case SSH_KEY_ERR_LAST_ED25519:
+    case SSH_KEY_ERR_ED25519_FIRST: return 409;
     case SSH_KEY_ERR_NOT_FOUND: return 404;
     case SSH_KEY_ERR_READ:
     case SSH_KEY_ERR_WRITE: return 500;
@@ -366,15 +368,15 @@ int ssh_keys_list_content(const char *content, struct ssh_key_entry *out, int ma
 struct find_ctx {
     const char *fp;
     int found;
+    int ed25519; /* Ed25519 keys in the file (options or not, as for a removal) */
 };
 
 static int find_line(const char *line, size_t len, void *vctx) {
     struct find_ctx *c = vctx;
     struct ssh_key_entry e;
-    if (ssh_key_parse_line(line, len, &e) == 0 && strcmp(e.fingerprint, c->fp) == 0) {
-        c->found = 1;
-        return 1;
-    }
+    if (ssh_key_parse_line(line, len, &e) != 0) return 0;
+    if (strcmp(e.type, "ssh-ed25519") == 0) c->ed25519++;
+    if (strcmp(e.fingerprint, c->fp) == 0) c->found = 1;
     return 0;
 }
 
@@ -384,9 +386,13 @@ int ssh_keys_add_content(const char *content, const char *canon_line, char **out
     if (!content) content = "";
     struct ssh_key_entry e;
     if (!canon_line || ssh_key_parse_line(canon_line, strlen(canon_line), &e) != 0) return SSH_KEY_ERR_BLOB;
-    struct find_ctx f = {e.fingerprint, 0};
+    struct find_ctx f = {e.fingerprint, 0, 0};
     each_line(content, find_line, &f);
     if (f.found) return SSH_KEY_ERR_DUPLICATE;
+    /* hub_sshd and rc.sh clear the unit id password and start Dropbear without password logins
+     * once the file holds any key line, and Dropbear takes only Ed25519 user keys: a first RSA or
+     * ECDSA key would lock the Hub */
+    if (strcmp(e.type, "ssh-ed25519") != 0 && f.ed25519 == 0) return SSH_KEY_ERR_ED25519_FIRST;
     if (ssh_keys_list_content(content, NULL, 0) >= SSH_KEYS_MAX) return SSH_KEY_ERR_FULL;
     size_t cl = strlen(content), ll = strlen(canon_line);
     int need_nl = cl > 0 && content[cl - 1] != '\n';

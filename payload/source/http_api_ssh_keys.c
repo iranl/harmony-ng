@@ -17,7 +17,18 @@
 /* 1 when the request calls with a personal access token (Authorization: Bearer pat_...), as
  * POST /api/auth/tokens-reset tells them apart */
 static int called_with_pat(const char *req) {
-    const char *hdr = req ? strcasestr(req, "Authorization:") : NULL;
+    if (!req) return 0;
+    /* Headers only: a line that starts with Authorization:, before the first blank line */
+    const char *end = strstr(req, "\r\n\r\n");
+    const char *end_lf = strstr(req, "\n\n");
+    if (!end || (end_lf && end_lf < end)) end = end_lf;
+    const char *hdr = NULL;
+    for (const char *p = strchr(req, '\n'); p && (!end || p < end); p = strchr(p + 1, '\n')) {
+        if (strncasecmp(p + 1, "Authorization:", 14) == 0) {
+            hdr = p + 1;
+            break;
+        }
+    }
     if (!hdr) return 0;
     hdr += 14;
     while (*hdr == ' ' || *hdr == '\t') hdr++;

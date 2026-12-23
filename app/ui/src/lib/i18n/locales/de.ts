@@ -542,6 +542,8 @@ const de: Catalog = {
     keep_last: 'Der letzte SSH-Schlüssel bleibt: Füge zuerst einen weiteren hinzu.',
     keep_last_ed25519:
       'Der letzte Ed25519-Schlüssel bleibt: Der SSH-Server des Hubs nimmt nur diese. Füge zuerst einen weiteren hinzu.',
+    ed25519_first:
+      'Füge zuerst einen Ed25519-Schlüssel hinzu: Der SSH-Server des Hubs nimmt nur diese, und die Anmeldung mit Passwort endet, sobald die Datei einen Schlüssel enthält.',
   },
   access_check: {
     banner:

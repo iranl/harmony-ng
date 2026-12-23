@@ -539,6 +539,8 @@ const en = {
     keep_last: 'The last SSH key stays: add another one first.',
     keep_last_ed25519:
       'The last Ed25519 key stays: the Hub’s SSH server takes only those. Add another one first.',
+    ed25519_first:
+      'Add an Ed25519 key first: the Hub’s SSH server takes only those, and its password login ends once the file holds a key.',
   },
   access_check: {
     banner: 'Sign-in was turned on: check the accounts and access tokens that could use the Hub.',

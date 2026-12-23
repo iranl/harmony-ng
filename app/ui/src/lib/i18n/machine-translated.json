@@ -2872,7 +2872,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "es": [
     "b25.typing",
@@ -5748,7 +5749,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "fr": [
     "b25.typing",
@@ -8625,7 +8627,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "it": [
     "b25.typing",
@@ -11501,7 +11504,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "nl": [
     "b25.typing",
@@ -14378,7 +14382,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "nb": [
     "b25.typing",
@@ -17351,7 +17356,8 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ],
   "nn": [
     "b25.typing",
@@ -20324,6 +20330,7 @@
     "ssh_keys.remove_message",
     "ssh_keys.removed",
     "ssh_keys.keep_last",
-    "ssh_keys.keep_last_ed25519"
+    "ssh_keys.keep_last_ed25519",
+    "ssh_keys.ed25519_first"
   ]
 }

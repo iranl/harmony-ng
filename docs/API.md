@@ -6090,12 +6090,17 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
   error says why), `409` for a key that is already in the file (also with another comment) or when
   it holds 32 keys, `500` when the file could not be read or written (it stays as it was).
   The Hub's own SSH server takes Ed25519 keys only (`build/build_minimal_dropbear.sh`): an RSA or
-  ECDSA key is stored, but logs in only with an SSH server that takes its type.
+  ECDSA key is stored, but logs in only with an SSH server that takes its type. While the file
+  holds no `ssh-ed25519` key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":
+  "Add an Ed25519 key first: ..."}`: once the file holds any key line, `hub_sshd` and `rc.sh` clear
+  the unit id password and start Dropbear without password logins, so that key would lock the Hub.
 - `DELETE /api/ssh-keys?fingerprint=SHA256:...` (also a JSON body `{"fingerprint"}`): removes every
   line of that key. Percent-encode the fingerprint (`+` as `%2B`, `/` as `%2F`); a `+` sent as is
   arrives as a space and is taken as `+`. Reply `{"ok": true, "fingerprint": "SHA256:..."}`. `400`
   without a fingerprint, `404` for one not in the file, `409` when no key would be left, or when it
   is the last `ssh-ed25519` key (the only type the Hub's SSH server takes): add another first.
+  Both rules count a key whose line starts with options (`command=`, `from=`, ...) as a key that
+  logs in, even though such a key may give no shell.
 
 ---
 

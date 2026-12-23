@@ -163,6 +163,16 @@ static void test_content(void) {
     rc = ssh_keys_add_content("", ED2_LINE, &out);
     CHECK(rc == SSH_KEY_OK && strcmp(out, ED2_LINE "\n") == 0, "add to an empty file");
     free(out);
+    /* The first key ends the password login and Dropbear takes Ed25519 only: no RSA/ECDSA first */
+    out = NULL;
+    CHECK(ssh_keys_add_content("", RSA_LINE, &out) == SSH_KEY_ERR_ED25519_FIRST && !out,
+          "an RSA key into an empty file is refused (it would lock the Hub)");
+    CHECK(ssh_keys_add_content("# only a comment\n" RSA_LINE "\n", P256_LINE, &out) == SSH_KEY_ERR_ED25519_FIRST && !out,
+          "an ECDSA key next to an RSA key only is refused");
+    CHECK(ssh_key_result_http_status(SSH_KEY_ERR_ED25519_FIRST) == 409, "the refusal is a 409");
+    rc = ssh_keys_add_content("ssh-ed25519 " ED_B64 " first\n", P256_LINE, &out);
+    CHECK(rc == SSH_KEY_OK && out, "an ECDSA key next to an Ed25519 key is added");
+    free(out);
 
     char *full = calloc(1, SSH_KEYS_MAX * 160);
     char line[160];

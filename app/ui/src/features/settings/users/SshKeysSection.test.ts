@@ -111,6 +111,13 @@ describe('the checks the page makes before asking the Hub (docs/API.md 11.8)', (
     expect(sshKeyProblem('no-pty ssh-ed25519 AAAA')).toBe('ssh_keys.key_type');
   });
 
+  it('asks for an Ed25519 key first, so the first key cannot lock the Hub', () => {
+    expect(sshKeyProblem('ssh-rsa AAAAB3Nza me@pc')).toBe('ssh_keys.ed25519_first');
+    expect(sshKeyProblem('ecdsa-sha2-nistp256 AAAAE2Vj', [rsa])).toBe('ssh_keys.ed25519_first');
+    expect(sshKeyProblem('ssh-rsa AAAAB3Nza me@pc', [laptop])).toBeNull();
+    expect(sshKeyProblem(pasted, [])).toBeNull();
+  });
+
   it('keeps the last key and the last Ed25519 key', () => {
     expect(sshKeyRemoveProblem([laptop], laptop)).toBe('ssh_keys.keep_last');
     expect(sshKeyRemoveProblem([laptop, rsa], laptop)).toBe('ssh_keys.keep_last_ed25519');

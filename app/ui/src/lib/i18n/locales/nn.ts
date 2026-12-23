@@ -538,6 +538,8 @@ const nn: Catalog = {
     keep_last: 'Den siste SSH-nøkkelen vert verande: legg til ein annan først.',
     keep_last_ed25519:
       'Den siste Ed25519-nøkkelen vert verande: SSH-tenaren til huben tek berre slike. Legg til ein annan først.',
+    ed25519_first:
+      'Legg til ein Ed25519-nøkkel først: SSH-tenaren til huben tek berre slike, og innlogging med passord sluttar så snart fila har ein nøkkel.',
   },
   access_check: {
     banner: 'Pålogging vart slått på: sjekk kontoane og tilgangstokena som kunne bruke huben.',

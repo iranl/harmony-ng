@@ -533,6 +533,8 @@ const nl: Catalog = {
     keep_last: 'De laatste SSH-sleutel blijft: voeg eerst een andere toe.',
     keep_last_ed25519:
       'De laatste Ed25519-sleutel blijft: de SSH-server van de Hub neemt alleen die. Voeg eerst een andere toe.',
+    ed25519_first:
+      'Voeg eerst een Ed25519-sleutel toe: de SSH-server van de Hub neemt alleen die, en inloggen met een wachtwoord stopt zodra het bestand een sleutel bevat.',
   },
   access_check: {
     banner:

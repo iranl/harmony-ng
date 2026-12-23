@@ -48,7 +48,7 @@
   let failure = $state<string | null>(null);
   let removing = $state<SshKey | null>(null);
 
-  const keyError = $derived(sshKeyProblem(text));
+  const keyError = $derived(sshKeyProblem(text, list?.keys ?? []));
   const canChange = $derived(list?.auth_enabled === true);
 
   async function load(): Promise<void> {

@@ -537,6 +537,8 @@ const it: Catalog = {
     keep_last: 'L’ultima chiave SSH resta: aggiungine prima un’altra.',
     keep_last_ed25519:
       'L’ultima chiave Ed25519 resta: il server SSH dell’Hub accetta solo queste. Aggiungine prima un’altra.',
+    ed25519_first:
+      'Aggiungi prima una chiave Ed25519: il server SSH dell’Hub accetta solo queste, e l’accesso con password termina appena il file contiene una chiave.',
   },
   access_check: {
     banner:

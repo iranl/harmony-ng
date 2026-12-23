@@ -535,6 +535,8 @@ const nb: Catalog = {
     keep_last: 'Den siste SSH-nøkkelen blir værende: legg til en annen først.',
     keep_last_ed25519:
       'Den siste Ed25519-nøkkelen blir værende: hubens SSH-server tar bare slike. Legg til en annen først.',
+    ed25519_first:
+      'Legg til en Ed25519-nøkkel først: hubens SSH-server tar bare slike, og pålogging med passord slutter så snart filen har en nøkkel.',
   },
   access_check: {
     banner: 'Pålogging ble slått på: sjekk kontoene og tilgangstokenene som kunne bruke huben.',

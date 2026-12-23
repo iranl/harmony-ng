@@ -48,6 +48,7 @@ enum ssh_key_result {
     SSH_KEY_ERR_LAST_ED25519 = 15, /* removing it would leave no Ed25519 key */
     SSH_KEY_ERR_READ = 16,       /* the file cannot be read, or is over SSH_KEYS_FILE_MAX */
     SSH_KEY_ERR_WRITE = 17,      /* the file could not be written (left as it was) */
+    SSH_KEY_ERR_ED25519_FIRST = 18, /* not Ed25519 while the file holds no Ed25519 key */
 };
 
 struct ssh_key_entry {
