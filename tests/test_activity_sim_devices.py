@@ -13,17 +13,16 @@ them, not at the log. A room with one device per transport and state source:
   POST /api/ir-send, and its state reaches GET /api/device-state
 - a start brings every device on and to its input; a switch leaves the shared device alone; a
   power off leaves every device off
-- the exit test of roadmap phase 3, as far as today's engine passes it:
+- the exit test of roadmap phase 3:
     an activity started twice in a row sends the power command once;
-    a device switched off by hand is switched on again: by Help, not yet by a new start;
+    a device switched off by hand is switched on again: by Help, by a new start and by a switch to
+    another activity that uses it, and its toggle is not sent when it has to go off;
     a failed step is shown with a repair: a step that could not be sent, one that its device
     refused, and one that was lost in a device with a state source
 - a start does not hang on devices that answer late or never, nor on a state source that stops
+- a step that is verified waits for the device's state, and is sent again when it was lost
 - a state that stays old after a command or from before it, and a Hub that restarts in the middle
   of a start, or between a start and its repair
-
-What only the state machine can pass is named by waits_for() with its roadmap task, and not
-checked: turn each into a check() with that task.
 """
 
 import os
@@ -36,7 +35,7 @@ from sim_devices import NEVER, SimDevice, SimRoom, done  # noqa: E402
 from wait_helpers import wait_for, wait_stable  # noqa: E402
 
 PORT = 9700
-WATCH, LISTEN, OFF = "30", "31", "-1"
+WATCH, LISTEN, GAME, OFF = "30", "31", "32", "-1"
 failures = []
 
 
@@ -46,16 +45,16 @@ def check(cond, name, detail=""):
         failures.append(name)
 
 
-def waits_for(task, what):
-    print("  WAITS for roadmap %s: %s" % (task, what))
+def step(device, command, **contract):
+    return dict({"type": "Command", "deviceId": device.id, "command": command}, **contract)
 
 
-def step(device, command):
-    return {"type": "Command", "deviceId": device.id, "command": command}
+def verified(device, command, condition, timeout_ms, **contract):
+    return step(device, command, complete="verified", verify={"condition": condition, "timeout_ms": timeout_ms}, **contract)
 
 
 class Room(SimRoom):
-    """The four devices above and two activities that share the Amp"""
+    """The four devices above, two activities that share the Amp, and one with verified steps"""
 
     def __init__(self, log_path, **options):
         self.tv = SimDevice("1", "TV", "ir", ["PowerToggle"], {"HDMI 1": "InputHdmi1", "HDMI 2": "InputHdmi2"},
@@ -71,6 +70,9 @@ class Room(SimRoom):
              "startSequence": [step(self.tv, "InputHdmi2"), step(self.amp, "InputTv"), step(self.box, "Home")]},
             {"id": LISTEN, "name": "Listen", "type": "Custom", "deviceIds": ["2", "4"], "stopSequence": [],
              "startSequence": [step(self.amp, "InputCd"), step(self.player, "Play")]},
+            {"id": GAME, "name": "Game", "type": "Custom", "deviceIds": ["1"], "stopSequence": [],
+             "startSequence": [verified(self.tv, "PowerToggle", "on", 20000),
+                               verified(self.tv, "InputHdmi2", "input=HDMI 2", 1500, on_fail="retry")]},
         ]
         SimRoom.__init__(self, PORT, [self.tv, self.amp, self.box, self.player], activities, log_path, **options)
 
@@ -155,6 +157,7 @@ def check_watching(room, name):
 def test_start_switch_stop(room):
     print("[-] start, start again, switch, power off")
     started = {"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("PowerOn", "InputTv"), "Box": done("PowerOn", "Home")}
+    room.amp.by_hand("CD")   # on another input than Watch's
     room.forget()
     check(room.request(WATCH) == "starting", "Watch starts")
     room.request(WATCH)   # again while it starts
@@ -194,8 +197,28 @@ def test_switched_off_by_hand(room):
     room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": done("InputTv"), "Box": done("Home")},
                        "Help switches on the TV alone")
     check_watching(room, "everything is on again")
-    waits_for("3.6", "a new start of the activity switches the TV on again, without Help")
-    waits_for("3.6", "a power off, or a switch away, leaves a TV switched off by hand off: its toggle is not sent")
+
+    room.tv.by_hand("off")
+    check(room.wait_state(room.tv, "off"), "the TV goes off once more", room.hub_state(room.tv))
+    ws = room.hub.ws()
+    room.go(OFF)
+    room.check_arrived({"Amp": done("PowerOff"), "Box": done("PowerOff")}, "a power off does not send the TV its toggle")
+    check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
+    ev, _ = ws.wait_for("device_command", 5, lambda m: m.get("device") == room.tv.id)
+    ws.close()
+    check(ev and (ev.get("result"), ev.get("reason")) == ("skipped", "already off"), "its command's event says why", ev)
+    room.go(WATCH)
+    check_watching(room, "a new start switches the TV on again, without Help")
+
+    room.tv.by_hand("off")
+    room.amp.by_hand("off")
+    check(room.wait_state(room.tv, "off") and room.wait_state(room.amp, "off"), "the TV and the Amp go off",
+          (room.hub_state(room.tv), room.hub_state(room.amp)))
+    room.go(LISTEN)
+    room.check_arrived({"Amp": done("PowerOn", "InputCd"), "Box": done("PowerOff"), "Player": done("PowerOn", "Play")},
+                       "a switch away: the TV gets no toggle, and the Amp that both use is switched on")
+    check([d.power for d in room.devices] == ["off", "on", "off", "on"], "the devices of Listen are on, the others off",
+          [(d.name, d.power) for d in room.devices])
     room.go(OFF)
 
 
@@ -218,6 +241,7 @@ def test_failed_steps(room):
     room.go(OFF)
 
     room.tv.by_hand("HDMI 1")
+    room.amp.by_hand("CD")
     room.tv.fail("InputHdmi2")
     room.go(WATCH)
     room.check_arrived({"TV": [("PowerToggle", "done"), ("InputHdmi2", "ignored")], "Amp": done("PowerOn", "InputTv"),
@@ -228,9 +252,10 @@ def test_failed_steps(room):
           room.hub_state(room.tv))
     check(room.needed(room.tv) == {"power": False, "input": False}, "and the list is clear", room.needed(room.tv))
     ws.close()
-    waits_for("3.6", "a verified step that is not confirmed in time fails, and is sent again by its on_fail")
     room.go(OFF)
 
+    room.tv.by_hand("HDMI 1")
+    room.amp.by_hand("CD")
     room.amp.fail("InputTv", "refused")
     room.box.fail("Home", "refused")
     ws = room.hub.ws()
@@ -264,9 +289,39 @@ def test_slow_devices(room):
     room.amp.silent = False
     room.box.answer_delay_s = 0.0
     check_watching(room, "everything is as it should be")
-    waits_for("3.6", "a verified power step waits until the TV is on, so its input is not lost")
     room.go(OFF)
     check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
+
+
+def test_verified_steps(room):
+    print("[-] steps that wait for the device's state")
+    tv = room.tv
+    tv.by_hand("HDMI 1")
+    tv.warm_up_s = NEVER
+    room.forget()
+    room.request(GAME)
+    check(wait_for(lambda: tv.received == done("PowerToggle")), "the TV gets its power command", tv.received)
+    check(not wait_for(lambda: len(tv.received) > 1, 1.5) and room.hub.http_get("/api/activity")[1].get("busy"),
+          "the start waits until the TV shows that it is on", tv.received)
+    tv.finish_warm_up()
+    check(room.wait_activity(GAME), "then it goes on", room.hub.http_get("/api/activity"))
+    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2")}, "so its input is not lost")
+    check((tv.power, tv.input) == ("on", "HDMI 2"), "the TV is on its input", (tv.power, tv.input))
+    tv.warm_up_s = 0.6
+    room.go(OFF)
+
+    tv.by_hand("HDMI 1")
+    tv.fail("InputHdmi2")
+    ws = room.hub.ws()
+    room.go(GAME)
+    end, frames = ws.wait_for("activity_progress", 10, lambda m: m.get("failedSteps", -1) >= 0)
+    ws.close()
+    room.check_arrived({"TV": [("PowerToggle", "done"), ("InputHdmi2", "ignored"), ("InputHdmi2", "done")]},
+                       "an input that is lost on its way: not confirmed in time, sent again by its on_fail")
+    check(end and end["failedSteps"] == 0 and tv.input == "HDMI 2", "and then it is there", (end, tv.input))
+    got = [(f.get("result"), f.get("reason")) for f in frames if f.get("type") == "device_command" and f.get("command") == "InputHdmi2"]
+    check(got == [("failed", "the device state says HDMI 1"), ("verified", None)], "each command's event says what came of it", got)
+    room.go(OFF)
 
 
 def test_state_from_before(room):
@@ -282,6 +337,16 @@ def test_state_from_before(room):
     room.go(WATCH)
     check((amp.power, amp.input) == ("on", "TV"), "a start switches it on all the same", amp.received)
     reporter.quiet = False
+    check_watching(room, "its state is back")
+    amp.show_delay_s = NEVER   # its reports go on, with the old state
+    room.go(OFF)
+    time.sleep(0.5)
+    check(amp.power == "off" and room.hub_state(amp) == ("on", "TV"), "a power off, and reports after it that still say on",
+          (amp.power, room.hub_state(amp)))
+    room.go(WATCH)
+    check((amp.power, amp.input) == ("on", "TV"), "a start a moment later switches it on all the same", amp.received)
+    amp.show_delay_s = 0.0
+    amp.show_state()
     check_watching(room, "its state is back")
     room.go(OFF)
 
@@ -410,10 +475,9 @@ def test_restart_in_a_start(room):
     check(room.wait_state(room.tv, "on", "HDMI 2"), "but it learns that the TV is on", room.hub_state(room.tv))
     got = wait_stable(lambda: [c for d in room.devices for c, _ in d.received], quiet=1.0)
     check(set(got) <= {"PowerToggle", "PowerOn"}, "and does not go on with the start: no input is sent", got)
-    waits_for("3.6", "a new start then leaves the TV on; today it sends the toggle again, which switches it off")
-    room.tv.by_hand("off")
     room.go(WATCH)
-    check_watching(room, "with the TV off, a new start switches everything on")
+    check_watching(room, "a new start leaves the TV on and switches the others on")
+    check(room.tv.received == [], "the TV, already on its input too, gets nothing", room.tv.received)
     room.go(OFF)
     check([d.power for d in room.devices] == ["off"] * 4, "every device is off", [(d.name, d.power) for d in room.devices])
 
@@ -423,7 +487,7 @@ def main():
         log = os.path.join(tmp, "hub.log")
         for tests, options in (
                 ((test_devices, test_start_switch_stop, test_switched_off_by_hand, test_failed_steps, test_slow_devices,
-                  test_state_from_before), {}),
+                  test_verified_steps, test_state_from_before), {}),
                 ((test_old_state, test_quiet_source, test_restart, test_restart_in_a_start), {"report_stale_ms": 3000})):
             with Room(log, **options) as room:
                 for test in tests:

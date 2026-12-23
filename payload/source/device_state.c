@@ -1381,22 +1381,6 @@ void device_state_set_change_listener(void (*fn)(void)) {
     __atomic_store_n(&g_changed_fn, fn, __ATOMIC_RELEASE);
 }
 
-int device_state_power(const char *device, long long *read_ms, int *link) {
-    follow_config();
-    int p = -1;
-    *read_ms = 0;
-    *link = 0;
-    pthread_mutex_lock(&g_lock);
-    const ds_entry_t *e = find_entry(device);
-    if (e && e->available && (e->power == DS_P_ON || e->power == DS_P_OFF)) {
-        p = e->power == DS_P_ON;
-        *read_ms = e->source == STATE_SRC_PROBE ? e->read_ms : e->value_ms;
-        *link = e->source == STATE_SRC_BT_LINK;
-    }
-    pthread_mutex_unlock(&g_lock);
-    return p;
-}
-
 /* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
  * bridge's own WebSocket connection only (its socket and the generation it had when it became the
  * bridge, so a closed and reused socket is not the bridge); REST, MQTT and every other client get

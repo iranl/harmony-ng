@@ -9,6 +9,8 @@ roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unkno
 - a toggle with a state source that says "on": left out, no question
 - a toggle with a state source that says "off": sent, no question
 - a toggle with a state source and no report (unknown): left out and asked, as before
+- a state that came within 30 s after a toggle the start sent blindly, and has not changed since: it may
+  be the old one, so Help asks (design 5.3); once it changed it counts
 - a toggle without a state source: left out and asked, as before
 - a discrete PowerOn with a state that says "on": left out; without a state: sent, as before
 - the answer lists every device with a power step: its state and what Help did with it
@@ -136,8 +138,19 @@ def main():
             check(d.get("2") == (None, "ask") and d.get("5") == ("unknown", "ask") and d.get("1") == (None, "sent"),
                   "devices: state and action per device", r.get("devices"))
 
-            print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")
+            print("[-] Home Assistant reports right after the start: player off, projector on")
             st, rr = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 1, "states": [
+                {"device": "3", "available": True, "power": "off"},
+                {"device": "4", "available": True, "power": "on"}]})
+            check(st == 200, "first state report accepted", rr)
+            st, r = hub.http_post("/api/activity/help", {"activity": "30", "dry_run": True})
+            d = decisions(r)
+            check(asked(r) == ["2", "3", "4", "5"] and d.get("3") == ("unknown", "ask") and d.get("4") == ("unknown", "ask"),
+                  "it may be the state from before the start's toggles: still asked about", r.get("devices"))
+            time.sleep(1.1)  # the Hub takes one report per second
+
+            print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")
+            st, rr = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 2, "states": [
                 {"device": "3", "available": True, "power": "on"},
                 {"device": "4", "available": True, "power": "off"},
                 {"device": "6", "available": True, "power": "on"}]})

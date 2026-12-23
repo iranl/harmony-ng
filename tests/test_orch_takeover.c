@@ -33,6 +33,8 @@
  * 17. what the Hub finds out after it has built a plan: a toggle of it that is one too many is left
  *     out, on both tracks, and the steps behind it keep their times
  * 18. the answer to a Help question: the device is on from then on, unless its toggle is refused
+ * 19. the device state in every plan (5.3): what it leaves out, a device that is off though the
+ *     activity uses it, an old value after a command, an input menu, the dry run, Help
  */
 #include <time.h>
 #include <pthread.h>
@@ -176,6 +178,9 @@ int load_activity_inventory(struct activity_inventory *inv) {
     a = act(inv, "D", "spk", NULL, NULL); /* a device that needs its toggle twice */
     START("Command", "lamp", "PowerToggle", 300);
     START("Command", "lamp", "PowerToggle", 300);
+    a = act(inv, "R", "spk", NULL, NULL); /* one that is restarted */
+    START("Command", "tv", "PowerOff", 300);
+    START("Command", "tv", "PowerOn", 300);
     for (int i = 0; s_deleted && i < inv->count; i++)
         if (strcmp(inv->items[i].id, s_deleted) == 0) inv->items[i] = inv->items[--inv->count];
     return 0;
@@ -211,18 +216,13 @@ int hw_device_bt_host(const char *id, char *out, size_t len) {
 }
 int hw_device_bt_disconnect(const char *id) { rec("send %s/close", id); return 0; }
 
-/* what the state source of one device says */
-static struct { const char *id; int on; uint64_t read_ms; int link; } s_state;
-int device_state_power(const char *device, long long *read_ms, int *link) {
-    *read_ms = (long long)s_state.read_ms;
-    *link = s_state.link;
-    return s_state.id && strcmp(s_state.id, device) == 0 ? s_state.on : -1;
-}
 cJSON *device_state_entries(const char *device) {
     cJSON *arr = cJSON_CreateArray();
-    if (!s_state.id || strcmp(s_state.id, device) != 0) return arr;
+    device_view_t v;
+    device_state_view(device, &v);
+    if (!v.known_source) return arr;
     cJSON *e = cJSON_CreateObject();
-    cJSON_AddStringToObject(e, "power", s_state.on ? "on" : "off");
+    cJSON_AddStringToObject(e, "power", v.shown_power > 0 ? "on" : v.shown_power == 0 ? "off" : "unknown");
     cJSON_AddBoolToObject(e, "available", 1);
     cJSON_AddItemToArray(arr, e);
     return arr;
@@ -249,11 +249,11 @@ static void run_out(void) {
     for (int i = 0; i < 60000 && busy_or_sending(); i++) run_ms(1);
 }
 
+/* the state source says it now, newer than what the Hub has sent */
 static void state(const char *id, int on) {
-    s_state.id = id;
-    s_state.on = on;
-    s_state.read_ms = s_now_ms + 1; /* newer than what the Hub has sent */
-    run_ms(5);
+    run_ms(1);
+    dev_says(id, on, "");
+    run_ms(4);
 }
 
 static void from(const char *act_id) {
@@ -262,7 +262,6 @@ static void from(const char *act_id) {
     forget();
     s_late = 0;
     s_now_ms += 100000;
-    memset(&s_state, 0, sizeof(s_state));
     s_fail_cmd = "";
     s_ctx[0] = '\0';
     snprintf(g_current_act, sizeof(g_current_act), "%s", act_id);
@@ -533,9 +532,7 @@ static void t_state(void) {
     from("-1");
     go("C");
     run_to("send amp/PowerToggle");
-    s_state.id = "tv";
-    s_state.on = 1;
-    s_state.read_ms = s_now_ms - 50000;
+    dev_says_at("tv", 1, "", (long long)s_now_ms - 50000, 0);
     go("A");
     run_out();
     check_sends("send amp/PowerToggle | send tv/Hdmi1", "a TV its source shows on: no power on (the Hub sent it nothing)");
@@ -545,40 +542,41 @@ static void t_state(void) {
     run_ms(10);
     go("-1");
     run_to("send tv/PowerOff");
-    s_state.id = "tv";
-    s_state.on = 1;
-    s_state.read_ms = s_now_ms - 5; /* before the power off */
+    dev_says_at("tv", 1, "", (long long)s_now_ms - 5, 0); /* before the power off */
     go("A");
     run_out();
     check(count("send tv/PowerOn") == 2, "an on from before the Hub's power off does not count");
     from("-1");
     go("A");
     run_to("send amp/PowerToggle");
-    run_ms(10);
-    s_state.id = "amp";
-    s_state.on = 0;
-    s_state.read_ms = s_now_ms;
+    state("amp", 1);
+    state("amp", 0);
     go("-1");
     run_out();
     check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff",
-                "an amp its source shows off since: no toggle");
+                "an amp its source shows on, then off: no toggle");
+    from("-1");
+    go("A");
+    run_to("send amp/PowerToggle");
+    state("amp", 0);
+    go("-1");
+    run_out();
+    check_sends("send tv/PowerOn | send amp/PowerToggle | send tv/PowerOff | send amp/PowerToggle",
+                "an off right after the toggle can be the old value: the toggle goes out");
     from("-1");
     go("A");
     run_to("send tv/PowerOn");
-    run_ms(10);
-    s_state.id = "tv";
-    s_state.on = 0;
-    s_state.read_ms = s_now_ms;
+    state("tv", 1);
+    state("tv", 0);
     go("-1");
     run_out();
     check_sends("send tv/PowerOn | send tv/PowerOff", "a discrete power off is sent whatever the state says");
     from("-1");
-    s_state.id = "tv";
-    s_state.on = 1;
-    s_state.read_ms = s_now_ms;
+    state("tv", 1);
     go("A");
     run_out();
-    check(count("send tv/PowerOn") == 1, "a switch that takes nothing over follows the activities, as before");
+    check(count("send tv/PowerOn") == 0 && count("skipped tv/PowerOn: already on") == 1,
+          "a switch that takes nothing over: no power on for a TV that is on");
     /* devices a switch before the last one left on: the state decides for them too */
     for (int k = 0; k < 2; k++) {
         from("A");
@@ -596,6 +594,7 @@ static void t_state(void) {
     run_to("send box/Home");
     go("C");
     run_to("send box/close");
+    state("box", 0);
     state("box", 1);
     go("A");
     run_out();
@@ -608,26 +607,6 @@ static void t_state(void) {
     go("-1");
     run_out();
     check(count("send tv/PowerOff") == 1, "a discrete power off goes out all the same");
-    /* the times themselves; the Hub's last command to tv was a power on, to amp a toggle to off */
-    from("A");
-    go("-1");
-    run_out();
-    long long cmd = (long long)s_t0 + at("send tv/PowerOff");
-    check(state_fresh("tv", 1, cmd + 1, 0) && !state_fresh("tv", 1, cmd, 0) && !state_fresh("tv", 0, cmd - 1, 0),
-          "a state read after the command counts, one read before it does not");
-    check(state_fresh("nobody", 1, 1, 0), "a device the Hub never powered: any state counts");
-    uint64_t keep = s_now_ms;
-    s_now_ms = (uint64_t)cmd + 29999;
-    check(!state_fresh("tv", 1, cmd - 5000, 1), "a link still up 30 s after a power off is not on yet");
-    s_now_ms = (uint64_t)cmd + 30000;
-    check(state_fresh("tv", 1, cmd - 5000, 1), "after 30 s it is");
-    s_now_ms = keep;
-    from("-1");
-    go("A");
-    run_to("send tv/PowerOn");
-    cmd = (long long)s_now_ms;
-    check(state_fresh("tv", 1, cmd - 5000, 1) && !state_fresh("tv", 0, cmd - 5000, 1),
-          "after a power on: a link up is on, a link down since before is not off");
 }
 
 static void t_job(void) {
@@ -674,6 +653,19 @@ static void t_job(void) {
     check(next && next <= s_now_ms, "the machine moves at once");
     run_to("send tv/PowerOff");
     check(at("send box/close") == 600 && at("send tv/PowerOff") <= 601, "the job's gaps are kept, the wait is not");
+    from("B");
+    state("box", 1);
+    orch_power_device("box", 0, 0, &info, NULL);
+    queued("Sleep")->complete = STEP_COMPLETE_VERIFIED;
+    queued("Sleep")->verify = STEP_VERIFY_OFF;
+    queued("Sleep")->verify_ms = 20000;
+    run_to("send box/Sleep");
+    int sleep_at = at("send box/Sleep");
+    run_ms(5);
+    check(go("-1") == 1, "the same while it waits for the device state");
+    run_to("send tv/PowerOff");
+    check(at("send box/close") == sleep_at + 600 && at("send tv/PowerOff") <= sleep_at + 601 && count("verdict -") == 1,
+          "the job's gaps are kept, the wait is not");
     from("A");
     orch_power_device("tv", 0, 0, &info, NULL);
     queued("PowerOff")->complete = STEP_COMPLETE_ACKED;
@@ -1155,12 +1147,9 @@ static void t_late(void) {
     s_late = 1;
     run_to("send tv/PowerOn");
     s_late = 0;
-    s_state.id = "tv";
-    s_state.on = 0;
-    s_state.read_ms = s_now_ms + 1;
-    run_ms(5);
+    state("tv", 0);
     go("C"); /* the state says that the TV is off */
-    s_state.id = NULL;
+    dev_silent();
     late(s_late_token, "failed");
     go("A");
     run_out();
@@ -1170,12 +1159,9 @@ static void t_late(void) {
     s_late = 1;
     run_to("send amp/PowerToggle");
     s_late = 0;
-    s_state.id = "amp";
-    s_state.on = 0;
-    s_state.read_ms = s_now_ms + 1;
-    run_ms(5);
+    state("amp", 0);
     go("A"); /* it will send the toggle again, after the TV's power on */
-    s_state.id = NULL;
+    dev_silent();
     run_to("send tv/PowerOn");
     late(s_late_token, "failed");
     go("-1");
@@ -1199,7 +1185,7 @@ static void t_late(void) {
         run_to("send amp/PowerToggle"); /* the state asks for it */
         s_late = 0;
         run_ms(5);
-        s_state.id = NULL;
+        dev_silent();
         if (cancel) orch_cancel();
         late(s_late_token, "failed");
         go("-1");
@@ -1387,9 +1373,213 @@ static void t_help_answer(void) {
     check(!g_failed_steps, "its refusal is no failed step of the switch that runs");
 }
 
+static void state_input(const char *id, int on, const char *input) {
+    run_ms(1);
+    dev_says(id, on, input);
+    run_ms(4);
+}
+
+static void t_plan_state(void) {
+    printf("[-] 19. the device state in every plan\n");
+    static char js[16384];
+    from("A");
+    state("tv", 0);
+    go("B");
+    run_out();
+    check(count("send tv/PowerOn") == 1 && at("send box/Select") - at("send tv/PowerOn") >= 3000,
+          "A and B use the TV, somebody switched it off: it is powered on, with its warm-up");
+    from("A");
+    state("amp", 0);
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "the same for a toggle");
+    from("A");
+    state("tv", 1);
+    state("amp", 1);
+    go("B");
+    run_out();
+    check(count("send tv/PowerOn") == 0 && count("send amp/PowerToggle") == 1, "devices that are on, as the activity says: as without a state");
+    from("-1");
+    state("amp", 1);
+    go("C");
+    run_out();
+    check_sends("send lamp/PowerToggle | send amp/Tuner", "a toggle whose device is on already");
+    check(count("skipped amp/PowerToggle: already on") == 1, "its command's event says why");
+    check(at("send amp/Tuner") < 1500, "no warm-up for it");
+    from("-1");
+    state("tv", 1);
+    go("A");
+    run_out();
+    check(at("send tv/Hdmi1") - at("send amp/PowerToggle") >= 1500 && at("send tv/Hdmi1") - at("send amp/PowerToggle") < 2000,
+          "the warm-up is that of the amp, which was off, not the TV's 3 s");
+    from("-1");
+    state("amp", 1);
+    go("S");
+    run_out();
+    check_sends("send amp/Tuner", "a toggle of the start sequence itself");
+    check(at("send amp/Tuner") < 200, "without the step's delay");
+    from("A");
+    state("tv", 0);
+    state("amp", 0);
+    go("-1");
+    run_out();
+    check_sends("send amp/Mute | send tv/Hdmi2 | send tv/PowerOff",
+                "Power Off: a discrete one is always sent, a toggle of a device that is off never");
+    check(count("skipped amp/PowerToggle: already off") == 1, "its event");
+    from("A");
+    state("tv", 0);
+    go("C");
+    run_out();
+    check(count("send tv/PowerOff") == 1, "so in a stop sequence");
+
+    /* an old value after a command */
+    for (int k = 0; k < 3; k++) {
+        from("A");
+        state("tv", 1);
+        go("-1");
+        run_to("send tv/PowerOff");
+        run_out();
+        if (k == 1) state("tv", 0);
+        if (k == 2) run_ms(30000);
+        state("tv", 1);
+        go("A");
+        run_out();
+        check(count("send tv/PowerOn") == (k == 0),
+              k == 0 ? "a Power Off, the old on once more, a start: the TV is powered on"
+              : k == 1 ? "off, then on by hand: no power on"
+                       : "on again more than 30 s after the Power Off: it counts");
+    }
+    from("A");
+    device_state_command("tv", NULL, SR_CMD_OFF, 0); /* with a key of a remote */
+    state("tv", 1);
+    go("B");
+    run_out();
+    check(count("send tv/PowerOn") == 0, "a state set aside: the activity says what is on, as without a state");
+
+    /* the input menu */
+    from("-1");
+    state_input("menu", 1, "Three");
+    go("M");
+    run_out();
+    check_sends("", "an input menu whose input is selected: no key of it is sent");
+    from("-1"); /* a menu that opens on its first entry is walked from there every time */
+    cJSON_SetValuestring(cJSON_GetObjectItem(s_profile, "mode"), "fixed");
+    state_input("menu", 1, "Three");
+    g_dry_run = 0; /* a dry run keeps the estimate */
+    go("M");
+    run_out();
+    g_dry_run = 1;
+    check_sends("", "also one that opens on its first entry");
+    check(count("skipped *") == 1 && count("skipped menu/Source: already on Three") == 1, "one event for the walk");
+    check(count("input menu 2") == 1, "the estimate follows");
+    cJSON_SetValuestring(cJSON_GetObjectItem(s_profile, "mode"), "current");
+    from("-1");
+    state_input("menu", 1, "Two");
+    go("M");
+    run_out();
+    check_sends("send menu/Source | send menu/Down | send menu/Ok", "from the reported input");
+    from("-1");
+    state_input("menu", 1, "Two");
+    device_state_command("menu", NULL, SR_CMD_INPUT, sr_input_key("One"));
+    run_ms(5);
+    go("M");
+    run_out();
+    check_sends("send menu/Source | send menu/Down | send menu/Down | send menu/Ok",
+                "one from before the last input command: from the estimate");
+    device_view_t v;
+    device_state_view("menu", &v);
+    check(!v.input[0] && s_dev[dev_at("menu")].rule.input.want == sr_input_key("Three"),
+          "the walk counts as an input command to its input");
+
+    /* the dry runs */
+    from("-1");
+    state("amp", 1);
+    check(orch_switch_activity("C", 1, js, sizeof(js)) == 0 && strstr(js, "\"notSent\":\"already on\"") &&
+          strstr(js, "Power on amp") && strstr(js, "Power on lamp"), "a dry run says which step the state leaves out");
+    check(count("skipped *") == 0, "and gives no event");
+    from("-1");
+    cJSON_SetValuestring(cJSON_GetObjectItem(s_profile, "mode"), "fixed");
+    state_input("menu", 1, "Three");
+    orch_switch_activity("M", 1, js, sizeof(js));
+    int n = 0;
+    for (const char *p = js; (p = strstr(p, "already on Three")); p++) n++;
+    check(n == 4, "every key of an input menu walk");
+    cJSON_SetValuestring(cJSON_GetObjectItem(s_profile, "mode"), "current");
+    from("-1");
+    state("lamp", 1);
+    orch_switch_activity("D", 1, js, sizeof(js));
+    n = 0;
+    for (const char *p = js; (p = strstr(p, "already on")); p++) n++;
+    check(n == 2, "a toggle that comes twice, its device is on");
+    from("-1");
+    state("lamp", 0);
+    orch_switch_activity("D", 1, js, sizeof(js));
+    check(!strstr(js, "already on"), "it is off: both go out");
+
+    from("-1");
+    state("tv", 1);
+    orch_switch_activity("R", 1, js, sizeof(js));
+    check(!strstr(js, "already on"), "nor a power on after a power off of the same plan");
+    go("R");
+    run_out();
+    check_sends("send tv/PowerOff | send tv/PowerOn", "both are sent");
+
+    /* a device-power job and Help follow the same rule */
+    from("A");
+    state("amp", 1);
+    device_state_command("amp", NULL, SR_CMD_OFF, 0);
+    state("amp", 1);
+    orch_device_power_info_t info;
+    orch_power_device("amp", 1, 0, &info, NULL);
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "a device-power job: an on that is set aside leaves nothing out");
+    from("C");
+    orch_toggle_t tg[4];
+    size_t asks = 0;
+    state("amp", 1);
+    state("lamp", 1);
+    device_state_command("amp", NULL, SR_CMD_TOGGLE, 0);
+    state("amp", 1);
+    orch_repair_activity("C", 0, tg, 4, &asks, NULL, 0, NULL, NULL, 0);
+    run_out();
+    check(asks == 1, "Help asks about the amp, whose state is set aside, and not about the lamp");
+
+    /* a device the state said was on, whose state then goes away */
+    from("-1");
+    state("amp", 1);
+    go("C");
+    run_to("send lamp/PowerToggle");
+    dev_silent();
+    go("-1");
+    run_out();
+    check_sends("send lamp/PowerToggle | send amp/PowerToggle | send lamp/PowerToggle",
+                "a power off after the state went away: the amp was on, and goes off");
+    for (int k = 0; k < 2; k++) {
+        from("-1");
+        state("amp", 1);
+        go("C");
+        run_to("send lamp/PowerToggle");
+        if (k == 0) dev_silent();
+        else device_state_command("amp", NULL, SR_CMD_OFF, 0);
+        run_ms(5);
+        go("A");
+        run_out();
+        check(count("send amp/PowerToggle") == k, k == 0 ? "a switch then: the amp was on, no toggle"
+                                                         : "a key of a remote switched the amp off: the switch powers it on");
+    }
+    from("A");
+    state("amp", 0);
+    go("-1");
+    run_to("send amp/Mute");
+    dev_silent();
+    go("C");
+    run_out();
+    check(count("send amp/PowerToggle") == 1, "the amp was off when the state went away: C powers it on");
+}
+
 int main(void) {
     sandbox_make();
-    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"}]}");
+    s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"},{\"id\":\"R\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
     s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
     t_stop_during_start();
@@ -1411,6 +1601,7 @@ int main(void) {
     t_tail_abort();
     t_left_out();
     t_help_answer();
+    t_plan_state();
     orch_cancel();
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);

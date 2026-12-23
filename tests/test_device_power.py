@@ -384,8 +384,14 @@ def main_checks():
                 seq[0] += 1
                 return hub.http_post("/api/device-state", {"reporter": "ha", "session": 5, "seq": seq[0],
                                                            "states": [{"device": "6", "available": avail, "power": pw}]})
+            st, r = ha_report(True, "off")
+            check(st == 200, "Home Assistant reports the projector off", r)
+            st, r = power(hub, "6", "off", dry=True)
+            check(descs(r) == ["Power off Projector"] and r.get("powerState") == "off" and r.get("reason") is None,
+                  "that can be from before the toggle the Hub just sent: it leaves nothing out (4.6b)", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
             st, r = ha_report(True, "on")
-            check(st == 200, "Home Assistant reports the projector on", r)
+            check(st == 200, "Home Assistant reports the projector on: a change, so it counts", r)
             st, r = power(hub, "6", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
                   r.get("powerState") == "on", "reported on and asked on: the toggle named Power is left out", r)
@@ -1615,8 +1621,9 @@ def ha_checks():
             check(st == 200 and r.get("state") == "started", "the fan's power on starts", r)
             check(wait_quiet(hub, headers=auth), "the job ends")
             check(sent(br.since(m0)) == [(fan, "t", "api")], "the fan's power on sends Flip, never the scene", br.since(m0))
-            # the bridge reports the fan off: a power off leaves the toggle out (it would switch the
-            # fan on); by name Flip was not a toggle and went out
+            # the bridge reports the fan off (after on, else it could be the state from before Flip): a power
+            # off leaves the toggle out (it would switch the fan on); by name Flip was not a toggle and went out
+            check(br.report(hub, fan, "on", auth), "the bridge reports the fan on")
             check(br.report(hub, fan, "off", auth), "the bridge reports the fan off")
             st, r = power(hub, fan, "off", headers=auth)
             check(st == 200 and r.get("powerState") == "off" and r.get("state") == "nothing_to_send" and

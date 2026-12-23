@@ -78,7 +78,28 @@ typedef struct {
     uint8_t on_fail;
     uint8_t retry;   /* ORCH_RETRY_*: whether the command's class allows a second send */
     uint8_t retried; /* it was sent again: on_fail retry does not send it a third time */
+    uint8_t verify;  /* a verified step: what the device state has to show (STEP_VERIFY_*) */
+    uint32_t verify_input; /* sr_input_key() (state_rule.h) */
+    uint32_t verify_ms;
+    /* the skip table (design 5.3): ORCH_SKIP_*, on the first command of a macro or of an input menu
+     * walk for all of it. input_key: the input that is selected then (sr_input_key()) */
+    uint8_t skip;
+    uint32_t input_key;
+    uint8_t left_out; /* it was skipped */
+    /* the warm-up a start waits before its own steps: its length is that of the devices whose power
+     * step went out (their steps' warm_ms), at least the wait's own warm_ms */
+    uint8_t warmup;
+    uint32_t warm_ms;
 } orch_step_t;
+
+/* orch_step_t.skip: the step is left out when the device state shows its result */
+enum {
+    ORCH_SKIP_NO = 0,
+    ORCH_SKIP_NEVER,      /* a discrete power off: always sent, what follows it is judged after it */
+    ORCH_SKIP_ON,         /* a discrete power on, or a toggle that is to switch on: it is on */
+    ORCH_SKIP_TOGGLE_OFF, /* a toggle that is to switch off: it is off */
+    ORCH_SKIP_INPUT       /* it is on, and on that input */
+};
 
 /* orch_step_t.retry, from the class of the step's command (design section 6) */
 enum {
@@ -162,7 +183,7 @@ typedef void (*orch_progress_cb)(const char *activity_id, orch_state_t state,
 
 /* What a step's frame says besides the callback's arguments (docs/API.md 10.9) */
 typedef struct {
-    const char *result;   /* "sent", "acked", "skipped", "failed", "waiting"; NULL: the step sends nothing */
+    const char *result;   /* "sent", "acked", "verified", "skipped", "failed", "waiting"; NULL: the step sends nothing */
     const char *complete; /* the step's criterion, "" none */
     const char *reason;   /* "" none */
     uint32_t elapsed_ms;  /* since the step's command began to go out */
@@ -179,6 +200,9 @@ const orch_frame_t *orch_progress_frame(void);
 
 /* The result of a sequence step's command (dcmd_step_fn, device_command.h), from any thread */
 void orch_step_result(unsigned token, const char *result, const char *reason);
+
+/* The device states have changed (device_state_set_change_listener()): a verified step may be over */
+void orch_state_changed(void);
 
 /* The user's answer to a failed step with "on_fail": "ask": send it again, go on without it, or
  * end the transition. activity: where the transition asked about goes, NULL for whichever runs;

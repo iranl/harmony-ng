@@ -33,24 +33,24 @@ typedef struct {
     int off;
     uint8_t seq;
     uint8_t link;
-    uint8_t by_state; /* set by the builder: off because the device state says so. A discrete power off
-                       * is sent all the same (5.3: "everything off" works when the state lags). */
+    uint8_t by_state; /* on or off because the device state says so (the builder sets it): its power
+                       * steps stay in the plan and are looked at when their turn comes (the skip table,
+                       * 5.3; a discrete power off is always sent, for a state that lags) */
     uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
 void orch_build_set_warm(orch_warm_t *warm, size_t n);
+/* How many devices the array lists now, with those the builder added */
+size_t orch_build_warm_count(void);
 
 /* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
  * transition that runs, or from the tail of the last one, which is not sent. It goes from the
- * devices that are on (the list above, a device state that fresh() accepts, else the current
+ * devices that are on (the list above, the device state, else the current
  * activity's devices) to the target, which can be the current activity. Set and cleared (NULL) as
  * the list above; a copy is kept, not the strings it points to. */
 typedef struct {
     const char *interrupted; /* the target of the transition taken over, NULL: none, only a tail */
     int stop_done;           /* this many steps of the current activity's stop sequence are done: not
                               * sent again (ORCH_STOP_ALL: none of it is) */
-    /* 1 when a device state read at read_ms (device_state_power()) is newer than the Hub's own power
-     * commands to the device */
-    int (*fresh)(const char *device_id, int on, long long read_ms, int link);
 } orch_takeover_t;
 #define ORCH_STOP_ALL 0x7fff
 void orch_build_set_takeover(const orch_takeover_t *t);
