@@ -403,7 +403,7 @@ textarea {
     radial-gradient(ellipse 92% 58% at 111% 76%, #23448b, transparent 82%),
     linear-gradient(145deg, #091e28, #050e18 54%, #101f37);
   --nav: #06152bee;
-  --card: #112a40db;
+  --card: #112a40;
   --key: #193951de;
   --key-raised: #20506a;
   --primary: #54deff;

@@ -3016,7 +3016,7 @@ const es: Catalog = {
     free: '{size} libres',
     this_hub: 'Este Hub',
     theme_signature: 'Signature',
-    'theme_signature-glass': 'Signature Glass',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Tema del sistema',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',

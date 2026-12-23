@@ -85,7 +85,9 @@ export class SettingsStatus {
       : undefined,
     hubs: this.hubs.active?.name ?? t('status.this_hub'),
     app: line(
-      t(`status.theme_${this.theme.preference}`),
+      this.theme.preference === 'signature-glass'
+        ? t('status.theme_signature_glass')
+        : t(`status.theme_${this.theme.preference}`),
       LOCALES.find((locale) => locale.code === getLocale())?.name,
     ),
   }));

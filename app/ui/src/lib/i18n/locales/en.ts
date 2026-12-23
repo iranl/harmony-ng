@@ -2968,7 +2968,7 @@ const en = {
     free: '{size} free',
     this_hub: 'This Hub',
     theme_signature: 'Signature',
-    'theme_signature-glass': 'Signature Glass',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'System theme',
     theme_dark: 'Dark',
     theme_light: 'Light',

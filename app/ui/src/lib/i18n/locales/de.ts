@@ -3065,7 +3065,7 @@ const de: Catalog = {
     free: '{size} frei',
     this_hub: 'Dieser Hub',
     theme_signature: 'Signature',
-    'theme_signature-glass': 'Signature Glass',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systemdesign',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
