@@ -83,6 +83,9 @@ static char s_dev[64], s_cmd[64], s_cmd_id[64], s_value[RF_VALUE_MAX];
 /* a remote plugin's transfer (rf_plugin.c) */
 static volatile int s_plugin_transfer;
 bool __wrap_rf_plugin_busy(void) { return s_plugin_transfer; }
+/* another blob on its way to a remote, the IR tables (rf_blob.c) */
+static volatile int s_blob_transfer;
+bool __wrap_rf_blob_busy(void) { return s_blob_transfer; }
 
 void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                            const char *tr, const char *plug, const char *value) {
@@ -741,11 +744,23 @@ int main(void) {
         rf_ha_tick();
         CHECK(wait_frames(RF_MSG_HA_STATE, 13) && u16(&nth_type(1, RF_MSG_HA_STATE, 12)->p[6]) == 900, "HA state: ... then the latest");
 
-        /* a remote plugin's transfer and a config push hold back the state and the bridge too */
+        /* the IR tables' transfer, a remote plugin's and a config push hold back the state and the bridge too */
         for (int push = 0; push < 2; push++) {
             int before = count_type(1, RF_MSG_HA_BRIDGE), had = count_type(1, RF_MSG_HA_STATE);
             if (push) g_config_push_running = true;
-            else s_plugin_transfer = 1;
+            else {
+                s_blob_transfer = 1;
+                post_states("[" ST2("0.8", "HDMI 1") "]");
+                rf_ha_bridge_set(0);
+                usleep(100000);
+                rf_ha_bridge_set(1);
+                rf_ha_tick();
+                usleep(200000);
+                CHECK(count_type(1, RF_MSG_HA_STATE) == had && count_type(1, RF_MSG_HA_BRIDGE) == before,
+                      "HA state: nothing during a blob transfer (the IR tables)");
+                s_plugin_transfer = 1; /* the next one starts at once */
+                s_blob_transfer = 0;
+            }
             post_states("[" ST2("0.7", "HDMI 1") "]");
             post_states(push ? "[" ST2("0.65", "HDMI 1") "]" : "[" ST2("0.6", "HDMI 1") "]");
             rf_ha_bridge_set(0);

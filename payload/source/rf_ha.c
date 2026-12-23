@@ -7,6 +7,7 @@
 #include "rf_keymap.h"
 #include "rf_config_push.h"
 #include "rf_plugin.h"
+#include "rf_blob.h"
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "cJSON.h"
@@ -278,10 +279,12 @@ static bool read_missing(void) {
 
 /* ---- the frames ---- */
 
-/* A push, a remote update or a remote plugin's transfer has the radio: these frames wait and go
- * after it. The push's own thread sends them at the end of each remote's push. */
+/* A push, a remote update, a remote plugin's transfer or another blob (the IR tables, rf_blob.h)
+ * has the radio: these frames wait and go after it. The push's own thread sends them at the end of
+ * each remote's push. */
 static bool radio_taken(bool from_push) {
-    return is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy() || (!from_push && rf_config_push_active());
+    return is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy() || rf_blob_busy() ||
+           (!from_push && rf_config_push_active());
 }
 
 /* The input's index among the options the remote holds, RF_HA_INPUT_NONE for none */

@@ -111,7 +111,7 @@ HARMONY_MOCK_DIR="$PUSH_ICONS_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$B
 rm -rf "$PUSH_ICONS_DIR"
 
 # hub_rf: Home Assistant devices to a remote with RF_CAP_HA_DEVICES, the 255 text frame budget, RF_MSG_HA_VALUE (own mock folder)
-build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -Wl,--wrap=enqueue_remote_device_cmd_slot -Wl,--wrap=http_request_local -Wl,--wrap=custom_icon_registry_sync_remote -Wl,--wrap=custom_icon_registry_has_uploaded_file -Wl,--wrap=rf_plugin_busy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_ha" "$SCRIPT_DIR/test_rf_push_ha.c" \
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -Wl,--wrap=enqueue_remote_device_cmd_slot -Wl,--wrap=http_request_local -Wl,--wrap=custom_icon_registry_sync_remote -Wl,--wrap=custom_icon_registry_has_uploaded_file -Wl,--wrap=rf_plugin_busy -Wl,--wrap=rf_blob_busy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_ha" "$SCRIPT_DIR/test_rf_push_ha.c" \
     $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
 PUSH_HA_DIR="$(mktemp -d /tmp/hng_push_ha.XXXXXX)"
 mkdir -p "$PUSH_HA_DIR/data/harmony/config"

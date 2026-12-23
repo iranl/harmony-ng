@@ -1036,8 +1036,8 @@ for `RF_MSG_HA_BRIDGE`, and it builds a frame from the latest state when it send
 each resend (with a new sequence number when the content changed, so a late ACK of the older
 content does not count for it). So a newer state replaces one still waiting, and at most one frame per device is
 pending. At most one `RF_MSG_HA_BRIDGE` or `RF_MSG_HA_STATE` is in flight per slot, the bridge's
-first. A slot gets neither while a push, an RF OTA or a remote plugin's transfer (below) runs: they
-stay pending and go after it.
+first. A slot gets neither while a push, an RF OTA or a blob transfer (below: the IR tables, a remote
+plugin) runs: they stay pending and go after it.
 
 The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
 page changes), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them

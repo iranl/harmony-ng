@@ -155,8 +155,8 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 /* Promised to open work (docs/HARMONY_RF_PROTOCOL.md): 0x37-0x39 remote IR emitter (#351),
- * 0x3A-0x3E Home Assistant devices (#875), 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45
- * remote plugins (package transfer, plugin control and data). */
+ * 0x3F Now Playing (#959), 0x40-0x42 and 0x44-0x45 remote plugins (package transfer, plugin
+ * control and data). */
 /* Hub -> Remote: icons and icon-only/confirm flags for up to 7 consecutive device-page entries
  * (ACK'd, not a config chunk). Sent after the 0x12 chunks of the entries it covers, only for entries
  * with an icon or flag, and only to remotes that report RF_CAP9_DEVICE_ICONS in VERSION_REPORT payload[9].
@@ -497,9 +497,9 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 #define RF_CAP_BUTTON_LABELS       0x8000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
 /* VERSION_REPORT payload[7]: bits 16 to 23 of the capabilities (docs/HARMONY_RF_PROTOCOL.md 5.1).
- * 0x02 is reserved for the screen state and 0x08 for Now Playing (#959); 0x04 is
- * RF_CAP_HA_DEVICES (#875). Older remotes send 7 bytes: the frame is zero-filled. The IR bits are
- * set at run time: the Linux 6.18 kernel and its device opens. */
+ * 0x02 is reserved for the screen state and 0x08 for Now Playing (#959). Older remotes send 7
+ * bytes: the frame is zero-filled. The IR bits are set at run time: the Linux 6.18 kernel and its
+ * device opens. */
 #define RF_CAP_IR_TX               0x010000  /* sends IR from its own emitter (/dev/ir): RF_MSG_IR_PLAY, the IR blobs */
 #define RF_CAP_HA_DEVICES          0x040000  /* takes HomeAssistant devices and sends their values (5.3) */
 #define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
