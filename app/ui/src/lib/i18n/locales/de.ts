@@ -634,6 +634,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',

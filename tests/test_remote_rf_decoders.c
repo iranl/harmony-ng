@@ -661,8 +661,8 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    CHECK((s_sent_p7 & (uint8_t)(RF_CAP_NAV_KEYS >> 16)) && !(s_sent_p7 & (uint8_t)~((RF_CAP_NAV_KEYS | RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16)),
-          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS (and the IR bits the remote has)", s_sent_p7);
+    CHECK((s_sent_p7 & (uint8_t)(RF_CAP_NAV_KEYS >> 16)) && (s_sent_p7 & (uint8_t)(RF_CAP_KEY_FEEDBACK >> 16)) && !(s_sent_p7 & (uint8_t)~((RF_CAP_NAV_KEYS | RF_CAP_KEY_FEEDBACK | RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16)),
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
     /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
     send_version_report_rf();
     {
@@ -672,7 +672,7 @@ int main(void) {
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; }
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_DEVICE_ICONS), "version report payload[9] 0x%02X lacks RF_CAP9_DEVICE_ICONS", caps9);
-        CHECK(p7 >= 0 && (p7 & (uint8_t)(RF_CAP_NAV_KEYS >> 16)), "the same report keeps payload[7] 0x%02X: RF_CAP_NAV_KEYS", p7);
+        CHECK(p7 >= 0 && (p7 & (uint8_t)(RF_CAP_NAV_KEYS >> 16)) && (p7 & (uint8_t)(RF_CAP_KEY_FEEDBACK >> 16)), "the same report keeps payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_KEY_FEEDBACK", p7);
     }
 
     /* 6. Non-zero peer WPIDs establish link; lost status clears after 6 s and holds within 6 s */

@@ -626,6 +626,10 @@ const nn: Catalog = {
     repeats_more: 'Fleire gjentakingar',
     repeats_hint:
       'Blir lagra med kommandoen: eit trykk sender gjentakingane som er sette på eininga.',
+    repeats_once_hint:
+      'Denne koden har ingen gjentakingsdel: eit trykk sender han éin gong, uansett gjentakingar.',
+    let_repeat_hint: 'Nokre einingar ignorerer ein kode som berre blir send éin gong.',
+    let_repeat: 'La han gjentakast',
     port_label: 'Sendarport',
     test: 'Test',
     code_sent: 'Koden er send.',

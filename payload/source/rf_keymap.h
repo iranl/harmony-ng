@@ -154,6 +154,12 @@ typedef enum {
     RF_API_UNKNOWN_FAVORITE  /* the running activity has no favorite with that label */
 } rf_api_reason_t;
 
+/* Called when the long press of a key or an on-screen button of slot fires while it is held,
+ * once per long press and before its action runs (from the dispatch thread). button: the key's name,
+ * NULL for an on-screen button. Set it before dispatch_worker starts; NULL (the default) for none. */
+typedef void (*rf_long_press_cb_t)(uint8_t slot, const char *button);
+void rf_keymap_on_long_press(rf_long_press_cb_t cb);
+
 /* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
 const char *rf_api_reason_str(rf_api_reason_t r);
 /* "command", "activity_start", "activity_stop", "help", "sleep_timer", "layer", "none" */

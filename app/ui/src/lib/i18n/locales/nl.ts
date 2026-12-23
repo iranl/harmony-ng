@@ -624,6 +624,10 @@ const nl: Catalog = {
     repeats_more: 'Meer herhalingen',
     repeats_hint:
       'Bewaard bij de opdracht: een druk verstuurt de herhalingen die op het apparaat zijn ingesteld.',
+    repeats_once_hint:
+      'Deze code heeft geen herhalingsdeel: een druk stuurt hem één keer, ongeacht de herhalingen.',
+    let_repeat_hint: 'Sommige apparaten negeren een code die maar één keer wordt gestuurd.',
+    let_repeat: 'Laten herhalen',
     port_label: 'Zendpoort',
     test: 'Testen',
     code_sent: 'Code verzonden.',
