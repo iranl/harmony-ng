@@ -558,6 +558,26 @@ int main(void) {
     CHECK(g_confirm_pending_idx == -1 && !g_is_switching_activity && g_current_view == VIEW_FAVORITES &&
               strcmp(g_notice_msg, "Restarting activity") == 0,
           "the second tap restarts it: its first page, a notice, no switch screen");
+    /* A switch confirm stays a switch when its activity starts from elsewhere meanwhile */
+    {
+        bool saved_confirm = g_confirm_activity;
+        g_confirm_activity = true;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+        g_current_view = VIEW_ACTIVITIES;
+        ui_clear_activity_confirm();
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == 1 && !activity_confirm_is_restart(),
+              "a tap on another activity asks to confirm the switch");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002"); /* started by the app */
+        CHECK(!activity_confirm_is_restart() && strcmp(activity_confirm_prompt(), "Tap again to confirm") == 0,
+              "it starts elsewhere: the row still asks to confirm, not to restart");
+        g_notice_msg[0] = '\0';
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == -1 && strcmp(g_notice_msg, "Restarting activity") != 0,
+              "the second tap opens it, no restart");
+        ui_clear_activity_confirm();
+        g_confirm_activity = saved_confirm;
+    }
 
     /* Off while no activity runs (#534): a second press asks the Hub to send the power offs again */
     {

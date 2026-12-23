@@ -638,6 +638,7 @@ void handle_screen_touch_tap(int x, int y) {
             if (g_theme.footer_navigation && !strcmp(g_active_activity_id, g_activities[idx].id) &&
                 stock_power_hit(idx, x, y) && stock_power_hit(idx, g_touch_down_x, g_touch_down_y)) {
                 g_confirm_pending_idx = -1;
+                g_confirm_restart = false;
                 tile_off(false);
                 return;
             }
@@ -753,6 +754,7 @@ void handle_navigation_key(int code, int value) {
             printf("[*] Confirm cancelled by back/nav key (code=%d)\n", code);
             g_confirm_pending_idx = -1;
             g_confirm_pending_deadline_ms = 0;
+            g_confirm_restart = false;
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
             g_confirm_pending_btn_ctype = 0;
@@ -1051,6 +1053,7 @@ static void nav_step(int code) {
                 bool restart = activity_confirm_is_restart();
                 g_confirm_pending_idx = -1;
                 g_confirm_pending_deadline_ms = 0;
+                g_confirm_restart = false;
                 show_notice(NULL, 0);
                 if (restart) trigger_activity_restart(g_activities[idx].id, g_activities[idx].name);
                 else trigger_activity_switch(g_activities[idx].id, g_activities[idx].name);

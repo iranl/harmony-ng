@@ -45,7 +45,10 @@ export interface ActivityRestartResponse {
  * again (its discrete power ons, inputs and steps) without its stop. Not a switch: the activity
  * stays. 409 when it does not run or a transition is under way.
  */
-export function restartActivity(http: ActivitiesHttp, id: string): Promise<ActivityRestartResponse> {
+export function restartActivity(
+  http: ActivitiesHttp,
+  id: string,
+): Promise<ActivityRestartResponse> {
   return http.post<ActivityRestartResponse>('/api/activity-restart', { activity: id });
 }
 

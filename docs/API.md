@@ -2126,6 +2126,10 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   ```json
   {"ok": true, "success": true, "activity": "123456", "state": "starting"}
   ```
+  `"state": "starting"` means the restart was accepted, not the state it leaves: when every step
+  is left out (only toggles of devices whose state says `on`), nothing is sent and the state stays
+  `running`; when only steps after `Switched` are left, it never goes `starting`. Follow the real
+  state with the `activity_state` event (10.8) or 4.2.
 - **Not a switch**: the activity stays the current one, the switch count of 7.6 does not change
   (a remote's key layer stays on, as for Help, 4.11), no `/tmp/activity_target` is written and the
   remotes show no switch screen. The state goes `starting` with the steps and back to `running`

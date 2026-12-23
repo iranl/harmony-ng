@@ -61,7 +61,8 @@ export interface TransitionFailure {
   steps: FailedStep[];
 }
 
-export type ActivityAction = 'start' | 'power_off' | 'cancel' | 'resend' | 'restart' | 'sleep_timer';
+export type ActivityAction =
+  'start' | 'power_off' | 'cancel' | 'resend' | 'restart' | 'sleep_timer';
 
 /** A request the Hub refused or did not answer; the shell shows it in a snackbar. */
 export interface ActivityActionError {
@@ -140,11 +141,6 @@ export class ActivityControl {
 
   sleepTimerSupported = $derived.by(
     () => this.hub.snapshot?.hub.capabilities.includes('sleep_timer') ?? false,
-  );
-
-  /** The Hub restarts the running activity (docs/API.md 4.3a). */
-  restartSupported = $derived.by(
-    () => this.hub.snapshot?.hub.capabilities.includes('activity_restart') ?? false,
   );
 
   constructor(

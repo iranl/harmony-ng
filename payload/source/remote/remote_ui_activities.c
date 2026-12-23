@@ -150,7 +150,10 @@ void trigger_activity_restart(const char *id, const char *name) {
 }
 
 bool activity_confirm_is_restart(void) {
-    return g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count && remote_activity_running() &&
+    /* Only a long press asks for a restart: a switch confirm whose activity starts meanwhile
+     * (from the app, an automation, another remote) stays a switch */
+    return g_confirm_restart && g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
+           remote_activity_running() &&
            strcmp(g_activities[g_confirm_pending_idx].id, g_active_activity_id) == 0;
 }
 
@@ -167,6 +170,7 @@ void request_activity_tap(int act_idx, bool long_press) {
     if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms && activity_confirm_is_restart()) {
         g_confirm_pending_idx = -1;
         g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
         show_notice(NULL, 0);
         trigger_activity_restart(sel->id, sel->name);
         return;
@@ -177,6 +181,7 @@ void request_activity_tap(int act_idx, bool long_press) {
     }
     g_confirm_pending_idx = act_idx;
     g_confirm_pending_deadline_ms = now + 4000;
+    g_confirm_restart = true;
     g_confirm_by_key = false;
     show_notice(NULL, 0); /* the row shows the prompt (activity_confirm_prompt()) */
     render_screen();
@@ -186,6 +191,7 @@ void ui_clear_activity_confirm(void) {
     if (g_confirm_pending_idx < 0) return;
     g_confirm_pending_idx = -1;
     g_confirm_pending_deadline_ms = 0;
+    g_confirm_restart = false;
     /* Confirm owns the notice line while active, so clear it here */
     show_notice(NULL, 0);
 }
@@ -219,10 +225,12 @@ void request_activity_switch_with_confirm(int act_idx) {
     if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms) {
         g_confirm_pending_idx = -1;
         g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
         trigger_activity_switch(sel->id, sel->name);
     } else {
         g_confirm_pending_idx = act_idx;
         g_confirm_pending_deadline_ms = now + 4000;
+        g_confirm_restart = false;
         g_confirm_by_key = g_nav_key_input;
         /* Touch users confirm on the same row. A floating notice here used
          * to obscure the last two tap targets, including the selected one. */

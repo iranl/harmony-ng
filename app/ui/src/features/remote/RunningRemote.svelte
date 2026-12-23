@@ -111,9 +111,7 @@
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
   // Restart: the activity's start sequence again, without its stop (docs/API.md 4.3a). Starting
   // and stopping are for every role, and so is this.
-  const canRestart = $derived(
-    hub.snapshot?.hub.capabilities.includes('activity_restart') ?? false,
-  );
+  const canRestart = $derived(hub.snapshot?.hub.capabilities.includes('activity_restart') ?? false);
   let restartOpen = $state(false);
 
   async function confirmRestart(): Promise<void> {
