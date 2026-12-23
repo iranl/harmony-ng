@@ -32,8 +32,26 @@ build_test -Wall -O2 -Wl,--wrap=clock_gettime -Wl,--wrap=sendto -Wl,--wrap=run_b
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_trace" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/fixtures/orch_trace"
 # Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel (orchestrator.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# A transition that takes over from another one, from a waiting tail or from a device-power job: the plan is built from the devices that are on (orchestrator.c with the real orchestrator_queue.c)
+build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_takeover" "$SCRIPT_DIR/test_orch_takeover.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_takeover"
 # The activity machine's states, one move at a time: the main track's None, Due and Timed, the tail track's Anchor, Timed, Due and Sent (orchestrator.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_states" "$SCRIPT_DIR/test_orch_states.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_states"
+# The machine on its own thread: requests, cancels and the shutdown while a command goes out, four threads at once; also under ThreadSanitizer (ASLR off, as tests/suite.d/17-ha-bridge.sh)
+build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_thread" "$SCRIPT_DIR/test_orch_thread.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_thread"
+if command -v setarch >/dev/null 2>&1 && setarch "$(uname -m)" -R true 2>/dev/null; then
+    build_test -Wall -O1 -g -fsanitize=thread -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_thread_tsan" "$SCRIPT_DIR/test_orch_thread.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
+        TSAN_OPTIONS=halt_on_error=1 setarch "$(uname -m)" -R "$BUILD_DIR/test_orch_thread_tsan"
+else
+    echo "[*] SKIP: test_orch_thread under TSan (setarch -R not available)"
+fi
+# The step contract: waiting for an acknowledgement, the second send, the question, a failed transition, with a transport on another thread (orchestrator.c); also under ThreadSanitizer
+build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_contract" "$SCRIPT_DIR/test_orch_contract.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_contract"
+if command -v setarch >/dev/null 2>&1 && setarch "$(uname -m)" -R true 2>/dev/null; then
+    build_test -Wall -O1 -g -fsanitize=thread -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_contract_tsan" "$SCRIPT_DIR/test_orch_contract.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
+        TSAN_OPTIONS=halt_on_error=1 setarch "$(uname -m)" -R "$BUILD_DIR/test_orch_contract_tsan"
+else
+    echo "[*] SKIP: test_orch_contract under TSan (setarch -R not available)"
+fi
 # A timed hold (hw_hold.c): press, a hold every 300 ms, release; the same for MQTT, sequence steps and Test Live
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hw_hold" "$SCRIPT_DIR/test_hw_hold.c" "$REPO_ROOT/payload/source/hw_hold.c" && "$BUILD_DIR/test_hw_hold"
 # Hub init.sh log cap in a host sandbox (every log in /tmp is capped)

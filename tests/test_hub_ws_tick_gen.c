@@ -84,6 +84,7 @@ int orch_get_queued_activity(char *buf, size_t len) {
 orch_state_t orch_get_state(void) { return ORCH_STATE_IDLE; }
 int orch_is_busy(void) { return 0; }
 int orch_is_sending(void) { return 0; }
+const orch_frame_t *orch_progress_frame(void) { return NULL; }
 cJSON *sleep_timer_status(void) { return NULL; }
 cJSON *state_watch_config_mtimes(void) { return NULL; }
 cJSON *ha_bridge_status(const cJSON *devices_root) { (void)devices_root; return NULL; }

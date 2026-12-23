@@ -325,6 +325,10 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
  * steps about to run (Test Live). */
 int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
                          size_t why_len);
+/* The step contract of a sequence about to be saved ("complete", "on_fail", step_contract.h): 0, or
+ * -1 with the first refusal in why ("seq[2]: ..."). Also refused: acked for a command whose
+ * transport never confirms anything (infrared, TCP, MQTT); one that is not found is accepted. */
+int hw_steps_contract_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
 /* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
  * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
  * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
@@ -371,6 +375,10 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
  * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
 int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                 const char *transport, const char *plugin_id);
+/* 1 when nothing ever says whether the command arrived: it goes out over infrared, TCP or MQTT. 0
+ * for any other transport, for a macro and for a command that is not found. */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,

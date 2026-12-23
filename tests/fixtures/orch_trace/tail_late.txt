@@ -13,12 +13,15 @@
       0   status held target=slow state=1 busy=1 sending=1 queued=
      40 send amp LongSend tap origin=activity activity=slow step=2 rc=0
     740 progress slow state=1 2/5 error=0 failed=-1 "Starting: LongSend"
-    780 send amp VolumeUp press origin=activity activity=slow step=0 hold rc=0
+    780 send amp VolumeUp press origin=activity activity=slow step=6 hold rc=0
+    865 progress slow state=1 6/8 error=0 failed=-1 "Stop tail: VolumeUp"
     905 send amp LongSend tap origin=activity activity=slow step=3 rc=0
    1605 progress slow state=1 3/5 error=0 failed=-1 "Starting: LongSend"
-   1645 send amp VolumeUp release origin=activity activity=slow step=0 hold rc=0
-   1645 send amp InputCD tap origin=activity activity=slow step=0 rc=0
-   1705 send amp InputFM tap origin=activity activity=slow step=0 rc=0
+   1645 send amp VolumeUp release origin=activity activity=slow step=6 hold rc=0
+   1645 send amp InputCD tap origin=activity activity=slow step=7 rc=0
+   1705 progress slow state=1 7/8 error=0 failed=-1 "Stop tail: InputCD"
+   1705 send amp InputFM tap origin=activity activity=slow step=8 rc=0
+   1765 progress slow state=1 8/8 error=0 failed=-1 "Stop tail: InputFM"
    1805 send amp InputTuner1 tap origin=activity activity=slow step=4 rc=0
    1865 progress slow state=1 4/5 error=0 failed=-1 "Starting: InputTuner1"
    1945 file /tmp/current_activity: slow
@@ -45,12 +48,15 @@
       0   status held target=slow state=1 busy=1 sending=1 queued=
       1 send amp LongSend tap origin=activity activity=slow step=2 rc=0
     701 progress slow state=1 2/5 error=0 failed=-1 "Starting: LongSend"
-    702 send amp VolumeUp press origin=activity activity=slow step=0 hold rc=0
+    702 send amp VolumeUp press origin=activity activity=slow step=6 hold rc=0
+    787 progress slow state=1 6/8 error=0 failed=-1 "Stop tail: VolumeUp"
     788 send amp LongSend tap origin=activity activity=slow step=3 rc=0
    1488 progress slow state=1 3/5 error=0 failed=-1 "Starting: LongSend"
-   1489 send amp VolumeUp release origin=activity activity=slow step=0 hold rc=0
-   1489 send amp InputCD tap origin=activity activity=slow step=0 rc=0
-   1549 send amp InputFM tap origin=activity activity=slow step=0 rc=0
+   1489 send amp VolumeUp release origin=activity activity=slow step=6 hold rc=0
+   1489 send amp InputCD tap origin=activity activity=slow step=7 rc=0
+   1549 progress slow state=1 7/8 error=0 failed=-1 "Stop tail: InputCD"
+   1549 send amp InputFM tap origin=activity activity=slow step=8 rc=0
+   1609 progress slow state=1 8/8 error=0 failed=-1 "Stop tail: InputFM"
    1610 send amp InputTuner1 tap origin=activity activity=slow step=4 rc=0
    1670 progress slow state=1 4/5 error=0 failed=-1 "Starting: InputTuner1"
    1720 file /tmp/current_activity: slow

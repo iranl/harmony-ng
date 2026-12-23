@@ -12,6 +12,7 @@
   import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
   import { formatList, t } from '../../../lib/i18n/index.svelte';
   import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../../lib/router/routes';
   import { getActivities, POWER_OFF_ID } from '../../../lib/services/activities';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { appHubHttp, appInventory, appSession } from '../../../lib/services/app-hub';
@@ -72,6 +73,7 @@
     withRenamedLayer,
   } from '../remotes/button-map';
   import KeyLayerPicker from '../remotes/KeyLayerPicker.svelte';
+  import RemoteTabs, { BT_TAB } from '../remotes/RemoteTabs.svelte';
   import { keyName as rfKeyName } from '../remotes/remote-drawings';
   import { remoteName as rfRemoteName, slotLabel } from '../remotes/slot-summary';
   import { layerSources, type LayerSource } from './layer-sources';
@@ -87,10 +89,10 @@
   const OFF = '';
   const DEFAULT_LAYER = '*';
 
-  interface Props {
+  interface Props extends Partial<ScreenProps> {
     http?: BtRemoteHttp;
-    /** The Hub's last button event (docs/API.md 10.13). */
-    hub?: Partial<Pick<HubStore, 'lastButton'>>;
+    /** The Hub's last button event (docs/API.md 10.13) and its other remotes. */
+    hub?: Partial<Pick<HubStore, 'lastButton' | 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The scan and the pairing are only seen by reading the status again. */
@@ -102,6 +104,7 @@
   }
 
   let {
+    params,
     http = appHubHttp,
     hub = getHub(),
     inventory = appInventory(),
@@ -121,7 +124,7 @@
   /** The map of the RF remote whose layers this one shares: its layers and the keys turning them on. */
   let slotMap = $state.raw<RemoteSlotMap | null>(null);
   let loadError = $state<string | null>(null);
-  let activityId = $state(DEFAULT_CONTEXT);
+  let activityId = $state(untrack(() => params?.['activity'] ?? DEFAULT_CONTEXT));
   /**
    * The key layer shown: OFF, the activity's keys (its Default layer, shown first whenever an
    * activity is chosen), DEFAULT_LAYER, the activity's own layer in the map, or a named one.
@@ -413,6 +416,8 @@
       saved = draft = map;
       showConsumerKeys(mappedConsumerKeys(map));
       activities = list.activities.filter((activity) => activity.id !== POWER_OFF_ID);
+      // The address may name an activity the Hub no longer has.
+      if (!activities.some(({ id }) => id === activityId)) activityId = DEFAULT_CONTEXT;
     } catch (error) {
       loadError = errorMessage(error);
     }
@@ -533,6 +538,7 @@
   onDestroy(() => clearInterval(timer));
 </script>
 
+<RemoteTabs selected={BT_TAB} {activityId} status={hub.rfStatus ?? rf} btStatus={null} />
 <BtServiceBanner {http} {snackbar} running={status?.running} />
 
 <div class="layout">

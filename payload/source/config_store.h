@@ -46,6 +46,8 @@ struct activity_step {
     int delay_ms;
     int hold_ms; /* a Command step: how long the key is held (0 = a tap), at most HW_HOLD_MAX_MS */
     int order;
+    unsigned char complete; /* STEP_COMPLETE_* (step_contract.h) */
+    unsigned char on_fail;  /* STEP_ON_FAIL_* */
 };
 
 struct ir_command {
@@ -56,7 +58,8 @@ struct ir_command {
     int protocol_id;
     int learned;
     int has_raw;
-    char cls[16];   /* its class (ha_command_class): a HomeAssistant device's power commands go by it */
+    char cls[16];   /* its class (ha_command_class): the explicit one, else the one of its name */
+    int cls_set;    /* the class is explicit ("class" in the file) */
     int unexported; /* a Home Assistant command with ha.exported false: never the one to power by */
 };
 

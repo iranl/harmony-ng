@@ -32,23 +32,17 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import { isRemote, rfSlots } from '../../lib/services/rf-status';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import type {
-    ActivitiesResponse,
-    Activity,
-    ActivityStateCode,
-    RfSlot,
-  } from '../../lib/services/types';
+  import type { ActivitiesResponse, Activity, ActivityStateCode } from '../../lib/services/types';
   import { moveItem } from '../../lib/util/list';
   import { expandedWindow } from '../remote/wide-window.svelte';
+  import { buttonsPath, remoteToEdit } from '../settings/remotes/remote-page';
   import ActivityIconPicker from './ActivityIconPicker.svelte';
   import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
   import { draftFromActivity, saveRequest } from './draft';
   import { deviceNames, inOrder, reorder } from './list';
   import PowerOffRow from './PowerOffRow.svelte';
-  import RemoteChoiceSheet from './RemoteChoiceSheet.svelte';
   import TransitionSimulator from './TransitionSimulator.svelte';
 
   /**
@@ -102,9 +96,7 @@
   let wanted = $state.raw<string[] | null>(null);
   let deleting = $state<Activity | null>(null);
   let iconFor = $state<Activity | null>(null);
-  /** The activity whose keys are to be edited, while the user picks one of several remotes. */
-  let buttonsFor = $state<Activity | null>(null);
-  const remotes = $derived(rfSlots(hub.rfStatus).filter(isRemote));
+  const remote = $derived(remoteToEdit(hub.rfStatus));
 
   // Signed-in users and open Hubs can edit; the user role runs activities only (6.17).
   const devices = $derived(inventory.devices ?? []);
@@ -277,21 +269,12 @@
     );
   }
 
-  /** The remote's button map, opened on the activity (docs/UI_INVENTORY.md 11.3). */
-  function openButtons(remote: RfSlot, activity: Activity): void {
-    buttonsFor = null;
-    void router.navigate(
-      `/settings/remotes/${remote.slot}/buttons/${encodeURIComponent(activity.id)}`,
-    );
-  }
-
   function onaction(activity: Activity, action: ActivityAction): void {
     const path = encodeURIComponent(activity.id);
     if (action === 'edit') void router.navigate(`/activities/${path}/edit`);
     else if (action === 'duplicate') void router.navigate(`/activities/new/${path}`);
     else if (action === 'buttons') {
-      if (remotes.length === 1) openButtons(remotes[0]!, activity);
-      else buttonsFor = activity;
+      if (remote) void router.navigate(buttonsPath(remote.slot, activity.id));
     } else if (action === 'icon') iconFor = activity;
     else if (action === 'up' || action === 'down') move(activity, action === 'up' ? -1 : 1);
     else deleting = activity;
@@ -358,7 +341,7 @@
               {busy}
               {canEdit}
               expanded={expanded.current}
-              hasRemote={remotes.length > 0}
+              hasRemote={remote !== undefined}
               first={index === 0}
               last={index === entries.length - 1}
               onstart={() => void control.startActivity(activity.id)}
@@ -393,13 +376,6 @@
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void confirmDelete()}
   oncancel={() => (deleting = null)}
-/>
-
-<RemoteChoiceSheet
-  activity={buttonsFor}
-  {remotes}
-  onpick={openButtons}
-  onclose={() => (buttonsFor = null)}
 />
 
 <Sheet
