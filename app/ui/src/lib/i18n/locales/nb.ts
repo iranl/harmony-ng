@@ -43,6 +43,7 @@ const nb: Catalog = {
     bt_remote: 'Bluetooth-fjernkontroll',
     gallery: 'Komponentgalleri',
     placeholder: 'Denne skjermen er ikke tilgjengelig ennå.',
+    hidden_devices: 'Skjulte enheter',
     ir_lab: 'IR-lab',
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
@@ -121,7 +122,9 @@ const nb: Catalog = {
     views: 'Enhetsvisninger',
     none: 'Det er ingen enheter på denne huben ennå.',
     all_hidden:
-      'Alle enheter er skjult i denne fanen. Fjern «Skjul i fanen Enheter» i enhetsinnstillingene for å vise en.',
+      'Alle enheter er skjult i denne fanen. Fjern «Skjul i Enheter» i enhetsinnstillingene for å vise en.',
+    hidden_count: 'Skjulte enheter ({count})',
+    none_hidden: 'Ingen enhet er skjult i fanen Enheter.',
     no_match: 'Ingen enhet eller kommando samsvarer med «{query}».',
     no_command_match: 'Ingen kommando samsvarer med «{query}».',
     no_commands: 'Denne enheten har ingen kommandoer ennå.',
@@ -2534,6 +2537,7 @@ const nb: Catalog = {
     rolled_back_restarts: 'En del av hub-programvaren startet på nytt hele tiden.',
     rolled_back_starts:
       'Huben ble startet tre ganger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_files: 'Ikke alle filene i den nye versjonen kunne installeres.',
     rolled_back_unknown: 'Den nye versjonen fungerte ikke som den skulle.',
     rolled_back_lost:
       'Huben gikk tilbake av seg selv. Innstillinger, kontoer og passord som ble endret etter oppdateringen, er slik de var før den. Par på nytt Bluetooth-enheter og fjernkontroller du har paret siden da.',

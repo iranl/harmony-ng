@@ -53,8 +53,8 @@ class UsbState:
     adapter_guid: Optional[str] = None   # Windows: the adapter's InterfaceGuid
     ip_address: Optional[str] = None
     ip_valid: bool = False
-    # the remote's own adapter is up and has no address but a self-assigned one (169.254.x.x): a static
-    # one may be set on it
+    # the remote's own adapter is up and has no address but a self-assigned one (169.254.x.x), or none:
+    # a static one may be set on it
     needs_address: bool = False
     driver_ok: bool = True
     error_code: Optional[int] = None
@@ -210,9 +210,10 @@ def _match_windows_adapter(pnp_dev: Optional[dict], adapters: list[dict]) -> Opt
 def _windows_needs_address(adapter: dict, adapters: list[dict], own_ips: list[dict]) -> bool:
     """Whether a static address may be set on the adapter: it is up, its USB ids are the remote's, no other
     adapter that is up has such ids (which one is the remote's is not known then), and it has nothing but a
-    self-assigned address."""
+    self-assigned address, or no IPv4 address at all (#986: Windows with automatic addressing turned off
+    gives itself none; the installer waits DHCP_WAIT for a DHCP address first)."""
     up = [ad for ad in adapters if ad.get("Status") == "Up" and _vid_pid(ad.get("PnPDeviceID", "")) in RNDIS_VID_PIDS]
-    return (up == [adapter] and bool(adapter.get("InterfaceGuid")) and bool(own_ips)
+    return (up == [adapter] and bool(adapter.get("InterfaceGuid"))
             and all(_is_link_local_ip(e.get("IPAddress")) for e in own_ips))
 
 

@@ -43,6 +43,7 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    hidden_devices: 'Ausgeblendete Geräte',
     ir_lab: 'IR-Labor',
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
@@ -121,7 +122,9 @@ const de: Catalog = {
     views: 'Geräteansichten',
     none: 'Auf diesem Hub gibt es noch keine Geräte.',
     all_hidden:
-      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „Im Tab Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „In Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+    hidden_count: 'Ausgeblendete Geräte ({count})',
+    none_hidden: 'Kein Gerät ist im Tab Geräte ausgeblendet.',
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
@@ -2591,6 +2594,7 @@ const de: Catalog = {
     rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
     rolled_back_starts:
       'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_files: 'Nicht alle Dateien der neuen Version konnten installiert werden.',
     rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
     rolled_back_lost:
       'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',

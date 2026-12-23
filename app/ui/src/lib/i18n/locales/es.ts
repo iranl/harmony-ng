@@ -43,6 +43,7 @@ const es: Catalog = {
     bt_remote: 'Mando Bluetooth',
     gallery: 'Galería de componentes',
     placeholder: 'Esta pantalla aún no está disponible.',
+    hidden_devices: 'Dispositivos ocultos',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor de captura',
     bt_keyboard: 'Teclado Bluetooth',
@@ -120,7 +121,9 @@ const es: Catalog = {
     views: 'Vistas del dispositivo',
     none: 'Todavía no hay dispositivos en este Hub.',
     all_hidden:
-      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en la pestaña Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+    hidden_count: 'Dispositivos ocultos ({count})',
+    none_hidden: 'Ningún dispositivo está oculto en la pestaña Dispositivos.',
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',
@@ -2547,6 +2550,7 @@ const es: Catalog = {
     rolled_back_restarts: 'Una parte del software del Hub se reiniciaba una y otra vez.',
     rolled_back_starts:
       'El Hub arrancó tres veces antes de que la nueva versión funcionara el tiempo suficiente.',
+    rolled_back_files: 'No se pudieron instalar todos los archivos de la nueva versión.',
     rolled_back_unknown: 'La nueva versión no funcionó correctamente.',
     rolled_back_lost:
       'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',

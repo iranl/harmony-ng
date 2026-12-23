@@ -175,7 +175,7 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639 |
-| 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
+| 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508; a "Hidden devices (N)" row opens them (new): #1051 |
 | 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☑ Commands with search: #508; Remote, its number pad (the legacy Keypad, in More keys as on the activity remote), Keyboard and Touchpad: #639, with the components of #617 |
 
 ## 5. Dashboard
@@ -385,7 +385,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.03 | Scope: activity or device; activity picker (with Off / idle defaults); device picker | `#remoteActivitySelectCard` | ✅ | 7.4 button maps | ☑ #540 |
 | 11.3.04 | Copy another slot's mappings, its remote settings or both (#421). Both UIs warn on empty maps, check the source before copying buttons and make settings opt-in; a remote without a screen leaves out what it cannot show | `copySlotMappings`, `#rfCopySlotModal`, `#rfEmptyMapNotice`, `confirmCopySlotModal` | ✅ | 7.6 Remotes | ☑ #540, notice #590, ☑ source check |
 | 11.3.05 | Save all to the Hub; push to the remote | `saveAllRemoteMappings`, `pushRemoteConfiguration` | ✅ | 7.4 | ☑ #540 |
-| 11.3.06 | Touch remote picture with hotspots: Off, transport, Exit, Menu, volume, D-pad, channel, Mute, Back, DVR, Guide, Info, colours, home-automation keys (`Ha1`, `Ha2` the lights on the left, `Ha3`, `Ha4` the plugs on the right, as the remote sends them, #825) | `#remoteShell` | ✅ drawn by the remote renderer | 7.4 | ☑ #540, home keys #826 |
+| 11.3.06 | Touch remote picture with hotspots: Off, transport, Exit, Menu, volume, D-pad, channel, Mute, Back, DVR, Guide, Info, colours, home-automation keys (`Ha1`, `Ha3` the lights on the left, `Ha2`, `Ha4` the plugs on the right, as an Elite sends them; a Companion has `Ha2` and `Ha3` the other way round, #825) | `#remoteShell` | ✅ drawn by the remote renderer | 7.4 | ☑ #540, home keys #826 |
 | 11.3.07 | Screen preview drawn by the remote's own code (wasm) | `updateRemoteScreenCanvas` | ✅ `remote/remote-renderer.js` | 7.4 | ☑ #540 |
 | 11.3.08 | Companion, Smart Control and Smart Keyboard pictures (activity keys, playback, numbers, the Companion's home keys in the touch remote's order; the Smart Keyboard's typing keys) | `#companionRemoteShell`, `#smartKeyboardShell` | ✅ | 7.4 | ☑ #540, home keys #826 |
 | 11.3.09 | Number pad page of touch remotes | `#remoteNumpadPanel` | ✅ | 7.4 | ☑ #540 |

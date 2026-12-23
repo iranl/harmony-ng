@@ -10,6 +10,7 @@
 #include "remote_input.h"
 #include "remote_ir.h"
 #include "remote_blob.h"
+#include "remote_ha.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -323,6 +324,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
                 memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
+                remote_ha_clear();
                 init_act_triggers();
                 pthread_mutex_unlock(&g_sync_lock);
                 g_screen_dirty = true;
@@ -950,7 +952,37 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
             remote_blob_note_ack(f); /* a blob to the Hub (a learned code) */
+            remote_ha_note_ack(f->payload[0], f->payload[1]);
             break;
+
+        /* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3) */
+        case RF_MSG_HA_DEVICE:
+        case RF_MSG_HA_TEXT: {
+            sync_touch_chunk(); /* counted in CONFIG_END clear's total */
+            if (f->msg_type == RF_MSG_HA_DEVICE) remote_ha_device_frame(f->payload);
+            else remote_ha_text_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
+            break;
+        }
+
+        case RF_MSG_HA_STATE: {
+            remote_ha_state_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
+        case RF_MSG_HA_BRIDGE: {
+            remote_ha_bridge_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
 
         case RF_MSG_PING: {
             rf_frame_t ack;

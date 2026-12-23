@@ -489,6 +489,8 @@ const en = {
         'Run the install again: it checks the remote and skips the steps already done.',
       remote_driver:
         'Install the driver (Windows asks for administrator rights), then run the install again.',
+      remote_driver_manual:
+        'Windows could not install the remote’s USB network driver by itself. In Device Manager, right-click the remote (a USB serial device or COM port, or a device with a warning sign), then Update driver > Browse my computer for drivers > Let me pick from a list of available drivers on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device, and confirm. When the list has no Network adapters, use Have Disk and open C:\\Windows\\INF\\netrndis.inf. Then run the install again.',
       remote_no_ssh:
         'Run the install on the computer that opened this remote: it has the remote’s SSH key.',
       remote_address_windows:

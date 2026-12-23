@@ -54,6 +54,7 @@ const en = {
     bt_remote: 'Bluetooth remote',
     gallery: 'Component gallery',
     placeholder: 'This screen is not available yet.',
+    hidden_devices: 'Hidden devices',
     ir_lab: 'IR lab',
     capture_monitor: 'Capture monitor',
     bt_keyboard: 'Bluetooth keyboard',
@@ -132,7 +133,9 @@ const en = {
     views: 'Device views',
     none: 'There are no devices on this Hub yet.',
     all_hidden:
-      'All devices are hidden from this tab. Clear "Hide in Devices tab" in the device settings to show one.',
+      'All devices are hidden from this tab. Clear "Hide in Devices" in the device settings to show one.',
+    hidden_count: 'Hidden devices ({count})',
+    none_hidden: 'No device is hidden from the Devices tab.',
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',
@@ -2508,6 +2511,7 @@ const en = {
     rolled_back_restarts: 'A part of the Hub software kept restarting.',
     rolled_back_starts:
       'The Hub was started three times before the new version had worked for long enough.',
+    rolled_back_files: 'Not every file of the new version could be installed.',
     rolled_back_unknown: 'The new version did not work properly.',
     rolled_back_lost:
       'The Hub went back by itself. Settings, accounts and passwords changed after the update are as they were before it. Pair again any Bluetooth device or remote you paired since.',

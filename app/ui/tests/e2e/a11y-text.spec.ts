@@ -17,6 +17,7 @@ const screens = [
   '/activities/1001/edit',
   '/activities/new',
   '/devices',
+  '/devices/hidden',
   '/devices/2001/commands',
   '/devices/2001/settings',
   '/devices/new',

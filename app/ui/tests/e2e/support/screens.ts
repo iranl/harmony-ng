@@ -8,6 +8,7 @@ export const screens: Record<string, string> = {
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',
   '/devices': 'Media Player',
+  '/devices/hidden': 'Projector',
   '/devices/2001': 'Panel-1',
   '/devices/2001/commands': 'PowerOff',
   '/devices/2001/settings': 'Convert to combined device',
