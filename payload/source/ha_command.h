@@ -112,6 +112,13 @@ typedef struct ha_send_ctx {
                               * told when it is known (dcmd_set_step_listener(), device_command.h) */
     int want_reply;          /* the step waits for the acknowledgement: its event waits for a plugin's reply
                               * (without it the event does not, and only the machine is told of a refusal) */
+    int hold_event;          /* a verified step: its event waits for dcmd_step_verdict() (device_command.h) */
+    /* what a sequence step's command does to its device when its class does not say so (SR_CMD_*,
+     * state_rule.h), 0: its class does. does_input: the input SR_CMD_INPUT ends on (sr_input_key()), 0
+     * on the way there */
+    int does;
+    unsigned does_input;
+    unsigned cmd_seq;        /* out: the command's number for device_state_command_failed(), 0 none */
     int wait;                /* HA_WAIT_*: applies to a tap only (12.4) */
     ha_done_fn done;         /* HA_WAIT_CALLBACK */
     void *done_arg;
@@ -138,6 +145,10 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->seq_step = 0;
     c->step_token = 0;
     c->want_reply = 0;
+    c->hold_event = 0;
+    c->does = 0;
+    c->does_input = 0;
+    c->cmd_seq = 0;
     c->step_begun = 0;
     c->wait = HA_WAIT_NONE;
     c->done = NULL;
