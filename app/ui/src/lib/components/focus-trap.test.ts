@@ -68,6 +68,16 @@ describe('trapFocus', () => {
     expect(document.activeElement).toBe(container.querySelector('button'));
   });
 
+  it('gives the focus back to a drawn key, an SVG element', () => {
+    const outside = createContainer('<svg><g role="button" tabindex="0"></g></svg>');
+    const key = outside.querySelector('g')!;
+    key.focus();
+    const trap = trapFocus(createContainer('<button type="button">Inside</button>'));
+    expect(key).not.toHaveFocus();
+    trap.release();
+    expect(key).toHaveFocus();
+  });
+
   it('can focus a chosen element instead', () => {
     const container = createContainer(
       '<button type="button">First</button><button>Second</button>',

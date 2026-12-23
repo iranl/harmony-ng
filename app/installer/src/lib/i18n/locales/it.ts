@@ -500,6 +500,8 @@ const it: InstallerCatalog = {
         'Riesegui l’installazione: controlla il telecomando e salta i passaggi già fatti.',
       remote_driver:
         'Installa il driver (Windows chiede i diritti di amministratore), poi riesegui l’installazione.',
+      remote_driver_manual:
+        'Windows non è riuscito a installare da solo il driver della rete USB del telecomando. In Gestione dispositivi, fai clic destro sul telecomando (un dispositivo seriale USB o porta COM, o un dispositivo con un segnale di avviso), poi Aggiorna driver > Cerca i driver nel computer > Scegli da un elenco di driver disponibili nel computer > Schede di rete > Microsoft > Remote NDIS Compatible Device, e conferma. Se l’elenco non ha Schede di rete, usa Disco driver e apri C:\\Windows\\INF\\netrndis.inf. Poi riesegui l’installazione.',
       remote_no_ssh:
         'Esegui l’installazione sul computer che ha aperto questo telecomando: ha la sua chiave SSH.',
       remote_address_windows:

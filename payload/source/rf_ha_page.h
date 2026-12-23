@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
     const cJSON *cmd;    /* the device's command it sends; NULL for an entry of screen_buttons that names another */
     const char *label;   /* NULL for none */
+    const cJSON *item;   /* the entry itself: of the page's screen_buttons, else the command */
     uint8_t kind;        /* RF_HA_KIND_* as sent */
     uint8_t field;       /* RF_HA_FIELD_* as sent */
 } rf_ha_entry_t;
