@@ -1,3 +1,4 @@
+#include "remote_ha.h"
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_power.h"
@@ -347,6 +348,62 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
     return (out_path[0] != '\0');
 }
 
+/* A Home Assistant device the user gave no icon: the icon of its kind (light, switch, cover,
+   fan, media player, scenes), the theme's own where it has one, else the stock image (5.3) */
+bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
+    if (!group || !group[0] || !out_path || max_len == 0) return false;
+    static const struct { const char *group, *keyword, *stock; } kinds[] = {
+        { "light",         "light", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/bulb_on.png" },
+        { "switch",        "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/plug_on.png" },
+        { "input_boolean", "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/power_on.png" },
+        { "cover",         NULL,    "/opt/luadraws/appscommon/asset/juniperHomeAutomation/blinds_on.png" },
+        { "fan",           "fan",   "/opt/luadraws/appscommon/asset/juniperHomeAutomation/9CCF9A96-B984-4AEB-9227-9B565FF74E06_on.png" },
+        { "media_player",  "music", "/opt/luadraws/appscommon/asset/juniperactivity/72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png" },
+        { "scene",         "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/power_on.png" },
+    };
+    /* the icon chosen on the Hub for this kind wins (RF_MSG_HA_BRIDGE) */
+    int idx = rf_ha_icon_index(group);
+    if (idx > 0 && resolve_button_icon_id(remote_ha_icon(idx), out_path, max_len)) return true;
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        if (strcmp(group, kinds[i].group) != 0) continue;
+        if (kinds[i].keyword && theme_keyword_icon(kinds[i].keyword, out_path, max_len)) return true;
+        const char *stock = kinds[i].stock;
+        if (!stock && kinds[i].keyword) {
+            uint8_t type = rf_activity_icon_match(kinds[i].keyword);
+            stock = added_keyword_stock_icon(type);
+        }
+        if (stock && fs_readable(stock)) {
+            snprintf(out_path, max_len, "%s", stock);
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+/* Whether a device's icon key is only its name (map_icon_type_to_str with no type: the name,
+   cut to the key's size, "switch" for a console, "watchtv" with no name), not an icon of its own.
+   The key of a long name is made from its first 16 or 17 bytes, those of RF_MSG_DEVICE_LIST_CHUNK,
+   before RF_MSG_NAME_TAIL_CHUNK brings the rest; no keyword is that long */
+static bool icon_key_from_name(const char *icon_key, const char *dev_name) {
+    if (!icon_key || !icon_key[0]) return true;
+    size_t klen = strlen(icon_key);
+    if (klen >= 16 && dev_name && strncmp(icon_key, dev_name, klen) == 0) return true;
+    char guess[sizeof(((rf_device_t *)0)->icon)];
+    map_icon_type_to_str(0, dev_name, guess, sizeof(guess));
+    return strcmp(icon_key, guess) == 0;
+}
+
+/* A device's icon, for a Home Assistant device (group set) with no icon of its own the icon of
+   its kind before one guessed from its name */
+bool resolve_device_icon_ha(uint16_t icon_id, const char *icon_key, const char *dev_name, const char *dev_id,
+                            const char *ha_group, char *out_path, size_t max_len) {
+    if (ha_group && ha_group[0] && icon_id == 0 && icon_key_from_name(icon_key, dev_name) &&
+        !custom_item_icon("device", dev_id, out_path, max_len) &&
+        resolve_ha_type_icon(ha_group, out_path, max_len)) return true;
+    return resolve_device_icon(icon_id, icon_key, dev_name, dev_id, out_path, max_len);
+}
+
 bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -643,6 +700,7 @@ void save_rf_config(void) {
                 }
             }
         }
+        remote_ha_save(d, i);
         cJSON_AddItemToArray(devs, d);
     }
 
@@ -801,6 +859,7 @@ void load_rf_config(void) {
     cJSON *devs = cJSON_GetObjectItem(root, "devices");
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
+    remote_ha_clear();
     if (devs && cJSON_IsArray(devs)) {
         cJSON *d = NULL;
         cJSON_ArrayForEach(d, devs) {
@@ -850,6 +909,7 @@ void load_rf_config(void) {
                         }
                     }
                 }
+                remote_ha_load(d, g_rf_device_count);
                 g_rf_device_count++;
             }
         }
@@ -1170,6 +1230,7 @@ void load_settings_conf(void) {
     g_theme_auto = false;
     g_prefer_theme_icons = false;
     g_snap_rows = false;
+    g_ha_group_by_area = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
     snprintf(g_theme_night, sizeof(g_theme_night), "dark");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
@@ -1220,6 +1281,7 @@ void load_settings_conf(void) {
             else if (strcmp(key, "theme_auto") == 0) g_theme_auto = (val == 1);
             else if (strcmp(key, "prefer_theme_icons") == 0) g_prefer_theme_icons = strcmp(sval, "1") == 0;
             else if (strcmp(key, "snap_rows") == 0) g_snap_rows = strcmp(sval, "1") == 0;
+            else if (strcmp(key, "ha_group_by") == 0) g_ha_group_by_area = strcmp(sval, "area") == 0;
             else if (strcmp(key, "theme_day") == 0 && strlen(sval) < sizeof(g_theme_day) && !strchr(sval, '/')) {
                 snprintf(g_theme_day, sizeof(g_theme_day), "%s", sval);
             }
@@ -1315,6 +1377,7 @@ void save_settings_conf(void) {
         "theme_auto=%d\n"
         "prefer_theme_icons=%d\n"
         "snap_rows=%d\n"
+        "ha_group_by=%s\n"
         "theme_day=%s\n"
         "theme_night=%s\n"
         "layout=%s\n"
@@ -1353,6 +1416,7 @@ void save_settings_conf(void) {
         g_theme_auto ? 1 : 0,
         g_prefer_theme_icons ? 1 : 0,
         g_snap_rows ? 1 : 0,
+        g_ha_group_by_area ? "area" : "domain",
         g_theme_day,
         g_theme_night,
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"

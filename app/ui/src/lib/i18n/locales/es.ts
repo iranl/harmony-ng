@@ -43,6 +43,7 @@ const es: Catalog = {
     bt_remote: 'Mando Bluetooth',
     gallery: 'Galería de componentes',
     placeholder: 'Esta pantalla aún no está disponible.',
+    hidden_devices: 'Dispositivos ocultos',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor de captura',
     bt_keyboard: 'Teclado Bluetooth',
@@ -120,7 +121,9 @@ const es: Catalog = {
     views: 'Vistas del dispositivo',
     none: 'Todavía no hay dispositivos en este Hub.',
     all_hidden:
-      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en la pestaña Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+      'Todos los dispositivos están ocultos en esta pestaña. Desmarque "Ocultar en Dispositivos" en los ajustes del dispositivo para mostrar uno.',
+    hidden_count: 'Dispositivos ocultos ({count})',
+    none_hidden: 'Ningún dispositivo está oculto en la pestaña Dispositivos.',
     no_match: 'Ningún dispositivo ni comando coincide con "{query}".',
     no_command_match: 'Ningún comando coincide con "{query}".',
     no_commands: 'Este dispositivo aún no tiene comandos.',
@@ -886,6 +889,7 @@ const es: Catalog = {
     plugin_other: 'Este código es para {plugin}: elija el transporte de ese plugin para añadirlo.',
   },
   remotes: {
+    edit: 'Editar mandos',
     rename_layer: 'Renombrar',
     rename_layer_title: 'Renombrar la capa {name}',
     layer_name: 'Nombre de la capa',
@@ -945,7 +949,6 @@ const es: Catalog = {
     clear_map_title: '¿Borrar el mapa del slot {slot}?',
     clear_map_message:
       'Todas las teclas, botones en pantalla, favoritos y capas de este slot se quitan en el editor. El Hub conserva su mapa hasta que guardes; Revertir lo recupera.',
-    slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',
     no_buttons: 'No hay botones asignados.',
@@ -1600,7 +1603,6 @@ const es: Catalog = {
     double_press_longer: 'Ventana de doble pulsación más larga',
     load_failed: 'No se han podido leer los ajustes de este mando.',
     no_remote: 'No hay ningún mando en la ranura {slot}.',
-    no_settings: 'Este mando no tiene pantalla, así que no tiene ajustes.',
     activities: 'Actividades',
     language: 'Idioma',
     confirm_activity: 'Confirmar el cambio de actividad',
@@ -1663,7 +1665,6 @@ const es: Catalog = {
     system: 'Sistema',
     debug: 'Registro de depuración de energía',
     debug_detail: 'Se escribe en /tmp/power_debug.log en el mando',
-    save: 'Guardar y enviar',
     saved: 'Guardado. Un mando suspendido recibe los ajustes al despertar.',
     save_failed: 'Los ajustes no se han guardado: {error}',
   },
@@ -1996,7 +1997,6 @@ const es: Catalog = {
     edit_name: 'Editar {name}',
     buttons: 'Botones',
     buttons_name: 'Botones de {name}',
-    buttons_remote: '¿Botones de {name} en qué mando?',
     change_icon: 'Cambiar icono',
     duplicate: 'Duplicar',
     duplicate_name: 'Duplicar {name}',
@@ -2544,6 +2544,7 @@ const es: Catalog = {
     rolled_back_restarts: 'Una parte del software del Hub se reiniciaba una y otra vez.',
     rolled_back_starts:
       'El Hub arrancó tres veces antes de que la nueva versión funcionara el tiempo suficiente.',
+    rolled_back_files: 'No se pudieron instalar todos los archivos de la nueva versión.',
     rolled_back_unknown: 'La nueva versión no funcionó correctamente.',
     rolled_back_lost:
       'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',

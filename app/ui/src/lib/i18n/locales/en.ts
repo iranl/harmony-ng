@@ -54,6 +54,7 @@ const en = {
     bt_remote: 'Bluetooth remote',
     gallery: 'Component gallery',
     placeholder: 'This screen is not available yet.',
+    hidden_devices: 'Hidden devices',
     ir_lab: 'IR lab',
     capture_monitor: 'Capture monitor',
     bt_keyboard: 'Bluetooth keyboard',
@@ -132,7 +133,9 @@ const en = {
     views: 'Device views',
     none: 'There are no devices on this Hub yet.',
     all_hidden:
-      'All devices are hidden from this tab. Clear "Hide in Devices tab" in the device settings to show one.',
+      'All devices are hidden from this tab. Clear "Hide in Devices" in the device settings to show one.',
+    hidden_count: 'Hidden devices ({count})',
+    none_hidden: 'No device is hidden from the Devices tab.',
     no_match: 'No device or command matches "{query}".',
     no_command_match: 'No command matches "{query}".',
     no_commands: 'This device has no commands yet.',
@@ -885,6 +888,7 @@ const en = {
     plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
+    edit: 'Edit remotes',
     rename_layer: 'Rename',
     rename_layer_title: 'Rename the layer {name}',
     layer_name: 'Layer name',
@@ -943,7 +947,6 @@ const en = {
     clear_map_title: 'Clear the map of slot {slot}?',
     clear_map_message:
       'Every key, screen button, favourite and layer of this slot is removed in the editor. The Hub keeps its map until you save; Revert brings it back.',
-    slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
     no_buttons: 'No buttons assigned.',
@@ -1581,7 +1584,6 @@ const en = {
     double_press_longer: 'Longer double press window',
     load_failed: 'The settings of this remote could not be read.',
     no_remote: 'No remote in slot {slot}.',
-    no_settings: 'This remote has no screen, so it has no settings.',
     activities: 'Activities',
     language: 'Language',
     confirm_activity: 'Confirm activity switch',
@@ -1644,7 +1646,6 @@ const en = {
     system: 'System',
     debug: 'Power debug log',
     debug_detail: 'Written to /tmp/power_debug.log on the remote',
-    save: 'Save and send',
     saved: 'Saved. A remote that is asleep gets the settings when it wakes.',
     save_failed: 'The settings were not saved: {error}',
   },
@@ -1971,7 +1972,6 @@ const en = {
     edit_name: 'Edit {name}',
     buttons: 'Buttons',
     buttons_name: 'Buttons of {name}',
-    buttons_remote: 'Keys of {name} on which remote?',
     change_icon: 'Change icon',
     duplicate: 'Duplicate',
     duplicate_name: 'Duplicate {name}',
@@ -2505,6 +2505,7 @@ const en = {
     rolled_back_restarts: 'A part of the Hub software kept restarting.',
     rolled_back_starts:
       'The Hub was started three times before the new version had worked for long enough.',
+    rolled_back_files: 'Not every file of the new version could be installed.',
     rolled_back_unknown: 'The new version did not work properly.',
     rolled_back_lost:
       'The Hub went back by itself. Settings, accounts and passwords changed after the update are as they were before it. Pair again any Bluetooth device or remote you paired since.',

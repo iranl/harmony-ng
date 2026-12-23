@@ -157,9 +157,9 @@ Dutch run 30% longer than English: no fixed-width labels.
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
 page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
 wizard steps and running text stay at 720 px, since long fields and lines are harder to read; they
-start at the page's left edge, so titles keep their place from page to page. On the button map the
-drawing of the remote has a column of its own, and the scope and the keys beside it keep up to
-720 px. The remote keypad is never wider than 440 px on any window.
+start at the page's left edge, so titles keep their place from page to page. On the remotes'
+page the drawing of the remote has a column of its own, and the scope, the keys and the remote's
+settings beside it keep up to 720 px. The remote keypad is never wider than 440 px on any window.
 
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
 layout with the remote scaled to the height.
@@ -316,6 +316,11 @@ when Home is on the keypad and both are bound, available Page up/down keys, Guid
 Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
 "Send log".
 
+**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, at the
+top of the More keys panel, or after the devices strip below 1100 px. It opens the remotes' page
+(7.6) on the remote last edited, in the running activity. It is under "Everything's off" too, and
+opens on Off there.
+
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
 
@@ -362,7 +367,10 @@ sent with that device's "It's off".
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
   controlled: IR, Bluetooth, Network, Plugin, Home Assistant. A device set to "Hide on the
   remote" has one more pill, an eye-slash icon with "Hidden on remote". When the device has a
-  known state the subtitle starts with it ("On · HDMI 1").
+  known state the subtitle starts with it ("On · HDMI 1"). Devices set to "Hide in Devices" are
+  left out of the list and the search. A last row, "Hidden devices (N)", opens them on a sub-page
+  (`/devices/hidden`) of the same rows; it is there only when at least one is hidden, also under
+  the message that all are, and under the one that a search finds nothing.
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
   model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,
@@ -388,7 +396,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 |---|---|---|
 | Hub | name, version, RAM class, "connected" | name, time zone, front light, the installed version with what the Hub offers (a link to Updates), dry-run switch, restart |
 | Updates | "3 updates available" | every update in order, one line each (current version, available version, state): the Hub, then each remote's RF update, then the plugins; Update all; the Hub's channel and development builds, the GitHub token, the update source and the daily check, the versions; a link to the revert to the stock firmware (System). See 10.2, Updates in order |
-| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state, an update offered (a link to Updates) and how the last one ended; actions Wake, Sleep, Sync now, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
+| Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state, an update offered (a link to Updates) and how the last one ended; actions Wake, Sleep, Sync now, Unpair; pairing window; the remotes' page |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
 | Network | "Wi-Fi · 192.168.1.20" | Wi-Fi, Ethernet, discovery (mDNS) |
@@ -398,6 +406,13 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
 | App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+
+**The remotes' page** ("Edit remotes", `#/settings/remotes/<slot>/buttons/<activity>`): one tab per
+paired remote, the Bluetooth remote's included, which keeps the activity. Under it, the drawing of
+the remote with its keys, then its settings (brightness, timeout, night window, theme, language,
+standby), with one Save bar for both. Below 840 px keys and settings are two tabs.
+`#/settings/remotes/<slot>` opens the page on the settings. Another remote or another page asks
+about unsaved changes; Back leaves the remotes, whatever tabs were opened.
 
 ### 7.7 First run and sign-in
 
@@ -528,9 +543,9 @@ version, and plugins are built for it, so the Hub comes first.
 - The Hub's update blocks the app as before; after its restart the app reloads (the Hub serves
   the new app) and carries on with the rest.
 - When the Hub went back from an update by itself (docs/API.md 2.1, `update_rolled_back`), the
-  screen says so on top, with the reason in plain words and what was lost. That version is not
-  offered as new: Update all leaves it out, nothing waits for it, and its line has Retry. The
-  banner tells it once, until it is hidden.
+  screen says so on top, with the reason in plain words and what was lost (nothing for `files`:
+  the new version never ran). That version is not offered as new: Update all leaves it out, nothing
+  waits for it, and its line has Retry. The banner tells it once, until it is hidden.
 - A remote that is asleep or out of range, below 40% battery, or that needs USB first, says so;
   one known not to be ready before the start is skipped with its reason, not counted as a failure.
   A plugin built for another platform is offered again as "Rebuild", from the same release.
@@ -662,9 +677,6 @@ has, then it and `frontend/` are retired.
 ## 19. Open questions
 
 - Whether the light theme is wanted in the first release or after step 6.
-- A Remotes entry at the top level (#848), as a second step after the Buttons action on an
-  activity's row (7.4). Through Settings a remote's button map takes four taps, more than the
-  three of section 18.
 - Editing the on-screen buttons in place, with drag and drop, and choosing which keys an activity
   shows (#997). It needs a design of its own that also works by touch and by keyboard, together
   with one place to edit the web remote and the physical remotes (#848).

@@ -508,6 +508,8 @@ const nl: InstallerCatalog = {
         'Voer de installatie opnieuw uit: die controleert de afstandsbediening en slaat de stappen over die al gedaan zijn.',
       remote_driver:
         'Installeer het stuurprogramma (Windows vraagt om beheerdersrechten) en voer de installatie daarna opnieuw uit.',
+      remote_driver_manual:
+        'Windows kon het stuurprogramma voor het USB-netwerk van de afstandsbediening niet zelf installeren. Klik in Apparaatbeheer met de rechtermuisknop op de afstandsbediening (een serieel USB-apparaat of COM-poort, of een apparaat met een waarschuwingsteken) en kies Stuurprogramma bijwerken > Op mijn computer naar stuurprogramma’s zoeken > Kiezen uit een lijst met beschikbare stuurprogramma’s op mijn computer > Netwerkadapters > Microsoft > Remote NDIS Compatible Device, en bevestig. Staat Netwerkadapters niet in de lijst, gebruik dan Diskette en open C:\\Windows\\INF\\netrndis.inf. Voer de installatie daarna opnieuw uit.',
       remote_no_ssh:
         'Voer de installatie uit op de computer die deze afstandsbediening heeft geopend: die heeft de SSH-sleutel.',
       remote_address_windows:

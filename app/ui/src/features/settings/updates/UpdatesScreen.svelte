@@ -18,7 +18,7 @@
   import { otaView } from '../../../lib/services/rf-status';
   import { isValidToken } from '../../../lib/services/update';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
-  import { rolledBackMessage, rolledBackReason } from '../../update/offer';
+  import { rolledBackLostSettings, rolledBackMessage, rolledBackReason } from '../../update/offer';
   import type { RemoteItem, UpdateItem } from '../../update/updates-plan';
   import { appUpdates, type Updates } from '../../update/updates.svelte';
   import { remoteName } from '../remotes/slot-summary';
@@ -142,7 +142,9 @@
       <section class="hero rolled-back" aria-labelledby="updates-rolled-back">
         <h2 id="updates-rolled-back">{rolledBackMessage(update.rolledBack)}</h2>
         <p>{rolledBackReason(update.rolledBack)}</p>
-        <p>{t('update.rolled_back_lost')}</p>
+        {#if rolledBackLostSettings(update.rolledBack)}
+          <p>{t('update.rolled_back_lost')}</p>
+        {/if}
       </section>
     {/if}
 

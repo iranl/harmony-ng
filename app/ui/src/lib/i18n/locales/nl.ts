@@ -43,6 +43,7 @@ const nl: Catalog = {
     bt_remote: 'Bluetooth-afstandsbediening',
     gallery: 'Componentengalerij',
     placeholder: 'Dit scherm is nog niet beschikbaar.',
+    hidden_devices: 'Verborgen apparaten',
     ir_lab: 'IR-lab',
     capture_monitor: 'Ontvangstmonitor',
     bt_keyboard: 'Bluetooth-toetsenbord',
@@ -121,7 +122,9 @@ const nl: Catalog = {
     views: 'Apparaatweergaven',
     none: 'Er staan nog geen apparaten op deze Hub.',
     all_hidden:
-      'Alle apparaten zijn verborgen in dit tabblad. Zet "Verbergen in tabblad Apparaten" uit in de apparaatinstellingen om er een te tonen.',
+      'Alle apparaten zijn verborgen in dit tabblad. Zet "Verbergen in Apparaten" uit in de apparaatinstellingen om er een te tonen.',
+    hidden_count: 'Verborgen apparaten ({count})',
+    none_hidden: 'Er is geen apparaat verborgen in het tabblad Apparaten.',
     no_match: 'Geen apparaat of opdracht komt overeen met "{query}".',
     no_command_match: 'Geen opdracht komt overeen met "{query}".',
     no_commands: 'Dit apparaat heeft nog geen opdrachten.',
@@ -887,6 +890,7 @@ const nl: Catalog = {
       'Deze code is voor {plugin}: kies het transport van die plug-in om hem toe te voegen.',
   },
   remotes: {
+    edit: 'Afstandsbedieningen bewerken',
     rename_layer: 'Hernoemen',
     rename_layer_title: 'Laag {name} hernoemen',
     layer_name: 'Naam van de laag',
@@ -946,7 +950,6 @@ const nl: Catalog = {
     clear_map_title: 'Indeling van slot {slot} wissen?',
     clear_map_message:
       'Alle toetsen, schermknoppen, favorieten en lagen van dit slot worden in de editor verwijderd. De Hub houdt zijn indeling tot je opslaat; Terugzetten haalt hem terug.',
-    slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
     no_buttons: 'Geen knoppen toegewezen.',
@@ -1613,7 +1616,6 @@ const nl: Catalog = {
     double_press_longer: 'Langer dubbeldrukvenster',
     load_failed: 'De instellingen van deze afstandsbediening konden niet worden gelezen.',
     no_remote: 'Geen afstandsbediening in slot {slot}.',
-    no_settings: 'Deze afstandsbediening heeft geen scherm en dus geen instellingen.',
     activities: 'Activiteiten',
     language: 'Taal',
     confirm_activity: 'Wisselen van activiteit bevestigen',
@@ -1677,7 +1679,6 @@ const nl: Catalog = {
     system: 'Systeem',
     debug: 'Debuglogboek voor energie',
     debug_detail: 'Geschreven naar /tmp/power_debug.log op de afstandsbediening',
-    save: 'Opslaan en versturen',
     saved:
       'Opgeslagen. Een afstandsbediening in slaapstand krijgt de instellingen bij het ontwaken.',
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
@@ -2013,7 +2014,6 @@ const nl: Catalog = {
     edit_name: '{name} bewerken',
     buttons: 'Knoppen',
     buttons_name: 'Knoppen van {name}',
-    buttons_remote: 'Knoppen van {name} op welke afstandsbediening?',
     change_icon: 'Pictogram wijzigen',
     duplicate: 'Dupliceren',
     duplicate_name: '{name} dupliceren',
@@ -2563,6 +2563,7 @@ const nl: Catalog = {
     rolled_back_restarts: 'Een deel van de Hub-software bleef opnieuw starten.',
     rolled_back_starts:
       'De Hub is drie keer gestart voordat de nieuwe versie lang genoeg had gewerkt.',
+    rolled_back_files: 'Niet alle bestanden van de nieuwe versie konden worden geïnstalleerd.',
     rolled_back_unknown: 'De nieuwe versie werkte niet goed.',
     rolled_back_lost:
       'De Hub is vanzelf teruggegaan. Instellingen, accounts en wachtwoorden die na de update zijn gewijzigd, zijn weer zoals ervoor. Koppel Bluetooth-apparaten en afstandsbedieningen die je sindsdien hebt gekoppeld opnieuw.',

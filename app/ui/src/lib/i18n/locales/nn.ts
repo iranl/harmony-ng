@@ -43,6 +43,7 @@ const nn: Catalog = {
     bt_remote: 'Bluetooth-fjernkontroll',
     gallery: 'Komponentgalleri',
     placeholder: 'Denne skjermen er ikkje tilgjengeleg enno.',
+    hidden_devices: 'Skjulte einingar',
     ir_lab: 'IR-lab',
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
@@ -121,7 +122,9 @@ const nn: Catalog = {
     views: 'Einingsvisingar',
     none: 'Det er ingen einingar på denne huben enno.',
     all_hidden:
-      'Alle einingar er skjulte i denne fana. Fjern «Skjul i fana Einingar» i einingsinnstillingane for å vise ei.',
+      'Alle einingar er skjulte i denne fana. Fjern «Skjul i Einingar» i einingsinnstillingane for å vise ei.',
+    hidden_count: 'Skjulte einingar ({count})',
+    none_hidden: 'Inga eining er skjult i fana Einingar.',
     no_match: 'Inga eining eller kommando passar til «{query}».',
     no_command_match: 'Ingen kommando passar til «{query}».',
     no_commands: 'Denne eininga har ingen kommandoar enno.',
@@ -889,6 +892,7 @@ const nn: Catalog = {
       'Denne koden er for {plugin}: vel transporten til den utvidinga for å leggje han til.',
   },
   remotes: {
+    edit: 'Rediger fjernkontrollar',
     rename_layer: 'Gi nytt namn',
     rename_layer_title: 'Gi laget {name} nytt namn',
     layer_name: 'Namn på laget',
@@ -949,7 +953,6 @@ const nn: Catalog = {
     clear_map_title: 'Tømme tilordninga for plass {slot}?',
     clear_map_message:
       'Alle tastar, skjermknappar, favorittar og lag på denne plassen blir fjerna i redigeringa. Huben beheld tilordninga si til du lagrar; Tilbakestill hentar henne tilbake.',
-    slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',
     no_buttons: 'Ingen tastar er tilordna.',
@@ -1601,7 +1604,6 @@ const nn: Catalog = {
     double_press_longer: 'Lengre tidsvindauge for dobbelttrykk',
     load_failed: 'Innstillingane for denne fjernkontrollen kunne ikkje lesast.',
     no_remote: 'Ingen fjernkontroll på plass {slot}.',
-    no_settings: 'Denne fjernkontrollen har ingen skjerm, så han har ingen innstillingar.',
     activities: 'Aktivitetar',
     language: 'Språk',
     confirm_activity: 'Stadfest byte av aktivitet',
@@ -1665,7 +1667,6 @@ const nn: Catalog = {
     system: 'System',
     debug: 'Feilsøkingslogg for straum',
     debug_detail: 'Blir skriven til /tmp/power_debug.log på fjernkontrollen',
-    save: 'Lagre og send',
     saved: 'Lagra. Ein fjernkontroll som søv, får innstillingane når han vaknar.',
     save_failed: 'Innstillingane vart ikkje lagra: {error}',
   },
@@ -1996,7 +1997,6 @@ const nn: Catalog = {
     edit_name: 'Rediger {name}',
     buttons: 'Knappar',
     buttons_name: 'Knappar for {name}',
-    buttons_remote: 'Tastane til {name} på kva fjernkontroll?',
     change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
     duplicate_name: 'Dupliser {name}',
@@ -2537,6 +2537,7 @@ const nn: Catalog = {
     rolled_back_restarts: 'Ein del av hub-programvara starta på nytt heile tida.',
     rolled_back_starts:
       'Huben vart starta tre gonger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_files: 'Ikkje alle filene i den nye versjonen kunne installerast.',
     rolled_back_unknown: 'Den nye versjonen fungerte ikkje som han skulle.',
     rolled_back_lost:
       'Huben gjekk tilbake av seg sjølv. Innstillingar, kontoar og passord som vart endra etter oppdateringa, er slik dei var før ho. Par på nytt Bluetooth-einingar og fjernkontrollar du har para sidan då.',
