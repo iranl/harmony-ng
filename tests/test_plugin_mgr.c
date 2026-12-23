@@ -511,6 +511,7 @@ static void test_app_theme(void) {
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"#000; background: red\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"image-set(x)\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"xrgb(0 0 0)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"-rgb(0 0 0)\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"var(--x)\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"\\\"a\\\"\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":5}}" },

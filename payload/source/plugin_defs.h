@@ -108,14 +108,15 @@ static inline int app_theme_token_value_ok(const char *v) {
     size_t len = v ? strlen(v) : 0;
     if (!len || len > APP_THEME_MAX_VALUE) return 0;
     if (strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%.,()/ -") != len) return 0;
-    /* functions other than colours: url(), image-set(), element(), var() of another name, ... */
+    /* functions other than colours: url(), image-set(), element(), var() of another name, ...;
+     * a name is letters and hyphens, as the app reads it (app-theme.ts FUNCTION): no -rgb( */
     const char *allowed[] = { "rgb(", "rgba(", "hsl(", "hsla(", NULL };
     for (const char *p = strchr(v, '('); p; p = strchr(p + 1, '(')) {
         int ok = 0;
         for (int i = 0; allowed[i] && !ok; i++) {
             size_t n = strlen(allowed[i]) - 1;
             ok = (size_t)(p - v) >= n && strncasecmp(p - n, allowed[i], n) == 0 &&
-                 (p - n == v || !isalpha((unsigned char)p[-(long)n - 1]));
+                 (p - n == v || (!isalpha((unsigned char)p[-(long)n - 1]) && p[-(long)n - 1] != '-'));
         }
         if (!ok) return 0;
     }

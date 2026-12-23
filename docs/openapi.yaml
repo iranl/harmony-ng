@@ -6184,7 +6184,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device" or "remote". Data-only remote input and output plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device", "remote" or "app-theme" (an app theme, docs/PLUGINS.md App themes). Data-only remote input, output and app theme plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -6242,6 +6242,28 @@ paths:
           description: Plugin not installed
         '409':
           description: A plugin install is running
+
+  /api/plugins/app-themes:
+    get:
+      tags:
+        - Plugins
+      summary: List the app themes the web and mobile app can apply
+      description: 'The installed, enabled and valid app theme plugins (docs/PLUGINS.md, App themes), for every signed-in user, not only admins. Each manifest is checked again, so a theme changed by hand after its install is left out. tokens holds only CSS custom properties (--name) with a colour or length value; the app applies the ones it knows over the base theme.'
+      responses:
+        '200':
+          description: The enabled app themes
+          content:
+            application/json:
+              example:
+                ok: true
+                themes:
+                  - id: ocean-theme
+                    name: Ocean
+                    version: 1.0.0
+                    base: dark
+                    tokens:
+                      --canvas: '#06141f'
+                      --primary: '#3cc8f0'
 
   /api/plugins/uninstall:
     post:
