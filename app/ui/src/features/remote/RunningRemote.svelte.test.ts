@@ -1,5 +1,6 @@
 import { appHubHttp } from '../../lib/services/app-hub';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initRemoteLayout, createRemoteLayoutStore } from '../../lib/design/remote-layout.svelte';
@@ -116,7 +117,7 @@ describe('RunningRemote', () => {
     for (const stop of stops.splice(0)) stop();
   });
 
-  it('remembers the layout from App settings and keeps volume, mute and Exit on both pages', async () => {
+  it('remembers the layout from App settings, and keeps volume and mute on both pages', async () => {
     const settings = render(AppSettingsScreen);
     const choice = await screen.findByRole('combobox', { name: 'Control layout' });
     expect(choice).toHaveValue('standard');
@@ -127,22 +128,16 @@ describe('RunningRemote', () => {
     const keypad = within(await findKeypad());
     expect(screen.queryByRole('combobox', { name: 'Control layout' })).toBeNull();
     expect(keypad.getByRole('tabpanel', { name: 'Navigation' })).toBeVisible();
-    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
-    expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
-    expect(keypad.queryByRole('button', { name: 'Page up' })).toBeNull();
-    expect(keypad.queryByRole('button', { name: 'Page down' })).toBeNull();
+    expect(keypad.queryByRole('button', { name: 'Exit' })).toBeNull();
     const volume = keypad.getByRole('group', { name: 'Vol' });
     expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
-    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
-    expect(keypad.getByRole('tabpanel', { name: 'Playback' })).toBeVisible();
+    await user.click(keypad.getByRole('tab', { name: 'Other keys' }));
+    expect(keypad.getByRole('tabpanel', { name: 'Other keys' })).toBeVisible();
+    expect(keypad.queryByRole('button', { name: 'OK' })).toBeNull();
     expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
     expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
     await user.click(within(volume).getByRole('button', { name: 'Mute' }));
     expect(sends().at(-1)?.command).toBe('Mute');
-    await user.click(keypad.getByRole('button', { name: 'More keys' }));
-    const more = within(screen.getByRole('dialog', { name: 'More keys' }));
-    expect(more.getByRole('button', { name: 'Menu' })).toBeEnabled();
-    expect(more.queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 
   it('falls back to standard for an invalid stored value', () => {
@@ -150,12 +145,12 @@ describe('RunningRemote', () => {
     expect(createRemoteLayoutStore(appStorage()).preference).toBe('standard');
   });
 
-  it('uses Menu in place of Home when only Menu is bound', async () => {
-    initRemoteLayout().setPreference('split');
+  it('shows in the grid the keys a device has a command for, and the whole block', async () => {
     setup({ devices: [{ ...streamer, commands: ['Menu'] }] });
     const keypad = within(await findKeypad());
     expect(keypad.getByRole('button', { name: 'Menu' })).toBeEnabled();
     expect(keypad.queryByRole('button', { name: 'Home' })).toBeNull();
+    expect(keypad.getByRole('button', { name: 'Mute' })).toBeDisabled();
   });
 
   it.each(['standard', 'split'] as const)(
@@ -172,14 +167,12 @@ describe('RunningRemote', () => {
         },
       });
       const keypad = await findKeypad();
-      if (layout === 'split')
-        expect(within(keypad).getByRole('button', { name: 'Page up' })).toBeEnabled();
       await fireEvent.keyDown(keypad, { key: 'PageDown' });
       await fireEvent.keyUp(keypad, { key: 'PageDown' });
-      await user.click(within(keypad).getByRole('button', { name: 'More keys' }));
-      const more = within(screen.getByRole('dialog', { name: 'More keys' }));
-      await user.click(more.getByRole('button', { name: 'Page up' }));
-      await user.click(more.getByRole('button', { name: 'Page down' }));
+      if (layout === 'split')
+        await user.click(within(keypad).getByRole('tab', { name: 'Other keys' }));
+      await user.click(within(keypad).getByRole('button', { name: 'Page up' }));
+      await user.click(within(keypad).getByRole('button', { name: 'Page down' }));
       expect(sends().map(({ command }) => command)).toEqual(['PageDown', 'PageUp', 'PageDown']);
     },
   );
@@ -219,7 +212,7 @@ describe('RunningRemote', () => {
     await drag(stage, -80, 110);
     expect(stage).toHaveAccessibleName('Navigation');
     await drag(ok, -80, 5);
-    expect(stage).toHaveAccessibleName('Playback');
+    expect(stage).toHaveAccessibleName('Other keys');
     expect(sends()).toEqual([]);
     await drag(stage, 80, 0);
     expect(stage).toHaveAccessibleName('Navigation');
@@ -235,10 +228,10 @@ describe('RunningRemote', () => {
     const ok = keypad.getByRole('button', { name: 'OK' });
     const first = { identifier: 1, clientX: 120, clientY: 90 };
     await fireEvent.touchStart(ok, { changedTouches: [first] });
-    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
+    await user.click(keypad.getByRole('tab', { name: 'Other keys' }));
     expect(ok).not.toBeInTheDocument();
     await fireEvent.touchEnd(ok, { changedTouches: [first] });
-    const stage = keypad.getByRole('tabpanel', { name: 'Playback' });
+    const stage = keypad.getByRole('tabpanel', { name: 'Other keys' });
     await fireEvent.touchStart(stage, { changedTouches: [{ ...first, identifier: 2 }] });
     await fireEvent.touchEnd(stage, {
       changedTouches: [{ ...first, identifier: 2, clientX: 230 }],
@@ -261,7 +254,7 @@ describe('RunningRemote', () => {
     expect(stage).toHaveAccessibleName('Navigation');
     await fireEvent.touchStart(stage, { changedTouches: [{ ...start, identifier: 2 }] });
     await fireEvent.touchEnd(stage, { changedTouches: [{ ...end, identifier: 2 }] });
-    expect(stage).toHaveAccessibleName('Playback');
+    expect(stage).toHaveAccessibleName('Other keys');
   });
 
   it('tracks only the finger that started on the stage while volume is held', async () => {
@@ -278,7 +271,7 @@ describe('RunningRemote', () => {
     await fireEvent.touchEnd(stage, { changedTouches: [tap] });
     expect(stage).toHaveAccessibleName('Navigation');
     await fireEvent.touchEnd(stage, { changedTouches: [{ ...volume, clientX: 180 }] });
-    expect(stage).toHaveAccessibleName('Playback');
+    expect(stage).toHaveAccessibleName('Other keys');
   });
 
   it('releases a held key on a page change without sending tab navigation to the hub', async () => {
@@ -292,7 +285,7 @@ describe('RunningRemote', () => {
     await fireEvent.keyDown(navigation, { key: 'ArrowRight' });
     await fireEvent.keyUp(navigation, { key: 'ArrowRight' });
     await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 2);
-    expect(within(keypad).getByRole('tab', { name: 'Playback' })).toHaveAttribute(
+    expect(within(keypad).getByRole('tab', { name: 'Other keys' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -383,18 +376,11 @@ describe('RunningRemote', () => {
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     });
 
-    it('has Edit in the More keys panel, and right after the keypad when they are in a sheet', async () => {
-      windowWidth(1100);
-      setup();
-      await findKeypad();
-      const panel = screen.getByRole('complementary', { name: 'More keys' });
-      expect(within(panel).getByRole('button', { name: 'Edit on-screen buttons' })).toBe(edit());
-
-      document.body.innerHTML = '';
-      for (const stop of stops.splice(0)) stop();
+    it('has Edit next to More keys', async () => {
       windowWidth(840);
       setup();
-      expect((await findKeypad()).nextElementSibling).toContainElement(edit());
+      const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
+      expect(more.nextElementSibling).toBe(edit());
     });
 
     it('opens and closes the editor from there, and offers it to admins only', async () => {
@@ -440,8 +426,8 @@ describe('RunningRemote', () => {
       const { push, user } = setup();
       await findKeypad();
       push({ snapshot: supported });
-      const panel = within(screen.getByRole('complementary', { name: 'More keys' }));
-      expect(panel.getByRole('button', { name: 'Fix it' })).toBe(fix());
+      const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
+      expect(more.parentElement).toContainElement(fix());
 
       windowWidth(839);
       document.body.innerHTML = '';
@@ -529,11 +515,8 @@ describe('RunningRemote', () => {
       const keypad = within(await findKeypad());
       const volumeUp = keypad.getByRole('button', { name: 'Volume up' });
 
-      // The maps come after the keypad: its preview says when the key follows them.
-      await vi.waitFor(async () => {
-        await fireEvent.pointerEnter(volumeUp, { pointerType: 'mouse' });
-        expect(screen.getByText('Volume up → Living Room TV · VolumeUp')).toBeInTheDocument();
-      });
+      await fireEvent.pointerEnter(volumeUp, { pointerType: 'mouse' });
+      expect(screen.getByText('Volume up → Living Room TV · VolumeUp')).toBeInTheDocument();
       await user.click(volumeUp);
       await user.click(keypad.getByRole('button', { name: 'Volume down' }));
 
@@ -579,6 +562,44 @@ describe('RunningRemote', () => {
       );
     });
 
+    it.each([
+      ['answer', ['Stop', 'Replay']],
+      ['fail', ['Replay']],
+    ] as const)(
+      'shows no key before the maps, read after the layout, %s: none moves then',
+      async (end, playback) => {
+        // Stop is found by no name: only the map gives the activity one.
+        const box = { ...streamer, commands: ['Halt', 'SkipBack'] };
+        const stop = { action: 'device_cmd', deviceId: box.id, command: 'Halt' };
+        const { http } = setup({
+          devices: [box],
+          maps: { 1: { activities: { [movieActivity.id]: { Stop: stop } } } },
+        });
+        const answer = http.get.getMockImplementation()!;
+        let release = () => {};
+        const held = new Promise<void>((done) => (release = done));
+        http.get.mockImplementation(async (path: string) => {
+          if (path !== '/api/rf-mapping?slot=1') return answer(path);
+          await held;
+          if (end === 'fail') throw new Error('no answer');
+          return answer(path);
+        });
+
+        await vi.waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/rf-mapping?slot=1'));
+        const read = http.get.mock.calls.findIndex(([path]) => path === '/api/ui-remote-layout');
+        await http.get.mock.results[read]!.value;
+        await tick();
+        expect(screen.queryByRole('group', { name: 'Keypad' })).toBeNull();
+
+        release();
+        const section = within(await findKeypad()).getByRole('region', { name: 'Playback' });
+        const keys = within(section).getAllByRole('button');
+        expect(keys.map((key) => key.getAttribute('aria-label') ?? key.textContent)).toEqual(
+          playback,
+        );
+      },
+    );
+
     it('keeps the guess when the remotes cannot be read', async () => {
       const { sends, user, http } = setup({ maps: { 1: volumeToTv } });
       http.get.mockImplementation(async (path: string) => {
@@ -597,12 +618,6 @@ describe('RunningRemote', () => {
       expect(sends()).toEqual([{ deviceId: receiver.id, command: 'VolumeUp', live: true }]);
       expect(screen.queryByRole('alert')).toBeNull();
     });
-  });
-
-  it('shows a key no device has, inactive', async () => {
-    setup();
-
-    expect(await within(await findKeypad()).findByRole('button', { name: 'Pause' })).toBeDisabled();
   });
 
   it('sends nothing for a key that slides off before it is let go', async () => {
@@ -848,6 +863,43 @@ describe('RunningRemote', () => {
     expect(screen.queryByRole('tab')).toBeNull();
   });
 
+  it('shows the saved on-screen buttons in the grid, without those whose device is gone', async () => {
+    const grid = [
+      { deviceId: '3003', command: 'PowerToggle', label: 'TV power', variant: 'danger' },
+      { deviceId: '9999', command: 'Power', label: 'Deleted device' },
+    ];
+    setup({ layouts: { ok: true, layouts: { activity_1101: { grid } } } });
+    const onScreen = within(await findKeypad()).getByRole('region', { name: 'On-screen buttons' });
+    const buttons = within(onScreen).getAllByRole('button');
+    expect(buttons.map((key) => key.textContent)).toEqual(['TV power']);
+    expect(buttons[0]).toHaveAttribute('data-tint', 'red');
+  });
+
+  it('shows the web remote’s own record: its sections and gaps, without a hidden block', async () => {
+    const { user, sends } = setup({
+      layouts: {
+        ok: true,
+        layouts: {
+          web_activity_1101: {
+            block: { hidden: true },
+            sections: [{ title: 'My keys', keys: [{ key: 'back' }, null, { key: 'mute' }] }],
+          },
+        },
+      },
+    });
+    const keypad = await findKeypad();
+    const section = within(keypad).getByRole('region', { name: 'My keys' });
+    expect(within(section).getAllByRole('button')).toHaveLength(2);
+    expect(within(section).getByRole('button', { name: 'Mute' }).parentElement).toHaveProperty(
+      'childElementCount',
+      3,
+    );
+    expect(within(keypad).queryByRole('button', { name: 'OK' })).toBeNull();
+    keypad.focus();
+    await user.keyboard('{ArrowUp}{Enter}{Backspace}');
+    expect(sends().map(({ command }) => command)).toEqual(['Back']);
+  });
+
   describe('More keys', () => {
     async function openMore(devices = remoteDevicesFixture) {
       const harness = setup({
@@ -869,15 +921,6 @@ describe('RunningRemote', () => {
       );
       return { ...harness, sheet: screen.getByRole('dialog', { name: 'More keys' }) };
     }
-
-    it('lists the saved on-screen buttons, without those whose device is gone', async () => {
-      const { sheet } = await openMore();
-      const onScreen = within(sheet).getByRole('region', { name: 'On-screen buttons' });
-
-      expect(
-        (await within(onScreen).findAllByRole('button')).map((key) => key.textContent),
-      ).toEqual(['TV power']);
-    });
 
     it('sends the digits to the device picked, under the name that device gives them', async () => {
       const { sheet, sends, user } = await openMore();
@@ -1006,7 +1049,7 @@ describe('RunningRemote', () => {
       const { sheet, http, user } = await openMore();
       http.post.mockRejectedValueOnce(new Error('IR transmit failed'));
 
-      await user.click(within(sheet).getByRole('button', { name: 'TV power' }));
+      await user.click(within(await findKeypad()).getByRole('button', { name: 'TV power' }));
       await user.click(within(sheet).getByRole('button', { name: 'Send log' }));
 
       expect(within(sheet).getByRole('listitem')).toHaveTextContent(
@@ -1034,9 +1077,7 @@ describe('RunningRemote', () => {
       },
     });
 
-    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
-    const sheet = screen.getByRole('dialog', { name: 'More keys' });
-    await user.click(await within(sheet).findByRole('button', { name: 'HDMI 2' }));
+    await user.click(within(await findKeypad()).getByRole('button', { name: 'HDMI 2' }));
     expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
       deviceId: '3005',
       command: 'Input',
@@ -1048,17 +1089,17 @@ describe('RunningRemote', () => {
   it('says when the saved buttons cannot be read, and reads them again', async () => {
     const { http, user } = setup({ layouts: new Error('Internal error') });
 
-    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
-    const sheet = screen.getByRole('dialog', { name: 'More keys' });
+    // The remote works meanwhile, with its default layout.
+    expect(within(await findKeypad()).getByRole('button', { name: 'OK' })).toBeEnabled();
     expect(
-      await within(sheet).findByText(
+      await screen.findByText(
         'Could not read the on-screen buttons of this activity: Internal error',
       ),
     ).toBeInTheDocument();
 
     http.get.mockResolvedValueOnce({ layouts: {} });
-    await user.click(within(sheet).getByRole('button', { name: 'Retry' }));
-    expect(within(sheet).queryByText(/Could not read/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByText(/Could not read/)).toBeNull();
   });
 });
 
@@ -1114,7 +1155,7 @@ describe('the on-screen buttons editor', () => {
     return harness;
   }
 
-  it('adds a button, saves it to the Hub with the other layouts, and shows it in More keys', async () => {
+  it('adds a button, saves it to the Hub with the other layouts, and shows it in the grid', async () => {
     const other = { grid: gridOf(toggle) };
     const { http, user } = await openEditor({
       ok: true,
@@ -1153,10 +1194,7 @@ describe('the on-screen buttons editor', () => {
     ]);
 
     await user.click(within(editor()).getByRole('button', { name: 'Done' }));
-    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
-    const onScreen = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
-      name: 'On-screen buttons',
-    });
+    const onScreen = within(await findKeypad()).getByRole('region', { name: 'On-screen buttons' });
     expect(
       within(onScreen)
         .getAllByRole('button')
@@ -1268,12 +1306,10 @@ describe('the on-screen buttons editor', () => {
         keypadKey: 'menu',
       });
 
-      // The streaming box has Home: Menu is in More keys, under its caption.
       await user.click(within(editor()).getByRole('button', { name: 'Done' }));
-      await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
-      const more = within(screen.getByRole('dialog', { name: 'More keys' }));
-      expect(more.queryByRole('button', { name: 'Menu' })).toBeNull();
-      const guide = await more.findByRole('button', { name: 'TV guide' });
+      const keypad = within(await findKeypad());
+      expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
+      const guide = await keypad.findByRole('button', { name: 'TV guide' });
       await fireEvent.pointerEnter(guide, { pointerType: 'mouse' });
       expect(screen.getByText('TV guide → Ziggo Box · TVGuide')).toBeInTheDocument();
       await user.click(guide);
@@ -1503,12 +1539,12 @@ describe('the on-screen buttons editor', () => {
     expect(within(sheet).getByLabelText('Hold to repeat')).toHaveDisplayValue(
       'As the command says (one press)',
     );
-    // Guide has a key of its own in More keys: the button would not show.
+    // Guide has a key of its own: without a name of the user's, the button would not show.
+    await user.clear(within(sheet).getByLabelText('Label'));
     await pickCommand(sheet, 'Guide');
     expect(within(sheet).getByText(/^The keypad already has this key/)).toBeInTheDocument();
     await pickCommand(sheet, 'InputHdmi1', { device: 'AV Receiver' });
     expect(within(sheet).queryByText(/^The keypad already has this key/)).toBeNull();
-    await user.clear(within(sheet).getByLabelText('Label'));
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(rows()).toEqual(['Lamp Lamp › Toggle', 'InputHdmi1 AV Receiver › InputHdmi1']);
 
@@ -1534,10 +1570,7 @@ describe('the on-screen buttons editor', () => {
     expect(layouts.activity_1101.grid[0]).toMatchObject({ label: 'PWR' });
 
     await user.click(within(editor()).getByRole('button', { name: 'Done' }));
-    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
-    const onScreen = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
-      name: 'On-screen buttons',
-    });
+    const onScreen = within(await findKeypad()).getByRole('region', { name: 'On-screen buttons' });
     expect(
       within(onScreen)
         .getAllByRole('button')

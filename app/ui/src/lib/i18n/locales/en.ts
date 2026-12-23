@@ -1748,7 +1748,6 @@ const en = {
     keypad_hint:
       'Arrow keys move, Enter is OK, Backspace is Back; media keys play, pause and seek.',
     volume_overline: 'Vol',
-    channel_overline: 'Ch',
     modes: 'Remote mode',
     mode_buttons: 'Buttons',
     mode_keyboard: 'Keyboard',

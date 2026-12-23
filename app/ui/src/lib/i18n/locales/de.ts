@@ -1803,7 +1803,6 @@ const de: Catalog = {
     keypad_hint:
       'Pfeiltasten bewegen, Eingabe ist OK, Rücktaste ist Zurück; Medientasten spielen, pausieren und spulen.',
     volume_overline: 'Laut',
-    channel_overline: 'Kanal',
     modes: 'Fernbedienungsmodus',
     mode_buttons: 'Tasten',
     mode_keyboard: 'Tastatur',

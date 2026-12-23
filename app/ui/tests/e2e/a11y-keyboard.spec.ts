@@ -127,7 +127,7 @@ for (const width of [360, 768, 1440]) {
   });
 }
 
-// Sheets rise from the bottom on a phone, where More keys is a sheet (beside the keypad from 1100 px).
+// Sheets rise from the bottom on a phone.
 test.describe('at 360 px', () => {
   test.use({ viewport: { width: 360, height: 800 } });
 

@@ -5130,7 +5130,7 @@ paths:
       tags:
         - UI Remote Layout
       summary: Get customized web and touch UI remote button layouts
-      description: Retrieves layout definitions stored in /data/harmony/web_remote_layouts.json.
+      description: 'Retrieves layout definitions stored in /data/harmony/web_remote_layouts.json: activity_<id> and device_<id> (legacy, 40 places) and web_activity_<id> (the new web app: a block and sections; web_device_<id> is reserved). Their format is in docs/API.md 7.6.'
       responses:
         '200':
           description: 'The stored file, as it was saved (no ok field is added). While no file is stored: {"ok": true, "layouts": {}}.'
@@ -5138,7 +5138,7 @@ paths:
             application/json:
               example:
                 layouts:
-                  "123456":
+                  activity_123456:
                     grid: []
         '500':
           description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty layouts, which a save would store over them.'
@@ -5146,7 +5146,7 @@ paths:
       tags:
         - UI Remote Layout
       summary: Save web and touch UI remote button layout configuration
-      description: Persists layout definitions to /data/harmony/web_remote_layouts.json. The body is stored as the file. It may be up to 256 KB (other routes 64 KB).
+      description: Persists layout definitions to /data/harmony/web_remote_layouts.json. The body is stored as the file. It may be up to 256 KB (other routes 64 KB). Send back every record as it was read, the unknown ones included.
       requestBody:
         required: true
         content:
@@ -5155,8 +5155,13 @@ paths:
               type: object
             example:
               layouts:
-                "123456":
+                activity_123456:
                   grid: []
+                web_activity_123456:
+                  block: {hidden: false}
+                  sections:
+                    - preset: playback
+                      keys: [{key: rewind}, {key: play}, null, {key: stop}]
       responses:
         '200':
           description: Layout configuration saved
