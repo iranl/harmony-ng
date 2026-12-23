@@ -9,7 +9,7 @@ document answers its open question on editing in place (section 19).
 Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
 two buttons on the Remote screen instead of one picker for every remote, one page for the physical
 remotes, and a free grid for every key outside the arrows and volume block. Section 6 lists what is
-still to agree.
+agreed and what is still open.
 
 ## 1. Today
 
@@ -284,18 +284,17 @@ is left out, as today.
 
 **The arrangement does change with the update.** Buttons, names, colours and order are kept, but not
 the places: every activity, customised or not, goes from today's keypad and More keys to the block
-and the grid the first time it is shown, before any edit. alexdelprete asked in #997 that the
-layouts people already have look the same after an update, until they edit them. There are two ways
-to read that, and section 6 asks which one is meant:
+and the grid the first time it is shown, before any edit. alexdelprete, who had asked in #997 that
+existing layouts look the same until they are edited, chose this in the review of #1024. Keeping
+today's look until the first edit would only move the surprise to that edit, leave edited and
+unedited activities looking different, and need two displays to maintain. Nothing is lost: the
+legacy layout stays in its own record.
 
-| | A. Keep the buttons (proposed) | B. Keep the whole look until the first edit |
-|---|---|---|
-| After the update | the user's buttons and changed keys, in the block and the grid | today's keypad and More keys, unchanged |
-| First edit | the keys are already where they were shown | the remote changes its arrangement as the editor opens |
-| Cost | one display | two displays to maintain, translate and test, on every window size, for as long as one activity was never edited; about 3 KiB more (estimate), as today's keypad stays |
+The same review asks two things of the pull request that makes the switch (step 5 of section 5):
 
-A is recommended. B only moves the surprise to the first edit, and someone who edits one activity
-then has two arrangements side by side. With A, the release notes say what moved.
+- **The release notes** say what moved, with a picture of before and after.
+- **A test** starts from a full, customised legacy layout, and checks that every button is still
+  there, with its name, colour and command, in the same order.
 
 **Room in the file.** The Hub takes and serves less than 262144 bytes (256 KB) for all layouts
 together, and the new records come in addition to the legacy ones. Computed from sample records, as
@@ -365,7 +364,7 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 2 | The command picker replaces the device and command selects of both editors | +3 KiB |
 | 3 | The physical remotes on one page: tabs, the activity kept, the remote's settings; "Edit remotes" on the Remote screen | +3 KiB |
 | 4 | `config_changed` names the layouts (Hub, `API.md`); the current editor warns about a change made elsewhere | +0.5 KiB |
-| 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`) | +2 KiB |
+| 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`); the release notes and the test of 4.3 | +2 KiB |
 | 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB |
 | 7 | Dragging, with mouse and touch | +2 KiB |
 | 8 | Copying between the web remote and a physical one | +2 KiB |
@@ -378,7 +377,7 @@ editor still writes the legacy layout.
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
 
-## 6. To agree
+## 6. Agreed and open
 
 Agreed in #997 by montezumeflex and Triskae, then by alexdelprete, whose summary iranl answered with
 "Agreed": the two buttons, the single page for the physical remotes, the arrows and volume block
@@ -389,13 +388,11 @@ Agreed by iranl in the review of #1024: a record beside the legacy one, `web_act
 than a field inside it (4.3); Save closes the editor (2.5); `remote_layouts` in `config_changed`, a
 small Hub change, with the comparison before saving for older Hubs (4.4).
 
-Still open:
+Agreed by alexdelprete in the same review: people keep their buttons, names, colours and order, in
+the new arrangement right after the update (4.3).
 
-1. **After the update** (4.3), for alexdelprete: is it enough that people keep their buttons, names,
-   colours and order, in the new arrangement (A, recommended), or should today's arrangement stay
-   until the first edit (B), with two displays to maintain?
-2. **Phones and tablets:** montezumeflex is to send ideas. Until then, the phone layout of 2.1 is a
-   starting point.
+Still open, without holding up this document: **phones and tablets**. montezumeflex is to send
+ideas. Until then, the phone layout of 2.1 is a starting point.
 
 Still to design: the "split" remote layout, which has Navigation and Playback pages today. The
 simplest is the block on the first page and the grid on the second.
