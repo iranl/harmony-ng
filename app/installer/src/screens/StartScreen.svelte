@@ -23,6 +23,7 @@
   const usbId = $props.id();
   const remoteId = `${usbId}-remote`;
   const repairId = `${usbId}-repair`;
+  const helpId = `${usbId}-help`;
 </script>
 
 <ScreenTitle title={ti('start.title')} />
@@ -62,6 +63,11 @@
   description={ti('start.uboot_ng_hint')}
   bind:checked={install.ubootNg}
 />
+<SwitchRow
+  label={ti('backup.skip')}
+  description={ti('backup.skip_hint_hub')}
+  bind:checked={install.skipBackup}
+/>
 <div class="actions">
   <Button
     size="large"
@@ -92,6 +98,22 @@
     {#snippet trailing()}
       <Button variant="outlined" size="small" onclick={() => install.showRecovery()}>
         {ti('recovery.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
+
+<SectionLabel id={helpId} label={ti('diagnose.help')} />
+<ListGroup labelledby={helpId}>
+  <ListRow title={ti('diagnose.hint')}>
+    {#snippet trailing()}
+      <Button
+        variant="outlined"
+        size="small"
+        disabled={!install.canStart}
+        onclick={() => void install.showDiagnostics()}
+      >
+        {ti('diagnose.open')}
       </Button>
     {/snippet}
   </ListRow>

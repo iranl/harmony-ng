@@ -436,7 +436,9 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Device:** on, off, unknown; input; and, where reported, volume, mute, playing, app. Shown
   as the state strip on the remote and device page, and as the first words of the subtitle in
   lists. A device with no state source shows no state at all; a device whose source went silent
-  shows "State unknown" in amber. "Off" appears only when a source says off.
+  shows "State unknown" in amber. "Off" appears only when a source says off. A Home
+  Assistant device of the group `cover` has no power: with a position it shows "Closed", or
+  "Open" and how far ("Open · 37%").
 - **Hub connection:** a dot by the title: connected (green), connecting (amber, after 2 s),
   unreachable (a banner with Retry; controls stay visible but disabled).
 - **Remote control (hardware):** battery percent and charging, in sync or "update pending",
@@ -478,7 +480,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
   picked. 29 of 36 set."), with an undo;
 - a flow that edits something that exists has "Save changes" beside Back and Next on every step,
   enabled once something changed. When another step has a problem, it opens that step and says
-  what is wrong instead of saving;
+  what is wrong instead of saving. When the changes brought a new warning, it opens Review, which
+  shows it, before saving. Under 840 px, the labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
   Hub accepted the save.
 
@@ -599,7 +602,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 700 KiB for the whole app with
+  load (the page, what it loads and one language), under 750 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.

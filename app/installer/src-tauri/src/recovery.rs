@@ -446,6 +446,7 @@ impl Repair {
             backup: None,
             rollback: None,
             speed: None,
+            diagnosed: false,
             error: None,
         })
     }
@@ -494,6 +495,7 @@ impl Repair {
             backup: None,
             rollback: None,
             speed: None,
+            diagnosed: false,
             error: Some(Box::new(ResultError {
                 step: id,
                 code: code.to_owned(),
@@ -521,6 +523,8 @@ fn step_event(id: StepId, status: StepStatus, text: Text) -> StepEvent {
         elapsed_s: None,
         limit_s: None,
         uncut: false,
+        skippable: false,
+        speed: None,
     }
 }
 

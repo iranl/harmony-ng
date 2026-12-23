@@ -8,6 +8,7 @@
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText, messageText, stepLabel } from '../lib/messages';
   import PromptSheet from './PromptSheet.svelte';
+  import SlowLink from './SlowLink.svelte';
   import StepList from './StepList.svelte';
 
   interface Props {
@@ -60,9 +61,21 @@
   />
 {/if}
 
+<SlowLink speed={install.speed} />
+
 <StepList steps={install.steps} device={install.device} clock={() => install.now()} />
 
 <div class="actions">
+  {#if install.canSkipBackup}
+    <Button
+      variant="outlined"
+      loading={install.skipping}
+      disabled={install.skipping || install.stopping !== null}
+      onclick={() => void install.skipRunningBackup()}
+    >
+      {ti('backup.skip')}
+    </Button>
+  {/if}
   <Button
     variant="outlined"
     loading={install.stopping !== null}
@@ -87,7 +100,9 @@
 <style>
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
+    gap: var(--space-3);
   }
 
   /* Read by screen readers, not shown. */

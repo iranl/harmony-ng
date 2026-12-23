@@ -89,6 +89,7 @@
       tabindex={segment.id === activeId ? 0 : -1}
       disabled={segment.disabled}
       data-segment-id={segment.id}
+      data-label={segment.label}
       onclick={() => onselect(segment.id)}
     >
       {segment.label}

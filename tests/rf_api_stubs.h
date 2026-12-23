@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "rf_plugin_stubs.h"
 
 bool is_ota_busy(void) { return false; }
 bool is_slot_direct_mode(int slot) { (void)slot; return false; }

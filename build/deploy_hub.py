@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
+import gzip
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ import tarfile
 import tempfile
 import time
 from collections.abc import Iterable
+from typing import NamedTuple
 
 # Shared SSH host key policy: tools/ssh_hostkeys.py (tools/ next to this script in a release bundle)
 for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).resolve().parent / "tools",
@@ -60,6 +62,20 @@ def www_dir_paths(suffix: str = "") -> str:
 FLASH_HEADROOM_KB = 32
 # The BusyBox this tool deploys (bin/busybox)
 HUB_BUSYBOX = "/cache/bin/busybox"
+# The switch of payload/scripts/update.sh: the list of the new files, and the script that puts them
+# in place together (the uploaded copy on a Hub that has none yet)
+SWITCH_LIST = "/data/harmony/install_switch"
+FIND_FINISH = 'f=/data/harmony/finish_install.sh; [ -f "$f" ] || f="$f.new"'
+# Renamed first, in this order (switch_list)
+SWITCH_FIRST = ("/data/harmony/finish_install.sh", "/data/harmony/init.sh")
+
+
+class ProgramFile(NamedTuple):
+    """A file of the programs: they take their place on the Hub together (install_programs)"""
+    src: pathlib.Path
+    dst: str
+    perm: str = "755"
+    selftest: str = ""   # deploy_file_if_changed
 
 
 def df_cmd(folder: str) -> str:
@@ -67,6 +83,27 @@ def df_cmd(folder: str) -> str:
     Hub's BusyBox df, the one staged in RAM, then the system's (parse_space_reply reads it)"""
     return (f"({HUB_BUSYBOX} df -k '{folder}' 2>/dev/null || /tmp/busybox df -k '{folder}' 2>/dev/null || "
             f"df -k '{folder}' 2>/dev/null) | awk 'END {{ if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }}'")
+
+
+def flash_bytes(path: pathlib.Path) -> int:
+    """What path takes on the Hub's compressed flash: the estimate of update.sh's flash_bytes()"""
+    packed = len(gzip.compress(path.read_bytes(), 6))
+    return min(path.stat().st_size, packed + packed // 4 + 128)
+
+
+def flash_reserve_kb(mtd: str) -> int:
+    """The room a write must leave, from /proc/mtd: update.sh's flash_reserve_kb()"""
+    block = re.search(r'^mtd\d+: [0-9a-f]+ ([0-9a-f]+) "data"$', mtd, re.M | re.I)
+    return int(block[1], 16) * 4 // 1024 if block else 256
+
+
+def switch_list(files: Iterable[tuple[str, str]]) -> str:
+    """The text of SWITCH_LIST for (MD5, file on the Hub) pairs. finish_install.sh, then init.sh, come
+    first: a Hub from before them has an init.sh that does not know the list. Cut before init.sh is
+    renamed, it starts its old programs, all of them; cut after, the new init.sh finishes the switch."""
+    rank = {dst: i for i, dst in enumerate(SWITCH_FIRST)}
+    ordered = sorted(files, key=lambda f: rank.get(f[1], len(rank)))
+    return "".join(f"{md5} {dst}\n" for md5, dst in ordered) + "end\n"
 
 
 def is_webui_page(rel: str) -> bool:
@@ -298,6 +335,10 @@ class HubDeployer:
         self.staged_ram_bb = False
         # Set once the Hub's services were stopped, cleared when the last step started them again
         self.services_stopped = False
+        # The programs being uploaded as <file>.new (install_programs): dropped when it ends early
+        self.pending: list[str] = []
+        # What the services run when they start again after an early end (install_programs)
+        self.programs_now = "the programs they had"
 
         # Resolve paths
         self.script_dir = pathlib.Path(__file__).resolve().parent
@@ -368,13 +409,16 @@ class HubDeployer:
             differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
         return differs
 
+    def platform_file(self) -> pathlib.Path:
+        """The platform mark of the binaries being deployed: bin/platform of a release bundle,
+        build/output/platform of a checkout (build/compile_all.sh writes both)"""
+        return self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
+
     def local_platform(self) -> str:
-        """The platform (payload/source/ota_source.h) of the binaries being deployed: bin/platform
-        of a release bundle, build/output/platform of a checkout (build/compile_all.sh writes
-        both). Empty when there is none: not taken as v4, a v4-time64 build would pass."""
-        f = self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
+        """The platform (payload/source/ota_source.h) of the binaries being deployed. Empty when
+        there is none: not taken as v4, a v4-time64 build would pass."""
         try:
-            return f.read_text(encoding="utf-8").strip()
+            return self.platform_file().read_text(encoding="utf-8").strip()
         except OSError:
             return ""
 
@@ -1061,6 +1105,49 @@ class HubDeployer:
             elif not staged and not self.dry_run:
                 self.run_ssh(f"rm -f /tmp/{image} 2>/dev/null || true")
 
+    def upload(self, src: pathlib.Path, stage: str, dst: str) -> bool:
+        """scp src to stage, the new copy of dst; a failed one is removed and recorded"""
+        scp_cmd = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+        if self.ssh_key and os.path.isfile(self.ssh_key):
+            scp_cmd.extend(["-i", self.ssh_key])
+        scp_cmd.extend([str(src), f"{self.hub_user}@{self.hub_host}:{stage}"])
+
+        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True, errors="replace")
+        if upload_res.returncode != 0:
+            self.run_ssh(f"rm -f '{stage}' 2>/dev/null")
+            detail = upload_res.stderr.strip()
+            # Remote diagnostics are untrusted: escape control characters and bound the log line.
+            reason = ascii(detail[:500]) if detail else f"scp exit {upload_res.returncode}"
+            print(f"    [-] {src.name}: upload failed ({reason}); "
+                  "Hub keeps old copy.", file=sys.stderr)
+            self.deploy_failures.append(f"{dst} (upload failed)")
+            return False
+        return True
+
+    @staticmethod
+    def staged_check(stage: str, md5: str, perm: str, selftest: str) -> str:
+        """Shell that checks the uploaded copy stage ($s) by its MD5 and its self-test; a bad one is
+        removed and ends the script with its status word (install_failed)"""
+        return (
+            f"s='{stage}'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); "
+            f'if [ "$m" != "{md5}" ]; then rm -f "$s"; echo staged-mismatch; exit; fi; '
+            f"chmod {perm} \"$s\" 2>/dev/null; "
+            f"{selftest}"
+        )
+
+    def install_failed(self, fname: str, dst: str, status: str, stage: str) -> None:
+        """Print and record why the uploaded copy stage did not take dst's place"""
+        if status == "staged-mismatch":
+            print(f"    [-] {fname}: uploaded copy MD5 mismatch; Hub keeps old copy.", file=sys.stderr)
+        elif status == "selftest-failed":
+            print(f"    [-] {fname}: the uploaded copy failed its self-test on the Hub; Hub keeps old copy.", file=sys.stderr)
+        elif status == "copy-failed":
+            print(f"    [-] {fname}: writing {dst} failed and old copy gone. Temp copy in {stage}.", file=sys.stderr)
+        else:
+            print(f"    [-] {fname}: replacing {dst} failed ({status or 'no reply'}).", file=sys.stderr)
+
+        self.deploy_failures.append(f"{dst} ({status or 'no reply'})")
+
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
         it replaces dst; it ends the install with "selftest-failed"."""
@@ -1108,29 +1195,12 @@ class HubDeployer:
             self.deploy_failures.append(f"{dst} (no space)")
             return False
 
-        # SCP upload
-        scp_cmd = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
-        if self.ssh_key and os.path.isfile(self.ssh_key):
-            scp_cmd.extend(["-i", self.ssh_key])
-        scp_cmd.extend([str(src), f"{self.hub_user}@{self.hub_host}:{stage}"])
-
-        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True, errors="replace")
-        if upload_res.returncode != 0:
-            self.run_ssh(f"rm -f '{stage}' 2>/dev/null")
-            detail = upload_res.stderr.strip()
-            # Remote diagnostics are untrusted: escape control characters and bound the log line.
-            reason = ascii(detail[:500]) if detail else f"scp exit {upload_res.returncode}"
-            print(f"    [-] {fname}: upload failed ({reason}); "
-                  "Hub keeps old copy.", file=sys.stderr)
-            self.deploy_failures.append(f"{dst} (upload failed)")
+        if not self.upload(src, stage, dst):
             return False
 
         # Remote verify and atomic install
         install_script = (
-            f"s='{stage}'; d='{dst}'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); "
-            f'if [ "$m" != "{local_md5}" ]; then rm -f "$s"; echo staged-mismatch; exit; fi; '
-            f"chmod {perm} \"$s\" 2>/dev/null; "
-            f"{selftest}"
+            f"d='{dst}'; {self.staged_check(stage, local_md5, perm, selftest)}"
             f'if [ "$s" = "$d.new" ]; then mv -f "$s" "$d" && echo ok || echo move-failed; exit; fi; '
             f'rm -f "$d"; cp "$s" "$d" 2>/dev/null; m=$(md5sum "$d" 2>/dev/null | cut -d\' \' -f1); '
             f'if [ "$m" = "{local_md5}" ]; then chmod {perm} "$d" 2>/dev/null; rm -f "$s"; echo ok; else rm -f "$d"; echo copy-failed; fi'
@@ -1139,17 +1209,136 @@ class HubDeployer:
         status = res.stdout.strip()
         if status == "ok":
             return True
-        elif status == "staged-mismatch":
-            print(f"    [-] {fname}: uploaded copy MD5 mismatch; Hub keeps old copy.", file=sys.stderr)
-        elif status == "selftest-failed":
-            print(f"    [-] {fname}: the uploaded copy failed its self-test on the Hub; Hub keeps old copy.", file=sys.stderr)
-        elif status == "copy-failed":
-            print(f"    [-] {fname}: writing {dst} failed and old copy gone. Temp copy in {stage}.", file=sys.stderr)
-        else:
-            print(f"    [-] {fname}: replacing {dst} failed ({status or 'no reply'}).", file=sys.stderr)
-
-        self.deploy_failures.append(f"{dst} ({status or 'no reply'})")
+        self.install_failed(fname, dst, status, stage)
         return False
+
+    def program_files(self, dropbear: pathlib.Path | None) -> list[ProgramFile]:
+        """The programs, scripts, VERSION, config files and libraries of this deploy. The rescue
+        BusyBox, the web UI and the icon archive are not among them: each goes up on its own, after."""
+        files = [ProgramFile(dropbear, "/data/harmony/bin/dropbearmulti", selftest=DROPBEAR_SELFTEST)] if dropbear else []
+        for b in ("hub_util", "hub_daemon", "hub_fetch", "hub_rf", "hub_btstack"):
+            src = self.dev_btstack_bin if b == "hub_btstack" and self.dev_btstack else self.bin_dir / b
+            files.append(ProgramFile(src, f"/data/harmony/bin/{b}"))
+        if self.scripts_dir.is_dir():
+            # scripts/platform of a release is for older updaters (update.sh's install_bundle)
+            files += [ProgramFile(f, f"/data/harmony/{f.name}") for f in sorted(self.scripts_dir.iterdir())
+                      if f.name != "platform"]
+            files.append(ProgramFile(self.scripts_dir / "rcS.local", "/etc/init.d/rcS.local"))
+        files.append(ProgramFile(self.version_file, "/data/harmony/VERSION", "644"))
+        # init.sh starts no program on a root file system of another platform (/rom/etc/harmony/platform)
+        files.append(ProgramFile(self.platform_file(), "/data/harmony/platform", "644"))
+        if self.config_dir.is_dir():
+            files += [ProgramFile(f, f"/data/harmony/config/{f.name}", "644") for f in sorted(self.config_dir.iterdir())]
+        # Shared libraries for plugins (libbearssl.so.0): payload/lib in a checkout; a release bundle
+        # has them in bin/ (release.yml)
+        libs = self.bin_dir.glob("lib*.so*") if self.bundle_layout else (self.repo_root / "payload" / "lib").glob("*")
+        files += [ProgramFile(f, f"/data/harmony/lib/{f.name}") for f in sorted(libs)]
+        return [f for f in files if f.src.is_file()]
+
+    def install_programs(self, files: list[ProgramFile]) -> bool:
+        """Put the changed files in place together, as update.sh does (issue #917): each one is
+        uploaded as <file>.new beside the installed one and checked, and only when all of them are
+        there finish_install.sh renames them. The first failure ends it, with the installed programs
+        untouched; deploy() then removes the new files."""
+        changed: list[tuple[ProgramFile, str]] = []
+        for f in files:
+            md5, remote_md5 = get_file_md5(f.src), self.remote_hashes.get(f.dst)
+            if md5 == remote_md5:
+                print(f"    -> {f.src.name} (MD5 match: {md5} - skipped)")
+                continue
+            if self.dry_run:
+                print(f"    -> Would upload {f.src.name} to {f.dst} (local: {md5} != remote: {remote_md5 or 'missing'})")
+            changed.append((f, md5))
+        if not changed:
+            return True
+        short = self.programs_shortage([f for f, _ in changed])
+        if self.dry_run:
+            if short:
+                print(f"    [dry-run] the deploy would stop here: {short}")
+            return True
+        if short:
+            print(f"[-] {short}", file=sys.stderr)
+            self.deploy_failures.append("the programs (no space)")
+            return False
+
+        folders = sorted({str(pathlib.PurePosixPath(f.dst).parent) for f, _ in changed})
+        self.run_ssh(f"mkdir -p {' '.join(folders)} 2>/dev/null")
+        for f, md5 in changed:
+            print(f"    -> Uploading {f.src.name} (local: {md5} != remote: {self.remote_hashes.get(f.dst) or 'missing'})...")
+            stage = f"{f.dst}.new"
+            self.pending.append(f.dst)
+            if not self.upload(f.src, stage, f.dst):
+                return False
+            status = self.run_ssh(self.staged_check(stage, md5, f.perm, f.selftest) + "echo ok").stdout.strip()
+            if status != "ok":
+                self.install_failed(f.src.name, f.dst, status, stage)
+                return False
+        return self.switch_programs(switch_list((md5, f.dst) for f, md5 in changed))
+
+    def programs_shortage(self, files: list[ProgramFile]) -> str:
+        """Why the new copy of every file does not fit on flash beside the installed ones, with the
+        margins of update.sh's install_room_check(); "" when it does, or when the Hub cannot tell."""
+        # not /data/harmony, on the same partition: a first deploy has not made it yet
+        df = self.run_ssh(df_cmd("/data")).stdout.strip()
+        free_kb, _ = parse_space_reply(f"{df} 0")
+        if free_kb is None:
+            print("[!] Free space on the Hub's flash unknown: not checked.")
+            return ""
+        need_kb = (sum(flash_bytes(f.src) for f in files) // 1024 + 64
+                   + flash_reserve_kb(self.run_ssh("cat /proc/mtd 2>/dev/null").stdout))
+        if free_kb >= need_kb:
+            return ""
+        return (f"the new programs need about {need_kb} KB on the Hub's flash and {free_kb} KB are free. "
+                f"The installed programs stay: free at least {need_kb - free_kb} KB and deploy again.")
+
+    def switch_programs(self, listing: str) -> bool:
+        """Write the list of the checked new files to flash, whole (a rename), then rename them all.
+        From then on a cut is finished by finish_install.sh at the Hub's next start."""
+        print("[*] Putting the new programs in place together...")
+        new = f"{SWITCH_LIST}.new"
+        md5 = hashlib.md5(listing.encode()).hexdigest()
+        status = self.run_ssh(
+            f'{FIND_FINISH}; [ -f "$f" ] || {{ echo no-finish-script; exit; }}; '
+            f"printf %s {shlex.quote(listing)} > {new}; "
+            f"[ \"$(md5sum {new} 2>/dev/null | cut -d' ' -f1)\" = {md5} ] || {{ echo list-failed; exit; }}; "
+            f"{self.FLUSH_CMD}; mv -f {new} {SWITCH_LIST} || {{ echo list-failed; exit; }}; "
+            'sh "$f" >/dev/null 2>&1; echo "finish-$?"').stdout.strip()
+        if status == "finish-0":
+            self.pending = []
+            self.programs_now = "the files deployed so far"
+            return True
+        if status == "finish-2":
+            # a start now could run new and old programs side by side
+            self.services_stopped = False
+            why = ("not every new file could be renamed. The Hub services stay stopped: restart the Hub, "
+                   "which finishes it, then deploy again.")
+        elif status in ("no-finish-script", "list-failed", "finish-1"):
+            why = "the installed programs were not changed. Deploy again."
+        else:
+            # the answer was lost: the Hub may have finished the switch
+            self.programs_now = "all their old or all the new programs (not known which)"
+            why = "not known whether the Hub did it: it has all its old or all the new programs. Deploy again."
+        print(f"[-] Putting the new programs in place failed ({status or 'no reply'}): {why}", file=sys.stderr)
+        self.deploy_failures.append(f"the programs ({status or 'no reply'})")
+        return False
+
+    def drop_pending(self) -> None:
+        """Remove the new files of an install that ended before its switch. Not once the list is on
+        flash: some may be in place already, and finish_install.sh puts the rest there."""
+        new_files = " ".join(f"{dst}.new" for dst in [*self.pending, SWITCH_LIST])
+        self.run_ssh(f"[ -e {SWITCH_LIST} ] || rm -f {new_files} 2>/dev/null")
+
+    def finish_last_switch(self) -> bool:
+        """An update or a deploy cut during its switch, and no restart since: finished before the
+        clean-up below removes its new files. False when the Hub cannot finish it."""
+        res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" >/dev/null 2>&1; '
+                           f"[ ! -e {SWITCH_LIST} ]")
+        if res.returncode == self.SSH_FAILED:
+            print(f"[-] No SSH connection to {self.hub_host}: nothing was deployed. Deploy again.", file=sys.stderr)
+        elif res.returncode != 0:
+            print("[-] The files of the last update could not all be put in place. Nothing was deployed: restart the "
+                  "Hub, which finishes it, then deploy again.", file=sys.stderr)
+        return res.returncode == 0
 
     def query_remote_hashes(self, pattern: str) -> None:
         res = self.run_ssh(f"md5sum {pattern} 2>/dev/null || true")
@@ -1167,12 +1356,15 @@ class HubDeployer:
         finally:
             if self.staged_ram_bb and not self.dry_run:
                 self.run_ssh("rm -f /tmp/busybox 2>/dev/null || true")
+            if self.pending:
+                self.drop_pending()
             if self.services_stopped:
                 print("[!] Deployment ended early: starting the Hub services again...", file=sys.stderr)
                 self.run_ssh(self.RESTART_CMD)
                 procs = self.wait_for_services()
                 if procs:
-                    print(f"[!] Hub services running again (PIDs: {procs}), with the files deployed so far.", file=sys.stderr)
+                    print(f"[!] Hub services running again (PIDs: {procs}), with "
+                          f"{self.programs_now}.", file=sys.stderr)
                 elif self.hub_unreachable:
                     print(f"[-] Hub services not confirmed: {self.services_not_back()}", file=sys.stderr)
                 else:
@@ -1505,6 +1697,9 @@ class HubDeployer:
                     "fi"
                 )
 
+            if not self.dry_run and not self.finish_last_switch():
+                return False
+
             # 2. Stop existing processes cleanly
             print("[2/5] Stopping old hub processes cleanly...")
             stop_cmd = (
@@ -1562,9 +1757,9 @@ class HubDeployer:
                 "/cache/icons.tar.gz /etc/init.d/rcS.local"
             )
 
-            # Dropbear SSH server (deploy first so remote scp server is updated and verified). The
-            # Linux 6.18 root file system has its own (build/build_rootfs6.sh): only a dropbearmulti
-            # put in the binaries directory by hand is deployed.
+            # Dropbear SSH server. The Linux 6.18 root file system has its own
+            # (build/build_rootfs6.sh): only a dropbearmulti put in the binaries directory by hand
+            # is deployed.
             dropbear_src = None
             if (self.bin_dir / "dropbearmulti").is_file():
                 dropbear_src = self.bin_dir / "dropbearmulti"
@@ -1574,10 +1769,11 @@ class HubDeployer:
                 print(f"[!] dropbearmulti NOT updated: {key_problem}")
                 self.deploy_failures.append("/data/harmony/bin/dropbearmulti (no Ed25519 login)")
                 dropbear_src = None
+            print("[*] Syncing programs, scripts, libraries and config files to /data/harmony/...")
+            if not self.install_programs(self.program_files(dropbear_src)):
+                return self.deployed_whole()
             if dropbear_src:
                 dropbear_md5 = get_file_md5(dropbear_src)
-                installed = self.deploy_file_if_changed(dropbear_src, "/data/harmony/bin/dropbearmulti", "755",
-                                                        selftest=DROPBEAR_SELFTEST)
                 dropbear_links = (
                     "for _a in dropbear dropbearkey scp; do "
                     "  [ -f /data/harmony/bin/$_a ] && [ ! -L /data/harmony/bin/$_a ] && rm -f /data/harmony/bin/$_a 2>/dev/null; "
@@ -1595,33 +1791,19 @@ class HubDeployer:
                     "  rm -f /data/dropbearmulti /usr/sbin/dropbearmulti 2>/dev/null || true; "
                     "fi"
                 )
-                if installed and not self.dry_skip("create dropbear multicall symlinks and safely deduplicate"):
+                if not self.dry_skip("create dropbear multicall symlinks and safely deduplicate"):
                     self.run_ssh(dropbear_links)
                     self.ensure_ed25519_host_key()
 
-            # Deploy core binaries
-            if (self.bin_dir / "hub_util").is_file():
-                self.deploy_file_if_changed(self.bin_dir / "hub_util", "/data/harmony/bin/hub_util", "755")
-                util_setup = (
-                    "for _app in hub_sntp hub_usbwifi; do "
-                    "  [ -f /data/harmony/bin/$_app ] && [ ! -L /data/harmony/bin/$_app ] && rm -f /data/harmony/bin/$_app 2>/dev/null; "
-                    "  ln -sf /data/harmony/bin/hub_util /data/harmony/bin/$_app 2>/dev/null || true; "
-                    "done; "
-                    "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true"
-                )
-                if not self.dry_skip("create hub_util symlinks and purge legacy standalone binaries"):
-                    self.run_ssh(util_setup)
-                core_bins = ["hub_daemon", "hub_fetch", "hub_rf", "hub_btstack"]
-            else:
-                core_bins = [
-                    "hub_daemon", "hub_fetch", "hub_rf", "hub_sntp", "hub_btstack"
-                ]
-            for b in core_bins:
-                src = self.bin_dir / b
-                if b == "hub_btstack" and self.dev_btstack:
-                    src = self.dev_btstack_bin
-                if src.is_file():
-                    self.deploy_file_if_changed(src, f"/data/harmony/bin/{b}", "755")
+            util_setup = (
+                "for _app in hub_sntp hub_usbwifi; do "
+                "  [ -f /data/harmony/bin/$_app ] && [ ! -L /data/harmony/bin/$_app ] && rm -f /data/harmony/bin/$_app 2>/dev/null; "
+                "  ln -sf /data/harmony/bin/hub_util /data/harmony/bin/$_app 2>/dev/null || true; "
+                "done; "
+                "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true"
+            )
+            if not self.dry_skip("create hub_util symlinks and purge legacy standalone binaries"):
+                self.run_ssh(util_setup)
 
             # The static BusyBox (LINK=static build/build_busybox.sh) is the fallback boot's rescue
             # copy (build/kernel6/init.c, rc.sh); /cache/bin/busybox links to the root file
@@ -1657,28 +1839,9 @@ class HubDeployer:
             if not self.dry_skip("rewrite /root/.profile and /home/root/.profile"):
                 self.run_ssh(prof_cmd)
 
-            # Deploy payload scripts
-            if self.scripts_dir.is_dir():
-                print("[*] Syncing startup & network scripts to /data/harmony/...")
-                for sc in self.scripts_dir.iterdir():
-                    if sc.is_file():
-                        self.deploy_file_if_changed(sc, f"/data/harmony/{sc.name}", "755")
-                # What the Linux 6.18 system no longer uses (update.sh cleanup)
-                if not self.dry_run:
-                    self.run_ssh("sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true")
-
-            # Deploy VERSION
-            ver_file = self.version_file
-            if ver_file.is_file():
-                print("[*] Syncing VERSION file to /data/harmony/VERSION...")
-                self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
-
-            # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
-            # none on a root file system of another platform (/rom/etc/harmony/platform)
-            deploy_pf = self.local_platform()
-            if deploy_pf and not self.dry_skip(f"record platform {deploy_pf} in /data/harmony/platform"):
-                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {deploy_pf} ] || '
-                             f'echo {deploy_pf} > /data/harmony/platform')
+            # What the Linux 6.18 system no longer uses (update.sh cleanup)
+            if self.scripts_dir.is_dir() and not self.dry_run:
+                self.run_ssh("sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true")
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:
@@ -1739,36 +1902,8 @@ class HubDeployer:
 
             self.stage_remote_ota_images()
 
-            # Deploy configs
-            if self.config_dir.is_dir():
-                print("[*] Syncing config files to /data/harmony/config/...")
-                if not self.dry_run:
-                    self.run_ssh("mkdir -p /data/harmony/config 2>/dev/null || true")
-                for cfg in self.config_dir.iterdir():
-                    if cfg.is_file():
-                        self.deploy_file_if_changed(cfg, f"/data/harmony/config/{cfg.name}", "644")
-                        if cfg.name == "cacert.pem" and not self.dry_run:
-                            self.run_ssh("ln -sf /data/harmony/config/cacert.pem /data/harmony/cacert.pem 2>/dev/null || true")
-
-            # Shared libraries for plugins (libbearssl.so.0)
-            # (payload/lib in a checkout; a release bundle has them in bin/, see release.yml)
-            lib_dir = self.repo_root / "payload" / "lib"
-            if self.bundle_layout:
-                libs = sorted(p for p in self.bin_dir.glob("lib*.so*") if p.is_file())
-            else:
-                libs = sorted(p for p in lib_dir.iterdir() if p.is_file()) if lib_dir.is_dir() else []
-            if libs:
-                print("[*] Syncing shared libraries to /data/harmony/lib/...")
-                if not self.dry_run:
-                    self.run_ssh("mkdir -p /data/harmony/lib 2>/dev/null")
-                for lib in libs:
-                    self.deploy_file_if_changed(lib, f"/data/harmony/lib/{lib.name}", "755")
-
-            # Deploy startup script rcS.local
-            rcs_local = self.scripts_dir / "rcS.local"
-            if rcs_local.is_file():
-                print("[*] Installing startup script /etc/init.d/rcS.local...")
-                self.deploy_file_if_changed(rcs_local, "/etc/init.d/rcS.local", "755")
+            if (self.config_dir / "cacert.pem").is_file() and not self.dry_run:
+                self.run_ssh("ln -sf /data/harmony/config/cacert.pem /data/harmony/cacert.pem 2>/dev/null || true")
         else:
             print("[*] WebUI-only deployment mode active (--webui-only).")
             self.query_remote_hashes(f"{www_dir_paths('/*')} /cache/icons.tar.gz")
@@ -1796,14 +1931,16 @@ class HubDeployer:
         if not self.finish_services():
             return False
 
+        return self.deployed_whole()
+
+    def deployed_whole(self) -> bool:
+        """The closing list of what was not deployed; True when there is none"""
         if self.deploy_failures:
-            print("[-] These files were not deployed (the Hub keeps its old copies, except as said above "
-                  "for the web UI):", file=sys.stderr)
+            print("[-] These files were not deployed (the Hub keeps its old copies, except as said above):",
+                  file=sys.stderr)
             for f in self.deploy_failures:
                 print(f"    {f}", file=sys.stderr)
-            return False
-
-        return True
+        return not self.deploy_failures
 
 
 def main() -> None:

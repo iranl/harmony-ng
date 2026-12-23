@@ -190,6 +190,46 @@ describe('device state', () => {
     expect(stateDetails(odd as DeviceStateEntry, true)).toEqual(['HDMI 1']);
   });
 
+  it('says how far a cover is open, whose source reports a position and no power', () => {
+    const cover: Device = {
+      id: '16',
+      name: 'Blind',
+      type: 'HomeAssistant',
+      group: 'cover',
+      commands: [],
+    };
+    const at = (level: number | null, more: Partial<DeviceStateEntry> = {}): DeviceStateEntry => ({
+      ...deviceStateOnFixture,
+      power: 'unknown',
+      input: null,
+      level,
+      ...more,
+    });
+    const shown = (state: DeviceStateEntry) => [
+      powerState(state, cover)?.label,
+      ...stateDetails(state, true, cover),
+    ];
+
+    expect(shown(at(0))).toEqual(['Closed']);
+    expect(powerState(at(0), cover)?.tone).toBe('inactive');
+    expect(shown(at(0.37))).toEqual(['Open', '37%']);
+    expect(powerState(at(0.37), cover)?.tone).toBe('live');
+    expect(shown(at(1))).toEqual(['Open']);
+    // Barely open or almost open is neither "Closed" nor fully open.
+    expect(shown(at(0.004))).toEqual(['Open', '1%']);
+    expect(shown(at(0.998))).toEqual(['Open', '99%']);
+    expect(deviceSubtitle(cover, at(0.37))).toBe('Open · 37% · 0 commands');
+
+    // Without a position, or out of its source's sight, it stays unknown.
+    expect(shown(at(null))).toEqual(['State unknown']);
+    expect(shown(at(null, { level: undefined }))).toEqual(['State unknown']);
+    expect(shown(at(0.37, { available: false }))).toEqual(['State unknown']);
+    // A source that does say on or off is believed.
+    expect(powerState(at(0.37, { power: 'on' }), cover)?.label).toBe('On');
+    // Only a cover's level is a position: a light's is its brightness.
+    expect(powerState(at(0.37), { group: 'light' })?.label).toBe('State unknown');
+  });
+
   it('starts the subtitle with the state, then the model and the command count', () => {
     expect(deviceSubtitle(tv, deviceStateOnFixture)).toBe(
       'On · HDMI 1 · Example Panel-1 · 3 commands',

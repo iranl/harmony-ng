@@ -74,6 +74,13 @@ pub struct StepEvent {
     /// the step's next event. Nothing ends the run meanwhile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uncut: bool,
+    /// Only with `progress`: the step's tool takes a backup the user can skip (see
+    /// [`crate::runner::Run::skip_backup`]), until the step's next event.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skippable: bool,
+    /// Only with `progress`: the USB link's speed, once a tool has measured it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<LinkSpeed>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,6 +231,9 @@ pub struct ResultEvent {
     /// The remote's USB link, as the first tool that backed up measured it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<LinkSpeed>,
+    /// The end of `diagnose.py`, whose findings are its [`CheckEvent`]s.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnosed: bool,
     /// Boxed: with its texts and keys, it would make every event as large as a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Box<ResultError>>,
@@ -258,6 +268,40 @@ pub struct UsbEvent {
     pub hub: bool,
 }
 
+/// What a finding of `diagnose.py` is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckGroup {
+    Computer,
+    Hub,
+    Remote,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    Ok,
+    /// Neither good nor bad: a version, or a device that is not there.
+    Info,
+    Warn,
+    Fail,
+}
+
+/// A finding of `diagnose.py`, which installs nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckEvent {
+    pub group: CheckGroup,
+    /// Unique within its group.
+    pub id: String,
+    pub status: CheckStatus,
+    /// In English; the window shows the text of `key` when it has one.
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+}
+
 /// One line of the installer's stdout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -268,6 +312,7 @@ pub enum Event {
     Result(ResultEvent),
     Hub(HubEvent),
     Usb(UsbEvent),
+    Check(CheckEvent),
 }
 
 /// Why a line of stdout was refused.
@@ -305,12 +350,14 @@ fn check_step(step: &StepEvent) -> Result<(), &'static str> {
     let progress = step.status == StepStatus::Progress;
     let measured = step.percent.is_some()
         || step.uncut
+        || step.skippable
+        || step.speed.is_some()
         || step.done_bytes.is_some()
         || step.elapsed_s.is_some()
         || step.total_bytes.is_some()
         || step.limit_s.is_some();
     if measured && !progress {
-        return Err("\"percent\", \"uncut\" and the counts are only sent with \"progress\"");
+        return Err("\"percent\", \"uncut\", \"skippable\", \"speed\" and the counts are only sent with \"progress\"");
     }
     if step.percent.is_some_and(|percent| percent > 100) {
         return Err("\"percent\" is over 100");
@@ -356,9 +403,10 @@ fn check(event: &Event) -> Result<(), &'static str> {
         {
             Err("a failed result has no \"error\"")
         }
-        // The done screen opens the Hub's web UI, or names the remote.
+        // The done screen opens the Hub's web UI, or names the remote; diagnostics have none.
         Event::Result(result)
             if result.status == ResultStatus::Ok
+                && !result.diagnosed
                 && result
                     .hub
                     .as_ref()
@@ -489,6 +537,8 @@ mod tests {
                 elapsed_s: None,
                 limit_s: None,
                 uncut: false,
+                skippable: false,
+                speed: None,
             })
         );
         let transfer = parse_line(
@@ -521,6 +571,40 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(uncut, Event::Step(StepEvent { uncut: true, .. })));
+        let backup = parse_line(
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","skippable":true,"speed":{"up_kbps":20,"down_kbps":21,"slow":true}}"#,
+        )
+        .unwrap();
+        let Event::Step(backup) = backup else {
+            panic!("not a step")
+        };
+        assert!(backup.skippable && backup.speed.is_some_and(|speed| speed.slow));
+        for field in [
+            r#""skippable":true"#,
+            r#""speed":{"up_kbps":1,"down_kbps":1,"slow":true}"#,
+        ] {
+            let line = format!(
+                r#"{{"v":1,"type":"step","id":"backup","status":"done","message":"m",{field}}}"#
+            );
+            assert!(parse_line(&line).is_err(), "only with progress: {field}");
+        }
+        let check = parse_line(
+            r#"{"v":1,"type":"check","group":"hub","id":"ssh","status":"warn","message":"m","key":"check.ssh_silent","params":{"ip":"192.0.2.10"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            check,
+            Event::Check(CheckEvent {
+                group: CheckGroup::Hub,
+                status: CheckStatus::Warn,
+                ..
+            })
+        ));
+        let diagnosed = r#"{"v":1,"type":"result","status":"ok","diagnosed":true}"#;
+        assert!(
+            parse_line(diagnosed).is_ok(),
+            "no hub and no remote to name"
+        );
         let prompt = parse_line(
             r#"{"v":1,"type":"prompt","id":"link","kind":"choice","label":"How?","choices":[{"value":"usb","label":"USB"}],"default":"usb"}"#,
         )

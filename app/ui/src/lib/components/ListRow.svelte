@@ -64,23 +64,25 @@
     <span class="leading">{@render leading()}</span>
   {/if}
 
-  <span class="text">
-    <span class="title">{title}</span>
-    {#if subtitle}
-      <span class="subtitle">{subtitle}</span>
+  <span class="main">
+    <span class="text">
+      <span class="title">{title}</span>
+      {#if subtitle}
+        <span class="subtitle">{subtitle}</span>
+      {/if}
+    </span>
+
+    {#if badge || badges.length > 0}
+      <span class="badges">
+        {#if badge}
+          <Badge label={badge} />
+        {/if}
+        {#each badges as pill, index (index)}
+          {SPACE}<Badge {...pill} />
+        {/each}
+      </span>
     {/if}
   </span>
-
-  {#if badge || badges.length > 0}
-    <span class="badges">
-      {#if badge}
-        <Badge label={badge} />
-      {/if}
-      {#each badges as pill, index (index)}
-        {SPACE}<Badge {...pill} />
-      {/each}
-    </span>
-  {/if}
 
   {#if value}
     <span class="value">{value}</span>
@@ -219,9 +221,19 @@
     display: inline-flex;
   }
 
-  .text {
+  /* The text and its pills: pills that leave the text too little room go under it. */
+  .main {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+  }
+
+  .text {
+    display: flex;
+    flex: 1 1 8rem;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
@@ -230,7 +242,6 @@
   .badges {
     display: inline-flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: var(--space-1);
   }
 

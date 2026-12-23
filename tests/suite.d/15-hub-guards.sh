@@ -15,3 +15,5 @@ python3 "$SCRIPT_DIR/test_rf_mapping_copy.py"
 echo "[-] Hub guards: roles per route, imports that would lock the owner out..."
 python3 "$SCRIPT_DIR/test_route_roles.py"
 python3 "$SCRIPT_DIR/test_import_lockout.py"
+# the remote plugin routes against a fake hub_rf: install checks, the remote's room (507), records, controls
+python3 "$SCRIPT_DIR/test_remote_plugins_api.py"

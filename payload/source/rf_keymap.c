@@ -1398,6 +1398,9 @@ const char *g_rf_key_sock_path = HUB_KEY_SOCK;
 /* Set by the dispatch thread while it sends a key that binds a longPress or a doublePress
  * (its "kd" on the key channel: the disambiguated path of GET /api/latency) */
 static __thread int s_key_disambig;
+/* The IR flags of the key frame the dispatch thread sends now (rf_event_t.ir_flags): "irSent"
+ * and "irToggle" on the key channel */
+static __thread uint8_t s_key_ir_flags;
 /* and the key-down it decides, when that is before the decision ("kts" on the key channel: the
  * wait for the long or double press counts in the key's latency, "ts" stays the decision for
  * hub_daemon's stale check) */
@@ -1445,6 +1448,12 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     cJSON_AddStringToObject(o, "button", button);
     cJSON_AddStringToObject(o, "action", action);
     if (btn_event) cJSON_AddBoolToObject(o, "buttonEvent", 1);
+    /* the remote sent the IR code itself: hub_daemon sends on the Hub's own
+     * ports only, with the toggle bit the remote sent */
+    if (s_key_ir_flags & RF_FLAG_IR_SENT) {
+        cJSON_AddBoolToObject(o, "irSent", 1);
+        cJSON_AddNumberToObject(o, "irToggle", (s_key_ir_flags & RF_FLAG_IR_TOGGLE) ? 1 : 0);
+    }
     if (press_type && press_type[0]) cJSON_AddStringToObject(o, "pressType", press_type);
     if (dev && dev[0] && ((cmd && cmd[0]) || (cmd_id && cmd_id[0]))) {
         cJSON_AddStringToObject(o, "deviceId", dev);
@@ -1870,9 +1879,11 @@ typedef struct {
     int btn_idx;
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
+    uint8_t ir_flags; /* RF_FLAG_IR_SENT | RF_FLAG_IR_TOGGLE of the key frame (g_rf_key_ir_flags) */
 } rf_event_t;
 
 __thread uint64_t g_rf_key_rx_ms;
+__thread uint8_t g_rf_key_ir_flags;
 
 /* When the key being queued came in: the read of its RF packet on the receive thread
  * (g_rf_key_rx_ms), else now */
@@ -1942,6 +1953,7 @@ void enqueue_remote_button(uint8_t slot, const char *name, const char *action, c
         strncpy(g_rf_queue[g_rf_q_head].param3, dev_id ? dev_id : "", sizeof(g_rf_queue[0].param3) - 1);
         g_rf_queue[g_rf_q_head].param3[sizeof(g_rf_queue[0].param3) - 1] = '\0';
         g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1977,6 +1989,7 @@ void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_
         g_rf_queue[g_rf_q_head].btn_idx = btn_idx;
         g_rf_queue[g_rf_q_head].is_fav = is_fav;
         g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2021,6 +2034,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         snprintf(g_rf_queue[g_rf_q_head].tr, sizeof(g_rf_queue[0].tr), "%s", tr ? tr : "");
         snprintf(g_rf_queue[g_rf_q_head].plug, sizeof(g_rf_queue[0].plug), "%s", plug ? plug : "");
         g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2296,6 +2310,7 @@ void *dispatch_worker(void *arg) {
     (void)arg;
     rf_queue_wake_init();
     while (g_running) {
+        s_key_ir_flags = 0; /* a long or double press decided here was never sent by the remote */
         check_companion_timeouts();
         rf_keymap_tick_disambig();
 
@@ -2323,6 +2338,7 @@ void *dispatch_worker(void *arg) {
             continue;
         }
 
+        s_key_ir_flags = ev.ir_flags;
         if (ev.kind == RF_EV_NONE) {
             continue;
         } else if (ev.kind == RF_EV_DEVICE_CMD) {
@@ -2953,7 +2969,18 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
     return rf_keymap_api_keys_ex(slot, NULL, 0, reason);
 }
 
+static cJSON *api_keys_impl(uint8_t slot, const char *activity, int detail, int no_layer, rf_api_reason_t *reason);
+
 cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason) {
+    return api_keys_impl(slot, activity, detail, 0, reason);
+}
+
+cJSON *rf_keymap_bindings_no_layer(uint8_t slot, const char *activity) {
+    rf_api_reason_t reason;
+    return api_keys_impl(slot, activity, 1, 1, &reason);
+}
+
+static cJSON *api_keys_impl(uint8_t slot, const char *activity, int detail, int no_layer, rf_api_reason_t *reason) {
     rf_api_reason_t dummy;
     if (!reason) reason = &dummy;
     *reason = RF_API_OK;
@@ -2964,7 +2991,7 @@ cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_
     /* another activity than the running one: its keys as they would be once it runs, with no
      * layer on (a layer is on only in the activity it was turned on in), and the slot's layer
      * left as it is */
-    int use_layer = 1;
+    int use_layer = !no_layer;
     if (activity && activity[0] && strcmp(activity, act) != 0) {
         snprintf(act, sizeof(act), "%s", activity);
         use_layer = 0;

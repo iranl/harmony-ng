@@ -28,6 +28,7 @@ host tools).
 | `src-tauri/src/recovery.rs`       | The repair of a Hub in USB recovery (U-Boot-NG in fastboot), in the app itself with hng-core's fastboot client: it finds the Hub on USB (or a Hub Pro 2400 on the network), writes the kernel and the root file system of the bundle's `kernel6/`, starts the Hub and reports with the events of the contract. |
 | `src-tauri/src/recovery_texts.rs` | The repair's texts and their message keys; `src/lib/script-texts.test.ts` checks them against the catalogue as it checks the scripts' keys.                                                                                                                                                                    |
 | `tests/fake_install_hub.py`       | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                                                                                                                                            |
+| `tests/fake_diagnose.py`          | The same for `diagnose.py`, the diagnostics.                                                                                                                                                                                                                                                                   |
 | `tests/fake_install_remote.py`    | The same for `install_remote.py`, with the helpers of `fake_install_hub.py`.                                                                                                                                                                                                                                   |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
@@ -120,13 +121,15 @@ A remote runs the `install_remote.py` of the bundle of `install_hub.py` (`tools/
 mkdir -p /tmp/fake-bundle/tools
 ln -sf $PWD/tests/fake_install_hub.py /tmp/fake-bundle/tools/install_hub.py
 ln -sf $PWD/tests/fake_install_remote.py /tmp/fake-bundle/tools/install_remote.py
+ln -sf $PWD/tests/fake_diagnose.py /tmp/fake-bundle/tools/diagnose.py
 HNG_INSTALL_HUB_SCRIPT=/tmp/fake-bundle/tools/install_hub.py FAKE_INSTALL_REMOTE_SCENARIO=ok \
   FAKE_INSTALL_HUB_DELAY=0.5 npx tauri dev
 ```
 
 Remote scenarios: `ok` (a stock remote: the firmware question, then the switch to Linux 6.18), `unpaired` (the same, not paired with a Hub),
 `update` (a remote on 6.18), `no_answer` (its USB network does not answer: the restart hint),
-`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`. `FAKE_INSTALL_REMOTE_HUB=1`
+`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`, `slow_backup` (a slow USB link and a
+backup that goes on until it is skipped). `FAKE_INSTALL_REMOTE_HUB=1`
 makes `--usb-state` say a Hub is on USB, for the cable screen's "Unplug the Hub".
 
 ## Icon

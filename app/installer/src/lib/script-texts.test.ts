@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import en from './i18n/locales/en';
 
-const SCRIPTS = ['install_hub.py', 'install_core.py', 'install_remote.py'];
+const SCRIPTS = ['install_hub.py', 'install_core.py', 'install_remote.py', 'diagnose.py'];
 const sources = SCRIPTS.map((name) =>
   readFileSync(join(__dirname, '../../../../tools', name), 'utf8'),
 ).concat(
@@ -20,7 +20,7 @@ const sources = SCRIPTS.map((name) =>
 );
 
 const KEY =
-  /^(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+$/;
+  /^(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop|check)\.[a-z0-9_]+$/;
 const OPEN = '([{';
 const CLOSE = ')]}';
 

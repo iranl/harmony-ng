@@ -245,6 +245,19 @@ bool __wrap_ui_help_handle_key(int code) {
     }
 }
 
+bool __real_ui_apps_handle_key(int code);
+bool __wrap_ui_apps_handle_key(int code) { s_ov_code = code; return __real_ui_apps_handle_key(code); }
+/* An app in front: the keys it takes are the ones the test sets, and it gets the key's own code */
+static int s_app_takes = -1, s_app_code = -1;
+static bool s_app_front;
+bool __real_remote_plugin_app_foreground(void);
+bool __wrap_remote_plugin_app_foreground(void) { return s_app_front || __real_remote_plugin_app_foreground(); }
+bool __real_remote_plugin_app_key(int code, int value);
+bool __wrap_remote_plugin_app_key(int code, int value) {
+    if (value == 1) s_app_code = code;
+    return code == s_app_takes || __real_remote_plugin_app_key(code, value);
+}
+
 void __real_render_screen(void);
 void __wrap_render_screen(void) {
     if (g_fb_mem && g_screen_on) { /* otherwise render_screen() returns without drawing */
@@ -842,16 +855,17 @@ int main(void) {
             { 105, RF_NAV_ROLE_LEFT, 105, "Left" },   { 106, RF_NAV_ROLE_RIGHT, 106, "Right" },
             { 28, RF_NAV_ROLE_SELECT, 148, "Select" }, { 158, RF_NAV_ROLE_BACK, 158, "Back" },
         };
-        static const char *const ovs[] = { "menu", "Help", "Sleep Timer" };
+        static const char *const ovs[] = { "menu", "Help", "Sleep Timer", "Apps picker" };
         for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++)
             g_rf_activities[0].nav_keys[roles[i].role] = linux_to_harmony_rf_key(roles[i].linux_code);
         ui_view_t view = g_current_view;
-        for (int o = 0; o < 3; o++) {
+        for (int o = 0; o < 4; o++) {
             for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
                 if (o == 0) ui_menu_open();
                 else if (o == 1) s_force_help = true;
-                else ui_sleep_open();
-                bool open = o == 0 ? g_menu_open : o == 1 ? true : ui_sleep_active();
+                else if (o == 2) ui_sleep_open();
+                else ui_apps_open();
+                bool open = o == 0 ? g_menu_open : o == 1 ? true : o == 2 ? ui_sleep_active() : ui_apps_active();
                 m = mark();
                 s_last_nav_step = -1;
                 s_ov_code = -1;
@@ -869,9 +883,50 @@ int main(void) {
                 s_force_help = false;
                 if (g_menu_open) ui_menu_close();
                 ui_sleep_close();
+                ui_apps_close();
                 g_current_view = view;
             }
         }
+        /* an app in front: a key it takes is its own, with the key's own code, role or not */
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_app_takes = roles[i].linux_code;
+            s_app_code = -1;
+            s_last_nav_step = -1;
+            m = mark();
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            CHECK(s_app_code == roles[i].linux_code && s_last_nav_step == -1 && count("press", m) == 0,
+                  "app in front: the %s key is the app's, code %d (got %d), no page step (got %d)", roles[i].name,
+                  roles[i].linux_code, s_app_code, s_last_nav_step);
+        }
+        s_app_takes = -1;
+        /* an app in front that does not take the key: a navigation role goes to the Hub as the
+         * key it is (docs/REMOTE_PLUGINS.md), no page step, the app stays; the Back role leaves */
+        s_app_front = true;
+        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+            s_last_nav_step = -1;
+            m = mark();
+            struct input_event ev[4];
+            fill_event(&ev[0], EV_KEY, roles[i].linux_code, 1);
+            fill_event(&ev[1], EV_SYN, 0, 0);
+            fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
+            fill_event(&ev[3], EV_SYN, 0, 0);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(150000);
+            if (roles[i].role == RF_NAV_ROLE_BACK)
+                CHECK(s_last_nav_step == 158 && count("other-key", m) == 0,
+                      "app in front, Back key not taken: the Back role leaves (step %d)", s_last_nav_step);
+            else
+                CHECK(s_last_nav_step == -1 && count("other-key", m) >= 1,
+                      "app in front, %s key not taken: goes to the Hub (%d frames), no page step (got %d)", roles[i].name,
+                      count("other-key", m), s_last_nav_step);
+        }
+        s_app_front = false;
         /* a key without a role still acts with the menu open: Volume Up goes to the Hub */
         ui_menu_open();
         m = mark();

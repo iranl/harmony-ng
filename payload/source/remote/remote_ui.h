@@ -331,6 +331,11 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
+/* The Settings categories: six, and Apps (SETTINGS_CATEGORY_APPS) while apps are installed, so
+ * a remote driven by its hard keys only (touch and the capacitive keys off) reaches them */
+#define SETTINGS_CATEGORY_APPS 6
+#define SETTINGS_CATEGORY_MAX  7
+int settings_category_count(void);
 /* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int x, int y);
@@ -355,9 +360,37 @@ enum {
     SETTINGS_POWER_COUNT
 };
 enum {
-    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK,
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK, SETTINGS_SYSTEM_IR_LEARN,
     SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
 };
+
+/* Settings > System > Learn infrared (remote_ui_ir_learn.c) */
+typedef enum {
+    IR_LEARN_IDLE = 0,
+    IR_LEARN_LISTEN,      /* waiting for the first press */
+    IR_LEARN_AGAIN,       /* heard one (or more that differ): press the same key again */
+    IR_LEARN_RESULT,      /* two presses matched */
+    IR_LEARN_SAVING,
+    IR_LEARN_SAVED,       /* in the Hub's inbox */
+    IR_LEARN_SAVED_LATER, /* kept on the remote: goes to the Hub when it is back */
+    IR_LEARN_TIMEOUT,     /* no press in 30 s */
+    IR_LEARN_FAILED       /* the receiver or the save failed */
+} ir_learn_stage_t;
+
+typedef struct {
+    ir_learn_stage_t stage;
+    int presses, weak, no_receiver, seconds_left;
+    uint32_t carrier_hz;
+    unsigned frames, length_ms;
+} ir_learn_info_t;
+
+void ui_ir_learn_open(void);
+void ui_ir_learn_close(void);
+ir_learn_stage_t ui_ir_learn_stage(void);
+void ui_ir_learn_info(ir_learn_info_t *info);
+int ui_ir_learn_button_count(void);
+void ui_ir_learn_action(int idx);
+void ui_ir_learn_tick(uint64_t now_ms);
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
 int ui_menu_item_count(void);

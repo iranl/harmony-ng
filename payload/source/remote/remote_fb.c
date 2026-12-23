@@ -536,7 +536,8 @@ static int sample_at(int i, int src, int dst) {
     return pos < 0 ? 0 : pos > last ? last : pos;
 }
 
-static void resize_row(unsigned char *out, const unsigned char *src, int w, int h,
+/* src is w x h pixels inside rows of stride pixels: a cropped image keeps its source's stride */
+static void resize_row(unsigned char *out, const unsigned char *src, int stride, int w, int h,
                        const int *xs, int width, int sy, bool recolor) {
     int y = sy >> 8, fy = sy & 255;
     int below = y + 1 < h ? y + 1 : y;
@@ -546,7 +547,7 @@ static void resize_row(unsigned char *out, const unsigned char *src, int w, int 
         uint32_t r = 0, g = 0, b = 0, a = 0;
         for (int j = 0; j < 4; j++) {
             int row = j & 2 ? below : y, col = j & 1 ? right : x;
-            const unsigned char *p = src + (row * w + col) * 4;
+            const unsigned char *p = src + (row * stride + col) * 4;
             if (!p[3]) continue;
             uint32_t weight = (j & 1 ? fx : 256-fx) * (j & 2 ? fy : 256-fy) * p[3];
             uint32_t pr = p[0], pg = p[1], pb = p[2];
@@ -574,7 +575,7 @@ static unsigned char *scale_rgba(const unsigned char *src, int stride, int w, in
         int xs[FB_WIDTH];
         for (int i = 0; i < tw; i++) xs[i] = sample_at(i, w, tw);
         for (int y = 0; y < th; y++)
-            resize_row(out + y*tw*4, src, w, h, xs, tw, sample_at(y, h, th), recolor);
+            resize_row(out + y*tw*4, src, stride, w, h, xs, tw, sample_at(y, h, th), recolor);
         return out;
     }
     bool shrink = tw < w || th < h;
@@ -831,7 +832,7 @@ void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source
         icon_light(cx-size/2, cy-size/2, size, size, icon_tint(rgba, source_size, source_size), ICON_HERO);
     for (int x = 0; x < size; x++) xs[x] = sample_at(x, source_size, size);
     for (int y = 0; y < size; y++) {
-        resize_row(row, rgba, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
+        resize_row(row, rgba, source_size, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
         blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN, false);
     }
 }

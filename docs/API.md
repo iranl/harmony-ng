@@ -275,6 +275,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
     escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
     the field (a save there replaces the network).
+  - `eth_trial`: only while the Hub tries a new fixed address, or after it gave one up (8.3, "Trial of
+    a fixed address"): `{"state": "trying", "ip": "192.168.1.100"}`, or `{"state": "reverted", "ip":
+    "192.168.1.100", "reason": "no_answer"}`. `reason`: `no_answer`, `in_use` (another device has the
+    address) or `interrupted` (the Hub restarted during the trial). `reverted` stays until the next
+    save or restart. An older Hub does not report the field.
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -1056,7 +1061,8 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
-  `update.sh`, so this protects the updates after the one that brings it.
+  `update.sh`, so this protects the updates after the one that brings it. `build/deploy_hub.py`
+  switches the programs the same way, also on a Hub whose version has no `finish_install.sh` yet.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
@@ -3173,6 +3179,36 @@ Behaviour:
   `ir_capture` event (10.13c) to WebSocket clients, and the retained MQTT `<base>/hub` is
   published again with it, whoever made the change (REST, WebSocket, MQTT).
 
+### 5.2b Infrared from a Screen Remote ("RF remote")
+A Harmony Elite or Ultimate running Harmony-NG on Linux 6.18 can send IR from its own emitter
+and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` per remote).
+
+- **Output.** Bit `0x80` (128) of a device's `controlPort` or a command's `port` is the
+  "RF remote" output: such a command goes out from a screen remote. It can be on with the Hub's
+  outputs (bits 0 to 6) or alone. Codes sent as they are (`POST /api/pronto-blast`, raw codes)
+  take only the Hub's outputs. When a key of a remote that holds the command is pressed, that
+  remote sends it at once; otherwise (an activity step, the app, the API) the Hub asks the remote
+  that started the running activity, else the one heard last. A command bound only to
+  "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
+- `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
+  `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
+  `unreachable`, `502` `failed`, `409` `busy`.
+
+#### `GET /api/ir-learned` (admin)
+Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
+(`/data/harmony/learned_ir.json`):
+```json
+{"ok": true, "codes": [{"id": "l19b4c2f1a20", "slot": 2, "learnedAt": 1766400000, "code": "F9470P0156S00ABP0015S..."}]}
+```
+Save one to a device with `POST /api/command-save` (as its `raw`). The event `ir_learned`
+(`{"id","slot"}`, WebSocket and MQTT `ir/learned`) says a new one came in.
+
+#### `DELETE /api/ir-learned/<id>` (admin)
+Takes one code out. `404` when there is none with this id.
+
+`POST /api/ir-learned` is `hub_rf`'s (loopback only): `{"slot":2,"code":"F..."}`.
+
 ## 6. Bluetooth Stack & HID
 
 ### 6.1 Bluetooth Status
@@ -4222,6 +4258,93 @@ as waiting for a push (`sync_pending`, 7.1).
 
 ---
 
+### 7.7 Remote Plugins (themes and apps on Linux 6.18 touchscreen remotes)
+
+Packages for the screen remotes (docs/REMOTE_PLUGINS.md): themes (data only) and apps (a program
+that runs on the remote beside `remote_ui`). Only remotes on the Linux 6.18 system take them: such
+a remote reports `theme_api` and `plugin_api` above 0 in `GET /api/rf/status` (`slots[]`), from
+bytes 10 and 11 of its version report. All routes are admin only. Installing an app also needs
+authentication on (`403` otherwise), as a Hub plugin does: an app reaches the Hub through its
+permissions. One install runs at a time.
+
+The Hub keeps the list of what it installed on each remote in `/data/harmony/remote_plugins.json`,
+by the remote's unit id (`remote_id`), so a slot change does not mix up two remotes.
+
+#### GET `/api/remote-plugins?slot=N[&live=1]`
+```json
+{"ok": true, "slot": 1,
+ "remote": {"found": true, "active": true, "model": "elite", "remote_id": "...", "plugin_api": 1,
+            "theme_api": 1, "themes": true, "apps": true},
+ "installed": [{"id": "neon", "type": "theme", "name": "Neon", "version": "1.0.0", "sha256": "...",
+                "installed_at": 1766400000}],
+ "on_remote": [{"id": "neon", "type": "theme", "version": "1.0.0", "active": true, "day": false, "night": false}],
+ "app": {"id": "snake", "state": "running"},
+ "space": {"data_free_kb": 31200, "data_keep_kb": 4096, "tmp_free_kb": 20500, "tmp_need_kb": 5120}}
+```
+`installed` is the Hub's record. `live=1` also asks the remote over the radio for its own list
+(`on_remote`, `null` when it does not answer within a few seconds), the app it runs (`app`) and its
+room for plugins (`space`, in KB, left out when the remote's firmware does not report it): free on
+`/data`, what an install keeps free there, free in `/tmp` and what a package needs in `/tmp` besides
+its own size. A plugin fits when its unpacked size plus `data_keep_kb` is at most `data_free_kb`.
+`remote.reason` explains why a remote takes no plugins.
+
+#### POST `/api/remote-plugins/install`
+Body: `{"slot": 1, "archive_base64": "...", "sha256": "<64 hex>"}` (an upload; `"dev": true` instead
+of `sha256` for a local build), or `{"slot": 1, "catalog_id": "neon"}` (from the catalog, checked
+against the signed catalog's SHA-256). `"accept_permissions": true` accepts an app's permissions.
+
+The Hub checks the package as the remote will (manifest, ids, reserved theme names, file names,
+counts and sizes, PNG dimensions, fonts, the files `theme.json` names; an app's platform and C
+library against the remote's), stages it in `/tmp`, and hub_rf sends it over the radio. Answers:
+- `202` `{"ok": true, "status": "started", "id", "name", "type", "version", "size", "unpacked",
+  "expected_seconds"}`: follow it with `GET /api/remote-plugins/progress`.
+- `409` `{"status": "needs_acceptance", "permissions": [...], "sensitive": [...]}`: an app asks for
+  permissions; show them and send again with `accept_permissions`.
+- `400` a package the checks refuse (`error` says which; an archive with a link, a `../` or an
+  absolute name is refused before the Hub unpacks it), `403` an app with authentication off,
+  `409` the remote cannot take it (stock kernel, older firmware, another transfer), or a catalog
+  install whose package id is not the entry's, or an added repository's entry under an official
+  id (also while the official catalog cannot be read; docs/REMOTE_PLUGINS.md 4), `413` larger
+  than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
+  (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
+
+#### GET `/api/remote-plugins/progress`
+```json
+{"ok": true, "state": "sending", "slot": 1, "id": "neon", "total_bytes": 180000, "sent_bytes": 52000,
+ "remote_status": 0, "remote_error": 0, "error": "", "elapsed_ms": 8000,
+ "result": {"state": "running", "id": "neon", "name": "Neon", "version": "1.0.0", "slot": 1}}
+```
+`state`: `idle`, `preparing`, `sending`, `installing` (the remote unpacks and checks), `done`,
+`failed` (`error`; `remote_error` is the remote's reason, an `RF_PLUGIN_ERR_*`). `result` is the
+install as hub_daemon saw it end; the Hub's record is updated when it is `done`.
+
+#### POST `/api/remote-plugins/remove`
+`{"slot": 1, "id": "neon"}`. A theme in use (now, by day or by night) becomes Classic first. An
+app's Hub storage for that remote (gateway `storage.*`) is deleted with its record. `200`
+`{"ok": true, "message": "removed"}`; `409` with `remote_error` (`10` not installed, `4` a built-in
+theme); `504` the remote did not answer.
+
+#### POST `/api/remote-plugins/theme`
+`{"slot": 1, "id": "neon", "for": "now" | "day" | "night"}`: a plugin theme or a built-in one by
+name. A settings push sends built-in themes by number and leaves any other name alone, so the Hub
+also saves the name as the remote's `theme` (`/api/rf/remote-config`).
+
+#### POST `/api/remote-plugins/launch`, POST `/api/remote-plugins/stop`
+`{"slot": 1, "id": "snake"}` starts an app on the remote (it opens there at once); `stop` ends the
+running app (`id` optional).
+
+#### GET `/api/remote-plugins/catalog[?refresh=1]`, POST `/api/remote-plugins/repositories`
+The signed remote plugin catalog, official repository first (`plugins`, `repositories`), and
+adding or removing a repository (`{"action": "add" | "remove", "url"}`, authentication on). The
+catalog's signature carries `"catalog": "remote-plugins"`, so a signed Hub plugin catalog is not
+taken as this one.
+
+#### Internal routes
+`POST /api/rf/plugin-message` (hub_rf to hub_daemon, loopback only) carries a gateway message of
+an app (`{"slot", "plugin", "message"}`). hub_rf's own `/api/rf/plugin-install`,
+`/api/rf/plugin-status`, `/api/rf/plugin-ctrl`, `/api/rf/plugin-list` and `/api/rf/plugin-send` are
+called by hub_daemon on the loopback; the `/api/rf/` proxy answers `404` to them.
+
 ## 8. Network & Broker Configuration
 
 ### 8.1 MQTT (v2)
@@ -4570,7 +4693,9 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
     "apply": "apply"
   }
   ```
-- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`, with `"trial_seconds": 120` when the save brings a new fixed address: it is tried first (below).
+- **Trial of a fixed address**: a save whose mode, address, netmask or gateway is a new fixed one keeps the previous settings beside the new ones. The new ones are tried when they are applied, or at the next boot after a save without `apply` (until then the Hub goes on with the previous ones). The address is kept as soon as the gateway answers from it, or a device of the network opens a connection to the Hub there (any request, also one without a login; the Hub itself does not count). Without either in 2 minutes, the Hub goes back to the previous settings, all of them, by itself. Without `eth_gateway` only a connection keeps the address. An address another device already uses is given up at once. A Hub that restarts or loses power during the trial starts with the previous settings. A client needs to do nothing: `eth_trial` in `GET /api/network-status` (1.5) tells the result. `dhcp` mode is not tried.
+- **Response `409`**: an address is on trial (`"The Hub is trying a new address, try again in a few seconds"`). Nothing is saved.
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
@@ -6667,7 +6792,7 @@ A reporter sends the state of every device it reports in one object:
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
-| `level` | 0 to 1 (brightness, position or speed); may be null or left out |
+| `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open); may be null or left out |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not

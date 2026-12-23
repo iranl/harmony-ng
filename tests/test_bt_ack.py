@@ -96,6 +96,7 @@ class FakeBtstack:
                 data, _ = self.cmd.recvfrom(512)
                 with self.lock:
                     self.cmds.append(data.decode())
+                self.asked(data.decode())
             except (socket.timeout, OSError):
                 pass
             if self.pipe_fd is None:
@@ -130,6 +131,9 @@ class FakeBtstack:
                 elif not req:
                     self.untracked(line)
                 req = None
+
+    def asked(self, command):
+        """A command on the socket (link_sync): for a subclass"""
 
     def untracked(self, line):
         """A command line without a request id (RELEASE, disconnect_host): for a subclass"""

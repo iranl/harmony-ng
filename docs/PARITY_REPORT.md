@@ -427,7 +427,6 @@ is in the legacy UI, so none is a parity gap; the favicon the legacy page has ca
 | 7.1 | Rows, not cards; the empty-state buttons open the tabs, not Add device and New activity | `features/remote/RemoteScreen.svelte` |
 | 7.2 | A step is only sent or failed: no confirmed, skipped or waiting (needs the Hub's progress events) | `features/remote/TransitionCard.svelte` |
 | 10.3 | The Hub's message is appended to the sentence, not under Details | `lib/i18n/locales/en.ts` |
-| 6.2, 8 | The activity banner is a standing strip on every screen but Remote, which the design does not have | `features/shell/ActivityBanner.svelte` |
 | 6.1 | Safe areas top and bottom only; no list-and-detail view from 840 px | `lib/design/tokens.css` |
 | 11 | No 6 px fade-up on a screen change; `--dur-long` unused | `lib/design/tokens.css` |
 | 2, 4 | "Open Remote" and "Power Off" not in sentence case; card title weight 600, not 500 | `en.ts:37,1629,1692`, `CurrentActivityCard.svelte:97` |

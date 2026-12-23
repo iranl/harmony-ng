@@ -11,6 +11,7 @@ interface Device {
   model?: string;
   icon?: string;
   hideInDevicesTab?: boolean;
+  hideOnRemote?: boolean;
   pressMinRepeats?: number;
   transports?: string[];
   plugin?: string;
@@ -187,6 +188,38 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     deviceSaves,
     netTests,
   };
+}
+
+for (const width of [320, 360, 393]) {
+  test(`keeps the names of devices with pills readable at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const player: Device = {
+      id: '2006',
+      name: 'Player in the bedroom',
+      manufacturer: 'Example',
+      model: 'Player 19 and later',
+      type: 'Combined',
+      transports: ['bt', 'ir', 'http'],
+      hideOnRemote: true,
+      commands: [command('PowerToggle')],
+    };
+    await fakeHub(page, () => [...inventory, player]);
+    await page.goto('/#/devices');
+
+    const row = page.getByRole('link', { name: /Player in the bedroom/ });
+    const name = (await row.getByText('Player in the bedroom', { exact: true }).boundingBox())!;
+    const pill = (await row.getByText('Hidden on remote').boundingBox())!;
+    await expect(row).toContainText('Bluetooth · IR · Network');
+    expect(name.width).toBeGreaterThan(100);
+    expect(pill.y).toBeGreaterThan(name.y + name.height);
+    expect(pill.x + pill.width).toBeLessThanOrEqual(width);
+    expect(pill.x).toBeCloseTo(name.x, 0);
+
+    // One pill can leave a name too little room as well.
+    const onePill = page.getByRole('link', { name: /Media Player/ });
+    const shortName = (await onePill.getByText('Media Player', { exact: true }).boundingBox())!;
+    expect(shortName.width).toBeGreaterThan(100);
+  });
 }
 
 const layouts = [

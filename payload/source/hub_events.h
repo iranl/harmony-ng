@@ -33,6 +33,7 @@ typedef enum {
     HUB_EV_HA_BRIDGE,     /* the Home Assistant bridge connected or left, a catalog changed something, a forget */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
     HUB_EV_DEVICE_COMMAND, /* a command sent to a device, with its origin and result (docs/API.md 14) */
+    HUB_EV_IR_LEARNED,    /* a screen remote learned an IR code: it is in the inbox (GET /api/ir-learned) */
     HUB_EV_COUNT
 } hub_event_type_t;
 
@@ -45,7 +46,7 @@ typedef struct {
 
 typedef void (*hub_event_sink_fn)(const hub_event_t *ev, void *user);
 
-#define HUB_EVENTS_MAX_SINKS 6
+#define HUB_EVENTS_MAX_SINKS 8
 /* the main loop empties it between two steps of an activity, which can take a second */
 #define HUB_EVENTS_RING 64
 

@@ -140,6 +140,28 @@ int main(void) {
     CHECK(text && ota_manifest_version(text, ver, sizeof(ver)) != 0, "version with other characters refused");
     free(text);
 
+    /* the remote plugin catalog: built with RFC 8032 test 1 as its extra catalog key
+     * (-DOTA_EXTRA_CATALOG_PUBKEY); a catalog key never signs a firmware manifest */
+    {
+        const char cat[] = "{\"catalog\":\"remote-plugins\",\"plugins\":[]}\n";
+        unsigned char csm[64 + sizeof(cat)];
+        unsigned long long clen;
+        crypto_sign(csm, &clen, (const unsigned char *)cat, strlen(cat), other);
+        CHECK(ota_catalog_key_count() >= 1, "the test build has a catalog key");
+        CHECK(ota_verify_catalog_signature((const unsigned char *)cat, strlen(cat), csm) == 1,
+              "a catalog key signs the remote catalog");
+        CHECK(!ota_verify_signature((const unsigned char *)cat, strlen(cat), csm),
+              "a catalog key is no release key");
+        CHECK(ota_signature_class((const unsigned char *)cat, strlen(cat), csm) == OTA_CLASS_NONE,
+              "a catalog key signs no firmware manifest");
+        crypto_sign(csm, &clen, (const unsigned char *)cat, strlen(cat), sk);
+        CHECK(ota_verify_catalog_signature((const unsigned char *)cat, strlen(cat), csm) == 1,
+              "a release key also signs the remote catalog");
+        csm[5] ^= 1;
+        CHECK(!ota_verify_catalog_signature((const unsigned char *)cat, strlen(cat), csm),
+              "a changed signature is refused");
+    }
+
     unlink(mpath);
     unlink(spath);
     unlink(fpath);

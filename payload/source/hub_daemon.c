@@ -13,6 +13,7 @@
 #include "state_watch.h"
 #include "device_state.h"
 #include "hub_events.h"
+#include "remote_plugin_gateway.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
@@ -26,6 +27,7 @@
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
+#include "http_api_network.h"
 #include "http_api_remotes.h"
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
@@ -107,6 +109,7 @@ static void accept_client(int listen_fd, void *(*worker)(void *)) {
         return;
     }
     fcntl(cfd, F_SETFD, FD_CLOEXEC);
+    eth_trial_contact(cfd);
     struct timeval to;
     to.tv_sec = 2;
     to.tv_usec = 0;
@@ -326,6 +329,7 @@ int main(int argc, char **argv) {
     orch_init();
     hw_set_macro_handler(hw_macro_start);
     hw_set_bt_script_handler(bt_script_start);
+    hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
@@ -348,6 +352,7 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
     }
+    remote_plugin_gateway_init(); /* events.subscribe of the remote apps */
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {

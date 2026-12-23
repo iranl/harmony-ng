@@ -1,4 +1,5 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { rfStatus } from './support/rf-hub.ts';
 import { pendingPushEvent } from './support/rf-status.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
@@ -192,15 +193,105 @@ test('saves an activity of an older generation without losing a step', async ({ 
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');
 
+  await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('button', { name: 'Review' }).click();
   await expect(page.getByText('Steps: 2 on, 0 off')).toBeVisible();
-  await page.getByRole('button', { name: 'Save activity' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page).toHaveURL(/#\/activities$/);
   expect(hub.posts[0].body.startSequence).toEqual([
     { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
     { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
   ]);
+});
+
+test('changes one value of an activity and saves it from its step', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await expect(save).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Records');
+  await save.click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  await expect(page.getByRole('list', { name: 'All activities' })).toContainText('Records');
+  expect(hub.posts.map(({ path }) => path)).toEqual(['activity-save']);
+});
+
+test('reaches Save with the keyboard, and takes the user to what stops it', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps' }).click();
+  await page.getByRole('button', { name: 'Add a command' }).click();
+  await page.getByRole('button', { name: 'Name and icon' }).click();
+
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await page.getByRole('button', { name: 'Next: Devices and roles' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Step 5 of 6')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Turn on, step 3: choose a command.');
+  // Said in the bar: in sight without scrolling, over a step longer than the window.
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeFocused();
+  expect(hub.posts).toEqual([]);
+});
+
+test('keeps a warning on screen after a double click on Save, or Enter held', async ({ page }) => {
+  const hub = await fakeHub(page);
+  // Without the Receiver, this step uses a device outside the activity.
+  hub.activities[0]!.stopSequence = [{ type: 'Command', deviceId: '1', command: 'Mute' }];
+  // A phone, where Save stays at the same place on Review.
+  await page.setViewportSize({ width: 360, height: 640 });
+  const save = page.getByRole('button', { name: 'Save changes' });
+  const removeReceiver = async () => {
+    await page.goto('/#/activities/2/edit');
+    await page.getByRole('button', { name: 'Devices and roles', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove Receiver' }).click();
+  };
+
+  await removeReceiver();
+  await save.dblclick();
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(save).toBeEnabled();
+
+  await page.reload();
+  await removeReceiver();
+  await save.focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(hub.posts).toEqual([]);
+});
+
+test('keeps Back, Next and Save on one line, in every language', async ({ page }) => {
+  await fakeHub(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  for (const locale of ['de', 'en', 'es', 'fr', 'it', 'nb', 'nl', 'nn']) {
+    await page.evaluate((code) => localStorage.setItem('harmony-ng.locale', code), locale);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.locator('.wizard-steps button').nth(1).click();
+
+    const buttons = page.locator('.wizard .bar button');
+    await expect(buttons).toHaveCount(3);
+    // The phone, then the narrowest window with the long labels.
+    for (const width of [360, 840]) {
+      await page.setViewportSize({ width, height: 780 });
+      const tops = await buttons.evaluateAll((all) =>
+        all.map((b) => b.getBoundingClientRect().top),
+      );
+      expect(new Set(tops).size, `lines in ${locale} at ${width} px`).toBe(1);
+    }
+    await page.setViewportSize({ width: 360, height: 780 });
+  }
 });
 
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
@@ -233,7 +324,7 @@ test('edits and saves both Power Off sequences', async ({ page }) => {
   await expect(
     page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Save activity' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(page).toHaveURL(/#\/activities$/);
   expect(hub.posts[0].body).toMatchObject({
@@ -300,8 +391,7 @@ test('deletes an activity once confirmed', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
-  await page.getByRole('button', { name: 'More for Music' }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete Music' }).click();
   await page
     .getByRole('alertdialog', { name: 'Delete Music?' })
     .getByRole('button', {
@@ -313,11 +403,183 @@ test('deletes an activity once confirmed', async ({ page }) => {
   expect(hub.posts).toEqual([{ path: 'activity-delete', body: { id: '2' } }]);
 });
 
+/** Two more activities after Music, the first with a name as long as names get. */
+function addActivities(hub: Awaited<ReturnType<typeof fakeHub>>) {
+  const [music] = hub.activities;
+  hub.activities.push(
+    { ...music!, id: '3', name: 'Watch a film in the living room', order: 2 },
+    { ...music!, id: '4', name: 'Radio', order: 3 },
+  );
+}
+
+/** The rows of the activities in any language, without Power Off (activity -1). */
+const activityRows = (page: Page) =>
+  page
+    .getByRole('listitem')
+    .filter({ has: page.locator('a[href^="#/activities/"]:not([href*="-1"])') });
+
+/** The room an activity's row leaves its actions, the remote's keys included. */
+async function expectRoom(page: Page) {
+  const rows = activityRows(page);
+  for (const row of await rows.all()) {
+    // Start, then Edit, Buttons, Move up, Move down, Duplicate and the menu, then Delete.
+    const buttons = row.getByRole('button');
+    await expect(buttons).toHaveCount(8);
+    const boxes = await Promise.all((await buttons.all()).map(async (one) => (await box(one))!));
+    // On one line, inside the row, with room between Start, the harmless icons and Delete.
+    expect(new Set(boxes.map(({ y, height }) => Math.round(y + height / 2))).size).toBe(1);
+    const [name, whole] = [(await box(row.getByRole('link')))!, (await box(row))!];
+    expect(boxes[7]!.x + boxes[7]!.width).toBeLessThanOrEqual(whole.x + whole.width);
+    const gap = (index: number) => boxes[index + 1]!.x - boxes[index]!.x - boxes[index]!.width;
+    expect(gap(0)).toBeGreaterThanOrEqual(24);
+    expect(gap(6)).toBeGreaterThanOrEqual(24);
+    // A click that just misses Start is not on the row's link either.
+    expect(boxes[0]!.x - name.x - name.width).toBeGreaterThanOrEqual(8);
+    // Each one is hit 23 px away from its middle, on every side.
+    for (const button of await buttons.all())
+      expect(
+        await button.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          const [middleX, middleY] = [x + width / 2, y + height / 2];
+          return [
+            [-23, 0],
+            [23, 0],
+            [0, -23],
+            [0, 23],
+          ].every(([dx, dy]) =>
+            element.contains(document.elementFromPoint(middleX + dx!, middleY + dy!)),
+          );
+        }),
+      ).toBe(true);
+    // The longest name takes two lines at most.
+    const title = row.locator('.title');
+    const lines = await title.evaluate(
+      (element) =>
+        element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight),
+    );
+    expect(Math.round(lines)).toBeLessThanOrEqual(2);
+  }
+}
+
+const box = (locator: Locator) => locator.boundingBox();
+
+async function withRemote(page: Page) {
+  const hub = await fakeHub(page);
+  addActivities(hub);
+  await page.goto('/#/activities');
+  await expect(activityRows(page)).toHaveCount(3);
+  hub.socket!.send(JSON.stringify({ type: 'rf_status', ...rfStatus() }));
+  return hub;
+}
+
+for (const width of [840, 1300, 1728]) {
+  test(`has room for each activity's icons at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await withRemote(page);
+    await expectRoom(page);
+  });
+}
+
+for (const locale of ['de', 'es', 'fr', 'it', 'nb', 'nl', 'nn'])
+  test.describe(`in ${locale}`, () => {
+    test.use({ locale, viewport: { width: 840, height: 1000 } });
+
+    test("has room for each activity's icons on the narrowest wide window", async ({ page }) => {
+      await withRemote(page);
+      await expectRoom(page);
+    });
+  });
+
+test('opens the keys of an activity from its row in two clicks', async ({ page }) => {
+  const hub = await withRemote(page);
+  await page.goto('/#/settings');
+
+  await page.getByRole('link', { name: 'Activities', exact: true }).click();
+  await page.getByRole('button', { name: 'Buttons of Music' }).click();
+
+  await expect(page).toHaveURL(/#\/settings\/remotes\/1\/buttons\/2$/);
+  expect(hub.posts).toEqual([]);
+});
+
+for (const width of [390, 1300])
+  test(`opens the editor from the row, not from beside a button, at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const hub = await fakeHub(page);
+    await page.goto('/#/activities');
+
+    const row = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
+    const start = (await box(row.getByRole('button', { name: 'Start Music' })))!;
+    const whole = (await box(row))!;
+    // Just before Start, then above and below it, and at the end of the row.
+    await page.mouse.click(start.x - 6, start.y + start.height / 2);
+    await page.mouse.click(start.x + start.width / 2, whole.y + 2);
+    await page.mouse.click(start.x + start.width / 2, whole.y + whole.height - 2);
+    await page.mouse.click(whole.x + whole.width - 4, whole.y + whole.height / 2);
+    await expect(page).toHaveURL(/#\/activities$/);
+
+    await row.getByRole('link', { name: /^Music/ }).press('Enter');
+    await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
+    await page.goBack();
+    await row.getByText('Music').click();
+    await expect(page).toHaveURL(/#\/activities\/2\/edit$/);
+    expect(hub.posts).toEqual([]);
+  });
+
+test('moves an activity several places by keyboard without losing the focus', async ({ page }) => {
+  const hub = await fakeHub(page);
+  addActivities(hub);
+  await page.goto('/#/activities');
+
+  const down = page.getByRole('button', { name: 'Move Music down' });
+  await down.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+
+  await expect(down).toBeFocused();
+  await expect(down).toHaveAttribute('aria-disabled', 'true');
+  const order = () =>
+    [...hub.activities].sort((a, b) => a.order - b.order).map((activity) => activity.name);
+  await expect.poll(order).toEqual(['Watch a film in the living room', 'Radio', 'Music']);
+  await expect(page.getByRole('button', { name: 'Start Music' })).toBeEnabled();
+  await expect(down).toBeFocused();
+
+  // And back up by one, from the button beside it.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Move Music up' })).toBeFocused();
+  await expect.poll(order).toEqual(['Watch a film in the living room', 'Music', 'Radio']);
+  expect(hub.posts.filter(({ path }) => path !== 'activity-save')).toEqual([]);
+});
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 839, height: 900 },
+  { width: 844, height: 390 },
+])
+  test(`keeps the whole menu at ${size.width} × ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await fakeHub(page);
+    await page.goto('/#/activities');
+
+    const row = page.getByRole('list', { name: 'All activities' }).getByRole('listitem');
+    await expect(row.getByRole('button')).toHaveCount(2);
+    await row.getByRole('button', { name: 'More for Music' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Edit',
+      'Change icon',
+      'Move up',
+      'Move down',
+      'Duplicate',
+      'Delete',
+    ]);
+  });
+
 test('asks before leaving the editor with unsaved changes', async ({ page }) => {
   await fakeHub(page);
   await page.goto('/#/activities');
-  await page.getByRole('button', { name: 'More for Music' }).click();
-  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit Music' }).click();
 
   await page.getByRole('textbox', { name: 'Name' }).fill('Records');
   await page.getByRole('link', { name: 'Devices' }).first().click();

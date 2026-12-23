@@ -1,14 +1,16 @@
 import type { MessageKey } from '../../lib/i18n/index.svelte';
 import type { CommandFields } from '../../lib/services/commands';
-import type { CodePress, DeviceTransport } from '../../lib/services/devices';
+import { commandSlot, type CodePress, type DeviceTransport } from '../../lib/services/devices';
 import type { NetTransport } from '../../lib/services/net-devices';
 import type { CommandClass, Device, DeviceCommand } from '../../lib/services/types';
 import {
   HTTP_METHODS,
   headerLines,
+  netCommandFields,
   netCommandProblems,
   netPath,
   parseHeaders,
+  type NetCommandForm,
   type NetProblem,
 } from './add/net';
 import {
@@ -20,8 +22,16 @@ import {
   irProtocol,
   type IrProtocol,
 } from './command-codes';
-import { commandPlugin, devicePlugins, holdClassOf } from './devices';
-import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
+import {
+  commandNetTransport,
+  commandPlugin,
+  commandTransport,
+  devicePlugins,
+  holdClassOf,
+  isLockedCommand,
+} from './devices';
+import { CONTROL_PORTS, IR_PORTS_ALL, IR_PORT_REMOTE } from './settings/device-form';
+import { btScriptOfCode } from './tools/bt-macro.svelte';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -72,7 +82,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     protocol: irProtocol(code) ?? 'raw',
     code,
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
-    port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
+    port: Number.isInteger(port) && port >= 0 && port <= (IR_PORTS_ALL | IR_PORT_REMOTE) ? port : 0,
     commandClass: holdClassOf(command),
     icon: command.icon ?? '',
     httpMethod: normalizeHttpMethod(command.httpMethod),
@@ -85,13 +95,9 @@ export function commandForm(command: DeviceCommand): CommandForm {
   };
 }
 
-/** Field-by-field HTTP/TCP validation problems; empty for non-network commands. */
-export function netProblems(
-  netTransport: NetTransport | null,
-  form: CommandForm,
-): Partial<Record<'path' | 'body' | 'contentType' | 'headers' | 'payload', NetProblem>> {
-  if (!netTransport) return {};
-  return netCommandProblems(netTransport, {
+/** The HTTP or TCP part of the form, as the creator of a new command holds it. */
+function netForm(form: CommandForm): NetCommandForm {
+  return {
     name: form.name,
     method: form.httpMethod,
     path: form.httpPath,
@@ -101,7 +107,15 @@ export function netProblems(
     payload: form.tcpPayload,
     format: form.tcpFormat,
     commandClass: form.commandClass,
-  });
+  };
+}
+
+/** Field-by-field HTTP/TCP validation problems; empty for non-network commands. */
+export function netProblems(
+  netTransport: NetTransport | null,
+  form: CommandForm,
+): Partial<Record<'path' | 'body' | 'contentType' | 'headers' | 'payload', NetProblem>> {
+  return netTransport ? netCommandProblems(netTransport, netForm(form)) : {};
 }
 
 const NOT_OF_TRANSPORT: Readonly<Partial<Record<DeviceTransport, MessageKey>>> = {
@@ -255,6 +269,66 @@ export function commandFields(
   };
 }
 
+/** Whether a new command can start from this one: its form shows everything a save must send. */
+export function canDuplicate(device: Device, command: DeviceCommand): boolean {
+  const transport = commandTransport(device, command);
+  return !isLockedCommand(device, command) && (editsCode(transport) || transport === 'network');
+}
+
+/**
+ * What a save of a new command made from `source` sends: every field of the form, as the Hub has
+ * no stored command to keep one from, in the slot of `source`. A plugin command's range and
+ * infrared alternative go with its code: with another code, the Hub gives the copy those of the
+ * manifest entry of its name, if there is one (cmd_range.h, cmd_ir_alt.h).
+ */
+export function duplicateFields(
+  device: Device,
+  source: DeviceCommand,
+  form: CommandForm,
+): CommandFields {
+  const transport = commandTransport(device, source);
+  const netTransport = commandNetTransport(device, source);
+  const { transport: slot, plugin } = commandSlot(source);
+  const code = cleanCode(form.code);
+  const stored = commandCode(source);
+  const sameCode = code === cleanCode(stored);
+  return {
+    ...(slot && { transport: slot }),
+    ...(plugin && { plugin }),
+    ...(netTransport
+      ? netCommandFields(netTransport, netForm(form))
+      : {
+          name: form.name.trim(),
+          ...codeFields(sameCode ? stored : code),
+          ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
+          commandClass: form.commandClass,
+        }),
+    ...(transport === 'plugin' && sameCode && pluginExtras(source)),
+    // The infrared alternative goes out on the command's own port and repeats, as the source's.
+    ...(transport === 'plugin' &&
+      sameCode &&
+      source.irKeyCode && { repeats: form.repeats, port: form.port }),
+  };
+}
+
+/**
+ * The code of a new command. A Bluetooth script goes as `script`: sent as `raw`, the Hub would
+ * store it without `isMacro`, which keeps it out of sequences.
+ */
+function codeFields(code: string): Pick<CommandFields, 'raw' | 'script'> {
+  const script = btScriptOfCode(code);
+  return script ? { script } : { raw: code };
+}
+
+/** A plugin command's value range and infrared alternative, each when it has one. */
+function pluginExtras({ range, irKeyCode, irWhen }: DeviceCommand): Partial<CommandFields> {
+  return {
+    ...(Array.isArray(range) && { range: range.filter((n): n is number => typeof n === 'number') }),
+    ...(irKeyCode && { irKeyCode }),
+    ...(irWhen && { irWhen }),
+  };
+}
+
 /**
  * How Test sends the code typed: as a tap of the saved command would, on the command's port,
  * else the device's (all outputs of the Hub when it has none; 0 stays 0), with the device's
@@ -262,8 +336,10 @@ export function commandFields(
  */
 export function testPress(device: Device, form: CommandForm, outputs = 3): CodePress {
   const all = outputs >= 7 ? IR_PORTS_ALL : 7;
-  const port =
+  let port =
     form.port > 0 ? form.port : device.controlPort === 0 ? 0 : Number(device.controlPort) || all;
+  // Test sends from the Hub: a code sent as it is never goes to a remote (docs/API.md 5.2b)
+  if (port & IR_PORT_REMOTE) port = port & IR_PORTS_ALL || all;
   return {
     port,
     ...(typeof device.pressMinRepeats === 'number' && { repeats: device.pressMinRepeats }),

@@ -29,7 +29,9 @@ How a command reaches a device, and what answers it (docs/API.md 5.1, 6.9 and 13
 
 A device that is off takes power commands only (a Bluetooth host wakes on any key, by the
 connection), and one that warms up takes nothing. The state it shows is "off" until it is warm.
-What can go wrong is set per device: fail(), silent, unplugged, answer_delay_s, finish_warm_up().
+What can go wrong is set per device: fail(), silent, unplugged, answer_delay_s, finish_warm_up(),
+show_delay_s and show_state() (a state that stays old after a command). A source can stop
+(SimRoom.reporters[name].quiet) and the Hub can restart (SimRoom.restart()).
 
 Time: an infrared or plugin command counts from the time the Hub stamped on it (the end of the
 frame, the datagram's "ts"), not from when this process read it. So a warm-up shorter than the
@@ -72,14 +74,17 @@ class SimDevice:
         self.silent = False          # does what it is told, but answers nothing and shows no state
         self.unplugged = False       # receives nothing
         self.answer_delay_s = 0.0
+        self.show_delay_s = 0.0      # from a change to the source that shows it; NEVER: until show_state()
         self.received = []
         self.switched_by_hand = False   # who switched it last
-        self.listeners = []   # called after each change
+        self.listeners = []   # called when the state it shows changes
         self._input_of = {command: name for name, command in self.inputs.items()}
         self._lock = threading.Lock()
         self._on = False
         self._ready_at = 0.0
         self._input = next(iter(self.inputs), None)
+        self._shown = (0, "off", None)   # number of the change, power, input
+        self._changes = 0
         self._fail = {}
         self.commands = list(commands) + list(self.inputs.values())
         self.config = {"id": dev_id, "name": name, "interDeviceDelay": 100, "interKeyDelay": 0,
@@ -135,6 +140,11 @@ class SimDevice:
         with self._lock:
             return self._input if self._power_at(time.monotonic()) == "on" else None
 
+    @property
+    def shown(self):
+        """(power, input) as its state source sees it: "on" or "off", late by show_delay_s"""
+        return self._shown[1:]
+
     # What a person does to it
 
     def by_hand(self, what):
@@ -156,6 +166,10 @@ class SimDevice:
         with self._lock:
             self._ready_at = time.monotonic()
         self._changed()
+
+    def show_state(self):
+        """Its state source sees it as it is now"""
+        self._changed(delay_s=0.0)
 
     # What the Hub does to it
 
@@ -191,7 +205,22 @@ class SimDevice:
         if on and 0 < self.warm_up_s < NEVER:
             _later(self._ready_at - time.monotonic(), self._changed)
 
-    def _changed(self):
+    def _changed(self, delay_s=None):
+        delay_s = self.show_delay_s if delay_s is None else delay_s
+        with self._lock:
+            self._changes += 1
+            on = self._power_at(time.monotonic()) == "on"
+            state = (self._changes, "on" if on else "off", self._input if on else None)
+        if delay_s <= 0:
+            self._show(state)
+        elif delay_s < NEVER:
+            _later(delay_s, lambda: self._show(state))
+
+    def _show(self, state):
+        with self._lock:
+            if state[0] < self._shown[0]:
+                return   # a newer state is shown already
+            self._shown = state
         for listener in self.listeners:
             listener()
 
@@ -210,6 +239,7 @@ class Reporter:
     def __init__(self, name, devices, send):
         self.name, self.devices, self.send = name, devices, send
         self.seq = 0
+        self.quiet = False   # sends nothing at all, as a reporter that hangs
         self.changed = threading.Event()
         self.stopped = False
         for d in devices:
@@ -221,15 +251,16 @@ class Reporter:
     def _entry(d):
         if d.silent or d.unplugged:
             return {"device": d.id, "available": False, "power": "unknown"}
-        on = d.power == "on"
-        return {"device": d.id, "available": True, "power": "on" if on else "off", "input": d.input if on else None}
+        power, input_name = d.shown
+        return {"device": d.id, "available": True, "power": power, "input": input_name}
 
     def _run(self):
         while not self.stopped:
             self.changed.clear()
-            self.seq += 1
-            self.send({"reporter": self.name, "session": 1, "seq": self.seq,
-                       "states": [self._entry(d) for d in self.devices]})
+            if not self.quiet:
+                self.seq += 1
+                self.send({"reporter": self.name, "session": 1, "seq": self.seq,
+                           "states": [self._entry(d) for d in self.devices]})
             self.changed.wait(REPORT_EVERY_S)
             time.sleep(0.005)   # the Hub takes one report per HARMONY_TEST_REPORT_GAP_MS
 
@@ -246,11 +277,18 @@ class InfraredAir:
         self.devices = devices
         self.tx = Tx(hub)
         self.stopped = False
+        self.cut = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
+    def cut_off(self):
+        """The Hub is down: what it sent whole still arrives, a frame it had not started is dropped"""
+        self.cut.set()
+        wait_for(lambda: not self.cut.is_set())
+
     def _run(self):
         while not self.stopped:
+            cut = self.cut.is_set()
             for frame in self.tx.take():
                 end = frame.end / 1e6
                 time.sleep(max(0.0, end - time.monotonic()))   # the log has a frame as it starts
@@ -258,6 +296,9 @@ class InfraredAir:
                     command = d.command_of(frame.code())
                     if command and not d.unplugged:
                         d.receive(command, end)
+            if cut:
+                self.tx.mark()
+                self.cut.clear()
             time.sleep(0.01)
 
     def close(self):
@@ -270,7 +311,7 @@ class SimBtstack(FakeBtstack):
 
     def __init__(self, cmd_sock, reply_sock, devices):
         self.hosts = {d.address: d for d in devices}
-        self.up = dict.fromkeys(self.hosts, False)
+        self.links = dict.fromkeys(self.hosts, (False, "none", 0))   # up, how it ended, when
         self.link_lock = threading.Lock()
         FakeBtstack.__init__(self, cmd_sock, reply_sock)
         self.answer = self._answer
@@ -279,19 +320,24 @@ class SimBtstack(FakeBtstack):
 
     def connect(self, mock_dir):
         self.attach_pipe(os.path.join(mock_dir, "bthid_input"))
-        self.hello(os.getpid(), [(a, False, "none", 0) for a in self.hosts])
+        self.asked("link_sync")
+
+    def asked(self, command):
+        if command == "link_sync":   # the Hub starts, or lost an event
+            with self.link_lock:
+                self.hello(os.getpid(), [(a,) + link for a, link in self.links.items()])
 
     def _follow(self, d, end="host"):
         """Opens or closes the link as the device is now; `end`: who closes it"""
-        on = d.power == "on"
+        on = d.shown[0] == "on"
         if end == "host" and not on and not d.switched_by_hand:
             return   # it sleeps after a command: the link stays as it is
         up = on and end == "host"
         with self.link_lock:
-            if up == self.up[d.address]:
+            if up == self.links[d.address][0]:
                 return
-            self.up[d.address] = up
             now = int(time.monotonic() * 1000)
+            self.links[d.address] = (up, "none" if up else end, now)
             if up:
                 self.link_up(d.address, now)
             else:
@@ -389,7 +435,7 @@ class SimNetwork:
                 _, dev_id, what = self.path.split("/")
                 d = by_id[dev_id]
                 if what == "state":
-                    status = 200 if d.power == "on" else 503
+                    status = 200 if d.shown[0] == "on" else 503
                 elif not d.unplugged:
                     status = 500 if d.receive(what) == "refused" else 200
                     time.sleep(d.answer_delay_s)
@@ -420,9 +466,11 @@ class SimNetwork:
 
 class SimRoom:
     """A hub_daemon_test that sends for real, with the simulated devices around it. `hub` is its
-    HubHarness, `plugin` its SimPlugin. Use as a context manager."""
+    HubHarness, `plugin` its SimPlugin, `reporters` the "ha" and the plugin's Reporter by name.
+    report_stale_ms: how long the Hub believes a reporter that went quiet (90 s in a home).
+    Use as a context manager."""
 
-    def __init__(self, port, devices, activities, log_path=None):
+    def __init__(self, port, devices, activities, log_path=None, report_stale_ms=90000):
         self.devices = devices
         self.parts = []
         self.work = tempfile.mkdtemp(prefix="sim_", dir="/tmp")   # short: it holds socket paths
@@ -445,18 +493,22 @@ class SimRoom:
                                    "HARMONY_TEST_NET_LOOPBACK_PORTS": str(self.network.port),
                                    "HARMONY_TEST_PROBE_INTERVAL_MS": "200",
                                    "HARMONY_TEST_BT_HOLD_MS": "200",
-                                   "HARMONY_TEST_REPORT_GAP_MS": "1"})
+                                   "HARMONY_TEST_REPORT_GAP_MS": "1",
+                                   "HARMONY_TEST_REPORT_STALE_MS": str(report_stale_ms)})
 
     def __enter__(self):
         try:
             self.hub.start()
             open(os.path.join(self.hub.mock_dir, "i2s_tx_realtime"), "w").close()
             self.btstack.connect(self.hub.mock_dir)
-            self.parts.append(InfraredAir(self.hub, [d for d in self.devices if d.transport == "ir"]))
+            self.air = InfraredAir(self.hub, [d for d in self.devices if d.transport == "ir"])
+            self.parts.append(self.air)
             self.plugin = SimPlugin([d for d in self.devices if d.transport == "plugin"])
             self.parts.append(self.plugin)
-            self.parts.append(Reporter("ha", [d for d in self.devices if d.state_source == "ha"],
-                                       lambda report: self.hub.http_post("/api/device-state", report)))
+            ha = Reporter("ha", [d for d in self.devices if d.state_source == "ha"],
+                          lambda report: self.hub.http_post("/api/device-state", report))
+            self.parts.append(ha)
+            self.reporters = {r.name: r for r in (ha, self.plugin.reporter)}
         except BaseException:
             self.__exit__(*sys.exc_info())
             raise
@@ -467,6 +519,15 @@ class SimRoom:
             part.close()
         shutil.rmtree(self.work, ignore_errors=True)
         return self.hub.__exit__(*exc)
+
+    def restart(self, while_down=None):
+        """The Hub's daemon restarts and keeps its files; the devices, the plugin and hub_btstack go
+        on. while_down() is called in between: what happens then, the Hub does not see happen."""
+        def down():
+            self.air.cut_off()
+            if while_down:
+                while_down()
+        self.hub.restart(down)
 
     # What the Hub says
 
