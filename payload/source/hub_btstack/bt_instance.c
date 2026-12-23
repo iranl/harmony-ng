@@ -220,6 +220,7 @@ bool bt_instance_owns_device(const cJSON *dev) {
 
 typedef struct {
     time_t mtime;
+    long mtime_ns; /* JFFS2 keeps none: 0 there */
     off_t size;
     bool have;
 } bti_file_sig_t;
@@ -231,9 +232,10 @@ static bool bti_file_changed(const char *path, bti_file_sig_t *sig) {
         memset(sig, 0, sizeof(*sig));
         return was;
     }
-    if (sig->have && sig->mtime == st.st_mtime && sig->size == st.st_size) return false;
+    if (sig->have && sig->mtime == st.st_mtime && sig->mtime_ns == (long)st.st_mtim.tv_nsec && sig->size == st.st_size) return false;
     sig->have = true;
     sig->mtime = st.st_mtime;
+    sig->mtime_ns = (long)st.st_mtim.tv_nsec;
     sig->size = st.st_size;
     return true;
 }

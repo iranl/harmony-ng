@@ -110,6 +110,14 @@ int bt_adapters_parse(const cJSON *root, bt_adapters_t *out, char *err, size_t e
         if (i == def) continue;
         if (!c.a[i].addr[0] && c.a[i].hci < 0) return bta_fail(out, err, err_len, "adapter needs addr or hci", c.a[i].id);
     }
+    /* two adapters known only by the same hciN would open one controller twice;
+       an implicit default (no addr, no hci) is left out: among several it takes the UART one */
+    for (int i = 0; i < c.n; i++) {
+        if (c.a[i].addr[0] || c.a[i].hci < 0) continue;
+        for (int j = 0; j < i; j++) {
+            if (!c.a[j].addr[0] && c.a[j].hci == c.a[i].hci) return bta_fail(out, err, err_len, "adapter hci used twice", c.a[i].id);
+        }
+    }
     if (!c.a[def].addr[0] && c.a[def].hci < 0) {
         c.a[def].hci = 0;
         c.a[def].hci_implicit = true;
