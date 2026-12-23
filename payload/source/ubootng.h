@@ -25,6 +25,8 @@
 #define UBOOTNG_LOADADDR    0x80100000u
 /* during the install the kernel goes between U-Boot-NG and the stock root, which is mounted */
 #define UBOOTNG_KERNEL_MAX  (0x1f0000u - UBOOTNG_KERNEL_OFF)
+/* ubootng_write: tries of each step before it gives up */
+#define UBOOTNG_TRIES       3
 
 /* 0 when img is a U-Boot-NG image: a valid uImage named "U-Boot-NG", loaded at 0x80100000,
  * that fits its 320 KB */
@@ -42,7 +44,8 @@ int ubootng_write_at(const struct flash_part *parts, int nparts, uint32_t off, c
  * each other at 0x10000): U-Boot-NG and its erased env block first, so that from then on the stock
  * U-Boot starts U-Boot-NG, and a kernel write cut short leaves a Hub that starts fastboot (USB
  * recovery) rather than one that needs the serial console; then the kernel at 0x70000. Each
- * write puts its first block (the uImage header) last.
+ * write puts its first block (the uImage header) last. A failed step is tried again, up to
+ * UBOOTNG_TRIES times: once U-Boot-NG is being written, the kernel exists only in kimg.
  * Returns 0; -2 nothing was erased or written; -1 U-Boot-NG may be incomplete (the stock U-Boot
  * finds no bootable image: serial recovery); -3 U-Boot-NG is written, the kernel may be
  * incomplete (fastboot recovery). *written counts the blocks rewritten. */

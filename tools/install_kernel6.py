@@ -788,7 +788,8 @@ class Installer:
         6.18 system (hub_util ubootng-install, payload/source/ubootng.c). On the stock layout it moves
         the kernel to 0x70000 and stages the root for 0x250000; True when the Hub must restart for
         that. On a Hub that has U-Boot-NG it writes the newer one in place (no restart). Exit 3 of
-        hub_util: nothing written; anything else stops the run with what to do."""
+        hub_util: nothing written; 4: nothing written, an earlier install was cut; anything else
+        stops the run with what to do (never "run it again": the moved kernel is gone from flash)."""
         print("=== U-Boot-NG (USB recovery bootloader) ===")
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
         self.hub.push(image, "/tmp/u-boot-ng.uImage")
@@ -815,9 +816,15 @@ class Installer:
             self.start_services()
             raise SystemExit("Error: U-Boot-NG was not installed (nothing was written; the reason is above). "
                              "The Hub runs on as before.")
-        raise SystemExit("Error: writing U-Boot-NG failed or was cut. Do not restart the Hub: run this tool again "
-                         "with --uboot-ng. If it has restarted and shows amber, it is in USB recovery (fastboot); "
-                         "if it shows nothing, it needs the serial console.")
+        if rc == "4":
+            # an earlier run was cut: its kernel is gone from flash, nothing this run could write fixes it
+            self.start_services()
+            raise SystemExit("Error: an earlier U-Boot-NG install on this Hub was cut (above: what to do). Nothing "
+                             "was written now. Do not run --uboot-ng again.")
+        raise SystemExit("Error: writing U-Boot-NG failed (above: the reason and what to do). Running this tool "
+                         "again cannot finish it: the kernel it moved is no longer in flash. Keep the Hub running "
+                         "until you have read the message. After a restart, amber means USB recovery (fastboot: "
+                         "repair it with the installer app); nothing at all means it needs the serial console.")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "

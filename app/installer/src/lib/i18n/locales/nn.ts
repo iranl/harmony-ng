@@ -28,7 +28,7 @@ const nn: InstallerCatalog = {
       'Held den førre eigaren sitt Logitech-oppsett utanfor Harmony-NG. Vel dette før den første installasjonen: det kan ikkje angrast frå denne appen.',
     uboot_ng: 'Installer òg USB-gjenoppretting (U-Boot-NG)',
     uboot_ng_hint:
-      'Legg til ein oppstartslastar som lèt ein Hub som ikkje lenger startar, verte reparert over USB, utan seriekabel. Berre Harmony Hub, ikkje Pro 2400. Valfritt: Huben verkar likt utan.',
+      'Legg til ein oppstartslastar som lèt ein Hub som ikkje lenger startar, verte reparert over USB, utan seriekabel. Berre Harmony Hub, ikkje Pro 2400. Valfritt: Huben verkar likt utan. Med den startar Pair halden inne ved oppstart USB-gjenoppretting i staden for tilbakestilling til fabrikkinnstillingar.',
     stopped: 'Installasjonen vart stoppa.',
     network: 'Huber på nettverket ditt',
     searching: 'Ser etter huber på nettverket ditt…',

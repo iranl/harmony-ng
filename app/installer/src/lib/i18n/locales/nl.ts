@@ -28,7 +28,7 @@ const nl: InstallerCatalog = {
       'Laat de Logitech-instellingen van de vorige eigenaar buiten Harmony-NG. Kies dit vóór de eerste installatie: in deze app kan het niet ongedaan worden gemaakt.',
     uboot_ng: 'Installeer ook USB-herstel (U-Boot-NG)',
     uboot_ng_hint:
-      'Voegt een bootloader toe waarmee een Hub die niet meer start via USB hersteld kan worden, zonder seriële kabel. Alleen Harmony Hub, niet de Pro 2400. Optioneel: de Hub werkt zonder net zo.',
+      'Voegt een bootloader toe waarmee een Hub die niet meer start via USB hersteld kan worden, zonder seriële kabel. Alleen Harmony Hub, niet de Pro 2400. Optioneel: de Hub werkt zonder net zo. Daarmee start Pair ingedrukt bij het aanzetten het USB-herstel in plaats van de fabrieksreset.',
     stopped: 'De installatie is gestopt.',
     network: 'Hubs op uw netwerk',
     searching: 'Hubs op uw netwerk zoeken…',

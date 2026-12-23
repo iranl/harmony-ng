@@ -31,7 +31,7 @@ const en = {
       'Leaves the previous owner’s Logitech setup out of Harmony-NG. Choose it before the first install: it cannot be undone from this app.',
     uboot_ng: 'Also install USB recovery (U-Boot-NG)',
     uboot_ng_hint:
-      'Adds a boot loader that lets a Hub that no longer starts be repaired over USB, with no serial cable. Harmony Hub only, not the Pro 2400. Optional: the Hub runs the same without it.',
+      'Adds a boot loader that lets a Hub that no longer starts be repaired over USB, with no serial cable. Harmony Hub only, not the Pro 2400. Optional: the Hub runs the same without it. With it, the Pair button held at power-on starts USB recovery instead of the factory reset.',
     stopped: 'The install was stopped.',
     network: 'Hubs on your network',
     searching: 'Looking for Hubs on your network…',

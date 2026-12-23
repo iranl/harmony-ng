@@ -28,7 +28,7 @@ const fr: InstallerCatalog = {
       'Laisse hors de Harmony-NG la configuration Logitech de l’ancien propriétaire. À choisir avant la première installation : impossible de revenir en arrière depuis cette application.',
     uboot_ng: 'Installer aussi la récupération USB (U-Boot-NG)',
     uboot_ng_hint:
-      'Ajoute un chargeur d’amorçage qui permet de réparer par USB un Hub qui ne démarre plus, sans câble série. Harmony Hub uniquement, pas le Pro 2400. Facultatif : le Hub fonctionne de la même façon sans lui.',
+      'Ajoute un chargeur d’amorçage qui permet de réparer par USB un Hub qui ne démarre plus, sans câble série. Harmony Hub uniquement, pas le Pro 2400. Facultatif : le Hub fonctionne de la même façon sans lui. Avec lui, maintenir Pair à la mise sous tension lance la récupération USB au lieu de la réinitialisation d’usine.',
     stopped: 'L’installation a été arrêtée.',
     network: 'Hubs sur votre réseau',
     searching: 'Recherche des Hubs sur votre réseau…',

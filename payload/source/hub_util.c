@@ -750,9 +750,11 @@ static int run_mfg(int argc, char **argv) {
  * it to the new root partition at the next boot), then U-Boot-NG and the kernel are written over
  * the stock kernel partitions (ubootng_write). Restart afterwards (safe_reboot.sh). On a Hub that has
  * U-Boot-NG already, it writes the new U-Boot-NG over the old one and nothing else.
- * Exit code: 0 installed; 3 refused or failed before anything was written; 1 failed after U-Boot-NG
- * was written (the kernel may be incomplete: the Hub starts fastboot, flash it over USB) or while
- * it was written (serial recovery); 2 usage.
+ * Exit code: 0 installed; 3 refused or failed before anything was written; 4 refused, nothing
+ * written: an earlier install was cut (0x10000 is erased or holds U-Boot-NG, the kernel it read
+ * is gone: running it again cannot finish it); 1 failed after U-Boot-NG was written (the kernel may
+ * be incomplete: the Hub starts fastboot, flash it over USB) or while it was written (serial
+ * recovery); 2 usage. Each write step is tried UBOOTNG_TRIES times before it fails.
  * ========================================================================= */
 /* sysfs, or under TEST_HARNESS a stand-in tree (HUB_UTIL_TEST_ROOT/sys/...) */
 static void sys_path(char *out, size_t len, const char *rel) {
@@ -807,13 +809,28 @@ static int kernel_knows_ubootng(int mfg) {
 /* /dev/mtdN: its size in *size and, with buf, len bytes from off (0 on success). A 32 MB Hub has
  * about 10 MB free with the services stopped: ubootng-install reads only the bytes it uses. */
 static int mtd_read_at(int n, uint32_t off, void *buf, uint32_t len, uint32_t *size) {
-    char dev[32];
+    char dev[200];
     struct mtd_info_user mi;
+#ifdef TEST_HARNESS
+    /* a stand-in file HUB_UTIL_TEST_ROOT/dev/mtdN, its size the partition's */
+    const char *troot = getenv("HUB_UTIL_TEST_ROOT");
+    snprintf(dev, sizeof(dev), "%s/dev/mtd%d", troot ? troot : "", n);
+#else
     snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
+#endif
     int fd = open(dev, O_RDONLY);
-    if (fd < 0 || ioctl(fd, MEMGETINFO, &mi) != 0) {
-        if (fd >= 0) close(fd);
-        return -1;
+    if (fd < 0) return -1;
+    if (ioctl(fd, MEMGETINFO, &mi) != 0) {
+#ifdef TEST_HARNESS
+        struct stat tst;
+        if (fstat(fd, &tst) == 0) {
+            mi.size = (uint32_t)tst.st_size;
+        } else
+#endif
+        {
+            close(fd);
+            return -1;
+        }
     }
     *size = mi.size;
     int rc = 0;
@@ -925,6 +942,21 @@ static int run_ubootng_install(int argc, char **argv) {
         fprintf(stderr, "ubootng-install: cannot read the kernel partitions\n");
         goto out;
     }
+    /* a cut install: U-Boot-NG (or its erased first block) at 0x10000. The kernel it read back is
+     * gone with that process, and taking this for the kernel would write U-Boot-NG as the kernel */
+    static const uint8_t erased[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
+    if (memcmp(hdr, erased, sizeof(erased)) == 0 ||
+        (ubootng_uimage_len(hdr, sizeof(hdr)) && strncmp((const char *)hdr + 32, "U-Boot-NG", 9) == 0)) {
+        fprintf(stderr, "ubootng-install: an earlier install was cut: 0x10000 %s, the kernel is no longer in "
+                        "flash (nothing written). Do not run it again. %s\n",
+                hdr[0] == 0xFF ? "starts erased" : "holds U-Boot-NG",
+                hdr[0] == 0xFF ? "The Hub does not start without the serial console: restore it from there "
+                                 "(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md)"
+                               : "Restart the Hub: U-Boot-NG finds no kernel and starts fastboot (amber); "
+                                 "flash the kernel and root over USB (the installer app's repair)");
+        rc = 4;
+        goto out;
+    }
     klen = ubootng_uimage_len(hdr, sizeof(hdr));
     if (klen == 0 || klen > ks + ks2) {
         fprintf(stderr, "ubootng-install: the installed kernel: %s\n", klen ? "longer than its partitions" : "not a uImage");
@@ -1017,12 +1049,15 @@ static int run_ubootng_install(int argc, char **argv) {
     staged = 0;   /* from here the staged root belongs to the new layout */
     sync();
     if (wr == -1) {
-        fprintf(stderr, "ubootng-install: writing U-Boot-NG failed: %s. Do not restart: run it again "
-                        "(a restart now needs the serial console)\n", err);
+        fprintf(stderr, "ubootng-install: writing U-Boot-NG failed %d times: %s. U-Boot-NG may be incomplete "
+                        "and the kernel is no longer in flash: running it again cannot repair this. The Hub "
+                        "will not start without the serial console: keep it running and restore it from "
+                        "there (docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md)\n", UBOOTNG_TRIES, err);
         rc = 1;
     } else if (wr == -3) {
-        fprintf(stderr, "ubootng-install: U-Boot-NG is written, the kernel is not (%s). Run it again, or "
-                        "restart: the Hub then starts fastboot, and the kernel is flashed over USB\n", err);
+        fprintf(stderr, "ubootng-install: U-Boot-NG is written, the kernel is not (%d tries: %s). Do not run "
+                        "it again. Restart the Hub: U-Boot-NG finds no kernel and starts fastboot (amber); "
+                        "flash the kernel and root over USB (the installer app's repair)\n", UBOOTNG_TRIES, err);
         rc = 1;
     } else {
         printf("ubootng-install: done, %d blocks rewritten and verified. Restart the Hub "

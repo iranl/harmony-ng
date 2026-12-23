@@ -176,9 +176,13 @@ class UbootNgInstall(unittest.TestCase):
         cls.tmp.cleanup()
 
     def run_install(self, image: bytes, proc_mtd: str = STOCK, offsets=None, bootstate=True,
-                    mfg_node="partition-mfg@ff0000"):
+                    mfg_node="partition-mfg@ff0000", dev=None):
+        """dev: {N: bytes} stand-in /dev/mtdN files (their size is the partition's)"""
         with tempfile.TemporaryDirectory() as root:
             r = pathlib.Path(root)
+            (r / "dev").mkdir()
+            for n, data in (dev or {}).items():
+                (r / "dev" / f"mtd{n}").write_bytes(data)
             (r / "proc").mkdir()
             (r / "proc" / "mtd").write_text(proc_mtd)
             for n, off in (self.OFFSETS if offsets is None else offsets).items():
@@ -231,6 +235,20 @@ class UbootNgInstall(unittest.TestCase):
         res = self.run_install(self.GOOD, mfg_node="mfg@ff0000")
         self.assertEqual(res.returncode, 3)
         self.assertIn("update first", res.stderr)
+
+    def test_a_cut_install_is_refused(self):
+        """0x10000 erased (U-Boot-NG cut) or holding U-Boot-NG (the kernel cut): the kernel the cut run
+        read back is gone, and U-Boot-NG must never be taken for the kernel. Exit 4, nothing written,
+        never "run it again"."""
+        part = 0xf0000
+        erased = b"\xff" * part
+        for kernel, says in ((erased, "starts erased"),
+                             (self.GOOD + b"\xff" * (part - len(self.GOOD)), "holds U-Boot-NG")):
+            res = self.run_install(self.GOOD, dev={1: kernel, 2: erased})
+            self.assertEqual(res.returncode, 4, res.stderr)
+            self.assertIn("an earlier install was cut", res.stderr)
+            self.assertIn(says, res.stderr)
+            self.assertIn("Do not run it again", res.stderr)
 
     def test_installed_already_needs_its_partition_at_0x10000(self):
         ng = ('dev:    size   erasesize  name\nmtd0: 00010000 00010000 "u-boot"\n'

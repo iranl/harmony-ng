@@ -118,14 +118,25 @@ int ubootng_write(const struct flash_part *kernel, const struct flash_part *kern
     memcpy(area, ubootng, ulen);
     struct flash_part head = *kernel;
     head.size = UBOOTNG_AREA;
-    int rc = flash_write_image(&head, 1, ops, area, UBOOTNG_AREA, &n1, err, errlen);
+    /* each step is tried again in this process: the kernel exists only in kimg from now on (its
+     * flash copy is being overwritten), so a later run cannot finish what this one began */
+    int rc = -1;
+    for (int t = 0; t < UBOOTNG_TRIES && rc == -1; t++) {
+        n1 = 0;
+        rc = flash_write_image(&head, 1, ops, area, UBOOTNG_AREA, &n1, err, errlen);
+        *written += n1;
+    }
     free(area);
-    *written = n1;
     if (rc != 0) return rc;   /* -2: nothing written; -1: U-Boot-NG may be incomplete */
 
     /* 2. the kernel at 0x70000: the rest of "kernel", then "kernel2" */
     const struct flash_part parts[2] = { *kernel, *kernel2 };
-    rc = ubootng_write_at(parts, 2, koff, ops, kimg, klen, &n2, err, errlen);
-    *written += n2;
+    rc = -1;
+    for (int t = 0; t < UBOOTNG_TRIES && rc != 0; t++) {
+        n2 = 0;
+        rc = ubootng_write_at(parts, 2, koff, ops, kimg, klen, &n2, err, errlen);
+        *written += n2;
+        if (rc == -2) break;   /* a bad offset: trying again changes nothing */
+    }
     return rc == 0 ? 0 : -3;
 }

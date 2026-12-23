@@ -25,7 +25,7 @@ static int failed;
 #define PART 0xf0000u
 
 static int kfd, k2fd;
-static int nops, fail_erase_at = -1;
+static int nops, fail_erase_at = -1, fail_once;   /* fail_once: the failing erase works when tried again */
 static uint32_t last_ng_op, first_kernel_op;   /* op numbers: U-Boot-NG area / kernel area */
 
 /* the flash offset of (fd, off): kernel at 0x10000, kernel2 at 0x100000 */
@@ -41,7 +41,10 @@ static void note(int fd, uint32_t off) {
 }
 
 static int f_erase(int fd, uint32_t off, uint32_t len) {
-    if (nops == fail_erase_at) return -1;
+    if (nops == fail_erase_at) {
+        if (fail_once) fail_erase_at = -1;
+        return -1;
+    }
     note(fd, off);
     uint8_t *ff = malloc(len);
     memset(ff, 0xFF, len);
@@ -89,6 +92,7 @@ static void reset_parts(uint8_t fill) {
     nops = 0;
     last_ng_op = first_kernel_op = 0;
     fail_erase_at = -1;
+    fail_once = 0;
 }
 
 /* bytes at flash offset a (kernel + kernel2 files) */
@@ -167,6 +171,22 @@ int main(void) {
     rc = ubootng_write(&kp, &k2p, &ops, ung, ulen, kimg, klen, &written, err, sizeof(err));
     flash_read(0x10000, buf, ulen);
     CHECK(rc == -3 && memcmp(buf, ung, ulen) == 0, "an erase failing in the kernel area: -3, U-Boot-NG whole");
+
+    /* a step that fails once is tried again in the same run (the kernel exists only in kimg then) */
+    reset_parts(0x55);
+    fail_erase_at = 0;
+    fail_once = 1;
+    rc = ubootng_write(&kp, &k2p, &ops, ung, ulen, kimg, klen, &written, err, sizeof(err));
+    flash_read(0x10000, buf, ulen);
+    int ng_ok = memcmp(buf, ung, ulen) == 0;
+    flash_read(UBOOTNG_KERNEL_OFF, buf, klen);
+    CHECK(rc == 0 && ng_ok && memcmp(buf, kimg, klen) == 0, "U-Boot-NG erase failing once: tried again, 0, both whole");
+    reset_parts(0x55);
+    fail_erase_at = ng_ops + 1;
+    fail_once = 1;
+    rc = ubootng_write(&kp, &k2p, &ops, ung, ulen, kimg, klen, &written, err, sizeof(err));
+    flash_read(UBOOTNG_KERNEL_OFF, buf, klen);
+    CHECK(rc == 0 && memcmp(buf, kimg, klen) == 0, "kernel erase failing once: tried again, 0, the kernel whole");
 
     printf("ubootng_write_at: the stock images over the U-Boot-NG layout (hub_util restore)\n");
     {
