@@ -238,6 +238,24 @@ echo "rc=$?"
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
+    def test_stick_system_stops_before_anything(self):
+        # booted from a USB stick (U-Boot-NG): the flash is read-only, no kernel partition
+        (self.root / "proc/cmdline").write_text("console=ttyS0,115200 harmony.usb=test1 rootwait\n")
+        (self.root / "proc/mtd").write_text(
+            'dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\nmtd1: 00010000 00010000 "mfg"\n')
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
+        self.assertIn("USB stick", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse((self.root / "downloads").exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+        self.assertFalse(self.staged().exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_flash_boot_with_other_arguments_updates(self):
+        (self.root / "proc/cmdline").write_text("console=ttyS0,115200 xharmony.usb=1\n")
+        self.assertIn("rc=0", self.run_it())
+
     def test_release_without_system_image(self):
         (self.root / "tmpdir/manifest.json").write_text('{"files": {}}')
         out = self.run_it()

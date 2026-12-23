@@ -1635,6 +1635,14 @@ kernel6_fetch() {
   uname -r | grep -q harmony || return 0
   grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
+  # Booted from a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): the flash is
+  # read-only and has no kernel partition, and the stick system runs the USB kernel
+  # (harmony-hub-usb.uImage), not this one. Stopped before anything is staged or stopped.
+  if grep -q '\(^\| \)harmony\.usb=' /proc/cmdline 2>/dev/null; then
+    echo "[-] This Hub runs a system from a USB stick: an update with a new Linux 6.18 system cannot be applied to it. Nothing was changed."
+    echo "    Update the stick system from a PC (python tools/install_usb_boot.py), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
+    return 1
+  fi
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
   # the install tool only (tools/install_kernel6.py), never by an update
   if grep -q '"cache"' /proc/mtd; then

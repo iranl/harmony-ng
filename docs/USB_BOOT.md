@@ -32,6 +32,13 @@ from the stick (the systems stay).
 On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `default`, `off`,
 `list`, `update`).
 
+## Updates
+
+A stick system takes updates of Harmony-NG's programs as the flash system does (they go to its
+`data/upper`). An update with a new Linux 6.18 system stops before it changes anything and says
+so: the stick runs the USB kernel, and the flash is read-only. Put the new build on the stick
+with `tools/install_usb_boot.py` or `usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`.
+
 ## How it boots
 
 1. The stock U-Boot starts U-Boot-NG, as always.
