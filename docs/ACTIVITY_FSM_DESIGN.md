@@ -10,9 +10,20 @@ and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
-#996). Open: the machine (3, 3.2), the skip table in activity sequences and verified steps
-(5.3, 3.6), step state on the remote (3.9), the editors (3.10, 3.11), the co-simulation
-(3.12) and conditions (4.1, 3.15).
+#996), and part 1 of the machine (3, 3.2, below). Open: part 2 of the machine (3, 3.2), the
+skip table in activity sequences and verified steps (5.3, 3.6), step state on the remote (3.9),
+the editors (3.10, 3.11), the co-simulation (3.12) and conditions (4.1, 3.15).
+
+Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
+orchestrator (`orchestrator.c`), still driven by the main loop: the activity's state (Idle,
+Starting, Stopping, Running), the main track's step states (Due, then Timed for the step's hold
+and delay) and the tail steps' (waiting for their Switched marker, timed, due, sent). Part 2 adds
+WaitAck, Repair and Failed, a stop that interrupts a start, the takeover at a step boundary, the
+dropped tails, and the machine's own thread; 3.6 adds WaitState. The thread waits for part 2
+because a step is sent with the queue lock held: on its own thread, an MQTT step would wait for
+the MQTT client lock, which `mqtt_tick()` holds while a callback asks for a switch and waits for
+the queue lock. Steps must be sent with the queue lock released, which is part 2's takeover at a
+step boundary.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
