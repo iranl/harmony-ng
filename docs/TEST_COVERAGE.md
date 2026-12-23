@@ -104,6 +104,8 @@ The number is the section of API.md.
 | 5.5 Capture mode | `test_ir_capture_mode_race.c`, `test_ir_rx_wait_cpu.c`, `test_ws_events.py` | asserted | |
 | 6.1 Bluetooth status | `test_ws_events.py`, `test_device_state_hub.py` | asserted | |
 | 6.2, 6.2a Host pairing, PIN | `test_bt_pairing_pin_api.py`, `test_bt_ps3_pin.c`, `test_bt_hub_btstack.c` | asserted | |
+| 6.2b Classic HID remote as an input | `test_bt_classic_input.c`, `test_plugin_device_save.py`, `test_route_alias_role.py` | asserted | |
+| 6.2c Classic HID remote passed through | `test_bt_remote_live.c`, `test_bt_classic_input.c` | asserted | |
 | 6.3, 6.4, 6.5 Connect, disconnect, link a device | `test_bt_api_checks.py`, `test_bt_connect_commands.py`, `test_bt_link_retry.c` | asserted | |
 | 6.5a Forget a host | `test_bt_forget_host.py`, `test_bt_forget_host_cmd.c` | asserted | |
 | 6.6 Bluetooth remote: scan and pairing | `test_bt_le_pair_window.c`, `test_hub_route_checks.py`, `test_bt_api_checks.py` | partly | starting and stopping a scan, and pairing the remote found |
