@@ -94,8 +94,20 @@ int main(void) {
     old = pans;
     present(6, false);
     assert(pans == old); /* no repeated attempts to pan a failed display */
+    /* A display that copies into the page being shown waits for a refresh even after a slow frame */
+    fail_pan = false;
+    pages = 1;
+    g_fb_size = FB_SIZE;
+    wakes = 0;
+    fb_present_init();
+    present(9, false);
+    waits = vsyncs;
+    clock_us += 30000;
+    memset(frame, 10, FB_SIZE);
+    assert(!fb_present(frame, true) && vsyncs == waits + 1);
+    assert(!memcmp(display, frame, FB_SIZE));
     g_fb_mem = NULL;
     assert(!fb_can_animate());
-    puts("[+] Display: one page, clock fallback, vsync, slow frames at once, pan loss and paced copy");
+    puts("[+] Display: one page, clock fallback, vsync, slow flipped frames at once, pan loss and paced copy");
     return 0;
 }

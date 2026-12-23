@@ -25,12 +25,14 @@ static int s_shown = 0;  /* page the display shows */
 static uint64_t s_last_paced_us = 0;
 
 /* Animation frames are shown on every second refresh of the 72 Hz display, 36 per second:
-   wait for refreshes until 25 ms have passed since the last paced frame. A frame that took
-   longer than that to draw is shown at once, without waiting for another refresh. */
+   wait for refreshes until 25 ms have passed since the last paced frame. With page flipping, a
+   frame that took longer than that to draw is shown at once, without waiting for another
+   refresh: it was drawn into a hidden page. A copy goes into the page being shown, so it always
+   starts right after a refresh. */
 #define PACED_FRAME_MIN_US 25000
 
 static void wait_for_paced_refresh(void) {
-    if (s_last_paced_us && get_monotonic_us() - s_last_paced_us >= PACED_FRAME_MIN_US) {
+    if (s_pages >= 2 && s_last_paced_us && get_monotonic_us() - s_last_paced_us >= PACED_FRAME_MIN_US) {
         s_last_paced_us = get_monotonic_us();
         return;
     }
