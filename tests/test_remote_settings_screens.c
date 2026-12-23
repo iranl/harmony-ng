@@ -83,7 +83,24 @@ static const char *page_name(int v) {
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
+/* The images a page asks for (linked with --wrap=blit_png_file): the rows' icons */
+bool __real_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
+static char s_image[32][160];
+static int s_images;
+bool __wrap_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath) {
+    if (s_images < 32) snprintf(s_image[s_images++], sizeof(s_image[0]), "%s", filepath ? filepath : "");
+    return __real_blit_png_file(dst_x, dst_y, target_w, target_h, filepath);
+}
+
+static int image_requests(const char *name) {
+    int n = 0;
+    for (int i = 0; i < s_images; i++)
+        if (strstr(s_image[i], name)) n++;
+    return n;
+}
+
 static void draw_page(int page) {
+    s_images = 0;
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = (settings_subview_t)page;
     g_selected_sub_item = 0;
@@ -177,12 +194,13 @@ static void check_settings_layout(void) {
         }
         g_font_size = RF_FONT_NORMAL;
         theme_apply_font_size(g_font_size);
-        /* The capacitive keys are named as printed: Activities and Devices on the 950 (and when
-         * the skin is unknown), a star and a house on the Ultimate */
-        const uint8_t skins[] = { 0x70, 0, 0x64 };
+        /* The capacitive keys are named as printed: Activities and Devices on the Elite family (and
+         * when the skin is unknown), a star and a house on every other skin */
+        const uint8_t skins[] = { 0, RF_SKIN_ELITE, RF_SKIN_950, RF_SKIN_PRO_2400, RF_SKIN_ULTIMATE,
+                                  RF_SKIN_ULTIMATE_ONE, RF_SKIN_ULTIMATE_HOME_A, RF_SKIN_ULTIMATE_HOME_B, 0x63 };
         for (size_t k = 0; k < sizeof(skins); k++) {
             g_remote_skin_id = skins[k];
-            const bool printed = skins[k] != 0x64;
+            const bool printed = k < 4;
             for (int original = 0; original <= 1; original++) {
                 g_theme.footer_navigation = original;
                 for (int activities = 0; activities <= 1; activities++) {
@@ -190,6 +208,14 @@ static void check_settings_layout(void) {
                     g_original_home_activities = original ? activities : !activities;
                     draw_page(SETTINGS_VIEW_TOUCH);
                     check_text(SETTINGS_VIEW_TOUCH, g_language);
+                    /* Classic: the Touch keys row asks for the Devices icon too; the last row for the
+                     * Devices icon on the Elite family, the house on the others */
+                    const int devices = image_requests("footer/devices.png"), house = image_requests("footer/wiihome.png");
+                    if (devices != (printed ? 2 : 1) || house != (printed ? 0 : 1)) {
+                        printf("[-] skin 0x%02X: the Touch page asks for %d Devices and %d house icons\n",
+                               skins[k], devices, house);
+                        s_fail = 1;
+                    }
                     expect_text(tr(printed ? STR_DEVICES_KEY : STR_HOME_KEY));
                     expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
                     s_boxes = 0;

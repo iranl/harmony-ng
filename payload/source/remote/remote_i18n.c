@@ -10,7 +10,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ACTIVITIES */
     { "Activities", "Aktivitaeten", "Activites", "Activiteiten", "Actividades", "Attivita", "פעילויות" },
     /* STR_DEVICES */
-    { "Devices", "Geraete", "Dispositifs", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
+    { "Devices", "Geraete", "Appareils", "Apparaten", "Dispositivos", "Dispositivi", "מכשירים" },
     /* STR_COMMANDS */
     { "Commands", "Befehle", "Commandes", "Opdrachten", "Comandos", "Comandi", "פקודות" },
     /* STR_SETTINGS */

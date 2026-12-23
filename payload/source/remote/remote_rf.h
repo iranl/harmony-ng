@@ -47,12 +47,15 @@ void send_version_report_rf(void);
 /* The remote's factory unit id (mfg partition), read once at start; empty when unreadable */
 extern char g_remote_unit_id[32];
 extern uint8_t g_remote_skin_id;   /* "skin" record of the mfg partition, 0 when missing */
-/* The two capacitive keys under the screen are printed Activities and Devices on the Elite family
- * (Elite 0x6F, 950 0x70, Pro 2400 0x74; also when the skin is unreadable) and as a star and a
- * house on the Ultimate and Touch family (docs/HARMONY_RF_PROTOCOL.md): settings and key hints
- * name them as printed. */
+/* Settings and key hints name the two capacitive keys under the screen as printed: Activities and
+ * Devices on the Elite family (the stock UI's "hops" layout, docs/HARMONY_RF_PROTOCOL.md), also
+ * when the skin is unreadable; a star and a house on the others. The star and house are documented
+ * for the Ultimate (2013, docs/FIRST_INSTALL_REMOTE.md) and a Touch owner calls it the home button
+ * (#463); for the Ultimate One and Ultimate Home they follow the stock UI's "juniper" layout. The
+ * Pro 2400 is counted with the Elite by its hardware family, not checked on one. */
 static inline bool remote_keys_activities_devices(void) {
-    return g_remote_skin_id == 0 || g_remote_skin_id == 0x6F || g_remote_skin_id == 0x70 || g_remote_skin_id == 0x74;
+    return g_remote_skin_id == 0 || g_remote_skin_id == RF_SKIN_ELITE || g_remote_skin_id == RF_SKIN_950 ||
+           g_remote_skin_id == RF_SKIN_PRO_2400;
 }
 /* RF_MSG_UNIT_ID with g_remote_unit_id; sent after every version report */
 void send_unit_id_rf(void);

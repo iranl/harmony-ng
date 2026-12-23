@@ -124,6 +124,16 @@
 #define RF_UNIT_ID_MAX             24
 #define RF_UNIT_ID_SKIN_OFF        24
 
+/* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
+ * the stock remote UI does (harmony.lua MODEL_NAME); any other skin is "Harmony Touch" there */
+#define RF_SKIN_ULTIMATE        0x64
+#define RF_SKIN_ULTIMATE_ONE    0x66
+#define RF_SKIN_ULTIMATE_HOME_A 0x69
+#define RF_SKIN_ULTIMATE_HOME_B 0x6C
+#define RF_SKIN_ELITE           0x6F
+#define RF_SKIN_950             0x70
+#define RF_SKIN_PRO_2400        0x74
+
 /* Hub -> Remote: the icon of an on-screen button (ACK'd), sent right after its
  * RF_MSG_BUTTON_LIST_CHUNK and only to remotes that report RF_CAP_BUTTON_ICONS. payload[0] = the
  * button's index in the button list (payload[0] of its BUTTON_LIST_CHUNK), payload[1..2] = the
