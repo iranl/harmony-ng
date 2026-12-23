@@ -222,7 +222,7 @@ event log on flash for that case.
 | `SUSPEND_ENTER` | Right before the kernel is asked to sleep |
 | `SUSPEND_RETURN` | After the resume: `slept_ms`, `awake_ms` (time spent going in and coming out), `wakeup_event` (`key`, `alarm`, `touch`, `lowbatt`, `none`), or the error |
 | `KLOG` | After every resume: the newest lines the kernel printed since the last one (the board's pin dump is left out) |
-| `POWER` | The power source changed (battery, usb, cradle, wall_adapter) |
+| `POWER` | The power source changed (battery, usb, usb_charge, cradle, wall_adapter) |
 | `HEARTBEAT` | Every 5 minutes awake, and after a resume |
 | `EXIT` / `CRASH` | A clean stop, or a crash signal |
 
