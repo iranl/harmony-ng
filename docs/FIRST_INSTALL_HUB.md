@@ -474,11 +474,21 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
 
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
 - **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
-- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
+- **From the backup of the switch, read on the PC**: `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` reads the files from the stock root file system in the backup (`root.bin`; no other program needed) and copies the missing ones to `/kernel6/firmware`. It also adds the stock Bluetooth pairings (below). Restart the Hub afterwards. `python tools/stock_bt_import.py export <backup-dir> --out <folder>` writes the files to a folder instead.
+- **From the backup of the switch, by going back**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
   1. In the web app, download the full backup bundle with its passwords and keys (**Settings**, **Backup**, turn on **Include passwords and keys**, then **Full backup**; the legacy web UI downloads it without them). Keep the file private. It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
   2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
   3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
   4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
+
+#### Bluetooth pairings of the stock Hub
+The stock Hub kept a link key for each Bluetooth host it was paired with (a Fire TV, a PS3, a computer). The switch to Linux 6.18 keeps the stock data partition in its backup (`backups/<hub>-<time>/data.bin`), and `tools/stock_bt_import.py` reads the keys from it:
+
+- `python tools/stock_bt_import.py show <backup-dir>` lists the paired hosts and the chip's files in the backup.
+- `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` adds the keys to the Hub's Bluetooth key store (`/data/harmony/btstack_keys.tlv`). Hosts paired with Harmony-NG since keep their own key. The Bluetooth service stops for a few seconds while the file changes. A host paired on the stock Hub then reconnects without a new pairing. `--dry-run` shows what would change and changes nothing.
+- The keys work only on the Hub that made them: `apply` refuses a backup whose Bluetooth address is not this Hub's.
+- The Hub keeps 16 hosts. A host with no room left is named, and has to be paired again after another one is forgotten.
+- The key store holds secrets: keep exported files private.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.
