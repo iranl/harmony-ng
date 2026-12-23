@@ -3411,6 +3411,7 @@ const en = {
     theme: 'Theme',
     theme_system: 'System',
     theme_system_hint: 'Follows the device’s light or dark setting.',
+    theme_plugin_hint: 'A theme plugin of this Hub.',
     about: 'About',
     version: 'Version',
     licences: 'Licences',

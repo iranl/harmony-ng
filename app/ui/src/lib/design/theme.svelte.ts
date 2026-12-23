@@ -1,6 +1,14 @@
 import { appStorage, type KeyValueStorage } from '../services/storage';
+import {
+  THEME_PLUGIN_STORAGE_KEY,
+  pluginThemeId,
+  sanitizeAppTheme,
+  type AppTheme,
+} from './app-theme';
 
-export type ThemePreference = 'system' | 'dark' | 'light' | 'signature' | 'signature-glass';
+export type BuiltInTheme = 'system' | 'dark' | 'light' | 'signature' | 'signature-glass';
+/** A built-in theme, or an app theme plugin of the Hub (`plugin:<id>`, app-theme.ts). */
+export type ThemePreference = BuiltInTheme | `plugin:${string}`;
 export type ResolvedTheme = 'dark' | 'light';
 
 /** Key within the app storage prefix. */
@@ -20,30 +28,34 @@ export interface ThemeEnvironment {
 export interface ThemeStore {
   readonly preference: ThemePreference;
   readonly resolved: ResolvedTheme;
+  /** The Hub's app themes the user can pick, once `setAppThemes` has been called. */
+  readonly appThemes: readonly AppTheme[];
   /** Applies a preference and saves it, unless `persist` is false (a preview, as in the gallery). */
   setPreference(preference: ThemePreference, options?: { persist?: boolean }): void;
+  /**
+   * The Hub's app themes (GET /api/plugins/app-themes). A chosen plugin theme takes the Hub's
+   * current colours; one the Hub no longer has falls back to System.
+   */
+  setAppThemes(themes: readonly AppTheme[]): void;
   destroy(): void;
 }
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
+const BUILT_IN: readonly string[] = ['system', 'dark', 'light', 'signature', 'signature-glass'];
 
 export function isThemePreference(value: unknown): value is ThemePreference {
-  return (
-    value === 'signature' ||
-    value === 'signature-glass' ||
-    value === 'system' ||
-    value === 'dark' ||
-    value === 'light'
-  );
+  return typeof value === 'string' && (BUILT_IN.includes(value) || pluginThemeId(value) !== null);
 }
 
 export function resolveTheme(
   preference: ThemePreference,
   systemPrefersDark: boolean | null,
+  pluginBase?: ResolvedTheme,
 ): ResolvedTheme {
   if (preference === 'system') {
     return systemPrefersDark === false ? 'light' : 'dark';
   }
+  if (pluginThemeId(preference) !== null) return pluginBase ?? 'dark';
 
   return preference === 'light' ? 'light' : 'dark';
 }
@@ -65,6 +77,35 @@ function readPreference(storage: ThemeStorage | null): ThemePreference {
   return isThemePreference(stored) ? stored : 'system';
 }
 
+/** The plugin theme applied last time, kept for the first paint (public/theme-boot.js). */
+function readCachedTheme(
+  storage: ThemeStorage | null,
+  preference: ThemePreference,
+): AppTheme | null {
+  const id = pluginThemeId(preference);
+  const text = id ? storage?.get(THEME_PLUGIN_STORAGE_KEY) : null;
+  if (!text) return null;
+  try {
+    const theme = sanitizeAppTheme(JSON.parse(text));
+    return theme?.id === id ? theme : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The custom property names in the saved plugin theme, whatever else it holds. */
+function savedTokenNames(storage: ThemeStorage | null): string[] {
+  const text = storage?.get(THEME_PLUGIN_STORAGE_KEY);
+  if (!text) return [];
+  try {
+    const tokens = (JSON.parse(text) as { tokens?: unknown } | null)?.tokens;
+    if (typeof tokens !== 'object' || tokens === null) return [];
+    return Object.keys(tokens).filter((name) => name.startsWith('--'));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Creates a theme store. The options exist so tests can supply their own root,
  * storage and media query; the application uses the defaults.
@@ -76,18 +117,48 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     'matchMedia' in environment ? (environment.matchMedia ?? null) : defaultMatchMedia();
 
   const media = matchMedia?.(DARK_QUERY) ?? null;
-  let preference = $state<ThemePreference>(readPreference(storage));
+  const saved = readPreference(storage);
+  let preference = $state<ThemePreference>(saved);
   let systemPrefersDark = $state<boolean | null>(media ? media.matches : null);
+  let appThemes = $state<readonly AppTheme[]>([]);
+  // The plugin theme in use: the Hub's copy once known, until then the one saved last time.
+  let plugin = $state<AppTheme | null>(readCachedTheme(storage, saved));
+  // The custom properties set on root, to take them off again: at first those public/theme-boot.js
+  // may have set from the saved copy, which the app may since have found unusable.
+  let applied: string[] = savedTokenNames(storage);
 
   // A plain function, not $derived: the app-wide store can be created inside a component (the
   // gallery), and a derived owned by that component would go stale once it unmounts.
-  const resolved = (): ResolvedTheme => resolveTheme(preference, systemPrefersDark);
+  const resolved = (): ResolvedTheme => resolveTheme(preference, systemPrefersDark, plugin?.base);
 
   function apply(): void {
     if (!root) return;
+    for (const name of applied) root.style.removeProperty(name);
+    applied = [];
     const theme = resolved();
-    root.dataset.theme = preference === 'system' ? theme : preference;
+    if (pluginThemeId(preference) !== null) {
+      root.dataset.theme = theme;
+      for (const [name, value] of Object.entries(plugin?.tokens ?? {})) {
+        root.style.setProperty(name, value);
+        applied.push(name);
+      }
+    } else {
+      root.dataset.theme = preference === 'system' ? theme : preference;
+    }
     root.style.colorScheme = theme;
+  }
+
+  function choose(next: ThemePreference, persist: boolean): void {
+    const id = pluginThemeId(next);
+    const theme = id === null ? null : (appThemes.find((t) => t.id === id) ?? null);
+    if (id !== null && !theme) return; // not a theme of this Hub (any more)
+    preference = next;
+    plugin = theme;
+    if (persist) {
+      storage?.set(THEME_STORAGE_KEY, next);
+      storage?.set(THEME_PLUGIN_STORAGE_KEY, theme ? JSON.stringify(theme) : '');
+    }
+    apply();
   }
 
   function onSystemChange(event: MediaQueryListEvent): void {
@@ -105,10 +176,18 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     get resolved() {
       return resolved();
     },
+    get appThemes() {
+      return appThemes;
+    },
     setPreference(next: ThemePreference, { persist = true }: { persist?: boolean } = {}): void {
-      preference = next;
-      if (persist) storage?.set(THEME_STORAGE_KEY, next);
-      apply();
+      choose(next, persist);
+    },
+    setAppThemes(themes: readonly AppTheme[]): void {
+      appThemes = themes;
+      const id = pluginThemeId(preference);
+      if (id === null) return;
+      // the Hub's current colours, or System when the theme is gone (uninstalled, disabled)
+      choose(themes.some((t) => t.id === id) ? preference : 'system', true);
     },
     destroy(): void {
       media?.removeEventListener('change', onSystemChange);

@@ -3521,6 +3521,7 @@ const de: Catalog = {
     theme: 'Design',
     theme_system: 'System',
     theme_system_hint: 'Folgt der hellen oder dunklen Einstellung des Geräts.',
+    theme_plugin_hint: 'Ein Theme-Plugin dieses Hubs.',
     about: 'Über',
     version: 'Version',
     licences: 'Lizenzen',

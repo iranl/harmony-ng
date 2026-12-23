@@ -1064,6 +1064,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/icons") == 0 ||
             strcmp(clean_path, "/api/icons/archive") == 0 ||
             strcmp(clean_path, "/api/custom-icons") == 0 ||
+            strcmp(clean_path, "/api/plugins/app-themes") == 0 || /* the app's colours (PLUGINS.md) */
             strcmp(clean_path, "/api/ui-remote-layout") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 ||
             strcmp(clean_path, "/api/ha-bridge") == 0 || /* the Home Assistant bridge's status (API.md 12.6) */

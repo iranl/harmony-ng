@@ -3469,6 +3469,7 @@ const es: Catalog = {
     theme: 'Tema',
     theme_system: 'Sistema',
     theme_system_hint: 'Sigue el modo claro u oscuro del dispositivo.',
+    theme_plugin_hint: 'Un plugin de tema de este Hub.',
     about: 'Acerca de',
     version: 'Versión',
     licences: 'Licencias',

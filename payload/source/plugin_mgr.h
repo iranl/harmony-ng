@@ -76,6 +76,10 @@ void plugin_mgr_tick(void);
 /* Returns cJSON array of all installed plugins, their status, manifest, and device_definition */
 cJSON *plugin_mgr_get_installed_json(void);
 
+/* The app themes the web and mobile app can use (GET /api/plugins/app-themes): installed, enabled
+   and valid; each {"id", "name", "version", "base", "tokens"} */
+cJSON *plugin_mgr_app_themes_json(void);
+
 /* Check if a plugin is currently running */
 int plugin_mgr_is_running(const char *plugin_id);
 

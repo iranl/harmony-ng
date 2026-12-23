@@ -99,6 +99,17 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
         return 1;
     }
 
+    /* GET /api/plugins/app-themes - the app themes any signed-in user can apply (docs/PLUGINS.md) */
+    if (strcmp(path, "/api/plugins/app-themes") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddItemToObject(resp, "themes", plugin_mgr_app_themes_json());
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* 2. GET /api/plugins/marketplace - List available repo plugins */
     if (strcmp(path, "/api/plugins/marketplace") == 0 && strcmp(method, "GET") == 0) {
         cJSON *resp = cJSON_CreateObject();

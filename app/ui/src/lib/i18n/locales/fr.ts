@@ -3495,6 +3495,7 @@ const fr: Catalog = {
     theme: 'Thème',
     theme_system: 'Système',
     theme_system_hint: 'Suit le réglage clair ou sombre de l’appareil.',
+    theme_plugin_hint: 'Un plugin de thème de ce Hub.',
     about: 'À propos',
     version: 'Version',
     licences: 'Licences',
