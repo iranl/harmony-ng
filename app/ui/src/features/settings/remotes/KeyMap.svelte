@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
@@ -88,6 +88,8 @@
     activityId?: string;
     /** The Hub's last button event (docs/API.md 10.13). */
     button?: ButtonEvent | null;
+    /** What the page adds after the keys' own sections. */
+    children?: Snippet;
   }
 
   let {
@@ -100,6 +102,7 @@
     loadRenderer,
     activityId = $bindable(OFF_ID),
     button = null,
+    children,
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
@@ -439,6 +442,7 @@
         onchange={(ids) => (map = withSlotDeviceOrder(map, ids))}
       />
     {/if}
+    {@render children?.()}
   </div>
 </div>
 

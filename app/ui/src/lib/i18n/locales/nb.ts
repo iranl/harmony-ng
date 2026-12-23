@@ -887,6 +887,7 @@ const nb: Catalog = {
       'Denne koden er for {plugin}: velg transporten til den utvidelsen for å legge den til.',
   },
   remotes: {
+    edit: 'Rediger fjernkontroller',
     rename_layer: 'Gi nytt navn',
     rename_layer_title: 'Gi laget {name} nytt navn',
     layer_name: 'Navn på laget',
@@ -946,7 +947,6 @@ const nb: Catalog = {
     clear_map_title: 'Tømme tilordningen for plass {slot}?',
     clear_map_message:
       'Alle taster, skjermknapper, favoritter og lag på denne plassen fjernes i redigeringen. Huben beholder tilordningen sin til du lagrer; Tilbakestill henter den tilbake.',
-    slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er paret med huben. Du kan likevel sette opp tastene på hvilken som helst plass: en fjernkontroll som pares der senere, bruker dem.',
     no_buttons: 'Ingen taster er tilordnet.',
@@ -1600,7 +1600,6 @@ const nb: Catalog = {
     double_press_longer: 'Lengre tidsvindu for dobbelttrykk',
     load_failed: 'Innstillingene for denne fjernkontrollen kunne ikke leses.',
     no_remote: 'Ingen fjernkontroll på plass {slot}.',
-    no_settings: 'Denne fjernkontrollen har ingen skjerm, så den har ingen innstillinger.',
     activities: 'Aktiviteter',
     language: 'Språk',
     confirm_activity: 'Bekreft bytte av aktivitet',
@@ -1664,7 +1663,6 @@ const nb: Catalog = {
     system: 'System',
     debug: 'Feilsøkingslogg for strøm',
     debug_detail: 'Skrives til /tmp/power_debug.log på fjernkontrollen',
-    save: 'Lagre og send',
     saved: 'Lagret. En fjernkontroll som sover, får innstillingene når den våkner.',
     save_failed: 'Innstillingene ble ikke lagret: {error}',
   },
@@ -1995,7 +1993,6 @@ const nb: Catalog = {
     edit_name: 'Rediger {name}',
     buttons: 'Knapper',
     buttons_name: 'Knapper for {name}',
-    buttons_remote: 'Tastene til {name} på hvilken fjernkontroll?',
     change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
     duplicate_name: 'Dupliser {name}',

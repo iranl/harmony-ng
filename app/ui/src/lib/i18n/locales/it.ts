@@ -892,6 +892,7 @@ const it: Catalog = {
       'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
+    edit: 'Modifica telecomandi',
     rename_layer: 'Rinomina',
     rename_layer_title: 'Rinomina il livello {name}',
     layer_name: 'Nome del livello',
@@ -950,7 +951,6 @@ const it: Catalog = {
     clear_map_title: 'Cancellare la mappa dello slot {slot}?',
     clear_map_message:
       'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
-    slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",
     no_buttons: 'Nessun tasto assegnato.',
@@ -1606,7 +1606,6 @@ const it: Catalog = {
     double_press_longer: 'Finestra di doppia pressione più lunga',
     load_failed: 'Non è stato possibile leggere le impostazioni di questo telecomando.',
     no_remote: 'Nessun telecomando nello slot {slot}.',
-    no_settings: 'Questo telecomando non ha uno schermo, quindi non ha impostazioni.',
     activities: 'Attività',
     language: 'Lingua',
     confirm_activity: 'Conferma il cambio di attività',
@@ -1669,7 +1668,6 @@ const it: Catalog = {
     system: 'Sistema',
     debug: 'Registro di debug dell’alimentazione',
     debug_detail: 'Scritto in /tmp/power_debug.log sul telecomando',
-    save: 'Salva e invia',
     saved: 'Salvato. Un telecomando in sospensione riceve le impostazioni al risveglio.',
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
@@ -2002,7 +2000,6 @@ const it: Catalog = {
     edit_name: 'Modifica {name}',
     buttons: 'Pulsanti',
     buttons_name: 'Pulsanti di {name}',
-    buttons_remote: 'Pulsanti di {name} su quale telecomando?',
     change_icon: 'Cambia icona',
     duplicate: 'Duplica',
     duplicate_name: 'Duplica {name}',

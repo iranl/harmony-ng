@@ -39,6 +39,7 @@ describe('route table', () => {
       'activity-editor',
       'activity-new',
       'bt-remote',
+      'bt-remote-activity',
       'capture-monitor',
       'device-command-add',
       'device-new',
@@ -75,6 +76,7 @@ describe('route table', () => {
       'device-commands',
       'settings-plugins',
       'settings-updates',
+      'remote-settings',
       'remote-buttons',
       'remote-buttons-activity',
     ]);
@@ -118,6 +120,7 @@ describe('route table', () => {
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
       ['/settings/bluetooth', 'settings-bluetooth', {}],
       ['/settings/remotes/b25', 'bt-remote', {}],
+      ['/settings/remotes/b25/buttons/7', 'bt-remote-activity', { activity: '7' }],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
       ['/settings/remotes/2/plugins', 'remote-plugins', { slot: '2' }],
       ['/settings/remotes/2/buttons/7', 'remote-buttons-activity', { slot: '2', activity: '7' }],
