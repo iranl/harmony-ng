@@ -10,13 +10,14 @@
 #   before any program (the installed one may be older; the new one knows it).
 # Nothing is renamed when the list is damaged or a file is neither: the new files are dropped.
 # Without a list, the new files of an update that was cut before its switch are dropped.
+# update_trial.sh puts the previous programs and settings back the same way.
 # Exit code: 0 the switch is finished, 1 nothing was put in place, 2 a file could not be renamed
 # or the list not removed (the list stays: the next start tries again).
 LIST=/data/harmony/install_switch
 LOCK=/tmp/ota_update.lock
 
 drop_new() {
-  rm -f /data/harmony/*.new /data/harmony/bin/*.new /data/harmony/lib/*.new \
+  rm -f /data/harmony/*.new /data/harmony/bin/*.new /data/harmony/lib/*.new /data/harmony/config/*.new \
         /etc/init.d/rcS.local.new /cache/bin/*.new /cache/icons.tar.gz.new 2>/dev/null
 }
 

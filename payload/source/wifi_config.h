@@ -117,6 +117,11 @@ int wifi_config_psk_of(const char *text, const char *ssid, char *out, size_t len
 /* a name in wpa_cli's escaped form (wpa_ssid_txt()): 4 bytes per byte at most */
 #define WIFI_SSID_TXT_MAX (4 * WIFI_SSID_MAX + 1)
 
+/* The real name behind txt, a name as wpa_cli prints it (scan_results, status), to show or to put
+ * in a request; txt itself when the name is not UTF-8 text without control bytes, as in
+ * wifi_config_fallbacks(). out needs WIFI_SSID_TXT_MAX bytes. */
+void wifi_config_ssid_name(const char *txt, char *out, size_t len);
+
 /* The fallback networks stored after the Hub's own (the first by priority): their SSIDs in ssids,
  * best first, each as it is when it is UTF-8 text without control bytes, else in wpa_cli's
  * escaped form (so a JSON answer stays valid UTF-8; wifi_config_forget() takes either form);

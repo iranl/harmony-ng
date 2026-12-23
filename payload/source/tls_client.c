@@ -682,6 +682,19 @@ ssize_t net_conn_read(net_conn *c, void *buf, size_t len)
 #endif
 }
 
+int net_conn_wait_readable(net_conn *c, int ms)
+{
+    if (c->tls || c->fd < 0) return -1;
+    struct pollfd pfd = { .fd = c->fd, .events = POLLIN };
+    for (;;) {
+        int r = poll(&pfd, 1, ms);
+        if (r > 0) return 1;
+        if (r == 0) return 0;
+        if (errno != EINTR) return -1;
+        /* a signal: wait again (the full time: a signal is rare, and the wait is short) */
+    }
+}
+
 void net_conn_close(net_conn *c)
 {
     if (!c) return;

@@ -51,13 +51,14 @@ The active page is an 18 × 4 px stroke. Its leading edge advances first and the
 | Start an activity | 192 ms | When its icon is available and fully visible on a plain theme surface, it moves into the switch screen. |
 | Receive the Hub result | 192 ms | A matching overview can retain the mark and its short caption. A previous activity restored after a failure must keep its own artwork. |
 | Change menu visibility | 136 ms | The status strip stays in place during the fade. |
+| Show a pressed control | after 100 ms still | A swipe or scroll starting on a row never lights it. A quicker tap lights it at the lift, then it fades. |
 | Release a pressed control | 92 ms | The input has already been handled. A new press interrupts the fade. |
 
 These are target times for full travel. A partial swipe settles over the remaining distance and the Hub can take longer to complete an activity. For a direct comparison, release at the same position once above and once below the navigation threshold.
 
 `remote_transition.c` holds two 150 KiB RGB565 snapshots. A moving icon uses a temporary private RGBA copy of up to 19,600 bytes so a cache reload can safely discard the source. The main loop presents one frame per tick and can handle input between frames. Blank clears motion state. The first full wake frame follows the existing backlight policy.
 
-Horizontal drags track the finger once the gesture is clear. The remote draws the two pages once, then moves the seam between them. A lift settles from the last visible position. Returning to the start cancels without activating a row. On a single framebuffer page or after a failed pan, the remote paces direct copies using display refreshes or the monotonic clock. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
+Horizontal drags track the finger once the gesture is clear. The remote draws the two pages once, then moves the seam between them. A lift settles from the last visible position. Returning to the start cancels without activating a row. A row or key shows as pressed only once the finger has stayed put for 100 ms (`UI_PRESS_DELAY_MS`), so the row a swipe or scroll starts on never looks pressed. A tap that lifts sooner shows its press at the lift. On a single framebuffer page or after a failed pan, the remote paces direct copies using display refreshes or the monotonic clock. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
 
 ## Reproduce the screen review
 

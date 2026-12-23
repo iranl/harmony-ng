@@ -767,9 +767,11 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const plug = (this.installedPlugins || []).find(p => p.id === pId);
         const pairingDef = plug?.manifest?.pairing || plug?.pairing;
         if (pairingDef?.type === 'listen' || pairingDef?.type === 'confirm') {
-          const host = pairingDef.type === 'confirm' ? (document.getElementById(inpId)?.value || '').trim() : '';
+          const isConfirm = pairingDef.type === 'confirm';
+          const needsHost = pairingDef.requires_host ?? isConfirm;
+          const host = needsHost ? (document.getElementById(inpId)?.value || '').trim() : '';
           this.runListenPairing(pId, prefix, statusId, btn, pairingDef.timeout_s,
-            pairingDef.type === 'confirm', host);
+            isConfirm, host, needsHost);
           return;
         }
         const hostVal = document.getElementById(inpId)?.value || '';
@@ -892,9 +894,11 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const pObj = (this.installedPlugins || []).find(p => p.id === pId);
         const pairingDef = pObj?.manifest?.pairing || pObj?.pairing;
         if (pairingDef?.type === 'listen' || pairingDef?.type === 'confirm') {
-          const host = pairingDef.type === 'confirm' ? (document.getElementById(inpId)?.value || '').trim() : '';
+          const isConfirm = pairingDef.type === 'confirm';
+          const needsHost = pairingDef.requires_host ?? isConfirm;
+          const host = needsHost ? (document.getElementById(inpId)?.value || '').trim() : '';
           this.runListenPairing(pId, prefix, statusId, btn, pairingDef.timeout_s,
-            pairingDef.type === 'confirm', host);
+            isConfirm, host, needsHost);
           return;
         }
         const hostVal = document.getElementById(inpId)?.value || '';
@@ -903,16 +907,17 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     });
   }
 
-  // A "listen" pairing: the plugin hears its device itself (no address to give). A "confirm"
-  // pairing: the user accepts a prompt on the device (a TV) at the host given. The Hub answers at
-  // once; the status is polled until the plugin reports the end, and the values it returns fill
-  // the device fields (fieldPrefix + key). The user saves the device as usual.
-  async runListenPairing(pluginId, fieldPrefix, statusId, btn, timeoutS, confirm = false, host = '') {
+  // A "listen" pairing: the plugin hears its device itself (no address to give unless
+  // requires_host is true). A "confirm" pairing: the user accepts a prompt on the device (a TV)
+  // at the host given. The Hub answers at once; the status is polled until the plugin reports
+  // the end, and the values it returns fill the device fields (fieldPrefix + key). The user
+  // saves the device as usual.
+  async runListenPairing(pluginId, fieldPrefix, statusId, btn, timeoutS, confirm = false, host = '', needsHost = confirm) {
     const show = (txt) => {
       const el = document.getElementById(statusId);
       if (el) el.textContent = txt;
     };
-    if (confirm && !host) {
+    if (needsHost && !host) {
       show(t('plg_pair_host_required'));
       return;
     }
@@ -986,10 +991,11 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
           <div id="pairStep1">
             <p class="muted mini" id="pairModalInstructions" style="margin-bottom: 12px;"></p>
-            <div style="margin-bottom: 14px;">
+            <div id="pairModalHostWrap" style="margin-bottom: 14px;">
               <label for="pairModalHost" id="pairModalHostLabel" style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;"></label>
               <input id="pairModalHost" class="form-control" type="text" placeholder="192.168.1.50" />
             </div>
+            <div id="pairStep1Status" class="muted mini" style="display: none; margin-bottom: 10px;"></div>
             <div id="pairStep1Error" style="display: none; color: var(--danger); font-size: 12px; margin-bottom: 10px;"></div>
             <div style="display: flex; justify-content: flex-end; gap: 8px;">
               <button type="button" class="btn btn-sm btn-outline" id="pairModalCancelBtn">${t('cancel')}</button>
@@ -1025,7 +1031,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       `;
       document.body.appendChild(modal);
 
-      const closeModal = () => { modal.style.display = 'none'; };
+      const closeModal = () => {
+        modal._pairPollGen = (modal._pairPollGen || 0) + 1;
+        modal.style.display = 'none';
+      };
       modal.querySelector('#pairModalCloseBtn').addEventListener('click', closeModal);
       modal.querySelector('#pairModalCancelBtn').addEventListener('click', closeModal);
       modal.querySelector('#pairModalDoneBtn').addEventListener('click', closeModal);
@@ -1035,10 +1044,16 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       });
 
       modal.querySelector('#pairModalStartBtn').addEventListener('click', async () => {
-        const host = modal.querySelector('#pairModalHost').value.trim();
+        const isConfirm = modal._pairType === 'confirm';
+        const isListen = modal._pairType === 'listen';
+        const isNoPin = isListen || isConfirm;
+        const needsHost = modal._pairNeedsHost;
+        const host = needsHost ? modal.querySelector('#pairModalHost').value.trim() : '';
         const errEl = modal.querySelector('#pairStep1Error');
+        const statusEl = modal.querySelector('#pairStep1Status');
         errEl.style.display = 'none';
-        if (!host) {
+        statusEl.style.display = 'none';
+        if (needsHost && !host) {
           errEl.textContent = t('plg_pair_host_required');
           errEl.style.display = 'block';
           modal.querySelector('#pairModalHost').focus();
@@ -1046,22 +1061,67 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         }
 
         const startBtn = modal.querySelector('#pairModalStartBtn');
+        const pollGen = (modal._pairPollGen = (modal._pairPollGen || 0) + 1);
         startBtn.disabled = true;
         startBtn.textContent = t('plg_connecting');
         try {
-          const res = await this.client.pairPlugin(modal._currentPluginId, 'start', host);
+          let res = await this.client.pairPlugin(modal._currentPluginId, 'start', host);
           if (res && res.error) throw new Error(res.error);
-          modal.querySelector('#pairStep1').style.display = 'none';
-          modal.querySelector('#pairStep2').style.display = 'block';
-          modal.querySelector('#pairModalPin').value = '';
-          modal.querySelector('#pairStep2Error').style.display = 'none';
-          modal.querySelector('#pairModalPin').focus();
+          if (!isNoPin) {
+            modal.querySelector('#pairStep1').style.display = 'none';
+            modal.querySelector('#pairStep2').style.display = 'block';
+            modal.querySelector('#pairModalPin').value = '';
+            modal.querySelector('#pairStep2Error').style.display = 'none';
+            modal.querySelector('#pairModalPin').focus();
+            return;
+          }
+          const end = Date.now() + ((Number(res?.timeout_s) || Number(modal._pairTimeoutS) || 30) + 2) * 1000;
+          for (;;) {
+            if (modal._pairPollGen !== pollGen) return;
+            if (res?.ok === false || res?.stage === 'error' || res?.error) {
+              const error = res?.message || res?.error || '';
+              throw new Error(error);
+            }
+            if (res?.stage === 'done') {
+              // No device form here: nothing was filled in, so show the
+              // values the plugin found for the user to copy into a device.
+              const found = Object.entries(res.config || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+              const msg = res.message || t('plg_paired_desc');
+              const successEl = modal.querySelector('#pairSuccessMsg');
+              successEl.style.whiteSpace = 'pre-line';
+              successEl.textContent = found ? `${msg}\n\n${found}` : msg;
+              statusEl.style.display = 'none';
+              modal.querySelector('#pairStep1').style.display = 'none';
+              modal.querySelector('#pairStep3').style.display = 'block';
+              if (modal._statusId) {
+                const el = document.getElementById(modal._statusId);
+                if (el) el.textContent = msg;
+              }
+              return;
+            }
+            const left = Math.round((end - Date.now()) / 1000);
+            if (left <= 0) {
+              throw new Error(isConfirm ? t('plg_confirm_timeout') : '');
+            }
+            statusEl.textContent = res?.message ? `${res.message} (${left} s)`
+              : (isConfirm ? tf('plg_confirm_running', { s: left }) : tf('plg_listen_running', { s: left }));
+            statusEl.style.display = 'block';
+            await new Promise(r => setTimeout(r, 1000));
+            if (modal._pairPollGen !== pollGen) return;
+            res = await this.client.pairPlugin(modal._currentPluginId, 'status', host);
+          }
         } catch (err) {
-          errEl.textContent = tf('plg_pairing_failed', { error: err.message });
+          if (modal._pairPollGen !== pollGen) return;
+          statusEl.style.display = 'none';
+          errEl.textContent = isListen
+            ? tf('plg_listen_failed', { error: err.message })
+            : tf('plg_pairing_failed', { error: err.message });
           errEl.style.display = 'block';
         } finally {
-          startBtn.disabled = false;
-          startBtn.textContent = t('plg_start_pairing');
+          if (modal._pairPollGen === pollGen) {
+            startBtn.disabled = false;
+            startBtn.textContent = modal._startBtnLabel || t('plg_start_pairing');
+          }
         }
       });
 
@@ -1117,17 +1177,25 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     modal._currentPluginId = pluginId;
     modal._statusId = statusId;
     modal._expectedPinLength = pinLen;
+    modal._pairType = pairingDef.type || 'pin';
+    modal._pairNeedsHost = pairingDef.requires_host ?? (modal._pairType !== 'listen');
+    modal._pairTimeoutS = pairingDef.timeout_s;
+    modal._startBtnLabel = btnLabelText;
+    modal._pairPollGen = (modal._pairPollGen || 0) + 1;
     modal.querySelector('#pairModalTitle').textContent = titleText;
     modal.querySelector('#pairModalInstructions').textContent = descText;
     modal.querySelector('#pairModalHostLabel').textContent = hostLabelText;
+    modal.querySelector('#pairModalHostWrap').style.display = modal._pairNeedsHost ? '' : 'none';
     modal.querySelector('#pairModalPrompt').textContent = promptText;
     modal.querySelector('#pairModalStartBtn').textContent = btnLabelText;
+    modal.querySelector('#pairModalStartBtn').disabled = false;
+    modal.querySelector('#pairSuccessMsg').textContent = t('plg_paired_desc');
     const pinInput = modal.querySelector('#pairModalPin');
     pinInput.maxLength = pinLen;
     pinInput.placeholder = 'X'.repeat(pinLen);
 
     let effHost = initialHost;
-    if (!effHost) {
+    if (!effHost && modal._pairNeedsHost) {
       effHost = document.getElementById('edit_plug_cfg_host')?.value ||
                 document.getElementById('plug_cfg_host')?.value || '';
     }
@@ -1136,8 +1204,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     modal.querySelector('#pairStep2').style.display = 'none';
     modal.querySelector('#pairStep3').style.display = 'none';
     modal.querySelector('#pairStep1Error').style.display = 'none';
+    modal.querySelector('#pairStep1Status').style.display = 'none';
     modal.style.display = 'flex';
-    if (effHost) {
+    if (!modal._pairNeedsHost || effHost) {
       modal.querySelector('#pairModalStartBtn').focus();
     } else {
       modal.querySelector('#pairModalHost').focus();

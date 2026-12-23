@@ -1,5 +1,5 @@
 import { t } from '../../lib/i18n/index.svelte';
-import { POWER_OFF_ID } from '../../lib/services/activities';
+import { POWER_OFF_ID, type HelpToggleDevice } from '../../lib/services/activities';
 import type {
   ActivityControl,
   StepFailure,
@@ -26,6 +26,13 @@ export function nextLabel(control: Pick<ActivityControl, 'activityById'>, id: st
   return id === POWER_OFF_ID
     ? t('activity.next_off')
     : t('activity.next', { name: activityName(control, id) });
+}
+
+/** What a sequence sent again left out: the power keys that are toggles. */
+export function resentMessage(toggles: readonly HelpToggleDevice[]): string {
+  return toggles.length === 0
+    ? t('activity.resent')
+    : t('activity.resent_toggles', { devices: toggles.map((device) => device.name).join(', ') });
 }
 
 export function stepFailureLabel(failure: StepFailure): string {

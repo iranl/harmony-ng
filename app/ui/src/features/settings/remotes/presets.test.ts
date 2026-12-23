@@ -22,6 +22,17 @@ describe('presets', () => {
     ]);
   });
 
+  it('binds the colour keys', () => {
+    const enigma = {
+      id: '4',
+      name: 'DVR',
+      commands: ['Red', 'Green', 'Yellow', 'Blue', 'Button Red'],
+    } as unknown as Device;
+    expect(presetChanges('navigation', enigma, {})).toEqual(
+      ['Red', 'Green', 'Yellow', 'Blue'].map((key) => ({ key, command: key, replaces: null })),
+    );
+  });
+
   it('binds the number keys, the dash and Enter', () => {
     const changes = presetChanges('numbers', box, {});
     expect(changes.map((change) => `${change.key}=${change.command}`)).toEqual([

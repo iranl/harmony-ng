@@ -661,9 +661,9 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES) >> 16);
+    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
-          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_HA_DEVICES (and the IR bits the remote has)", s_sent_p7);
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
     /* payload[9]: RF_CAP9_DEVICE_ICONS (#741) */
     send_version_report_rf();
     {

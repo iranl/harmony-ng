@@ -118,7 +118,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
             RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d action=%s -> %s\n", matched_full_id, cmd_idx, action, matched_cmd_name);
             enqueue_remote_device_cmd_action(slot, matched_full_id, matched_cmd_name, matched_cmd_id,
                                              sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL,
-                                             sbtn_res == 1 ? sbtn_value : NULL, action);
+                                             sbtn_res == 1 ? sbtn_value : NULL, action, cmd_idx);
         }
     }
 
@@ -670,6 +670,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    rf_keymap_on_long_press(rf_send_long_press_feedback);
     pthread_t disp_th;
     if (rf_create_thread(&disp_th, 64 * 1024, dispatch_worker, NULL) != 0) {
         perror("pthread_create dispatch_worker");

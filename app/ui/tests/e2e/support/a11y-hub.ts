@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { ActivityStateEvent } from '../../../src/lib/services/types.ts';
 import { activitiesFixture } from '../../../src/test/fixtures/activities.ts';
+import { activityHelpFixture } from '../../../src/test/fixtures/activityHelp.ts';
 import { activityStateRunningFixture } from '../../../src/test/fixtures/activityState.ts';
 import { haBridgeStateFixture } from '../../../src/test/fixtures/haBridge.ts';
 import { hubStatusFixture } from '../../../src/test/fixtures/hubStatus.ts';
@@ -22,6 +23,7 @@ const answers: Record<string, unknown> = {
   '/health': { service: 'hub_daemon', status: 'ok', version: '2.4.2' },
   '/api/auth/me': { ok: true, auth_enabled: false, authenticated: false },
   '/api/activities': activitiesFixture,
+  '/api/activity/help': activityHelpFixture,
   '/api/inventory': inventoryFixture,
   '/api/status': hubStatusFixture,
   '/api/settings': hubSettingsFixture,
@@ -43,7 +45,20 @@ const answers: Record<string, unknown> = {
     bt_enabled: true,
     bt_running: true,
   },
-  '/api/ui-remote-layout': { ok: true, layouts: {} },
+  // One on-screen button in each colour
+  '/api/ui-remote-layout': {
+    ok: true,
+    layouts: {
+      activity_1001: {
+        grid: [
+          { deviceId: '2001', command: 'Input HDMI 1', label: 'HDMI 1', variant: 'primary' },
+          { deviceId: '2002', command: 'PowerToggle', label: 'Player', variant: 'accent' },
+          { deviceId: '2005', command: 'Toggle', label: 'Lamp', variant: 'warning' },
+          { deviceId: '2001', command: 'PowerOff', label: 'TV off', variant: 'danger' },
+        ],
+      },
+    },
+  },
   '/api/users': {
     ok: true,
     auth_enabled: true,
@@ -116,7 +131,7 @@ const isHubRoute = (url: URL) => url.pathname === '/health' || url.pathname.star
 
 /**
  * Answers `answers` and opens the socket with the snapshot fixture, Watch TV running unless
- * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state);
+ * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state) and Fix it;
  * anything else gets a 404, as from a Hub that does not know the route. Writes are not part of the
  * audit.
  */
@@ -132,7 +147,7 @@ export async function a11yHub(
   });
   const hub = {
     ...snapshotFixture.hub,
-    capabilities: [...snapshotFixture.hub.capabilities, 'sleep_timer'],
+    capabilities: [...snapshotFixture.hub.capabilities, 'sleep_timer', 'activity_help_fix'],
   };
   await page.routeWebSocket('**/ws', (ws) =>
     ws.send(JSON.stringify({ ...snapshotFixture, hub, activity_state: activityState })),

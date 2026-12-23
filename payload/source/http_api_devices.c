@@ -245,7 +245,7 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName",
         "powerOnSequence", "powerOffSequence",
-        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
+        "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "tcpCloseDelayMs", "httpHeaders",
         "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
@@ -314,6 +314,9 @@ static int device_net_fields_valid(const cJSON *p) {
               j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTimeoutMs");
     if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_TIMEOUT_MAX_MS)) return 0;
+    j = cJSON_GetObjectItemCaseSensitive(p, "tcpCloseDelayMs");
+    if (j && (!cJSON_IsNumber(j) || j->valuedouble < 0 || j->valuedouble > NET_CLOSE_DELAY_MAX_MS ||
+              j->valuedouble != (double)(int)j->valuedouble)) return 0;
     j = cJSON_GetObjectItemCaseSensitive(p, "netTlsVerify");
     if (j && (!cJSON_IsString(j) || (strcmp(j->valuestring, "verify") != 0 &&
               strcmp(j->valuestring, "pin") != 0 && strcmp(j->valuestring, "insecure") != 0))) return 0;
@@ -386,7 +389,7 @@ static void apply_net_fields(const cJSON *p, cJSON *dev) {
         cJSON_DeleteItemFromObjectCaseSensitive(dev, "httpToken");
     }
     static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                         "httpHeaders", "httpAuthType", "httpUser" };
+                                         "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser" };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, keys[i]);
         if (!j) continue;
@@ -450,7 +453,8 @@ static int device_single_transport(const cJSON *dev) {
 static void device_convert_to_combined(cJSON *dev, int old_tr) {
     if (old_tr == DEV_TR_HTTP || old_tr == DEV_TR_TCP) {
         static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                             "httpHeaders", "httpAuthType", "httpUser", "httpPassword", "httpToken" };
+                                             "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser",
+                                             "httpPassword", "httpToken" };
         const char *bk = old_tr == DEV_TR_HTTP ? "http" : "tcp";
         cJSON_DeleteItemFromObjectCaseSensitive(dev, bk);
         cJSON *blk = cJSON_AddObjectToObject(dev, bk);
@@ -1325,6 +1329,16 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
             cJSON *jcid = cJSON_GetObjectItemCaseSensitive(req_j, "commandId");
             if (jcid && cJSON_IsString(jcid) && jcid->valuestring) strncpy(cmd_id, jcid->valuestring, sizeof(cmd_id) - 1);
+            /* "keyCode" alone: the device's command with that code (a BD remote key passed
+             * through to a PlayStation 3 device by its code, 6.2c) */
+            const char *jkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "keyCode"));
+            if (jkey && jkey[0] && !cmd_name[0] && !cmd_id[0] && dev_id[0] &&
+                !hw_device_command_for_keycode(dev_id, jkey, cmd_name, sizeof(cmd_name), cmd_id, sizeof(cmd_id))) {
+                cJSON_Delete(req_j);
+                send_json_error(client_fd, 404, "The device has no command with that keyCode");
+                close(client_fd);
+                return 1;
+            }
             cJSON *jctr = cJSON_GetObjectItemCaseSensitive(req_j, "transport");
             if (jctr && cJSON_IsString(jctr) && jctr->valuestring) strncpy(cmd_tr, jctr->valuestring, sizeof(cmd_tr) - 1);
             cJSON *jcplug = cJSON_GetObjectItemCaseSensitive(req_j, "plugin");

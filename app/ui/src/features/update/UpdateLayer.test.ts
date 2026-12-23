@@ -178,4 +178,30 @@ describe('UpdateBanner', () => {
     expect(await screen.findByText(/install it again before restarting/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hide until the next version' })).toBeNull();
   });
+
+  it('tells that the Hub went back from an update instead of offering it, until hidden', async () => {
+    const message = 'Version 4.1.0 did not work: back to 4.0.0.';
+    const rolledBack = {
+      ...available,
+      update_rolled_back: { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' },
+    };
+    const { onopen } = await shown(rolledBack);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText('Version 4.1.0 is available.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'See updates' }));
+    expect(onopen).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide until the next version' }));
+    expect(document.querySelector('.banner')).toBeNull();
+
+    // Another role cannot act on it, and a system to write again is more urgent.
+    document.body.innerHTML = '';
+    await shown({ ...rolledBack, ota_installable: false }, false);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release page' })).toBeNull();
+
+    document.body.innerHTML = '';
+    await shown({ ...rolledBack, kernel_incomplete: true });
+    expect(await screen.findByText(/install it again before restarting/)).toBeInTheDocument();
+    expect(screen.queryByText(message)).toBeNull();
+  });
 });

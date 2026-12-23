@@ -16,6 +16,9 @@ export interface KeyBinding {
   readonly label?: string;
 }
 
+/** The colours a key can have, drawn with the `--key-*` tokens. */
+export type KeyColour = 'red' | 'green' | 'yellow' | 'blue';
+
 /** A key of the remote: its caption (also its name), what it sends and how a hold acts. */
 export interface RemoteKey {
   readonly label: string;
@@ -23,6 +26,8 @@ export interface RemoteKey {
   readonly binding: KeyBinding | null;
   /** A held key repeats (press, hold, release); otherwise it fires once, when it is let go. */
   readonly repeats: boolean;
+  /** The colour the admin gave a saved button: decoration only, it never says a state. */
+  readonly tint?: KeyColour;
 }
 
 /** Which devices a key looks at first: the one that shows the picture, plays sound or navigates. */

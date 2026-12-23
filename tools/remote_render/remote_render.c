@@ -5,6 +5,7 @@
  *
  *   remote_render render    --root DIR [state options] -o out.png
  *   remote_render sheet     --root DIR [--icons DIR] [--title T] -o out.png
+ *   remote_render bench     --root DIR [state options] -o out.png   (time per frame while dragging)
  *   remote_render compare   --root DIR --set "Label=ICONDIR" ... -o out.png
  *   remote_render rasterize --svg in.svg --size N [--color #RRGGBB] [--pad F] -o out.png
  *   remote_render font      --ttf in.ttf --px N --height H --baseline B [--chars TEXT] -o out.faa
@@ -13,6 +14,8 @@
  * <keyword>.png for the activity icon keywords; "classic" means the stock assets.
  * See tools/remote_render/README.md. */
 #include <sys/stat.h>
+#include <stdlib.h>
+#include <time.h>
 #include "render_state.h"
 #include "remote_fb.h"
 #include "remote_ui.h"
@@ -30,7 +33,7 @@
 
 static void usage(void) {
     fprintf(stderr,
-        "usage: remote_render render|demo|sheet|compare|rasterize|font [options] -o out.png\n"
+        "usage: remote_render render|bench|demo|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
         "  --skin ID         remote skin id (0x64 Ultimate, 0x70 950): keys named as printed; default Elite\n"
         "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
@@ -314,6 +317,31 @@ int main(int argc, char **argv) {
     } else if (!strcmp(cmd, "render")) {
         render_load(&o);
         render_frame();
+        write_backbuffer(out, scale);
+    } else if (!strcmp(cmd, "bench")) {
+        /* Draws BENCH_FRAMES (default 200) frames, dragging down and back over 150 px as a finger
+           does (home pages and lists alike), and reports the mean time per frame. -o names a PNG
+           of the last frame. */
+        render_load(&o);
+        struct timespec a, b;
+        const char *count = getenv("BENCH_FRAMES");
+        char *end = NULL;
+        long frames = count ? strtol(count, &end, 10) : 200;
+        if (frames < 1 || frames > 1000000 || (count && *end)) {
+            fprintf(stderr, "BENCH_FRAMES must be a number from 1 to 1000000\n");
+            return 2;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        for (long i = 0; i < frames; i++) {
+            int step = (int)(i % 100);
+            int px = o.scroll + (step < 50 ? step : 100 - step) * 3;
+            home_scroll_set_offset(px);
+            list_scroll_set_drag(px);
+            render_frame();
+        }
+        clock_gettime(CLOCK_MONOTONIC, &b);
+        double us = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e3 / (double)frames;
+        printf("%.1f us per frame over %ld frames\n", us, frames);
         write_backbuffer(out, scale);
     } else if (!strcmp(cmd, "sheet")) {
         render_load(&o);

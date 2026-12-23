@@ -20,6 +20,7 @@
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_sync.h"
 #include "rf_api.h"
 #include "cJSON.h"
 #include "wait_until.h"
@@ -239,6 +240,40 @@ int main(void) {
     get_ota_repo_source(repo, sizeof(repo));
     CHECK(strcmp(repo, "https://example.com/fork/ota") == 0, "control: a normal update source was not kept: %s", repo);
     unlink("/data/harmony/update_state.conf");
+
+    /* RF_MSG_KEY_FEEDBACK (#748): VERSION_REPORT payload[7] is bits 16 to 23 of the caps, kept in the
+     * version file, and only a remote that reports the bit is told of a long press */
+    uint8_t vr[25] = { 4, 0, 1, 1, 0x01, 0x80, 59, 0x20 };
+    frame(1, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+    CHECK(g_remote_versions[0].caps == (RF_CAP_KEY_FEEDBACK | RF_CAP_BUTTON_LABELS | RF_CAP_ACT_DEVICES),
+          "caps of payload[4], [5] and [7] read as 0x%06X", (unsigned)g_remote_versions[0].caps);
+    CHECK(g_remote_versions[0].libc == 59, "payload[6] is the C library, read as %u", g_remote_versions[0].libc);
+    char vf[512] = "";
+    FILE *vfp = fopen("/data/harmony/remote_slot1_version.json", "r");
+    if (vfp) { if (!fgets(vf, sizeof(vf), vfp)) vf[0] = '\0'; fclose(vfp); }
+    CHECK(strstr(vf, "\"caps\":2129921") != NULL, "the version file lost a caps byte: %s", vf);
+    vr[7] = 0;
+    frame(2, RF_MSG_VERSION_REPORT, 0, vr, sizeof(vr));
+
+    uint8_t out[64];
+    while (recv(s_radio, out, sizeof(out), MSG_DONTWAIT) > 0) {}
+    rf_send_long_press_feedback(2, "Menu");
+    rf_send_long_press_feedback(0, "Menu");
+    rf_send_long_press_feedback(MAX_PAIRED_REMOTES + 1, "Menu");
+    CHECK(recv(s_radio, out, sizeof(out), MSG_DONTWAIT) < 0, "a remote without RF_CAP_KEY_FEEDBACK was sent a frame");
+    rf_send_long_press_feedback(1, "Menu");
+    ssize_t fl = recv(s_radio, out, sizeof(out), MSG_DONTWAIT);
+    uint16_t menu = rf_button_name_to_code("Menu");
+    CHECK(fl == 30 && out[3] == RF_MSG_KEY_FEEDBACK, "no RF_MSG_KEY_FEEDBACK sent (%zd bytes)", fl);
+    CHECK(!(out[4] & RF_FLAG_ACK_REQ), "the long press feedback asks for an ACK");
+    CHECK(menu != 0 && out[5] == RF_KEY_FEEDBACK_LONG && out[6] == (menu & 0xFF) && out[7] == (menu >> 8),
+          "long press feedback payload %02X %02X %02X", out[5], out[6], out[7]);
+    CHECK(rf_is_valid_frame(out, (size_t)fl), "a remote drops the long press feedback as an unknown type");
+    out[3] = RF_MSG_KEY_FEEDBACK + 1;
+    CHECK(!rf_is_valid_frame(out, (size_t)fl), "control: an unknown type passes as a valid frame");
+    rf_send_long_press_feedback(1, NULL);
+    fl = recv(s_radio, out, sizeof(out), MSG_DONTWAIT);
+    CHECK(fl == 30 && out[6] == 0 && out[7] == 0, "an on-screen button has no key code");
 
     g_running = false;
     shutdown(sv[0], SHUT_RDWR);

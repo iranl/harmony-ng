@@ -62,7 +62,10 @@ $R compare --root ROOT --set "Classic=classic" --set "Dark=/data/themes/dark/ico
 $R render --root ROOT --theme dark --view settings -o settings-dark.png
 $R rasterize --svg icon.svg --size 40 --color '#F5F5FA' -o icon.png
 $R font --ttf Inter-Medium.ttf --px 12 --height 15 --baseline 12 -o main.faa
+$R bench --root ROOT --view activities --layout grid --active 10002 -o last.png
 ```
+
+`bench` takes the `render` options and draws 200 frames, dragging down and back over 150 px as a finger does (`BENCH_FRAMES` sets the count, at least 1), then prints the mean time per frame: a way to compare two versions of the drawing code on one machine. On a PC it is not the remote's time; an ARM build run under `qemu-arm` comes closer, and the remote's own frame timing log ([docs/REMOTE.md](../../docs/REMOTE.md)) is the real measure.
 
 `font` converts a TTF or OTF to the `.faa` font format themes use: `--px` pixels per em, in lines `--height` pixels tall with the baseline `--baseline` pixels below the top. The built-in fonts are 15/12 (main) and 19/15 (title).
 

@@ -1,6 +1,6 @@
 import { appStorage, type KeyValueStorage } from '../services/storage';
 
-export type ThemePreference = 'system' | 'dark' | 'light' | 'signature';
+export type ThemePreference = 'system' | 'dark' | 'light' | 'signature' | 'signature-glass';
 export type ResolvedTheme = 'dark' | 'light';
 
 /** Key within the app storage prefix. */
@@ -28,7 +28,13 @@ export interface ThemeStore {
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 export function isThemePreference(value: unknown): value is ThemePreference {
-  return value === 'signature' || value === 'system' || value === 'dark' || value === 'light';
+  return (
+    value === 'signature' ||
+    value === 'signature-glass' ||
+    value === 'system' ||
+    value === 'dark' ||
+    value === 'light'
+  );
 }
 
 export function resolveTheme(
@@ -39,7 +45,7 @@ export function resolveTheme(
     return systemPrefersDark === false ? 'light' : 'dark';
   }
 
-  return preference === 'signature' ? 'dark' : preference;
+  return preference === 'light' ? 'light' : 'dark';
 }
 
 function defaultRoot(): HTMLElement | null {
@@ -80,7 +86,7 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
   function apply(): void {
     if (!root) return;
     const theme = resolved();
-    root.dataset.theme = preference === 'signature' ? preference : theme;
+    root.dataset.theme = preference === 'system' ? theme : preference;
     root.style.colorScheme = theme;
   }
 

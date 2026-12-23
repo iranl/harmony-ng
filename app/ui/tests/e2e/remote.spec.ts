@@ -153,6 +153,21 @@ const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
 const irSends = (hub: Awaited<ReturnType<typeof fakeHub>>) =>
   hub.posts.filter(({ path }) => path === 'ir-send').map(({ body }) => body);
 
+test('Signature Glass OK shows a captured press even without :active', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature-glass'));
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  const ok = keypad(page).getByRole('button', { name: 'OK', exact: true });
+  const gradient = () => ok.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  await expect(ok).toBeEnabled();
+  await expect.poll(gradient).toBe('1');
+  // Synthetic pointer events exercise RemoteKey without setting the browser's :active flag.
+  await ok.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0 });
+  await expect.poll(gradient).toBe('0');
+  await ok.dispatchEvent('pointercancel', { pointerType: 'touch' });
+  await expect.poll(gradient).toBe('1');
+});
+
 test('sends the running activity keys: on release, held to repeat, nothing when slid off', async ({
   page,
 }) => {
@@ -342,14 +357,32 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   expect(keys.y + keys.height).toBeLessThanOrEqual(tabs.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  // The row fades at its end while there is more, except under the keyboard's focus ring.
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
+
   // The keyboard reaches the row and scrolls it to the last device.
   const last = states.getByText('Example App').last();
   await expect(last).not.toBeInViewport();
   await page.getByRole('button', { name: 'Turn off' }).focus();
   await page.keyboard.press('Tab');
   await expect(states).toBeFocused();
+  await expect(states).toHaveCSS('mask-image', 'none');
   for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
   await expect(last).toBeInViewport();
+  await states.blur();
+  await expect(states).toHaveCSS('mask-image', 'none');
+
+  // A strip that comes back starts at its beginning, so it fades again.
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ device, removed: true })),
+  });
+  await expect(states).toHaveCount(0);
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
 test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
@@ -455,6 +488,37 @@ test('shows More keys beside the keypad on a wide window, and previews the key u
 
   await keypad(page).getByRole('button', { name: 'Mute' }).hover();
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
+});
+
+test('draws the colour of a saved on-screen button, at rest and under the mouse', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeHub(page, activityState('1001', 2));
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({
+      json: {
+        layouts: {
+          activity_1001: {
+            grid: [
+              { deviceId: '2001', command: 'Source', label: 'Plain' },
+              { deviceId: '2001', command: 'PowerToggle', label: 'Red', variant: 'danger' },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/#/remote');
+  const buttons = page.getByRole('region', { name: 'On-screen buttons' });
+  const face = (name: string) =>
+    buttons.getByRole('button', { name }).evaluate((key) => getComputedStyle(key).backgroundColor);
+
+  await expect(buttons.getByRole('button')).toHaveText(['Plain', 'Red']);
+  const [plain, red] = [await face('Plain'), await face('Red')];
+  expect(red).not.toBe(plain);
+  await buttons.getByRole('button', { name: 'Red' }).hover();
+  await expect.poll(() => face('Red')).not.toBe(red);
 });
 
 test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({

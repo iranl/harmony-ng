@@ -1,14 +1,16 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../../lib/i18n/index.svelte';
+import { BT_TEXT_WAIT_MS } from '../../../lib/services/bluetooth';
 import type { BtStatusEvent, Device } from '../../../lib/services/types';
 import { btSocket } from '../../../test/fixtures/btAck';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { memoryStore } from '../../../test/memory-storage';
 import { mockHubHttp } from '../../../test/mock-hub-http';
+import { DEFAULT_GAP_MS } from './bt-macro.svelte';
 import BtKeyboardScreen from './BtKeyboardScreen.svelte';
 
 const shield: Device = {
@@ -60,6 +62,7 @@ describe('BtKeyboardScreen', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     appSnackbar().clear();
   });
 
@@ -191,17 +194,17 @@ describe('BtKeyboardScreen', () => {
     const { keys, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
     await user.type(screen.getByRole('textbox', { name: 'Text to type' }), 'hello world');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.type(screen.getByRole('textbox', { name: 'Script' }), 'KEY enter');
-    const gap = screen.getByRole('spinbutton', { name: 'Gap between steps (ms)' });
-    await user.clear(gap);
-    await user.type(gap, '0');
+    vi.useFakeTimers();
 
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     // The Hub types the eleven characters first: the key waits for them.
+    await vi.advanceTimersByTimeAsync(11 * BT_TEXT_WAIT_MS - 1);
     expect(keys().map(({ action }) => action)).toEqual(['bt_text']);
 
-    expect(await screen.findByText('Macro finished')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByText('Macro finished')).toBeInTheDocument();
     expect(keys().map(({ action }) => action)).toEqual(['bt_text', 'bt_key']);
   });
 
@@ -244,7 +247,9 @@ describe('BtKeyboardScreen', () => {
     const gap = screen.getByRole('spinbutton', { name: 'Gap between steps (ms)' });
     await user.clear(gap);
     await user.type(gap, '0');
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    vi.useFakeTimers();
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByText('Step 2 of 3')).toBeInTheDocument();
 
     // Media Player goes away: the screen moves to Television, which is not connected either.
@@ -254,8 +259,9 @@ describe('BtKeyboardScreen', () => {
       hosts: btStatusFixture.hosts.map((each) => ({ ...each, connected: false })),
     };
 
+    await vi.advanceTimersByTimeAsync(100);
     expect(
-      await screen.findByText(
+      screen.getByText(
         'Step 3 not sent: Media Player is not connected: the Hub would type nothing of this macro. Connect it first.',
       ),
     ).toBeInTheDocument();
@@ -263,6 +269,7 @@ describe('BtKeyboardScreen', () => {
       { action: 'bt_key', key: 'a', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:FF' },
     ]);
 
+    vi.useRealTimers();
     // Another script forgets how the run ended: the line says why Run is off.
     await user.type(script, '{Enter}KEY c');
     expect(
@@ -276,12 +283,13 @@ describe('BtKeyboardScreen', () => {
     const { keys, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
     await user.type(screen.getByRole('textbox', { name: 'Script' }), 'WAIT 200{Enter}KEY home');
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    vi.useFakeTimers();
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
-    await user.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(await screen.findByText('Macro stopped')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.getByText('Macro stopped')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.advanceTimersByTimeAsync(200 + DEFAULT_GAP_MS);
     expect(keys()).toEqual([]);
   });
 
@@ -289,10 +297,11 @@ describe('BtKeyboardScreen', () => {
     const { keys, view, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
     await user.type(screen.getByRole('textbox', { name: 'Script' }), 'WAIT 200{Enter}KEY home');
-    await user.click(screen.getByRole('button', { name: 'Run' }));
+    vi.useFakeTimers();
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
     view.unmount();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.advanceTimersByTimeAsync(200 + DEFAULT_GAP_MS);
 
     expect(keys()).toEqual([]);
   });

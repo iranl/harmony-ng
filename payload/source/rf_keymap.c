@@ -1452,10 +1452,12 @@ static int key_channel_send(const char *msg, size_t len) {
     return 0;
 }
 
+/* screen_btn: the position of an on-screen button (its event's name is a command's, which may also
+ * be a key's), -1 for a physical key */
 static int send_key_event_ex(uint8_t slot, const char *button, const char *action,
                              const char *dev, const char *cmd, const char *cmd_id,
                              const char *tr, const char *plug, const char *value, uint64_t ts_ms,
-                             int btn_event, const char *press_type) {
+                             int btn_event, const char *press_type, int screen_btn) {
     pthread_mutex_lock(&s_key_seq_lock);
     uint32_t seq = ++s_key_seq;
     pthread_mutex_unlock(&s_key_seq_lock);
@@ -1473,6 +1475,7 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     cJSON_AddStringToObject(o, "button", button);
     cJSON_AddStringToObject(o, "action", action);
     if (btn_event) cJSON_AddBoolToObject(o, "buttonEvent", 1);
+    if (screen_btn >= 0) cJSON_AddNumberToObject(o, "screenButton", screen_btn);
     /* the remote sent the IR code itself: hub_daemon sends on the Hub's own
      * ports only, with the toggle bit the remote sent */
     if (s_key_ir_flags & RF_FLAG_IR_SENT) {
@@ -1517,10 +1520,11 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     return -1;
 }
 
-static int send_key_event(uint8_t slot, const char *button, const char *action,
-                          const char *dev, const char *cmd, const char *cmd_id,
-                          const char *tr, const char *plug, const char *value, uint64_t ts_ms) {
-    return send_key_event_ex(slot, button, action, dev, cmd, cmd_id, tr, plug, value, ts_ms, 0, NULL);
+/* A command chosen on the remote's screen */
+static int send_screen_event(uint8_t slot, const char *action, const char *dev, const char *cmd,
+                             const char *cmd_id, const char *tr, const char *plug, const char *value,
+                             uint64_t ts_ms, int screen_btn) {
+    return send_key_event_ex(slot, cmd, action, dev, cmd, cmd_id, tr, plug, value, ts_ms, 0, NULL, screen_btn);
 }
 
 static const char *kd_out_action_str(kd_out_action_t a) {
@@ -1554,7 +1558,7 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
                                mapped_value, sizeof(mapped_value), NULL);
 
     if (send_key_event_ex(slot, button_name, action, mapped_dev, mapped_cmd, mapped_cid,
-                          mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type) == 0) return;
+                          mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type, -1) == 0) return;
 
     char body[1024];
     char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96];
@@ -1707,7 +1711,7 @@ emit_screen:
         snprintf(api->plug, sizeof(api->plug), "%s", plug_buf);
         snprintf(api->value, sizeof(api->value), "%s", value_buf);
     } else if (sends) {
-        if (send_key_event(slot, cmd_buf, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms) != 0) {
+        if (send_screen_event(slot, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms, btn_idx) != 0) {
             char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
             snprintf(body, sizeof(body),
                      "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
@@ -1750,6 +1754,17 @@ emit_screen:
     }
 }
 
+static rf_long_press_cb_t s_long_press_cb;
+void rf_keymap_on_long_press(rf_long_press_cb_t cb) { s_long_press_cb = cb; }
+
+/* The start of a long press, not its holds and release. Not for KD_OUT_TAP either (the key was let go
+ * past the threshold before the tick saw it): the long action runs, but the pulse says "you can let
+ * go now", and the key is up already. */
+static void note_long_press(const kd_emit_t *em, const char *button) {
+    if (s_long_press_cb && em->stage == KD_STAGE_LONG && em->action == KD_OUT_PRESS)
+        s_long_press_cb(em->slot, button);
+}
+
 static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
                                     unsigned long snap_switches);
 
@@ -1775,6 +1790,7 @@ static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const cha
             memcpy(act_or_dev, p, len);
             btn_idx = atoi(bar + 1);
         }
+        note_long_press(em, NULL);
         dispatch_screen_stage(em->slot, act_or_dev, btn_idx, is_fav, em->stage, act_str, em->ts_ms, NULL);
         return;
     }
@@ -1789,6 +1805,7 @@ static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const cha
     } else {
         snprintf(btn_name, sizeof(btn_name), "%s", em->key);
     }
+    note_long_press(em, btn_name);
     int btn_event = (em->action == KD_OUT_TAP) ? 1 : 0;
     const char *press_type = (em->action == KD_OUT_TAP || em->stage != KD_STAGE_SHORT) ? kd_stage_str(em->stage) : NULL;
     dispatch_hard_stage(em->slot, btn_name, act_str, em->stage, dev_id, em->ts_ms,
@@ -1901,7 +1918,7 @@ typedef struct {
     char plug[64];
     char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
     char action[12]; /* RF_EV_DEVICE_CMD action: "tap", "press", "hold", "release" */
-    int btn_idx;
+    int btn_idx; /* the on-screen button; -1: not known (a tap, which gives no button event) */
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
     uint8_t ir_flags; /* RF_FLAG_IR_SENT | RF_FLAG_IR_TOGGLE of the key frame (g_rf_key_ir_flags) */
@@ -2028,7 +2045,8 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
 }
 
 void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action) {
+                                      const char *tr, const char *plug, const char *value, const char *action,
+                                      int screen_btn) {
     if (!dev_id || !cmd) return;
     const char *act = (action && action[0]) ? action : "tap";
     pthread_mutex_lock(&g_rf_q_mutex);
@@ -2050,6 +2068,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         g_rf_queue[g_rf_q_head].slot = slot;
         snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
         snprintf(g_rf_queue[g_rf_q_head].action, sizeof(g_rf_queue[0].action), "%s", act);
+        g_rf_queue[g_rf_q_head].btn_idx = screen_btn;
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
@@ -2071,7 +2090,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
 
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                     const char *tr, const char *plug, const char *value) {
-    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap");
+    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap", -1);
 }
 
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id) {
@@ -2372,8 +2391,8 @@ void *dispatch_worker(void *arg) {
              * it is late instead of sending it late. Without a key channel, the same as a live
              * POST /api/ir-send. */
             const char *dev_act = ev.action[0] ? ev.action : "tap";
-            if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
-                               ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
+            if (send_screen_event(ev.slot, dev_act, ev.param1, ev.param2, ev.param3,
+                                  ev.tr, ev.plug, ev.value, ev.ts_ms, ev.btn_idx) == 0) continue;
             char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
                      "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
