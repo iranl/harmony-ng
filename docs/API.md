@@ -3619,6 +3619,10 @@ An older `hub_daemon` ignores these lines.
   no hosts), or answers `link_sync`: its process id, the protocol version (1), the sequence
   number, and every host's link.
 
+With more than one Bluetooth adapter (6.10) every `HELLO` and link event ends with
+` inst=<id>`, the adapter of the `hub_btstack` that sent it; with one adapter the lines are as
+above. An older `hub_daemon` ignores the extra word.
+
 `<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
 the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
 datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
@@ -3660,6 +3664,50 @@ activity steps and `"live": true` presses never wait for a reply: they run on pa
 stop, and the reply only reaches the log. The step that closes a Bluetooth host's link after its
 power-off step stays in `hub_daemon`'s orchestrator, and the wake key keeps its 1.5 s: both
 unchanged.
+
+### 6.10 More than one Bluetooth adapter
+
+A Hub or a Linux box can use more than one Bluetooth adapter at once: the Hub's own CSR chip and a
+USB dongle, for example. One `hub_btstack` runs per adapter (an *instance*); each job goes to one
+of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
+
+```json
+{"adapters": [
+   {"id": "default", "addr": "00:1A:7D:DA:71:13", "label": "Internal"},
+   {"id": "usb1", "addr": "00:1B:DC:0F:AA:01", "hci": "hci1", "label": "CSR dongle"}],
+ "roles": {"ble_remote": "default", "hid_host": "usb1", "page": "usb1", "adv": "default"}}
+```
+
+- `id`: 1 to 8 of `a-z` and `0-9`, unique, up to four adapters. One must be `default`: its
+  instance keeps every file of a Hub with one adapter (link keys, default host, sockets), so the
+  pairings made before the file existed stay with it.
+- `addr`: the adapter's address, how `hub_btstack` finds its `hciN` (USB adapters do not always
+  come up in the same order). `hci` (`"hciN"` or `N`) is used when `addr` is left out or no
+  adapter has it, unless that `hciN` has another address. A named adapter that is not found is
+  never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
+  `BT_HCI_DEV` in the environment still wins over both.
+- `roles`: the adapter of each job. `ble_remote`: the Bluetooth LE remote (scan, pairing, its
+  keys). `hid_host`: the Hub as the keyboard, mouse or PS3 remote of hosts. `page`: `bt_page`,
+  waking a console with its controller's address (it needs a CSR, Broadcom, Cypress or Infineon
+  chip). `adv`: `adv` and `adv_listen`. A role left out goes to `default`.
+- A Bluetooth device in `config/devices.json` can name its own adapter with `"btAdapter": "<id>"`,
+  and the remote in `bt_remote_map.json` with `"remote": {"btAdapter": "<id>"}`; it wins over the
+  role. An id that is not an adapter is ignored. A host's link key belongs to the adapter it
+  paired with: a host moved to another adapter is paired again.
+
+No file, a file that is not valid (`hub_btstack` logs why) or a file with one adapter:
+one `hub_btstack`, on `hci0`, exactly as before.
+
+`hub_btstack --instance <id>` (or `BT_INSTANCE=<id>`) runs one adapter; without it, `default`.
+`hub_btstack --list-instances` prints the configured ids, one per line. An instance other than
+`default` keeps its own copy of each file: `-<id>` before the extension in `/tmp`
+(`/tmp/hub_btstack-usb1.sock`, `/tmp/hub_btstack_status-usb1.json`, `/tmp/bthid_input-usb1`,
+`/tmp/hub-btstack-usb1.log`) and `/data/harmony/bt/<id>/` for the files of `/data/harmony`
+(`btstack_keys.tlv`, `bthid_host_target`, `bt_host_profiles`, `bt_remote_target`,
+`bt_bd_addr.conf`). An instance only reconnects the hosts routed to it, and only the instance
+with the BLE remote looks for it. With more than one adapter the status file (6.1) also has
+`instance`, `hci`, `addr` (the controller's address), `manufacturer` (its company id, `-1` before
+the controller is up) and `roles` (a list), and the replies say whose they are (6.9).
 
 ---
 
