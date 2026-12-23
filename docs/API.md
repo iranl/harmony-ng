@@ -5505,7 +5505,10 @@ only on its release gives one `"tap"` with `"long"`). Calls of
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
 that `slot`, for its tap, press and release. `slot` is present only for a key of an RF remote or
-of a slot. The device command a key results in
+of a slot. `screenButton` is present only for an on-screen button of a touchscreen remote that is
+held (a tap gives no button event): its position, from 0, in the list the remote shows (the
+activity's buttons or its favorites, or the commands of a device page). `button` is then the
+command's name, which can be the same as a key's. The device command a key results in
 also gives a `device_command` event (10.13g).
 ```json
 {

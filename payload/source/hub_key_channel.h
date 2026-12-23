@@ -19,6 +19,10 @@
  * that matches no command of the device is logged once. action "tap" is a screen button or
  * a device page command of a touchscreen remote: the device command once, no button event.
  *
+ * screenButton is the position of an on-screen button, in the list the remote shows (the activity's
+ * buttons or favorites, or a device page): button is then the command's name, not a key's. A
+ * physical key has none.
+ *
  * hub_daemon sends the device command and gives the button event, as POST /api/ir-send and
  * POST /api/button-press do, without the gaps between commands that sequences get
  * (interDeviceDelay, interKeyDelay, holdInterKeyDelay). A press or hold older than HUB_KEY_STALE_MS is skipped:

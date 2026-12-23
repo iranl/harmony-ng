@@ -1936,6 +1936,8 @@ static void key_channel_handle(const char *msg) {
     int ir_toggle = (ir_sent && cJSON_IsNumber(j)) ? (j->valueint ? 1 : 0) : -1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "screenButton");
+    int screen_btn = (j && cJSON_IsNumber(j) && j->valueint >= 0) ? j->valueint : -1;
     /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
      * kept until the send is done */
     j = cJSON_GetObjectItemCaseSensitive(o, "value");
@@ -2025,6 +2027,7 @@ static void key_channel_handle(const char *msg) {
             cJSON_AddStringToObject(ev, "button", button);
             cJSON_AddStringToObject(ev, "action", action);
             cJSON_AddStringToObject(ev, "source", "remote_rf");
+            if (screen_btn >= 0) cJSON_AddNumberToObject(ev, "screenButton", screen_btn);
             if (dev[0]) cJSON_AddStringToObject(ev, "deviceId", dev);
             if (cmd[0]) cJSON_AddStringToObject(ev, "command", cmd);
             if (press_type[0]) cJSON_AddStringToObject(ev, "pressType", press_type);
