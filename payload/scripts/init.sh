@@ -160,7 +160,7 @@ elif [ -f /data/harmony/install_switch ]; then
   done < /data/harmony/install_switch
 fi
 if [ -n "$SWITCH_UNFINISHED" ]; then
-  echo "$(date) The files of the last update could not all be put in place: no Hub service is started. Restart the Hub to try again, or deploy a release from a PC (build/deploy_hub.py)." >> "$LOG"
+  echo "$(date) The files of the last update could not all be put in place: no Hub service is started. Over SSH, check that /data is neither full nor read-only (df /data, mount, dmesg; the lines above may name the file), then restart the Hub, which tries again." >> "$LOG"
   echo "init.sh: the last update is half installed: no Hub service started" > /dev/kmsg 2>/dev/null || true
 fi
 echo "$$" > /tmp/harmony_watchdog.pid
