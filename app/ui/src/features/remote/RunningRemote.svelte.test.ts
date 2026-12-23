@@ -89,7 +89,9 @@ function setup({
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, inventory, router, sends, user: userEvent.setup() };
+  /** Another client's save. */
+  const store = (next: RemoteLayouts) => (layouts = next);
+  return { ...harness, inventory, router, sends, store, user: userEvent.setup() };
 }
 
 /** A window this wide, and tall enough not to be a phone on its side; jsdom has no media queries. */
@@ -1076,6 +1078,7 @@ describe('the on-screen buttons editor', () => {
   const tvPower = { deviceId: tv.id, command: 'PowerToggle', label: 'TV power' };
   const mute = { deviceId: receiver.id, command: 'Mute', label: 'MUTE' };
   const toggle = { deviceId: lamp.id, command: 'Toggle', label: 'Lamp' };
+  const lampOn = { deviceId: lamp.id, command: 'Toggle', label: 'Light' };
   const gridOf = (...buttons: (LayoutButton | null)[]) => [
     ...buttons,
     ...Array<null>(40 - buttons.length).fill(null),
@@ -1569,6 +1572,68 @@ describe('the on-screen buttons editor', () => {
     const labels = layouts.activity_1101.grid.flatMap((cell) => cell?.label ?? []);
     expect(labels).toEqual(expect.arrayContaining(playback));
     expect(layouts.activity_1101.grid.some((cell) => cell?.command === 'Toggle')).toBe(true);
+  });
+
+  describe('a layout changed elsewhere', () => {
+    const mine = { ok: true, layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } } };
+    const theirs = {
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(mute, tvPower, lampOn) } },
+    };
+    const notice = () => within(editor()).queryByText(/^These buttons were changed elsewhere/);
+    const question = () =>
+      screen.findByRole('alertdialog', { name: 'Replace the change made elsewhere?' });
+
+    /** The editor with "Lamp" removed, and another client's save, named by the Hub or not. */
+    async function changedWhileEditing(named: boolean) {
+      const harness = await openEditor(mine);
+      await harness.user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+      await harness.user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+      harness.store(theirs);
+      if (named) {
+        harness.push({
+          configChanged: { type: 'config_changed', files: ['remote_layouts'], seq: 2, ts: 2 },
+        });
+        await vi.waitFor(() => expect(notice()).toBeInTheDocument());
+      }
+      return harness;
+    }
+
+    it('says so before Save, and Reload takes the Hub’s', async () => {
+      const { http, user } = await changedWhileEditing(true);
+      expect(rows()).toEqual(['TV power Living Room TV › PowerToggle']);
+
+      await user.click(within(editor()).getByRole('button', { name: 'Reload' }));
+      await vi.waitFor(() => expect(notice()).toBeNull());
+      expect(rows()).toHaveLength(2);
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+      expect(saved(http)).toEqual([]);
+    });
+
+    // An older Hub names nothing: the save finds out by itself (docs/API.md 10.10).
+    it.each([
+      ['a Hub that names the file', true],
+      ['an older Hub', false],
+    ])('asks before Save replaces it, on %s', async (_hub, named) => {
+      const { http, user } = await changedWhileEditing(named);
+      expect(notice() !== null).toBe(named);
+      const save = within(editor()).getByRole('button', { name: 'Save to the Hub' });
+
+      await user.click(save);
+      await user.click(within(await question()).getByRole('button', { name: 'Keep editing' }));
+      expect(saved(http)).toEqual([]);
+      expect(rows()).toEqual(['TV power Living Room TV › PowerToggle']);
+      await vi.waitFor(() => expect(notice()).toBeInTheDocument());
+
+      await user.click(save);
+      await user.click(within(await question()).getByRole('button', { name: 'Replace' }));
+      await vi.waitFor(() =>
+        expect(saved(http)).toEqual([
+          { ok: true, layouts: { activity_1101: { grid: gridOf(tvPower) } } },
+        ]),
+      );
+      await vi.waitFor(() => expect(notice()).toBeNull());
+    });
   });
 
   it('says More keys shows the default buttons once none is left', async () => {
