@@ -105,6 +105,11 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
     if (v->pin_reason) put_str(f, v->pin_reason);
     else fprintf(f, "null");
     fprintf(f, "},\n");
+    if (v->classic_input_addr[0] || v->classic_input_pairing) {
+        fprintf(f, "  \"classic_input\": {\"scoped_mapping\": true, \"addr\": "); put_str(f, v->classic_input_addr);
+        fprintf(f, ", \"connected\": %s, \"pairing\": %s},\n", v->classic_input_connected ? "true" : "false",
+                v->classic_input_pairing ? "true" : "false");
+    }
     fprintf(f, "  \"hosts\": [\n");
     for (int i = 0; i < v->nhosts && i < BT_STATUS_MAX_HOSTS; i++) {
         const bt_status_host_t *h = &v->hosts[i];

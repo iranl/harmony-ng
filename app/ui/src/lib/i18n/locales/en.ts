@@ -1059,7 +1059,7 @@ const en = {
       'Stored script: {script}. The Hub does not run scripts from remote keys: choose another action.',
     preset_navigation: 'Navigation and volume from a device',
     preset_navigation_detail:
-      "The arrows, OK, Back, volume, channel and playback keys take the device's commands of the same names.",
+      "The arrows, OK, Back, volume, channel, playback and color keys take the device's commands of the same names.",
     preset_numbers: 'Number keys from a device',
     preset_numbers_detail: "0 to 9, the dash and Enter take the device's digit commands.",
     preset_device: 'Device',
@@ -2487,7 +2487,19 @@ const en = {
     unchanged: 'The update ended, but the Hub still runs version {version}.',
     repair_failed: 'The system is still not written: install the update again.',
     failed: 'The update failed: {error}',
+    rolled_back: 'Version {version} did not work: back to {to}.',
+    rolled_back_hub_daemon: 'The Hub software did not start or stopped answering.',
+    rolled_back_hub_rf: 'The part that talks to the Harmony remotes did not work.',
+    rolled_back_hub_btstack: 'Bluetooth did not work.',
+    rolled_back_restarts: 'A part of the Hub software kept restarting.',
+    rolled_back_starts:
+      'The Hub was started three times before the new version had worked for long enough.',
+    rolled_back_unknown: 'The new version did not work properly.',
+    rolled_back_lost:
+      'The Hub went back by itself. Settings, accounts and passwords changed after the update are as they were before it. Pair again any Bluetooth device or remote you paired since.',
     timed_out: 'The Hub has not finished the update: check it, then restart it if needed.',
+    restart_timed_out:
+      'The Hub has not come back yet. Wait about ten more minutes, as it may go back to the previous version by itself, and only then restart it.',
     no_restart: 'The Hub did not start the update.',
   },
   updates: {
@@ -2511,6 +2523,7 @@ const en = {
     skipped_kernel6: 'Needs Linux 6.18 over USB first',
     skipped_bundle: 'Installs with the release bundle only',
     skipped_sign_in: 'Turn sign-in on to install plugins',
+    skipped_rolled_back: 'Did not work last time',
     rebuild: 'Rebuild for this Hub',
     available: 'Update available',
     update: 'Update',
@@ -2538,6 +2551,7 @@ const en = {
     stopped: 'Stopped at {name}',
     in_order: 'Update everything in order',
     nothing: 'Everything is up to date.',
+    nothing_new: 'No other update to install.',
     carry_on: 'Carry on',
     update_all: 'Update all',
     group_hub: '1 · Hub',

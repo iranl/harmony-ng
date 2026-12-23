@@ -307,6 +307,9 @@ static void touch_released(void) {
     /* An evdev read burst can include movement and lift. Present the
      * newest pending position while the finger still owns the page. */
     if (s_page_drag && g_screen_dirty) render_screen();
+    /* A tap quicker than the press delay: show the press now, while the finger still counts as
+     * down, so the release ink after the action shows which row or key acted */
+    if (!s_page_drag && !s_touch_swallowed && ui_press_show_for_tap()) render_screen();
     g_touch_is_down = false;
     g_touch_need_down_latch = false;
     ui_press_cancel();
@@ -762,6 +765,9 @@ int main(int argc, char **argv) {
             /* wake when the send indicator goes out or turns back from red */
             int tx_ms = link_tx_next_ms(get_monotonic_ms());
             if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
+            /* and when a still finger's press highlight is due */
+            int press_ms = ui_press_wait_ms(get_monotonic_ms());
+            if (press_ms >= 0 && press_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(press_ms * 1000);
         } else {
             in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
@@ -774,6 +780,7 @@ int main(int argc, char **argv) {
         }
 
         uint64_t now_ms = get_monotonic_ms();
+        ui_press_tick(now_ms);
         remote_wdt_ping();
         if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
