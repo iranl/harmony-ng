@@ -270,7 +270,8 @@ bool remote_on_external_power(void) {
     if (!fp) return false; /* unknown: restart in place, which works on any power source */
     if (fscanf(fp, "%15s", psrc) != 1) psrc[0] = '\0';
     fclose(fp);
-    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0;
+    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0 ||
+           strcmp(psrc, "wall_adapter") == 0 || strcmp(psrc, "usb_charge") == 0;
 }
 
 void get_cpu_freq_status(char *out, size_t max_len) {
@@ -865,6 +866,7 @@ void *power_manager(void *arg) {
                         pthread_mutex_unlock(&s_batt_lock);
                         g_wake_requested = 1;
                     } else {
+                        g_screen_dirty = true; /* no second wake, but the Restart remote page shows the source */
                         strncpy(s_last_dock_psrc, psrc, sizeof(s_last_dock_psrc) - 1);
                     }
                 }

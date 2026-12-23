@@ -451,7 +451,8 @@ static void render_settings_factory_reset(void) {
 static void render_settings_reboot(void) {
     settings_message(tr(STR_REBOOT_REMOTE), tr(STR_DETAIL_RESTART_REMOTE_CLEANLY),
                      tr(STR_DETAIL_SAVED_CONFIGS_AND_PAIRED_HUB), tr(STR_DETAIL_CONNECTION_WILL_BE_RESTORED),
-                     tr(STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS), RGB_TEXT_MUTED);
+                     tr(remote_on_external_power() ? STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS
+                                                   : STR_DETAIL_BATTERY_NO_FULL_RESTART), RGB_TEXT_MUTED);
     settings_decision(tr(STR_REBOOT_REMOTE_NOW), RGB_TEAL);
 }
 
