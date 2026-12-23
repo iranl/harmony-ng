@@ -103,6 +103,14 @@ export function savedKeyLabel(
   return isRoleCommand(role, command.name) ? undefined : command.name;
 }
 
+/** Whether a cell is the key of its slot: saved as that key, or sending one of its commands. */
+function isKeyCell(button: LayoutButton, slot: number, role: KeyRole): boolean {
+  return (
+    LEGACY_SLOT_ROLES.get(slot) === role &&
+    (button[KEYPAD_KEY] === role || isRoleCommand(role, button.command))
+  );
+}
+
 /**
  * The keys a saved grid changes: a cell in a key's slot that the editor saved as that key, even
  * one like the legacy default's (which picks devices its own way), or one that is not the
@@ -120,8 +128,8 @@ export function savedKeypadKeys(
   for (const [role, slot] of EDITABLE_KEYS) {
     const button = grid[slot];
     if (!button) continue;
-    const changed = !keypadCell(button, slot) && isRoleCommand(role, button.command);
-    if (button[KEYPAD_KEY] !== role && !changed) continue;
+    if (keypadCell(button, slot) && button[KEYPAD_KEY] !== role) continue;
+    if (!isKeyCell(button, slot, role)) continue;
     const binding = savedKey(button, devices)?.binding;
     if (!binding) continue;
     const label = savedKeyLabel(role, slot, button, binding.command);
@@ -156,13 +164,24 @@ export interface OnScreenOptions {
 const shownDefaults = (split: boolean): KeyRole[] =>
   DEFAULT_ON_SCREEN.filter((role) => !split || (role !== 'replay' && role !== 'skip'));
 
+/** Whether a button that sends what a key does has a name or a colour the legacy default gives none. */
+function isPersonal({ label, command, variant }: LayoutButton, role: KeyRole): boolean {
+  const usual = legacyCaption(EDITABLE_KEYS.get(role) ?? -1);
+  const name = label?.trim();
+  return (
+    (!!name && name !== usual?.label && name !== command) ||
+    (tintOf(variant) !== undefined && variant !== usual?.variant)
+  );
+}
+
 /**
  * The slots of a saved grid that are on-screen buttons: those whose device and command are still
  * on the Hub (UI_INVENTORY 3.13), in their order.
  *
  * A layout saved by the legacy remote is the whole remote, keypad included
- * (engine_base.js `generateDefaultLayout`): a button that sends what a key of the keypad, of
- * More keys or a colour key sends already is left out, so the buttons the user added remain.
+ * (engine_base.js `generateDefaultLayout`): a cell that is the key of its slot is left out, and one
+ * that only repeats a key the remote has. A button with a name or a colour of the user's stays,
+ * whatever it sends.
  */
 export function onScreenSlots(
   grid: readonly (LayoutButton | null | undefined)[],
@@ -172,14 +191,20 @@ export function onScreenSlots(
 ): number[] {
   // Every role has a key of its own but the defaults shown, and Power: the header's Power ends
   // the activity.
-  const defaults = shownDefaults(split);
-  const placed = (Object.keys(bindings) as KeyRole[])
-    .filter((role) => role !== 'power' && !defaults.includes(role))
-    .flatMap((role) => bindings[role] ?? []);
+  const buttons: readonly KeyRole[] = ['power', ...shownDefaults(split)];
+  const placed = (Object.keys(bindings) as KeyRole[]).filter(
+    (role) => bindings[role] && !buttons.includes(role),
+  );
   return grid.flatMap((button, slot) => {
     const binding =
       button && !keypadCell(button, slot) ? savedKey(button, devices)?.binding : undefined;
-    return binding && !placed.some((other) => sameCommand(binding, other)) ? [slot] : [];
+    if (!button || !binding) return [];
+    const isKey = placed.some(
+      (role) =>
+        sameCommand(binding, bindings[role]!) &&
+        (isKeyCell(button, slot, role) || !isPersonal(button, role)),
+    );
+    return isKey ? [] : [slot];
   });
 }
 

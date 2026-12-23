@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
-import { lamp, receiver, remoteDevicesFixture, streamer, tv } from '../../test/fixtures/remote';
+import type { Device } from '../../lib/services/types';
+import {
+  lamp,
+  receiver,
+  remoteDevicesFixture,
+  setTopBox,
+  streamer,
+  tv,
+} from '../../test/fixtures/remote';
 import { bindKeys } from './keys';
 import { EDITABLE_KEYS } from './layout';
 import { asKey, legacyKeypadCell } from './layout-edit';
@@ -107,6 +115,61 @@ describe('the web remote’s layout', () => {
     expect(buttons.keys.map((key) => key?.label).indexOf('Console')).toBeLessThan(
       buttons.keys.map((key) => key?.label).indexOf('TV power'),
     );
+  });
+
+  it('keeps every button of a full, customised legacy layout, in its order', () => {
+    // All 40 places filled: scenes, the Guide key renamed in its place, two buttons that send
+    // what keys of the remote send.
+    const scenes = Array.from({ length: 40 }, (_, slot) => `Scene ${slot}`);
+    const box: Device = { ...setTopBox, commands: scenes.map((name) => ({ name })) };
+    const colours = [undefined, 'primary', 'accent', 'warning', 'danger'];
+    const tints = [undefined, 'blue', 'green', 'yellow', 'red'];
+    const grid = scenes.map((command, slot) => ({
+      deviceId: box.id,
+      command,
+      label: `Name ${slot}`,
+      variant: colours[slot % 5],
+      holdRepeat: slot % 2 === 0,
+    }));
+    const guide = slotOf('guide');
+    grid[guide] = { ...grid[guide]!, deviceId: tv.id, command: 'Guide', variant: 'danger' };
+    grid[9] = { ...grid[9]!, deviceId: receiver.id, command: 'Mute' };
+    grid[31] = { ...grid[31]!, deviceId: tv.id, command: 'Guide' };
+
+    const layouts = { activity_1: { grid } };
+    const before = structuredClone(layouts);
+    const remote = remoteOf(layouts, { ...source, devices: [...remoteDevicesFixture, box] });
+
+    const buttons = remote.sections.at(-1)!;
+    expect(buttons.title).toBe('On-screen buttons');
+    expect(
+      buttons.keys.map((key) => ({
+        deviceId: key?.binding?.device.id,
+        command: key?.binding?.command.name,
+        label: key?.label,
+        tint: key?.tint,
+        repeats: key?.repeats,
+      })),
+    ).toEqual(
+      grid
+        .map(({ deviceId, command, label, holdRepeat }, slot) => ({
+          deviceId,
+          command,
+          label,
+          tint: tints[slot % 5],
+          repeats: holdRepeat,
+        }))
+        .filter((_, slot) => slot !== guide),
+    );
+    // The renamed key is in its section, among the app's own; the legacy layout is as it was.
+    expect(shown(remote).slice(0, -1)).toEqual(
+      DEFAULT.slice(0, -1).map((section) => section.replace('Guide', `Name ${guide}`)),
+    );
+    expect(remote.key('guide')).toMatchObject({
+      tint: 'red',
+      binding: { device: tv, command: { name: 'Guide' } },
+    });
+    expect(layouts).toEqual(before);
   });
 
   it('gives a changed key no colour when it has the style of its legacy slot', () => {

@@ -1501,13 +1501,13 @@ describe('the on-screen buttons editor', () => {
     expect(within(sheet).getByLabelText('Hold to repeat')).toHaveDisplayValue(
       'As the command says (one press)',
     );
-    // Guide has a key of its own in More keys: the button would not show.
+    // Guide has a key of its own: without a name of the user's, the button would not show.
+    await user.clear(within(sheet).getByLabelText('Label'));
     await user.selectOptions(within(sheet).getByLabelText('Command'), 'Guide');
     expect(within(sheet).getByText(/^The keypad already has this key/)).toBeInTheDocument();
     await user.selectOptions(within(sheet).getByLabelText('Target device'), 'AV Receiver');
     await user.selectOptions(within(sheet).getByLabelText('Command'), 'InputHdmi1');
     expect(within(sheet).queryByText(/^The keypad already has this key/)).toBeNull();
-    await user.clear(within(sheet).getByLabelText('Label'));
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(rows()).toEqual(['Lamp Lamp › Toggle', 'InputHdmi1 AV Receiver › InputHdmi1']);
 

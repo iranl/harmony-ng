@@ -121,7 +121,7 @@ export function webLayout(
 /**
  * The layout made for the user: the keys the devices have a command for, in the app's sections.
  * From a legacy layout, a key it changed keeps its command, name and colour, and its on-screen
- * buttons take the place of the default ones.
+ * buttons take the place of the default ones, and of an unchanged key that sends the same.
  */
 function madeLayout(
   { bindings, devices, keypadCell }: LayoutSource,
@@ -143,7 +143,9 @@ function madeLayout(
         : roles
             .filter((role) => {
               const binding = keys[role];
-              return binding && !sent.some((other) => sameCommand(other, binding));
+              return (
+                binding && (changed[role] || !sent.some((other) => sameCommand(other, binding)))
+              );
             })
             .map(cell),
   }));
