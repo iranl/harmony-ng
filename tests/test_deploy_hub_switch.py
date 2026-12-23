@@ -385,7 +385,7 @@ class DeploySwitch(unittest.TestCase):
 
     def test_file_that_cannot_be_renamed(self):
         """The services do not start on a mix; the Hub's restart finishes the switch"""
-        self.write(self.root / "stub" / "mv", '#!/bin/sh\ncase "$*" in *hub_rf*) exit 1 ;; esac\nexec /bin/mv "$@"\n', 0o755)
+        self.write(self.root / "stub" / "mv", '#!/bin/sh\ncase "$*" in *hub_rf*) echo "mv: hub_rf: no" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n', 0o755)
         ok, out = self.deploy()
         self.assertFalse(ok, out)
         self.assertIsNone(self.at_restart)
@@ -393,6 +393,7 @@ class DeploySwitch(unittest.TestCase):
         # while it still cannot be renamed, a new deploy stops before it touches anything
         ok, out = self.deploy()
         self.assertFalse(ok, out)
+        self.assertIn("mv: hub_rf: no", out)
         self.assertEqual((self.scp, any("init.sh stop" in c for c in self.ssh)), ([], False))
         self.assertEqual(self.start(), "new")
         self.assertEqual((self.installed(), self.leftovers()), ("new", []))

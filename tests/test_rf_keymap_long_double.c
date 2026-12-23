@@ -63,6 +63,16 @@ int __wrap_http_post_local(int port, const char *path, const char *body) {
     return 200;
 }
 
+/* the long presses rf_keymap.c reported (rf_keymap_on_long_press) */
+static volatile int s_long_n;
+static uint8_t s_long_slot;
+static char s_long_button[32];
+static void on_long_press(uint8_t slot, const char *button) {
+    s_long_slot = slot;
+    snprintf(s_long_button, sizeof(s_long_button), "%s", button ? button : "(screen)");
+    s_long_n++;
+}
+
 static void write_file(const char *path, const char *text) {
     FILE *f = __real_fopen(path, "w");
     assert(f != NULL);
@@ -166,6 +176,8 @@ int main(void) {
     write_file(s_map_path, map_json);
     rf_keymap_invalidate_map(1);
 
+    rf_keymap_on_long_press(on_long_press);
+
     /* 1. Zero-latency fast path for VolumeUp (neither longPress nor doublePress) */
     clear_posts();
     dispatch_remote_button(1, "VolumeUp", "press", NULL);
@@ -177,6 +189,7 @@ int main(void) {
     drain_key_sock();
     assert(s_post_count == 2);
     assert(strstr(s_posts[1].body, "\"action\":\"release\"") != NULL);
+    assert(s_long_n == 0); /* a key without a long press */
     printf("[+] 1. Zero-latency fast path verified.\n");
 
     /* 2. Long press disambiguation on VolumeMute (threshold 400 ms) */
@@ -185,16 +198,23 @@ int main(void) {
     dispatch_remote_button(1, "VolumeMute", "press", NULL);
     drain_key_sock();
     assert(s_post_count == 0); /* deferred while PendingPress */
+    s_now_ms = 2390;
+    rf_keymap_tick_disambig();
+    assert(s_long_n == 0); /* not before the threshold */
     s_now_ms = 2410;
     rf_keymap_tick_disambig();
+    assert(s_long_n == 1 && s_long_slot == 1 && strcmp(s_long_button, "VolumeMute") == 0);
     drain_key_sock();
     assert(s_post_count == 1);
     assert(strstr(s_posts[0].body, "\"command\":\"SubwooferToggle\"") != NULL);
+    dispatch_remote_button(1, "VolumeMute", "hold", NULL);
+    assert(s_long_n == 1); /* once per long press: not for its holds, nor for its release */
     dispatch_remote_button(1, "VolumeMute", "release", NULL);
+    assert(s_long_n == 1);
     drain_key_sock();
-    assert(s_post_count == 2);
-    assert(strstr(s_posts[1].body, "\"command\":\"SubwooferToggle\"") != NULL);
-    assert(strstr(s_posts[1].body, "\"action\":\"release\"") != NULL);
+    assert(s_post_count == 3);
+    assert(strstr(s_posts[2].body, "\"command\":\"SubwooferToggle\"") != NULL);
+    assert(strstr(s_posts[2].body, "\"action\":\"release\"") != NULL);
     printf("[+] 2. Long press threshold + release verified.\n");
 
     /* 3. Double press on VolumeMute within 250 ms vs single short tap after timeout */
@@ -224,6 +244,18 @@ int main(void) {
     drain_key_sock();
     assert(s_post_count == 1);
     assert(strstr(s_posts[0].body, "\"command\":\"Mute\"") != NULL);
+    assert(s_long_n == 1); /* a double press and a short tap report none */
+
+    /* let go past the threshold before the tick saw it: the long action runs, but no pulse:
+     * the key is up already */
+    clear_posts();
+    s_now_ms = 4500;
+    dispatch_remote_button(1, "VolumeMute", "press", NULL);
+    s_now_ms = 4950;
+    dispatch_remote_button(1, "VolumeMute", "release", NULL);
+    drain_key_sock();
+    assert(s_post_count == 1 && strstr(s_posts[0].body, "\"command\":\"SubwooferToggle\"") != NULL);
+    assert(s_long_n == 1);
     printf("[+] 3. Double press & deferred single short tap verified.\n");
 
     /* 4. On-screen button PRESS -> HOLD (triggers longPress) -> RELEASE via dispatch_worker */
@@ -240,10 +272,28 @@ int main(void) {
     assert(wait_posts(1) >= 1);
     assert(strstr(s_posts[0].body, "\"command\":\"LightsDim\"") != NULL);
     enqueue_remote_screen_button(1, "100", 0, 0, "release");
+    assert(wait_posts(3) == 3); /* press, hold, release */
+    /* told apart from a key: the button's position, on every event (#715) */
+    for (int i = 0; i < 3; i++) assert(strstr(s_posts[i].body, "\"screenButton\":0") != NULL);
+
+    /* a command held on a device page has its position too; a physical key has none */
+    clear_posts();
+    enqueue_remote_device_cmd_action(1, "1", "Menu", NULL, NULL, NULL, NULL, "press", 3);
+    enqueue_remote_device_cmd_action(1, "1", "Menu", NULL, NULL, NULL, NULL, "release", 3);
     assert(wait_posts(2) >= 2);
+    assert(strstr(s_posts[0].body, "\"button\":\"Menu\"") != NULL);
+    assert(strstr(s_posts[0].body, "\"screenButton\":3") != NULL);
+    assert(strstr(s_posts[1].body, "\"screenButton\":3") != NULL);
+    clear_posts();
+    enqueue_remote_button(1, "Menu", "press", NULL);
+    enqueue_remote_button(1, "Menu", "release", NULL);
+    assert(wait_posts(2) >= 2);
+    assert(strstr(s_posts[0].body, "\"button\":\"Menu\"") != NULL);
+    assert(strstr(s_posts[0].body, "screenButton") == NULL);
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);
     pthread_join(th, NULL);
+    assert(s_long_n == 2 && strcmp(s_long_button, "(screen)") == 0);
     printf("[+] 4. On-screen button PRESS/HOLD/RELEASE -> longPress verified.\n");
 
     /* 5. Screenless Companion PowerOffActivity & activity key longPress */

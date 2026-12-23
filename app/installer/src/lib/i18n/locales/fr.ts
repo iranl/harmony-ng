@@ -506,6 +506,8 @@ const fr: InstallerCatalog = {
         'Relancez l’installation : elle vérifie la télécommande et saute les étapes déjà faites.',
       remote_driver:
         'Installez le pilote (Windows demande les droits d’administrateur), puis relancez l’installation.',
+      remote_driver_manual:
+        'Windows n’a pas pu installer seul le pilote du réseau USB de la télécommande. Dans le Gestionnaire de périphériques, faites un clic droit sur la télécommande (un périphérique série USB ou port COM, ou un périphérique avec un signe d’avertissement), puis Mettre à jour le pilote > Parcourir mon poste de travail pour rechercher des pilotes > Choisir parmi une liste de pilotes disponibles sur mon ordinateur > Cartes réseau > Microsoft > Remote NDIS Compatible Device, et confirmez. Si la liste n’a pas Cartes réseau, utilisez Disque fourni et ouvrez C:\\Windows\\INF\\netrndis.inf. Relancez ensuite l’installation.',
       remote_no_ssh:
         'Lancez l’installation sur l’ordinateur qui a ouvert cette télécommande : il a sa clé SSH.',
       remote_address_windows:

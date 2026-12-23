@@ -29,6 +29,7 @@ import {
   transportBadge,
   commandTitle,
   haCommand,
+  hiddenDevices,
   haDetails,
   haKind,
   unsentReason,
@@ -46,6 +47,7 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+    expect(hiddenDevices(devices)).toEqual([projector]);
   });
 });
 

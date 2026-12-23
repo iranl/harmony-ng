@@ -38,6 +38,11 @@ rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
 int g_rf_dev_cmd_count = 0;
 int g_browse_dev = -1;
 int g_browse_sel = 0;
+/* Home Assistant devices in the device browser (remote_ui_devices.c): 0 the device list, 1 the
+   Home Assistant groups, 2 the devices of group g_browse_ha_group */
+int g_browse_ha = 0;
+int g_browse_ha_group = 0;
+bool g_ha_group_by_area = false; /* groups by the device's area, else by its group (the domain) */
 
 /* Store or replace a command; a retried chunk must not add a duplicate */
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {

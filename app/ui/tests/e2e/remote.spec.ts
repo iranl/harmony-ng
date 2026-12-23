@@ -4,6 +4,7 @@ import {
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
+import { pickCommand } from './support/pick-command.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
 const cards = (page: Page) => page.getByRole('list', { name: 'Activities' });
@@ -490,6 +491,37 @@ test('shows More keys beside the keypad on a wide window, and previews the key u
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
 });
 
+test('draws the colour of a saved on-screen button, at rest and under the mouse', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeHub(page, activityState('1001', 2));
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({
+      json: {
+        layouts: {
+          activity_1001: {
+            grid: [
+              { deviceId: '2001', command: 'Source', label: 'Plain' },
+              { deviceId: '2001', command: 'PowerToggle', label: 'Red', variant: 'danger' },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await page.goto('/#/remote');
+  const buttons = page.getByRole('region', { name: 'On-screen buttons' });
+  const face = (name: string) =>
+    buttons.getByRole('button', { name }).evaluate((key) => getComputedStyle(key).backgroundColor);
+
+  await expect(buttons.getByRole('button')).toHaveText(['Plain', 'Red']);
+  const [plain, red] = [await face('Plain'), await face('Red')];
+  expect(red).not.toBe(plain);
+  await buttons.getByRole('button', { name: 'Red' }).hover();
+  await expect.poll(() => face('Red')).not.toBe(red);
+});
+
 test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
   page,
 }) => {
@@ -502,7 +534,7 @@ test('edits the on-screen buttons of the running activity and saves them to the 
   await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
   await editor.getByRole('button', { name: 'Add a button' }).click();
   const sheet = page.getByRole('dialog', { name: 'New button' });
-  await sheet.getByLabel('Command').selectOption('PowerToggle');
+  await pickCommand(sheet, 'PowerToggle');
   await sheet.getByLabel('Label').fill('TV power');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await editor.getByRole('button', { name: 'Save to the Hub' }).click();
@@ -537,8 +569,7 @@ test('gives a keypad key another device in the editor, saves it, and the keypad 
   );
   await keys.getByRole('button', { name: /^Volume up/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
-  await sheet.getByLabel('Target device').selectOption('Living Room TV');
-  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await pickCommand(sheet, 'VolumeUp', 'Living Room TV');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
     'Living Room TV › VolumeUp · changed here',
@@ -566,8 +597,7 @@ test('gives Menu an MQTT command under a caption, saves it, and the key shows an
   const keys = page.getByRole('list', { name: 'Keypad keys' });
   await keys.getByRole('button', { name: /^Menu/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Key: Menu' });
-  await sheet.getByLabel('Target device').selectOption('Set-top Box');
-  await sheet.getByLabel('Command').selectOption('TVGuide');
+  await pickCommand(sheet, 'TVGuide', 'Set-top Box');
   await sheet.getByLabel('Label').fill('TV guide');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(keys.getByRole('button', { name: /^Menu/ })).toContainText(

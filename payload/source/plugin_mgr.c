@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "plugin_mgr.h"
 #include "plugin_stage.h"
+#include "plugin_defs.h"
 #include "atomic_file.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -537,9 +538,112 @@ static pid_t running_pid(const char *plugin_id) {
     return pid;
 }
 
+/* A remote plugin is data only: a report decoder the Hub publishes, never a process.
+ * Identified only by remote_definition (never by "kind": "remote" alone, so older executable
+ * plugins carrying that label keep running as processes). */
+static int is_remote_manifest(const cJSON *m) {
+    return cJSON_GetObjectItemCaseSensitive(m, "remote_definition") != NULL;
+}
+
+static cJSON *installed_manifest(const char *plugin_id) {
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%s/manifest.json", HARMONY_PLUGINS_DIR, plugin_id);
+    size_t len = 0;
+    char *text = read_file_text_alloc(path, 32768, &len);
+    cJSON *m = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    return m;
+}
+
+static int installed_remote(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int remote = m && is_remote_manifest(m);
+    cJSON_Delete(m);
+    return remote;
+}
+
+static int is_plugin_enabled(const char *plugin_id);
+static int is_stopped_by_request(const char *plugin_id);
+static int is_official_repo_url(const char *url);
+
+/* An output plugin is data only too: a device the Hub drives on its own transport (plugin_defs.h) */
+static int is_output_manifest(const cJSON *m) {
+    return cJSON_GetObjectItemCaseSensitive(m, "output_definition") != NULL;
+}
+
+static int installed_output(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int output = m && is_output_manifest(m);
+    cJSON_Delete(m);
+    return output;
+}
+
+/* The installed output plugins, for the key path: a key must not read a manifest. Every change of
+ * a plugin folder ends in output_ids_refresh(). */
+static pthread_mutex_t s_output_lock = PTHREAD_MUTEX_INITIALIZER;
+static char (*s_output_ids)[64];
+static int s_output_n;
+
+static int output_id_index_locked(const char *plugin_id) {
+    for (int i = 0; i < s_output_n; i++) {
+        if (strcmp(s_output_ids[i], plugin_id) == 0) return i;
+    }
+    return -1;
+}
+
+static void output_ids_refresh(const char *plugin_id) {
+    int output = installed_output(plugin_id);
+    pthread_mutex_lock(&s_output_lock);
+    int i = output_id_index_locked(plugin_id);
+    if (output && i < 0) {
+        char (*grown)[64] = realloc(s_output_ids, (size_t)(s_output_n + 1) * sizeof(*s_output_ids));
+        if (grown) {
+            s_output_ids = grown;
+            snprintf(s_output_ids[s_output_n++], sizeof(*s_output_ids), "%s", plugin_id);
+        }
+    } else if (!output && i >= 0) {
+        if (i != --s_output_n) memcpy(s_output_ids[i], s_output_ids[s_output_n], sizeof(*s_output_ids));
+    }
+    pthread_mutex_unlock(&s_output_lock);
+}
+
+/* The plugin whose decoder holds the Hub's one Classic HID input channel, "" when none does */
+static pthread_mutex_t s_classic_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void classic_owner(char *id, size_t cap) {
+    id[0] = '\0';
+    if (access(CLASSIC_INPUT_PATH, R_OK) != 0) return;
+    size_t len = 0;
+    char *text = read_file_text_alloc(CLASSIC_OWNER_PATH, 64, &len);
+    if (text && len < cap && is_safe_plugin_id(text)) memcpy(id, text, len + 1);
+    free(text);
+}
+
+static int classic_owned_by(const char *plugin_id) {
+    char owner[64];
+    classic_owner(owner, sizeof(owner));
+    return !strcmp(owner, plugin_id);
+}
+
 int plugin_mgr_is_running(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
+    if (installed_remote(plugin_id)) return classic_owned_by(plugin_id);
+    if (installed_output(plugin_id)) return is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id);
     return running_pid(plugin_id) > 0;
+}
+
+int plugin_mgr_output_plugin_state(const char *plugin_id) {
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    pthread_mutex_lock(&s_output_lock);
+    int output = output_id_index_locked(plugin_id) >= 0;
+    pthread_mutex_unlock(&s_output_lock);
+    if (!output) return 0;
+    return (is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id)) ? 1 : -1;
+}
+
+int plugin_mgr_classic_input(char *id, size_t cap) {
+    classic_owner(id, cap);
+    return id[0] != '\0';
 }
 
 static int is_plugin_enabled(const char *plugin_id) {
@@ -564,11 +668,18 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
     if (!busy_take(plugin_id)) return PLUGIN_ERR_BUSY;
     int rc;
     if (enabled) {
-        unlink(dis_path);
+        if (unlink(dis_path) != 0 && errno != ENOENT) {
+            busy_drop(plugin_id);
+            return -1;
+        }
         rc = do_start(plugin_id);
     } else {
         int fd = open(dis_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
+        if (fd < 0) {
+            busy_drop(plugin_id);
+            return -1;
+        }
+        close(fd);
         rc = do_stop(plugin_id);
         ipv6_marker_refresh();
     }
@@ -813,6 +924,50 @@ static int launch_confirmed(pid_t pid, int fd) {
     return 0;
 }
 
+/* The profile is the plugin. Never fork, even for a damaged on-disk manifest. One remote
+ * plugin holds the BD channel at a time. Another valid one is queued, not failed: its start
+ * succeeds without the channel (an install or update keeps it), it reports running false, and
+ * the watchdog gives it the channel once the holder stops. */
+static int start_classic_input(const char *plugin_id) {
+    if (!is_plugin_enabled(plugin_id)) return -1;
+    cJSON *m = installed_manifest(plugin_id);
+    remote_input_t profile;
+    int ok = m && plugin_mgr_platform_ok(m, NULL, 0) == 0 &&
+             plugin_mgr_version_ok(m, NULL, 0) == 0 && remote_input_parse(m, &profile);
+    cJSON_Delete(m);
+    if (!ok) return -1;
+    pthread_mutex_lock(&s_classic_lock);
+    char owner[64];
+    classic_owner(owner, sizeof(owner));
+    char marker[256];
+    stopped_marker_path(plugin_id, marker, sizeof(marker));
+    if (owner[0] && strcmp(owner, plugin_id)) {
+        pthread_mutex_unlock(&s_classic_lock);
+        unlink(marker);
+        printf("[*] Remote plugin '%s' waits: '%s' uses the Classic HID input channel\n",
+               plugin_id, owner);
+        return 0;
+    }
+    int rc = atomic_file_write(CLASSIC_INPUT_PATH, &profile, sizeof(profile)) == 0 &&
+             atomic_file_write(CLASSIC_OWNER_PATH, plugin_id, strlen(plugin_id)) == 0 ? 0 : -1;
+    if (rc) unlink(CLASSIC_INPUT_PATH);
+    pthread_mutex_unlock(&s_classic_lock);
+    if (rc) return -1;
+    unlink(marker);
+    return 0;
+}
+
+static int stop_classic_input(const char *plugin_id) {
+    int rc = 0;
+    pthread_mutex_lock(&s_classic_lock);
+    if (classic_owned_by(plugin_id)) {
+        rc = unlink(CLASSIC_INPUT_PATH) == 0 || errno == ENOENT ? 0 : -1;
+        unlink(CLASSIC_OWNER_PATH);
+    }
+    pthread_mutex_unlock(&s_classic_lock);
+    return rc;
+}
+
 /* Start and stop with the plugin's busy flag held by the caller */
 static int do_start(const char *plugin_id) {
     char plug_dir[256];
@@ -827,6 +982,17 @@ static int do_start(const char *plugin_id) {
                    plugin_id);
         }
         return -1;
+    }
+    if (installed_remote(plugin_id)) {
+        mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
+        return start_classic_input(plugin_id);
+    }
+    if (installed_output(plugin_id)) {
+        if (!is_plugin_enabled(plugin_id)) return -1;
+        char marker[256];
+        stopped_marker_path(plugin_id, marker, sizeof(marker));
+        unlink(marker);
+        return 0;
     }
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
@@ -1002,6 +1168,8 @@ static int do_stop(const char *plugin_id) {
     /* not installed: nothing to stop, and no marker left in /tmp for any id a client names */
     if (pid <= 0 && access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
     write_stopped_marker(plugin_id);
+    if (installed_remote(plugin_id)) return stop_classic_input(plugin_id);
+    if (installed_output(plugin_id)) return 0;
 
     char sock_path[128];
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
@@ -1118,7 +1286,11 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         return PLUGIN_ERR_BUSY;
     }
 
-    do_stop(plugin_id);
+    if (do_stop(plugin_id) != 0) {
+        busy_drop(plugin_id);
+        pthread_mutex_unlock(&s_install_lock);
+        return -1;
+    }
     {
         char leftover[300];
         snprintf(leftover, sizeof(leftover), "%s/.%s.new", HARMONY_PLUGINS_DIR, plugin_id);
@@ -1127,6 +1299,7 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         delete_dir_recursive(leftover);
     }
     delete_dir_recursive(plug_dir);
+    output_ids_refresh(plugin_id);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
 
@@ -1281,6 +1454,7 @@ write_failed:
     if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to stage the plugin files; the installed version is unchanged");
 done:
     if (rc != 0) delete_dir_recursive(new_dir);
+    output_ids_refresh(plug_id);
     busy_drop(plug_id);
     ipv6_marker_refresh();
     return rc;
@@ -1364,6 +1538,8 @@ int plugin_mgr_init(void) {
      * copies start meanwhile, as at a watchdog restart. */
     sweep_leftovers(NULL, 0);
     recover_replaced_dirs();
+    unlink(CLASSIC_INPUT_PATH);
+    unlink(CLASSIC_OWNER_PATH);
 
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
     if (!d) return 0;
@@ -1372,7 +1548,8 @@ int plugin_mgr_init(void) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
-        if (is_plugin_enabled(de->d_name)) {
+        output_ids_refresh(de->d_name);
+        if (is_plugin_enabled(de->d_name) && !plugin_mgr_is_running(de->d_name)) {
             plugin_mgr_start(de->d_name);
         }
     }
@@ -1381,6 +1558,8 @@ int plugin_mgr_init(void) {
 }
 
 void plugin_mgr_shutdown(void) {
+    unlink(CLASSIC_INPUT_PATH);
+    unlink(CLASSIC_OWNER_PATH);
     char ids[MAX_CHILDREN][64];
     pid_t pids[MAX_CHILDREN];
     int n = 0;
@@ -1478,6 +1657,14 @@ void plugin_mgr_watchdog_tick(void) {
         snprintf(pdir, sizeof(pdir), "%s/%s", HARMONY_PLUGINS_DIR, de->d_name);
         plugin_dir_platform(pdir, pf, sizeof(pf));
         if (!platform_ok(pf)) continue; /* needs an update; the installed list says so */
+        if (installed_remote(de->d_name)) {
+            /* data only: nothing crashes, and a second remote waits for the channel quietly */
+            char owner[64];
+            classic_owner(owner, sizeof(owner));
+            if (!owner[0]) plugin_mgr_start(de->d_name);
+            continue;
+        }
+        if (installed_output(de->d_name)) continue;
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
             /* ran a whole watchdog period: no longer counted as crashing */
@@ -1537,7 +1724,11 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddBoolToObject(p_obj, "enabled", enabled);
 
         pid_t pid = running_pid(de->d_name);
-        int running = (pid > 0);
+        int input = is_remote_manifest(manifest);
+        int output = is_output_manifest(manifest);
+        int running = input ? classic_owned_by(de->d_name)
+                    : output ? (enabled && !is_stopped_by_request(de->d_name)) : (pid > 0);
+        cJSON_AddStringToObject(p_obj, "kind", input ? "remote" : "device");
         cJSON_AddBoolToObject(p_obj, "running", running);
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
@@ -1545,7 +1736,7 @@ cJSON *plugin_mgr_get_installed_json(void) {
         int compatible = plugin_mgr_platform_ok(manifest, why, sizeof(why)) == 0;
         cJSON_AddBoolToObject(p_obj, "compatible", compatible);   /* false: not started, update it */
         if (!compatible) cJSON_AddStringToObject(p_obj, "incompatible_reason", why);
-        if (running) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
+        if (pid > 0) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
 
         cJSON *dev_def = cJSON_GetObjectItemCaseSensitive(manifest, "device_definition");
         if (dev_def) {
@@ -1710,6 +1901,69 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
     if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
+    if (is_remote_manifest(m)) {
+        remote_input_t profile;
+        if (!remote_input_parse(m, &profile)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Invalid or unsupported remote input profile");
+            return -1;
+        }
+        const cJSON *def = cJSON_GetObjectItemCaseSensitive(m, "remote_definition");
+        const cJSON *mapper = cJSON_GetObjectItemCaseSensitive(def, "mapper");
+        if (mapper) {
+            uint8_t version = 0;
+            const cJSON *j_img = cJSON_GetObjectItemCaseSensitive(mapper, "image");
+            if (!cJSON_IsObject(mapper) || !input_byte(mapper, "version", &version) || version != 1) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Missing or invalid remote image");
+                return -1;
+            }
+            if (j_img) {
+                const char *image = cJSON_GetStringValue(j_img);
+                if (!image || strlen(image) != 64 || strspn(image, "0123456789abcdef") != 64) {
+                    if (err_msg) snprintf(err_msg, err_msg_sz, "Missing or invalid remote image");
+                    return -1;
+                }
+            }
+        }
+        if (src_dir) {
+            DIR *dir = opendir(src_dir);
+            if (!dir) return -1;
+            struct dirent *de;
+            int extra = 0;
+            while ((de = readdir(dir))) {
+                if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+                    strcmp(de->d_name, "manifest.json")) extra = 1;
+            }
+            closedir(dir);
+            if (extra) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Remote input plugins contain only manifest.json");
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (is_output_manifest(m)) {
+        const char *why = NULL;
+        if (!output_definition_ok(m, &why)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "%s", why);
+            return -1;
+        }
+        if (src_dir) {
+            DIR *dir = opendir(src_dir);
+            if (!dir) return -1;
+            struct dirent *de;
+            int extra = 0;
+            while ((de = readdir(dir))) {
+                if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+                    strcmp(de->d_name, "manifest.json")) extra = 1;
+            }
+            closedir(dir);
+            if (extra) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Output plugins contain only manifest.json");
+                return -1;
+            }
+        }
+        return 0;
+    }
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
     if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring) ||
         !strcmp(j_ep->valuestring, "disabled") || !strncmp(j_ep->valuestring, "disabled/", 9)) {
@@ -2134,6 +2388,9 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             if (rc) rc = pm_fail(err_msg, err_msg_sz, (match == CATALOG_AMBIGUOUS || match == CATALOG_MIRRORED)
                                  ? AMBIGUOUS_RELEASE : "Plugin ID or version differs from the selected release");
             else rc = check_repository(plug_id, source_repo, err_msg, err_msg_sz);
+            if (rc == 0 && is_remote_manifest(manifest) && source_repo && source_repo[0] &&
+                !is_official_repo_url(source_repo))
+                rc = pm_fail(err_msg, err_msg_sz, "Remote plugins install only from the official Harmony-NG plugin catalog");
         }
         if (rc == 0)
             rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev, err_msg, err_msg_sz);
@@ -2275,6 +2532,11 @@ static int install_dev_raw_unlocked(const char *url, const char *expected_id,
         cJSON_Delete(manifest);
         delete_dir_recursive(tmp_dev);
         return -1;
+    }
+    if (is_remote_manifest(manifest) || is_output_manifest(manifest)) {
+        cJSON_Delete(manifest);
+        delete_dir_recursive(tmp_dev);
+        return pm_fail(err_msg, err_msg_sz, "Data-only plugins install from an archive");
     }
 
     char plug_id[64] = {0};
@@ -2620,14 +2882,37 @@ int plugin_mgr_remove_repository(const char *url) {
     return res;
 }
 
+static int is_official_repo_url(const char *url);
+
+/* Whatever its catalog entry says, a remote plugin from a repository must come from
+ * the official catalog (signed). A local upload, dev install, or checksum-pinned URL
+ * names no repository. */
+static int allowed_catalog_entry(const cJSON *entry) {
+    if (!cJSON_IsObject(entry) || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(entry, "id"))) return 0;
+    if (!is_remote_manifest(entry) && !input_string_is(entry, "kind", "remote")) return 1;
+    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
+    return is_official_repo_url(repo) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "verified"));
+}
+
 static cJSON *read_catalog_cache(const char *cache_path) {
     size_t flen = 0;
     char *cached = read_file_text_alloc(cache_path, FETCH_SMALL_MAX_BYTES * 4, &flen);
     if (!cached) return NULL;
     cJSON *c_root = cJSON_Parse(cached);
     free(cached);
-    cJSON *e = NULL;
-    cJSON_ArrayForEach(e, c_root) update_repo_field(e);
+    if (!cJSON_IsArray(c_root)) {
+        cJSON_Delete(c_root);
+        return NULL;
+    }
+    cJSON *entry = c_root->child;
+    while (entry) {
+        cJSON *next = entry->next;
+        update_repo_field(entry);
+        if (!allowed_catalog_entry(entry)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(c_root, entry));
+        }
+        entry = next;
+    }
     return c_root;
 }
 
@@ -2736,7 +3021,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             cJSON_DeleteItemFromObjectCaseSensitive(e, "verified");
                             cJSON_AddBoolToObject(e, "verified", verified);
                             apply_next_release(e);
-                            cJSON_AddItemToArray(catalog, e);
+                            if (allowed_catalog_entry(e)) cJSON_AddItemToArray(catalog, e);
+                            else cJSON_Delete(e);
                         }
                     }
                     cJSON_Delete(rjson);
@@ -2770,11 +3056,7 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     char *cat_str = cJSON_PrintUnformatted(catalog);
     if (cat_str) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
-        int fd = open(cache_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            write(fd, cat_str, strlen(cat_str));
-            close(fd);
-        }
+        (void)atomic_file_write_str(cache_path, cat_str);
         free(cat_str);
     }
 

@@ -192,7 +192,7 @@
       ? t('remote_map.source_reserved')
       : `${summary} (${t(SOURCE_LABELS[resolved.source])})`;
     return {
-      label: `${keyName(id)}: ${now}`,
+      label: `${keyName(id, model)}: ${now}`,
       source: resolved.source,
       bound: resolved.source === 'fixed' || isBound(resolved.binding),
       multi: Boolean(resolved.binding?.longPress || resolved.binding?.doublePress),
@@ -369,6 +369,7 @@
   <div class="side">
     <KeyPanel
       keyId={selected}
+      {model}
       resolved={resolve(selected)}
       {scope}
       reserved={reserved(selected)}
@@ -450,7 +451,7 @@
     ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
     : null}
   <BindingEditor
-    title={editing.item ? editing.key : keyName(editing.key)}
+    title={editing.item ? editing.key : keyName(editing.key, model)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
     pressDefault={editing.key === OFF_KEY && offIsKey && scope !== 'device' && none !== 'nothing'

@@ -3,7 +3,8 @@
 The role table of docs/API.md 11.5 against the running hub_daemon, for every route the sources and
 docs/openapi.yaml name and every method: without credentials each guarded route answers 401, and
 the "user" role gets 403 on exactly the methods and paths the table does not list. The same for
-the WebSocket actions of 11.5. A new route is covered without a change here; one an operator may
+the WebSocket actions of 11.5. The raw RF frame and the Wi-Fi scan, both admin only, are also
+asked for as an admin: the frame reaches hub_rf whole, an operator's never does. A new route is covered without a change here; one an operator may
 use needs its entry in the table.
 Clients bind to 127.0.0.2 (not trusted as loopback). Port 9204, private mock roots.
 """
@@ -16,6 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HTTP_TIMEOUT_S, REPO_ROOT, HubHarness, _http  # noqa: E402
+from test_backup_bundle_all import FakeHubRf  # noqa: E402
 
 PORT = 9204
 HOST = "127.0.0.2"
@@ -28,6 +30,7 @@ USERS = {"auth_enabled": True, "users": [
     {"username": "owner", "password": "pw-owner", "role": "admin"},
     {"username": "operator", "password": "pw-operator", "role": "user"}]}
 OPERATOR = {"Authorization": "Basic " + base64.b64encode(b"operator:pw-operator").decode()}
+ADMIN = {"Authorization": "Basic " + base64.b64encode(b"owner:pw-owner").decode()}
 
 WS_ALLOWED = {
     "ping", "get_state", "get_snapshot", "send_command", "ir_send", "cancel_commands", "start_activity",
@@ -124,11 +127,29 @@ def run_ws(hub):
     check(not wrong, "an operator's WebSocket actions", str(wrong))
 
 
+def run_admin(hub):
+    # no wpa_supplicant on ath0 here: the scan fails
+    reply = hub.http_get("/api/wifi-scan", headers=ADMIN)
+    check(reply == (200, {"ok": True, "networks": []}), "an admin's Wi-Fi scan that fails: no networks", str(reply))
+
+    rf = FakeHubRf()
+    if rf.srv is None:
+        print("  SKIP raw RF frame through hub_daemon (port 8092 in use)")
+        return
+    path = "/api/rf/send?hex=" + "5a" * 64  # the longest frame
+    refused, _ = hub.http_get(path, headers=OPERATOR)
+    check(refused == 403 and not rf.lines, "an operator's raw RF frame stops at hub_daemon", str((refused, rf.lines)))
+    hub.http_get(path, headers=ADMIN)
+    check(rf.lines == ["GET %s HTTP/1.1" % path], "an admin's raw RF frame reaches hub_rf whole", str(rf.lines))
+    rf.close()
+
+
 def main():
     print("[-] Roles per route and WebSocket action (docs/API.md 11.5)")
     with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
         run_rest(hub)
         run_ws(hub)
+        run_admin(hub)
         check(hub.http_get("/health")[0] == 200, "hub_daemon still answers")
     if failures:
         print("[!] %d failure(s): %s" % (len(failures), ", ".join(failures)))

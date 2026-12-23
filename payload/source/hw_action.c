@@ -1620,13 +1620,20 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
-    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
+    /* "PS3:<hex>" is a Classic HID output key for the paired host: Bluetooth only when the device
+     * has no plugin or its plugin is a data-only output plugin. A stopped or disabled output
+     * plugin refuses the send, like a stopped process plugin; process plugins are untouched. */
     if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
+        if (strncasecmp(keycode_str, "PS3:", 4) == 0 && is_plugin && plugin_id[0]) {
+            int out_state = plugin_mgr_output_plugin_state(plugin_id);
+            if (out_state < 0) return -1;
+            if (out_state > 0) is_plugin = 0;
+        }
     }
 
     int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;
@@ -2122,6 +2129,34 @@ int hw_device_command_ha_check_ref(const char *target, int match_mode,
     }
     release_device_list(&snap);
     return rc;
+}
+
+int hw_device_command_for_keycode(const char *target, const char *keycode,
+                                  char *name, size_t name_len, char *id, size_t id_len) {
+    if (name_len) name[0] = '\0';
+    if (id_len) id[0] = '\0';
+    if (!target || !target[0] || !keycode || !keycode[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int found = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, 1, NULL, 0) : NULL;
+    const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cmds) {
+        const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"));
+        if (!k || !k[0]) k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "raw"));
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+        if (!k || !n || !n[0] || strcasecmp(k, keycode) != 0) continue;
+        snprintf(name, name_len, "%s", n);
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+        if (cid) snprintf(id, id_len, "%s", cid);
+        found = 1;
+        break;
+    }
+    release_device_list(&snap);
+    return found;
 }
 
 int hw_device_command_ha_class_ref(const char *target, int match_mode,

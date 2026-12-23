@@ -31,6 +31,7 @@
 
 int g_log_level = 3;
 extern int g_dry_run;
+int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* Track dispatched commands chronologically */
 typedef struct {

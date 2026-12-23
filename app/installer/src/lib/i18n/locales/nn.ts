@@ -500,6 +500,8 @@ const nn: InstallerCatalog = {
         'Køyr installasjonen på nytt: han kontrollerer fjernkontrollen og hoppar over stega som alt er gjorde.',
       remote_driver:
         'Installer drivaren (Windows ber om administratorrettar), og køyr så installasjonen på nytt.',
+      remote_driver_manual:
+        'Windows klarte ikkje å installere drivaren for USB-nettverket til fjernkontrollen sjølv. I Einingshandsaming høgreklikkar du fjernkontrollen (ei seriell USB-eining eller COM-port, eller ei eining med eit varselsymbol), og vel Oppdater drivar > Søk etter drivarar på datamaskina > La meg velje frå ei liste over tilgjengelege drivarar på datamaskina > Nettverkskort > Microsoft > Remote NDIS Compatible Device, og stadfestar. Har lista ikkje Nettverkskort, brukar du Har diskett og opnar C:\\Windows\\INF\\netrndis.inf. Køyr så installasjonen på nytt.',
       remote_no_ssh:
         'Køyr installasjonen på datamaskina som opna denne fjernkontrollen: ho har SSH-nøkkelen.',
       remote_address_windows:

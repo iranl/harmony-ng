@@ -18,11 +18,13 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import { summarizeBinding, type MappingScope, type Names } from './button-map';
   import { isBound, type ResolvedBinding } from './binding-source';
-  import { keyName } from './remote-drawings';
+  import { keyName, type RemoteModel } from './remote-drawings';
 
   /** The selected key: what it does in the page's context, where that comes from, and Edit. */
   interface Props {
     keyId: string;
+    /** The remote of the page's slot: it decides what the home control keys are called. */
+    model: RemoteModel;
     resolved: ResolvedBinding;
     scope: MappingScope;
     reserved: boolean;
@@ -34,7 +36,7 @@
     onedit: () => void;
   }
 
-  let { keyId, resolved, scope, reserved, editable, tap, names, onedit }: Props = $props();
+  let { keyId, model, resolved, scope, reserved, editable, tap, names, onedit }: Props = $props();
 
   const titleId = $props.id();
 
@@ -64,7 +66,7 @@
 
 <section class="panel" aria-labelledby={titleId}>
   <div class="head">
-    <h3 id={titleId}>{keyName(keyId)}</h3>
+    <h3 id={titleId}>{keyName(keyId, model)}</h3>
     <Badge label={t(reserved ? 'remote_map.source_reserved' : SOURCE_LABELS[resolved.source])} />
   </div>
   <p class="now">{now}</p>
