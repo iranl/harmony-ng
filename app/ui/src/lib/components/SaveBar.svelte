@@ -20,6 +20,8 @@
     locked?: boolean;
     /** The other buttons, given whether they are off. */
     secondary?: Snippet<[off: boolean]>;
+    /** The id of the form's title, when the page has several bars (Button's `context`). */
+    context?: string;
     onsave: () => void;
   }
 
@@ -30,6 +32,7 @@
     problem,
     locked = false,
     secondary,
+    context,
     onsave,
   }: Props = $props();
 
@@ -38,12 +41,15 @@
 
 <!-- It sticks to the bottom of the window: a snackbar there would hide its buttons. -->
 <div class="save-bar" {@attach keepSnackbarAbove()}>
-  {#if problem && dirty}
-    <p class="problem">{problem}</p>
-  {/if}
+  <!-- Always there, so that a problem which turns Save off is announced. -->
+  <div aria-live="polite">
+    {#if problem && dirty}
+      <p class="problem">{problem}</p>
+    {/if}
+  </div>
   <div class="actions">
     {@render secondary?.(blocked || saving)}
-    <Button disabled={blocked} loading={saving} onclick={onsave}>{label}</Button>
+    <Button {context} disabled={blocked} loading={saving} onclick={onsave}>{label}</Button>
   </div>
 </div>
 

@@ -47,6 +47,10 @@ const fr: Catalog = {
     capture_monitor: 'Moniteur de capture',
     bt_keyboard: 'Clavier Bluetooth',
   },
+  stepper: {
+    less: 'Moins : {label}',
+    more: 'Plus : {label}',
+  },
   actions: {
     save: 'Enregistrer',
     cancel: 'Annuler',
@@ -2110,8 +2114,6 @@ const fr: Catalog = {
     repeat_per_hold: 'Un pas par maintien',
     repeat_per_hold_detail:
       'Une touche maintenue renvoie la commande à chaque battement de la télécommande, avec une pause entre deux, au lieu d’un signal continu. Pour un volume qui monte trop vite quand on maintient la touche.',
-    less: 'Moins',
-    more: 'Plus',
     state: 'État',
     state_source: 'D’où vient son état',
     state_assumed: 'Aucune : le Hub le déduit de ce qu’il a envoyé',
@@ -2312,8 +2314,6 @@ const fr: Catalog = {
     order_hint: 'Les plus petits nombres passent en premier, sur les télécommandes aussi.',
     more_icons: 'Plus d’icônes',
     icon: 'Icône',
-    less: 'Moins',
-    more: 'Plus',
     power_order: 'Ordre d’allumage',
     no_devices: 'Aucun appareil pour l’instant : ajoutez-les ci-dessous.',
     add_devices: 'Ajouter des appareils',

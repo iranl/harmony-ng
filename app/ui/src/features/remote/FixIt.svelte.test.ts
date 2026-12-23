@@ -53,13 +53,13 @@ describe('FixIt', () => {
 
     const tv = within(await card('TV'));
     expect(list).toHaveBeenCalledWith('/api/activity/help?activity=1001');
-    expect(tv.getByRole('button', { name: 'Switch to HDMI 1' })).toHaveAccessibleDescription(
+    expect(tv.getByRole('button', { name: 'Switch to HDMI 1 TV' })).toHaveAccessibleDescription(
       'Now on HDMI 2',
     );
-    const off = tv.getByRole('button', { name: 'It’s off' });
+    const off = tv.getByRole('button', { name: 'It’s off TV' });
     expect(off).toHaveAccessibleDescription('Already on');
     expect(
-      within(await card('Amplifier')).getByRole('button', { name: 'It’s off' }),
+      within(await card('Amplifier')).getByRole('button', { name: 'It’s off Amplifier' }),
     ).toHaveAccessibleDescription('State unknown');
 
     await user.click(off);
@@ -69,7 +69,7 @@ describe('FixIt', () => {
 
   it('reads the list again after a fix, on a new power or input and when the Hub is done', async () => {
     const { answer, list, push, user } = setup();
-    await user.click(within(await card('TV')).getByRole('button', { name: 'Switch to HDMI 1' }));
+    await user.click(within(await card('TV')).getByRole('button', { name: 'Switch to HDMI 1 TV' }));
     await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
 
     answer([
@@ -77,9 +77,9 @@ describe('FixIt', () => {
     ]);
     push({ deviceStates: { '2001': deviceStateOnFixture } });
     await vi.waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Switch to HDMI 1' })).toHaveAccessibleDescription(
-        'Already selected',
-      ),
+      expect(
+        screen.getByRole('button', { name: 'Switch to HDMI 1 TV' }),
+      ).toHaveAccessibleDescription('Already selected'),
     );
     push({ activityState: activityState('1001', 2) });
     expect(list).toHaveBeenCalledTimes(4);
@@ -126,8 +126,8 @@ describe('FixIt', () => {
     let refuse!: (error: Error) => void;
     post.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
 
-    await user.click(tv.getByRole('button', { name: 'It’s off' }));
-    await user.click(tv.getByRole('button', { name: 'Switch to HDMI 1' }));
+    await user.click(tv.getByRole('button', { name: 'It’s off TV' }));
+    await user.click(tv.getByRole('button', { name: 'Switch to HDMI 1 TV' }));
     expect(post).toHaveBeenCalledTimes(1);
 
     refuse(new HubError('http', 'Busy: device 3 is being powered', { status: 409 }));

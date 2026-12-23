@@ -162,8 +162,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -1526,8 +1524,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -2848,7 +2844,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "es": [
     "b25.typing",
@@ -3014,8 +3012,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -4378,8 +4374,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -5700,7 +5694,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "fr": [
     "b25.typing",
@@ -5867,8 +5863,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -7231,8 +7225,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -8553,7 +8545,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "it": [
     "b25.typing",
@@ -8719,8 +8713,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -10083,8 +10075,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -11405,7 +11395,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "nl": [
     "b25.typing",
@@ -11572,8 +11564,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -12936,8 +12926,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -14258,7 +14246,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "nb": [
     "b25.typing",
@@ -15844,8 +15834,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -16003,8 +15991,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -17207,7 +17193,9 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ],
   "nn": [
     "b25.typing",
@@ -18793,8 +18781,6 @@
     "device_settings.press_repeats_hint",
     "device_settings.repeat_per_hold",
     "device_settings.repeat_per_hold_detail",
-    "device_settings.less",
-    "device_settings.more",
     "device_settings.state",
     "device_settings.state_source",
     "device_settings.state_assumed",
@@ -18952,8 +18938,6 @@
     "activity_editor.order_hint",
     "activity_editor.more_icons",
     "activity_editor.icon",
-    "activity_editor.less",
-    "activity_editor.more",
     "activity_editor.power_order",
     "activity_editor.no_devices",
     "activity_editor.add_devices",
@@ -20156,6 +20140,8 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "stepper.less",
+    "stepper.more"
   ]
 }

@@ -193,8 +193,9 @@
       {#if status.mode === 'flash'}
         {#each status.disks as disk (disk.device)}
           <ListRow title={disk.device} subtitle={size(disk.size_kb)}>
-            {#snippet trailing()}
+            {#snippet trailing(titleId)}
               <Button
+                context={titleId}
                 size="small"
                 variant="tonal"
                 disabled={!idle}

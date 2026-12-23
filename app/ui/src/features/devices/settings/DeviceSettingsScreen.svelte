@@ -216,8 +216,6 @@
               <Stepper
                 label={t('device_settings.press_repeats')}
                 hint={t('device_settings.press_repeats_hint')}
-                decrementLabel={t('device_settings.less')}
-                incrementLabel={t('device_settings.more')}
                 min={PRESS_REPEATS.min}
                 max={PRESS_REPEATS.max}
                 bind:value={form.pressMinRepeats}
@@ -318,8 +316,6 @@
       <Stepper
         label={t(`device_settings.${key}`)}
         hint={t(`device_settings.${key}_hint`)}
-        decrementLabel={t('device_settings.less')}
-        incrementLabel={t('device_settings.more')}
         min={DELAY_MS.min}
         max={DELAY_MS.max}
         step={10}

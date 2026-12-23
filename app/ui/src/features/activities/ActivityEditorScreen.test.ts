@@ -417,8 +417,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('saves the display order, a later power-on and the Switched point added back', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'More' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Display order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Display order' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
@@ -508,8 +508,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[1]);
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Hold (seconds)' }));
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Wait after (ms)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save changes');
 
@@ -529,7 +529,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Hold (seconds)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
 
     expect(http.post).toHaveBeenCalledExactlyOnceWith(

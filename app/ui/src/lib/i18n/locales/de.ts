@@ -47,6 +47,10 @@ const de: Catalog = {
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
   },
+  stepper: {
+    less: 'Weniger: {label}',
+    more: 'Mehr: {label}',
+  },
   actions: {
     save: 'Speichern',
     cancel: 'Abbrechen',
@@ -2125,8 +2129,6 @@ const de: Catalog = {
     repeat_per_hold: 'Einmal pro Halten schalten',
     repeat_per_hold_detail:
       'Eine gehaltene Taste sendet den Befehl bei jedem Takt der Fernbedienung erneut, mit einer Pause dazwischen, statt eines durchgehenden Signals. Für Lautstärke, die beim Halten zu schnell steigt.',
-    less: 'Weniger',
-    more: 'Mehr',
     state: 'Zustand',
     state_source: 'Woher sein Zustand kommt',
     state_assumed: 'Keine: Der Hub leitet ihn aus dem Gesendeten ab',
@@ -2328,8 +2330,6 @@ const de: Catalog = {
     order_hint: 'Kleinere Zahlen kommen zuerst, auch auf den Fernbedienungen.',
     more_icons: 'Weitere Symbole',
     icon: 'Symbol',
-    less: 'Weniger',
-    more: 'Mehr',
     power_order: 'Einschaltreihenfolge',
     no_devices: 'Noch keine Geräte: füge sie unten hinzu.',
     add_devices: 'Geräte hinzufügen',

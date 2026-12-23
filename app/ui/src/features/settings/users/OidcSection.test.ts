@@ -56,7 +56,7 @@ describe('OidcSection', () => {
   it('saves the form, the lists split at commas, and keeps the stored secret when left empty', async () => {
     const fetch = renderSection(stored);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Identity provider' }));
     const sheet = screen.getByRole('dialog', { name: 'Single sign-on (OpenID Connect)' });
     const admins = within(sheet).getByLabelText('Values for admin (comma separated)');
     await userEvent.clear(admins);
@@ -82,7 +82,7 @@ describe('OidcSection', () => {
   it('sends a new secret once typed', async () => {
     const fetch = renderSection(stored);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Identity provider' }));
     const sheet = screen.getByRole('dialog');
     await userEvent.type(
       within(sheet).getByLabelText('Client secret (confidential clients only)', { exact: true }),
@@ -97,7 +97,7 @@ describe('OidcSection', () => {
   it("keeps the form open with the Hub's reason when it refuses", async () => {
     renderSection(stored, true, reply(400, { ok: false, error: 'issuer must be an https:// URL' }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Identity provider' }));
     const sheet = screen.getByRole('dialog');
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
 

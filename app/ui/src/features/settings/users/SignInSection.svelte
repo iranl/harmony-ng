@@ -130,8 +130,8 @@
     title={adminAccount?.username ?? t('users.no_admin')}
     subtitle={t('users.admin_account')}
   >
-    {#snippet trailing()}
-      <Button size="small" variant="tonal" onclick={() => openSheet('edit')}>
+    {#snippet trailing(titleId)}
+      <Button context={titleId} size="small" variant="tonal" onclick={() => openSheet('edit')}>
         {t(adminAccount ? 'users.change' : 'users.set_up')}
       </Button>
     {/snippet}
