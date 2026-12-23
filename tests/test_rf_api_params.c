@@ -83,6 +83,9 @@ static void test_raw_frame(int radio) {
         { "GET /api/rf/send?hex=" HEX64, false, 200, SENT, HEX64 },
         { "GET /api/rf/send?hex=" HEX64 "77", false, 200, SENT, HEX64 }, /* 64 bytes at most */
         { "GET /api/rf/send?hex=1234zz56", false, 200, SENT, "1234" },
+        { "GET /api/rf/send?hex=121g56", false, 200, SENT, "12" }, /* one digit is not a pair */
+        { "GET /api/rf/send?hex=12-156", false, 200, SENT, "12" },
+        { "GET /api/rf/send?hex=+1", false, 200, SENT, "" },
         { "GET /api/rf/send?hex=123", false, 200, SENT, "12" },
         { "GET /api/rf/send?hex=12&slot=1", false, 200, SENT, "12" },
         { "GET /api/rf/send?hex=", false, 200, SENT, "" },
