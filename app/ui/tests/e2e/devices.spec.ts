@@ -243,6 +243,16 @@ for (const layout of layouts) {
         /Hidden devices \(1\)/,
       ]);
       await expect(list.getByText('Projector')).toHaveCount(0);
+      // Every chevron in line, the device rows' own and that of the last row.
+      const centres = await list.locator('.row-chevron, .chevron').evaluateAll((chevrons) =>
+        chevrons.map((chevron) => {
+          const { left, right } = chevron.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(chevron);
+          return (left + parseFloat(paddingLeft) + right - parseFloat(paddingRight)) / 2;
+        }),
+      );
+      expect(centres).toHaveLength(4);
+      for (const centre of centres) expect(centre).toBeCloseTo(centres[0], 0);
 
       await page.getByRole('searchbox', { name: 'Search devices and commands' }).fill('hdmi');
       await page

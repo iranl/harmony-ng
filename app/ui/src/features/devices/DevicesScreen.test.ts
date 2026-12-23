@@ -56,7 +56,7 @@ describe('DevicesScreen', () => {
     expect(within(await deviceList()).queryByText('Projector')).toBeNull();
   });
 
-  it('ends the list with a row to the hidden devices, for every role, but not in a search', async () => {
+  it('ends the list with a row to the hidden devices, for every role, but not in search results', async () => {
     renderScreen(devicesTab(), 'user');
 
     const row = within(await deviceList()).getByRole('link', { name: 'Hidden devices (1)' });
@@ -112,6 +112,7 @@ describe('DevicesScreen', () => {
       'href',
       '#/devices/new',
     );
+    expect(screen.queryByRole('link', { name: /Hidden devices/ })).toBeNull();
   });
 
   it('opens the device wizard from the round "+"', async () => {
@@ -202,9 +203,11 @@ describe('DevicesScreen', () => {
     renderScreen();
     await deviceList();
 
-    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    await userEvent.type(screen.getByRole('searchbox'), 'projector');
 
-    expect(screen.getByText('No device or command matches "zzz".')).toBeTruthy();
+    expect(screen.getByText('No device or command matches "projector".')).toBeTruthy();
+    // It may be a hidden one: the way to them stays.
+    expect(screen.getByRole('link', { name: 'Hidden devices (1)' })).toBeTruthy();
   });
 
   it('keeps the commands found but cannot send them while the Hub is out of reach', async () => {

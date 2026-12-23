@@ -364,7 +364,7 @@ sent with that device's "It's off".
   known state the subtitle starts with it ("On · HDMI 1"). Devices set to "Hide in Devices" are
   left out of the list and the search. A last row, "Hidden devices (N)", opens them on a sub-page
   (`/devices/hidden`) of the same rows; it is there only when at least one is hidden, also under
-  the message that all are.
+  the message that all are, and under the one that a search finds nothing.
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
   model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,

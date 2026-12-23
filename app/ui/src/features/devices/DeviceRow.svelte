@@ -51,12 +51,13 @@
 </ListRow>
 
 <style>
-  /* The row chevron of the device rows: ListRow's arrow, in a target a mouse can hit. */
+  /* The row chevron of the device rows: ListRow's arrow, in line with it, in a target a mouse can hit. */
   .row-chevron {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
+    margin-right: -6px;
     padding: 12px 6px 12px 10px;
   }
 

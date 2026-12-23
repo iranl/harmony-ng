@@ -139,9 +139,7 @@
           {/if}
         {/snippet}
       </EmptyState>
-      {#if hiddenCount > 0}
-        <ListGroup label={t('nav.devices')}>{@render hiddenRow()}</ListGroup>
-      {/if}
+      {@render hiddenGroup()}
     {:else}
       <TextField type="search" label={t('devices.search')} bind:value={query} />
 
@@ -181,6 +179,7 @@
         <EmptyState message={t('devices.no_match', { query: query.trim() })}>
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
+        {@render hiddenGroup()}
       {/if}
       <SendStatus {sender} />
     {/if}
@@ -224,6 +223,13 @@
       </IconTile>
     {/snippet}
   </ListRow>
+{/snippet}
+
+<!-- Under a message that takes the place of the list. -->
+{#snippet hiddenGroup()}
+  {#if hiddenCount > 0}
+    <ListGroup label={t('nav.devices')}>{@render hiddenRow()}</ListGroup>
+  {/if}
 {/snippet}
 
 {#snippet hiddenRow()}
