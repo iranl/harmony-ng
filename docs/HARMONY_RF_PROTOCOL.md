@@ -989,8 +989,12 @@ and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
   the next frame).
 
 The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
-moves nothing is sent. From a key:
-- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`;
+moves nothing is sent. A sideways drag may start anywhere on the slider and moves the value by the
+distance dragged, from the value shown; with no value known it takes the point under the finger. A
+tap sends nothing. From a key:
+- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`, or the same from the
+  last value it sent when none is shown, and nothing when it sent none either: `0` could switch off
+  a light that is on and reports no level;
 - a slider whose state field is `volume` sends the value shown `+ 50`, at most `1000`, and nothing
   at `1000` or while the volume is not known, so a key never jumps to full volume or to silence;
 - a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the

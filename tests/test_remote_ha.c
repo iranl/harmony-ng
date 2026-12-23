@@ -288,7 +288,14 @@ int main(void) {
     device_browser_activate_at(1, 40); /* a tap on the slider card's lower half */
     assert(g_browse_sel == 0);         /* the card is selected, for the keys */
     assert(count_of(RF_MSG_HA_VALUE) == 0 && count_of(RF_MSG_DEVICE_CMD_INDEX) == 0);
-    device_browser_activate(0); /* a key: from nothing known, 0 */
+    device_browser_activate(0); /* a key with no value known or sent: nothing, not 0 */
+    assert(count_of(RF_MSG_HA_VALUE) == 0);
+    int ry = -1;
+    for (int y = UI_CONTENT_Y; y < FB_HEIGHT && ry < 0; y++)
+        if (list_item_at(FB_WIDTH / 2, y) == 0) ry = y;
+    assert(ry >= 0);
+    ha_slider_touch_down(60, ry); /* a drag with no value known: the point under the finger */
+    assert(ha_slider_touch_move(8 + 12, ry) && ha_slider_touch_up(8 + 12));
     const rf_frame_t *v = last_of(RF_MSG_HA_VALUE);
     assert(v && (v->flags & RF_FLAG_ACK_REQ) && memcmp(v->payload, "2\0\0\0", 4) == 0 && v->payload[4] == 1 &&
            v->payload[5] == RF_HA_KIND_SLIDER && strncmp((const char *)&v->payload[8], "Brightness", 17) == 0);
@@ -308,17 +315,15 @@ int main(void) {
     /* a drag along the slider: the track follows the finger, the page stays, one value on the lift */
     g_current_view = VIEW_DEVICE_BROWSER;
     render_page();
-    int ry = -1;
-    for (int y = UI_CONTENT_Y; y < FB_HEIGHT && ry < 0; y++)
-        if (list_item_at(FB_WIDTH / 2, y) == 0) ry = y;
-    assert(ry >= 0);
     s_sent_count = 0;
-    ha_slider_touch_down(40, ry);
-    assert(!ha_slider_touch_move(41, ry)); /* still a tap */
-    assert(ha_slider_touch_move(120, ry + 4) && ha_slider_touch_move(8 + 12 + (width - 24) / 2, ry + 6));
+    int quarter = (width - 24) / 4;
+    ha_slider_touch_down(140, ry); /* far from the knob, which is at a quarter */
+    assert(!ha_slider_touch_move(141, ry)); /* still a tap */
+    assert(ha_slider_touch_move(180, ry + 4) && ha_slider_touch_move(140 + quarter, ry + 6));
     assert(count_of(RF_MSG_HA_VALUE) == 0);
     render_page();
-    assert(ha_slider_touch_up(8 + 12 + (width - 24) / 2));
+    assert(drawn("Brightness  50%") >= 0); /* a quarter more, no jump to the finger */
+    assert(ha_slider_touch_up(140 + quarter));
     v = last_of(RF_MSG_HA_VALUE);
     assert(count_of(RF_MSG_HA_VALUE) == 1 && v && v->payload[4] == 1);
     unsigned val = v->payload[6] | (v->payload[7] << 8);
@@ -331,7 +336,17 @@ int main(void) {
     ha_slider_touch_down(FB_WIDTH / 2, UI_CONTENT_Y); /* not a slider row: nothing */
     assert(!ha_slider_touch_move(FB_WIDTH - 10, UI_CONTENT_Y) && !ha_slider_touch_up(FB_WIDTH - 10));
     assert(count_of(RF_MSG_HA_VALUE) == 1);
-    puts("PASS: a drag along a slider moves it and sends one value on the lift; up or down stays the list's");
+    ha_slider_touch_down(200, ry); /* past an end it stays there */
+    assert(ha_slider_touch_move(20, ry));
+    render_page();
+    assert(drawn("Brightness  0%") >= 0);
+    ha_slider_touch_cancel();
+    ha_slider_touch_down(40, ry);
+    assert(ha_slider_touch_move(230, ry));
+    render_page();
+    assert(drawn("Brightness  100%") >= 0);
+    ha_slider_touch_cancel();
+    puts("PASS: a drag along a slider moves it by its distance and sends one value on the lift; up or down stays the list's");
 
     /* a drag under another screen, or during a push, moves nothing */
     volatile bool *const covers[] = { &g_menu_open, &g_link_panel_open, &g_is_syncing_config, &g_is_ota_updating };
@@ -367,7 +382,7 @@ int main(void) {
     /* the screen went off under the finger, which lifted then: the slider shows its state again */
     render_page();
     ha_slider_touch_down(40, ry);
-    assert(ha_slider_touch_move(8 + 12 + (width - 24) * 3 / 4, ry));
+    assert(drawn("Brightness  50%") >= 0 && ha_slider_touch_move(40 + quarter, ry));
     render_page();
     assert(drawn("Brightness  75%") >= 0);
     snprintf(g_rf_devices[1].id, sizeof(g_rf_devices[1].id), "7"); /* another device's page */

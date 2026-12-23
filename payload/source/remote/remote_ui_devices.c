@@ -838,17 +838,26 @@ static long ha_slider_value_at(int x) {
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
-/* A touch that starts on a Home Assistant slider and moves sideways drags the slider, not the
- * page: the track follows the finger and the value goes out once, on the lift. A touch that moves
- * up or down first is left to the list. */
+/* A touch that starts anywhere on a Home Assistant slider and moves sideways drags the slider, not
+ * the page: a small screen leaves no room to aim at the knob, and a miss would leave the page. The
+ * value moves by the distance dragged from the one shown, so it never jumps to the finger, and goes
+ * out once, on the lift. A touch that moves up or down first is left to the list. */
 static struct {
     bool armed, active;
     bool dead;       /* something came over the page: the touch goes on, no value goes out */
     int idx, down_x, down_y, x;
+    int base;        /* the value shown when the drag began, -1: not known */
     char dev_id[sizeof(((rf_device_t *)0)->id)]; /* what the finger took: a push may move the indexes */
     rf_dev_cmd_t cmd;
 } s_ha_drag;
-static bool s_ha_dragged; /* the value sent comes from a drag: a plain tap on a slider sends none */
+static long s_ha_dragged = -1; /* the value a drag ended at: a plain tap on a slider sends none */
+
+/* The value with the finger at x: the point of the track itself while none is known */
+static long ha_drag_value(int x) {
+    if (s_ha_drag.base < 0) return ha_slider_value_at(x);
+    long v = s_ha_drag.base + (long)(x - s_ha_drag.down_x) * RF_HA_SLIDER_SCALE / HA_TRACK_W(FB_WIDTH - 2 * BROWSER_X);
+    return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
+}
 
 /* Another screen lies over the device page, or its tables are being replaced */
 static bool ha_page_covered(void) {
@@ -897,6 +906,7 @@ bool ha_slider_touch_move(int x, int y) {
         }
         if (abs(dx) <= touch_tap_slop() / 2 || abs(dx) * 2 < abs(dy) * 3) return false;
         s_ha_drag.active = true;
+        s_ha_drag.base = remote_ha_value(g_browse_dev, s_ha_drag.cmd.cmd_idx);
         ui_press_cancel();
         list_scroll_cancel();
     }
@@ -909,13 +919,14 @@ bool ha_slider_touch_up(int x) {
     bool active = s_ha_drag.active;
     bool send = active && !s_ha_drag.dead && !ha_page_covered() && ha_drag_same();
     int idx = s_ha_drag.idx;
+    long value = active ? ha_drag_value(x) : -1;
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
     if (!active) return false;
     g_screen_dirty = true;
     if (send) {
-        s_ha_dragged = true;
+        s_ha_dragged = value;
         device_browser_activate_at(idx, x);
-        s_ha_dragged = false;
+        s_ha_dragged = -1;
     }
     return true;
 }
@@ -925,10 +936,10 @@ void ha_slider_touch_cancel(void) {
 }
 
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
- * the point a drag of its track ended at (x; a tap sends nothing), or from a key (x < 0) a step
- * more, a volume a small one that ends at full; a select opens the list of its options, or from a
- * key takes the next one. Returns true when handled here; buttons and switches go on as any
- * command. */
+ * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
+ * volume a small one that ends at full, and nothing while its value is not known; a select opens
+ * the list of its options, or from a key takes the next one. Returns true when handled here;
+ * buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
@@ -943,14 +954,14 @@ static bool ha_activate(const rf_dev_cmd_t *c, int x) {
     if (kind == RF_HA_KIND_SLIDER) {
         if (x >= 0) {
             /* a tap sends nothing: the slider moves only when dragged (a missed Back) */
-            if (s_ha_dragged) v = ha_slider_value_at(x);
+            v = s_ha_dragged;
         } else if (remote_ha_field(dev, c->cmd_idx) == RF_HA_FIELD_VOLUME) {
             /* a key never jumps to full volume or to silence: nothing when the volume is not known */
             int shown = remote_ha_value(dev, c->cmd_idx);
             if (shown >= 0 && shown < RF_HA_SLIDER_SCALE) v = shown + HA_VOLUME_STEP;
             if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
-        } else {
-            v = base < 0 || base >= RF_HA_SLIDER_SCALE ? 0 : base + HA_SLIDER_STEP;
+        } else if (base >= 0) { /* not known: 0 could switch off a light that is on */
+            v = base >= RF_HA_SLIDER_SCALE ? 0 : base + HA_SLIDER_STEP;
             if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
         }
     } else if (kind == RF_HA_KIND_SELECT) {
@@ -1345,7 +1356,7 @@ static void render_device_page(bool preview) {
             uint8_t kind = remote_ha_kind(dev, c->cmd_idx);
             int value = remote_ha_value(dev, c->cmd_idx);
             if (kind == RF_HA_KIND_SLIDER && s_ha_drag.active && !s_ha_drag.dead && s_ha_drag.idx == idx && ha_drag_same())
-                value = (int)ha_slider_value_at(s_ha_drag.x); /* follows the finger */
+                value = (int)ha_drag_value(s_ha_drag.x); /* follows the finger */
             const char *opt = kind == RF_HA_KIND_SELECT && value >= 0 ? remote_ha_option(dev, c->cmd_idx, value) : NULL;
             int flag = remote_ha_flag(dev, c->cmd_idx);
             if (flag >= 0) opt = tr(flag ? STR_THEME_ON : STR_THEME_OFF);
