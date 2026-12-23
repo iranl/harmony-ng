@@ -40,6 +40,15 @@
 #                          mounts the assets); the size it had is kept in stock_root.lebs.
 #   sh layout.sh growroot  "root" back to that size (as far as the free space allows); the ways back
 #                          to stock (stock, ngstock, back) do it first, before the cache grows
+#   sh layout.sh growdata  "data" grown by all the free space and formatted anew, then the files
+#                          /kernel6/init put in RAM (kernel6/, the SSH keys) put back on it. Run only
+#                          by /kernel6/init, from its RAM root ($LAYOUT_RAM/old: the old root, the data
+#                          volume, unmounted here; $LAYOUT_RAM/keep: the files), when
+#                          tools/install_remote_kernel6.py asked for it (kernel6/growdata) once it had
+#                          a copy of the whole volume, which it puts back afterwards (kernel6/
+#                          restore.pending until then). UBIFS format 4 and LZO: the stock kernel
+#                          (2.6.37) mounts it as before. Exit code 0: done; 1: nothing changed (the
+#                          volume is as it was); 2: the volume was wiped, then a step failed.
 # Sourced by /kernel6/init with LAYOUT_LIB=1: the functions only.
 #
 # Exit code 0 when the layout is there, 1 when a step failed (the message says which).
@@ -56,6 +65,8 @@ NG_CACHE_LEBS=40        # under U-Boot-NG: 4.8 MiB, for the factory reset flag
 LINUX_LEBS=24           # the 6.18 kernel: 2.9 MiB (the stock "kernel" volume has 17)
 NGBOOT_LEBS=1           # "fastboot" at its start: U-Boot-NG (env ngboot) reads and clears it
 STOCK_ROOT_LEBS=248     # Logitech's root volume (the Elite's), when stock_root.lebs is gone
+LAYOUT_RAM=${LAYOUT_RAM:-}   # growdata: the RAM root /kernel6/init pivoted to ("" is /)
+LAYOUT_UBIFS_VER=${LAYOUT_UBIFS_VER:-/sys/module/ubifs/parameters/default_version}
 
 # the UBI volume directory under $LAYOUT_SYS of the volume named $1 (empty when there is none)
 layout_vol() {
@@ -86,6 +97,7 @@ layout_show() {
 
 layout_say() {
     echo "layout: $*"
+    [ -z "$LAYOUT_LOG" ] || echo "layout: $*" >> "$LAYOUT_LOG"   # growdata: no console to read on every remote
 }
 
 # 0 when the "kernel" volume holds U-Boot-NG (its uImage name)
@@ -262,6 +274,34 @@ layout_back() {
 }
 
 # the next start of U-Boot-NG offers fastboot: "fastboot" written to "ngboot"
+# the data volume grown and formatted anew (growdata in the header); its exit code says how far
+layout_data_grow() {
+    r=$LAYOUT_RAM
+    # first the console and sysfs into the RAM root (the console stays open on the old root's
+    # /dev; until sysfs is there, no UBI volume shows)
+    mount --move "$r/old/dev" "$r/dev" 2>/dev/null
+    mount --move "$r/old/sys" "$r/sys" 2>/dev/null
+    layout_vol data >/dev/null || { layout_say "no volume data"; return 1; }
+    have=$(layout_lebs data)
+    add=$(layout_free)
+    [ "$add" -gt 0 ] || { layout_say "data: no free space to grow by"; return 1; }
+    # then, while nothing changed: the format the stock kernel reads (6.18 makes version 5 by
+    # default, whose directory hashes 2.6.37 does not know)
+    echo 4 > "$LAYOUT_UBIFS_VER" || { layout_say "data: cannot make UBIFS format 4: not changed"; return 1; }
+    umount "$r/old" || { layout_say "data: still in use: not changed"; return 1; }
+    n=$((have + add))
+    layout_rsvol data $n || { layout_say "data: resizing to $n LEBs failed: not changed"; return 1; }
+    # an empty volume: the first mount formats it, as large as the volume
+    ${LAYOUT_BB}ubiupdatevol "$(layout_dev data)" -t || { layout_say "data: wiping failed"; return 2; }
+    mkdir -p "$r/new"
+    mount -t ubifs -o compr=lzo ubi0:data "$r/new" || { layout_say "data: formatting failed"; return 2; }
+    cp -a "$r/keep/." "$r/new/" || { layout_say "data: putting kernel6/ back failed"; umount "$r/new"; return 2; }
+    layout_say "data: $have -> $n LEBs, formatted anew; its files come back from install_remote_kernel6.py"
+    [ -z "$LAYOUT_LOG" ] || cp "$LAYOUT_LOG" "$r/new/kernel6/growdata.log"
+    sync
+    umount "$r/new"
+}
+
 layout_fastboot() {
     d=$(layout_dev ngboot) || { layout_say "no volume ngboot: U-Boot-NG is not installed"; return 1; }
     t=${TMPDIR:-/tmp}/ngboot.$$
@@ -282,6 +322,8 @@ if [ -z "$LAYOUT_LIB" ]; then
     fastboot) layout_fastboot ;;
     shrinkroot) layout_root_shrink ;;
     growroot) layout_root_grow ;;
-    *) echo "usage: layout.sh ubootng|stock|ngstock|stockdev|back|show|fastboot|shrinkroot|growroot" >&2; exit 2 ;;
+    growdata) layout_data_grow ;;
+    *) echo "usage: layout.sh ubootng|stock|ngstock|stockdev|back|show|fastboot|shrinkroot|growroot|growdata" >&2
+       exit 2 ;;
     esac
 fi

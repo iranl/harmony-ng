@@ -105,6 +105,21 @@ SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "layout.sh": "layou
 SOURCES = ("init", "usb_gadget.sh", "layout.sh")   # from build/kernel6_remote (the others: the binaries)
 UBOOTNG_IMAGE = "u-boot-ng-remote.uImage"
 UBOOTNG_MARK = "ubootng=1"   # U-Boot-NG adds it to the command line it gives Linux
+LEB = 126976   # the remotes' UBI eraseblock
+# Under U-Boot-NG the data volume takes all the free space (the cache and the stock root are small
+# there: layout.sh), once, formatted anew (/kernel6/init and layout.sh growdata). Its files first
+# come here, then go back: this copy, in the backup folder's remote-data/, is all there is of them
+# meanwhile. growdata names it; restore.pending names it until it is back (a cut run: the next run
+# puts it back first).
+DATA = "/mnt/data"
+DATA_COPIES = "remote-data"
+GROW_MARK, RESTORE_MARK = f"{DATA}/kernel6/growdata", f"{DATA}/kernel6/restore.pending"
+GROW_LOG = f"{DATA}/kernel6/growdata.log"   # what /kernel6/init and layout.sh growdata did
+# the mounts on the data volume: the 6.18 kernel's /dev and the image's lower layer (the dirs stay)
+DATA_TAR = f"cd {DATA} && printf './dev/*\\n./kernel6/rom/*\\n' > /tmp/data.x && tar cf - -X /tmp/data.x ."
+DATA_SUMS = f"cd {DATA} && find . -xdev -type f -exec md5sum {{}} +"
+# remote_ui and its watchdogs (which restart it): nothing writes the data volume while it is copied
+STOP_UI = "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null; true"
 
 
 class Remote(Hub):
@@ -674,6 +689,112 @@ class Installer:
         partial.rename(bk)
         return bk
 
+    def data_room(self) -> int:
+        """The free eraseblocks the data volume would grow by"""
+        out = self.r.run("cat /sys/class/ubi/ubi0/avail_eraseblocks 2>/dev/null; true").strip()
+        return int(out) if out.isdigit() else 0
+
+    def data_sums(self) -> dict[str, str]:
+        """The data volume's files ("./path"): their MD5"""
+        sums = {}
+        for ln in self.r.run(DATA_SUMS, timeout=900).splitlines():
+            md5, _, name = ln.partition("  ")
+            if name:
+                sums[name] = md5
+        return sums
+
+    def copy_data(self) -> pathlib.Path:
+        """The whole data volume into a tar in the backup folder, checked file by file"""
+        d = backup_folder() / DATA_COPIES
+        d.mkdir(parents=True, exist_ok=True)
+        tar = d / f"{(self.mfg_md5() or 'remote')[:12]}-{time.strftime('%Y%m%d-%H%M%S')}.tar"
+        print(f"=== Copying the data volume to {tar} ===")
+        part = tar.with_suffix(".partial")
+        meter = progress.Meter(None)
+        with part.open("wb") as f:
+            r = progress.stream(self.r._cmd(DATA_TAR), f, meter, 1800)
+        meter.end()
+        if r.returncode != 0:
+            part.unlink(missing_ok=True)
+            raise SystemExit(f"Error: copying the data volume: {r.stderr.decode(errors='replace').strip()}. "
+                             "Nothing was changed.")
+        have, want = tar_sums(part), self.data_sums()
+        if have != want:
+            part.unlink(missing_ok=True)
+            odd = sorted(set(have.items()) ^ set(want.items()))[:3]
+            raise SystemExit(f"Error: the copy of the data volume differs from it ({odd}). Nothing was changed.")
+        part.rename(tar)
+        print(f"  {len(have)} files, {tar.stat().st_size // 1024} KB")
+        return tar
+
+    def restore_data(self, tar: pathlib.Path) -> None:
+        """The data volume's files back from that copy, checked file by file"""
+        print(f"=== Putting the data volume's files back from {tar} ===")
+        data = tar.read_bytes()
+        meter = progress.Meter(len(data))
+        r = ssh_hostkeys.run_with_input(self.r._cmd(f"tar xf - -C {DATA} && sync"), data, timeout=1800,
+                                        sent=meter.add)
+        meter.end()
+        want, have = tar_sums(tar), self.data_sums()
+        bad = sorted(n for n, md5 in want.items() if have.get(n) != md5)
+        if r.returncode != 0 or bad:
+            raise SystemExit("Error: putting the data volume's files back failed" +
+                             (f" ({bad[:3]})" if bad else f": {r.stderr.decode(errors='replace').strip()}") +
+                             f". Run this tool again: it puts them back from {tar} first.")
+        self.r.run(f"rm -f {RESTORE_MARK}; sync")
+        print(f"  {len(want)} files back")
+
+    def pending_data(self) -> pathlib.Path | None:
+        """The copy a reformatted data volume still waits for (restore.pending, a cut run); None when
+        none waits. A copy this computer does not have stops the run."""
+        name = self.r.run(f"cat {RESTORE_MARK} 2>/dev/null; true").strip()
+        if not name:
+            return None
+        tar = backup_folder() / DATA_COPIES / pathlib.Path(name).name
+        if not tar.is_file():
+            raise SystemExit(f"Error: the remote's data volume was formatted anew and waits for its files from "
+                             f"{name}, which is not in {tar.parent} on this computer: run this tool where that "
+                             "copy is (or with --backup-dir to the folder that holds remote-data/).")
+        return tar
+
+    def grow_data(self) -> None:
+        """Under U-Boot-NG: the data volume grown by all the free space and formatted anew, its files
+        copied here first and back after, then the kernel and the root file system image written
+        again (a forced install) and the remote restarted on them."""
+        room = self.data_room()
+        if room <= 0:
+            return
+        print(f"=== The data volume: {room} free eraseblocks ({room * LEB / 1e6:.1f} MB) added to it ===")
+        self.r.run(STOP_UI)
+        tar = self.copy_data()
+        with uncut.section("formatting the data volume anew, then putting its files back"):
+            self.r.run(f"echo {shlex.quote(tar.name)} > {GROW_MARK}; sync")
+            print("=== Restarting: the remote formats the data volume ===")
+            self.restart()
+            self.wait_back()
+            for ln in self.r.run(f"cat {GROW_LOG} 2>/dev/null; true").splitlines():
+                print(f"  remote: {ln}")
+            if not self.r.run(f"cat {RESTORE_MARK} 2>/dev/null; true").strip():
+                self.r.run(f"rm -f {GROW_MARK}; true", check=False)
+                print(f"  [!] the data volume was not formatted anew: its files are as they were. Its copy: {tar}")
+                return
+            self.restore_data(tar)
+            self.reinstall()
+
+    def reinstall(self) -> None:
+        """The system again on the new data volume: the 6.18 files, the image (as .new, so init
+        takes it and it is confirmed) and the kernel written, then a restart"""
+        self.stage()
+        self.r.run(f"rm -f '{self.k6}/rootfs.sqfs.new'; true")
+        self.push_atomic(self.rootfs, f"{self.k6}/rootfs.sqfs.new")
+        self.write_kernel()
+        print("=== Restarting ===")
+        self.restart()
+        self.wait_back()
+        out = self.r.run(f"df -k {DATA} | sed -n 2p; true").split()
+        if len(out) >= 4:
+            print(f"  the data volume: {int(out[1]) // 1024} MB, {int(out[3]) // 1024} MB free")
+
     def push_atomic(self, local: pathlib.Path, remote: str, mode: str = "644") -> None:
         """Copied as <remote>.tmp, checked, then renamed: a cut copy never takes the name."""
         data = local.read_bytes()
@@ -855,6 +976,19 @@ class Installer:
                          "to the previous root file system (or the stock kernel) at its next restart.")
 
 
+def tar_sums(tar: pathlib.Path) -> dict[str, str]:
+    """A tar's regular files ("./path", as find names them): their MD5"""
+    import tarfile
+    sums = {}
+    with tarfile.open(tar) as t:
+        for m in t:
+            if m.isfile():
+                f = t.extractfile(m)
+                name = m.name if m.name.startswith("./") else "./" + m.name.lstrip("/")
+                sums[name] = hashlib.md5(f.read() if f else b"").hexdigest()
+    return sums
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Install or update the Linux 6.18 system of a Harmony screen remote over SSH")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
@@ -878,6 +1012,9 @@ def main() -> None:
                     help="6.18 system: install U-Boot-NG, the USB fastboot recovery bootloader, in \"kernel\", the "
                          "6.18 kernel moving to a new volume \"linux\" (space from the cache volume); "
                          f"{UBOOTNG_IMAGE} from the bundle's kernel6/, else build/output/uboot_ng")
+    ap.add_argument("--keep-data-size", action="store_true",
+                    help="with --uboot-ng: leave the data volume as it is (by default it takes all the free "
+                         "space: its files are copied to the backup folder, it is formatted anew, they go back)")
     ap.add_argument("--force", "-f", action="store_true",
                     help="6.18 update: write the kernel and restart even when the remote runs these images already")
     ap.add_argument("--keep-upper", action="store_true",
@@ -914,6 +1051,11 @@ def main() -> None:
     if inst.ubootng:
         inst.check_ubootng()
     inst.check_user_key()
+    pending = inst.pending_data()
+    if pending:
+        # a run cut after the reformat: the files first, then the system as asked (forced)
+        inst.restore_data(pending)
+        a.force = True
     print(f"=== {a.host}: " + ("stock kernel: switch to the Linux 6.18 system" if inst.mode == STOCK
                                else "6.18 system: update") + " ===")
     bk = None
@@ -963,6 +1105,8 @@ def main() -> None:
             inst.stage()
             if current:
                 print(f"  {SYSTEM_CURRENT}: no kernel write and no restart (--force writes and restarts)")
+                if inst.ubootng and not a.keep_data_size:
+                    inst.grow_data()
                 say_ui_held(inst)
                 return
             if inst.ubootng:
@@ -982,6 +1126,8 @@ def main() -> None:
         print("=== Restarting ===")
         inst.restart()
         inst.wait_back()
+        if inst.ubootng and not a.keep_data_size:
+            inst.grow_data()
         print("Done." + (f" Backup for tools/rollback_remote_kernel6.py: {bk}" if bk else
                          " No backup was made: there is no way back to the original firmware." if inst.mode == STOCK
                          else ""))

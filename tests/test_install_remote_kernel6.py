@@ -121,6 +121,9 @@ class FakeRemote:
     def reachable(self) -> bool:
         return True
 
+    def _cmd(self, remote: str) -> list[str]:   # as Hub._cmd: the ssh command line for a stream
+        return ["ssh", remote]
+
     def check_link(self) -> None:
         self.log.append("check_link")
 
@@ -1928,6 +1931,138 @@ class UpperCheckShell(unittest.TestCase):
         tmp = self.log.read_text().split()[2]
         self.assertNotIn("umount", self.log.read_text())
         self.assertFalse(pathlib.Path(tmp).exists(), "the temporary folder is removed")
+
+
+def data_tar(files: dict[str, bytes]) -> bytes:
+    """a tar as the remote's BusyBox makes it of the data volume ("./" names)"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+DATA_FILES = {"./data/remote_ui": b"ui", "./kernel6/init": b"init", "./home/root/.ssh/authorized_keys": b"key"}
+
+
+class GrowData(Base):
+    """Under U-Boot-NG the data volume takes all the free space: copied here, formatted anew by the
+    remote (kernel6/growdata), its files back, then a forced install"""
+
+    def setUp(self):
+        super().setUp()
+        self.inst.r = FakeRemote({"/dev/ubi0_5": b"mfg"})
+        self.inst.vols["mfg"] = ("/dev/ubi0_5", 3)
+        self.backups = pathlib.Path(self.tmp.name) / "backups"
+        patch = mock.patch.object(irk, "backup_folder", return_value=self.backups)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sums = {n: hashlib.md5(d).hexdigest() for n, d in DATA_FILES.items()}
+
+    def stream_tar(self, files=DATA_FILES):
+        def stream(cmd, dst, meter, timeout):
+            self.assertIn(irk.DATA_TAR, cmd)
+            dst.write(data_tar(files))
+            return subprocess.CompletedProcess(cmd, 0, None, b"")
+        return mock.patch.object(irk.progress, "stream", side_effect=stream)
+
+    def test_tar_sums_name_files_as_find_does(self):
+        tar = pathlib.Path(self.tmp.name) / "d.tar"
+        tar.write_bytes(data_tar({"./a": b"1", "b/c": b"2"}))
+        self.assertEqual(irk.tar_sums(tar), {"./a": md5(b"1"), "./b/c": md5(b"2")})
+
+    def test_copy_data_checks_each_file(self):
+        with self.stream_tar(), mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            tar = self.inst.copy_data()
+        self.assertEqual(tar.parent, self.backups / irk.DATA_COPIES)
+        self.assertTrue(tar.name.startswith(md5(b"mfg")[:12]))
+        self.assertEqual(irk.tar_sums(tar), self.sums)
+
+    def test_copy_data_that_differs_is_not_kept(self):
+        wrong = dict(self.sums, **{"./data/remote_ui": md5(b"other")})
+        with self.stream_tar(), mock.patch.object(self.inst, "data_sums", return_value=wrong):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.copy_data()
+        self.assertIn("Nothing was changed", str(e.exception))
+        self.assertEqual(list((self.backups / irk.DATA_COPIES).iterdir()), [])
+
+    def test_restore_data_checks_and_clears_the_mark(self):
+        tar = self.backups / irk.DATA_COPIES / "x.tar"
+        tar.parent.mkdir(parents=True)
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        ok = subprocess.CompletedProcess([], 0, b"", b"")
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=ok) as send, \
+                mock.patch.object(self.inst, "data_sums", return_value=self.sums):
+            self.inst.restore_data(tar)
+        self.assertEqual(send.call_args[0][1], tar.read_bytes())
+        self.assertNotIn(irk.RESTORE_MARK, self.inst.r.files)
+
+    def test_restore_data_missing_a_file_keeps_the_mark(self):
+        tar = self.backups / "x.tar"
+        self.backups.mkdir()
+        tar.write_bytes(data_tar(DATA_FILES))
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        ok = subprocess.CompletedProcess([], 0, b"", b"")
+        short = {n: m for n, m in self.sums.items() if n != "./kernel6/init"}
+        with mock.patch.object(irk.ssh_hostkeys, "run_with_input", return_value=ok), \
+                mock.patch.object(self.inst, "data_sums", return_value=short):
+            with self.assertRaises(SystemExit) as e:
+                self.inst.restore_data(tar)
+        self.assertIn("Run this tool again", str(e.exception))
+        self.assertIn(irk.RESTORE_MARK, self.inst.r.files)
+
+    def test_pending_data(self):
+        self.assertIsNone(self.inst.pending_data())
+        self.inst.r.files[irk.RESTORE_MARK] = b"x.tar\n"
+        with self.assertRaises(SystemExit) as e:
+            self.inst.pending_data()
+        self.assertIn("x.tar", str(e.exception))
+        (self.backups / irk.DATA_COPIES).mkdir(parents=True)
+        (self.backups / irk.DATA_COPIES / "x.tar").write_bytes(b"")
+        self.assertEqual(self.inst.pending_data(), self.backups / irk.DATA_COPIES / "x.tar")
+
+    def grow(self, formats: bool = True, room: int = 369) -> list[str]:
+        steps: list[str] = []
+        tar = self.backups / irk.DATA_COPIES / "x.tar"
+        r = self.inst.r
+
+        def restart():
+            steps.append("restart")
+            if formats and irk.GROW_MARK in r.files:
+                r.files[irk.RESTORE_MARK] = r.files.pop(irk.GROW_MARK)
+        orig_run = r.run
+
+        def run(cmd, check=True, timeout=600):
+            if m := re.fullmatch(r"echo (\S+) > (\S+); sync", cmd):
+                r.files[m[2]] = m[1].encode()
+            return orig_run(cmd, check, timeout)
+        with mock.patch.object(self.inst, "data_room", return_value=room), \
+                mock.patch.object(self.inst, "copy_data", side_effect=lambda: steps.append("copy") or tar), \
+                mock.patch.object(self.inst, "restart", side_effect=restart), \
+                mock.patch.object(self.inst, "wait_back", side_effect=lambda: steps.append("back")), \
+                mock.patch.object(self.inst, "restore_data", side_effect=lambda t: steps.append(f"restore {t.name}")), \
+                mock.patch.object(self.inst, "reinstall", side_effect=lambda: steps.append("reinstall")), \
+                mock.patch.object(r, "run", side_effect=run):
+            self.inst.grow_data()
+        return steps
+
+    def test_grow_data(self):
+        self.assertEqual(self.grow(), ["copy", "restart", "back", "restore x.tar", "reinstall"])
+        self.assertIn(irk.STOP_UI, self.inst.r.log)
+        self.assertLess(self.inst.r.log.index(irk.STOP_UI), self.inst.r.log.index(f"echo x.tar > {irk.GROW_MARK}; sync"))
+
+    def test_grow_data_not_formatted_leaves_the_files(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.grow(formats=False), ["copy", "restart", "back"])
+        self.assertIn("not formatted anew", out.getvalue())
+
+    def test_no_free_space_no_grow(self):
+        self.assertEqual(self.grow(room=0), [])
+        self.assertEqual(self.inst.r.log, [])
 
 
 if __name__ == "__main__":

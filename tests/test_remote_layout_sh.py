@@ -80,7 +80,23 @@ def squashfs(used: int) -> bytes:
 
 UBIUPDATEVOL = """#!/bin/sh
 echo "ubiupdatevol $*" >> "$FAKE_SYS/calls"
+if [ "$2" = -t ]; then echo wiped > "$FAKE_SYS/written_${1##*/}"; exit 0; fi
 cp "$2" "$FAKE_SYS/written_${1##*/}"
+"""
+
+# growdata's mounts: logged; the UBIFS mount and the old root's unmount fail on request
+MOUNT = """#!/bin/sh
+echo "mount $*" >> "$FAKE_SYS/calls"
+# sysfs moved into the RAM root: only then is its ubifs parameter there (as on the remote)
+case "$1 $3" in "--move "*/sys) mkdir -p "$3/module/ubifs/parameters" ;; esac
+case "$*" in *ubifs*) [ -f "$FAKE_SYS/fail_ubifs" ] && exit 1 ;; esac
+exit 0
+"""
+
+UMOUNT = """#!/bin/sh
+echo "umount $*" >> "$FAKE_SYS/calls"
+case "$1" in */old) [ -f "$FAKE_SYS/fail_umount" ] && exit 1 ;; esac
+exit 0
 """
 
 
@@ -98,7 +114,7 @@ class Layout(unittest.TestCase):
         self.bin = d / "bin"
         self.bin.mkdir()
         for name, text in (("ubimkvol", UBIMKVOL), ("ubirmvol", UBIRMVOL), ("ubiupdatevol", UBIUPDATEVOL),
-                           ("ubirsvol", UBIRSVOL)):
+                           ("ubirsvol", UBIRSVOL), ("mount", MOUNT), ("umount", UMOUNT)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.mounts = d / "mounts"
@@ -111,6 +127,14 @@ class Layout(unittest.TestCase):
         (self.dev / "ubi0_2").write_bytes(squashfs(SQUASHFS_USED) + bytes(1000))
         self.k6 = d / "kernel6"
         self.k6.mkdir()
+        # growdata's RAM root: what /kernel6/init kept there
+        self.ram = d / "ram"
+        (self.ram / "keep" / "kernel6").mkdir(parents=True)
+        (self.ram / "keep" / "kernel6" / "init").write_text("init\n")
+        (self.ram / "keep" / "home" / "root" / ".ssh").mkdir(parents=True)
+        (self.ram / "keep" / "home" / "root" / ".ssh" / "authorized_keys").write_text("ssh-ed25519 x\n")
+        self.ubifs_ver = self.ram / "sys" / "module" / "ubifs" / "parameters" / "default_version"
+        self.log = ""
 
     def kernel_holds(self, name: str) -> None:
         (self.dev / "ubi0_0").write_bytes(uimage(name) + bytes(1000))
@@ -138,7 +162,8 @@ class Layout(unittest.TestCase):
     def run_layout(self, cmd: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_SYS=str(self.sys),
                    LAYOUT_SYS=str(self.sys), LAYOUT_DEV=str(self.dev), LAYOUT_MOUNTS=str(self.mounts),
-                   LAYOUT_DIR=str(self.k6))
+                   LAYOUT_DIR=str(self.k6), LAYOUT_RAM=str(self.ram), LAYOUT_UBIFS_VER=str(self.ubifs_ver),
+                   LAYOUT_LOG=self.log)
         return subprocess.run([SH, str(SCRIPT), cmd], capture_output=True, text=True, env=env)
 
     def ubootng(self) -> None:
@@ -311,6 +336,69 @@ class Layout(unittest.TestCase):
         self.assertEqual(v["cache"][1], 40)
         self.assertEqual(v["root"][1], 90)
         self.assertEqual(self.free(), 216 + 158)
+
+    def test_growdata_takes_all_the_free_space(self):
+        """under U-Boot-NG (cache and root small): data grows by all the free space, is wiped (the
+        mount formats it, LZO, format 4 for the stock kernel), and the kept files go back on it"""
+        self.ubootng()
+        free = self.free()
+        (self.sys / "calls").unlink()
+        out = self.run_layout("growdata")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.vols()["data"], (3, 415 + free))
+        self.assertEqual(self.free(), 0)
+        self.assertEqual(self.ubifs_ver.read_text().strip(), "4")
+        calls = self.calls()
+        steps = [next(i for i, c in enumerate(calls) if c.startswith(w)) for w in
+                 (f"umount {self.ram}/old", "ubirsvol", "ubiupdatevol", "mount -t ubifs")]
+        self.assertEqual(steps, sorted(steps))
+        self.assertIn(f"ubiupdatevol {self.dev}/ubi0_3 -t", calls)
+        self.assertIn(f"mount -t ubifs -o compr=lzo ubi0:data {self.ram}/new", calls)
+        self.assertEqual((self.ram / "new" / "kernel6" / "init").read_text(), "init\n")
+        self.assertTrue((self.ram / "new" / "home" / "root" / ".ssh" / "authorized_keys").is_file())
+        self.assertIn(f"415 -> {415 + free} LEBs", out.stdout)
+        # sysfs first: before it is in the RAM root no volume shows
+        self.assertEqual(calls[1], f"mount --move {self.ram}/old/sys {self.ram}/sys")
+
+    def test_growdata_leaves_its_log_on_the_new_volume(self):
+        """no serial console on every remote: what growdata did goes to kernel6/growdata.log"""
+        self.ubootng()
+        self.log = str(self.ram / "growdata.log")
+        self.assertEqual(self.run_layout("growdata").returncode, 0)
+        self.assertIn("formatted anew", (self.ram / "new" / "kernel6" / "growdata.log").read_text())
+
+    def test_growdata_leaves_a_volume_in_use(self):
+        self.ubootng()
+        free = self.free()
+        (self.sys / "calls").unlink()
+        (self.sys / "fail_umount").touch()
+        out = self.run_layout("growdata")
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(self.vols()["data"][1], 415)
+        self.assertEqual(self.free(), free)
+        self.assertFalse(any(c.startswith("ubiupdatevol") for c in self.calls()))
+        self.assertIn("still in use", out.stdout)
+
+    def test_growdata_without_format_4_changes_nothing(self):
+        """a kernel that cannot make format 4 would make a data volume the stock kernel cannot mount"""
+        self.ubootng()
+        (self.sys / "calls").unlink()
+        self.ubifs_ver = self.ubifs_ver.parent / "missing" / "default_version"
+        out = self.run_layout("growdata")
+        self.assertEqual(out.returncode, 1)
+        self.assertFalse(any(c.startswith(("umount", "ubirsvol", "ubiupdatevol")) for c in self.calls()))
+
+    def test_growdata_without_free_space_changes_nothing(self):
+        out = self.run_layout("growdata")
+        self.assertEqual(out.returncode, 1)
+        self.assertFalse(any(c.startswith(("umount", "ubirsvol", "ubiupdatevol")) for c in self.calls()))
+
+    def test_growdata_failing_after_the_wipe_says_so(self):
+        self.ubootng()
+        (self.sys / "fail_ubifs").touch()
+        out = self.run_layout("growdata")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("formatting failed", out.stdout)
 
     def test_shrinkroot_to_its_squashfs(self):
         """root down to the LEBs its squashfs uses (bytes_used): 158 LEBs back on the Elite; the size it
