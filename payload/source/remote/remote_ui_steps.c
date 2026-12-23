@@ -115,7 +115,7 @@ bool ui_steps_render(void) {
     bool open = now.state == RF_STEP_WAITING || now.state == RF_STEP_ASK;
     int done = open && now.step > 0 ? now.step - 1 : now.step;
     /* A full bar must not say the Hub is done: the last step's own wait still runs */
-    ui_progress(180, done >= now.total ? -1 : done * 100 / now.total, RGB_TEAL);
+    ui_progress(180, now.total && done < now.total ? done * 100 / now.total : -1, RGB_TEAL);
     step_name(&now, text, sizeof(text));
     ui_label(12, 192, 216, 48, text[0] ? text : tr(STR_PLEASE_WAIT), &g_font_main, RGB_TEAL, true);
     result_line(&now, result, sizeof(result));
