@@ -151,6 +151,14 @@ def main():
             st, r = call("DELETE", delete_path(FP1), headers=P)
             check(st == 403 and "not a token" in str((r or {}).get("error", "")), "2  remove refused with a token",
                   "%s %s" % (st, r))
+            # the token in another header's value: the auth layer takes it, so it counts as a token
+            D = {"X-Note": "Authorization: Bearer %s" % pat}
+            st, r = call("POST", "/api/ssh-keys", {"key": KEY2}, D)
+            check(st == 403 and "not a token" in str((r or {}).get("error", "")),
+                  "2  add refused with the token in another header", "%s %s" % (st, r))
+            st, r = call("DELETE", delete_path(FP1), headers=D)
+            check(st == 403 and "not a token" in str((r or {}).get("error", "")),
+                  "2  remove refused with the token in another header", "%s %s" % (st, r))
             check(read(keys) == KEY1 + "\n", "2  the file is left alone")
 
             print("[-] 3  changes with an account login")

@@ -5,38 +5,14 @@
  * only. */
 #include "http_api_ssh_keys.h"
 #include "http_util.h"
+#include "http_auth.h"
 #include "ssh_keys.h"
 #include "cJSON.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <unistd.h>
-
-/* 1 when the request calls with a personal access token (Authorization: Bearer pat_...), as
- * POST /api/auth/tokens-reset tells them apart */
-static int called_with_pat(const char *req) {
-    if (!req) return 0;
-    /* Headers only: a line that starts with Authorization:, before the first blank line */
-    const char *end = strstr(req, "\r\n\r\n");
-    const char *end_lf = strstr(req, "\n\n");
-    if (!end || (end_lf && end_lf < end)) end = end_lf;
-    const char *hdr = NULL;
-    for (const char *p = strchr(req, '\n'); p && (!end || p < end); p = strchr(p + 1, '\n')) {
-        if (strncasecmp(p + 1, "Authorization:", 14) == 0) {
-            hdr = p + 1;
-            break;
-        }
-    }
-    if (!hdr) return 0;
-    hdr += 14;
-    while (*hdr == ' ' || *hdr == '\t') hdr++;
-    if (strncasecmp(hdr, "Bearer ", 7) != 0) return 0;
-    hdr += 7;
-    while (*hdr == ' ' || *hdr == '\t') hdr++;
-    return strncmp(hdr, "pat_", 4) == 0;
-}
 
 static cJSON *entry_json(const struct ssh_key_entry *e) {
     cJSON *o = cJSON_CreateObject();
@@ -106,8 +82,9 @@ int http_api_ssh_keys_handle(int client_fd, const char *method, const char *clea
     }
 
     /* A root shell is given only to an admin logged in with an account: a token (an app, a
-     * script, Home Assistant) cannot add or remove keys */
-    if (called_with_pat(req)) {
+     * script, Home Assistant) cannot add or remove keys. Asked of the auth layer, which knows the
+     * credential the role came from (a second parse of the headers could find another one). */
+    if (http_auth_request_is_token(req, client_ip)) {
         send_json_error(client_fd, 403, "An admin logged in with an account (not a token) can change SSH keys");
         close(client_fd);
         return 1;

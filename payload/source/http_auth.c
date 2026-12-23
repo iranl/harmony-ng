@@ -957,6 +957,14 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
     return check_request(req, client_ip, out_user, out_user_len, NULL, 0);
 }
 
+int http_auth_request_is_token(const char *req, const char *client_ip) {
+    char user[MAX_USERNAME_LEN] = {0};
+    char cred[HTTP_AUTH_CRED_MAX] = {0};
+    if (!req) return 0;
+    if (check_request(req, client_ip, user, sizeof(user), cred, sizeof(cred)) == ROLE_NONE) return 0;
+    return cred[0] == 'P';
+}
+
 /* Role of one kept credential against accounts and tokens loaded once for the whole pass
  * (tokens: NULL when the file cannot be read, or not loaded because no credential needs it) */
 static enum http_role credential_role_in(const char *cred, const struct user_account *users, int count,
