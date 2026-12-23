@@ -63,6 +63,7 @@ static const char *const k_capabilities[] = {
     "device_command",      /* the event of every command sent to a device (API.md 14) */
     "backup_secrets",      /* an export leaves the secrets out, an import keeps the Hub's (API.md 9) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
+    "activity_restart",    /* POST /api/activity-restart, restart_activity; a stop while off re-sends (API.md 4.3a, 4.4) */
     NULL
 };
 

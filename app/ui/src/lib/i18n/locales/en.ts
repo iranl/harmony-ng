@@ -1905,6 +1905,10 @@ const en = {
     power_off_failed: 'Could not turn off: {error}',
     cancel_failed: 'Could not cancel: {error}',
     resend_failed: 'Could not send again: {error}',
+    restart: 'Restart',
+    restart_title: 'Restart {name}?',
+    restart_message: 'Its start sequence is sent again, without turning anything off first.',
+    restart_failed: 'Could not restart: {error}',
     sleep_timer: 'Sleep timer',
     sleep_left: {
       one: 'Off in {count} minute',

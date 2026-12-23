@@ -12,6 +12,7 @@ import {
   powerOff,
   POWER_OFF_ID,
   resendActivity,
+  restartActivity,
   setSleepTimer,
   startActivity,
   type ActivitiesHttp,
@@ -60,7 +61,7 @@ export interface TransitionFailure {
   steps: FailedStep[];
 }
 
-export type ActivityAction = 'start' | 'power_off' | 'cancel' | 'resend' | 'sleep_timer';
+export type ActivityAction = 'start' | 'power_off' | 'cancel' | 'resend' | 'restart' | 'sleep_timer';
 
 /** A request the Hub refused or did not answer; the shell shows it in a snackbar. */
 export interface ActivityActionError {
@@ -139,6 +140,11 @@ export class ActivityControl {
 
   sleepTimerSupported = $derived.by(
     () => this.hub.snapshot?.hub.capabilities.includes('sleep_timer') ?? false,
+  );
+
+  /** The Hub restarts the running activity (docs/API.md 4.3a). */
+  restartSupported = $derived.by(
+    () => this.hub.snapshot?.hub.capabilities.includes('activity_restart') ?? false,
   );
 
   constructor(
@@ -244,6 +250,22 @@ export class ActivityControl {
     } catch (error) {
       this.error = { action: 'resend', activity, message: errorMessage(error) };
       return null;
+    }
+  }
+
+  /**
+   * Runs the running activity's start sequence again, without its stop (docs/API.md 4.3a). Not
+   * a switch: the Hub's state goes starting and back to running. Resolves false when it refused.
+   */
+  async restart(id: string): Promise<boolean> {
+    try {
+      await restartActivity(this.http, id);
+      // Without a socket, nothing else would tell the app the steps began.
+      this.hub.expectTransition?.();
+      return true;
+    } catch (error) {
+      this.error = { action: 'restart', activity: id, message: errorMessage(error) };
+      return false;
     }
   }
 

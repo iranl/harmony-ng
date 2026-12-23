@@ -1931,6 +1931,10 @@ const it: Catalog = {
     power_off_failed: 'Impossibile spegnere: {error}',
     cancel_failed: 'Impossibile annullare: {error}',
     resend_failed: 'Impossibile inviare di nuovo: {error}',
+    restart: 'Riavvia',
+    restart_title: 'Riavviare {name}?',
+    restart_message: 'La sequenza di avvio viene inviata di nuovo, senza spegnere nulla prima.',
+    restart_failed: 'Impossibile riavviare: {error}',
     sleep_timer: 'Timer di spegnimento',
     sleep_left: {
       one: 'Spento tra {count} minuto',

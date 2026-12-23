@@ -1946,6 +1946,10 @@ const nl: Catalog = {
     power_off_failed: 'Kan niet uitschakelen: {error}',
     cancel_failed: 'Kan niet annuleren: {error}',
     resend_failed: 'Kan niet opnieuw verzenden: {error}',
+    restart: 'Herstarten',
+    restart_title: '{name} herstarten?',
+    restart_message: 'De startreeks wordt opnieuw verzonden, zonder eerst iets uit te zetten.',
+    restart_failed: 'Kan niet herstarten: {error}',
     sleep_timer: 'Slaaptimer',
     sleep_left: {
       one: 'Uit over {count} minuut',

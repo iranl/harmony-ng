@@ -1371,6 +1371,50 @@ static void orch_format_preview_json(const char *target_id,
 static int switch_activity_locked(const char *target_activity_id, int dry_run,
                                   char *preview_json, size_t preview_len);
 
+/* A stop while the Hub is already off and nothing runs (queue lock held, g_act_lock not): the
+ * discrete power offs again (orch_build_off_resend), as a re-send like Help's, not a switch. The
+ * state goes stopping and back to idle with the steps, the activity stays PowerOff, the switch
+ * count and /tmp/activity_target are not touched, and no Bluetooth link is closed. Returns 0 when
+ * steps are queued, 1 when there is nothing to send (or they could not be built): the caller
+ * then answers as for any request for the activity that runs. */
+/* set by orch_power_off_ex() for its own call, under the queue lock */
+static int g_resend_off;
+
+static int power_off_resend_locked(void) {
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    size_t n = 0;
+    if (!steps || orch_build_off_resend(steps, ORCH_MAX_STEPS, &n) != 0 || n == 0) {
+        free(steps);
+        ORCH_LOG("Orch: power off while off: no discrete power off to send again");
+        return 1;
+    }
+    /* the tail of the last stop still waiting goes out first, as for a switch */
+    orch_step_t *all = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    size_t tail = all ? orch_take_pending_tail(all, ORCH_MAX_STEPS - n) : 0;
+    if (all) memcpy(all + tail, steps, n * sizeof(orch_step_t));
+    size_t m = n + tail;
+    pthread_mutex_lock(&g_act_lock);
+    g_queued_act[0] = '\0';
+    snprintf(g_target_act, sizeof(g_target_act), "%s", ORCH_POWEROFF_ID);
+    pthread_mutex_unlock(&g_act_lock);
+    g_failed_steps = 0;
+    orch_enqueue_steps(all ? all : steps, m);
+    free(all);
+    free(steps);
+    /* after the steps are queued, so the event carries sending true; the end of the queue
+     * (sequence_end) brings idle back */
+    pthread_mutex_lock(&g_act_lock);
+    set_state(ORCH_STATE_STOPPING);
+    pthread_mutex_unlock(&g_act_lock);
+    printf("[*] Orch: power off while off: %zu step(s) of discrete power offs sent again\n", m);
+    fflush(stdout);
+    if (g_progress_cb) {
+        g_progress_cb(ORCH_POWEROFF_ID, ORCH_STATE_STOPPING, 0, (int)m, "Power off again: re-sending the discrete power offs",
+                      0, -1, g_cb_user_data);
+    }
+    return 0;
+}
+
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len) {
     queue_lock();
@@ -1420,11 +1464,19 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * tail of the sequence that had just run (the input selection after a start, the devices the
      * stop tail switches off), and a power off while off sent stop_reconnect again. */
     if (!dry_run && strcmp(target_activity_id, g_current_act) == 0) {
+        int off = (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0);
+        /* A stop while off asked to send the power offs again (orch_power_off_ex, #534): a
+         * missed infrared power off can be retried with a confirmed Off. No switch either; not
+         * behind a device-power job. Without the request: nothing, as before. */
+        if (off && g_resend_off && !g_device_job[0]) {
+            pthread_mutex_unlock(&g_act_lock);
+            if (power_off_resend_locked() == 0) return 0;
+            pthread_mutex_lock(&g_act_lock);
+        }
         /* the latest request wins: a switch queued behind a device-power job is dropped */
         g_queued_act[0] = '\0';
         /* The events stay those of an empty transition (starting or stopping, then running or
          * idle): the Logitech shim answers a runactivity on them. */
-        int off = (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0);
         set_state(off ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING);
         write_activity_target(target_activity_id); /* a switch, as below: no Help re-send */
         /* not counted as a switch: nothing changes, so a remote's key layer stays on when a
@@ -1560,6 +1612,15 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
 
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
     return orch_switch_activity(ORCH_POWEROFF_ID, dry_run, preview_json, preview_len);
+}
+
+int orch_power_off_ex(int dry_run, int resend_off, char *preview_json, size_t preview_len) {
+    queue_lock();
+    g_resend_off = resend_off && !dry_run;
+    int rc = switch_activity_locked(ORCH_POWEROFF_ID, dry_run, preview_json, preview_len);
+    g_resend_off = 0;
+    queue_unlock();
+    return rc;
 }
 
 int orch_power_off_if_in(const char *act_id) {
@@ -1986,4 +2047,97 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     free(main_steps);
     free(bg_steps);
     return 0;
+}
+
+/* What a restart does with one step (#534): 1 keep it, 0 leave it out. Every step of the start
+ * sequence stays but a power toggle, which would switch a device that is on off: only a toggle
+ * the device state shows off goes out. A discrete power on always goes out. */
+static int restart_keep_step(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (orch_step_power_on_kind(inv, s) != ORCH_POWER_TOGGLE) return 1;
+    char state[8];
+    orch_device_power_state(s->device_id, state, sizeof(state));
+    if (strcmp(state, "off") == 0) return 1;
+    printf("[*] Orch: restart leaves out %s of device %s: a power toggle\n", s->command_name, s->device_id);
+    return 0;
+}
+
+static int restart_activity_locked(const char *act_id, int dry_run, char *preview_json, size_t preview_len) {
+    if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
+    if (!dry_run) {
+        if (orch_is_busy() || g_device_job[0]) return -2;
+        pthread_mutex_lock(&g_act_lock);
+        int running = (strcmp(g_current_act, act_id) == 0);
+        pthread_mutex_unlock(&g_act_lock);
+        if (!running) return -3;
+    }
+
+    orch_step_t *main_steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    orch_bg_step_t *bg_steps = (orch_bg_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_bg_step_t));
+    size_t main_count = 0, bg_count = 0;
+    uint32_t sw_ms = 0, end_ms = 0;
+    /* the start sequence as from PowerOff: the power ons, the warm-up, the inputs, the steps */
+    if (!main_steps || !bg_steps ||
+        orch_build_steps(ORCH_POWEROFF_ID, act_id, main_steps, ORCH_MAX_STEPS, &main_count,
+                         bg_steps, ORCH_MAX_STEPS, &bg_count, &sw_ms, &end_ms) != 0) {
+        free(main_steps);
+        free(bg_steps);
+        return -1;
+    }
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    if (!inv) {
+        free(main_steps);
+        free(bg_steps);
+        return -1;
+    }
+    int has_inv = (load_ir_inventory(inv) == 0);
+    const struct ir_inventory *pinv = has_inv ? inv : NULL;
+    size_t m = 0, b = 0;
+    for (size_t i = 0; i < main_count; i++) {
+        if (restart_keep_step(pinv, &main_steps[i])) main_steps[m++] = main_steps[i];
+    }
+    for (size_t i = 0; i < bg_count; i++) {
+        if (restart_keep_step(pinv, &bg_steps[i].step)) bg_steps[b++] = bg_steps[i];
+    }
+    if (has_inv) free_ir_inventory(inv);
+    free(inv);
+
+    if (dry_run) {
+        orch_format_preview_json(act_id, main_steps, m, bg_steps, b, sw_ms, end_ms, preview_json, preview_len);
+    } else if (m > 0 || b > 0) {
+        /* the tail of the last transition still waiting goes out first, as for a switch */
+        orch_step_t *all = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+        size_t tail = all ? orch_take_pending_tail(all, ORCH_MAX_STEPS - m) : 0;
+        if (all) memcpy(all + tail, main_steps, m * sizeof(orch_step_t));
+        m += tail;
+        pthread_mutex_lock(&g_act_lock);
+        snprintf(g_target_act, sizeof(g_target_act), "%s", act_id);
+        pthread_mutex_unlock(&g_act_lock);
+        g_failed_steps = 0;
+        orch_enqueue_steps(all ? all : main_steps, m);
+        orch_enqueue_bg_steps(bg_steps, b);
+        free(all);
+        /* Not a switch: no stop sequence, the activity stays, the switch count and
+         * /tmp/activity_target are not touched (a remote's key layer stays on, as for Help). The
+         * queue returns to running at its Switched marker or its last step; set after the steps
+         * are queued, so the event carries sending true. */
+        pthread_mutex_lock(&g_act_lock);
+        set_state(m > 0 ? ORCH_STATE_STARTING : g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        printf("[*] Orch: restart of %s: %zu step(s), %zu after Switched\n", act_id, m, b);
+        fflush(stdout);
+        if (g_progress_cb) {
+            g_progress_cb(act_id, g_state, 0, (int)m, "Restart: re-running the activity's start sequence", 0, -1,
+                          g_cb_user_data);
+        }
+    }
+    free(main_steps);
+    free(bg_steps);
+    return 0;
+}
+
+int orch_restart_activity(const char *act_id, int dry_run, char *preview_json, size_t preview_len) {
+    queue_lock();
+    int rc = restart_activity_locked(act_id, dry_run, preview_json, preview_len);
+    queue_unlock();
+    return rc;
 }
