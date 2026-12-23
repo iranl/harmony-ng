@@ -182,6 +182,13 @@ void hub_events_dispatch(void) {
     }
 }
 
+unsigned hub_events_waiting(void) {
+    pthread_mutex_lock(&g_lock);
+    unsigned n = g_count;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
 const char *hub_event_type_name(hub_event_type_t type) {
     if ((int)type < 0 || type >= HUB_EV_COUNT) return "unknown";
     return k_type_names[type];

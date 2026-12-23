@@ -45,6 +45,7 @@ const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 1; }
 int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 1; }
+int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
 int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 0; }
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
@@ -91,7 +92,8 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     (void)device_id;
     if (len) out[0] = '\0';
 }
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_steps(const char *current_id, const char *target_id, orch_step_t *main_steps, size_t max_main,
                      size_t *main_count_out, orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms) {
@@ -184,7 +186,7 @@ static void begin(const char *current, const char *target, const orch_step_t *st
     set_state(strcmp(target, ORCH_POWEROFF_ID) == 0 ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING);
     pthread_mutex_unlock(&g_act_lock);
     g_failed_steps = 0;
-    orch_enqueue_bg_steps(tails, nt);
+    orch_enqueue_bg_steps(tails, nt, n);
     orch_enqueue_steps(steps, n);
     sends_clear();
     s_progress[0] = '\0';

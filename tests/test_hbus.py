@@ -258,23 +258,25 @@ def main():
         r, _ = reply_for(ws, rid, WAIT)
         check(r is not None and r.get("code") == 500 and r.get("msg") == "Unknown activity", "unknown activity 500", str(r))
 
-        # a request during a transition is acknowledged and queued (no "Busy" reply): 11 starts
-        # (its start sequence has a delay), 10 is asked at once and runs after it
+        # a request during a transition is acknowledged and takes over (no "Busy" reply): 11 starts
+        # (its start sequence has a delay), 10 is asked at once and runs instead of it
         rid11 = hbus(ws, "harmony.activityengine?runactivity", {"async": "true", "timestamp": 0, "activityId": "11"})
         r11, _ = reply_for(ws, rid11, WAIT)
         rid10 = hbus(ws, "harmony.activityengine?runactivity", {"async": "true", "timestamp": 0, "activityId": "10"})
         r10, _ = reply_for(ws, rid10, WAIT)
         check(r11 is not None and r11.get("code") == 200 and r10 is not None and r10.get("code") == 200,
-              "runactivity during a transition acknowledged with code 200 (queued)", "%s / %s" % (r11, r10))
-        fin11, _ = recv_until(ws, lambda m: m.get("type") == "harmony.engine?startActivityFinished" and m.get("data", {}).get("activityId") == "11", 15.0)
+              "runactivity during a transition acknowledged with code 200", "%s / %s" % (r11, r10))
         fin10, frames10 = recv_until(ws, lambda m: m.get("type") == "harmony.engine?startActivityFinished" and m.get("data", {}).get("activityId") == "10", 15.0)
-        check(fin11 is not None and fin10 is not None, "startActivityFinished for 11, then for the queued 10")
+        fin11 = [f for f in frames10 if f.get("type") == "harmony.engine?startActivityFinished" and f.get("data", {}).get("activityId") == "11"]
+        check(fin10 is not None and not fin11, "startActivityFinished for 10, none for the 11 it took over from", str(fin11))
         check(any(f.get("cmd") == "harmony.engine?startActivity" and f.get("code") == 200 and f.get("id") == rid10 for f in frames10),
-              "the queued request's startActivity code 200 carries its own request id")
+              "its startActivity code 200 carries its own request id")
+        check(not any(f.get("cmd") == "harmony.engine?startActivity" and f.get("code") == 200 and f.get("id") == rid11 for f in frames10),
+              "no startActivity code 200 for the start of 11")
         recv_until(ws, lambda m: m.get("type") == "connect.stateDigest?notify" and m["data"].get("activityStatus") == 2, WAIT)
         rid = hbus(ws, "vnd.logitech.harmony/vnd.logitech.harmony.engine?getCurrentActivity")
         r, _ = reply_for(ws, rid)
-        check(r is not None and r.get("data", {}).get("result") == "10", "getCurrentActivity 10 after the queued start")
+        check(r is not None and r.get("data", {}).get("result") == "10", "getCurrentActivity 10 after it")
 
         print("[-] holdAction and changeChannel")
         act = '{"command":: "VolumeUp","type":: "IRCommand","deviceId":: "1"}'

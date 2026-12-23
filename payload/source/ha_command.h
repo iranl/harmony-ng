@@ -106,9 +106,16 @@ typedef struct ha_send_ctx {
     const cJSON *value;      /* the caller's "value" as it was given (a slider number, a select option) */
     int value_not_int;       /* the caller's "value" is not an integer: only a Home Assistant command takes it */
     int mqtt_login;          /* route HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
+    int seq_step;            /* a step of an activity's sequence or of a device-power job: no pulse of a
+                              * remote, so the 90 ms duplicate filter leaves it alone (hw_action.c) */
+    unsigned step_token;     /* not 0: a sequence step's command, whose result the activity machine is
+                              * told when it is known (dcmd_set_step_listener(), device_command.h) */
+    int want_reply;          /* the step waits for the acknowledgement: its event waits for a plugin's reply
+                              * (without it the event does not, and only the machine is told of a refusal) */
     int wait;                /* HA_WAIT_*: applies to a tap only (12.4) */
     ha_done_fn done;         /* HA_WAIT_CALLBACK */
     void *done_arg;
+    int step_begun;          /* out: the step's command has an event, so the listener gets its result */
     /* out: an ha_command went out and its result is waited for (waiter for HA_WAIT_REST) */
     int waiting;
     int waiter;
@@ -128,6 +135,10 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->value = NULL;
     c->value_not_int = 0;
     c->mqtt_login = 0;
+    c->seq_step = 0;
+    c->step_token = 0;
+    c->want_reply = 0;
+    c->step_begun = 0;
     c->wait = HA_WAIT_NONE;
     c->done = NULL;
     c->done_arg = NULL;
@@ -157,21 +168,26 @@ static inline void ha_ctx_init_inner(ha_send_ctx_t *c, int origin) {
     }
 }
 
-/* A command class of design section 6 (12.2 "class"): the explicit class when it is one of
+/* The class id c is (design section 6), NULL when it is none */
+static inline const char *ha_command_class_id(const char *c) {
+    static const char *const ids[] = {"power_on", "power_off", "power_toggle", "input", "wake",
+                                      "toggle", "step", "action", NULL};
+    for (int i = 0; c && ids[i]; i++)
+        if (strcmp(c, ids[i]) == 0) return ids[i];
+    return NULL;
+}
+
+/* A command class of design section 6 (3.5, 12.2 "class"): the explicit class when it is one of
  * the ids, else the class its name has (PowerOn power_on, PowerToggle and Power power_toggle,
  * Input<Name> input, Mute PlayPause Record toggle, the step names step, anything else action).
  * Writes the id into out. Inline: the senders and the inventory use it without this file. */
 static inline void ha_command_class(const char *explicit_class, const char *name, char *out, size_t len) {
-    static const char *const ids[] = {"power_on", "power_off", "power_toggle", "input", "wake",
-                                      "toggle", "step", "action", NULL};
     static const char *const steps[] = {"VolumeUp", "VolumeDown", "ChannelUp", "ChannelDown",
                                         "DirectionUp", "DirectionDown", "DirectionLeft",
                                         "DirectionRight", "FastForward", "Rewind", NULL};
     static const char *const toggles[] = {"Mute", "PlayPause", "Record", NULL};
     if (!out || len == 0) return;
-    const char *c = NULL;
-    for (int i = 0; explicit_class && ids[i] && !c; i++)
-        if (strcmp(explicit_class, ids[i]) == 0) c = ids[i];
+    const char *c = ha_command_class_id(explicit_class);
     if (!c && name) {
         if (strcasecmp(name, "PowerOn") == 0) c = "power_on";
         else if (strcasecmp(name, "PowerOff") == 0) c = "power_off";

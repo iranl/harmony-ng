@@ -201,6 +201,16 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
     cJSON_AddNumberToObject(root, "totalSteps", total_steps);
     cJSON_AddStringToObject(root, "desc", desc);
     cJSON_AddStringToObject(root, "stepDesc", desc);
+    /* what came of the step (orchestrator.h; none for a frame about no step) */
+    const orch_frame_t *f = orch_progress_frame();
+    if (f) {
+        if (f->result) cJSON_AddStringToObject(root, "result", f->result);
+        if (f->complete[0]) cJSON_AddStringToObject(root, "complete", f->complete);
+        if (f->reason[0]) cJSON_AddStringToObject(root, "reason", f->reason);
+        cJSON_AddNumberToObject(root, "elapsedMs", f->elapsed_ms);
+        if (f->ask_ms) cJSON_AddNumberToObject(root, "askMs", f->ask_ms);
+        if (f->tail) cJSON_AddTrueToObject(root, "tail");
+    }
     /* a step whose command could not be sent, and the count at the end of a transition */
     if (step_error != 0) cJSON_AddNumberToObject(root, "error", step_error);
     if (failed_steps >= 0) cJSON_AddNumberToObject(root, "failedSteps", failed_steps);
