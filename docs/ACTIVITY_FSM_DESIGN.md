@@ -1,8 +1,9 @@
 # Activity transitions as a state machine
 
-Design document, version 0.10 (2026-12-22). Status: agreed (roadmap task 3.1, discussion #452),
-partly implemented (status below); section 4.1 (new in 0.10) is proposed. Device names used as
-examples (a TV, a streamer, a soundbar) stand for any device of that transport.
+Design document, version 0.11 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+partly implemented (status below); section 4.1 (new in 0.10) and the rule of 5.3 on an old value
+after a command (new in 0.11) are proposed. Device names used as examples (a TV, a streamer, a
+soundbar) stand for any device of that transport.
 
 Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
@@ -16,6 +17,10 @@ command event for every command the Hub sends, with its source (9, `docs/API.md`
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.11: a state that arrives after the Hub's command and contradicts it can still be the
+device's old value: the machine sets it aside for 30 s, or until the state has once agreed with
+the command. One rule for every state source, in place of the exception for `bt_link` (5.3).
 
 Changes in 0.10: activity sequences get conditions and branches: an `If` step reads the state
 of devices and runs its `then` or its `else` steps (4.1). A condition has three results (true,
@@ -250,9 +255,9 @@ app and level stay for the UIs. A leaf reads the state when the `If` is decided,
 `"at": "start"` the state of the start snapshot (below).
 
 **Three results.** A leaf is true or false when the device's state is known, and unknown
-otherwise. A state is known when it is measured or reported, fresh (5.2), and not outdated by
-a later command of the Hub to that device (5.3, "State older than the Hub's command"). No
-state source, a stale state, `unknown`, an input that is null, or an outdated state: unknown.
+otherwise. A state is known when it is measured or reported, fresh (5.2), and neither older
+than the Hub's last command to that device nor set aside after it (5.3). No state source, a
+stale state, `unknown`, an input that is null, or a state that is outdated or set aside: unknown.
 `not` of unknown is unknown; `all` is false when one part is false, else unknown when one part
 is unknown, else true; `any` is true when one part is true, else unknown when one part is
 unknown, else false (strong Kleene logic).
@@ -504,16 +509,48 @@ transitions: of the last power command and of the last input command it sent to 
 command outdates the device's power and input; an input command outdates its input only. A
 state received or measured before the command that outdates it (a report accepted before it, a
 probe round that started before it) is not used by the machine: it counts as unknown, and what
-the Hub sent decides, until a newer state arrives. A `bt_link` device is the exception: its
-link is live and gives no new event while it stays up, so `link_up` always reads the link, and
-its `on` is set aside only after a power off command, until the link goes down or for at most
-30 s (a host takes about 20 s to drop it after `Sleep`, `docs/API.md` 13.2; the rest is margin
-for a slower one); after that a link still up means `on`. A probe runs every 10 s and needs two
-failures for `off`, and a Bluetooth link reads `on` for about 20 s after `Sleep` (`docs/API.md`
-13.2, 13.3): Power Off followed by a start within 20 s would otherwise skip the power on and
-leave the device off. The device-power job on main already leaves nothing out for this reason
-(`docs/API.md` 4.4b). The rule holds for this table, for a switch that takes over (3), for
-`verified` steps and for conditions (4.1).
+the Hub sent decides, until a newer state arrives. The link of a `bt_link` device is live and
+gives no new event while it stays up: it is never older than a command, and `link_up` always
+reads it.
+
+**An old value after the command.** A state that arrives after the command can still be the old
+one. A Home Assistant media player that is polled every 10 to 30 s keeps its old value until the
+next poll, and the heartbeat (5.2) or a change of another field sends that value again. A probe
+runs every 10 s and needs two failures for `off`, and a Bluetooth link reads `on` for about 20 s
+after `Sleep` (`docs/API.md` 13.2, 13.3). A Power Off followed by a start a few seconds later
+would skip the power on and leave the device off. So, for every source, after the Hub's last
+power or input command to a device:
+
+- A state that agrees with the command counts at once.
+- A state that contradicts it is set aside for 30 s from the command, or until the state has once
+  agreed. Set aside means the same as outdated: it counts as unknown, and what the Hub sent
+  decides. After that every state counts again.
+- When the Hub cannot tell what the command leads to (a toggle sent while the state was unknown,
+  an input command that no entry of `inputs` names), every state is set aside for 30 s, or until
+  the state changes after the command.
+- Power is judged by the last power command and input by the last input command. While the power
+  of a device is set aside, its input is too.
+- For a `bt_link` device, the link going down agrees with a power off, also when the Hub closed
+  the link and the state reads `unknown`.
+
+| Last command | State after it | Within 30 s | After 30 s |
+|---|---|---|---|
+| power off | `off` | counts | counts |
+| power off | `on`, never `off` since the command | set aside | counts |
+| power off | `off`, then `on` | counts: somebody switched it on | counts |
+| input HDMI 2 | HDMI 1, never HDMI 2 since the command | set aside | counts |
+| toggle, state known before | the same as before | set aside | counts |
+| toggle, state unknown before | any, no change since the command | set aside | counts |
+
+A device that missed the command is seen as such up to 30 s later; until then the machine does
+what the Hub does today without a state. The 30 s are the time a Bluetooth host needs to drop
+its link (about 20 s) with a margin, and just cover a player that is polled every 30 s; they
+can grow if a device needs more. Only the machine sets a state aside: the `device_state` event
+and the UIs show every state as it comes.
+
+Because of such old values the device-power job on main leaves nothing out (`docs/API.md` 4.4b).
+Both rules hold for the skip table, for a switch that takes over (3), for `verified` steps, which
+wait for the agreeing state up to their own timeout, and for conditions (4.1).
 
 Two gains over assumed state: a device already in the wanted state is left alone, and a device
 the user switched off with its own remote is switched on again where assumed state would have
@@ -747,11 +784,11 @@ says is done. With the step contract the repairs become:
    tells these differences from regressions.
 2. Device state: sources `bt_link` and `probe`, reported state (`ha`, `plugin`) with its rules,
    the `device_state` and `device_command` events (all on main); `verified` steps, `WaitState`,
-   the skip table in activity sequences and the rule of 5.3 on states older than the Hub's
-   command (3.6, #992).
+   the skip table in activity sequences and the rules of 5.3 on states older than the Hub's
+   command and on old values after it (3.6, #992).
 3. Repair list and single repairs (on main, #901, #902); state strip and repair sheet in the
    UIs; step state on the remote (3.9, #993). Conditions and branches (4.1, roadmap 3.15), after
-   3.6: they need the rule of 5.3 on states older than the Hub's command.
+   3.6: they need the same rules of 5.3.
 4. Editors, documentation, and a migration that turns delays into verified waits where a
    source exists. Grow-only command sets when the first source that creates devices exists.
 
