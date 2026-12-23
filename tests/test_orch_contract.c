@@ -10,6 +10,8 @@
 #define ORCH_ACK_MAX_MS 1000
 #define ORCH_RETRY_PAUSE_MS 300
 #define ORCH_ASK_MAX_MS 1000
+#include "orch_sandbox.h"
+
 #include "../payload/source/orchestrator.c"
 #include "orch_stubs.h"
 
@@ -703,6 +705,8 @@ static void test_job(void) {
 }
 
 int main(void) {
+    s_real_clock = 1;
+    sandbox_make();
     if (!s_acts) s_acts = cJSON_Parse("[{\"id\":\"A\"},{\"id\":\"B\"}]");
     orch_set_progress_callback(on_progress, NULL);
     orch_init();
@@ -725,6 +729,7 @@ int main(void) {
     s_stop = 1;
     pthread_mutex_unlock(&s_tr_lock);
     pthread_join(t, NULL);
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     printf("%s\n", g_fails ? "FAILED" : "PASS");
     return g_fails ? 1 : 0;

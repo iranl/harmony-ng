@@ -40,17 +40,10 @@
 #include <string.h>
 #include <strings.h>
 
-/* the simulated clock: it moves only in run_*() below */
-static uint64_t s_now_ms = 1000000;
-static int sim_clock_gettime(clockid_t id, struct timespec *ts) {
-    (void)id;
-    ts->tv_sec = (time_t)(s_now_ms / 1000);
-    ts->tv_nsec = (long)(s_now_ms % 1000) * 1000000L;
-    return 0;
-}
-#define clock_gettime sim_clock_gettime
+/* the simulated clock moves only in run_*() below */
+#include "orch_sandbox.h"
 /* every state file as it is written, in the record with the sends and the events */
-#include "../payload/source/atomic_file.h"
+#undef atomic_file_write_str
 static int rec_file(const char *path, const char *text);
 #define atomic_file_write_str rec_file
 #include "../payload/source/orchestrator.c"
@@ -62,7 +55,7 @@ static int rec_file(const char *path, const char *text) {
     char line[80];
     snprintf(line, sizeof(line), "%.*s", (int)strcspn(text, "\n"), text);
     rec("file %s %s", path, line);
-    return atomic_file_write_str(path, text);
+    return atomic_file_write_str(sandbox_path(path), text);
 }
 
 static char s_ctx[1024]; /* "tv/PowerOn=A#1 ": each command with its activity and step number */
@@ -1274,6 +1267,7 @@ static void t_help_answer(void) {
 }
 
 int main(void) {
+    sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
     s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
@@ -1296,10 +1290,7 @@ int main(void) {
     t_left_out();
     t_help_answer();
     orch_cancel();
-    unlink("/tmp/activity_target");
-    unlink("/tmp/activity_state");
-    unlink("/tmp/current_activity");
-    unlink("/tmp/activity_switches");
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     cJSON_Delete(s_inputs);
     cJSON_Delete(s_profile);

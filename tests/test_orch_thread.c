@@ -4,6 +4,8 @@
  * or a switch asked while a command goes out; the shutdown; and requests from several threads at
  * once. Run under ThreadSanitizer too (tests/suite.d/26-unit-tests-b.sh).
  */
+#include "orch_sandbox.h"
+
 #include "../payload/source/orchestrator.c"
 #include "orch_stubs.h"
 
@@ -216,6 +218,8 @@ static void test_stop(void) {
 
 int main(void) {
     alarm(120); /* a deadlock ends the test */
+    s_real_clock = 1;
+    sandbox_make();
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"H\"}]}");
     s_saved.payload = cJSON_Parse("{\"files\":[\"activities\"]}");
     static const char *const k_from[] = {"-1", "A", "B", "H"};
@@ -251,10 +255,7 @@ int main(void) {
     test_bus();
     test_many_threads();
     test_stop();
-    unlink("/tmp/activity_target");
-    unlink("/tmp/activity_state");
-    unlink("/tmp/current_activity");
-    unlink("/tmp/activity_switches");
+    check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     cJSON_Delete(s_saved.payload);
     if (g_fails) {
