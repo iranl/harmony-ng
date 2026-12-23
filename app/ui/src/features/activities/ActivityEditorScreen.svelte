@@ -230,7 +230,9 @@
   async function reveal({ step: position }: DraftProblem): Promise<void> {
     await tick();
     const field = stepElement?.querySelector<HTMLElement>(
-      position ? `li:nth-child(${position}) [data-missing='true'] select` : '[aria-invalid="true"]',
+      position
+        ? `ol.steps > li:nth-child(${position}) [data-missing='true'] select`
+        : '[aria-invalid="true"]',
     );
     // In the middle: the bar covers more of the page once it says the problem.
     field?.scrollIntoView({ block: 'center' });
