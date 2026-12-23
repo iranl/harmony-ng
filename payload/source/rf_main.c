@@ -10,6 +10,7 @@
 #include "rf_help.h"
 #include "rf_sleep.h"
 #include "rf_ha.h"
+#include "rf_fix.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -246,6 +247,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_SLEEP_REQUEST:
             rf_sleep_request(f);
+            break;
+
+        case RF_MSG_FIX_REQUEST:
+            rf_fix_request(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {

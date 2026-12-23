@@ -246,6 +246,33 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_STEP_DEV_LEN            8
 #define RF_STEP_CMD_LEN            12
 
+/* The single fixes of Help (GET /api/activity/help, POST /api/activity/help/fix).
+ * RF_MSG_FIX_REQUEST, Remote -> Hub: payload[0] = RF_FIX_*, [1..12] = the running activity's id,
+ * [13..20] = device id (0 for a list), [21] = the request's number. A request sent again (no answer
+ * came) keeps its number: the Hub runs it once, so a power toggle is never sent twice.
+ * RF_MSG_FIX_STATUS, Hub -> Remote: payload[0] = RF_FIXST_*, [1] = the number of the request it
+ * answers. Every request gets RF_FIXST_HEARD at once (not ACK'd), then its result, each frame ACK'd.
+ * A Hub without the fixes drops the request like any unknown type: the remote asks again, then
+ * starts the Help it knows (RF_MSG_HELP_REQUEST). */
+#define RF_MSG_FIX_REQUEST         0x4B
+#define RF_FIX_LIST                0x00
+#define RF_FIX_POWER               0x01
+#define RF_FIX_INPUT               0x02
+#define RF_MSG_FIX_STATUS          0x4C
+#define RF_FIXST_HEARD             0x01
+#define RF_FIXST_BUSY              0x02  /* the Hub is sending something else */
+#define RF_FIXST_FAILED            0x03  /* not sent, or no list */
+#define RF_FIXST_SENT              0x04  /* the fix's commands have gone out */
+#define RF_FIXST_NO_ANSWER         0x05  /* the Hub's daemon did not answer: the fix may have gone out */
+#define RF_FIXST_ENTRY             0x10  /* [2] index, [3] count (0: no fixes), [4] RF_FIXF_*, [5..12] device id,
+                                            [13..24] device name (power) or the input wanted (input) */
+#define RF_FIXST_INPUT             0x11  /* [2] index, [3..24] the input that entry's device is on:
+                                            before the entry, and only when it is known and not the one wanted */
+#define RF_FIXF_INPUT              0x01  /* an input fix, else a power fix */
+#define RF_FIXF_NEEDED             0x02  /* the device's state says it is needed */
+#define RF_FIXF_NOT_NEEDED         0x04  /* the device's state says it is not; neither bit: not known */
+#define RF_FIX_MAX                 32    /* entries of a list */
+
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
  * RF_MSG_IR_PLAY. The blob frames (RF_MSG_BLOB_*, RF_BLOB_KIND_PLUGIN among the kinds) are
@@ -546,7 +573,8 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
-#define RF_CAP9_STEP_STATE         0x02  /* shows RF_MSG_STEP_STATE (0x4A) on its switch screen */
+#define RF_CAP9_STEP_STATE         0x02  /* shows RF_MSG_STEP_STATE (0x4A) on its switch screen; asks for the
+                                            single fixes of Help (RF_MSG_FIX_*) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -615,7 +643,7 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
 /* Helper: validate received frame. A new message type must be added here (the last ones are
-   RF_MSG_DEVICE_CMD_ICONS and RF_MSG_STEP_STATE), or the remote drops it before any handler sees it. */
+   RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST and RF_MSG_FIX_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -624,7 +652,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) || t == RF_MSG_STEP_STATE ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -637,7 +665,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) || t == RF_MSG_STEP_STATE ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }

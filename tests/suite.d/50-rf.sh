@@ -76,3 +76,6 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sleep"
 # RF_MSG_STEP_STATE frames hub_rf makes of it (who gets one, when, and what it says)
 build_test -Wall -Wextra -O2 -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_step_state" \
     "$SCRIPT_DIR/test_rf_step_state.c" "$REPO_ROOT"/payload/source/{activity_step_file,rf_step_state}.c -lpthread && "$BUILD_DIR/test_rf_step_state"
+# The single fixes of Help for the remotes: RF_MSG_FIX_REQUEST to /api/activity/help(/fix), and the answers
+build_test -Wall -Wextra -O2 -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_fix" \
+    "$SCRIPT_DIR/test_rf_fix.c" "$REPO_ROOT"/payload/source/{rf_fix,cJSON}.c -lpthread -lm && timeout 60 "$BUILD_DIR/test_rf_fix"
