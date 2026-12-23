@@ -114,6 +114,21 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         });
       }
 
+      test('the command picker, listing and searching, has no serious violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.goto('/#/remote');
+        await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+        await page.getByRole('button', { name: 'Add a button' }).click();
+        await page.getByRole('button', { name: /^Command / }).click();
+        await expect(page.getByRole('option', { selected: true })).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+        await page.getByRole('combobox', { name: 'Search commands' }).fill('power');
+        await expect(page.getByRole('option', { name: /PowerToggle/ })).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
       test('the transition preview with its result has no serious accessibility violation', async ({
         page,
       }) => {
