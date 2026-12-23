@@ -251,11 +251,12 @@ void render_load(const render_options_t *o) {
         /* a Home Assistant device's first row, its slider, held by a finger at 60 % of the track */
         int y = UI_CONTENT_Y;
         while (y < FB_HEIGHT && list_item_at(FB_WIDTH / 2, y) != 0) y++;
-        int width = FB_WIDTH - 2 * 8, from = FB_WIDTH / 2, x = 8 + 12 + (width - 24) * 6 / 10;
+        int track_x = 54, track_w = FB_WIDTH - 8 - 12 - track_x; /* HA_TRACK_X, HA_TRACK_W (remote_ui_devices.c) */
+        int from = FB_WIDTH / 2, x = track_x + track_w * 6 / 10;
         /* a drag moves the value by its distance from the one shown */
         const rf_dev_cmd_t *c = browser_cmd(0);
         int shown = c ? remote_ha_value(g_browse_dev, c->cmd_idx) : -1;
-        if (shown >= 0) x = from + (width - 24) * (600 - shown) / RF_HA_SLIDER_SCALE;
+        if (shown >= 0) x = from + track_w * (600 - shown) / RF_HA_SLIDER_SCALE;
         ha_slider_touch_down(from, y + 4);
         ha_slider_touch_move(x, y + 6);
     }

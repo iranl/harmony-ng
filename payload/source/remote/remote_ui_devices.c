@@ -849,25 +849,25 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
 #define HA_SLIDER_STEP 250
 #define HA_VOLUME_STEP 50
 
-/* The slider's track inside a command row (Home Assistant devices) */
-#define HA_TRACK_X(width) (BROWSER_X + 12)
-#define HA_TRACK_W(width) ((width) - 24)
+/* The slider's track inside a command row (Home Assistant devices). It starts far enough from the
+ * left edge that the knob at 0 % can be taken there too, not the page's Back. */
+#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
 #define HA_TRACK_H 18
 #define HA_KNOB 28
-#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
+#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
+#define HA_TRACK_W (FB_WIDTH - BROWSER_X - 12 - HA_TRACK_X)
 #define HA_VOLUME_DRAG_MAX 300 /* thousandths one drag may add to a volume */
 #define HA_OPTION_MARK 18 /* the round mark before a select's option */
 
 /* The slider's value (0..RF_HA_SLIDER_SCALE) at a point x of a command row */
 static long ha_slider_value_at(int x) {
-    int width = FB_WIDTH - 2 * BROWSER_X;
-    long v = (long)(x - HA_TRACK_X(width)) * RF_HA_SLIDER_SCALE / HA_TRACK_W(width);
+    long v = (long)(x - HA_TRACK_X) * RF_HA_SLIDER_SCALE / HA_TRACK_W;
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
 /* A touch that starts anywhere on a Home Assistant slider and moves sideways drags the slider, not
  * the page: a small screen leaves no room to aim at the knob, and a miss would leave the page. Only
- * the left edge is left to the swipe that goes Back, but for a knob that is there (a light at 0 %).
+ * the left edge is left to the swipe that goes Back; the track starts after it, so the knob is never there.
  * The value moves by the distance dragged from the one shown, so it never jumps to the finger, and
  * goes out once, on the lift; one drag adds at most HA_VOLUME_DRAG_MAX to a volume, so a swipe
  * taken for one is never full volume. A touch that moves up or down first is left to the list. */
@@ -886,7 +886,7 @@ static long s_ha_dragged = -1; /* the value a drag ended at: a plain tap on a sl
  * -1, nothing to send (as from a key) */
 static long ha_drag_value(int x) {
     if (s_ha_drag.base < 0) return s_ha_drag.volume ? -1 : ha_slider_value_at(x);
-    long v = s_ha_drag.base + (long)(x - s_ha_drag.down_x) * RF_HA_SLIDER_SCALE / HA_TRACK_W(FB_WIDTH - 2 * BROWSER_X);
+    long v = s_ha_drag.base + (long)(x - s_ha_drag.down_x) * RF_HA_SLIDER_SCALE / HA_TRACK_W;
     if (s_ha_drag.volume && v > s_ha_drag.base + HA_VOLUME_DRAG_MAX) v = s_ha_drag.base + HA_VOLUME_DRAG_MAX;
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
@@ -916,15 +916,11 @@ void ha_slider_touch_down(int x, int y) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
     if (ha_page_covered() || g_browse_dev >= g_rf_device_count) return;
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || !remote_ha_is_device(g_browse_dev) ||
-        browser_options_cmd() >= 0 || remote_ha_away()) return;
+        browser_options_cmd() >= 0 || remote_ha_away() || x < HA_BACK_EDGE) return;
     int idx = list_item_at(x, y);
     if (ha_gap_row(idx)) idx--; /* the lower half of the slider's card */
     const rf_dev_cmd_t *c = idx >= 0 ? browser_cmd(idx) : NULL;
     if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER) return;
-    if (x < HA_BACK_EDGE) {
-        int width = FB_WIDTH - 2 * BROWSER_X, v = ha_slider_shown(idx, c);
-        if (v < 0 || abs(x - HA_TRACK_X(width) - HA_TRACK_W(width) * v / RF_HA_SLIDER_SCALE) > HA_KNOB / 2) return;
-    }
     s_ha_drag.armed = true;
     s_ha_drag.volume = remote_ha_field(g_browse_dev, c->cmd_idx) == RF_HA_FIELD_VOLUME;
     s_ha_drag.idx = idx;
@@ -1016,6 +1012,7 @@ static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
         else if (count > 0) v = (base + 1) % count;
     }
     if (v >= 0 && (c->flags & RF_BTN_FLAG_CONFIRM) && !device_confirm_pass(n, v)) return true;
+    if (v >= 0) device_confirm_drop(); /* as any entry that sends: no earlier question stays open */
     if (v >= 0 && !remote_ha_send_value(dev, c->cmd_idx, c->name, kind, (unsigned)v))
         show_notice(tr(STR_HA_NOT_SENT), 3000);
     /* another kind: shown, not sent (5.3) */
@@ -1441,15 +1438,17 @@ static void render_device_page(bool preview) {
                          : remote_ha_away() || !remote_ha_sendable(dev, c->cmd_idx) ? RGB_TEXT_MUTED : RGB_WHITE;
             if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
-                 * value in percent beside the label; the whole row takes the touch */
+                 * value in percent left of the track, over the edge that is the page's; the whole
+                 * row takes the touch */
                 int th = HA_TRACK_H, ty = y + row_h * 3 / 5 - th / 2;
                 if (value >= 0) {
-                    size_t l = strlen(text);
-                    snprintf(text + l, sizeof(text) - l, "  %d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
+                    char pct[16];
+                    snprintf(pct, sizeof(pct), "%d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
+                    ui_label(2, ty - 6, HA_TRACK_X - HA_KNOB / 2 - 2, th + 12, pct, &g_font_main, col, true);
                 }
                 int label_h = ty - y - 6;
                 ui_label(BROWSER_X + 6, y + 1, width - 12, label_h, text, &g_font_main, col, true);
-                int tx = HA_TRACK_X(width), tw = HA_TRACK_W(width);
+                int tx = HA_TRACK_X, tw = HA_TRACK_W;
                 uint16_t on = remote_ha_away() ? RGB_TEXT_MUTED : RGB_TEAL;
                 fb_round(tx, ty, tw, th, th / 2, fb_mix(RGB_BG, RGB_TEXT_MUTED, 14), fb_mix(RGB_BG, RGB_TEXT_MUTED, 10));
                 if (value >= 0) {

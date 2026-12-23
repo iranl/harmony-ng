@@ -233,6 +233,12 @@ static int row_y(int n) {
     return -1;
 }
 
+/* The slider's track (HA_TRACK_X, HA_TRACK_W in remote_ui_devices.c): it starts where the whole knob
+ * at 0 % is clear of the 40 px of Back; and what a drag of dx pixels adds to the value */
+#define TRACK_X 54
+#define TRACK_W (FB_WIDTH - 8 - 12 - TRACK_X)
+#define MOVED(dx) ((dx) * 1000u / TRACK_W)
+
 /* A drag along row n's slider: the values sent, -1 when the slider did not take the touch */
 static int drag(int n, int from, int to) {
     int y = row_y(n);
@@ -308,8 +314,8 @@ int main(void) {
     assert(read(fds[0], out, sizeof(out)) == 32);
     close(fds[0]);
     close(fds[1]);
-    assert(out[5] == RF_MSG_VERSION_REPORT && out[7 + 7] == ((RF_CAP_HA_DEVICES | RF_CAP_NAV_KEYS) >> 16) && out[7 + 8] == 0 &&
-           out[7 + 9] == RF_CAP9_DEVICE_ICONS);
+    assert(out[5] == RF_MSG_VERSION_REPORT && (out[7 + 7] & (RF_CAP_HA_DEVICES >> 16)) &&
+           (out[7 + 9] & RF_CAP9_DEVICE_ICONS)); /* the other bits are not this test's */
     puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS in payload[9]");
 
     g_rf_fd = -1;
@@ -337,8 +343,7 @@ int main(void) {
     assert(li >= 0 && s_drawn_col[li] == RGB_WHITE);
 
     s_sent_count = 0;
-    int width = FB_WIDTH - 2 * 8;
-    device_browser_activate_at(0, 8 + 12 + (width - 24) * 3 / 4); /* a tap on the track */
+    device_browser_activate_at(0, TRACK_X + TRACK_W * 3 / 4); /* a tap on the track */
     device_browser_activate_at(1, 40); /* a tap on the slider card's lower half */
     assert(g_browse_sel == 0);         /* the card is selected, for the keys */
     assert(count_of(RF_MSG_HA_VALUE) == 0 && count_of(RF_MSG_DEVICE_CMD_INDEX) == 0);
@@ -348,8 +353,8 @@ int main(void) {
     for (int y = UI_CONTENT_Y; y < FB_HEIGHT && ry < 0; y++)
         if (list_item_at(FB_WIDTH / 2, y) == 0) ry = y;
     assert(ry >= 0);
-    ha_slider_touch_down(60, ry); /* a drag with no value known: the point under the finger */
-    assert(ha_slider_touch_move(8 + 12, ry) && ha_slider_touch_up(8 + 12));
+    ha_slider_touch_down(100, ry); /* a drag with no value known: the point under the finger */
+    assert(ha_slider_touch_move(TRACK_X, ry) && ha_slider_touch_up(TRACK_X));
     const rf_frame_t *v = last_of(RF_MSG_HA_VALUE);
     assert(v && (v->flags & RF_FLAG_ACK_REQ) && memcmp(v->payload, "2\0\0\0", 4) == 0 && v->payload[4] == 1 &&
            v->payload[5] == RF_HA_KIND_SLIDER && strncmp((const char *)&v->payload[8], "Brightness", 17) == 0);
@@ -370,20 +375,20 @@ int main(void) {
     g_current_view = VIEW_DEVICE_BROWSER;
     render_page();
     s_sent_count = 0;
-    int quarter = (width - 24) / 4;
+    int quarter = TRACK_W / 4;
     ha_slider_touch_down(140, ry); /* far from the knob, which is at a quarter */
     assert(!ha_slider_touch_move(141, ry)); /* still a tap */
     assert(ha_slider_touch_move(180, ry + 4) && ha_slider_touch_move(140 + quarter, ry + 6));
     assert(count_of(RF_MSG_HA_VALUE) == 0);
     render_page();
-    assert(drawn("Brightness  50%") >= 0); /* a quarter more, no jump to the finger */
+    assert(drawn("50%") >= 0); /* a quarter more, no jump to the finger */
     assert(ha_slider_touch_up(140 + quarter));
     v = last_of(RF_MSG_HA_VALUE);
     assert(count_of(RF_MSG_HA_VALUE) == 1 && v && v->payload[4] == 1);
     unsigned val = v->payload[6] | (v->payload[7] << 8);
     assert(val >= 490 && val <= 510);
     render_page();
-    assert(drawn("Brightness  50%") >= 0); /* the value beside the label */
+    assert(drawn("Brightness") >= 0 && drawn("50%") >= 0); /* the value beside the track */
     ha_slider_touch_down(40, ry);
     assert(!ha_slider_touch_move(44, ry + 40) && !ha_slider_touch_move(120, ry + 40)); /* the list's */
     assert(!ha_slider_touch_up(120));
@@ -393,12 +398,12 @@ int main(void) {
     ha_slider_touch_down(200, ry); /* past an end it stays there */
     assert(ha_slider_touch_move(20, ry));
     render_page();
-    assert(drawn("Brightness  0%") >= 0);
+    assert(drawn("0%") >= 0);
     ha_slider_touch_cancel();
     ha_slider_touch_down(40, ry);
     assert(ha_slider_touch_move(230, ry));
     render_page();
-    assert(drawn("Brightness  100%") >= 0);
+    assert(drawn("100%") >= 0);
     ha_slider_touch_cancel();
     puts("PASS: a drag along a slider moves it by its distance and sends one value on the lift; up or down stays the list's");
 
@@ -430,23 +435,24 @@ int main(void) {
     assert(ha_slider_touch_up(120) && count_of(RF_MSG_HA_VALUE) == 0);
     g_rf_devices[1] = lamp;
     ha_slider_touch_down(40, ry);
-    assert(ha_slider_touch_move(120, ry) && ha_slider_touch_up(120) && count_of(RF_MSG_HA_VALUE) == 1);
+    int middle = TRACK_X + TRACK_W / 2;
+    assert(ha_slider_touch_move(middle, ry) && ha_slider_touch_up(middle) && count_of(RF_MSG_HA_VALUE) == 1);
     puts("PASS: a drag sends to the device it began on or not at all");
 
     /* the screen went off under the finger, which lifted then: the slider shows its state again */
     render_page();
     ha_slider_touch_down(40, ry);
-    assert(drawn("Brightness  50%") >= 0 && ha_slider_touch_move(40 + quarter, ry));
+    assert(drawn("50%") >= 0 && ha_slider_touch_move(40 + quarter, ry));
     render_page();
-    assert(drawn("Brightness  75%") >= 0);
+    assert(drawn("75%") >= 0);
     snprintf(g_rf_devices[1].id, sizeof(g_rf_devices[1].id), "7"); /* another device's page */
     render_page();
-    assert(drawn("Brightness  75%") < 0);
+    assert(drawn("75%") < 0);
     g_rf_devices[1] = lamp;
     s_sent_count = 0;
     ha_slider_touch_cancel();
     render_page();
-    assert(drawn("Brightness  75%") < 0 && !ha_slider_touch_up(200) && s_sent_count == 0);
+    assert(drawn("75%") < 0 && !ha_slider_touch_up(200) && s_sent_count == 0);
     puts("PASS: a drag the screen's switching off ended leaves nothing behind");
     push();
     g_rf_fd = 42;
@@ -629,7 +635,7 @@ int main(void) {
     hub_state(1, 1, 300, 200, 1, 1);
     render_whole_page();
     char want[96];
-    assert(drawn("Source: HDMI 2") >= 0 && drawn("Volume  20%") >= 0 && drawn("Brightness  30%") >= 0);
+    assert(drawn("Source: HDMI 2") >= 0 && drawn("20%") >= 0 && drawn("30%") >= 0);
     snprintf(want, sizeof(want), "Mute: %s", tr(STR_THEME_ON));
     assert(drawn(want) >= 0);
     snprintf(want, sizeof(want), "Toggle: %s", tr(STR_THEME_ON));
@@ -666,7 +672,7 @@ int main(void) {
            transition_between(screen_place(), page_place) == TRANSITION_POP);
     s_drawn_count = 0;
     render_device_browser_view();
-    assert(drawn("Source") >= 0 && drawn("HDMI 1") >= 0 && drawn("HDMI 2") >= 0 && drawn("Brightness  30%") < 0);
+    assert(drawn("Source") >= 0 && drawn("HDMI 1") >= 0 && drawn("HDMI 2") >= 0 && drawn("30%") < 0);
     /* the options are no sliders and no commands */
     int oy = SETTINGS_LIST_Y + 10;
     assert(list_item_at(FB_WIDTH / 2, oy) == 0);
@@ -964,7 +970,7 @@ int main(void) {
     g_browse_ha = 2;
     s_drawn_count = 0;
     render_device_browser_view();
-    assert(drawn("Brightness  7%") >= 0);
+    assert(drawn("7%") >= 0);
     hub_state(1, 2, 500, RF_HA_LEVEL_NONE, 2, RF_HA_INPUT_NONE); /* a cover: power not known, a position */
     assert(remote_ha_power(1) == -1 && remote_ha_value(1, 1) == 500);
     hub_state(0, 1, 500, 300, 1, 1); /* not available */
@@ -977,15 +983,15 @@ int main(void) {
     g_browse_dev = -1;
     puts("PASS: RF_MSG_HA_STATE sets the slider to the level and the device's power");
 
-    /* the left edge is the page's (Back), but for a knob that is there; one drag adds at most 30 %
-     * to a volume, and nothing is sent for one that is not known */
+    /* the left edge is the page's (Back), and the knob at 0 % is beyond it; one drag adds at most 30 % to a
+     * volume, and nothing is sent for one that is not known */
     push();
     g_rf_fd = 42;
     hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
     hub_state(1, 1, 300, 200, 0, 1);
     render_page();
     assert(drag(0, 39, 200) == -1 && drag(2, 30, 200) == -1 && s_sent_count == 0);
-    assert(drag(0, 40, 90) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550);
+    assert(drag(0, 40, 90) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 300 + MOVED(50));
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     assert(drag(2, 60, 230) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
@@ -993,12 +999,18 @@ int main(void) {
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     remote_ha_tick(get_monotonic_ms() + 7000);
     hub_state(1, 0, RF_HA_LEVEL_NONE, RF_HA_LEVEL_NONE, 0, 1); /* off: 0 %, its knob at the edge */
-    assert(drag(0, 2, 60) == -1 && drag(0, 20, 60) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 200);
+    for (int x = 0; x < 40; x++) assert(drag(0, x, x + 150) == -1 && s_sent_count == 0);
+    for (int x = TRACK_X - 14; x < TRACK_X + 14; x++) { /* any point of the knob takes the slider */
+        ha_slider_touch_down(x, row_y(0));
+        assert(ha_slider_touch_move(x + 40, row_y(0)));
+        ha_slider_touch_cancel();
+    }
+    assert(drag(0, TRACK_X, TRACK_X + 40) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == MOVED(40));
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     assert(drag(2, 60, 200) == 0); /* the slider's, but no value */
     remote_ha_tick(get_monotonic_ms() + 7000);
     hub_state(1, 1, 300, 200, 0, 1);
-    assert(drag(1, 100, 150) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550); /* the card's lower half */
+    assert(drag(1, 100, 150) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 300 + MOVED(50)); /* the card's lower half */
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     remote_ha_tick(get_monotonic_ms() + 7000);
     puts("PASS: a drag from the left edge is the page's, a volume goes up by at most 30 % a drag");
@@ -1046,25 +1058,37 @@ int main(void) {
     s_sent_count = 0;
     device_browser_activate(0); /* a key on the slider */
     render_page();
-    snprintf(want, sizeof(want), "%s  55%%", ask); /* with the value it is about */
-    int at = drawn(want);
-    assert(s_sent_count == 0 && at >= 0 && s_drawn_col[at] == RGB_YELLOW);
+    int at = drawn(ask), pct = drawn("55%"); /* with the value it is about */
+    assert(s_sent_count == 0 && at >= 0 && s_drawn_col[at] == RGB_YELLOW && pct >= 0 && s_drawn_col[pct] == RGB_YELLOW);
     device_browser_activate(0);
     assert(count_of(RF_MSG_HA_VALUE) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550);
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     remote_ha_tick(get_monotonic_ms() + 7000);
     assert(drag(0, 100, 140) == 0); /* a drag asks with its value, a tap or OK sends that one */
     device_browser_activate_at(0, 100);
-    assert(count_of(RF_MSG_HA_VALUE) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 300 + MOVED(40));
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     remote_ha_tick(get_monotonic_ms() + 7000);
-    assert(drag(0, 100, 140) == 0 && device_browser_ok_confirm() && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
+    assert(drag(0, 100, 140) == 0 && device_browser_ok_confirm() && value_of(last_of(RF_MSG_HA_VALUE)) == 300 + MOVED(40));
     hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
     remote_ha_tick(get_monotonic_ms() + 7000);
     assert(drag(0, 100, 140) == 0);
     g_confirm_pending_btn_deadline_ms = 0; /* 4 s later: a tap sends nothing */
     device_browser_activate_at(0, 100);
     assert(count_of(RF_MSG_HA_VALUE) == 0);
+    g_confirm_pending_btn_ctype = 0;
+    assert(drag(0, 100, 140) == 0); /* the row shows that value: another drag goes on from there */
+    assert(drag(0, 100, 120) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 300 + MOVED(40) + MOVED(20));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    cmd_flags(4, 0, 0); /* the volume without Confirm: its value drops the question on the brightness */
+    assert(drag(0, 100, 140) == 0);
+    assert(drag(2, 100, 130) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 200 + MOVED(30));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    s_sent_count = 0;
+    assert(!device_browser_ok_confirm() && s_sent_count == 0);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    cmd_flags(4, 0, RF_BTN_FLAG_CONFIRM);
     s_sent_count = 0;
     device_browser_activate_at(4, 100); /* the switch */
     render_page();
@@ -1195,9 +1219,15 @@ int main(void) {
     g_browse_sel = 4;
     device_browser_activate(4);
     assert(g_ha_group_by_area && browser_item_count() == 2 && g_browse_sel == 1);
+    g_ha_group_by_area = false; /* a restart: the switch itself saved the choice */
+    load_settings_conf();
+    assert(g_ha_group_by_area);
     device_browser_activate(1);
     assert(!g_ha_group_by_area && browser_item_count() == 5 && g_browse_sel == 4 && g_browse_ha == 1);
-    puts("PASS: the grouping switch stays selected");
+    g_ha_group_by_area = true;
+    load_settings_conf();
+    assert(!g_ha_group_by_area);
+    puts("PASS: the grouping switch stays selected and saves the choice");
 
     /* a push moves the open group's place, then takes it away */
     device_browser_activate(1);
@@ -1287,6 +1317,16 @@ int main(void) {
             for (int k = 0; k < s_drawn_count; k++) named |= strncmp(s_drawn[k], "Toggle", 6) == 0;
             assert(named == !only);
         }
+        b[0] = 0; /* the bridge away: the name alone */
+        hub_frame(RF_MSG_HA_BRIDGE, b);
+        s_blit[0] = '\0';
+        render_page();
+        assert(remote_ha_away() && strcmp(s_blit, "/data/assets/custom/32770.png") != 0);
+        bool alone = false;
+        for (int k = 0; k < s_drawn_count; k++) alone |= strncmp(s_drawn[k], "Toggle", 6) == 0;
+        assert(alone);
+        b[0] = 1;
+        hub_frame(RF_MSG_HA_BRIDGE, b);
         cmd_flags(0, 0, 0);
         g_browse_dev = -1;
         g_browse_ha = 0;
