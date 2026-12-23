@@ -41,7 +41,7 @@
   }: Props = $props();
 
   const labelId = $props.id();
-  const labelledby = $derived(context && `${labelId} ${context}`);
+  const labelledby = $derived(context ? `${labelId} ${context}` : undefined);
 
   // A link takes the attributes every element has (aria-*, data-*, id, title); the button-only
   // ones (form, name, value) mean nothing on it.

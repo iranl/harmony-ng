@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n/index.svelte';
 import Stepper from './Stepper.svelte';
 
 const labels = {
@@ -41,6 +42,17 @@ describe('Stepper', () => {
     render(Stepper, { props: { ...labels, value: 20, min: 0, max: 20 } });
     expect(screen.getByRole('button', { name: 'Decrease delay' })).not.toHaveAttribute(off);
     expect(screen.getByRole('button', { name: 'Increase delay' })).toHaveAttribute(off, 'true');
+  });
+
+  it('names its buttons in the language picked while it is on screen', async () => {
+    render(Stepper, { props: { label: 'Wait (ms)' } });
+    try {
+      await setLocale('fr');
+      expect(await screen.findByRole('button', { name: /^Moins/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Plus/ })).toBeInTheDocument();
+    } finally {
+      await setLocale('en');
+    }
   });
 
   it('says the new value, and keeps the focus on the button that reached the limit', async () => {
