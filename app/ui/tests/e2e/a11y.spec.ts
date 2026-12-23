@@ -122,10 +122,11 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
         await page.getByRole('button', { name: 'Add a button' }).click();
         await page.getByRole('button', { name: /^Command / }).click();
-        await expect(page.getByRole('option', { selected: true })).toBeVisible();
+        const list = page.getByRole('listbox');
+        await expect(list.getByRole('option', { selected: true })).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
-        await page.getByRole('combobox', { name: 'Search commands' }).fill('power');
-        await expect(page.getByRole('option', { name: /PowerToggle/ })).toBeVisible();
+        await page.getByRole('combobox', { name: 'Search commands' }).fill('toggle');
+        await expect(list.getByRole('option', { name: /PowerToggle/ }).first()).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
       });
 
