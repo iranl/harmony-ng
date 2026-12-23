@@ -254,7 +254,7 @@ int main(void) {
         CHECK(rf_is_valid_frame(rem, sizeof(rem)));
     }
     {
-        uint8_t hub[30] = { 0x12, 1, 0x40, 0x47 }; /* past RF_MSG_DEVICE_CMD_ICONS: not taken */
+        uint8_t hub[30] = { 0x12, 1, 0x40, 0x48 }; /* past RF_MSG_KEY_FEEDBACK: not taken */
         CHECK(!rf_is_valid_frame(hub, sizeof(hub)));
     }
     CHECK(4 + RF_PLUGIN_DATA_BYTES == 25); /* the 25-byte message payload */

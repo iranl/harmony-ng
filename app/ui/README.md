@@ -111,6 +111,8 @@ service. Icons are Phosphor's SVG paths, bundled with the screens that use them
 (`src/lib/icons`), and the build writes the bundled packages' licences to `dist/licenses.txt`.
 Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
 internet (code database search, plugin marketplace) says so and fetches only when used.
+`tests/e2e/no-internet.spec.ts` checks it with the internet cut, on the screens the accessibility
+audit visits (`tests/e2e/support/screens.ts`); a new online catalogue is allowed there by name.
 
 The `Content-Security-Policy` meta tag in `index.html` restricts code, styles and images to the
 same origin, with exceptions for `data:` images and inline styles. Connections allow `http:`,

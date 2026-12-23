@@ -206,6 +206,7 @@ paths:
             description: May also carry error (a step failed) and failedSteps
             example: {type: activity_progress, seq: 18, ts: 1762387200, activity: "123456", activityId: "123456", state: starting, stateCode: 1, step: 2, currentStep: 2, total: 6, totalSteps: 6, desc: TV PowerOn, stepDesc: TV PowerOn}
           config_changed:
+            description: "files names devices, activities, settings, remote_map (any slot's button map) and remote_layouts (the web remote layouts, only when their content differs)"
             example: {type: config_changed, seq: 19, ts: 1762387200, files: [devices]}
           bt_status:
             description: The GET /api/bt-status object when it changed
@@ -3149,6 +3150,7 @@ paths:
                 deviceId: {type: string, description: "Device id (also accepted as device_id, device or id)"}
                 command: {type: string, description: "One command name (also accepted as name); a list answers 400"}
                 commandId: {type: string, description: "Optional stable command ID; may be passed without command"}
+                keyCode: {type: string, description: "In place of command and commandId: the device's command whose keyCode (or raw) matches case-insensitively, e.g. PS3:54 (docs/API.md 6.2c). 404 when the device has none."}
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Optional transport selector on a Combined device"}
                 plugin: {type: string, description: "Optional plugin selector on a multi-plugin Combined device"}
                 action:
@@ -3758,6 +3760,43 @@ paths:
           description: hub_btstack did not take the command
         '503':
           description: hub_btstack is not running
+
+  /api/bt-classic-input:
+    post:
+      tags:
+        - Bluetooth HID
+      summary: Pair or forget a Classic HID remote input
+      description: >-
+        Registers a Classic Bluetooth HID remote control as a Hub input, or forgets it. Pairing
+        requires a running classic-hid-input-v1 remote input plugin (docs/PLUGINS.md). Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [pair, forget]}
+            example:
+              action: pair
+      responses:
+        '200':
+          description: Handed to hub_btstack
+          content:
+            application/json:
+              example:
+                ok: true
+                action: pair
+                message: Looking for a remote in pairing mode for about 10 s
+        '400':
+          description: action must be pair or forget
+        '409':
+          description: No running classic-hid-input-v1 remote input plugin (pair only)
+        '500':
+          description: Could not reach hub_btstack
+        '503':
+          description: Bluetooth is off
 
   /api/bt-connect:
     post:
@@ -6145,7 +6184,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device" or "remote". Data-only remote input and output plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins

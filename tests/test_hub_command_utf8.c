@@ -21,7 +21,8 @@ int __wrap_get_remote_device_screen_button_ref(uint8_t slot, const char *dev, in
 }
 static int taps;
 void __wrap_enqueue_remote_device_cmd_action(uint8_t slot, const char *dev, const char *cmd,
-        const char *id, const char *transport, const char *plugin, const char *value, const char *action) {
+        const char *id, const char *transport, const char *plugin, const char *value, const char *action, int screen_btn) {
+    (void)screen_btn;
     (void)id; (void)transport; (void)plugin; (void)value;
     assert(slot == 1);
     assert(!strcmp(dev,"18")); snprintf(received,sizeof(received),"%s",cmd); delivered++;

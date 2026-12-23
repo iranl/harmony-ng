@@ -33,6 +33,21 @@ describe('updates plan', () => {
     expect(hubItem(status())).toBeNull();
   });
 
+  it('leaves a version the Hub went back from out of Update all, and holds nothing for it', () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_daemon' };
+    const failed = hubItem({ ...offered, update_rolled_back: back })!;
+    expect(failed).toMatchObject({
+      available: '4.1.0',
+      state: { kind: 'skipped', reason: 'rolled_back' },
+    });
+    expect(hubPending(failed.offer)).toBe(false);
+    expect(runOrder([failed])).toEqual([]);
+
+    const newer = hubItem({ ...offered, remote_version: 'v4.2.0', update_rolled_back: back })!;
+    expect(newer.state).toEqual({ kind: 'ready' });
+    expect(hubPending(newer.offer)).toBe(true);
+  });
+
   it('lets another major version, which installs with the release bundle, hold nothing', () => {
     const next = hubItem(status({ next_major_version: '5.0.0' }))!;
     expect(next.state).toEqual({ kind: 'skipped', reason: 'bundle' });

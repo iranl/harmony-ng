@@ -354,6 +354,9 @@ static void feedback(void) {
     ui_press_begin();
     assert(transition_prepare(screen_place()) == TRANSITION_NONE);
     render_frame();
+    assert(!ui_press_was_drawn() && !memcmp(g_backbuffer, a, FB_SIZE)); /* not before the delay */
+    ui_press_tick(now + UI_PRESS_DELAY_MS);
+    render_frame();
     assert(ui_press_was_drawn() && memcmp(g_backbuffer, a, FB_SIZE));
     ui_press_cancel();
     g_touch_is_down = false;
@@ -545,7 +548,26 @@ static void presses(void) {
     g_touch_down_x = 12;
     g_touch_down_y = 38;
     assert(!ui_pressed(12, 38, 100, 48)); /* no SYN yet */
+    /* A press shows only after the finger has stayed put for UI_PRESS_DELAY_MS: the row a
+     * swipe or scroll starts on never lights */
+    g_screen_dirty = false;
     ui_press_begin();
+    assert(!ui_pressed(12, 38, 100, 48) && !g_screen_dirty);
+    assert(ui_press_wait_ms(now) == UI_PRESS_DELAY_MS);
+    ui_press_tick(now + UI_PRESS_DELAY_MS - 1);
+    assert(!ui_pressed(12, 38, 100, 48) && !g_screen_dirty && ui_press_wait_ms(now + 60) == UI_PRESS_DELAY_MS - 60);
+    ui_press_cancel(); /* the swipe moved on first: nothing was shown, so no frame is asked for */
+    assert(!g_screen_dirty && ui_press_wait_ms(now) == -1 && !ui_press_show_for_tap());
+    /* a quick tap lifting before the delay shows its press at once, for the release ink */
+    ui_press_begin();
+    assert(ui_press_show_for_tap() && g_screen_dirty && ui_pressed(12, 38, 100, 48));
+    assert(!ui_press_show_for_tap() && ui_press_wait_ms(now) == -1);
+    ui_press_cancel();
+    g_screen_dirty = false;
+    /* a still finger */
+    ui_press_begin();
+    ui_press_tick(now + UI_PRESS_DELAY_MS);
+    assert(g_screen_dirty && ui_press_wait_ms(now + UI_PRESS_DELAY_MS) == -1);
     assert(ui_pressed(12, 38, 100, 48) && !ui_pressed(12, 86, 100, 48));
     g_current_view = VIEW_DEVICE_BROWSER;
     assert(!ui_pressed(12, 38, 100, 48));

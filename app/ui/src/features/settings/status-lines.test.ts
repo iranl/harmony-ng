@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { HubSnapshot, PluginList } from '../../lib/services/types';
+import type { HubSnapshot, PluginList, RolledBackUpdate } from '../../lib/services/types';
 import { btStatusFixture, btStatusStoppedFixture } from '../../test/fixtures/btStatus';
 import { mqttStatusDisabledFixture, mqttStatusFixture } from '../../test/fixtures/mqttStatus';
 import { pluginsFixture } from '../../test/fixtures/plugins';
@@ -28,6 +28,7 @@ function setup(
     run: null,
     plugins: null,
   },
+  rolledBack: RolledBackUpdate | null = null,
 ) {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
@@ -57,7 +58,7 @@ function setup(
       mqttStatus: mqttStatusFixture,
       ...hub,
     },
-    { offer, following: false },
+    { offer, following: false, rolledBack },
     updates as ConstructorParameters<typeof SettingsStatus>[2],
     http,
     { active: null },
@@ -135,6 +136,14 @@ describe('SettingsStatus', () => {
     );
     const running = { count: 3, run: {}, plugins: [] };
     expect(setup({}, null, undefined, 59964, running).status.lines.updates).toBe('Updating');
+  });
+
+  it('tells that the Hub went back from an update rather than offering it', () => {
+    const offer = { kind: 'update', version: '4.1.0', releaseUrl: null, rolledBack: true } as const;
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'starts' };
+    const { lines } = setup({}, offer, undefined, null, undefined, back).status;
+    expect(lines.hub).toBe('Test Hub · 2.4.2');
+    expect(lines.updates).toBe('Version 4.1.0 did not work: back to 4.0.0.');
   });
 
   it('counts the remotes when more than one is paired', () => {
