@@ -286,9 +286,15 @@ typedef enum {
     STR_THEME_ON,
     STR_THEME_OFF,
 
-    STR_HOME_KEY,
+    STR_HOME_KEY,               /* the key as printed on the Ultimate and Touch (a house) */
+    STR_DEVICES_KEY,            /* the same key as printed on the Elite family */
 
     STR_KEY_HINT_HOME_ACTIVITIES,
+    STR_KEY_HINT_DEVICES_ACTIVITIES,
+    STR_KEY_HINT_HOME_DEVICES,
+    STR_KEY_HINT_STAR,
+    STR_KEY_HINT_MENU_STAR,
+    STR_ORIGINAL_MENU_HINT_STAR,
 
     STR_ACTIVITY_OVERVIEW,
     STR_WAIT_FOR_HUB,

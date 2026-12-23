@@ -905,10 +905,15 @@ void render_page_indicator(int page, int pages) {
 void render_key_hint(void) {
     ui_clear_panel();
     ui_label(12, 42, 216, 40, tr(STR_KEY_HINT_TITLE), &g_font_title, RGB_TEAL, false);
-    const remote_str_id_t hints[] = {STR_KEY_HINT_ACTIVITIES,
-        home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
-        STR_KEY_HINT_OFF,
-        g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU};
+    const bool printed = remote_keys_activities_devices(); /* else a star and a house */
+    const remote_str_id_t right = home_opens_activities()
+        ? (printed ? STR_KEY_HINT_DEVICES_ACTIVITIES : STR_KEY_HINT_HOME_ACTIVITIES)
+        : (printed ? STR_KEY_HINT_DEVICES : STR_KEY_HINT_HOME_DEVICES);
+    const remote_str_id_t menu = g_theme.footer_navigation
+        ? (printed ? STR_ORIGINAL_MENU_HINT : STR_ORIGINAL_MENU_HINT_STAR)
+        : (printed ? STR_KEY_HINT_MENU : STR_KEY_HINT_MENU_STAR);
+    const remote_str_id_t hints[] = {printed ? STR_KEY_HINT_ACTIVITIES : STR_KEY_HINT_STAR,
+        right, STR_KEY_HINT_OFF, menu};
     for (int i = 0; i < 4; i++) {
         int y = 82 + i * 45;
         const char *msg = tr(hints[i]);
