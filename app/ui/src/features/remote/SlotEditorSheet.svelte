@@ -4,12 +4,12 @@
   import SelectField from '../../lib/components/SelectField.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
-  import { commandOf } from '../../lib/services/devices';
   import type { LayoutButton } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
+  import { choiceOf, pickedFields } from '../devices/command-choice';
+  import CommandField from '../devices/CommandField.svelte';
   import HaValueField from '../devices/HaValueField.svelte';
   import { haValueSpec } from '../devices/ha-value';
-  import { commandChoices, deviceOptions } from '../settings/remotes/command-options';
   import { holdRepeats, isRoleCommand, roleLabel, type KeyRole } from './keys';
   import {
     BUTTON_VARIANTS,
@@ -50,18 +50,10 @@
   );
   let missing = $state(false);
 
-  const others = $derived(
-    inventory.filter(({ id }) => !devices.some((device) => device.id === id)),
-  );
-  const deviceChoices = $derived([
-    { label: t('remote_edit.scope_devices'), options: deviceOptions(devices) },
-    ...(others.length > 0
-      ? [{ label: t('remote_edit.other_devices'), options: deviceOptions(others) }]
-      : []),
+  const offered = $derived([
+    ...devices,
+    ...inventory.filter(({ id }) => !devices.some((device) => device.id === id)),
   ]);
-  const commandsOf = (id: string) =>
-    inventory.find((device) => device.id === id)?.commands.map(commandOf) ?? [];
-  const commands = $derived(commandsOf(form.deviceId));
   const command = $derived(formCommand(form, inventory));
   const built = $derived(layoutButtonFromForm(form, button, inventory));
   /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
@@ -103,21 +95,12 @@
   onsubmit={submit}
   {onclose}
 >
-  <SelectField
-    label={t('remotes.target_device')}
-    bind:value={form.deviceId}
-    options={deviceChoices}
-    onchange={(id) => {
-      form.commandIndex = commandsOf(id).length > 0 ? '0' : '';
-      form.value = '';
-    }}
-  />
-  <SelectField
-    label={t('remotes.target_command')}
-    bind:value={form.commandIndex}
-    options={commandChoices(commands)}
+  <CommandField
+    devices={offered}
+    {inventory}
+    current={choiceOf(form)}
     hint={built && !shown(built) ? t('remote_edit.on_keypad') : undefined}
-    onchange={() => (form.value = '')}
+    onpick={(match) => Object.assign(form, pickedFields(match))}
   />
   <HaValueField spec={valueSpec} bind:value={form.value} />
   <TextField

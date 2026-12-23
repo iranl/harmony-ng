@@ -132,6 +132,7 @@ int rf_ha_page_next(rf_ha_iter_t *it, rf_ha_entry_t *e) {
     memset(e, 0, sizeof(*e));
     e->cmd = entry_command(it->dev, it->dev_id, item, it->from_sbtns);
     e->label = entry_label(item, it->from_sbtns);
+    e->item = item;
     if (!e->cmd) return 1; /* a plain button: RF_HA_KIND_BUTTON, no field */
     if (!is_exported(e->cmd)) {
         e->kind = RF_HA_KIND_NOT_SENDABLE;

@@ -63,7 +63,7 @@ python tools/install_remote.py
 | Step | Tool | Section |
 | :--- | :--- | :--- |
 | Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
-| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator), and a static address when the adapter has only a 169.254.x.x one; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator; on Windows on ARM Windows' own RNDIS driver, or the Device Manager steps), and a static address when the adapter has only a 169.254.x.x one or none; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
 | Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
 | Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
 | Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
@@ -78,11 +78,14 @@ restart (`--force` writes and restarts it all the same). For another remote, plu
 run it again. Options: `--key <file>`, `--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote
 already on 6.18 keeps its system), `--force`,
 `--verbose`. On Windows, when the remote's USB network has no driver, it offers to install it
-(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). A remote set up with an older
+(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). On Windows on ARM (ARM64) the
+bundled driver does not apply: the script binds Windows' own RNDIS driver (Remote NDIS Compatible
+Device) instead, and when it cannot, the install stops with the Device Manager steps that do it by hand
+([RNDIS](RNDIS_AND_NETWORK_SETUP.md#option-b-manual-device-manager-driver-selection)). A remote set up with an older
 release (before the DHCP fix of #745) may give the computer no address once plugged in again, and
 then does not answer: restart it with the USB cable plugged in, then run it again. A remote on its
 original kernel gives no address either: when the remote's network adapter has only a self-assigned one
-(169.254.x.x), the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
+(169.254.x.x), or none at all, the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
 administrator rights); on Linux and macOS it stops and names the command that does. When the remote
 answers a ping but not SSH, restart it with the USB cable plugged in: the original kernel starts SSH
 over USB only then. The sections below
