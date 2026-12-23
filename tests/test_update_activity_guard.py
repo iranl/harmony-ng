@@ -5,8 +5,8 @@ A software update must not reboot the Hub in the middle of an activity switch (a
   orchestrator fields (busy, sending, queued), and starts nothing
 - the same over the WebSocket command channel (update_apply): an ack with code 409, the error and
   the status, busy, sending, queued fields
-- a request queued behind the running switch keeps the refusal
-- between the end of the switch and the start of the request queued behind it, the Hub never
+- a request queued behind the commands of a device-power job keeps the refusal
+- between the end of those commands and the start of the request queued behind them, the Hub never
   looks idle: GET /api/activity never says not busy, not sending, nothing queued while it is still
   in the slow activity, and an update is refused there. The queue used to empty before the next
   switch was busy, and a client could take that moment for the end (CI, 2026-11-28: the test saw
@@ -52,7 +52,15 @@ def config_dir():
         "stopSequence": [{"type": "Command", "deviceId": "1", "command": "PowerOff"}],
     })
     json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
-    for name in ("devices.json", "settings.json", "remote_slot1_map.json"):
+    # a device whose power sequence takes 1.5 s: a switch asked meanwhile waits behind it
+    devs = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))
+    tv = next(x for x in devs["devices"] if x["id"] == "1")
+    devs["devices"].append(dict(tv, id="20", name="Projector", powerOnDelay=0, powerOnSequence=[
+        {"type": "Command", "deviceId": "20", "command": "PowerOn"},
+        {"type": "Delay", "delay": 1500},
+        {"type": "Command", "deviceId": "20", "command": "InputHdmi1"}]))
+    json.dump(devs, open(os.path.join(d, "devices.json"), "w"))
+    for name in ("settings.json", "remote_slot1_map.json"):
         src = os.path.join(SAMPLE_CONFIG, name)
         if os.path.exists(src):
             shutil.copy(src, os.path.join(d, name))
@@ -153,6 +161,10 @@ def main():
             check(ack is not None and ack.get("status") == "activity_switch" and ack.get("busy") is True
                   and "sending" in ack and "queued" in ack, "the ack carries status, busy, sending, queued", str(ack))
 
+            print("[-] update while a request is queued")
+            check(wait_idle(hub) is not None, "the switch has completed")
+            st, r = hub.http_post("/api/device-power", {"device": "20", "power": "on"})
+            check(st == 200 and isinstance(r, dict) and r.get("state") == "started", "device 20 powers on", str(r))
             st, r = hub.http_post("/api/poweroff", {})
             check(st == 200 and isinstance(r, dict) and r.get("state") == "queued", "power off queued", str(r))
             st, r = hub.http_post("/api/update-apply", {})
@@ -161,7 +173,7 @@ def main():
 
             print("[-] hand-off to the queued power off")
             idle_in_slow, early_updates, done = watch_handoff(hub)
-            check(done, "switch and queued power off completed")
+            check(done, "device job and queued power off completed")
             check(not idle_in_slow, "never idle while still in the slow activity",
                   "%d reading(s), first %s" % (len(idle_in_slow), idle_in_slow[:1]))
             check(not early_updates, "no update accepted before the queued power off ran",

@@ -236,11 +236,21 @@ static struct {
  * must agree on the same row boundaries, even after a text size change. */
 static void device_list_geometry(list_geom_t *g, int selected) {
     int rows = ui_list_page_size(), pitch = ui_list_row_pitch();
+    int count = device_list_count(); /* the devices, and one row for the Home Assistant ones */
     *g = (list_geom_t){
-        .key = 9, .y = UI_CONTENT_Y, .rows = rows, .count = g_rf_device_count, .sel = selected,
+        .key = 9, .y = UI_CONTENT_Y, .rows = rows, .count = count, .sel = selected,
         .view_h = rows * pitch - LIST_ROW_GAP, .row_pitch = pitch,
-        .total_h = g_rf_device_count ? g_rf_device_count * pitch - LIST_ROW_GAP : 0
+        .total_h = count ? count * pitch - LIST_ROW_GAP : 0
     };
+}
+
+/* A list below a heading: a device's commands, a select's options, or a level of the Home
+ * Assistant devices */
+static void browser_geometry(list_geom_t *g, int key, int y, int cnt, int selected) {
+    int pitch = browser_row_height() + LIST_ROW_GAP;
+    int total_h = cnt ? cnt * pitch - LIST_ROW_GAP : 0;
+    int vh = g_theme.footer_navigation ? ui_content_bottom() - y : FB_HEIGHT - y - 6;
+    *g = (list_geom_t){ key, y, browser_page_size(), cnt, selected < 0 ? 0 : selected, vh, pitch, total_h };
 }
 
 static bool page_geometry(ui_view_t page, list_geom_t *g) {
@@ -269,19 +279,13 @@ static bool page_geometry(ui_view_t page, list_geom_t *g) {
         int vh = activity_screen_bottom() - UI_CONTENT_Y;
         *g = (list_geom_t){ 1, UI_CONTENT_Y, LIST_PAGE_SIZE, get_active_dev_cmd_count(), selected,
                             vh, pitch, total_h };
-    } else if (page == VIEW_DEVICE_BROWSER && (page != g_current_view || g_browse_dev < 0)) {
+    } else if (page == VIEW_DEVICE_BROWSER && (page != g_current_view || !device_browser_in_sub())) {
         /* Entering from outside the browser opens the list, even when
          * g_browse_dev still remembers an earlier detail view. */
         int selected = page == g_current_view && g_browse_sel > 0 ? g_browse_sel : 0;
         device_list_geometry(g, selected);
     } else if (page == VIEW_DEVICE_BROWSER) {
-        int rows = browser_page_size();
-        int pitch = browser_row_height() + LIST_ROW_GAP;
-        int cnt = browser_item_count();
-        int selected = g_browse_sel < 0 ? 0 : g_browse_sel;
-        int total_h = cnt ? cnt * pitch - LIST_ROW_GAP : 0;
-        int vh = g_theme.footer_navigation ? ui_content_bottom() - browser_list_y() : FB_HEIGHT - browser_list_y() - 6;
-        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, selected, vh, pitch, total_h };
+        browser_geometry(g, browser_geom_key(), browser_list_y(), browser_item_count(), g_browse_sel);
     } else if (page == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
@@ -325,13 +329,18 @@ int list_render_offset(ui_view_t page, list_geom_t *g) {
 }
 
 int list_device_offset(list_geom_t *g, int parent_scroll) {
-    if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0) {
+    if (g_current_view == VIEW_DEVICE_BROWSER && device_browser_in_sub()) {
         /* Looking back at the list underneath the current command page.
          * Leave the command page's live scroll alone until release. */
-        device_list_geometry(g, g_browse_dev);
+        device_list_geometry(g, device_list_parent_row());
         return clamp_scroll(g, parent_scroll);
     }
     return list_render_offset(VIEW_DEVICE_BROWSER, g);
+}
+
+int list_level_offset(list_geom_t *g, int y, int count, int selected, int parent_scroll) {
+    browser_geometry(g, -1, y, count, selected);
+    return parent_scroll < 0 ? initial_offset(g) : clamp_scroll(g, parent_scroll);
 }
 
 static bool list_sync(list_geom_t *g) {
@@ -471,7 +480,11 @@ void list_scroll_reveal(uint64_t ms) {
     int top = 0, bot = 0;
     if (g.key == 1) screen_btns_item_y(g.sel, &top, &bot, NULL);
     else if (g.key == 100) favorites_item_y(g.sel, &top, &bot, NULL);
-    else { top = g.sel * g.row_pitch; bot = top + g.row_pitch - (g.key == 202 ? ACT_CARD_GAP : LIST_ROW_GAP); }
+    else {
+        int span = g.key != 200 && g_current_view == VIEW_DEVICE_BROWSER ? browser_row_span(g.sel) : 1;
+        top = g.sel * g.row_pitch;
+        bot = top + span * g.row_pitch - (g.key == 202 ? ACT_CARD_GAP : LIST_ROW_GAP);
+    }
     int target = l.scroll;
     if (top < l.scroll) target = top;
     else if (bot > l.scroll + g.view_h) target = bot - g.view_h;

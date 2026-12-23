@@ -27,6 +27,7 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
+int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
 int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -67,7 +68,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
     (void)bg_steps; (void)max_bg; (void)bg_count_out; (void)switched_at_ms; (void)true_end_ms;
     return -1;
 }
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state) {
     (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
@@ -99,12 +101,12 @@ static const char *g_other_copy = NULL;
 /* Reader for the stress check: copies what the getter returns, the way the HTTP handlers do,
  * while main() switches between "-1" and "12". A copy made without the lock can catch the
  * buffer halfway through a switch: "11" ("1" of "12" over the "-" of "-1"). */
-static volatile int g_stress_stop = 0;
+static int g_stress_stop = 0;
 static long g_stress_reads = 0, g_stress_torn = 0;
 
 static void *stress_reader(void *arg) {
     (void)arg;
-    while (!g_stress_stop) {
+    while (!__atomic_load_n(&g_stress_stop, __ATOMIC_ACQUIRE)) {
         char copy[32];
         snprintf(copy, sizeof(copy), "%s", orch_get_current_activity());
         if (strcmp(copy, "-1") != 0 && strcmp(copy, "12") != 0) g_stress_torn++;
@@ -139,7 +141,7 @@ int main(void) {
     pthread_t r;
     assert(pthread_create(&r, NULL, stress_reader, NULL) == 0);
     for (int i = 0; i < 1000000; i++) switch_to((i & 1) ? "12" : "-1");
-    g_stress_stop = 1;
+    __atomic_store_n(&g_stress_stop, 1, __ATOMIC_RELEASE);
     pthread_join(r, NULL);
     printf("    %ld reads during 1000000 switches, %ld not a whole id\n", g_stress_reads, g_stress_torn);
     check(g_stress_reads > 0 && g_stress_torn == 0, "a read during switches always gets a whole id");

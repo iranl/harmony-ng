@@ -24,6 +24,7 @@
 #include "cJSON.h"
 #include "ha_catalog.h"
 #include "device_command.h"
+#include "step_contract.h"
 #include "mono_cond.h"
 #include "hub_led.h"
 
@@ -1728,9 +1729,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * the end of the last send or release, which dropped a real quick second press. */
     /* A Home Assistant slider or select value is a new request, not a second press: a slider
      * dragged sends its values in a burst, and the last one counts (12.4). A sequence's step
-     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step) */
+     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step, seq_step) */
     int ha_valued = is_ha && ha_cmd.has_value;
-    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !g_macro_step) {
+    int is_step = g_macro_step || (g_ha_ctx && g_ha_ctx->seq_step);
+    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !is_step) {
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
@@ -1783,7 +1785,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * for the duplicate filter either: a retry within 90 ms was answered 200 as if it had been
          * sent. Only a tap or press without a value, and not a sequence step, set that record
          * (above): clearing it for another would let another sender's duplicate through. */
-        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !g_macro_step &&
+        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !is_step &&
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
@@ -2042,7 +2044,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * logs nothing (one line per key press, not one per beat of a held key) */
         if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
             printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
-            if (!g_macro_step) s_last_press_ms = 0;
+            if (!is_step) s_last_press_ms = 0;
         }
         ret = HW_ERR_NO_CODE;
     }
@@ -2249,6 +2251,15 @@ static void value_refusal_why(int rc, const char *where, const char *dev, const 
              where && where[0] ? where : "binding", dev && dev[0] ? dev : "?", cmd && cmd[0] ? cmd : "?");
 }
 
+/* The device a stored step names; in a device's own power sequence (own_device) that device */
+static void step_device_id(const cJSON *st, const char *own_device, char *out, size_t len) {
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+    out[0] = '\0';
+    if (own_device) snprintf(out, len, "%s", own_device);
+    else if (cJSON_IsString(jd) && jd->valuestring) snprintf(out, len, "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(out, len, "%ld", (long)jd->valuedouble);
+}
+
 /* One step object of a sequence: 0, or the refusal of its value. With own_device (a power
  * sequence) every step is that device's command, as parse_steps() stores it: its deviceId is not
  * read. */
@@ -2258,11 +2269,7 @@ static int step_value_problem(const cJSON *st, const char *own_device, int at_sa
     if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
                  strcasecmp(type, "ActivitySwitched") == 0 || strcasecmp(type, "BTCommand") == 0))
         return 0;
-    dev[0] = '\0';
-    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, dev_len, "%s", jd->valuestring);
-    else if (cJSON_IsNumber(jd)) snprintf(dev, dev_len, "%ld", (long)jd->valuedouble);
-    if (own_device) snprintf(dev, dev_len, "%s", own_device);
+    step_device_id(st, own_device, dev, dev_len);
     return hw_device_command_value_check_ref(
         dev, 0, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
@@ -2295,10 +2302,7 @@ int hw_steps_value_check(const cJSON *steps, const char *own_device, const char 
  * select); 0 when it takes one or is not found (a command the same save adds keeps its value) */
 static int step_value_unused(const cJSON *devs, const cJSON *st, const char *own_device) {
     char dev_id[32] = "";
-    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev_id, sizeof(dev_id), "%s", jd->valuestring);
-    else if (cJSON_IsNumber(jd)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)jd->valuedouble);
-    if (own_device) snprintf(dev_id, sizeof(dev_id), "%s", own_device);
+    step_device_id(st, own_device, dev_id, sizeof(dev_id));
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
     if (type && strcasecmp(type, "Command") != 0) return 1; /* delays, Switched, raw BTCommand */
     const cJSON *dev = dev_id[0] ? find_device(devs, dev_id, 0, NULL, 0) : NULL;
@@ -2645,6 +2649,62 @@ int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *
     return bt;
 }
 
+/* 1 when the transport of a stored command can confirm it: bt, http, ha, a plugin (when it replies);
+ * a macro sends commands of its own */
+static int command_can_ack(const cJSON *dev, const cJSON *cmd) {
+    if (device_command_is_macro(cmd) || routes_to_ha(dev, cmd) || device_command_is_bt(dev, cmd)) return 1;
+    if (strncasecmp(json_text(cmd, "keyCode"), "PLUGIN:", 7) == 0) return 1;
+    if (device_is_combined(dev)) return (device_command_transport(dev, cmd) & (DEV_TR_PLUGIN | DEV_TR_HTTP)) != 0;
+    char plugin[64] = "";
+    return plugin_mgr_device_plugin_id(dev, plugin, sizeof(plugin)) || net_device_kind(dev) == NET_KIND_HTTP;
+}
+
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    int by_id = command_id && command_id[0];
+    if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int unconfirmed = cmd && !command_can_ack(dev, cmd);
+    release_device_list(&snap);
+    return unconfirmed;
+}
+
+int hw_steps_contract_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len) {
+    if (!cJSON_IsArray(steps)) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    const cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    int i = 0, rc = 0;
+    const cJSON *st;
+    cJSON_ArrayForEach(st, steps) {
+        const char *problem = cJSON_IsObject(st) ? step_contract_problem(st) : NULL;
+        if (!problem && cJSON_IsObject(st) && step_complete_of(st) == STEP_COMPLETE_ACKED) {
+            char dev_id[32] = "";
+            step_device_id(st, own_device, dev_id, sizeof(dev_id));
+            const cJSON *dev = cJSON_IsArray(devs) && dev_id[0] ? find_device(devs, dev_id, 0, NULL, 0) : NULL;
+            int ambiguous = 0;
+            const cJSON *c = dev ? find_device_command(dev, json_text(st, "commandId"), json_text(st, "command"),
+                                                       json_text(st, "transport"), json_text(st, "plugin"), 0, &ambiguous)
+                                 : NULL;
+            if (c && !command_can_ack(dev, c)) problem = "complete cannot be acked: the command's transport confirms nothing";
+        }
+        if (problem) {
+            if (why && why_len) snprintf(why, why_len, "%s[%d]: %s", seq ? seq : "steps", i, problem);
+            rc = -1;
+            break;
+        }
+        i++;
+    }
+    if (root) release_device_list(&snap);
+    return rc;
+}
+
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
                                  const char *transport, const char *plugin_id) {
@@ -2798,6 +2858,19 @@ int hw_bt_release_all(void) {
     return (w == 8) ? 0 : -1;
 }
 
+/* The plugin's reply to a step that waits for it is the result of the step's command */
+static void plugin_event_done(void *arg, int ok, const char *reason) {
+    dcmd_done((dcmd_t *)arg, ok > 0 ? DCMD_ACKED : ok == 0 ? DCMD_FAILED : DCMD_SENT,
+              ok > 0 ? NULL : ok < 0 ? "no reply from the plugin" : reason && reason[0] ? reason : "the plugin refused it");
+}
+
+/* The plugin's reply to a step that does not wait for it: the activity machine is told, the step's
+ * event said "sent" long ago */
+static void plugin_step_done(void *arg, int ok, const char *reason) {
+    dcmd_step_done((unsigned)(uintptr_t)arg, ok > 0 ? DCMD_ACKED : ok == 0 ? DCMD_FAILED : DCMD_SENT,
+                   ok != 0 ? NULL : reason && reason[0] ? reason : "the plugin refused it");
+}
+
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config) {
     /* the id goes into the socket path */
@@ -2828,10 +2901,26 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
 
     char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+    int replies = g_ha_ctx && dcmd_transport() && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS);
+    int want_reply = replies && g_ha_ctx->want_reply;
+    /* every other step of a sequence: a refusal is a late failure, as over Bluetooth and HTTP */
+    unsigned step = replies && !want_reply ? dcmd_take_step() : 0;
+    if (want_reply) plugin_ipc_track_begin();
+    else if (step) plugin_ipc_track_spare();
     if (!g_dry_run && plugin_ipc_alloc_req(plugin_id, dev_id, command, req_id, sizeof(req_id)) == 0) {
         snprintf(t_last_plugin_req_id, sizeof(t_last_plugin_req_id), "%s", req_id);
     } else {
         t_last_plugin_req_id[0] = '\0';
+    }
+    if (want_reply || step) plugin_ipc_track_end();
+    dcmd_t *ev = want_reply && req_id[0] ? dcmd_take() : NULL;
+    if (ev && plugin_ipc_on_reply(req_id, plugin_event_done, ev) != 0) {
+        dcmd_give(ev);
+        ev = NULL;
+    }
+    if (step && plugin_ipc_on_reply(req_id, plugin_step_done, (void *)(uintptr_t)step) != 0) {
+        dcmd_give_step(step); /* 64 replies are waited for: this one is not */
+        step = 0;
     }
 
     cJSON *msg = cJSON_CreateObject();
@@ -2869,11 +2958,18 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         /* Never waits: this runs under the lock of every device send, and a plugin busy with
          * a slow device (its queue full) stalled IR and Bluetooth keys behind it */
         sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+        int werr = errno;
+        if (sent <= 0 && ev && plugin_ipc_take_back(req_id)) dcmd_give(ev); /* ends with this failure */
+        if (sent <= 0 && step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
+        errno = werr;
         if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
             dcmd_note(DCMD_FAILED, "plugin busy");
         }
         free(json);
+    } else {
+        if (ev && plugin_ipc_take_back(req_id)) dcmd_give(ev);
+        if (step && plugin_ipc_take_back(req_id)) dcmd_give_step(step);
     }
     if (msg) cJSON_Delete(msg);
     close(s);

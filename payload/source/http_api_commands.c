@@ -4,6 +4,7 @@
 #include "net_device.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "ha_command.h"
 #include "http_api_commands.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -187,7 +188,15 @@ static cJSON *find_cmd_by_id(cJSON *cmds, const char *cmd_id) {
     return NULL;
 }
 
+/* The request's "commandClass" (while its key is held) and "class" (what the activity machine may do
+ * with it): stored, or removed with auto, null or "" */
 static void cmd_set_command_class(cJSON *cmd, const cJSON *req) {
+    const cJSON *jm = req ? cJSON_GetObjectItemCaseSensitive(req, "class") : NULL;
+    if (jm) {
+        const char *id = ha_command_class_id(cJSON_GetStringValue(jm));
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "class");
+        if (id) cJSON_AddStringToObject(cmd, "class", id);
+    }
     const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
     if (!jc) return;
     if (cJSON_IsNull(jc)) {
@@ -204,11 +213,16 @@ static void cmd_set_command_class(cJSON *cmd, const cJSON *req) {
     }
 }
 
-static int cmd_class_request_ok(const cJSON *req) {
-    const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
-    if (!jc || cJSON_IsNull(jc)) return 1;
-    if (!cJSON_IsString(jc)) return 0;
-    return command_class_from_name(jc->valuestring) >= 0;
+/* The refusal of a request's "commandClass" or "class", NULL when both are fine */
+static const char *cmd_class_problem(const cJSON *req) {
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(req, "commandClass");
+    if (jc && !cJSON_IsNull(jc) && (!cJSON_IsString(jc) || command_class_from_name(jc->valuestring) < 0))
+        return "commandClass must be auto, repeatable or fire_once";
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(req, "class");
+    if (jm && !cJSON_IsNull(jm) &&
+        (!cJSON_IsString(jm) || (jm->valuestring[0] && !ha_command_class_id(jm->valuestring))))
+        return "class must be power_on, power_off, power_toggle, input, wake, toggle, step or action, or null to remove it";
+    return NULL;
 }
 
 static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const char *name, int tr, const char *pid) {
@@ -262,9 +276,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             close(client_fd);
             return 1;
         }
-        if (p && !cmd_class_request_ok(p)) {
+        const char *cls_why = p ? cmd_class_problem(p) : NULL;
+        if (cls_why) {
             cJSON_Delete(p);
-            send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+            send_json_error(client_fd, 400, cls_why);
             close(client_fd);
             return 1;
         }
@@ -674,9 +689,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                 close(client_fd);
                 return 1;
             }
-            if (cJSON_IsObject(rc_in) && !cmd_class_request_ok(rc_in)) {
+            const char *cls_why = cJSON_IsObject(rc_in) ? cmd_class_problem(rc_in) : NULL;
+            if (cls_why) {
                 cJSON_Delete(p);
-                send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+                send_json_error(client_fd, 400, cls_why);
                 close(client_fd);
                 return 1;
             }

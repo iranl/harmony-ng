@@ -16,7 +16,8 @@
       2 progress -1 state=3 1/6 error=0 failed=-1 "Stop: Sleep"
     242 send box Sleep tap origin=activity activity=-1 step=3 rc=0
     244 progress -1 state=3 3/6 error=0 failed=-1 "Power off Streamer: Sleep"
-    604 send tv PowerOff tap origin=activity activity=-1 step=0 rc=0
+    604 send tv PowerOff tap origin=activity activity=-1 step=7 rc=0
+    664 progress -1 state=3 7/9 error=0 failed=-1 "Stop tail: PowerOff"
     864 send box Sleep tap origin=activity activity=-1 step=4 rc=0
     866 progress -1 state=3 4/6 error=0 failed=-1 "PowerOff: Sleep"
    1226 bt disconnect box
@@ -28,8 +29,10 @@
    1346 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
    1346 progress -1 state=0 6/6 error=0 failed=-1 "Activity switched"
    1386 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   1666 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
-   2926 send amp PowerToggle tap origin=activity activity=-1 step=0 rc=0
+   1666 send tv VolumeDown tap origin=activity activity=-1 step=9 rc=0
+   1726 progress -1 state=0 9/9 error=0 failed=-1 "Start tail: VolumeDown"
+   2926 send amp PowerToggle tap origin=activity activity=-1 step=8 rc=0
+   2986 progress -1 state=0 8/9 error=0 failed=-1 "Stop tail: PowerToggle"
    2986 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
    2986 end in -1
 # main loop every 1 ms
@@ -50,7 +53,8 @@
       2 progress -1 state=3 1/6 error=0 failed=-1 "Stop: Sleep"
     203 send box Sleep tap origin=activity activity=-1 step=3 rc=0
     205 progress -1 state=3 3/6 error=0 failed=-1 "Power off Streamer: Sleep"
-    602 send tv PowerOff tap origin=activity activity=-1 step=0 rc=0
+    602 send tv PowerOff tap origin=activity activity=-1 step=7 rc=0
+    662 progress -1 state=3 7/9 error=0 failed=-1 "Stop tail: PowerOff"
     805 send box Sleep tap origin=activity activity=-1 step=4 rc=0
     807 progress -1 state=3 4/6 error=0 failed=-1 "PowerOff: Sleep"
    1157 bt disconnect box
@@ -62,7 +66,9 @@
    1257 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
    1257 progress -1 state=0 6/6 error=0 failed=-1 "Activity switched"
    1258 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
-   1557 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
-   2902 send amp PowerToggle tap origin=activity activity=-1 step=0 rc=0
+   1557 send tv VolumeDown tap origin=activity activity=-1 step=9 rc=0
+   1617 progress -1 state=0 9/9 error=0 failed=-1 "Start tail: VolumeDown"
+   2902 send amp PowerToggle tap origin=activity activity=-1 step=8 rc=0
+   2962 progress -1 state=0 8/9 error=0 failed=-1 "Stop tail: PowerToggle"
    2962 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
    2962 end in -1

@@ -25,6 +25,7 @@
   import type { Activity } from '../../lib/services/types';
   import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
+  import EditRemotes from './EditRemotes.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
@@ -41,7 +42,8 @@
       | 'configChanged'
       | 'staleFiles'
       | 'markFresh'
-    >;
+    > &
+      Partial<Pick<HubStore, 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
      * Creating an activity, editing its on-screen buttons and fixing a failed start are for
@@ -193,6 +195,7 @@
         </ul>
       </section>
     {/if}
+    {#if isAdmin}<EditRemotes status={hub.rfStatus} />{/if}
   </div>
 {/if}
 

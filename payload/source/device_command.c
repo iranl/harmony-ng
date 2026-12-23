@@ -23,6 +23,7 @@ struct dcmd {
     int origin;
     int slot;
     int step;
+    unsigned step_token;
     char button[64];
     char activity[64];
     char request_id[65];
@@ -78,8 +79,37 @@ static long long press_time(const dcmd_t *ev) {
     return held;
 }
 
+static dcmd_step_fn s_step_fn;
+
+void dcmd_set_step_listener(dcmd_step_fn fn) {
+    __atomic_store_n(&s_step_fn, fn, __ATOMIC_RELEASE);
+}
+
+void dcmd_step_done(unsigned token, const char *result, const char *reason) {
+    dcmd_step_fn fn = token ? __atomic_load_n(&s_step_fn, __ATOMIC_ACQUIRE) : NULL;
+    if (fn) fn(token, result, reason);
+}
+
+/* The machine is told once: with the result, or when the event is freed without one */
+static void step_result(dcmd_t *ev, const char *result, const char *reason) {
+    unsigned token = ev->step_token;
+    ev->step_token = 0;
+    dcmd_step_done(token, result, reason);
+}
+
+unsigned dcmd_take_step(void) {
+    unsigned token = t_event ? t_event->step_token : 0;
+    if (token) t_event->step_token = 0;
+    return token;
+}
+
+void dcmd_give_step(unsigned token) {
+    if (t_event) t_event->step_token = token;
+}
+
 static void event_free(dcmd_t *ev) {
     if (!ev) return;
+    step_result(ev, NULL, NULL);
     cJSON_Delete(ev->value);
     free(ev);
 }
@@ -96,8 +126,12 @@ void dcmd_begin(const char *device, const char *device_name, const char *command
     ev->action = action;
     ev->held_ms = action == HW_BTN_ACTION_TAP ? -1 : press_time(ev);
     ev->origin = HA_ORIGIN_API;
-    const ha_send_ctx_t *ctx = g_ha_ctx;
+    ha_send_ctx_t *ctx = g_ha_ctx;
     if (ctx) {
+        if (ctx->step_token && action != HW_BTN_ACTION_RELEASE) {
+            ev->step_token = ctx->step_token;
+            ctx->step_begun = 1;
+        }
         ev->origin = ctx->origin;
         ev->slot = ctx->slot;
         ev->step = ctx->step;
@@ -207,5 +241,6 @@ void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
         if (ev->held_ms >= 0) cJSON_AddNumberToObject(o, "heldMs", (double)ev->held_ms);
         hub_events_emit(HUB_EV_DEVICE_COMMAND, o);
     }
+    step_result(ev, result, why);
     event_free(ev);
 }

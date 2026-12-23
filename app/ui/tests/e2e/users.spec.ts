@@ -32,6 +32,7 @@ const ROUTES: [string, boolean][] = [
   ['/settings/hub', true],
   ['/settings/remotes', true],
   ['/settings/remotes/1', true],
+  ['/settings/remotes/1/buttons', true],
   ['/settings/bluetooth', true],
   ['/settings/integrations', true],
   ['/settings/network', true],

@@ -122,8 +122,9 @@ no Harmony-NG device or entity in Home Assistant. To stop exporting one, remove 
 - Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. What does not fit
   is left out and named in the preview, and the rest is exported (older releases refuse the whole
   export).
-- The remotes' device lists do not show Home Assistant devices yet; keys and screen buttons bound
-  to them work.
+- A touchscreen remote lists them in its Device Browser, under **Home Assistant**
+  ([REMOTE.md](REMOTE.md)), once its software and the Hub's are both of a release that has it. An
+  older remote does not list them; keys and screen buttons bound to them work there too.
 - Port 8088 (section 3) cannot send to them, nor can the Hub's MQTT (section 2) unless the Hub logs
   in to the broker with a user name and password. An activity sends its Home Assistant steps
   whoever started it.

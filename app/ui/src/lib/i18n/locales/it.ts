@@ -43,6 +43,7 @@ const it: Catalog = {
     bt_remote: 'Telecomando Bluetooth',
     gallery: 'Galleria dei componenti',
     placeholder: 'Questa schermata non è ancora disponibile.',
+    hidden_devices: 'Dispositivi nascosti',
     ir_lab: 'Laboratorio IR',
     capture_monitor: 'Monitor di cattura',
     bt_keyboard: 'Tastiera Bluetooth',
@@ -121,7 +122,9 @@ const it: Catalog = {
     views: 'Viste del dispositivo',
     none: 'Non ci sono ancora dispositivi su questo Hub.',
     all_hidden:
-      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi nella scheda Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+      'Tutti i dispositivi sono nascosti in questa scheda. Deseleziona "Nascondi in Dispositivi" nelle impostazioni del dispositivo per mostrarne uno.',
+    hidden_count: 'Dispositivi nascosti ({count})',
+    none_hidden: 'Nessun dispositivo è nascosto nella scheda Dispositivi.',
     no_match: 'Nessun dispositivo o comando corrisponde a "{query}".',
     no_command_match: 'Nessun comando corrisponde a "{query}".',
     no_commands: 'Questo dispositivo non ha ancora comandi.',
@@ -627,6 +630,10 @@ const it: Catalog = {
     repeats_more: 'Più ripetizioni',
     repeats_hint:
       'Salvato con il comando: una pressione invia le ripetizioni impostate sul dispositivo.',
+    repeats_once_hint:
+      'Questo codice non ha una parte di ripetizione: una pressione lo invia una volta, qualunque siano le ripetizioni.',
+    let_repeat_hint: 'Alcuni dispositivi ignorano un codice inviato una sola volta.',
+    let_repeat: 'Fallo ripetere',
     port_label: 'Porta di emissione',
     test: 'Prova',
     code_sent: 'Codice inviato.',
@@ -885,6 +892,7 @@ const it: Catalog = {
       'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
+    edit: 'Modifica telecomandi',
     rename_layer: 'Rinomina',
     rename_layer_title: 'Rinomina il livello {name}',
     layer_name: 'Nome del livello',
@@ -923,7 +931,6 @@ const it: Catalog = {
     action_help: 'Aiuto attività',
     action_sleep_timer: 'Timer spegnimento',
     action_layer_toggle: 'Attiva/disattiva livello',
-    target_device: 'Dispositivo destinazione',
     target_command: 'Comando',
     target_activity: 'Attività destinazione',
     target_layer: 'Livello destinazione',
@@ -944,7 +951,6 @@ const it: Catalog = {
     clear_map_title: 'Cancellare la mappa dello slot {slot}?',
     clear_map_message:
       'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
-    slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",
     no_buttons: 'Nessun tasto assegnato.',
@@ -1248,8 +1254,6 @@ const it: Catalog = {
     new_title: 'Nuovo pulsante',
     edit_title: 'Modifica il pulsante',
     no_command: 'Scegli un comando per il pulsante.',
-    scope_devices: 'Dispositivi di questa attività',
-    other_devices: 'Altri dispositivi',
     on_keypad:
       'Il tastierino ha già questo tasto: il pulsante mantiene il suo posto per i telecomandi più vecchi, ma «Altri tasti» non lo mostra.',
     variant: 'Stile',
@@ -1602,7 +1606,6 @@ const it: Catalog = {
     double_press_longer: 'Finestra di doppia pressione più lunga',
     load_failed: 'Non è stato possibile leggere le impostazioni di questo telecomando.',
     no_remote: 'Nessun telecomando nello slot {slot}.',
-    no_settings: 'Questo telecomando non ha uno schermo, quindi non ha impostazioni.',
     activities: 'Attività',
     language: 'Lingua',
     confirm_activity: 'Conferma il cambio di attività',
@@ -1665,7 +1668,6 @@ const it: Catalog = {
     system: 'Sistema',
     debug: 'Registro di debug dell’alimentazione',
     debug_detail: 'Scritto in /tmp/power_debug.log sul telecomando',
-    save: 'Salva e invia',
     saved: 'Salvato. Un telecomando in sospensione riceve le impostazioni al risveglio.',
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
@@ -1998,7 +2000,6 @@ const it: Catalog = {
     edit_name: 'Modifica {name}',
     buttons: 'Pulsanti',
     buttons_name: 'Pulsanti di {name}',
-    buttons_remote: 'Pulsanti di {name} su quale telecomando?',
     change_icon: 'Cambia icona',
     duplicate: 'Duplica',
     duplicate_name: 'Duplica {name}',
@@ -2545,6 +2546,7 @@ const it: Catalog = {
     rolled_back_restarts: 'Una parte del software dell’Hub continuava a riavviarsi.',
     rolled_back_starts:
       'L’Hub si è avviato tre volte prima che la nuova versione funzionasse abbastanza a lungo.',
+    rolled_back_files: 'Non è stato possibile installare tutti i file della nuova versione.',
     rolled_back_unknown: 'La nuova versione non ha funzionato correttamente.',
     rolled_back_lost:
       'L’Hub è tornato indietro da solo. Impostazioni, account e password modificati dopo l’aggiornamento sono di nuovo come prima. Associa di nuovo i dispositivi Bluetooth e i telecomandi associati da allora.',

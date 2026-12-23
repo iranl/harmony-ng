@@ -189,6 +189,16 @@ describe('UpdatesScreen', () => {
     expect(update.pendingInstall).toEqual({ token: '' });
   });
 
+  it('does not say that settings were lost when the new version never ran', async () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'files' };
+    await setup({ ...hubOffers, update_rolled_back: back });
+    const notice = screen.getByRole('region', {
+      name: 'Version 4.1.0 did not work: back to 4.0.0.',
+    });
+    expect(notice).toHaveTextContent('Not every file of the new version could be installed.');
+    expect(notice).not.toHaveTextContent('Settings, accounts and passwords');
+  });
+
   it('still offers Retry when Update all failed with the version the Hub went back from', async () => {
     const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_rf' };
     const { updates } = await setup({ ...hubOffers, update_rolled_back: back });

@@ -120,6 +120,38 @@ describe('CommandEditor', () => {
     expect(await sheet.findByRole('status')).toHaveTextContent('Code sent.');
   });
 
+  it('says that a code without a repeat part goes out once, and lets it repeat', async () => {
+    const onceOnly = '0000 0068 0002 0000 0156 00AB 0015 05DC';
+    const { post } = renderEditor({ ...powerOn, keyCode: onceOnly, raw: onceOnly });
+    const sheet = within(dialog('PowerOn'));
+    const repeats = sheet.getByRole('spinbutton', { name: 'Repeats' });
+    expect(repeats).toBeDisabled();
+    expect(repeats).toHaveAccessibleDescription(/a press sends it once/);
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Let it repeat' }));
+
+    const repeating = '0000 0068 0000 0002 0156 00AB 0015 05DC';
+    expect(sheet.getByLabelText('Infrared code')).toHaveValue(repeating);
+    expect(sheet.getByLabelText('Infrared code')).toHaveFocus();
+    expect(sheet.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
+    expect(repeats).toBeEnabled();
+    expect(repeats).toHaveAccessibleDescription(/repeats set on the device/);
+    expect(post).not.toHaveBeenCalled();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: repeating, repeats: 3 }),
+    );
+  });
+
+  it('only says that a learned code goes out once', () => {
+    renderEditor({ ...powerOn, keyCode: '', raw: 'F9470P2328S1194P230S9C40' });
+    const sheet = within(dialog('PowerOn'));
+    expect(sheet.getByRole('spinbutton', { name: 'Repeats' })).toBeDisabled();
+    expect(sheet.queryByRole('button', { name: 'Let it repeat' })).toBeNull();
+  });
+
   it('tests a changed Bluetooth code as typed, before it is saved (issue #725)', async () => {
     const { post, hub } = renderEditor(home);
     const sheet = within(dialog('Home'));

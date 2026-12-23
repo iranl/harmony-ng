@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
+import { pickCommand } from '../../test/pick-command';
 import SlotEditorSheet from './SlotEditorSheet.svelte';
 
 beforeEach(() => setLocale('en'));
@@ -41,7 +42,7 @@ describe('SlotEditorSheet: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another command is picked', async () => {
     const onsave = open({ deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Input');
+    await pickCommand(document.body, 'Input');
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -52,7 +53,7 @@ describe('SlotEditorSheet: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another device is picked', async () => {
     const onsave = open({ deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target device' }), 'Hall');
+    await pickCommand(document.body, 'Scene', { device: 'Hall' });
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
