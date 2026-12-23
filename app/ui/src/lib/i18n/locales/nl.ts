@@ -3621,6 +3621,23 @@ const nl: Catalog = {
     no_answer:
       'De afstandsbediening antwoordde niet. Neem hem op om hem te wekken en probeer het opnieuw.',
   },
+  ha_icons: {
+    title: 'Home Assistant-pictogrammen',
+    hint: 'Voor alle afstandsbedieningen: de Home Assistant-rij en de apparaten van elk type zonder eigen pictogram. Tik op een rij om een pictogram van de Hub te kiezen.',
+    row: 'Home Assistant-rij',
+    light: 'Lampen',
+    switch: 'Schakelaars',
+    input_boolean: 'Booleaanse invoer',
+    cover: 'Rolluiken',
+    fan: 'Ventilatoren',
+    media_player: 'Mediaspelers',
+    scene: 'Scènes en scripts',
+    standard: 'Standaardpictogram',
+    reset: 'Standaard',
+    saved: 'Pictogram opgeslagen. De afstandsbedieningen tonen het.',
+    reset_done: 'Standaardpictogram terug op de afstandsbedieningen.',
+    save_failed: 'Kon het pictogram niet wijzigen: {error}',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

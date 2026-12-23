@@ -376,6 +376,7 @@ are on the page of the button map (11.3), saved with it, since #1083.
 | 11.2.13 | On-screen number pad on or off (#421) | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.2.14 | Font size: normal, large, extra-large (#421) | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.2.15 | Key delivery acknowledgement and retry (#497) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.16 | Icons of the Home Assistant row and of each kind of its devices, for every remote (`/api/ha-bridge/icons`) | ❌ | 7.6 Remotes | ☑ new app only |
 
 ### 11.3 Button map
 

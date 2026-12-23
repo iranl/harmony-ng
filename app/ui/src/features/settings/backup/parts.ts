@@ -17,6 +17,7 @@ const partKeys: Readonly<Record<string, MessageKey>> = {
   users: 'backup_part.users',
   hub_id: 'backup_part.hub_id',
   bt_host_profiles: 'backup_part.bt_host_profiles',
+  ha_icons: 'ha_icons.title',
   btstack_keys: 'backup_part.btstack_keys',
 };
 

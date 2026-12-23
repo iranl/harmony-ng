@@ -3651,6 +3651,23 @@ const de: Catalog = {
     no_answer:
       'Die Fernbedienung hat nicht geantwortet. Nimm sie in die Hand, um sie zu wecken, und versuche es erneut.',
   },
+  ha_icons: {
+    title: 'Home-Assistant-Symbole',
+    hint: 'Für alle Fernbedienungen: die Home-Assistant-Zeile und die Geräte jeder Art ohne eigenes Symbol. Tippe auf eine Zeile, um ein Symbol des Hubs zu wählen.',
+    row: 'Home-Assistant-Zeile',
+    light: 'Lichter',
+    switch: 'Schalter',
+    input_boolean: 'Eingabe-Booleans',
+    cover: 'Rollläden',
+    fan: 'Ventilatoren',
+    media_player: 'Mediaplayer',
+    scene: 'Szenen und Skripte',
+    standard: 'Standardsymbol',
+    reset: 'Standard',
+    saved: 'Symbol gespeichert. Die Fernbedienungen zeigen es.',
+    reset_done: 'Standardsymbol wieder auf den Fernbedienungen.',
+    save_failed: 'Symbol konnte nicht geändert werden: {error}',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',

@@ -3623,6 +3623,23 @@ const fr: Catalog = {
     no_answer:
       'La télécommande n’a pas répondu. Prenez-la en main pour la réveiller, puis réessayez.',
   },
+  ha_icons: {
+    title: 'Icônes Home Assistant',
+    hint: 'Pour toutes les télécommandes : la ligne Home Assistant et les appareils de chaque type sans icône propre. Touchez une ligne pour choisir une icône du Hub.',
+    row: 'Ligne Home Assistant',
+    light: 'Lumières',
+    switch: 'Interrupteurs',
+    input_boolean: 'Booléens',
+    cover: 'Volets',
+    fan: 'Ventilateurs',
+    media_player: 'Lecteurs multimédias',
+    scene: 'Scènes et scripts',
+    standard: 'Icône standard',
+    reset: 'Par défaut',
+    saved: 'Icône enregistrée. Les télécommandes l’affichent.',
+    reset_done: 'Icône standard de retour sur les télécommandes.',
+    save_failed: 'Impossible de changer l’icône : {error}',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',
