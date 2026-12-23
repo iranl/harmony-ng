@@ -627,6 +627,10 @@ const it: Catalog = {
     repeats_more: 'Più ripetizioni',
     repeats_hint:
       'Salvato con il comando: una pressione invia le ripetizioni impostate sul dispositivo.',
+    repeats_once_hint:
+      'Questo codice non ha una parte di ripetizione: una pressione lo invia una volta, qualunque siano le ripetizioni.',
+    let_repeat_hint: 'Alcuni dispositivi ignorano un codice inviato una sola volta.',
+    let_repeat: 'Fallo ripetere',
     port_label: 'Porta di emissione',
     test: 'Prova',
     code_sent: 'Codice inviato.',
