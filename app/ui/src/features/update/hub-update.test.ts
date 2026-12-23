@@ -283,6 +283,10 @@ describe('HubUpdate', () => {
     restart.advance(5 * 60_000 + 1);
     restart.update.tick();
     expect(restart.update.following).toBe(false);
+    expect(restart.snackbar.show).toHaveBeenCalledWith(
+      expect.stringMatching(/Wait about ten more minutes.*only then restart it/),
+      expect.anything(),
+    );
   });
 
   it('waits for the sign-in without counting the time against the restart', async () => {

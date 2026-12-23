@@ -2845,7 +2845,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "es": [
     "b25.typing",
@@ -5694,7 +5695,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "fr": [
     "b25.typing",
@@ -8544,7 +8546,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "it": [
     "b25.typing",
@@ -11393,7 +11396,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "nl": [
     "b25.typing",
@@ -14243,7 +14247,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "nb": [
     "b25.typing",
@@ -17189,7 +17194,8 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ],
   "nn": [
     "b25.typing",
@@ -20135,6 +20141,7 @@
     "update.rolled_back_unknown",
     "update.rolled_back_lost",
     "updates.skipped_rolled_back",
-    "updates.nothing_new"
+    "updates.nothing_new",
+    "update.restart_timed_out"
   ]
 }

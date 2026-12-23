@@ -2551,6 +2551,8 @@ const fr: Catalog = {
     rolled_back_lost:
       'Le Hub est revenu en arrière tout seul. Les réglages, comptes et mots de passe modifiés après la mise à jour ont repris leur état d’avant. Appairez de nouveau les appareils Bluetooth et les télécommandes appairés depuis.',
     timed_out: 'Le Hub n’a pas terminé la mise à jour : vérifiez-le, puis redémarrez-le si besoin.',
+    restart_timed_out:
+      'Le Hub n’est pas encore revenu. Attendez encore une dizaine de minutes, car il peut revenir seul à la version précédente, et ne le redémarrez qu’ensuite.',
     no_restart: 'Le Hub n’a pas lancé la mise à jour.',
   },
   updates: {

@@ -2488,6 +2488,8 @@ const en = {
     rolled_back_lost:
       'The Hub went back by itself. Settings, accounts and passwords changed after the update are as they were before it. Pair again any Bluetooth device or remote you paired since.',
     timed_out: 'The Hub has not finished the update: check it, then restart it if needed.',
+    restart_timed_out:
+      'The Hub has not come back yet. Wait about ten more minutes, as it may go back to the previous version by itself, and only then restart it.',
     no_restart: 'The Hub did not start the update.',
   },
   updates: {

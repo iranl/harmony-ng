@@ -2527,6 +2527,8 @@ const it: Catalog = {
     rolled_back_lost:
       'L’Hub è tornato indietro da solo. Impostazioni, account e password modificati dopo l’aggiornamento sono di nuovo come prima. Associa di nuovo i dispositivi Bluetooth e i telecomandi associati da allora.',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
+    restart_timed_out:
+      'L’Hub non è ancora tornato. Aspetta ancora una decina di minuti, perché può tornare da solo alla versione precedente, e riavvialo solo dopo.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',
   },
   updates: {

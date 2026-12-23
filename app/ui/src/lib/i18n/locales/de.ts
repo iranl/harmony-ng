@@ -2571,6 +2571,8 @@ const de: Catalog = {
       'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
+    restart_timed_out:
+      'Der Hub ist noch nicht zurück. Warten Sie noch etwa zehn Minuten, da er von selbst zur vorherigen Version zurückkehren kann, und starten Sie ihn erst dann neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
   },
   updates: {

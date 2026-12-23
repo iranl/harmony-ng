@@ -2526,6 +2526,8 @@ const es: Catalog = {
     rolled_back_lost:
       'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
+    restart_timed_out:
+      'El Hub aún no ha vuelto. Espera unos diez minutos más, ya que puede volver por sí solo a la versión anterior, y reinícialo solo después.',
     no_restart: 'El Hub no inició la actualización.',
   },
   updates: {

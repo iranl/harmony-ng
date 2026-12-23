@@ -2545,6 +2545,8 @@ const nl: Catalog = {
     rolled_back_lost:
       'De Hub is vanzelf teruggegaan. Instellingen, accounts en wachtwoorden die na de update zijn gewijzigd, zijn weer zoals ervoor. Koppel Bluetooth-apparaten en afstandsbedieningen die je sindsdien hebt gekoppeld opnieuw.',
     timed_out: 'De Hub heeft de update niet afgerond: controleer hem en herstart hem zo nodig.',
+    restart_timed_out:
+      'De Hub is nog niet terug. Wacht nog ongeveer tien minuten, want hij kan vanzelf teruggaan naar de vorige versie, en herstart hem pas daarna.',
     no_restart: 'De Hub is niet aan de update begonnen.',
   },
   updates: {

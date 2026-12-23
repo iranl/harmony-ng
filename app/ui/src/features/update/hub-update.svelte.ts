@@ -290,7 +290,8 @@ export class HubUpdate {
         ? now - follow.startedAt > INSTALL_LIMIT_MS
         : now - follow.restartedAt > RESTART_LIMIT_MS
     ) {
-      this.finish(t('update.timed_out'));
+      // Only a Hub that restarted may still go back to the previous version by itself.
+      this.finish(t(follow.restartedAt === null ? 'update.timed_out' : 'update.restart_timed_out'));
     } else if (follow.idleSince !== null && now - follow.idleSince > IDLE_LIMIT_MS) {
       this.finish(t('update.no_restart'));
     }

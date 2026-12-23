@@ -2514,6 +2514,8 @@ const nb: Catalog = {
       'Huben gikk tilbake av seg selv. Innstillinger, kontoer og passord som ble endret etter oppdateringen, er slik de var før den. Par på nytt Bluetooth-enheter og fjernkontroller du har paret siden da.',
     timed_out:
       'Huben er ikke ferdig med oppdateringen: sjekk den, og start den på nytt om nødvendig.',
+    restart_timed_out:
+      'Huben er ikke tilbake ennå. Vent omtrent ti minutter til, siden den kan gå tilbake til forrige versjon av seg selv, og start den først da på nytt.',
     no_restart: 'Huben startet ikke oppdateringen.',
   },
   updates: {
