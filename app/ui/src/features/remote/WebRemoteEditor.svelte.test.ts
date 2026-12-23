@@ -279,6 +279,111 @@ describe('the web remote’s editor', () => {
     ]);
   });
 
+  describe('the fixed value of a Home Assistant command (docs/API.md 12.4)', () => {
+    const lounge: Device = {
+      id: '21',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+      ],
+    };
+    /** Its first command is a select: a value left over would fit it. */
+    const hall: Device = {
+      id: '22',
+      name: 'Hall',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Scene', kind: 'select', options: ['60', 'Movie'], ha: { key: 'scene' } }],
+    };
+    const level = () => screen.getByRole('spinbutton', { name: 'Value (%)' });
+    const undo = () => button('Undo');
+
+    /** The panel of a button that sends Brightness. */
+    async function open(fields: WebKey = {}) {
+      const brightness = { deviceId: '21', command: 'Brightness' };
+      const keys = [
+        { ...brightness, ...fields },
+        { ...brightness, value: 0.2 },
+      ];
+      const harness = await setup({
+        devices: [...remoteDevicesFixture, lounge, hall],
+        layouts: { [MOVIE]: { sections: [{ keys }] } },
+      });
+      await harness.user.click(at('slot-0-0'));
+      const saved = async () => {
+        await harness.user.click(button('Save'));
+        await waitFor(() => expect(harness.saves()).toHaveLength(1));
+        return sectionOf(harness.stored(), MOVIE, 0).keys[0];
+      };
+      return { ...harness, saved };
+    }
+
+    it('is dropped with another command, and with another device’s', async () => {
+      const { user, saved } = await open();
+      await user.type(level(), '60');
+      await user.click(screen.getByRole('option', { name: 'Input' }));
+      expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
+      await user.click(undo());
+      expect(level()).toHaveValue(60);
+
+      await user.click(button('Hall'));
+      await user.click(screen.getByRole('option', { name: 'Scene' }));
+      expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
+      expect(await saved()).toEqual({ deviceId: '22', command: 'Scene' });
+    });
+
+    it('stays as it is stored when only the label changes', async () => {
+      const { user, saved } = await open({ value: 0.3333 });
+      expect(level()).toHaveValue(33.3);
+      await user.type(screen.getByLabelText('Label'), 'Dim');
+      expect(await saved()).toMatchObject({ label: 'Dim', value: 0.3333 });
+    });
+
+    it('keeps the level as it is typed, says when it is out of range, and stores none then', async () => {
+      const { user, saved } = await open();
+      await user.type(level(), '12.5');
+      expect(level()).toHaveValue(12.5);
+      await user.clear(level());
+      await user.type(level(), '150');
+      expect(level()).toHaveValue(150);
+      expect(level()).toHaveAccessibleDescription(/0 to 100/);
+      expect(level()).toBeInvalid();
+
+      // The text is that of what is selected, and follows undo and redo.
+      await user.click(at('slot-0-1'));
+      expect(level()).toHaveValue(20);
+      await user.type(level(), '0');
+      expect(level()).toHaveValue(200);
+      await user.click(undo());
+      expect(level()).toHaveValue(20);
+      await user.click(at('slot-0-0'));
+      expect(level()).toHaveValue(null);
+      await user.type(level(), '40');
+      await user.click(undo());
+      expect(level()).toHaveValue(null);
+      await user.click(button('Redo'));
+      expect(level()).toHaveValue(40);
+
+      await user.type(level(), '0');
+      expect(await saved()).toEqual({ deviceId: '21', command: 'Brightness' });
+    });
+  });
+
+  it('leaves Ctrl+Z to the command search, whose text is not of the remote', async () => {
+    const { user } = await setup();
+    await user.click(button('Mute, AV Receiver, Mute'));
+    await user.type(screen.getByLabelText('Label'), 'Quiet');
+    const search = screen.getByRole('combobox', { name: 'Search commands' });
+    await user.type(search, 'vol');
+    await user.keyboard('{Control>}z{/Control}');
+    expect(button('Quiet, AV Receiver, Mute')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Label'));
+    await user.keyboard('{Control>}z{/Control}');
+    expect(button('Mute, AV Receiver, Mute')).toBeInTheDocument();
+  });
+
   it('drops the records of deleted activities, but not while the Hub is out of reach', async () => {
     const old = { web_activity_9: {}, activity_9: {}, web_device_9: {} };
     const { user, push, stored } = await setup({ layouts: old });

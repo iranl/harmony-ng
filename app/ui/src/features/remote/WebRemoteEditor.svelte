@@ -185,6 +185,8 @@
   function onkeydown(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     if (event.key.toLowerCase() !== 'z' || confirmingReplace || router.leavePending) return;
+    // The text of the command search is not of the remote: its own undo.
+    if ((event.target as Element).matches?.('input[type="search"]')) return;
     event.preventDefault();
     if (event.shiftKey ? editor.canRedo : editor.canUndo) step(event.shiftKey);
   }

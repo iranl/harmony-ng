@@ -8,10 +8,10 @@
   import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
   import CommandPicker from '../devices/CommandPicker.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
-  import HaValueField from '../devices/HaValueField.svelte';
-  import { formValue, haValueSpec, valueText } from '../devices/ha-value';
+  import { haValueSpec } from '../devices/ha-value';
   import SendStatus from '../devices/SendStatus.svelte';
   import { holdRepeats, KEY_COLOURS, roleLabel, type RemoteKey } from './keys';
+  import KeyValue from './KeyValue.svelte';
   import type { ActivityKeys } from './mapped-keys';
   import {
     BUTTON_VARIANTS,
@@ -204,13 +204,14 @@
       />
     {/key}
     {#if cell}
-      <HaValueField
-        spec={valueSpec}
-        bind:value={
-          () => valueText(valueSpec, cell.value),
-          (text) => set({ value: formValue(valueSpec, cell.value, text).value }, 'value')
-        }
-      />
+      {#key placeId(place)}
+        <KeyValue
+          spec={valueSpec}
+          value={cell.value}
+          revision={editor.changed}
+          onvalue={(value) => set({ value }, 'value')}
+        />
+      {/key}
       <TextField
         label={t('screen_buttons.label')}
         placeholder={shown?.label}
