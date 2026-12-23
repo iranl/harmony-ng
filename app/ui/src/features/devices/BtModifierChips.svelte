@@ -22,10 +22,8 @@
   const offered = $derived(chord.key !== null);
 
   function toggle(modifier: BtModifier, on: boolean): void {
-    const next = new Set(chord.modifiers);
-    if (on) next.add(modifier);
-    else next.delete(modifier);
-    onchange(withChord(code, next));
+    const others = [...chord.modifiers].filter((held) => held !== modifier);
+    onchange(withChord(code, new Set(on ? [...others, modifier] : others)));
   }
 </script>
 
