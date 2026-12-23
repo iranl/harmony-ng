@@ -5,8 +5,16 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { appHubHttp } from '../../../lib/services/app-hub';
-  import { isMacro, saveMacro, type CommandsHttp } from '../../../lib/services/commands';
+  import { customIconFile, customIconName } from '../../../lib/icons/custom-icon';
+  import {
+    listCatalogCountries,
+    loadOnlineCatalog,
+    type OnlineIconItem,
+  } from '../../../lib/icons/onlineCatalog';
+  import { appHubHttp, appSession } from '../../../lib/services/app-hub';
+  import { isMacro, saveMacro } from '../../../lib/services/commands';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import { getCustomIcons, uploadCustomIcon } from '../../../lib/services/icons';
   import type { Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { commandsOf, deviceById } from './button-map';
@@ -15,19 +23,23 @@
     channelKeys,
     channelMacroName,
     channelSteps,
+    buildIconIndex,
     favoritesRoom,
     hasChannelMacro,
+    matchChannelIcon,
     parseChannelList,
     planChannels,
     type ChannelProblem,
   } from './favorites-import';
+  import { catalogIconPng } from './favorites-icons';
   import type { ScreenButton } from './screen-buttons';
 
   /**
    * Imports an activity's favourites from a channel list (docs/UI_INVENTORY.md 11.3.21): pasted or
    * from a file (CSV, text or M3U). Each channel becomes a sequence of the channel device that
    * sends its digits, saved on the Hub at once, and a favourite bound to it, which the page saves
-   * with the map.
+   * with the map. On request, a channel without an icon of the list gets the online catalog's logo
+   * of its name, saved on the Hub as a custom icon: the catalog is downloaded only then.
    */
   interface Props {
     devices: readonly Device[];
@@ -35,20 +47,51 @@
     deviceId: string;
     /** How many favourites the activity has now. */
     current: number;
-    http?: CommandsHttp;
-    onimport: (favorites: ScreenButton[], replace: boolean) => void;
+    http?: HubHttpClient;
+    /** The online catalog's icons; the app downloads (or reads its copy of) the catalog. */
+    loadCatalog?: () => Promise<readonly OnlineIconItem[]>;
+    /** A catalog icon as the PNG the Hub takes; the app draws it as the icon picker does. */
+    iconPng?: (item: OnlineIconItem) => Promise<string>;
+    /** `missedIcons`: matched icons that could not be added, the favourites have none. */
+    onimport: (favorites: ScreenButton[], replace: boolean, missedIcons: number) => void;
     onclose: () => void;
   }
 
-  let { devices, deviceId, current, http = appHubHttp, onimport, onclose }: Props = $props();
+  let {
+    devices,
+    deviceId,
+    current,
+    http = appHubHttp,
+    loadCatalog = async () => (await loadOnlineCatalog()).items,
+    iconPng,
+    onimport,
+    onclose,
+  }: Props = $props();
+
+  // An admin may fetch a picture through the Hub when its site refuses the page (CORS).
+  const isAdmin = $derived.by(() => {
+    const session = appSession();
+    return (
+      session.status === 'open' || (session.status === 'signed-in' && session.role === 'admin')
+    );
+  });
+  const drawIcon = (item: OnlineIconItem) =>
+    iconPng ? iconPng(item) : catalogIconPng(item, http, isAdmin);
 
   let text = $state('');
   let mode = $state<'append' | 'replace'>('append');
   let picked = $state<string | null>(null);
   let sendEnter = $state<boolean | null>(null);
   let busy = $state(false);
+  let phase = $state<'sequences' | 'icons'>('sequences');
   let progress = $state<{ done: number; total: number } | null>(null);
   let error = $state<string | null>(null);
+  /** The icon match: off until asked for, which downloads the catalog. */
+  let matchIcons = $state(false);
+  let catalog = $state<readonly OnlineIconItem[] | null>(null);
+  let catalogLoading = $state(false);
+  let catalogError = $state<string | null>(null);
+  let country = $state('');
 
   /** The devices with every digit command: they can tune a channel. */
   const channelDevices = $derived(
@@ -71,6 +114,19 @@
   );
   const ok = $derived(planned.filter((line) => line.problem === null));
   const skipped = $derived(planned.length - ok.length);
+  const iconIndex = $derived(buildIconIndex(catalog ?? []));
+  const countries = $derived(listCatalogCountries(catalog ?? [], 'tv-logos'));
+  /** The catalog icon of each channel to import that the list gives none, by its line. */
+  const matches = $derived.by(() => {
+    const found = new Map<number, OnlineIconItem>();
+    if (!matchIcons || !catalog) return found;
+    for (const line of ok) {
+      if (line.icon) continue;
+      const item = matchChannelIcon(iconIndex, line.label, country);
+      if (item) found.set(line.line, item);
+    }
+    return found;
+  });
 
   const PROBLEMS: Record<ChannelProblem, string> = {
     no_number: 'favorites_import.no_number',
@@ -87,6 +143,64 @@
         : null,
   );
 
+  async function turnMatching(on: boolean): Promise<void> {
+    matchIcons = on;
+    if (!on || catalog || catalogLoading) return;
+    catalogLoading = true;
+    catalogError = null;
+    try {
+      catalog = await loadCatalog();
+    } catch (failure) {
+      catalogError = t('favorites_import.catalog_failed', { error: errorMessage(failure) });
+      matchIcons = false;
+    } finally {
+      catalogLoading = false;
+    }
+  }
+
+  /**
+   * Adds the matched icons as custom icons, one at a time, and resolves to the file of each by
+   * line, with how many could not be added. An icon stored under the channel's name already is
+   * used again. After a refused upload (the Hub's icon room is full) no more are tried.
+   */
+  async function addIcons(): Promise<{ files: Map<number, string>; missed: number }> {
+    const files = new Map<number, string>();
+    let missed = 0;
+    if (matches.size === 0) return { files, missed };
+    const stored = new Set(
+      (await getCustomIcons(http).catch(() => [])).map((icon) => icon.filename),
+    );
+    let refused = false;
+    progress = { done: 0, total: matches.size };
+    for (const line of ok) {
+      const item = matches.get(line.line);
+      if (!item) continue;
+      const name = customIconName(line.label) || customIconName(item.id);
+      const file = customIconFile(name);
+      if (stored.has(file)) {
+        files.set(line.line, file);
+      } else if (refused) {
+        missed++;
+      } else {
+        try {
+          const png = await drawIcon(item);
+          try {
+            const saved = await uploadCustomIcon(http, name, png);
+            files.set(line.line, saved.filename || file);
+            stored.add(file);
+          } catch {
+            refused = true;
+            missed++;
+          }
+        } catch {
+          missed++; // the picture could not be read or drawn
+        }
+      }
+      progress = { done: progress.done + 1, total: progress.total };
+    }
+    return { files, missed };
+  }
+
   async function readFile(event: Event): Promise<void> {
     const file = (event.currentTarget as HTMLInputElement).files?.[0];
     if (file) text = await file.text();
@@ -96,6 +210,7 @@
     if (problem || ok.length === 0 || busy || !keys.digits) return;
     busy = true;
     error = null;
+    let sequencesDone = false;
     const digits = keys.digits;
     const enterKey = enter ? keys.enter : null;
     try {
@@ -103,6 +218,7 @@
         (line) =>
           !hasChannelMacro(commands, line.channel, channelSteps(line.channel, digits, enterKey)),
       );
+      phase = 'sequences';
       progress = { done: 0, total: todo.length };
       // One at a time: each save rewrites the device's file on the Hub.
       for (const line of todo) {
@@ -119,15 +235,20 @@
         });
         progress = { done: progress.done + 1, total: progress.total };
       }
+      sequencesDone = true;
+      phase = 'icons';
+      const icons = await addIcons();
       onimport(
-        ok.map((line) => channelFavorite(line, chosen)),
+        ok.map((line) =>
+          channelFavorite({ ...line, icon: line.icon ?? icons.files.get(line.line) }, chosen),
+        ),
         replace,
+        icons.missed,
       );
     } catch (failure) {
-      error = t('favorites_import.failed', {
-        done: progress?.done ?? 0,
-        error: errorMessage(failure),
-      });
+      error = sequencesDone
+        ? errorMessage(failure)
+        : t('favorites_import.failed', { done: progress?.done ?? 0, error: errorMessage(failure) });
     } finally {
       busy = false;
     }
@@ -190,7 +311,35 @@
       { value: 'replace', label: t('favorites_import.replace') },
     ]}
   />
+  <SwitchRow
+    disabled={busy || catalogLoading}
+    label={t('favorites_import.match_icons')}
+    description={t('favorites_import.match_icons_hint')}
+    checked={matchIcons}
+    onchange={(on) => void turnMatching(on)}
+  />
+  {#if catalogLoading}
+    <p class="note" role="status">{t('favorites_import.catalog_loading')}</p>
+  {:else if catalogError}
+    <p class="problem" role="alert">{catalogError}</p>
+  {:else if matchIcons && catalog}
+    <SelectField
+      disabled={busy}
+      label={t('favorites_import.country')}
+      value={country}
+      options={[
+        { value: '', label: t('favorites_import.country_any') },
+        ...countries.map((code) => ({ value: code, label: code.replace(/-/g, ' ') })),
+      ]}
+      onchange={(value) => (country = value)}
+    />
+  {/if}
   {#if planned.length > 0}
+    {#if matchIcons && catalog}
+      <p class="note">
+        {t('favorites_import.icons_found', { count: matches.size, total: ok.length })}
+      </p>
+    {/if}
     <p class="note">
       {t('favorites_import.summary', { count: ok.length, skipped })}
     </p>
@@ -201,6 +350,10 @@
           <span class="label">{line.label}</span>
           {#if line.problem}
             <span class="problem">{t(PROBLEMS[line.problem], { line: line.line })}</span>
+          {:else if matches.get(line.line)}
+            <span class="icon">
+              {t('favorites_import.icon_match', { name: matches.get(line.line)!.name })}
+            </span>
           {/if}
         </li>
       {/each}
@@ -208,7 +361,10 @@
   {/if}
   {#if progress && busy}
     <p class="note" role="status">
-      {t('favorites_import.saving', { done: progress.done, total: progress.total })}
+      {t(phase === 'icons' ? 'favorites_import.icons_saving' : 'favorites_import.saving', {
+        done: progress.done,
+        total: progress.total,
+      })}
     </p>
   {/if}
 </FormSheet>
@@ -253,6 +409,17 @@
   }
 
   .preview .skipped {
+    color: var(--text-variant);
+  }
+
+  .problem {
+    margin: 0;
+    font-size: var(--size-caption);
+    color: var(--error);
+  }
+
+  .preview .icon {
+    font-size: var(--size-caption);
     color: var(--text-variant);
   }
 

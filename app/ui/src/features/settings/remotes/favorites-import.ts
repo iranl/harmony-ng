@@ -1,3 +1,4 @@
+import type { OnlineIconItem } from '../../../lib/icons/onlineCatalog';
 import { commandStep, isMacro, macroTargets, MACRO_LIMITS } from '../../../lib/services/commands';
 import type { DeviceCommand, MacroStep } from '../../../lib/services/types';
 import { MAX_LABEL_LENGTH, MAX_SCREEN_BUTTONS, type ScreenButton } from './screen-buttons';
@@ -222,4 +223,73 @@ export function importedFavorites(
   replace: boolean,
 ): ScreenButton[] {
   return [...(replace ? [] : current), ...added].slice(0, MAX_SCREEN_BUTTONS.favorites);
+}
+
+/** Picture quality a channel name may end with ("BBC One HD"), left out when matching. */
+const QUALITY = /(?:uhd|fhd|hd|sd|4k)$/;
+
+/** A name as the icon match compares it: letters and digits, lower case, no accents. */
+export function iconKey(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/\+/g, 'plus')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** The catalog's icons by name key: name, aliases, and each without its quality ending. */
+export type IconIndex = ReadonlyMap<string, readonly OnlineIconItem[]>;
+
+export function buildIconIndex(items: readonly OnlineIconItem[]): IconIndex {
+  const index = new Map<string, OnlineIconItem[]>();
+  const add = (key: string, item: OnlineIconItem) => {
+    if (key.length < 2) return;
+    const list = index.get(key);
+    if (!list) index.set(key, [item]);
+    else if (!list.includes(item)) list.push(item);
+  };
+  for (const item of items) {
+    for (const name of [item.name, ...(item.aliases ?? [])]) {
+      const key = iconKey(name);
+      add(key, item);
+      add(key.replace(QUALITY, ''), item);
+    }
+  }
+  return index;
+}
+
+/**
+ * How well an icon suits a channel, lower is better: a TV logo of the chosen country first, then a
+ * picon, then a TV logo of another country, then a brand icon; a name that matches only without
+ * its quality ending comes after every full match.
+ */
+function iconRank(item: OnlineIconItem, key: string, country: string): number {
+  const exact = iconKey(item.name) === key || (item.aliases ?? []).some((a) => iconKey(a) === key);
+  const source =
+    item.source === 'tv-logos'
+      ? country && item.country === country
+        ? 0
+        : country
+          ? 2
+          : 1
+      : item.source === 'picons'
+        ? 1
+        : 3;
+  return (exact ? 0 : 10) + source;
+}
+
+/** The catalog icon of a channel name, or null: a match of the whole name, never a part of it. */
+export function matchChannelIcon(
+  index: IconIndex,
+  label: string,
+  country = '',
+): OnlineIconItem | null {
+  const key = iconKey(label);
+  const found = [...(index.get(key) ?? []), ...(index.get(key.replace(QUALITY, '')) ?? [])];
+  if (!found.length) return null;
+  return found.reduce((best, item) =>
+    iconRank(item, key, country) < iconRank(best, key, country) ? item : best,
+  );
 }

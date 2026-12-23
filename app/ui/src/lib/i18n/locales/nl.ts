@@ -1122,6 +1122,21 @@ const nl: Catalog = {
     submit_count: { one: '{count} zender importeren', other: '{count} zenders importeren' },
     saving: 'Reeksen opslaan: {done} van {total}',
     failed: 'Het importeren stopte na {done} reeksen: {error}',
+    match_icons: 'Pictogrammen uit de online catalogus koppelen',
+    match_icons_hint:
+      'Downloadt de Harmony-NG-pictogramcatalogus één keer. Een zender zonder pictogram krijgt het tv-logo van zijn naam, op de Hub opgeslagen als eigen pictogram.',
+    catalog_loading: 'Pictogramcatalogus laden…',
+    catalog_failed: 'De pictogramcatalogus kon niet worden geladen: {error}',
+    country: 'Logo’s bij voorkeur uit',
+    country_any: 'Elk land',
+    icons_found: 'Pictogrammen gevonden voor {count} van {total} zenders.',
+    icon_match: 'pictogram: {name}',
+    icons_saving: 'Pictogrammen toevoegen: {done} van {total}',
+    icons_missed: {
+      one: '{count} gevonden pictogram kon niet worden toegevoegd: de ruimte voor pictogrammen op de Hub is misschien vol.',
+      other:
+        '{count} gevonden pictogrammen konden niet worden toegevoegd: de ruimte voor pictogrammen op de Hub is misschien vol.',
+    },
   },
   screen_buttons: {
     add_favorite: 'Favoriet toevoegen',

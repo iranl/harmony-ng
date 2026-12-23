@@ -1130,6 +1130,21 @@ const fr: Catalog = {
     submit_count: { one: 'Importer {count} chaîne', other: 'Importer {count} chaînes' },
     saving: 'Enregistrement des séquences : {done} sur {total}',
     failed: 'L’import s’est arrêté après {done} séquences : {error}',
+    match_icons: 'Associer des icônes du catalogue en ligne',
+    match_icons_hint:
+      'Télécharge une fois le catalogue d’icônes Harmony-NG. Une chaîne sans icône reçoit le logo TV de son nom, enregistré sur le Hub comme icône personnalisée.',
+    catalog_loading: 'Chargement du catalogue d’icônes…',
+    catalog_failed: 'Le catalogue d’icônes n’a pas pu être chargé : {error}',
+    country: 'Préférer les logos de',
+    country_any: 'Tous les pays',
+    icons_found: 'Icônes trouvées pour {count} chaînes sur {total}.',
+    icon_match: 'icône : {name}',
+    icons_saving: 'Ajout des icônes : {done} sur {total}',
+    icons_missed: {
+      one: '{count} icône trouvée n’a pas pu être ajoutée : la place pour les icônes du Hub est peut-être pleine.',
+      other:
+        '{count} icônes trouvées n’ont pas pu être ajoutées : la place pour les icônes du Hub est peut-être pleine.',
+    },
   },
   screen_buttons: {
     add_favorite: 'Ajouter un favori',

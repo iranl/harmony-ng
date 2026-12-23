@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
+import type { OnlineIconItem } from '../../../lib/icons/onlineCatalog';
+import type { HubHttpClient } from '../../../lib/services/http';
 import type { Device } from '../../../lib/services/types';
 import FavoritesImportSheet from './FavoritesImportSheet.svelte';
 import { channelSteps } from './favorites-import';
@@ -25,14 +27,37 @@ const cable: Device = {
 };
 const lamp: Device = { id: '8', name: 'Lamp', type: 'IR', commands: [{ name: 'PowerOn' }] };
 
-function setup(current = 0) {
-  const http = { post: vi.fn(async () => ({ ok: true, commandId: 'new' })) };
+const catalog: OnlineIconItem[] = [
+  { source: 'tv-logos', id: 'uk/one', name: 'One', url: 'https://x/one.png', country: 'uk' },
+  { source: 'tv-logos', id: 'uk/two', name: 'Two', url: 'https://x/two.png', country: 'uk' },
+];
+
+function setup(current = 0, customIcons: { filename: string }[] = []) {
+  const http = {
+    post: vi.fn(async (path: string, body: { name?: string }) =>
+      path === '/api/custom-icons'
+        ? { ok: true, filename: `custom_${body.name}.png` }
+        : { ok: true, commandId: 'new' },
+    ),
+    get: vi.fn(async () => ({ ok: true, icons: customIcons })),
+  };
+  const loadCatalog = vi.fn(async () => catalog);
+  const iconPng = vi.fn(async (item: OnlineIconItem) => `data:image/png;base64,${item.id}`);
   const onimport = vi.fn();
   const onclose = vi.fn();
   render(FavoritesImportSheet, {
-    props: { devices: [lamp, cable], deviceId: '8', current, http, onimport, onclose },
+    props: {
+      devices: [lamp, cable],
+      deviceId: '8',
+      current,
+      http: http as unknown as HubHttpClient,
+      loadCatalog,
+      iconPng,
+      onimport,
+      onclose,
+    },
   });
-  return { http, onimport };
+  return { http, onimport, loadCatalog, iconPng };
 }
 
 beforeEach(() => setLocale('en'));
@@ -69,6 +94,7 @@ describe('FavoritesImportSheet', () => {
         { label: 'Twenty-two', deviceId: '7', command: 'Channel 22' },
       ],
       false,
+      0,
     );
   });
 
@@ -88,7 +114,7 @@ describe('FavoritesImportSheet', () => {
         macroSteps: [expect.objectContaining({ command: 'Number1' })],
       }),
     );
-    expect(onimport).toHaveBeenCalledWith(expect.any(Array), true);
+    expect(onimport).toHaveBeenCalledWith(expect.any(Array), true, 0);
   });
 
   it('says so when no device has the digit commands', () => {
@@ -116,5 +142,65 @@ describe('FavoritesImportSheet', () => {
       await screen.findByText('The import stopped after 0 sequences: offline'),
     ).toBeInTheDocument();
     expect(onimport).not.toHaveBeenCalled();
+  });
+
+  it('downloads the catalog only when asked, and adds the matched icons as custom icons', async () => {
+    const user = userEvent.setup();
+    const { http, onimport, loadCatalog, iconPng } = setup(0, [{ filename: 'custom_two.png' }]);
+    await user.type(
+      screen.getByLabelText('Channel list'),
+      '1,One{enter}2,Two{enter}3,Three,own_icon{enter}4,Four',
+    );
+    expect(loadCatalog).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('switch', { name: 'Match icons from the online catalog' }));
+    expect(loadCatalog).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Icons found for 2 of 4 channels.')).toBeInTheDocument();
+    expect(screen.getByText('icon: One')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Import 4 channels' }));
+
+    // "Two" is on the Hub already: only "One" is drawn and uploaded
+    expect(iconPng).toHaveBeenCalledTimes(1);
+    expect(http.post).toHaveBeenCalledWith('/api/custom-icons', {
+      name: 'one',
+      image_base64: 'data:image/png;base64,uk/one',
+    });
+    const [favorites, , missed] = onimport.mock.calls[0]!;
+    expect(favorites.map((f: { icon?: string }) => f.icon)).toEqual([
+      'custom_one.png',
+      'custom_two.png',
+      'own_icon',
+      undefined,
+    ]);
+    expect(missed).toBe(0);
+  });
+
+  it('counts the icons a refused upload leaves out, and tries no more after it', async () => {
+    const user = userEvent.setup();
+    const { http, onimport, iconPng } = setup();
+    http.post.mockImplementation(async (path: string) => {
+      if (path === '/api/custom-icons') throw new Error('full');
+      return { ok: true, commandId: 'new' };
+    });
+    await user.type(screen.getByLabelText('Channel list'), '1,One{enter}2,Two');
+    await user.click(screen.getByRole('switch', { name: 'Match icons from the online catalog' }));
+    await screen.findByText('Icons found for 2 of 2 channels.');
+    await user.click(screen.getByRole('button', { name: 'Import 2 channels' }));
+    expect(iconPng).toHaveBeenCalledTimes(1);
+    const [favorites, , missed] = onimport.mock.calls[0]!;
+    expect(favorites.every((f: { icon?: string }) => f.icon === undefined)).toBe(true);
+    expect(missed).toBe(2);
+  });
+
+  it('says so when the catalog cannot be loaded and turns the match off', async () => {
+    const user = userEvent.setup();
+    const { loadCatalog } = setup();
+    loadCatalog.mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByRole('switch', { name: 'Match icons from the online catalog' }));
+    expect(
+      await screen.findByText('The icon catalog could not be loaded: offline'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'Match icons from the online catalog' }),
+    ).not.toBeChecked();
   });
 });

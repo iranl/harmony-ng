@@ -1116,6 +1116,21 @@ const es: Catalog = {
     submit_count: { one: 'Importar {count} canal', other: 'Importar {count} canales' },
     saving: 'Guardando secuencias: {done} de {total}',
     failed: 'La importación se detuvo tras {done} secuencias: {error}',
+    match_icons: 'Asignar iconos del catálogo en línea',
+    match_icons_hint:
+      'Descarga una vez el catálogo de iconos de Harmony-NG. Un canal sin icono recibe el logo de TV de su nombre, guardado en el Hub como icono personalizado.',
+    catalog_loading: 'Cargando el catálogo de iconos…',
+    catalog_failed: 'No se pudo cargar el catálogo de iconos: {error}',
+    country: 'Preferir logos de',
+    country_any: 'Cualquier país',
+    icons_found: 'Iconos encontrados para {count} de {total} canales.',
+    icon_match: 'icono: {name}',
+    icons_saving: 'Añadiendo iconos: {done} de {total}',
+    icons_missed: {
+      one: 'No se pudo añadir {count} icono encontrado: puede que el espacio para iconos del Hub esté lleno.',
+      other:
+        'No se pudieron añadir {count} iconos encontrados: puede que el espacio para iconos del Hub esté lleno.',
+    },
   },
   screen_buttons: {
     add_favorite: 'Añadir un favorito',

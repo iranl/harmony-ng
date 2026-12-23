@@ -1109,6 +1109,20 @@ const en = {
     submit_count: { one: 'Import {count} channel', other: 'Import {count} channels' },
     saving: 'Saving sequences: {done} of {total}',
     failed: 'The import stopped after {done} sequences: {error}',
+    match_icons: 'Match icons from the online catalog',
+    match_icons_hint:
+      'Downloads the Harmony-NG icon catalog once. A channel without an icon gets the TV logo of its name, saved on the Hub as a custom icon.',
+    catalog_loading: 'Loading the icon catalog…',
+    catalog_failed: 'The icon catalog could not be loaded: {error}',
+    country: 'Prefer logos of',
+    country_any: 'Any country',
+    icons_found: 'Icons found for {count} of {total} channels.',
+    icon_match: 'icon: {name}',
+    icons_saving: 'Adding icons: {done} of {total}',
+    icons_missed: {
+      one: '{count} matched icon could not be added: the Hub’s icon room may be full.',
+      other: '{count} matched icons could not be added: the Hub’s icon room may be full.',
+    },
   },
   screen_buttons: {
     add_favorite: 'Add a favourite',

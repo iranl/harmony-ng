@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { OnlineIconItem } from '../../../lib/icons/onlineCatalog';
 import type { DeviceCommand } from '../../../lib/services/types';
 import {
+  buildIconIndex,
+  iconKey,
+  matchChannelIcon,
   channelFavorite,
   channelKeys,
   channelSteps,
@@ -139,5 +143,43 @@ describe('channel sequences', () => {
     const current = [{ label: 'Old' }];
     expect(importedFavorites(current, [favorite], false)).toEqual([...current, favorite]);
     expect(importedFavorites(current, [favorite], true)).toEqual([favorite]);
+  });
+});
+
+describe('catalog icon match', () => {
+  const item = (source: OnlineIconItem['source'], id: string, name: string, country?: string) =>
+    ({
+      source,
+      id,
+      name,
+      url: `https://x/${id}.png`,
+      ...(country && { country }),
+    }) as OnlineIconItem;
+  const ukOne = item('tv-logos', 'united-kingdom/bbc-one-uk', 'Bbc One', 'united-kingdom');
+  const auOne = item('tv-logos', 'australia/bbc-one-au', 'Bbc One', 'australia');
+  const piconOne = item('picons', 'bbcone', 'Bbcone');
+  const earthHd = item('tv-logos', 'australia/bbc-earth-hd-au', 'Bbc Earth Hd', 'australia');
+  const netflix = item('simple-icons', 'netflix', 'Netflix');
+  const index = buildIconIndex([auOne, ukOne, piconOne, earthHd, netflix]);
+
+  it('compares names by their letters and digits', () => {
+    expect(iconKey('  BBC One  ')).toBe('bbcone');
+    expect(iconKey('Arte & Co+')).toBe('arteandcoplus');
+    expect(iconKey('Télé Québec')).toBe('telequebec');
+  });
+
+  it('prefers a TV logo of the chosen country, then a picon', () => {
+    expect(matchChannelIcon(index, 'BBC One', 'united-kingdom')).toBe(ukOne);
+    expect(matchChannelIcon(index, 'BBC One', 'australia')).toBe(auOne);
+    expect(matchChannelIcon(index, 'BBC One')).not.toBe(netflix);
+    expect(matchChannelIcon(index, 'bbc-one', 'germany')).toBe(piconOne);
+  });
+
+  it('matches a whole name only, with or without a quality ending', () => {
+    expect(matchChannelIcon(index, 'BBC One HD', 'united-kingdom')).toBe(ukOne);
+    expect(matchChannelIcon(index, 'BBC Earth')).toBe(earthHd);
+    expect(matchChannelIcon(index, 'Netflix')).toBe(netflix);
+    expect(matchChannelIcon(index, 'BBC')).toBeNull();
+    expect(matchChannelIcon(index, 'One')).toBeNull();
   });
 });

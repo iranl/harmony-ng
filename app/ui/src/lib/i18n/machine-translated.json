@@ -2892,7 +2892,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "es": [
     "b25.typing",
@@ -5788,7 +5798,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "fr": [
     "b25.typing",
@@ -8685,7 +8705,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "it": [
     "b25.typing",
@@ -11581,7 +11611,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "nl": [
     "b25.typing",
@@ -14478,7 +14518,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "nb": [
     "b25.typing",
@@ -17470,7 +17520,17 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ],
   "nn": [
     "b25.typing",
@@ -20462,6 +20522,16 @@
     "favorites_import.submit",
     "favorites_import.submit_count",
     "favorites_import.saving",
-    "favorites_import.failed"
+    "favorites_import.failed",
+    "favorites_import.match_icons",
+    "favorites_import.match_icons_hint",
+    "favorites_import.catalog_loading",
+    "favorites_import.catalog_failed",
+    "favorites_import.country",
+    "favorites_import.country_any",
+    "favorites_import.icons_found",
+    "favorites_import.icon_match",
+    "favorites_import.icons_saving",
+    "favorites_import.icons_missed"
   ]
 }

@@ -1120,6 +1120,21 @@ const nn: Catalog = {
     submit_count: { one: 'Importer {count} kanal', other: 'Importer {count} kanalar' },
     saving: 'Lagrar sekvensar: {done} av {total}',
     failed: 'Importen stoppa etter {done} sekvensar: {error}',
+    match_icons: 'Finn ikon i den nettbaserte katalogen',
+    match_icons_hint:
+      'Lastar ned Harmony-NG-ikonkatalogen éin gong. Ein kanal utan ikon får TV-logoen til namnet sitt, lagra på huben som eige ikon.',
+    catalog_loading: 'Lastar ikonkatalogen…',
+    catalog_failed: 'Kunne ikkje laste ikonkatalogen: {error}',
+    country: 'Føretrekk logoar frå',
+    country_any: 'Alle land',
+    icons_found: 'Fann ikon for {count} av {total} kanalar.',
+    icon_match: 'ikon: {name}',
+    icons_saving: 'Legg til ikon: {done} av {total}',
+    icons_missed: {
+      one: '{count} funne ikon kunne ikkje leggjast til: plassen til ikon på huben kan vere full.',
+      other:
+        '{count} funne ikon kunne ikkje leggjast til: plassen til ikon på huben kan vere full.',
+    },
   },
   screen_buttons: {
     add_favorite: 'Legg til ein favoritt',
