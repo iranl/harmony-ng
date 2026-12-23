@@ -270,6 +270,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
   - `wifi_country`: the stored Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf`), or `""` when unset / default world domain (`00`). Set with `POST /api/wifi-country` or `country` in `POST /api/wifi-save`.
+  - `wifi_ssid`: the name of the Wi-Fi network the Hub is on, written as in `wifi_fallbacks`.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
     (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
@@ -951,7 +952,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
   update and are not turned off. If that has not happened 10 minutes after the services started, or
   at the start after three starts without it, the Hub puts the previous programs, scripts and
-  settings back and starts them. Changes made to the settings during the trial are lost then: a
+  settings back and starts them. So it does at a start that cannot put every new file in place
+  (2.3). Changes made to the settings during the trial are lost then: a
   setting that was added goes, an access token or account that was removed and a password that was
   changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
   again. The running activity and the record of the apps on the remotes stay, and the remotes get
@@ -972,7 +974,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `update_rolled_back` is there after the Hub went back, until an update succeeds:
   `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not
   work, `to` the one that runs again, `reason` the service that was not up, `restarts` (one kept
-  restarting) or `starts` (three starts without success). `version` is still offered
+  restarting), `starts` (three starts without success) or `files` (not every new file could be put
+  in place). `version` is still offered
   (`update_available`): a client should say what happened rather than offer it as new.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
@@ -1086,6 +1089,13 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   place. When a file cannot be written (flash full), or the power is cut before the renames, the
   installed programs stay. A cut during the renames is finished at the next start, before any
   service starts (`/data/harmony/finish_install.sh`, from the list `/data/harmony/install_switch`).
+  When a file still cannot take its place at that start, the Hub puts the previous programs back
+  (2.1, going back by itself), except for an update installed during the trial of another one. When
+  it cannot do that, or nothing was kept to go back to, no Hub service starts on the mix of new and
+  old programs, nor on the old programs with settings of the new version: only the network and SSH
+  do, `/tmp/harmony-init.log` says so, and the next start tries again. Not covered: a new file that
+  is damaged on flash after others took their place, when nothing was kept to go back to. The mix
+  starts then, until the update runs again.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
@@ -2888,7 +2898,10 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
   different `(transport, plugin)` slots of a Combined device without disambiguation, `POST /api/ir-send`
   and WebSocket `send_command` answer `409 Conflict` (`"Multiple commands match that name; specify commandId or transport"`).
   A request with `"live": true` (a person's press) is not refused: like a remote key, it sends
-  the first match. `commandId` may be passed without `command`.
+  the first match. `commandId` may be passed without `command`. `"keyCode"` may be passed in place
+  of `command` and `commandId` to select the device's command whose `keyCode` (or `raw`) matches
+  case-insensitively (e.g. `"PS3:54"`, see 6.2c); with no match the answer is `404`
+  `"The device has no command with that keyCode"`.
 - **Value (plugin commands)**: `"value": 42` (an integer, or a string holding one; `1.9`,
   `"abc"` or `true` answers `400` "value must be an integer") reaches the plugin as the
   datagram's `value`. A plugin command with `"range": [min, max]` refuses a value outside it with
@@ -3264,7 +3277,10 @@ entered for it: pair it again from the host) or `waiting` (its PIN request is he
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
 `wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
 held host dropped the link). `target` and `remote` are the
-Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` writes the file in
+Bluetooth LE remote, not a host; `state` is that link's state. `classic_input` is present only when a
+Classic Bluetooth HID remote input is registered or being paired:
+`{"scoped_mapping": true, "addr": "AA:BB:CC:DD:EE:FF", "connected": false, "pairing": false}`
+(see 6.2b). `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
 (`tests/bt_status_sample.c`).
 - **Response `200 OK`**:
@@ -3363,6 +3379,49 @@ send `0000`.
 - **Errors**: `400` for a PIN that is not 1 to 16 digits (a JSON number is refused: it loses
   leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
   `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
+
+### 6.2b Classic HID Remote as an input
+#### `POST /api/bt-classic-input`
+
+Registers a Classic Bluetooth HID remote control to the Hub as an input, or forgets it. Pairing needs
+a running remote input plugin whose `remote_definition.transport` is `classic-hid-input-v1` (such as
+`ps3-bd-remote` from the official plugin catalog, `docs/PLUGINS.md`); with none installed, stopped,
+or disabled, pairing returns `409`. Forgetting remains available. One such plugin holds the Hub's
+Classic HID input channel at a time; another waits and starts when the holder stops. Pairing
+parameters (Class of Device, inquiry mode `limited`/`general`, and optional legacy PIN) come from
+the active plugin's `remote_definition.pairing`.
+
+Keys go through the Bluetooth remote map (`POST /api/remote-mapping-save`). A `classic:<button>`
+entry takes priority over the shared `<button>` entry (matching `classic_input.scoped_mapping` in
+`GET /api/bt-status`). Button names come from the active plugin's manifest, not the Hub (for
+example, the `ps3-bd-remote` manifest maps `0x5d` to `back` and `0x0e` to `return`). Admin only,
+like `/api/bt-pairing`.
+
+- **Request Body**: `{"action": "pair"}` (runs an inquiry for a matching Classic HID remote in pairing mode for about 10 s, answers any legacy PIN configured in the plugin's `pairing` metadata, and connects) or `{"action": "forget"}`
+- **Response `200 OK`**: `{"ok": true, "action": "pair"|"forget", "message": "..."}`. Which keys to hold on the remote is the plugin's `remote_definition.pairing_hint`.
+- **Errors**: `400` invalid `action`; `409` no running `classic-hid-input-v1` remote input plugin (on `pair`); `503` Bluetooth is off; `500` could not reach `hub_btstack`
+
+### 6.2c Classic HID Remote passed through to a compatible output device
+
+The Hub also speaks the BD Remote protocol the other way: paired with a PlayStation 3 as Sony's
+BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device command whose code is
+`PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
+(`docs/PLUGINS.md` "Output plugins") defines such a device with every BD remote key.
+
+A remote whose input plugin declares `"code_space": "ps3-bd"` sends those same key codes, so an
+activity can pass it straight through: a binding `"classic:*"` in the remote map
+
+```json
+{"activities": {"4": {"classic:*": {"action": "passthrough", "deviceId": "12"}}}}
+```
+
+sends each Classic HID remote key that has no `classic:<button>` binding of its own to device `12`
+as its own code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"`
+instead of a command name. Like `classic:<button>`, `classic:*` in activity `-1` is the default for
+every activity; an activity's own wins. A key the input plugin does not name, or a code the device
+has no command for (`404`), sends nothing. With an input plugin that does not declare
+`"code_space": "ps3-bd"`, `classic:*` does nothing: its keys use the shared `<button>` entries.
+The BLE remote is not affected.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
@@ -4707,6 +4766,10 @@ Scans for nearby 2.4GHz Wi-Fi networks via `wpa_cli -i ath0 scan` and returns de
     ]
   }
   ```
+- `ssid` is the network's real name, as `POST /api/wifi-test` and `POST /api/wifi-save` take it. A
+  name that is not UTF-8 text without control bytes is listed in wpa_cli's escaped form (`Ca\xe9`),
+  as in `wifi_fallbacks` (1.5); the Hub cannot join such a network through this API. An access
+  point that hides its name with zero bytes is listed that way too (`\x00\x00`).
 
 #### `POST /api/wifi-test`
 Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The previous network stays stored below it as a fallback (see `POST /api/wifi-save`), also after a test alone. The answer comes when the test has ended.
@@ -5544,7 +5607,10 @@ only on its release gives one `"tap"` with `"long"`). Calls of
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
 that `slot`, for its tap, press and release. `slot` is present only for a key of an RF remote or
-of a slot. The device command a key results in
+of a slot. `screenButton` is present only for an on-screen button of a touchscreen remote that is
+held (a tap gives no button event): its position, from 0, in the list the remote shows (the
+activity's buttons or its favorites, or the commands of a device page). `button` is then the
+command's name, which can be the same as a key's. The device command a key results in
 also gives a `device_command` event (10.13g).
 ```json
 {

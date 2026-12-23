@@ -268,6 +268,26 @@ static int wifi_ssid_txt_is(const struct wifi_block *b, const char *text) {
     return strcmp(t, text) == 0;
 }
 
+/* The bytes of a name as wpa_cli prints it (wifi_ssid_txt() the other way) */
+static void wifi_ssid_from_txt(struct wifi_block *b, const char *t) {
+    memset(b, 0, sizeof(*b));
+    while (*t && b->ssid_len < WIFI_SSID_MAX) {
+        unsigned char c = (unsigned char)*t++;
+        if (c == '\\' && *t) {
+            c = (unsigned char)*t++;
+            if (c == 'x') {
+                int hi = wifi_hex(t[0]), lo = hi < 0 ? -1 : wifi_hex(t[1]);
+                if (lo < 0) return;
+                c = (unsigned char)(hi << 4 | lo);
+                t += 2;
+            } else {
+                c = c == 'e' ? 0x1b : c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
+            }
+        }
+        b->ssid[b->ssid_len++] = c;
+    }
+}
+
 int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band, const char *in_use,
                       int in_use_24) {
     struct wifi_block nb, pb[WIFI_MAX_BLOCKS];
@@ -900,9 +920,22 @@ static int wifi_ssid_plain_utf8(const struct wifi_block *b) {
         if (n < 0 || (n == 0 && (c < 32 || c == 127)) || i + n >= b->ssid_len) return 0;
         for (int j = 1; j <= n; j++)
             if ((b->ssid[i + j] & 0xc0) != 0x80) return 0;
+        /* overlong, a surrogate, past U+10FFFF */
+        if ((c == 0xe0 && b->ssid[i + 1] < 0xa0) || (c == 0xed && b->ssid[i + 1] > 0x9f) ||
+            (c == 0xf0 && b->ssid[i + 1] < 0x90) || (c == 0xf4 && b->ssid[i + 1] > 0x8f)) return 0;
         i += n + 1;
     }
     return 1;
+}
+
+void wifi_config_ssid_name(const char *txt, char *out, size_t len) {
+    struct wifi_block b;
+    wifi_ssid_from_txt(&b, txt);
+    /* text that is not wpa_cli's escaped form (the stock 0.7.2 prints \ and " as they are) stays */
+    if (wifi_ssid_txt_is(&b, txt) && wifi_ssid_plain_utf8(&b))
+        snprintf(out, len, "%.*s", b.ssid_len, (const char *)b.ssid);
+    else
+        snprintf(out, len, "%s", txt);
 }
 
 int wifi_config_fallbacks(char ssids[][WIFI_SSID_TXT_MAX], int max) {

@@ -627,6 +627,10 @@ const it: Catalog = {
     repeats_more: 'Più ripetizioni',
     repeats_hint:
       'Salvato con il comando: una pressione invia le ripetizioni impostate sul dispositivo.',
+    repeats_once_hint:
+      'Questo codice non ha una parte di ripetizione: una pressione lo invia una volta, qualunque siano le ripetizioni.',
+    let_repeat_hint: 'Alcuni dispositivi ignorano un codice inviato una sola volta.',
+    let_repeat: 'Fallo ripetere',
     port_label: 'Porta di emissione',
     test: 'Prova',
     code_sent: 'Codice inviato.',
@@ -1066,7 +1070,7 @@ const it: Catalog = {
       "Script salvato: {script}. L'Hub non esegue script dai tasti del telecomando: scegli un'altra azione.",
     preset_navigation: 'Navigazione e volume da un dispositivo',
     preset_navigation_detail:
-      'Frecce, OK, Indietro, volume, canali e riproduzione prendono i comandi con lo stesso nome del dispositivo.',
+      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi con lo stesso nome del dispositivo.',
     preset_numbers: 'Tasti numerici da un dispositivo',
     preset_numbers_detail: '0-9, il trattino e Invio prendono i comandi numerici del dispositivo.',
     preset_device: 'Dispositivo',
@@ -2525,7 +2529,19 @@ const it: Catalog = {
     unchanged: 'L’aggiornamento è finito, ma l’Hub funziona ancora con la versione {version}.',
     repair_failed: 'Il sistema non è ancora scritto: installa di nuovo l’aggiornamento.',
     failed: 'L’aggiornamento non è riuscito: {error}',
+    rolled_back: 'La versione {version} non ha funzionato: ritorno alla {to}.',
+    rolled_back_hub_daemon: 'Il software dell’Hub non si è avviato o ha smesso di rispondere.',
+    rolled_back_hub_rf: 'La parte che comunica con i telecomandi Harmony non ha funzionato.',
+    rolled_back_hub_btstack: 'Il Bluetooth non ha funzionato.',
+    rolled_back_restarts: 'Una parte del software dell’Hub continuava a riavviarsi.',
+    rolled_back_starts:
+      'L’Hub si è avviato tre volte prima che la nuova versione funzionasse abbastanza a lungo.',
+    rolled_back_unknown: 'La nuova versione non ha funzionato correttamente.',
+    rolled_back_lost:
+      'L’Hub è tornato indietro da solo. Impostazioni, account e password modificati dopo l’aggiornamento sono di nuovo come prima. Associa di nuovo i dispositivi Bluetooth e i telecomandi associati da allora.',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
+    restart_timed_out:
+      'L’Hub non è ancora tornato. Aspetta ancora una decina di minuti, perché può tornare da solo alla versione precedente, e riavvialo solo dopo.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',
   },
   updates: {
@@ -2549,6 +2565,7 @@ const it: Catalog = {
     skipped_kernel6: 'Serve prima Linux 6.18 via USB',
     skipped_bundle: 'Si installa solo con il pacchetto della release',
     skipped_sign_in: 'Attiva l’accesso per installare i plugin',
+    skipped_rolled_back: 'L’ultima volta non ha funzionato',
     rebuild: 'Ricompila per questo Hub',
     available: 'Aggiornamento disponibile',
     update: 'Aggiorna',
@@ -2576,6 +2593,7 @@ const it: Catalog = {
     stopped: 'Fermato a {name}',
     in_order: 'Aggiorna tutto in ordine',
     nothing: 'È tutto aggiornato.',
+    nothing_new: 'Nessun altro aggiornamento da installare.',
     carry_on: 'Continua',
     update_all: 'Aggiorna tutto',
     group_hub: '1 · Hub',

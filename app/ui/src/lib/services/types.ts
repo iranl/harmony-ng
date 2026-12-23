@@ -101,6 +101,8 @@ export interface ButtonEvent extends HubEventEnvelope {
   action: 'press' | 'release' | 'tap';
   /** Present only for a key with a long or double press. */
   pressType?: 'short' | 'long' | 'double';
+  /** Present only for an on-screen button: its position. `button` is then a command's name. */
+  screenButton?: number;
   source: string;
   deviceId?: string;
   command?: string;
@@ -1024,6 +1026,16 @@ export interface UpdateChannelState {
   channel_branch: string | null;
 }
 
+/** docs/API.md 2.1 `update_rolled_back`. */
+export interface RolledBackUpdate {
+  /** The version that did not work. */
+  version: string;
+  /** The version that runs again. */
+  to: string;
+  /** `hub_daemon`, `hub_rf`, `hub_btstack`, `restarts` or `starts`; a newer Hub may add some. */
+  reason: string;
+}
+
 /** docs/API.md 2.1 `build`: the build this firmware is, set when it was compiled. */
 export interface InstalledBuild {
   kind: 'release' | 'nightly' | 'pr' | 'branch';
@@ -1048,6 +1060,8 @@ export interface HubUpdateStatus extends Partial<UpdateChannelState> {
   update_run?: string;
   /** While `restarting`: the version installed. */
   update_target?: string;
+  /** The Hub went back from an update by itself; until an update succeeds. */
+  update_rolled_back?: RolledBackUpdate;
   updating?: boolean;
   current_version?: string;
   /** The release the update source offers, with a leading `v`. */

@@ -19,8 +19,13 @@
 #include <time.h>
 
 /* A positional highlight, not a second input path. It never sends a command.
- * The input loop arms it on SYN, after both coordinates and wake suppression. */
+ * The input loop arms it on SYN, after both coordinates and wake suppression.
+ * It shows only once the finger has stayed put for UI_PRESS_DELAY_MS, as phones do: a swipe
+ * or a scroll moves on before that, so the row it starts on never looks pressed. A tap that
+ * lifts sooner shows it at the lift (ui_press_show_for_tap), and the release ink fades it. */
 static bool s_press;
+static bool s_press_shown;
+static uint64_t s_press_since_ms;
 static bool s_press_drawn;
 static ui_view_t s_press_view;
 static bool s_local_keys;
@@ -37,19 +42,40 @@ bool ui_local_focus(void) { return s_local_keys || ui_key_focus(); }
 void ui_press_begin(void) {
     s_local_keys = false;
     s_press = true;
+    s_press_shown = false;
+    s_press_since_ms = get_monotonic_ms();
     s_press_view = g_current_view;
-    g_screen_dirty = true;
 }
 
 void ui_press_cancel(void) {
-    if (s_press) g_screen_dirty = true;
+    if (s_press && s_press_shown) g_screen_dirty = true;
     s_press = false;
+    s_press_shown = false;
+}
+
+int ui_press_wait_ms(uint64_t now_ms) {
+    if (!s_press || s_press_shown) return -1;
+    uint64_t due = s_press_since_ms + UI_PRESS_DELAY_MS;
+    return now_ms >= due ? 0 : (int)(due - now_ms);
+}
+
+void ui_press_tick(uint64_t now_ms) {
+    if (ui_press_wait_ms(now_ms) != 0) return;
+    s_press_shown = true;
+    g_screen_dirty = true;
+}
+
+bool ui_press_show_for_tap(void) {
+    if (!s_press || s_press_shown) return false;
+    s_press_shown = true;
+    g_screen_dirty = true;
+    return true;
 }
 
 bool ui_press_was_drawn(void) { return s_press_drawn; }
 
 bool ui_panel_pressed(int x, int y, int w, int h) {
-    bool hit = s_press && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
+    bool hit = s_press && s_press_shown && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
            g_touch_down_x >= x && g_touch_down_x < x + w && g_touch_down_y >= y && g_touch_down_y < y + h;
     if (hit) s_press_drawn = true;
     return hit;

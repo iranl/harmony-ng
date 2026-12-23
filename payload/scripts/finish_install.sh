@@ -12,7 +12,8 @@
 # Without a list, the new files of an update that was cut before its switch are dropped.
 # update_trial.sh puts the previous programs and settings back the same way.
 # Exit code: 0 the switch is finished, 1 nothing was put in place, 2 a file could not be renamed
-# or the list not removed (the list stays: the next start tries again).
+# or the list not removed (the list stays: the next start tries again, and goes back or starts no
+# service when a file still waits: update_trial.sh, init.sh).
 LIST=/data/harmony/install_switch
 LOCK=/tmp/ota_update.lock
 

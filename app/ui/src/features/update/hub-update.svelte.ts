@@ -17,6 +17,7 @@ import {
   checkForUpdate,
   getUpdateStatus,
   isDismissible,
+  isRolledBack,
   plainVersion,
   setUpdateChannel,
   updateOffer,
@@ -27,6 +28,8 @@ import { isRecord } from '../../lib/util/guards';
 
 /** The update offer the user hid, per version: a newer one shows again. */
 const DISMISSED_KEY = 'update.dismissed';
+/** The version of the going back the user hid. */
+const ROLLED_BACK_KEY = 'update.rolled_back_hidden';
 /** The Hub's own limit for a running update (docs/API.md 2.1). */
 const INSTALL_LIMIT_MS = 30 * 60_000;
 /** A restart that has not ended by then will not end by itself. */
@@ -84,6 +87,7 @@ function isBusy(error: unknown): boolean {
 export class HubUpdate {
   status = $state.raw<HubUpdateStatus | null>(null);
   dismissed = $state('');
+  private rolledBackHidden = $state('');
   /** Set while the app follows an update to its end. */
   following = $state(false);
   /** The services restart: `restarting` was seen, or the Hub went out of reach. */
@@ -96,11 +100,19 @@ export class HubUpdate {
   result = $state.raw<HubUpdateResult | null>(null);
 
   readonly offer = $derived(updateOffer(this.status));
-  /** The offer the banner shows: none for a version the user hid. */
+  /** The offer the banner shows: none for a version the user hid or the Hub went back from. */
   readonly bannerOffer = $derived(
-    this.offer && !(isDismissible(this.offer) && this.offer.version === this.dismissed)
+    this.offer &&
+      !isRolledBack(this.offer) &&
+      !(isDismissible(this.offer) && this.offer.version === this.dismissed)
       ? this.offer
       : null,
+  );
+  /** The update the Hub went back from by itself. */
+  readonly rolledBack = $derived(this.status?.update_rolled_back ?? null);
+  /** The same for the banner: until the user hides it. */
+  readonly bannerRolledBack = $derived(
+    this.rolledBack?.version === this.rolledBackHidden ? null : this.rolledBack,
   );
 
   private follow: Follow | null = null;
@@ -119,6 +131,7 @@ export class HubUpdate {
     private readonly now: () => number = Date.now,
   ) {
     this.dismissed = storage.get(DISMISSED_KEY) ?? '';
+    this.rolledBackHidden = storage.get(ROLLED_BACK_KEY) ?? '';
   }
 
   /** Reads `GET /api/update-status`. Out of reach: nothing changes, the follow waits. */
@@ -134,6 +147,8 @@ export class HubUpdate {
     if (read !== this.reads) return;
     this.statusRead = true;
     this.status = status;
+    // An update succeeded since: the same version may fail again on a later try.
+    if (!status.update_rolled_back) this.hideRolledBack('');
     this.advance(status);
   }
 
@@ -207,6 +222,7 @@ export class HubUpdate {
         return { kind: 'failed', message };
       }
     }
+    this.hideRolledBack('');
     this.startFollow(from, run, repair);
     return null;
   }
@@ -217,6 +233,13 @@ export class HubUpdate {
     if (!offer || !isDismissible(offer)) return;
     this.dismissed = offer.version;
     this.storage.set(DISMISSED_KEY, offer.version);
+  }
+
+  /** Hides the going back from `version` in the banner; `''`: shows the next one again. */
+  hideRolledBack(version: string): void {
+    if (version === this.rolledBackHidden) return;
+    this.rolledBackHidden = version;
+    this.storage.set(ROLLED_BACK_KEY, version);
   }
 
   /**
@@ -267,7 +290,8 @@ export class HubUpdate {
         ? now - follow.startedAt > INSTALL_LIMIT_MS
         : now - follow.restartedAt > RESTART_LIMIT_MS
     ) {
-      this.finish(t('update.timed_out'));
+      // Only a Hub that restarted may still go back to the previous version by itself.
+      this.finish(t(follow.restartedAt === null ? 'update.timed_out' : 'update.restart_timed_out'));
     } else if (follow.idleSince !== null && now - follow.idleSince > IDLE_LIMIT_MS) {
       this.finish(t('update.no_restart'));
     }
