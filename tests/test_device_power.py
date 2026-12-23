@@ -384,11 +384,17 @@ def main_checks():
                 seq[0] += 1
                 return hub.http_post("/api/device-state", {"reporter": "ha", "session": 5, "seq": seq[0],
                                                            "states": [{"device": "6", "available": avail, "power": pw}]})
+            st, r = ha_report(True, "on")
+            check(st == 200, "Home Assistant reports the projector on", r)
+            st, r = power(hub, "6", "on", dry=True)
+            check(descs(r) == ["Power on Projector"] and r.get("powerState") == "on" and r.get("reason") is None,
+                  "that can be from before the toggle that switched it off just now: it leaves nothing out (4.6b)", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
             st, r = ha_report(True, "off")
-            check(st == 200, "Home Assistant reports the projector off", r)
+            check(st == 200, "then off", r)
             st, r = power(hub, "6", "off", dry=True)
-            check(descs(r) == ["Power off Projector"] and r.get("powerState") == "off" and r.get("reason") is None,
-                  "that can be from before the toggle the Hub just sent: it leaves nothing out (4.6b)", r)
+            check(descs(r) == [] and r.get("powerState") == "off" and r.get("reason") == "already_off",
+                  "that is what the toggle led to: it counts at once", r)
             time.sleep(1.1)  # one report a second (API.md 13.4)
             st, r = ha_report(True, "on")
             check(st == 200, "Home Assistant reports the projector on: a change, so it counts", r)

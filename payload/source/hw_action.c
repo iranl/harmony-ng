@@ -1354,12 +1354,14 @@ static int in_power_sequence(const cJSON *dev, const char *dev_id, const char *c
 }
 
 /* What the command does to its device's power or input: by its class, as cmd_is_power() of
- * orchestrator_queue.c tells it, else what the step that sends it says (ha_send_ctx_t). *input: the
- * name in the device's "inputs" it selects (sr_input_key()), 0 when it cannot be told */
+ * orchestrator_queue.c tells it, else what the step that sends it says (ha_send_ctx_t), which also
+ * knows which way its toggle goes and where a menu walk ends. *input: the name in the device's
+ * "inputs" it selects (sr_input_key()), 0 when it cannot be told */
 static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON *cmd, const char *command,
                               const ha_cmd_t *ha, uint32_t *input) {
     const char *cls = ha_command_class_id(json_text(cmd, "class"));
     char by_name[16];
+    int does = g_ha_ctx ? g_ha_ctx->does : SR_CMD_NONE;
     *input = 0;
     if (!cls && ha) cls = ha->cls;
     if (!cls && in_power_sequence(dev, dev_id, command, 1) && in_power_sequence(dev, dev_id, command, 0)) cls = "power_toggle";
@@ -1369,7 +1371,11 @@ static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON 
     }
     if (strcmp(cls, "power_on") == 0) return SR_CMD_ON;
     if (strcmp(cls, "power_off") == 0) return SR_CMD_OFF;
-    if (strcmp(cls, "power_toggle") == 0) return SR_CMD_TOGGLE;
+    if (strcmp(cls, "power_toggle") == 0) return does == SR_CMD_ON || does == SR_CMD_OFF ? (sr_kind_t)does : SR_CMD_TOGGLE;
+    if (does == SR_CMD_INPUT && g_ha_ctx->does_input) {
+        *input = g_ha_ctx->does_input;
+        return SR_CMD_INPUT;
+    }
     if (ha && strcmp(ha->kind, "select") == 0) {
         if (strcmp(cls, "input") == 0) *input = sr_input_key(ha->str);
     } else {
@@ -1381,9 +1387,7 @@ static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON 
         }
     }
     if (*input || strcmp(cls, "input") == 0) return SR_CMD_INPUT;
-    if (!g_ha_ctx || !g_ha_ctx->does) return SR_CMD_NONE;
-    if (g_ha_ctx->does == SR_CMD_INPUT) *input = g_ha_ctx->does_input;
-    return (sr_kind_t)g_ha_ctx->does;
+    return (sr_kind_t)does;
 }
 
 static __thread unsigned t_noted_seq;
@@ -1397,7 +1401,8 @@ static void command_noted(const cJSON *dev, const cJSON *cmd, const char *comman
     device_id_text(dev, dev_id, sizeof(dev_id));
     sr_kind_t kind = command_does(dev, dev_id, cmd, command, ha, &input);
     if (kind == SR_CMD_NONE) return;
-    t_noted_seq = s_state_hooks.sent(dev_id, ha && strcmp(ha->device, dev_id) != 0 ? ha->device : NULL, kind, input);
+    t_noted_seq = s_state_hooks.sent(dev_id, ha && strcmp(ha->device, dev_id) != 0 ? ha->device : NULL, kind, input,
+                                     g_ha_ctx ? g_ha_ctx->macro_seq : 0);
     dcmd_set_seq(t_noted_seq);
     if (g_ha_ctx) g_ha_ctx->cmd_seq = t_noted_seq;
 }
@@ -1458,6 +1463,7 @@ static void bt_event_done(void *arg, const bt_ack_result_t *res) {
     }
     char why[96];
     snprintf(why, sizeof(why), "%s (%s)", bt_ack_reason_text(word), word);
+    if (strcmp(word, "no_host") == 0 || strcmp(word, "not_sent") == 0) dcmd_never_sent(ev);
     /* the key may still go out; a host whose link closed released its keys itself (6.9) */
     int sent = strcmp(word, "timeout") == 0 || strcmp(word, "too_many") == 0 ||
                (release && (no_link || strcmp(word, "link_closed") == 0));

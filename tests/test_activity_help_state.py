@@ -9,8 +9,8 @@ roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unkno
 - a toggle with a state source that says "on": left out, no question
 - a toggle with a state source that says "off": sent, no question
 - a toggle with a state source and no report (unknown): left out and asked, as before
-- a state that came within 30 s after a toggle the start sent blindly, and has not changed since: it may
-  be the old one, so Help asks (design 5.3); once it changed it counts
+- a state that says "off" within 30 s after the toggle that the start sent to switch on: it may be the old
+  one, so Help asks (design 5.3); one that says "on" agrees with the toggle and counts
 - a toggle without a state source: left out and asked, as before
 - a discrete PowerOn with a state that says "on": left out; without a state: sent, as before
 - the answer lists every device with a power step: its state and what Help did with it
@@ -145,8 +145,8 @@ def main():
             check(st == 200, "first state report accepted", rr)
             st, r = hub.http_post("/api/activity/help", {"activity": "30", "dry_run": True})
             d = decisions(r)
-            check(asked(r) == ["2", "3", "4", "5"] and d.get("3") == ("unknown", "ask") and d.get("4") == ("unknown", "ask"),
-                  "it may be the state from before the start's toggles: still asked about", r.get("devices"))
+            check(asked(r) == ["2", "3", "5"] and d.get("3") == ("unknown", "ask") and d.get("4") == ("on", "skipped"),
+                  "off may be the state from before the start's toggle: still asked about; on is what it led to", r.get("devices"))
             time.sleep(1.1)  # the Hub takes one report per second
 
             print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")

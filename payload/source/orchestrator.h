@@ -77,7 +77,7 @@ typedef struct {
     uint8_t complete;
     uint8_t on_fail;
     uint8_t retry;   /* ORCH_RETRY_*: whether the command's class allows a second send */
-    uint8_t retried; /* it was sent again: on_fail retry does not send it a third time */
+    uint8_t retried; /* how often it was sent again: on_fail retry does not send it a third time */
     uint8_t verify;  /* a verified step: what the device state has to show (STEP_VERIFY_*) */
     uint32_t verify_input; /* sr_input_key() (state_rule.h) */
     uint32_t verify_ms;
@@ -85,7 +85,11 @@ typedef struct {
      * walk for all of it. input_key: the input that is selected then (sr_input_key()) */
     uint8_t skip;
     uint32_t input_key;
-    uint8_t left_out; /* it was skipped */
+    uint8_t input_part; /* a command of a macro that selects input_key: 1, its last command: 2 */
+    uint8_t left_out;   /* the device state left it out, also as a part of its macro or menu walk */
+    uint8_t start_part; /* a main step of the start part of the plan (orch_seq_t), 0: of the stop part */
+    uint32_t plan_ms;   /* a main step's hold and delay as planned, 0 for a marker */
+    uint64_t on_ms;     /* then, of a power on: when the Hub last sent the device one, 0 never */
     /* the warm-up a start waits before its own steps: its length is that of the devices whose power
      * step went out (their steps' warm_ms), at least the wait's own warm_ms */
     uint8_t warmup;
@@ -96,7 +100,7 @@ typedef struct {
 enum {
     ORCH_SKIP_NO = 0,
     ORCH_SKIP_NEVER,      /* a discrete power off: always sent, what follows it is judged after it */
-    ORCH_SKIP_ON,         /* a discrete power on, or a toggle that is to switch on: it is on */
+    ORCH_SKIP_ON,         /* a discrete power on, a wake key, or a toggle that is to switch on: it is on */
     ORCH_SKIP_TOGGLE_OFF, /* a toggle that is to switch off: it is off */
     ORCH_SKIP_INPUT       /* it is on, and on that input */
 };
@@ -112,6 +116,7 @@ typedef struct {
     orch_step_t step;
     uint64_t target_time_ms;
     uint32_t relative_offset_ms;
+    uint32_t plan_offset_ms; /* the offset it had when its tail got its times: later shifts do not count */
     int anchor_step; /* 1 = Step 1 stop switched, 4 = Step 4 start switched */
     int executed;
     uint64_t began_ms; /* its command first began to go out */

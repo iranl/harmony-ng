@@ -26,6 +26,7 @@ struct dcmd {
     unsigned step_token;
     unsigned held; /* the token of a verified step whose verdict it waits for (s_held), 0 none */
     unsigned seq;  /* dcmd_set_seq() */
+    int never_sent; /* dcmd_never_sent(), if it fails */
     char button[64];
     char activity[64];
     char request_id[65];
@@ -182,6 +183,10 @@ void dcmd_set_seq(unsigned seq) {
     if (t_event) t_event->seq = seq;
 }
 
+void dcmd_never_sent(dcmd_t *ev) {
+    if (ev) ev->never_sent = 1;
+}
+
 static void event_free(dcmd_t *ev) {
     if (!ev) return;
     held_end(ev);
@@ -261,6 +266,7 @@ const char *dcmd_transport(void) {
 
 void dcmd_end(const char *result, const char *reason) {
     dcmd_t *ev = dcmd_take();
+    dcmd_never_sent(ev); /* if it failed: its send refused it */
     if (ev && ev->result) dcmd_done(ev, ev->result, ev->reason);
     else dcmd_done(ev, result, reason);
 }
@@ -324,7 +330,8 @@ void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
     char why[sizeof(ev->reason)];
     utf8_copy(why, sizeof(why), reason);
     dcmd_undone_fn undone = __atomic_load_n(&s_undone_fn, __ATOMIC_ACQUIRE);
-    if (undone && ev->seq && (strcmp(result, DCMD_FAILED) == 0 || strcmp(result, DCMD_SKIPPED) == 0))
+    if (undone && ev->seq &&
+        (strcmp(result, DCMD_SKIPPED) == 0 || (ev->never_sent && strcmp(result, DCMD_FAILED) == 0)))
         undone(ev->seq);
     unsigned token = ev->step_token;
     ev->step_token = 0;

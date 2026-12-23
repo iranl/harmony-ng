@@ -68,16 +68,22 @@ typedef struct {
     char shown_input[64];
     long long until_ms;   /* a value set aside counts from then on (CLOCK_MONOTONIC), 0: none is */
     long long read_ms;    /* since when the source can say what it shows (sr_state_t) */
+    long long on_ms;      /* the Hub's last power command, when it was no power off; 0 none */
 } device_view_t;
 void device_state_view(const char *device, device_view_t *v);
 
 /* A command that switches the device's power or its input goes out now (hw_action.c, every origin).
  * ha_device: the HomeAssistant device a Combined device's "ha" command goes to, NULL none: it counts
  * for both. input: sr_input_key() of the name in the device's "inputs" it leads to, 0 when it cannot be told.
- * Returns the command's number, 0 when none of them has a state source. */
-unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input);
-/* The command with that number did not reach its device: it does not count */
+ * macro: the number of the first command that counted of the macro it belongs to, 0 none. Returns the
+ * command's number, 0 when nothing here follows from it: no state source and no power on, or it counts
+ * with one before it. */
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro);
+/* The command with that number surely did not reach its device: it does not count */
 void device_state_command_failed(unsigned seq);
+/* When the Hub last switched a device on (CLOCK_MONOTONIC), any of them, with a state source or without:
+ * a power on, or a toggle that is not known to switch off. 0 never */
+long long device_state_last_on_ms(void);
 
 /* fn runs after each round of new values, on any thread, with the table's lock held: it must not
  * call back here, nor take a lock that is held around a call to here. */

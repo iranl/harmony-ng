@@ -2,7 +2,8 @@
  * devices whose state source the test speaks for (dev_says()), with the real rule on old states
  * (state_rule.h). The test's stand-in for the send calls stub_command() before it "sends", as
  * hw_action.c does: PowerOn, PowerOff, PowerToggle and Power by their names, "Hdmi..." and "Input..."
- * select the input of that name, any other command does what the step says (ha_send_ctx_t.does).
+ * select the input of that name, any other command does what the step says (ha_send_ctx_t.does), which
+ * also says which way a toggle goes and where a menu walk or a macro ends.
  * A test that includes orchestrator.c includes this after it. */
 #ifndef ORCH_STATE_STUB_H
 #define ORCH_STATE_STUB_H
@@ -28,6 +29,7 @@ static struct {
 } s_dev[8];
 static int s_ndev;
 static unsigned s_dev_seq;
+static sr_last_on_t s_last_on;
 static pthread_mutex_t s_dev_lock = PTHREAD_MUTEX_INITIALIZER; /* as device_state.c's, under orch_state_changed() too */
 
 static long long stub_now_ms(void) { /* the simulated clock when the test has one */
@@ -78,6 +80,7 @@ static __attribute__((unused)) void dev_silent(void) {
 static __attribute__((unused)) void dev_forget(void) {
     pthread_mutex_lock(&s_dev_lock);
     s_ndev = 0;
+    s_last_on.ms = 0;
     pthread_mutex_unlock(&s_dev_lock);
 }
 
@@ -94,25 +97,37 @@ void device_state_view(const char *device, device_view_t *v) {
         v->shown_power = s_dev[i].s.power;
         snprintf(v->shown_input, sizeof(v->shown_input), "%s", s_dev[i].input);
         v->power = sr_usable(&s_dev[i].rule, &s_dev[i].s, stub_now_ms(), &input, &v->until_ms);
+        v->on_ms = sr_on_ms(&s_dev[i].rule);
         if (input) snprintf(v->input, sizeof(v->input), "%s", s_dev[i].input);
     }
     pthread_mutex_unlock(&s_dev_lock);
 }
 
-unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input) {
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
     (void)ha_device;
     pthread_mutex_lock(&s_dev_lock);
     int i = dev_at(device);
-    unsigned seq = ++s_dev_seq;
-    sr_command(&s_dev[i].rule, kind, input, &s_dev[i].s, stub_now_ms(), seq);
+    unsigned seq = s_dev_seq + 1;
+    int counts = sr_command(&s_dev[i].rule, kind, input, &s_dev[i].s, stub_now_ms(), seq, macro);
+    int on = kind == SR_CMD_ON || (kind == SR_CMD_TOGGLE && !(s_dev[i].source && s_dev[i].rule.power.want == SR_OFF));
+    if (on) sr_last_on(&s_last_on, stub_now_ms(), counts ? seq : 0);
+    if (counts) s_dev_seq = seq;
     pthread_mutex_unlock(&s_dev_lock);
-    return seq;
+    return counts ? seq : 0;
 }
 
 void device_state_command_failed(unsigned seq) {
     pthread_mutex_lock(&s_dev_lock);
     for (int i = 0; i < s_ndev; i++) sr_undo(&s_dev[i].rule, seq, &s_dev[i].s);
+    sr_last_on_undo(&s_last_on, seq);
     pthread_mutex_unlock(&s_dev_lock);
+}
+
+long long device_state_last_on_ms(void) {
+    pthread_mutex_lock(&s_dev_lock);
+    long long ms = s_last_on.ms;
+    pthread_mutex_unlock(&s_dev_lock);
+    return ms;
 }
 
 static __attribute__((unused)) void stub_command(const char *device, const char *command) {
@@ -122,12 +137,12 @@ static __attribute__((unused)) void stub_command(const char *device, const char 
                      : strncasecmp(command, "Hdmi", 4) == 0 || strncasecmp(command, "Input", 5) == 0 ? SR_CMD_INPUT
                                                                                                      : SR_CMD_NONE;
     uint32_t input = kind == SR_CMD_INPUT ? sr_input_key(command) : 0;
-    if (kind == SR_CMD_NONE && g_ha_ctx) {
-        kind = (sr_kind_t)g_ha_ctx->does;
-        input = g_ha_ctx->does_input;
-    }
+    int does = g_ha_ctx ? g_ha_ctx->does : SR_CMD_NONE;
+    if (kind == SR_CMD_TOGGLE && (does == SR_CMD_ON || does == SR_CMD_OFF)) kind = (sr_kind_t)does;
+    if (kind == SR_CMD_NONE) kind = (sr_kind_t)does;
+    if (kind == SR_CMD_INPUT && does == SR_CMD_INPUT && g_ha_ctx->does_input) input = g_ha_ctx->does_input;
     if (kind == SR_CMD_NONE) return;
-    unsigned seq = device_state_command(device, NULL, kind, input);
+    unsigned seq = device_state_command(device, NULL, kind, input, g_ha_ctx ? g_ha_ctx->macro_seq : 0);
     if (g_ha_ctx) g_ha_ctx->cmd_seq = seq;
 }
 

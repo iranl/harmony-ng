@@ -267,6 +267,13 @@ static int shared_device_power_step(const struct ir_inventory *inv, const struct
     return 0;
 }
 
+/* The one place that says whether the device state may leave out a command that does no harm when it is
+ * sent again: a discrete power on, a wake key, an input that one command selects. 1: as the skip table
+ * has it (design 5.3). 0: they are always sent, and only toggles and menu walks are left out. */
+#define ORCH_SKIP_DISCRETE 1
+
+static uint8_t skip_discrete(int rule) { return ORCH_SKIP_DISCRETE ? (uint8_t)rule : ORCH_SKIP_NO; }
+
 static const char *input_key(const cJSON *profile, const char *key) {
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(profile, key));
 }
@@ -348,7 +355,7 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
         s->input_revision = revision;
         s->input_key = sr_input_key(name);
-        if (i == 0) s->skip = ORCH_SKIP_INPUT;
+        if (i == 0) s->skip = direct_cmd && direct_cmd[0] ? skip_discrete(ORCH_SKIP_INPUT) : ORCH_SKIP_INPUT;
         if (i == n-1) s->input_end = to+1;
         *elapsed += s->delay_ms;
     }
@@ -518,6 +525,8 @@ static uint32_t macro_key_gap(const struct ir_inventory *inv, const char *dev_id
     return ikd > 0 ? (uint32_t)ikd : 1; /* 0 would be the default gap of 50 ms */
 }
 
+static int retry_rule(const struct ir_inventory *inv, const orch_step_t *s);
+
 /* The steps that go out for in: the macro's steps when its command is a device macro (at most
  * room of them, a warning when they do not all fit), else in itself. Returns the count written. */
 static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in, orch_step_t *out, size_t room) {
@@ -551,6 +560,7 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         o->caller = in->caller;
         o->macro_group = group;
         o->stop_idx = in->stop_idx;
+        o->start_part = in->start_part;
         /* the state shows the result of the whole macro: after its last command */
         o->complete = in->complete == STEP_COMPLETE_VERIFIED ? STEP_COMPLETE_SENT : in->complete;
         o->on_fail = in->on_fail;
@@ -577,14 +587,21 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         out[k].verify = in->verify;
         out[k].verify_input = in->verify_input;
         out[k].verify_ms = in->verify_ms;
+        /* it stands for the macro: what fails, and is sent again, is all of it (macro_begin()) */
+        if (in->on_fail == STEP_ON_FAIL_RETRY) out[k].retry = (uint8_t)retry_rule(inv, in);
         break;
     }
     for (int k = 0; k < n; k++) { /* left out as a whole, at its first command */
         if (ms[k].is_delay) continue;
         out[k].skip = in->skip;
-        out[k].input_key = in->input_key;
         out[k].warm_ms = in->warm_ms;
         break;
+    }
+    for (int k = n - 1, last = 1; in->input_key && k >= 0; k--) {
+        if (ms[k].is_delay) continue;
+        out[k].input_key = in->input_key;
+        out[k].input_part = last ? 2 : 1;
+        last = 0;
     }
     /* a macro that powers a device: on from its first command, off after its last one */
     if (in->power_dev[0]) {
@@ -732,7 +749,9 @@ static void skip_rule(const struct ir_inventory *inv, orch_step_t *s, int on) {
     if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return;
     int is_on = step_is_power(inv, s, 1), is_off = step_is_power(inv, s, 0);
     if (is_on || is_off) {
-        s->skip = is_on && is_off ? (on ? ORCH_SKIP_ON : ORCH_SKIP_TOGGLE_OFF) : is_on ? ORCH_SKIP_ON : ORCH_SKIP_NEVER;
+        s->skip = is_on && is_off ? (on ? ORCH_SKIP_ON : ORCH_SKIP_TOGGLE_OFF)
+                  : is_on         ? skip_discrete(ORCH_SKIP_ON)
+                                  : ORCH_SKIP_NEVER;
         return;
     }
     s->input_key = input_of_command(s->device_id, s->command_name);
@@ -743,7 +762,7 @@ static void skip_rule(const struct ir_inventory *inv, orch_step_t *s, int on) {
                                        s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
                                        cls, sizeof(cls)) && strcmp(cls, "input") == 0)
         s->input_key = sr_input_key(s->value + 1);
-    if (s->input_key) s->skip = ORCH_SKIP_INPUT;
+    if (s->input_key) s->skip = skip_discrete(ORCH_SKIP_INPUT);
 }
 
 /* Whether the step's command may be sent again after it failed, by its class (design section 6) */
@@ -763,6 +782,7 @@ static int retry_rule(const struct ir_inventory *inv, const orch_step_t *s) {
 }
 
 static void set_retry_rule(const struct ir_inventory *inv, orch_step_t *s) {
+    if (s->macro_group && s->complete == STEP_COMPLETE_VERIFIED) return; /* the macro's (expand_step()) */
     if (s->on_fail == STEP_ON_FAIL_RETRY) s->retry = (uint8_t)retry_rule(inv, s);
 }
 
@@ -989,6 +1009,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     }
 
     /* 3. Power ON arriving devices (in entering_act, but not in leaving_act) */
+    const size_t start_part = main_count;
     if (has_ir && entering_devs) {
         int max_warmup = 0;
         uint32_t kept_warmup = 0; /* the part that no step left out takes away */
@@ -1036,6 +1057,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 }
                 for (size_t k = first; k < main_count; k++) {
                     skip_rule(ir_inv, &main_steps[k], 1);
+                    /* only here: in an activity's own sequence such a key does what it does ("Home") */
+                    if (!main_steps[k].skip && is_wake_key(ir_inv, dev, main_steps[k].command_name))
+                        main_steps[k].skip = skip_discrete(ORCH_SKIP_ON);
                     if (!main_steps[k].power_dev[0]) continue;
                     main_steps[k].warm_ms = warm;
                     warm = 0;
@@ -1141,6 +1165,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
+    for (size_t i = start_part; i < main_count; i++) main_steps[i].start_part = 1;
+
     /* the macros of the sequences go out inline; the Switched points move by their steps */
     main_count = expand_main_macros(has_ir ? ir_inv : NULL, main_steps, main_count, max_with_marker);
     if (bg_steps) bg_count = expand_bg_macros(has_ir ? ir_inv : NULL, bg_steps, bg_count, max_bg);
@@ -1150,6 +1176,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
     for (size_t i = 0; i < main_count; i++) {
         if (main_steps[i].type == STEP_ACT_STOP_SWITCHED) t_sw1 = t_sim;
         if (main_steps[i].type == STEP_ACT_SWITCHED) t_sw4 = t_sim;
+        if (main_steps[i].type != STEP_ACT_STOP_SWITCHED && main_steps[i].type != STEP_ACT_SWITCHED)
+            main_steps[i].plan_ms = (main_steps[i].delay_ms ? main_steps[i].delay_ms : 50) +
+                                    (main_steps[i].hold_ms ? hw_hold_clamp_ms((long)main_steps[i].hold_ms) : 0);
         t_sim += main_steps[i].delay_ms + main_steps[i].hold_ms;
     }
 

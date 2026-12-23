@@ -243,13 +243,33 @@ static void test_verdict(void) {
     dcmd_done(ev, DCMD_SENT, NULL);
     CHECK(g_count == n + 4 && strcmp(text("result"), "sent") == 0);
 
-    /* a command that did not go out: its event says so at once, and its number is taken back */
-    dcmd_done(verified_step(6, "PowerOn"), DCMD_FAILED, "no host");
+    /* a command that never went out: its event says so at once, and its number is taken back */
+    ev = verified_step(6, "PowerOn");
+    dcmd_never_sent(ev);
+    dcmd_done(ev, DCMD_FAILED, "no host");
     CHECK(g_count == n + 5 && strcmp(text("result"), "failed") == 0 && g_undone == 106);
     dcmd_step_verdict(6, DCMD_VERIFIED, NULL);
     CHECK(g_count == n + 5);
     dcmd_done(verified_step(7, "PowerOn"), DCMD_SKIPPED, "no link");
     CHECK(g_count == n + 6 && g_undone == 107);
+
+    /* any other failure: the device may have done it before it broke off. Also "sent" is no failure. */
+    dcmd_done(verified_step(8, "PowerOff"), DCMD_FAILED, "no HTTP response");
+    CHECK(g_count == n + 7 && strcmp(text("result"), "failed") == 0 && g_undone == 107);
+    ev = verified_step(9, "PowerOff");
+    dcmd_never_sent(ev);
+    dcmd_done(ev, DCMD_SENT, NULL);
+    dcmd_step_verdict(9, NULL, NULL);
+    CHECK(g_undone == 107);
+    /* the send itself refuses it: nothing went out */
+    dcmd_give(verified_step(10, "PowerOff"));
+    dcmd_end(DCMD_FAILED, "not sent");
+    CHECK(g_count == n + 9 && g_undone == 110);
+    dcmd_give(verified_step(11, "PowerOff"));
+    dcmd_end(DCMD_SENT, NULL);
+    dcmd_step_verdict(11, NULL, NULL);
+    CHECK(g_count == n + 10 && g_undone == 110);
+    n += 4;
 
     /* room for 16: the next one does not wait; the room comes back */
     for (unsigned i = 0; i < 17; i++) dcmd_done(verified_step(20 + i, "PowerOn"), DCMD_SENT, NULL);

@@ -15,6 +15,7 @@
 
 #include "../payload/source/orchestrator.c"
 #include "orch_stubs.h"
+#include "../payload/source/step_contract.h"
 
 /* ---- the transport: what each command gets, and when ------------------------------------------- */
 typedef struct {
@@ -318,18 +319,19 @@ static void test_retry(void) {
     check_sends("send tv/First | send tv/Next", "one send");
     check(count("end Transition completed failed=1") == 1, "reported");
 
-    static const struct { int state; int old; const char *sends; const char *what; } toggles[] = {
-        {-1, 0, "send tv/First | send tv/Next", "a toggle, the state unknown: one send"},
-        {1, 0, "send tv/First | send tv/Next", "a toggle, the state says it switched: one send"},
-        {0, 0, "send tv/First | send tv/First | send tv/Next", "a toggle, the state says it is still off: sent again"},
-        {0, 1, "send tv/First | send tv/Next", "a toggle, a state from before it says off: one send"},
+    static const struct { int state; int old; const char *result; const char *sends; const char *what; } toggles[] = {
+        {-1, 0, "failed", "send tv/First | send tv/Next", "a toggle, the state unknown: one send"},
+        {1, 0, "failed", "send tv/First | send tv/Next", "a toggle, the state says it switched: one send"},
+        {0, 0, "failed", "send tv/First | send tv/Next", "a toggle that may have arrived, an off right after it: one send"},
+        {0, 0, "skipped", "send tv/First | send tv/First | send tv/Next", "a toggle that never went out, still off: sent again"},
+        {0, 1, "skipped", "send tv/First | send tv/Next", "a toggle, a state from before it says off: one send"},
     };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         begin("a power toggle", "-1");
         powers(two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_STATE), ORCH_DIR_ON);
         if (toggles[i].old) dev_says("tv", toggles[i].state, "");
         else if (toggles[i].state >= 0) says("First", 0, 2, toggles[i].state, "");
-        on("First", 0, 0, 5, "failed", "link closed");
+        on("First", 0, 0, 5, toggles[i].result, "link closed");
         go("A");
         wait_for(NULL, 5000);
         check_sends(toggles[i].sends, toggles[i].what);
@@ -788,15 +790,60 @@ static void test_verified(void) {
     check(at("send tv/Next") < 1500, "the wait ends with it");
     check_frames("frame 1 waiting | frame 1 failed (link closed) error=-1" DONE "1", "failed, with the transport's reason");
 
-    begin("a toggle: the state was not known before it", "-1");
+    begin("a value from before the command is no failure", "-1");
+    verified(STEP_VERIFY_ON, 300, STEP_ON_FAIL_ABORT, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, 0, 5, "acked", NULL);
+    run_verified();
+    check_frames("frame 1 waiting | frame 1 acked (device state unknown)" DONE "0", "the source has not looked since: unknown");
+
+    begin("its transport says no after its time was over", "-1");
+    verified(STEP_VERIFY_ON, 100, NONE, 0)->delay_ms = 1000;
+    dev_says("tv", -1, "");
+    on("PowerOn", 0, 0, 500, "failed", "link closed");
+    run_verified();
+    check_frames("frame 1 waiting | frame 1 sent (device state unknown)" DONE "1", "it still counts as failed");
+
+    begin("the send itself fails", "-1");
+    verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    dev_says("tv", 0, "");
+    on("PowerOn", 0, -1, 0, NULL, NULL);
+    run_verified();
+    check(count("frame 1 failed error=-1") == 1 && count("verdict -") == 1, "no wait, and its event does not wait either");
+
+    begin("a cancel while it goes out", "-1");
     orch_step_t *s = verified(STEP_VERIFY_ON, 4000, NONE, 0);
+    snprintf(s->command_name, sizeof(s->command_name), "SlowSend");
+    dev_says("tv", 0, "");
+    on("SlowSend", 0, 0, -1, "sent", NULL);
+    go("A");
+    wait_for("send tv/SlowSend", 1000);
+    orch_cancel();
+    wait_for(NULL, 2000);
+    check(count("verdict -") == 1 && count("send tv/Next") == 0, "its event goes out as its transport says");
+
+    begin("a toggle: the state was not known before it", "-1");
+    s = verified(STEP_VERIFY_ON, 4000, NONE, 0);
     snprintf(s->command_name, sizeof(s->command_name), "PowerToggle");
     s->power_toggle = 1;
     dev_says("tv", -1, "");
     says("PowerToggle", 0, 50, 1, "");
     run_verified();
+    check(at("frame 1 verified") >= 50 && at("frame 1 verified") < STATE_RULE_ASIDE_MS,
+          "the machine knows which way it goes: an on right after it counts");
+
+    begin("an input nobody knows by its command", "-1");
+    s = verified(STEP_VERIFY_INPUT, 4000, NONE, 0);
+    snprintf(s->command_name, sizeof(s->command_name), "NextSource");
+    s->power_dir = 0;
+    s->power_dev[0] = '\0';
+    s->input_part = 1;
+    s->verify_input = sr_input_key("HDMI 2");
+    dev_says("tv", 1, "");
+    says("NextSource", 0, 50, 1, "HDMI 2");
+    run_verified();
     check(at("frame 1 verified") >= STATE_RULE_ASIDE_MS && at("frame 1 verified") < 2500,
-          "an on right after it can be the old one: it counts later, and the machine looks again by itself");
+          "a value right after it can be the old one: it counts later, and the machine looks again by itself");
 
     begin("failed, sent again, then seen", "-1");
     verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
@@ -811,6 +858,7 @@ static void test_verified(void) {
     begin("it comes on during the pause before the second send", "-1");
     verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES)->skip = ORCH_SKIP_ON;
     dev_says("tv", 0, "");
+    says("PowerOn", 1, 20, 0, "");
     says("PowerOn", 1, 350, 1, "");
     run_verified();
     check_sends("send tv/PowerOn | send tv/Next", "it is not sent again");
@@ -819,6 +867,7 @@ static void test_verified(void) {
     begin("failed, the user is asked", "-1");
     verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_ASK, ORCH_RETRY_YES);
     dev_says("tv", 0, "");
+    says("PowerOn", 0, 20, 0, "");
     go("A");
     check(wait_for("frame 1 waiting (the device state says off) ask", 2000), "the question says why");
     orch_step_answer("A", 1, ORCH_ANSWER_SKIP);
@@ -827,6 +876,7 @@ static void test_verified(void) {
     begin("failed, the start ends", "-1");
     verified(STEP_VERIFY_ON, 200, STEP_ON_FAIL_ABORT, 0);
     dev_says("tv", 0, "");
+    says("PowerOn", 0, 20, 0, "");
     go("A");
     check(wait_for("end Transition failed failed=1", 2000) && wait_for(NULL, 500), "as an acknowledged step");
     check_sends("send tv/PowerOn", "nothing follows");
@@ -867,6 +917,26 @@ static void test_verified(void) {
     dev_says_at("tv", 1, "", 1, 1);
     run_verified();
     check_frames("frame 1 verified" DONE "0", "a link is live: verified at once");
+    for (int k = 0; k < 2; k++) {
+        begin(k ? "a link that comes up after a toggle: on" : "a link that comes up after a toggle: link_up", "-1");
+        s = verified(k ? STEP_VERIFY_ON : STEP_VERIFY_LINK, 4000, NONE, 0);
+        snprintf(s->command_name, sizeof(s->command_name), "PowerToggle");
+        s->power_toggle = 1;
+        dev_says_at("tv", -1, "", 1, 1);
+        go("A");
+        wait_for("frame 1 waiting", 1000);
+        dev_says_at("tv", 1, "", 1, 1);
+        wait_for(NULL, 5000);
+        check(at("frame 1 verified") >= 0 && at("frame 1 verified") < STATE_RULE_ASIDE_MS, "it was down before: verified at once");
+    }
+    begin("a link that is still up from before a power off", "-1");
+    verified(STEP_VERIFY_LINK, 4000, NONE, 0);
+    snprintf(s_plans[0].main[0].command_name, sizeof(s_plans[0].main[0].command_name), "Wake");
+    s_plans[0].main[0].power_dev[0] = '\0';
+    dev_says_at("tv", 1, "", 1, 1);
+    device_state_command("tv", NULL, SR_CMD_OFF, 0, 0);
+    run_verified();
+    check_frames("frame 1 verified" DONE "0", "link_up reads the link itself");
 
     begin("the delay of a verified step", "-1");
     verified(STEP_VERIFY_ON, 4000, NONE, 0)->delay_ms = 400;
@@ -912,6 +982,21 @@ static void test_verified(void) {
     check_frames("frame 2/tail waiting | end Transition completed failed=0 | frame 2/tail verified | frame 3/tail sent",
                  "its frames");
 
+    begin("a switch while a tail step waits for the state", "-1");
+    p = plan("-1", "A");
+    main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    s = tail_step(p, 4, 0, "tv", "PowerOn", 20);
+    s->complete = STEP_COMPLETE_VERIFIED;
+    s->verify = STEP_VERIFY_ON;
+    s->verify_ms = 4000;
+    cmd(plan("A", "-1"), "tv", "PowerOff", NONE, NONE, 0);
+    dev_says("tv", 0, "");
+    go("A");
+    wait_for("frame 2/tail waiting", 1000);
+    go("-1");
+    wait_for(NULL, 5000);
+    check(count("verdict -") == 1, "the command's event goes out as its transport says");
+
     orch_device_power_info_t info;
     for (int queued = 0; queued < 2; queued++) {
         begin(queued ? "a switch while a device-power job waits for the state" : "a device-power job whose command is verified", "-1");
@@ -928,6 +1013,26 @@ static void test_verified(void) {
         wait_for(NULL, 5000);
         check(count(queued ? "verdict -" : "verdict verified") == 1, queued ? "the event says what the transport says" : "verified");
         s_job_complete = 0;
+    }
+}
+
+/* What a stored step says, also one that a save would have refused */
+static void test_loaded(void) {
+    static const struct { const char *json; int verify; uint32_t ms; } steps[] = {
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\"}}", STEP_VERIFY_ON, 15000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":2500}}", STEP_VERIFY_ON, 2500},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":5}}", STEP_VERIFY_ON, 1000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"on\",\"timeout_ms\":-1}}", STEP_VERIFY_ON, 1000},
+        {"{\"complete\":\"verified\",\"verify\":{\"condition\":\"link_up\",\"timeout_ms\":1e12}}", STEP_VERIFY_LINK, 120000},
+        {"{\"complete\":\"acked\",\"verify\":{\"condition\":\"on\"}}", STEP_VERIFY_NONE, 0},
+    };
+    printf("[-] the time limit of a stored verified step\n");
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        cJSON *st = cJSON_Parse(steps[i].json);
+        uint32_t input, ms;
+        int v = step_verify_load(st, &input, &ms);
+        check(v == steps[i].verify && ms == steps[i].ms, steps[i].json);
+        cJSON_Delete(st);
     }
 }
 
@@ -1109,6 +1214,7 @@ int main(void) {
     test_requests();
     test_tail();
     test_job();
+    test_loaded();
     test_verified();
     test_state_leaves_out();
     check_rest();

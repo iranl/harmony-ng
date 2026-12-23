@@ -1598,7 +1598,7 @@ static void test_view(void) {
                        "{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", t - 5000) == 200 && s_changed == 1,
           "a report: the listener runs once");
     CHECK(view_is("20", 1, "HDMI 1") && view_is("23", 1, ""), "its values are used");
-    unsigned seq = device_state_command("20", NULL, SR_CMD_INPUT, sr_input_key("HDMI 2"));
+    unsigned seq = device_state_command("20", NULL, SR_CMD_INPUT, sr_input_key("HDMI 2"), 0);
     CHECK(seq && view_is("20", 1, ""), "after an input command the input from before it is unknown");
     device_state_view("20", &v);
     CHECK(v.shown_power == 1 && strcmp(v.shown_input, "HDMI 1") == 0, "what the source shows stays readable");
@@ -1609,7 +1609,7 @@ static void test_view(void) {
     s_changed = 0;
     device_state_command_failed(seq);
     CHECK(view_is("20", 1, "HDMI 1") && s_changed == 1, "the command did not go out: it counts again, the listener runs");
-    device_state_command("20", "23", SR_CMD_OFF, 0);
+    device_state_command("20", "23", SR_CMD_OFF, 0, 0);
     CHECK(view_is("20", -1, "") && view_is("23", -1, ""),
           "a power command of a Combined device through its HomeAssistant device: both are unknown");
     long long cmd = ent("20")->rule.power.ms;
@@ -1622,7 +1622,7 @@ static void test_view(void) {
     rep(9100, 3, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"},{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 3000);
     rep(9100, 4, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 4000);
     CHECK(view_is("20", 1, "HDMI 1"), "an off nobody read, then an on: it counts");
-    device_state_command("20", NULL, SR_CMD_OFF, 0);
+    device_state_command("20", NULL, SR_CMD_OFF, 0, 0);
     cmd = ent("20")->rule.power.ms;
     pthread_mutex_lock(&g_lock);
     ds_reload_locked(s_root, t);
@@ -1631,7 +1631,7 @@ static void test_view(void) {
     CHECK(view_is("20", -1, ""), "a save of devices.json forgets no command");
     device_state_set_change_listener(NULL);
 
-    device_state_command("22", NULL, SR_CMD_OFF, 0);
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
     cmd = ent("22")->rule.power.ms;
     unsigned g = ent("22")->gen;
     ds_resolve_result_locked(g, 0, htonl(0xC000020A), cmd, cmd + 300000);
@@ -1644,7 +1644,7 @@ static void test_view(void) {
     CHECK(view_is("22", 0, ""), "two failures: off");
     ds_probe_result_locked(g, 1, cmd + 31000);
     CHECK(view_is("22", 1, ""), "and on again");
-    device_state_command("22", NULL, SR_CMD_OFF, 0);
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
     cmd = ent("22")->rule.power.ms;
     cJSON_SetNumberValue(cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(s_root, "devices"), 2),
                                                                  "stateProbe"), "port"), 8010);
@@ -1658,18 +1658,60 @@ static void test_view(void) {
 
     bt("00:11:22:33:44:55", 1, NULL, t - 60000, 1, t);
     CHECK(view_is("21", 1, ""), "a Bluetooth link up: on");
-    device_state_command("21", NULL, SR_CMD_ON, 0);
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
     CHECK(view_is("21", 1, ""), "live: a wake key changes nothing");
-    device_state_command("21", NULL, SR_CMD_OFF, 0);
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
     CHECK(view_is("21", -1, ""), "still up after Sleep: set aside");
     s_changed = 0;
     bt("00:11:22:33:44:55", 0, "hub", t, 1, t);
     CHECK(view_is("21", 0, "") && s_changed == 1, "closed by the Hub after a power off: off");
     device_state_view("21", &v);
     CHECK(v.shown_power == -1 && v.link, "which its source does not know");
+    bt("00:11:22:33:44:55", 1, NULL, t, 1, t);
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == ent("21")->rule.power.ms && v.on_ms, "when the Hub last sent it a power on");
+    bt("00:11:22:33:44:55", 0, "host", t + 1000, 1, t + 1000);
+    s_changed = 0;
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(t + 10900);
+    int early = s_changed;
+    ds_tick_locked(t + 11000);
+    pthread_mutex_unlock(&g_lock);
+    device_state_view("21", &v);
+    CHECK(!early && s_changed == 1 && v.shown_power == 0,
+          "closed by the host: off when the 10 s are over, and whoever waits for it is told then");
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == 0, "none after a power off");
+
+    /* the keys of a macro: a state between them is not older than the macro */
+    rep(9100, 6, "[{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 200000);
+    unsigned first = device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    rep(9100, 7, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 202000);
+    CHECK(first && device_state_command("20", NULL, SR_CMD_ON, 0, first) == 0 && view_is("20", 1, ""),
+          "a second power on of the same macro has no number and outdates nothing");
     device_state_set_change_listener(NULL);
-    CHECK(device_state_command("99", NULL, SR_CMD_ON, 0) == 0 && device_state_command("20", NULL, SR_CMD_NONE, 0) == 0,
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_command("99", NULL, SR_CMD_INPUT, 7, 0) == 0 &&
+          device_state_command("20", NULL, SR_CMD_NONE, 0, 0) == 0,
           "a device without a state source, a command that switches nothing: no number");
+
+    /* the last power on of any device */
+    CHECK(device_state_last_on_ms() == ent("20")->rule.power.last_ms, "the last power on, the last key of a macro");
+    g_last_on.ms = 5;
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_last_on_ms() == 5, "a power off is none");
+    rep(9100, 8, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 300000);
+    device_state_command("20", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "nor a toggle of a device that is on");
+    seq = device_state_command("99", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(seq && device_state_last_on_ms() > 5, "a toggle of a device without a state source may be one");
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() == 5, "not when it did not go out");
+    seq = device_state_command("99", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    g_last_on.ms_was = 5;
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() > 5, "a later one is not forgotten then");
 }
 
 int main(void) {

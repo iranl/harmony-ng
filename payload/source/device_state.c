@@ -1343,27 +1343,35 @@ void device_state_view(const char *device, device_view_t *v) {
         v->shown_power = s.power;
         if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
         v->power = sr_usable(&e->rule, &s, now, &input, &v->until_ms);
+        v->on_ms = sr_on_ms(&e->rule);
         if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
     }
     pthread_mutex_unlock(&g_lock);
 }
 
-unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input) {
+static sr_last_on_t g_last_on; /* g_lock */
+
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
     static unsigned s_seq; /* g_lock */
-    unsigned seq = 0;
+    int counts = 0, known = 0, on = kind == SR_CMD_ON || kind == SR_CMD_TOGGLE;
     if (kind == SR_CMD_NONE) return 0;
     long long now = mono_ms();
     pthread_mutex_lock(&g_lock);
+    unsigned seq = s_seq + 1 ? s_seq + 1 : 1;
     for (int i = 0; i < 2; i++) {
         const char *id = i ? ha_device : device;
         ds_entry_t *e = id && id[0] ? find_entry(id) : NULL;
         if (!e) continue;
-        if (!seq) seq = ++s_seq ? s_seq : ++s_seq;
         sr_state_t s = ds_state_of(e);
-        sr_command(&e->rule, kind, input, &s, now, seq);
+        known = 1;
+        counts |= sr_command(&e->rule, kind, input, &s, now, seq, macro);
+        if (kind == SR_CMD_TOGGLE && e->rule.power.want == SR_OFF) on = 0;
     }
+    if (!known) counts = on;
+    if (on) sr_last_on(&g_last_on, now, counts ? seq : 0);
+    if (counts) s_seq = seq;
     pthread_mutex_unlock(&g_lock);
-    return seq;
+    return counts ? seq : 0;
 }
 
 void device_state_command_failed(unsigned seq) {
@@ -1373,8 +1381,16 @@ void device_state_command_failed(unsigned seq) {
         sr_state_t s = ds_state_of(&g_ent[i]);
         sr_undo(&g_ent[i].rule, seq, &s);
     }
+    sr_last_on_undo(&g_last_on, seq);
     ds_changed();
     pthread_mutex_unlock(&g_lock);
+}
+
+long long device_state_last_on_ms(void) {
+    pthread_mutex_lock(&g_lock);
+    long long ms = g_last_on.ms;
+    pthread_mutex_unlock(&g_lock);
+    return ms;
 }
 
 void device_state_set_change_listener(void (*fn)(void)) {

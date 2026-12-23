@@ -296,7 +296,7 @@ void hw_set_ha_hooks(const hw_ha_hooks_t *hooks);
  * is noted. sent runs right before the send, undone when a macro could not begin (any other command's
  * refusal: dcmd_set_undone_listener()). */
 typedef struct {
-    unsigned (*sent)(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input);
+    unsigned (*sent)(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro);
     void (*undone)(unsigned seq);
 } hw_state_hooks_t;
 void hw_set_state_hooks(const hw_state_hooks_t *hooks);

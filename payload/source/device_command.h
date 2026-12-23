@@ -71,7 +71,11 @@ void dcmd_step_done(unsigned token, const char *result, const char *reason);
 void dcmd_step_verdict(unsigned token, const char *result, const char *reason);
 
 /* The device state rule (state_rule.h) counts the command of the calling thread's event as seq: fn(seq) runs
- * when the event ends as failed or skipped, on any thread, also with a transport's lock held. */
+ * when the event ends and the command surely never left the Hub: skipped, refused by its send
+ * (dcmd_end()), or its transport says so (dcmd_never_sent()). Any other failure can come after the device
+ * has done it (one that switches off closes the connection without an answer). On any thread, also with
+ * a transport's lock held. */
+void dcmd_never_sent(dcmd_t *ev); /* before the dcmd_done() that says it failed; NULL: nothing */
 void dcmd_set_seq(unsigned seq);
 typedef void (*dcmd_undone_fn)(unsigned seq);
 void dcmd_set_undone_listener(dcmd_undone_fn fn);

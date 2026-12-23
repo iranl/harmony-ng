@@ -351,6 +351,35 @@ def test_state_from_before(room):
     room.go(OFF)
 
 
+def test_answer_lost(room):
+    print("[-] a command without an answer may have arrived; one that never left the Hub did not")
+    player, amp = room.player, room.amp
+    room.go(LISTEN)
+    check(room.wait_state(player, "on"), "the Player shows that it is on", room.hub_state(player))
+    player.show_delay_s = NEVER
+    player.silent = True
+    room.request(OFF)
+    check(wait_for(lambda: player.power == "off"), "a power off that the Player does, without an answer", player.power)
+    player.silent = False   # its page answers again, with the old state
+    check(room.wait_activity(OFF), "the power off ends", room.hub.http_get("/api/activity"))
+    check(room.wait_state(player, "on"), "the Hub still reads \"on\"", room.hub_state(player))
+    room.go(LISTEN)
+    check(player.power == "on", "a start switches it on all the same", player.received)
+    player.show_delay_s = 0.0
+    player.show_state()
+
+    check(room.wait_state(amp, "on", "CD"), "the Amp shows its state", room.hub_state(amp))
+    room.plugin.stop()
+    room.go(OFF)
+    check((amp.power, amp.received) == ("on", []), "a power off that never left the Hub: the Amp is still on",
+          (amp.power, amp.received))
+    room.plugin.start()
+    check(room.wait_state(amp, "on", "CD"), "and its state says so", room.hub_state(amp))
+    room.go(LISTEN)
+    room.check_arrived({"Player": done("PowerOn", "Play")}, "which a start believes at once: it sends the Amp nothing")
+    room.go(OFF)
+
+
 def test_old_state(room):
     print("[-] a state that stays old after a command")
     tv, amp, box, player = room.devices
@@ -487,7 +516,7 @@ def main():
         log = os.path.join(tmp, "hub.log")
         for tests, options in (
                 ((test_devices, test_start_switch_stop, test_switched_off_by_hand, test_failed_steps, test_slow_devices,
-                  test_verified_steps, test_state_from_before), {}),
+                  test_verified_steps, test_state_from_before, test_answer_lost), {}),
                 ((test_old_state, test_quiet_source, test_restart, test_restart_in_a_start), {"report_stale_ms": 3000})):
             with Room(log, **options) as room:
                 for test in tests:

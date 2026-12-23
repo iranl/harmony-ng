@@ -10,6 +10,8 @@
  *   - after the command, a value that contradicts it, for STATE_RULE_ASIDE_MS or until the state has
  *     once agreed. When the Hub cannot tell what the command leads to, every value, for that time or
  *     until it changes. While the power is set aside, so is the input.
+ * A toggle leads to the opposite of the state, or of what the last power command leads to while the
+ * state does not count; the activity machine says itself which way its own go.
  * A Bluetooth link is live: never older than a command.
  *
  * Pure: the caller holds the lock and gives the time (CLOCK_MONOTONIC ms). device_state.c keeps one
@@ -33,6 +35,7 @@ typedef struct {
 
 typedef struct {
     long long ms;  /* when it went out, 0: none */
+    long long last_ms; /* the last key of its macro, a single command: ms */
     unsigned seq;  /* its number, for sr_undo() */
     uint32_t want; /* what it leads to: a power (SR_OFF, SR_ON) or an input key; 0: cannot tell */
     uint32_t was;  /* cannot tell: the value it is compared with, 0 while none was seen */
@@ -105,35 +108,68 @@ static inline int sr_usable(const state_rule_t *r, const sr_state_t *s, long lon
     return power;
 }
 
+/* The last command is of the same macro (whose first one had the number macro, 0: no macro) and leads
+ * there already: a state that came after it is not older than the macro's other keys */
+static inline int sr_same_macro(const sr_cmd_t *last, uint32_t want, unsigned macro) {
+    return macro && last->ms && last->want && (!want || want == last->want) && (int)(last->seq - macro) >= 0;
+}
+
+/* When the Hub's last power command went out (the last key of a macro), unless it was a power off: 0 */
+static inline long long sr_on_ms(const state_rule_t *r) { return r->power.want == SR_OFF ? 0 : r->power.last_ms; }
+
+/* The last time the Hub switched any device on, or may have: also one without a state source */
+typedef struct {
+    long long ms, ms_was; /* 0 never */
+    unsigned seq;         /* the command's number, for sr_last_on_undo() */
+} sr_last_on_t;
+static inline void sr_last_on(sr_last_on_t *l, long long now, unsigned seq) {
+    l->ms_was = l->ms;
+    l->ms = now;
+    l->seq = seq;
+}
+static inline void sr_last_on_undo(sr_last_on_t *l, unsigned seq) {
+    if (!seq || l->seq != seq) return;
+    l->ms = l->ms_was;
+    l->seq = 0;
+}
+
 /* A command goes out now (before the send: a device can show its new state while it lasts). s: what
  * the source says now. input: the key of the input it selects, 0 when no entry of "inputs" names the
- * command. seq: its number, for sr_undo() */
-static inline void sr_command(state_rule_t *r, sr_kind_t kind, uint32_t input, const sr_state_t *s, long long now,
-                              unsigned seq) {
-    if (kind == SR_CMD_NONE) return;
+ * command. seq: its number, for sr_undo(). macro: the number of the first command of the macro it
+ * belongs to, 0 none. 0 when it counts with one before it (sr_same_macro()): seq is not used then. */
+static inline int sr_command(state_rule_t *r, sr_kind_t kind, uint32_t input, const sr_state_t *s, long long now,
+                             unsigned seq, unsigned macro) {
+    if (kind == SR_CMD_NONE) return 0;
     sr_cmd_t c;
     memset(&c, 0, sizeof(c));
-    c.ms = now;
+    c.ms = c.last_ms = now;
     c.seq = seq;
     if (kind == SR_CMD_INPUT) {
+        if (sr_same_macro(&r->input, input, macro)) return 0;
         c.want = input;
         if (!input) c.was = s->input;
         r->input_was = r->input;
         r->input = c;
-        return;
+        return 1;
     }
     if (kind == SR_CMD_TOGGLE) {
         uint32_t in;
         long long until;
         int known = sr_usable(r, s, now, &in, &until);
         if (known >= 0) c.want = known ? SR_OFF : SR_ON;
-        else c.was = sr_power_key(s->power);
+        else if (r->power.want && !r->power.done) c.want = r->power.want == SR_ON ? SR_OFF : SR_ON;
+        else c.was = s->link && s->power < 0 ? SR_OFF : sr_power_key(s->power);
     } else {
         c.want = kind == SR_CMD_ON ? SR_ON : SR_OFF;
+    }
+    if (sr_same_macro(&r->power, c.want, macro)) {
+        r->power.last_ms = now;
+        return 0;
     }
     r->power_was = r->power;
     r->power = c;
     if (s->link) sr_seen(r, s); /* live: what it says now is no older than the command */
+    return 1;
 }
 
 /* The command with this number did not reach the device: the one before it is the last one again. Not

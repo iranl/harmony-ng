@@ -240,7 +240,8 @@ static void warm_end(void);
  *     Due(i), "verified" step ──sent──> WaitState(i) ──the device state shows it, or its time is
  *                                                      over──> Timed(i)
  *     Due(i), the device state shows its result already ──left out──> Due(k), past the delays that
- *                                                      follow it (step_left_out())
+ *                                                      go with it, or Timed(i) for what stays of
+ *                                                      them (step_left_out(), steps_left())
  *     Due(i), WaitAck(i), WaitState(i) ──failed, on_fail retry or ask──> Repair(i) ──again──> Due(i)
  *                                                               ──goes on──> Timed(i)
  *     Due(i), WaitAck(i), WaitState(i), Repair(i) ──failed, on_fail abort──> None, the transition
@@ -348,6 +349,7 @@ typedef struct {
     int rc;         /* the send's result, 0 or negative */
     unsigned token; /* its place in g_flight while its transport has not answered */
     int left_out;   /* RES_SKIPPED: by the machine, its device is that way already */
+    uint64_t on_ms; /* left out by the device state: when the Hub last sent the device a power on, 0 never */
     uint64_t sent_ms; /* its command began to go out */
     unsigned held;   /* a verified step: its event waits for the verdict (dcmd_step_verdict()) */
     step_res_t said; /* a verified step: what its transport answered, RES_NONE: nothing yet */
@@ -470,7 +472,9 @@ static orch_tail_state_t tail_state(const orch_bg_step_t *b, uint64_t now) {
 static void tail_anchor(int anchor, uint64_t now) {
     pthread_mutex_lock(&g_bg_lock);
     for (size_t b = 0; b < g_bg_len; b++) {
-        if (g_bg_queue[b].anchor_step == anchor) g_bg_queue[b].target_time_ms = now + g_bg_queue[b].relative_offset_ms;
+        if (g_bg_queue[b].anchor_step != anchor) continue;
+        g_bg_queue[b].plan_offset_ms = g_bg_queue[b].relative_offset_ms;
+        g_bg_queue[b].target_time_ms = now + g_bg_queue[b].relative_offset_ms;
     }
     pthread_mutex_unlock(&g_bg_lock);
 }
@@ -1224,11 +1228,11 @@ typedef struct {
 } step_sent_t;
 
 /* What the step does to its device, when the class of its command does not say it: a key that wakes
- * it, the keys of an input menu walk */
+ * it, the keys of an input menu walk or of a macro that selects an input, which way a toggle goes */
 static void ctx_does(ha_send_ctx_t *c, const orch_step_t *step) {
-    if (step->input_revision) {
+    if (step->input_revision || step->input_part) {
         c->does = SR_CMD_INPUT;
-        c->does_input = step->input_end ? step->input_key : 0;
+        c->does_input = step->input_end || step->input_part == 2 ? step->input_key : 0;
     } else if (step->power_dev[0] && step->power_dir != ORCH_DIR_LINK) {
         c->does = step->power_dir == ORCH_DIR_ON ? SR_CMD_ON : SR_CMD_OFF;
     }
@@ -1237,7 +1241,31 @@ static void ctx_does(ha_send_ctx_t *c, const orch_step_t *step) {
 /* A power step that does not go out as a command of its device (a raw Bluetooth script, a name that is
  * a code): counted here, any other where every command goes out (hw_action.c) */
 static void raw_power_noted(ha_send_ctx_t *c, const orch_step_t *step) {
-    if (c->does && step->power_dev[0]) c->cmd_seq = device_state_command(step->power_dev, NULL, (sr_kind_t)c->does, 0);
+    if (c->does && step->power_dev[0])
+        c->cmd_seq = device_state_command(step->power_dev, NULL, (sr_kind_t)c->does, 0, c->macro_seq);
+}
+
+/* The number of the first command of a macro sent inline that counts for its device's state (ha_send_ctx_t
+ * macro_seq): the macro is one command, its later keys do not make the state old again. A macro that is
+ * sent again (retried) counts from its new first command. Room for the macros of the main track and of
+ * both tails; only the thread that sends, without a lock. */
+static struct {
+    uint16_t group;
+    uint8_t retried;
+    unsigned seq;
+} g_macro_seq[8];
+#define MACRO_SEQ(group_) (&g_macro_seq[(group_) % (sizeof(g_macro_seq) / sizeof(g_macro_seq[0]))])
+
+static unsigned macro_seq_of(const orch_step_t *step) {
+    uint16_t group = step->macro_group;
+    return group && MACRO_SEQ(group)->group == group && MACRO_SEQ(group)->retried == step->retried ? MACRO_SEQ(group)->seq : 0;
+}
+static void macro_seq_note(const orch_step_t *step, unsigned seq) {
+    uint16_t group = step->macro_group;
+    if (!group || !seq || macro_seq_of(step)) return;
+    MACRO_SEQ(group)->group = group;
+    MACRO_SEQ(group)->retried = step->retried;
+    MACRO_SEQ(group)->seq = seq;
 }
 
 /* Sends one step, on the thread that sends, without the queue lock; returns 0, or the negative
@@ -1254,6 +1282,7 @@ static int execute_step(const orch_step_t *step, const step_from_t *from, step_s
     hctx.hold_event = step->complete == STEP_COMPLETE_VERIFIED;
     hctx.want_reply = step->complete == STEP_COMPLETE_ACKED || hctx.hold_event;
     ctx_does(&hctx, step);
+    hctx.macro_seq = macro_seq_of(step);
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     /* a step of a macro sent inline goes out as the macro runner sends its steps (hw_action.h) */
     g_macro_step = step->macro_group ? 1 : 0;
@@ -1355,6 +1384,7 @@ static int execute_step(const orch_step_t *step, const step_from_t *from, step_s
     sent->begun = hctx.step_begun;
     sent->cmd_seq = hctx.cmd_seq;
     if (rc != 0) device_state_command_failed(hctx.cmd_seq);
+    else macro_seq_note(step, hctx.cmd_seq);
     ha_ctx_pop(hprev);
     cJSON_Delete(step_val);
     return rc;
@@ -1513,7 +1543,8 @@ static void results_take(void) {
         /* its device did not get the power command, also when it was skipped; the running job puts its
          * device right when it does not send it again (main_step_end()) */
         int bad = res == RES_FAILED || res == RES_SKIPPED;
-        if (bad) device_state_command_failed(f->cmd_seq);
+        /* a failed one may have arrived all the same (dcmd_never_sent()) */
+        if (res == RES_SKIPPED) device_state_command_failed(f->cmd_seq);
         if (bad && !job_runs(f->job)) {
             power_undo(f);
             f->power_noted = 0;
@@ -1551,18 +1582,18 @@ static int step_has_failed(const orch_step_t *step, const step_end_t *end) {
 
 /* What the device state says of a verified step's condition */
 typedef enum {
-    SEEN_NOTHING = 0, /* nothing, or the wanted value, but it can be from before the command */
-    SEEN_OTHER,       /* another value (why), also one from before the command */
+    SEEN_NOTHING = 0, /* nothing, or a value that can be from before the command */
+    SEEN_OTHER,       /* another value (why), read after the command: also one that is set aside (state_rule.h) */
     SEEN_IT
 } seen_t;
 
-static seen_t verify_look(const orch_step_t *step, const device_view_t *v, char *why, size_t len) {
+static seen_t verify_look(const orch_step_t *step, const device_view_t *v, uint64_t sent_ms, char *why, size_t len) {
+    int fresh = v->link || v->read_ms > (long long)sent_ms;
     const char *shown = v->shown_power == 1 ? "on" : v->shown_power == 0 ? "off" : "";
     why[0] = '\0';
     switch (step->verify) {
     case STEP_VERIFY_LINK:
-        if (v->power == 1) return SEEN_IT;
-        if (v->shown_power == 1) return SEEN_NOTHING;
+        if (v->shown_power == 1) return SEEN_IT; /* live, never older than the command */
         snprintf(why, len, "no Bluetooth link");
         return SEEN_OTHER;
     case STEP_VERIFY_INPUT:
@@ -1575,13 +1606,14 @@ static seen_t verify_look(const orch_step_t *step, const device_view_t *v, char 
         if (v->shown_power != (step->verify != STEP_VERIFY_ON)) return SEEN_NOTHING;
         break;
     }
+    if (!fresh) return SEEN_NOTHING;
     snprintf(why, len, "the device state says %s", shown);
     return SEEN_OTHER;
 }
 
 /* WaitState: 1 when the verified step is over, *end says how: the state shows it; its command did not
- * reach the device; or its time is over: failed when the state shows something else, else its result is
- * the transport's, since nobody knows. *next: when to look again if nothing wakes the machine. */
+ * reach the device; or its time is over: failed when the state read since then shows something else, else
+ * its result is the transport's, since nobody knows. *next: when to look again if nothing wakes the machine. */
 static int state_wait_over(const orch_step_t *step, step_end_t *end, uint64_t until, uint64_t now, uint64_t *next) {
     orch_flight_t *f = flight_find(end->token);
     if (f && f->res) {
@@ -1599,7 +1631,7 @@ static int state_wait_over(const orch_step_t *step, step_end_t *end, uint64_t un
     device_view_t v;
     char why[ORCH_REASON_MAX];
     device_state_view(step->device_id, &v);
-    seen_t seen = verify_look(step, &v, why, sizeof(why));
+    seen_t seen = verify_look(step, &v, end->sent_ms, why, sizeof(why));
     *next = v.until_ms > (long long)now && (uint64_t)v.until_ms < until ? (uint64_t)v.until_ms : until;
     if (seen != SEEN_IT && v.known_source && now < until) return 0;
     if (seen != SEEN_NOTHING && v.known_source) {
@@ -1627,15 +1659,17 @@ static int state_wait_begin(const orch_step_t *step, step_end_t *end, uint64_t n
 }
 
 /* The skip table (design 5.3): the device state shows the step's result already. why: "already ...".
- * A verified step only when the state shows its condition too. */
-static int state_leaves_out(const orch_step_t *step, char *why, size_t len) {
+ * A verified step only when the state shows its condition too. *on_ms: when the Hub last sent the device
+ * a power on. */
+static int state_leaves_out(const orch_step_t *step, char *why, size_t len, uint64_t *on_ms) {
     device_view_t v;
     char other[ORCH_REASON_MAX];
     if (step->skip == ORCH_SKIP_NO || step->skip == ORCH_SKIP_NEVER) return 0;
     device_state_view(step->device_id, &v);
     if (v.power != (step->skip != ORCH_SKIP_TOGGLE_OFF)) return 0;
     if (step->skip == ORCH_SKIP_INPUT && (!v.input[0] || sr_input_key(v.input) != step->input_key)) return 0;
-    if (step->complete == STEP_COMPLETE_VERIFIED && verify_look(step, &v, other, sizeof(other)) != SEEN_IT) return 0;
+    if (step->complete == STEP_COMPLETE_VERIFIED && verify_look(step, &v, 0, other, sizeof(other)) != SEEN_IT) return 0;
+    *on_ms = step->power_dev[0] && step->power_dir == ORCH_DIR_ON && v.on_ms > 0 ? (uint64_t)v.on_ms : 0;
     snprintf(why, len, "already %s%s%s", step->skip == ORCH_SKIP_TOGGLE_OFF ? "off" : "on",
              step->skip == ORCH_SKIP_INPUT ? " " : "", step->skip == ORCH_SKIP_INPUT ? v.input : "");
     return 1;
@@ -1659,18 +1693,18 @@ static void left_out_end(const orch_step_t *step, int nr, step_end_t *end) {
     ORCH_LOG("Orch: step '%s' left out: device %s is %s", step->description, step->device_id, end->reason);
 }
 
-/* A step whose result the device state shows already: 1, not sent, *end says why; the delays that
- * follow it go with it. Not a step of Help or of a device-power job: their plans have looked at the
+/* A step whose result the device state shows already: 1, not sent, *end says why; its waits may go with
+ * it (steps_left()). Not a step of Help or of a device-power job: their plans have looked at the
  * state themselves, and what is left the user asked for. */
 static int step_left_out(const orch_step_t *step, int nr, step_end_t *end) {
     memset(end, 0, sizeof(*end));
-    if (step->repair || g_device_job[0] || !state_leaves_out(step, end->reason, sizeof(end->reason))) return 0;
+    if (step->repair || g_device_job[0] || !state_leaves_out(step, end->reason, sizeof(end->reason), &end->on_ms)) return 0;
     left_out_end(step, nr, end);
     if (step->power_dev[0] && step->power_dir != ORCH_DIR_LINK) {
         int on = step->power_dir == ORCH_DIR_ON;
+        /* the Hub has just switched it on (a key of a remote): it is still starting */
+        warm_learn(step->power_dev, on, end->on_ms ? end->on_ms + step->ready_ms : 0);
         int i = warm_find(step->power_dev);
-        warm_learn(step->power_dev, on, on && i >= 0 && g_warm[i].on ? g_warm[i].ready_ms : 0);
-        i = warm_find(step->power_dev);
         if (i >= 0) g_warm[i].seq = g_warm[i].by_state = 1;
     }
     return 1;
@@ -1802,9 +1836,9 @@ static void bg_not_before(size_t pos, uint64_t not_before) {
     if (next && next < not_before) bg_shift_after(pos, (uint32_t)(not_before - next));
 }
 
-/* The steps after pos of its tail move forward: the next one is due now, the later ones after it with
+/* The steps after pos of its tail move forward: the next one is due at now, the later ones after it with
  * their gaps */
-static void bg_next_now(size_t pos, uint64_t now) {
+static void bg_next_at(size_t pos, uint64_t now) {
     uint64_t next = 0;
     pthread_mutex_lock(&g_bg_lock);
     int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
@@ -1884,6 +1918,23 @@ static void tail_frame(size_t pos, const step_end_t *end) {
     frame_send(&g_bg_queue[pos].step, TAIL_NR(pos), TAIL_NR(g_bg_len) - 1, 1, end, g_bg_queue[pos].began_ms, 0);
 }
 
+/* The first command of the macro that the verified step pos of a queue stands for: sent again, the whole
+ * macro is, since one of its keys alone does something else. Its steps have been sent as often as it
+ * then (retried). */
+static size_t macro_begin(orch_step_t *(*at)(size_t), size_t pos) {
+    size_t first = pos;
+    uint16_t group = at(pos)->macro_group;
+    if (!group || at(pos)->complete != STEP_COMPLETE_VERIFIED) return pos;
+    while (first > 0 && at(first - 1)->macro_group == group) first--;
+    for (size_t k = first; k <= pos; k++) at(k)->retried = at(pos)->retried;
+    return first;
+}
+static void step_again(orch_step_t *step) {
+    if (!++step->retried) step->retried = 1;
+}
+static orch_step_t *main_at(size_t i) { return &g_queue[i]; }
+static orch_step_t *tail_at(size_t b) { return &g_bg_queue[b].step; }
+
 /* The tail step pos has ended. Failed: once more after a pause (on_fail retry), or reported; ask is
  * for the steps the user waits for, so on a tail the sequence goes on. The later steps of its tail
  * keep their times, or move when it took longer than planned. */
@@ -1898,11 +1949,16 @@ static void tail_step_end(size_t pos, const step_end_t *end) {
     HUB_LOG_WARN("Orch: tail step '%s' failed: %s", step->description, end->reason[0] ? end->reason : "not sent");
     if (step->on_fail == STEP_ON_FAIL_RETRY && !step->retried && retry_allowed(step, end->sent_ms)) {
         pthread_mutex_lock(&g_bg_lock);
-        step->retried = 1;
-        g_bg_queue[pos].target_time_ms = now + ORCH_RETRY_PAUSE_MS;
-        g_bg_queue[pos].executed = 0;
+        step_again(step);
+        size_t first = macro_begin(tail_at, pos);
+        uint64_t again = now + ORCH_RETRY_PAUSE_MS;
+        for (size_t b = first; b <= pos; b++) { /* with the gaps they had */
+            if (b > first) again += g_bg_queue[b].relative_offset_ms - g_bg_queue[b - 1].relative_offset_ms;
+            g_bg_queue[b].target_time_ms = again;
+            g_bg_queue[b].executed = 0;
+        }
         pthread_mutex_unlock(&g_bg_lock);
-        bg_not_before(pos, now + ORCH_RETRY_PAUSE_MS + step->delay_ms + hw_hold_clamp_ms((long)step->hold_ms));
+        bg_not_before(pos, again + step->delay_ms + hw_hold_clamp_ms((long)step->hold_ms));
         step_end_t waiting = *end;
         waiting.res = RES_NONE;
         tail_frame(pos, &waiting);
@@ -1914,16 +1970,78 @@ static void tail_step_end(size_t pos, const step_end_t *end) {
     bg_not_before(pos, now);
 }
 
-/* The device state leaves the tail step pos out: the rest of its macro too, and the later steps of its
- * tail do not wait for the delays after it */
+/* A plan has two parts, each a sequence with waits of its own: the stop part (the stop sequence of the
+ * activity being left, its tail, the power offs) and the start part (the power ons, the warm-up, the
+ * start sequence, its tail). A step that the device state leaves out saves time only while nothing of its
+ * part has gone out: a wait can be there for any device that the steps before it reached. */
+typedef struct {
+    uint64_t began_ms; /* its first step was due, 0 not yet */
+    uint64_t up_ms;    /* warm_up_ms(), also of the devices its power steps were left out for */
+    int out;           /* a step of it has gone out, or was left out as one too many (toggle_left_out()) */
+    uint32_t since_ms, planned_ms; /* seq_waits() of its Switched marker, where its tail begins */
+} orch_seq_t;
+static orch_seq_t g_seq[2]; /* the stop part, the start part; queue lock */
+#define SEQ_OF(anchor) (&g_seq[(anchor) == 1 ? 0 : 1])
+
+static orch_seq_t *seq_begins(orch_seq_t *s, uint64_t now) {
+    if (!s->began_ms) s->began_ms = now;
+    return s;
+}
+
+/* When the devices that are on are ready, by the warm-ups the Hub knows of (g_warm); 0: long ago */
+static uint64_t warm_up_ms(void) {
+    uint64_t ms = 0;
+    for (size_t i = 0; i < g_warm_n; i++)
+        if (g_warm[i].on && g_warm[i].ready_ms > ms) ms = g_warm[i].ready_ms;
+    return ms;
+}
+
+/* The planned waits before the step n of a queue: *since_ms all of them but the warm-up, *planned_ms those
+ * of its part */
+static void seq_waits(const orch_step_t *q, size_t n, int part, uint32_t *since_ms, uint32_t *planned_ms) {
+    *since_ms = *planned_ms = 0;
+    for (size_t k = 0; k < n; k++) {
+        if (!q[k].warmup) *since_ms += q[k].plan_ms;
+        if (q[k].start_part == part) *planned_ms += q[k].plan_ms;
+    }
+}
+
+/* When the step with these waits before it may go out, while nothing of its part s has: a device that the
+ * Hub switched on shortly before gets all of them after that, whatever device they are for. Not later than
+ * the plan has it, not before now. */
+static uint64_t seq_due(const orch_seq_t *s, uint32_t since_ms, uint32_t planned_ms, uint64_t now) {
+    uint64_t on = (uint64_t)device_state_last_on_ms();
+    if (s->up_ms > on) on = s->up_ms;
+    uint64_t due = on ? on + since_ms : 0;
+    if (due > s->began_ms + planned_ms) due = s->began_ms + planned_ms;
+    return due > now ? due : now;
+}
+
+/* What is left at now of a wait of ms for a device that the Hub switched on at on_ms (0: long ago) */
+static uint32_t wait_rest(uint64_t on_ms, uint32_t ms, uint64_t now) {
+    return on_ms && on_ms + ms > now ? (uint32_t)(on_ms + ms - now) : 0;
+}
+
+/* The device state leaves the tail step pos out: the rest of its macro too. The later steps of its tail
+ * move forward while nothing of its part has gone out (seq_due()), else they keep their times. */
 static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
     uint16_t group = g_bg_queue[pos].step.macro_group;
+    int anchor = g_bg_queue[pos].anchor_step;
+    uint64_t due = 0;
     pthread_mutex_lock(&g_bg_lock);
-    for (size_t b = pos + 1; group && b < g_bg_len; b++)
-        if (g_bg_queue[b].step.macro_group == group) g_bg_queue[b].executed = 1;
+    size_t next = pos + 1;
+    g_bg_queue[pos].step.left_out = 1;
+    for (; group && next < g_bg_len && g_bg_queue[next].step.macro_group == group; next++)
+        g_bg_queue[next].executed = g_bg_queue[next].step.left_out = 1;
+    while (next < g_bg_len && g_bg_queue[next].anchor_step != anchor) next++;
+    if (next < g_bg_len && !SEQ_OF(anchor)->out)
+        due = seq_due(SEQ_OF(anchor), SEQ_OF(anchor)->since_ms + g_bg_queue[next].plan_offset_ms,
+                      SEQ_OF(anchor)->planned_ms + g_bg_queue[next].plan_offset_ms, now);
     pthread_mutex_unlock(&g_bg_lock);
     tail_frame(pos, end);
-    bg_next_now(pos, now);
+    if (!due) return;
+    bg_next_at(pos, due);
+    bg_not_before(pos, due);
 }
 
 /* The tail track: the tail steps that are due (at most ORCH_BG_STEPS_PER_PASS, the rest at the
@@ -1977,6 +2095,7 @@ static void tail_track_run(uint64_t now) {
                 now = start;
                 continue;
             }
+            SEQ_OF(g_bg_queue[pos].anchor_step)->out = 1;
             if (toggle_left_out(&due, TAIL_NR(pos), &end)) {
                 tail_frame(pos, &end); /* the later ones keep their times */
                 continue;
@@ -2031,6 +2150,8 @@ static void tail_track_run(uint64_t now) {
  * get their times; at the start's, the target becomes the current activity, Running or Idle. The
  * next step is due at the next pass. */
 static void step_marker(const orch_step_t *step, uint64_t now) {
+    orch_seq_t *seq = seq_begins(&g_seq[step->start_part], now);
+    seq_waits(g_queue, g_current_step, step->start_part, &seq->since_ms, &seq->planned_ms);
     if (step->type == STEP_ACT_STOP_SWITCHED) {
         tail_anchor(1, now);
         g_stop_done = ORCH_STOP_ALL;
@@ -2201,8 +2322,8 @@ int orch_step_answer(const char *activity, int step, orch_answer_t answer) {
             pthread_mutex_lock(&g_act_lock);
             set_state(g_state);
             pthread_mutex_unlock(&g_act_lock);
-            g_queue[g_wait.i].retried = 1; /* elapsedMs goes on from the first send */
-            g_current_step = g_wait.i;
+            step_again(&g_queue[g_wait.i]); /* elapsedMs goes on from the first send */
+            g_current_step = macro_begin(main_at, g_wait.i);
             g_step_state = ORCH_STEP_DUE;
         } else {
             if (answer == ORCH_ANSWER_ABORT) g_queue[g_wait.i].on_fail = STEP_ON_FAIL_ABORT;
@@ -2222,7 +2343,7 @@ static void main_step_end(size_t i, const step_end_t *end) {
     /* a request that waits takes over: nothing is repaired for it */
     if (failed && !(g_queued_act[0] && at_boundary())) {
         if (step->on_fail == STEP_ON_FAIL_RETRY && !step->retried && retry_allowed(step, end->sent_ms)) {
-            step->retried = 1;
+            step_again(step);
             repair_start(i, end, 0);
             return;
         }
@@ -2272,38 +2393,82 @@ static void main_step_end(size_t i, const step_end_t *end) {
     }
 }
 
-/* The device state leaves main step i out: one frame, and with it go the rest of its macro or of its
- * input menu walk, and the Delay steps after it. The next step is due. */
+/* The device state leaves step i of a queue of n out, and with it the rest of its macro or of its input
+ * menu walk (*walk: the step after them). Once something of its part s has gone out, their hold and delay
+ * stay (*wait). Before that they go, with the Delay steps after them, but for what is left for a device
+ * that was switched on just now (seq_due()): the last Delay step takes as much of it as they had, *wait
+ * the rest. Returns the step that is due after *wait. */
+static size_t steps_left(orch_step_t *q, size_t n, size_t i, const orch_seq_t *s, uint64_t now, size_t *walk, uint32_t *wait) {
+    size_t next = i + 1;
+    uint32_t delays = 0, since, planned;
+    q[i].left_out = 1;
+    *wait = q[i].plan_ms;
+    while (next < n && ((q[i].macro_group && q[next].macro_group == q[i].macro_group) ||
+                        (q[i].input_revision && !q[next - 1].input_end && q[next].input_revision == q[i].input_revision))) {
+        *wait += q[next].plan_ms;
+        q[next++].left_out = 1;
+    }
+    *walk = next;
+    if (s->out) return next;
+    while (next < n && q[next].type == STEP_ACT_DELAY && !q[next].warmup && !q[next].macro_group &&
+           q[next].start_part == q[i].start_part) {
+        delays += q[next].plan_ms;
+        q[next++].left_out = 1;
+    }
+    seq_waits(q, next, q[i].start_part, &since, &planned);
+    *wait = (uint32_t)(seq_due(s, since, planned, now) - now);
+    if (!*wait || !delays) return next;
+    orch_step_t *last = &q[next - 1];
+    char *text = strstr(last->description, "Delay ");
+    last->left_out = 0;
+    last->delay_ms = *wait < delays ? *wait : delays;
+    *wait -= last->delay_ms;
+    if (text) snprintf(text, sizeof(last->description) - (size_t)(text - last->description), "Delay %ums", last->delay_ms);
+    return next - 1;
+}
+
+/* The device state leaves main step i out: one frame for all that goes with it. The next step is due, now
+ * or after the wait that stays. */
 static void main_step_left(size_t i, const step_end_t *end) {
     orch_step_t *step = &g_queue[i];
-    size_t next = i + 1;
-    step->left_out = 1;
-    while (next < g_queue_len &&
-           ((step->macro_group && g_queue[next].macro_group == step->macro_group) ||
-            (step->input_revision && !g_queue[next - 1].input_end &&
-             g_queue[next].input_revision == step->input_revision)))
-        next++;
-    if (step->input_revision && g_queue[next - 1].input_end && !g_dry_run) /* where the menu stands now */
-        config_input_position(step->device_id, step->input_revision, g_queue[next - 1].input_end - 1);
-    while (next < g_queue_len && g_queue[next].type == STEP_ACT_DELAY && !g_queue[next].warmup) next++;
+    size_t walk;
+    uint32_t wait;
+    uint64_t now = get_now_ms();
+    step->on_ms = end->on_ms;
+    size_t next = steps_left(g_queue, g_queue_len, i, &g_seq[step->start_part], now, &walk, &wait);
+    if (step->input_revision && g_queue[walk - 1].input_end && !g_dry_run) /* where the menu stands now */
+        config_input_position(step->device_id, step->input_revision, g_queue[walk - 1].input_end - 1);
     for (size_t k = i; k < next; k++)
         if (g_queue[k].stop_idx > g_stop_done) g_stop_done = g_queue[k].stop_idx;
     step_frame(i, (int)i + 1, end, 0);
     g_current_step = next;
-    g_step_state = ORCH_STEP_DUE;
+    if (wait) main_track_wait(now + wait);
+    else g_step_state = ORCH_STEP_DUE;
     if (g_queued_act[0] && at_boundary()) orch_start_queued();
 }
 
-/* The length of the warm-up step i: when a device's power step was left out, that of the others */
-static uint32_t warmup_ms(size_t i) {
-    uint32_t ms = g_queue[i].warm_ms;
-    int less = 0;
-    for (size_t k = 0; k < i; k++) {
-        if (!g_queue[k].warm_ms) continue;
-        if (g_queue[k].left_out) less = 1;
-        else if (g_queue[k].warm_ms > ms) ms = g_queue[k].warm_ms;
+/* The length of the warm-up step i of a queue: when a device's power step was left out, that of the
+ * others, and what is left of its own (and of the waits between its step and this one) when the Hub has
+ * just switched it on. s: its part; the steps after this one that are left out know of it by up_ms. */
+static uint32_t warmup_ms(const orch_step_t *q, size_t i, orch_seq_t *s, uint64_t now) {
+    uint32_t ms = q[i].warm_ms, waits = 0;
+    int less = 0; /* else as planned: Help takes power steps out of its plan and keeps the whole warm-up */
+    for (size_t k = i; k-- > 0 && q[k].start_part == q[i].start_part;) {
+        waits += q[k].plan_ms;
+        if (!q[k].warm_ms) continue;
+        uint32_t own = q[k].left_out ? wait_rest(q[k].on_ms, q[k].warm_ms + waits, now) : q[k].warm_ms;
+        if (q[k].left_out) less = 1;
+        if (q[k].left_out && q[k].on_ms && q[k].on_ms + q[k].warm_ms > s->up_ms) s->up_ms = q[k].on_ms + q[k].warm_ms;
+        if (own > ms) ms = own;
     }
-    return less ? ms : g_queue[i].delay_ms;
+    return less ? ms : q[i].delay_ms;
+}
+
+/* Sets it: 0 when every device was on */
+static uint32_t warmup_set(orch_step_t *q, size_t i, orch_seq_t *s, uint64_t now) {
+    uint32_t ms = warmup_ms(q, i, s, now);
+    if (ms != q[i].delay_ms) snprintf(q[i].description, sizeof(q[i].description), "Warmup delay %ums", ms);
+    return q[i].delay_ms = ms;
 }
 
 /* Due(i): its command goes out. The delay runs from the end of the send, which blocks for the length
@@ -2312,13 +2477,10 @@ static uint32_t warmup_ms(size_t i) {
  * passed, whichever comes last. */
 static void main_step_send(size_t i) {
     static orch_step_t out; /* one pass at a time (see tail_track_run()) */
-    if (g_queue[i].warmup && warmup_ms(i) != g_queue[i].delay_ms) {
-        g_queue[i].delay_ms = warmup_ms(i);
-        snprintf(g_queue[i].description, sizeof(g_queue[i].description), "Warmup delay %ums", g_queue[i].delay_ms);
-        if (!g_queue[i].delay_ms) { /* every device was on */
-            main_track_next();
-            return;
-        }
+    orch_seq_t *seq = seq_begins(&g_seq[g_queue[i].start_part], get_now_ms());
+    if (g_queue[i].warmup && !warmup_set(g_queue, i, seq, get_now_ms())) {
+        main_track_next();
+        return;
     }
     out = g_queue[i];
     if (!out.retried) g_step_began_ms = get_now_ms();
@@ -2327,6 +2489,7 @@ static void main_step_send(size_t i) {
         main_step_left(i, &end);
         return;
     }
+    if (out.type != STEP_ACT_DELAY && !g_device_job[0]) seq->out = 1;
     if (!toggle_left_out(&out, (int)i + 1, &end) && !send_step(&out, (int)i + 1, 0, &end)) return; /* cancelled */
     uint32_t delay = out.delay_ms ? out.delay_ms : 50;
     if (end.rc == 0 && out.type == STEP_ACT_DEVICE_CMD && out.hold_ms > 0) delay += hw_hold_clamp_ms((long)out.hold_ms);
@@ -2414,7 +2577,7 @@ static int orch_tick_locked(void) {
             repair_go_on();
             return 1;
         }
-        g_current_step = g_wait.i;
+        g_current_step = macro_begin(main_at, g_wait.i);
         g_step_state = ORCH_STEP_DUE; /* once more */
     }
     if (g_step_state == ORCH_STEP_TIMED) {
@@ -2555,6 +2718,8 @@ static void flight_settle(void) {
 static int plan_start(const orch_plan_t *p) {
     if (tail_waiting()) ORCH_LOG("Orch: the steps of the last switch not sent yet are dropped");
     flight_settle();
+    memset(g_seq, 0, sizeof(g_seq));
+    g_seq[0].up_ms = g_seq[1].up_ms = warm_up_ms();
     for (size_t i = 0; i < g_warm_n; i++) g_warm[i].learned = 0; /* the plan was built from it */
     for (size_t k = 0; k < g_hint_built; k++)
         if (g_hint[k].by_state && (g_hint[k].off || warm_find(g_hint[k].device_id) >= 0)) warm_from_state(&g_hint[k]);
@@ -2619,36 +2784,30 @@ static cJSON *step_json(const orch_step_t *step, int switched, const char *left_
     return st;
 }
 
-/* Whether the device state would leave a plan's step out, for the dry runs: *left goes on from step to
- * step of the plan (memset before the first). Only as long as no step before it changes the device. */
+/* What the device state would leave out of a plan now, for the dry runs. Only as long as no step before it
+ * changes the device. */
 typedef struct {
-    char why[ORCH_REASON_MAX];
+    orch_seq_t seq[2];
+    char why[ORCH_REASON_MAX]; /* of the last step left out, also for what goes with it */
     char switched[ORCH_WARM_MAX][32]; /* the devices a step before it switches */
     size_t n;
-    uint16_t macro_group;    /* of the last step left out: the rest of its macro */
-    unsigned input_revision; /* or of its input menu walk */
 } plan_left_t;
 
-static const char *plan_left_out(plan_left_t *left, const orch_step_t *step) {
-    if ((step->macro_group && step->macro_group == left->macro_group) ||
-        (step->input_revision && step->input_revision == left->input_revision)) return left->why;
-    left->macro_group = 0;
-    left->input_revision = 0;
-    if (step->skip == ORCH_SKIP_NO && !step->power_dev[0]) return NULL;
+/* Whether step would be left out itself; *on_ms as state_leaves_out() */
+static int plan_left_out(plan_left_t *left, const orch_step_t *step, uint64_t *on_ms) {
+    if (step->skip == ORCH_SKIP_NO && !step->power_dev[0]) return 0;
     size_t i = 0;
     while (i < left->n && strcmp(left->switched[i], step->device_id) != 0) i++;
-    if (i < left->n) return NULL;
-    if (!step->repair && state_leaves_out(step, left->why, sizeof(left->why))) {
-        left->macro_group = step->macro_group;
-        left->input_revision = step->input_revision;
-        return left->why;
-    }
+    if (i < left->n) return 0;
+    if (!step->repair && state_leaves_out(step, left->why, sizeof(left->why), on_ms)) return 1;
     if (left->n < ORCH_WARM_MAX) snprintf(left->switched[left->n++], sizeof(left->switched[0]), "%s", step->device_id);
-    return NULL;
+    return 0;
 }
 
+/* The plan as a dry run lists it. A step that would be left out now has "notSent", and what goes with it
+ * too: marked in steps as the run does it (steps_left(), warmup_set()). */
 static void orch_format_preview_json(const char *target_id,
-                                     const orch_step_t *steps, size_t count,
+                                     orch_step_t *steps, size_t count,
                                      const orch_bg_step_t *bg_steps, size_t bg_count,
                                      uint32_t switched_at_ms, uint32_t true_end_ms,
                                      char *preview_json, size_t preview_len) {
@@ -2661,14 +2820,30 @@ static void orch_format_preview_json(const char *target_id,
     static plan_left_t left; /* queue lock */
     memset(&left, 0, sizeof(left));
     cJSON *arr = cJSON_CreateArray();
+    uint64_t now = get_now_ms(); /* and when step i would be due */
+    left.seq[0].up_ms = left.seq[1].up_ms = warm_up_ms();
     for (size_t i = 0; i < count; i++) {
-        cJSON_AddItemToArray(arr, step_json(&steps[i], 1, plan_left_out(&left, &steps[i])));
+        orch_step_t *step = &steps[i];
+        orch_seq_t *seq = seq_begins(&left.seq[step->start_part], now);
+        size_t walk;
+        uint32_t wait = 0;
+        if (step->warmup) step->left_out = !warmup_set(steps, i, seq, now);
+        if (!step->left_out && plan_left_out(&left, step, &step->on_ms)) steps_left(steps, count, i, seq, now, &walk, &wait);
+        else if (!step->left_out && step->plan_ms) wait = step->type == STEP_ACT_DELAY ? step->delay_ms : step->plan_ms;
+        if (!step->left_out && step->plan_ms && step->type != STEP_ACT_DELAY) seq->out = 1;
+        now += wait;
+        cJSON_AddItemToArray(arr, step_json(step, 1, step->left_out ? left.why : NULL));
     }
     cJSON_AddItemToObject(pj, "steps", arr);
 
     cJSON *bg_arr = cJSON_CreateArray();
+    uint16_t group = 0; /* of the macro left out last */
     for (size_t i = 0; i < bg_count; i++) {
-        cJSON *st = step_json(&bg_steps[i].step, 0, plan_left_out(&left, &bg_steps[i].step));
+        const orch_step_t *step = &bg_steps[i].step;
+        uint64_t on_ms = 0;
+        int out = (group && step->macro_group == group) || plan_left_out(&left, step, &on_ms);
+        if (out) group = step->macro_group;
+        cJSON *st = step_json(step, 0, out ? left.why : NULL);
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);
         cJSON_AddItemToArray(bg_arr, st);

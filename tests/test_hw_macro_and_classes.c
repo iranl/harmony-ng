@@ -706,8 +706,9 @@ static void test_macro_stop_on_error(void) {
  * on old device states (state_rule.h): "tv 1" is a power on of tv (SR_CMD_*), "av(9) 4 HDMI 1" one of
  * a Combined device through the HomeAssistant device 9 that selects its input HDMI 1 */
 static char s_noted[96];
-static unsigned s_noted_seq, s_undone_seq;
-static unsigned note_sent(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input) {
+static unsigned s_noted_seq, s_undone_seq, s_noted_macro;
+static unsigned note_sent(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
+    s_noted_macro = macro;
     snprintf(s_noted, sizeof(s_noted), "%s%s%s%s %d%s", device, ha_device ? "(" : "", ha_device ? ha_device : "",
              ha_device ? ")" : "", (int)kind,
              !input ? "" : input == sr_input_key("HDMI 1") ? " HDMI 1" : input == sr_input_key("Tuner") ? " Tuner" : " ?");
@@ -727,11 +728,12 @@ static const char *noted(const char *dev, const char *command, int action, const
     ctx.value = v;
     ctx.does = does;
     ctx.does_input = sr_input_key(input);
+    ctx.macro_seq = 42;
     s_noted[0] = '\0';
     ha_send_ctx_t *prev = ha_ctx_push(&ctx);
     hw_device_command_send_action(dev, 0, command, action);
     ha_ctx_pop(prev);
-    if (s_noted[0]) assert(ctx.cmd_seq == s_noted_seq);
+    if (s_noted[0]) assert(ctx.cmd_seq == s_noted_seq && s_noted_macro == 42);
     else assert(ctx.cmd_seq == 0);
     cJSON_Delete(v);
     usleep(100 * 1000); /* the duplicate filter */
@@ -781,6 +783,14 @@ static void test_state_hooks(void) {
     assert(strcmp(noted("tv", "VolumeUp", tap, NULL, 0, NULL), "") == 0);
     assert(strcmp(noted("tv", "VolumeUp", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 4 Tuner") == 0); /* a menu's last key */
     assert(strcmp(noted("tv", "VolumeUp", tap, NULL, SR_CMD_INPUT, NULL), "tv 4") == 0);
+    /* the step knows where its menu walk ends, also when the last key is an input command itself, and
+     * which way its toggle goes; not what a discrete power command does */
+    assert(strcmp(noted("tv", "InputHdmi2", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 4 Tuner") == 0);
+    assert(strcmp(noted("tv", "InputHdmi2", tap, NULL, SR_CMD_INPUT, NULL), "tv 4") == 0);
+    assert(strcmp(noted("tv", "Power", tap, NULL, SR_CMD_ON, NULL), "tv 1") == 0);
+    assert(strcmp(noted("tv", "Flip", tap, NULL, SR_CMD_OFF, NULL), "tv 2") == 0);
+    assert(strcmp(noted("tv", "Power", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 3") == 0);
+    assert(strcmp(noted("tv", "PowerOn", tap, NULL, SR_CMD_OFF, NULL), "tv 1") == 0);
     /* a press counts, the beats and the release of the key do not */
     assert(strcmp(noted("tv", "PowerOn", HW_BTN_ACTION_PRESS, NULL, 0, NULL), "tv 1") == 0);
     assert(strcmp(noted("tv", "PowerOn", HW_BTN_ACTION_REPEAT, NULL, 0, NULL), "") == 0);
