@@ -1170,8 +1170,10 @@ void load_settings_conf(void) {
     g_theme_auto = false;
     g_prefer_theme_icons = false;
     g_snap_rows = false;
-    snprintf(g_theme_day, sizeof(g_theme_day), "light");
-    snprintf(g_theme_night, sizeof(g_theme_night), "dark");
+    /* Light and Dark when they are there (an older update installed them, or the plugin);
+     * the firmware no longer ships them, so otherwise Colourful by day and Classic by night */
+    snprintf(g_theme_day, sizeof(g_theme_day), "%s", theme_available("light") ? "light" : "colourful");
+    snprintf(g_theme_night, sizeof(g_theme_night), "%s", theme_available("dark") ? "dark" : "classic");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
     if (!f) {
         theme_load(DEFAULT_THEME);

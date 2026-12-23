@@ -130,7 +130,8 @@ bool g_clean_wake = false;     /* keeps the panel powered while the screen is of
 bool g_theme_auto = false;
 bool g_prefer_theme_icons = false;
 bool g_snap_rows = false;
-char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
+/* load_settings_conf() picks the day and night defaults from the themes installed */
+char g_theme_day[32] = "colourful", g_theme_night[32] = "classic", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
 int g_timeout_seconds = 10;
