@@ -1,6 +1,6 @@
 # Activity transitions as a state machine
 
-Design document, version 0.12 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.13 (2026-12-23). Status: agreed (roadmap task 3.1, discussion #452),
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar) stand for any device of
 that transport.
 
@@ -35,6 +35,12 @@ reads every state through. The format is in `docs/API.md` 4.6 and 4.6b.
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11), 3.15 (4.1); 4.1 and 4.2 use 5.1 and 9; Home Assistant
 commands (4.3 to 4.6, discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.13, from building 3.6 (all in 5.3): the waits after a skipped step go only as
+long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
+rest of all its waits; a wake key in the device's own power-on sequence is skipped, as section 6 says; where a
+toggle leads, a macro as one command, and a command that never left the Hub; when a `verified`
+step fails at its timeout, and that a toggle is never sent again on a state that is set aside.
 
 Changes in 0.12, decided in the review of #991: a missing answer is not a failure, the step counts
 as `sent` and the sequence goes on; only a refusal goes to Repair (3). RF is not a transport that
@@ -522,13 +528,14 @@ or input command to the device (below):
 |---|---|---|
 | discrete power on | `on` | skipped |
 | discrete power on | `off` or `unknown` | sent |
+| wake key (6) in the device's own power-on sequence | `on` | skipped, as a discrete power on |
 | discrete power off | anything | sent: "everything off" must work even when the state lags the device |
 | power toggle, to turn on | `on` | skipped |
 | power toggle, to turn on | `off` | sent |
 | power toggle, to turn off | `off` | skipped |
 | power toggle, either way | `unknown` | as today (assumed state, Help asks) |
 | input select | already that input, device on | skipped |
-| any other command | anything | sent |
+| any other command, also a wake key in an activity's own sequence | anything | sent |
 
 **State older than the Hub's command.** The Hub keeps, per device and in RAM, two times across
 transitions: of the last power command and of the last input command it sent to it. A power
@@ -551,9 +558,18 @@ power or input command to a device:
 - A state that contradicts it is set aside for 30 s from the command, or until the state has once
   agreed. Set aside means the same as outdated: it counts as unknown, and what the Hub sent
   decides. After that every state counts again.
-- When the Hub cannot tell what the command leads to (a toggle sent while the state was unknown,
-  an input command that no entry of `inputs` names), every state is set aside for 30 s, or until
-  the state changes after the command.
+- A toggle leads where the machine sends it: on in a start, off in a stop. A toggle that a key or
+  an API client sends leads to the opposite of the state; while the state is set aside, to the
+  opposite of what the last power command leads to.
+- When the Hub cannot tell what the command leads to (a toggle of a key while nothing says how the
+  device was, an input command that no entry of `inputs` names), every state is set aside for 30 s,
+  or until the state changes after the command.
+- A macro is one command: its first key that switches the power or selects the input is the time
+  that counts, and later keys that lead to the same place do not make the state old again.
+- A command that surely never left the Hub (no Bluetooth link, a refused connection, a plugin that
+  does not run) changes nothing: the state is judged by the command before it. One that failed on
+  its way (no answer, `HTTP 500`, a plugin's `"ok": false`) can have reached the device, so it
+  counts.
 - Power is judged by the last power command and input by the last input command. While the power
   of a device is set aside, its input is too.
 - For a `bt_link` device, the link going down agrees with a power off, also when the Hub closed
@@ -565,8 +581,11 @@ power or input command to a device:
 | power off | `on`, never `off` since the command | set aside | counts |
 | power off | `off`, then `on` | counts: somebody switched it on | counts |
 | input HDMI 2 | HDMI 1, never HDMI 2 since the command | set aside | counts |
-| toggle, state known before | the same as before | set aside | counts |
-| toggle, state unknown before | any, no change since the command | set aside | counts |
+| toggle that the machine sends to switch on | `on` | counts | counts |
+| toggle that the machine sends to switch on | `off` | set aside | counts |
+| toggle of a key, state known before | the same as before | set aside | counts |
+| toggle of a key 5 s after a power off, state still `on` | `on` (the power off arrived, the toggle too) | counts | counts |
+| toggle, nothing known before | any, no change since the command | set aside | counts |
 
 A device that missed the command is seen as such up to 30 s later; until then the machine does
 what the Hub does today without a state. The 30 s are the time a Bluetooth host needs to drop
@@ -582,14 +601,42 @@ Two gains over assumed state: a device already in the wanted state is left alone
 the user switched off with its own remote is switched on again where assumed state would have
 skipped it. A power toggle with a known state becomes as safe as a discrete command.
 
-A skipped step still counts as done. The `Delay` steps right after it go with it, and a device
-that was already on gets no warm-up wait, as in the device-power job (`docs/API.md` 4.4b); a
-skipped step still emits its
-command event (section 9) with the reason, so automations that follow a button or a step run
-either way. The table applies inside a branch (4.1) as anywhere else. A step of a branch not
-taken is not skipped: it was never part of the run, and gives no command event.
+Both are as good as the source: a device that the user switched off with its own remote while its
+source still says `on` is not switched on by a start until the source has noticed.
 
-After a step, the same state is the `verified` criterion of section 4.
+A skipped step still counts as done, and emits its command event (section 9) with the reason, so
+automations that follow a button or a step run either way. The waits around it:
+
+- A skipped step saves time only while nothing of its sequence was sent: then its own delay and the
+  `Delay` steps after it go. Once a command was sent, every later delay and `Delay` stays: in "TV on,
+  wait 0.5 s, receiver on, wait 3 s, TV input" the TV needs both waits, also when only the receiver
+  was on. The sequence is the stop sequence with the power offs, or the power ons with the start
+  sequence, each with its tail (3).
+- A device that was already on gets no warm-up wait, as in the device-power job (`docs/API.md`
+  4.4b); the others keep theirs.
+- When the Hub itself has just switched a device on (a key of the remote or the API, then the start;
+  or a switch that this one takes over), it can say `on` while it still starts: what is left of its
+  warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
+  It does not matter which device it was, or whether it has a state source: a later step can be for
+  it. No wait gets longer than without the skipped steps.
+- A macro and an input menu walk go as a whole.
+
+The table applies inside a branch (4.1) as anywhere else. A step of a branch not taken is not
+skipped: it was never part of the run, and gives no command event.
+
+After a step, the same state is the `verified` criterion of section 4. The step waits until the
+state agrees, up to its own timeout. Then:
+
+- a value that arrived after the command and contradicts it fails the step, on purpose also while
+  it is set aside: the user asked to be told when the state does not show the result in time. So
+  the timeout has to be longer than the source needs to notice (its poll, or 30 s for a player
+  that is polled);
+- a value received or measured before the command, or no value at all, says nothing: the step has
+  the transport's result, with the reason "device state unknown";
+- a power toggle is never sent again on a value that is set aside: a second toggle would switch
+  the device off again. A `retry` needs a state that counts, read after the toggle, that says the
+  device did not switch;
+- a macro whose last command fails is sent again as a whole.
 
 When an activity selects a device's input via `inputTargets` (API.md 4.6a), an entry of `inputs`
 with a `command` is sent directly, while an entry without one is reached through `inputSwitching`

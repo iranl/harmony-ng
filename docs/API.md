@@ -2139,7 +2139,11 @@ Switches to or starts the target activity sequence.
   device-power job took over) look at the macro's own name; Help (4.11) leaves out a power toggle
   inside a macro, as any other, and asks about it.
   A step that the device state would leave out now (4.6b) is listed with `"notSent"` and the reason
-  (`"already on"`); the real switch looks again when the step is due.
+  (`"already on"`), and so are the rest of its macro and the `Delay` and warm-up steps that go with it;
+  one of these that gets shorter has its new length in `delayMs` and `description`. The `delayMs` of a
+  step that is left out after another one was sent is still waited. `switchedDurationMs`,
+  `trueEndMs` and `relativeOffsetMs` stay those of the whole plan. The real switch looks again when the
+  step is due.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2580,10 +2584,13 @@ Saves activity configuration with start and stop sequence steps.
       `timeout_ms`, 1000 to 120000, 15000 when not set, is how long the step waits for it. The step is over as soon
       as the state shows the condition and its `delay` has passed. The state must count (4.6b): the value a
       device had before the command proves nothing. When the time is over:
-      - the state shows another value: the step has `failed` ("the device state says off", "no Bluetooth
-        link"), and `on_fail` decides;
-      - the source gives no value, cannot see the device, or shows the wanted value but it can be
-        from before the command: nobody knows, so nothing is made up: the result is the transport's (`sent`
+      - the state shows another value, received or measured after the command: the step has `failed` ("the
+        device state says off", "no Bluetooth link"), and `on_fail` decides. This is on purpose also when
+        the source may be late, so take a `timeout_ms` longer than the source needs to notice: more than
+        its poll (often 10 to 30 s), and more than 20 s for `off` on a `bt_link` device, whose link stays
+        open that long;
+      - the source gives no value, cannot see the device, or its value is from before the command or can
+        be: nobody knows, so nothing is made up: the result is the transport's (`sent`
         or `acked`) with the reason "device state unknown", and the sequence goes on. The same at once,
         "no state source", for a device that has lost its state source since the step was saved.
 
@@ -2595,7 +2602,8 @@ Saves activity configuration with start and stop sequence steps.
       (3.5), or a key such as `Home` that is the only thing a `powerOnSequence` powers its device on
       with. A `power_toggle` is sent again only when a device state that counts (4.6b), read after the command,
       says that the device did not switch: the old value counts 30 s after the toggle, so a `verified`
-      toggle needs a `timeout_ms` of more than 30000 for its `retry`. Any other failure is reported, as without the field.
+      toggle needs a `timeout_ms` of more than 30000 for its `retry`. After a toggle that surely never left
+      the Hub the state counts at once. Any other failure is reported, as without the field.
     - A failure is acted on when it is known at the end of the step. A Bluetooth, HTTP or plugin
       command that is refused later than that needs `acked`; without it nothing waits, and the refusal
       still counts in `failedSteps` when it comes before the transition ends. A power command that
@@ -2604,7 +2612,8 @@ Saves activity configuration with start and stop sequence steps.
       5 s is heard, one that never answers changes nothing. The Hub listens for up to 64 replies at a
       time; when all places are taken, a step that does not wait goes without.
     - Of a device macro (4.3), every command has the fields of the step, except that only the last one is
-      `verified`: the state shows the result of the whole macro.
+      `verified`: the state shows the result of the whole macro. When it fails, the whole macro is sent
+      again (`retry`, or the answer to `ask`).
     - Refused with `400`, naming the step (`"startSequence[1]: complete must be sent, acked, timed or
       verified"`): an unknown value; `acked` for a command whose transport confirms nothing (infrared, TCP,
       MQTT, a Bluetooth broadcast, a `BTCommand`); either field on a `Switched` step; `on_fail` on a
@@ -2692,22 +2701,32 @@ without a state source, or whose state is `unknown`, is handled as if there were
 | Step | State | Action |
 |---|---|---|
 | discrete power on (`PowerOn`, class `power_on`) | `on` | left out |
+| wake key (class `wake`, or a key such as `Home`) in the device's own `powerOnSequence` | `on` | left out |
 | discrete power off (`PowerOff`, class `power_off`) | any | sent: "everything off" must work also when the state lags the device |
 | power toggle that is to switch on | `on` | left out |
 | power toggle that is to switch off | `off` | left out |
 | power toggle | `unknown` | as without a state: the Hub goes by what it sent |
 | input (a command an entry of `inputs` names, a menu walk of 4.6a, an option of a Home Assistant input select) | `on` and that input | left out |
-| any other | any | sent |
+| any other, also a wake key in the activity's own sequence | any | sent |
 
-- A step left out counts as done. The `Delay` steps right after it go with it, a macro or a menu walk
-  goes as a whole, and a device that was on already needs no warm-up (the `Warmup delay` step is as long
-  as the longest warm-up of the devices that were switched on). A `verified` step (4.6) is left out only
-  when the state shows its condition too.
+- A step left out counts as done. A macro or a menu walk goes as a whole. A `verified` step (4.6) is left
+  out only when the state shows its condition too.
+- Its own delay and the `Delay` steps after it go with it only while nothing of the sequence has gone out.
+  After the first command that was sent every wait stays, also the delay of a step left out: a wait after
+  "TV on, receiver on" is there for the TV when only the receiver was on. The stop sequence with the power
+  offs is one sequence, the power ons with the start sequence the other, each with its background steps.
+- A device that was on already needs no warm-up: the `Warmup delay` step is as long as the longest warm-up
+  of the devices that were switched on.
+- When the Hub switched a device on a moment ago (a key of a remote or a request, then the start; or a
+  switch that this one takes over), the rest of its warm-up and of all delays and `Delay` steps of the
+  sequence is waited, counted from that command. That holds for any device, with a state source or without.
 - It gives one `activity_progress` frame (10.9) and one `device_command` event (14), both with `result`
   `skipped` and a `reason`: `already on`, `already off` or `already on <input>`. The `Delay` steps that
   go with it give no frame, so step numbers can jump.
 - Help (4.11) and the power request of one device (4.4b) have tables of their own, with the same rules for
   the state.
+- The Hub knows no more than the source: a device switched off with its own remote while its source still
+  says `on` is not switched on by a start until the source has noticed. Start again then, or use Help.
 
 **Which state counts.** A state can be older than the Hub's last command to the device, or still show
 the old value after it (a player that Home Assistant polls every 30 s, a probe that needs two failures,
@@ -2719,12 +2738,17 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 - a state read after the command counts at once when it agrees with the command. One that contradicts it
   counts 30 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
   switched it on);
-- when the Hub cannot tell what a command leads to (a toggle sent while the state was unknown, an input
+- a toggle leads where an activity sends it (on in a start, off in a stop); from a key or an API client,
+  to the opposite of the state, or of the last power command while the state does not count;
+- when the Hub cannot tell what a command leads to (a toggle while nothing says how the device was, an input
   command no entry of `inputs` names), a state counts after 30 s, or as soon as it changes;
+- the commands of a macro that lead to the same place count as one, from the first of them;
 - while the power does not count, the input does not either;
 - the state of a Bluetooth link is live and never older than a command. The link going down agrees with a
   power off;
-- a command that could not be sent changes nothing.
+- a command that surely never left the Hub (no Bluetooth link, a refused connection, a plugin that does not
+  run) changes nothing. One that failed on its way (no answer, `HTTP 500`, a plugin's `"ok": false`) can
+  have reached the device, so it counts.
 
 The times are kept in RAM: after a Hub restart every state counts. The `device_state` event and
 `GET /api/device-state` (13.5) show every state as it comes.
