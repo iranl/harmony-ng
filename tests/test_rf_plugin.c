@@ -35,6 +35,8 @@ uint64_t get_monotonic_ms(void) {
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 bool is_ota_busy(void) { return false; }
+static bool s_blob_busy;
+bool rf_blob_busy(void) { return s_blob_busy; } /* rf_blob.c's: an IR blob being sent */
 bool is_companion_slot(uint8_t slot) { return slot == 6; }
 int http_request_local(int port, const char *method, const char *endpoint, const char *json_body, char *resp,
                        size_t resp_len, int timeout_ms) {
@@ -185,6 +187,15 @@ int main(void) {
           "anything else is refused");
     unlink(good);
     CHECK(rf_plugin_install_start(6, good, "neon") == -2, "a remote without a screen takes no package");
+    /* the remote takes one blob at a time: while an IR blob is sent (rf_blob.c), no package starts */
+    f = fopen(good, "w");
+    if (f) { fputs("x", f); fclose(f); }
+    g_remote_versions[0].theme_api = 1;
+    s_blob_busy = true;
+    CHECK(rf_plugin_install_start(1, good, "neon") == -1 && !rf_plugin_busy(), "an IR blob being sent: busy, nothing starts");
+    s_blob_busy = false;
+    g_remote_versions[0].theme_api = 0;
+    unlink(good);
 
     if (failed) {
         printf("[-] %d check(s) failed\n", failed);

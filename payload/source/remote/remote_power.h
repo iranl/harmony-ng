@@ -13,9 +13,9 @@ extern char g_timezone_str[64];
 void set_backlight_level(int level);
 bool is_remote_docked(void);
 bool remote_gyro_wake_allowed(void);
-/* The power source read now (cradle or USB), for the reboot decision: is_remote_docked() also
- * counts the debounced charging flag, which stays set for seconds after the remote leaves the
- * cradle, and a reboot on battery switches the remote off */
+/* The power source read now (cradle, a computer's USB port or a wall charger), for the reboot
+ * decision: is_remote_docked() also counts the debounced charging flag, which stays set for
+ * seconds after the remote leaves the cradle, and a reboot on battery switches the remote off */
 bool remote_on_external_power(void);
 /* Sets the wall clock (TIME_SYNC from the Hub, the RTC at start) and restarts the screen idle
  * timer with it: that timer runs on the wall clock, so a step would blank the screen at once or

@@ -267,16 +267,17 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37` | `RF_MSG_UI_STATE` | Hub -> Remote | The reported state of commands on the remote's buttons and device rows (ACK'd); only to remotes that report `RF_CAP_UI_STATE` |
-| `0x38`, `0x39` | (reserved) | | Taken by a proposal not on main yet (patykolak's work for #682: the remote's IR emitter); not to be used for anything else |
-| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
+| `0x38`, `0x39` | (reserved) | | Set aside for the remote's IR emitter (#682), which uses the blob frames and `0x43` instead; not to be used for anything else |
+| `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
-| `0x40` | `RF_MSG_BLOB_START` | Hub -> Remote | Remote plugins: start of a blob (a plugin package) (ACK'd); only to remotes that report a theme or plugin API (`payload[10..11]` of the version report) |
-| `0x41` | `RF_MSG_BLOB_CHUNK` | Hub -> Remote | Remote plugins: a 22-byte chunk of the blob, stop-and-wait (ACK'd) |
-| `0x42` | `RF_MSG_BLOB_END` | Hub -> Remote | Remote plugins: end of the blob, SHA-256; the remote installs before it ACKs |
+| `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
+| `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
+| `0x42` | `RF_MSG_BLOB_END` | Both | End of a blob: the first 20 bytes of its SHA-256 (ACK'd); the receiver checks and installs it before the ACK |
+| `0x43` | `RF_MSG_IR_PLAY` | Hub -> Remote | Send one code of the IR config from the remote's own emitter (ACK'd); only to remotes that report `RF_CAP_IR_TX` |
 | `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
@@ -342,8 +343,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   full and `payload[6]` is the library above. Remotes before navigation keys send 7 bytes, and the
   frame is zero-filled, so they read as `0x00`; this firmware sends 12 (`payload[9..11]` below).
   An older Hub does not read it.
-  - `0x01`: reserved for a proposal not on main yet (patykolak's: the remote's IR emitter, #682);
-    not to be used for anything else.
+  - `0x01` (`RF_CAP_IR_TX`, `0x010000`): sends IR from its own emitter: takes the IR blobs and
+    `RF_MSG_IR_PLAY` ("Blob transfer and infrared from the remote").
   - `0x02` (`RF_CAP_UI_STATE`, `0x020000`): the remote stores and acknowledges `RF_MSG_UI_STATE`
     and draws the reported state of commands on its buttons and device rows.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
@@ -353,9 +354,13 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
     (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
     `payload[23]`. Only such a remote gets `2`.
+  - `0x20`: reserved for the long-press vibration (`RF_CAP_KEY_FEEDBACK`, #1058); not to be
+    used for anything else.
+  - `0x40` (`RF_CAP_IR_RX`, `0x400000`): learns IR with its own receiver and sends the code to
+    the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 - `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
 - `payload[9]`: Capabilities, a second bit mask (`RF_CAP9_*`), kept apart as `caps9` (bits
-  `0x01` to `0x08` of `payload[7]` are promised to #682/#351, #875 and #959). The frame is
+  `0x02` and `0x08` of `payload[7]` are promised to #351 and #959). The frame is
   zero-filled, so an older remote sends `0x00`.
   - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
     `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
@@ -789,7 +794,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[0..3]`: Shortened Device ID (4 bytes, null-terminated).
   - `payload[4]`: Command/button index.
   - `payload[5..24]`: First 20 chars of the sanitized label/command name prefix.
-- When `devices.<id>.screen_buttons` exists in the slot's key map, the Hub resolves the button at that index (if its sanitized label matches the prefix) or the first button whose sanitized label matches the prefix, and sends its `command` to its `deviceId`; if nothing matches (or `screen_buttons` is `[]`), it sends nothing (no fallback to `devices.json`). When `screen_buttons` is absent, the Hub falls back to `devices.json` commands in the same way, matching the prefix against each command's name. For a `HomeAssistant` device (5.3) it matches the prefix against the command's `label` too, which is what `RF_MSG_DEVICE_CMD_CHUNK` carried for it: a label is seldom its name (`Toggle` for `PowerToggle`).
+- When `devices.<id>.screen_buttons` exists in the slot's key map, the Hub resolves the button at that index (if its sanitized label matches the prefix) or the first button whose sanitized label matches the prefix, and sends its `command` to its `deviceId`; if nothing matches (or `screen_buttons` is `[]`), it sends nothing (no fallback to `devices.json`). When `screen_buttons` is absent, the Hub falls back to `devices.json` commands in the same way, matching the prefix against each command's name. For a `HomeAssistant` device (5.3) it matches the prefix against the command's `label` instead (its name when it has none), which is what `RF_MSG_DEVICE_CMD_CHUNK` carried for it: a label is seldom its name (`Toggle` for `PowerToggle`).
 
 #### `RF_MSG_DEVICE_CMD_REQUEST` (`0x16`)
 - Remote transmits for a screen button (bit 0 of the flags byte set; `rf_send_screen_button_press()`):
@@ -815,15 +820,14 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - `RF_MSG_OTA_START` (`0x22`, ACK'd): `payload[0..3]` image size, `payload[4..5]` chunk count for the stop-and-wait transfer (22-byte chunks), `payload[6..9]` CRC32 of the image (identifies a checkpoint). The remote's ACK: `payload[1]` status (`0x02` battery under 40 % and not charging, `0x03` cannot write, also when `/tmp` has no room for the image or the image size is outside 1..1,441,770 bytes, `RF_OTA_MAX_BYTES` = 65535 chunks of 22 bytes), `payload[2..3]` the 22-byte chunk to resume from (checkpoint made by a stop-and-wait transfer), `payload[4]` = `0xF1` (`RF_OTA_WINDOWED`) if the remote supports the windowed transfer, `payload[6..7]` the 26-byte chunk to resume from (checkpoint made by a windowed transfer). A remote cannot continue a checkpoint with the other kind of frames; it starts over. Before `RF_MSG_OTA_START` the Hub sets its CC2544 to power mode `0x30` (section 4.2) and sends up to 4 `RF_MSG_WAKE` frames; it then sends `RF_MSG_OTA_START` up to 10 times (1 s wait for the ACK, 0.8 s pause). The remote sets its own radio to `0x30` when it accepts the frame, and leaves OTA mode (keeping its checkpoint) after 60 s without a frame.
 - Stop-and-wait transfer (`RF_MSG_OTA_CHUNK` `0x23`): `payload[0..1]` chunk index, `payload[2]` length, `payload[3..24]` up to 22 data bytes. The Hub asks for an ACK on every 4th chunk and waits for it (15 retries with backoff and CC2544 wake pulses), 15 ms between chunks. About 20 chunks/s (440 B/s) on a Harmony Ultimate. Used for remotes that do not announce `0xF1`.
 - Windowed transfer (remote announced `0xF1`): the Hub streams **OTA data frames**, which have no message type: like Logitech's own HOT continuation packets they use the header byte `0x60`: `12 <slot> <0x60 | idx[3:0] | ack> <idx[11:4]> <data[26]>` (30-byte Hub frame; the remote reads it as `20 <pipe> 12 <slot> <hdr> <idx[11:4]> <data[26]>`). `ack` = `0x10` asks for an ACK; the chunk index is 12 bits and the remote completes it from the chunk it expects next; the last chunk is shorter (the remote knows the image size). Every ACK carries the remote's contiguous chunk count in `payload[2..3]` and `0xF1` in `payload[4]`. The Hub streams with 3 ms between frames (the Hub's CC2544 queues 8 and drops frames beyond that; at 2 ms a Harmony Elite still lost frames in bursts and the transfer took twice as long), asks for an ACK every 16th chunk without waiting, stays at most 64 chunks ahead of the contiguous count, and resends from that count when it has not advanced for 300 ms (go-back-N). It gives up (resumable) after 20 s without progress. A remote accepts these frames only while in OTA mode. Measured on a Harmony Ultimate at 2 ms: about 250 frames/s, 6.5 KB/s, the 667 KB image in about 100 s.
-- `RF_MSG_OTA_END` (`0x25`, ACK'd): `payload[0]` = `0x01`, `payload[1..20]` first 20 bytes of the image's SHA-256. The remote checks it has every chunk (`0x05` otherwise) and that the image was written to `/tmp` (`0x03` otherwise), verifies the digest (`0x06` on mismatch, and also when `payload[0]` is not `0x01`: an image is never installed without the digest; Hubs send it since v2.0.0), checks that the unpacked `remote_ui` is an ELF file (`0x05` otherwise), installs (`0x07` when the image is good but cannot be put in place, for example no space left on `/data`, or a shared-library build that does not start there: the current binary is kept, and after the shared-library image the Hub sends the static one at the next update) and then reboots when it is on the cradle or on USB power; on battery it starts the new `remote_ui` in place instead (a reboot on battery switches the remote off), and a changed boot script applies at the next boot. The ACK comes after the install, so the Hub sends the same frame (same sequence number) up to 3 times, waiting 6 s each; a remote that already took it ignores the others. A remote whose checkpoint holds every chunk (its OTA_END was lost) answers OTA_START with the chunk count as the resume chunk, and the Hub then sends only OTA_END.
+- `RF_MSG_OTA_END` (`0x25`, ACK'd): `payload[0]` = `0x01`, `payload[1..20]` first 20 bytes of the image's SHA-256. The remote checks it has every chunk (`0x05` otherwise) and that the image was written to `/tmp` (`0x03` otherwise), verifies the digest (`0x06` on mismatch, and also when `payload[0]` is not `0x01`: an image is never installed without the digest; Hubs send it since v2.0.0), checks that the unpacked `remote_ui` is an ELF file (`0x05` otherwise), installs (`0x07` when the image is good but cannot be put in place, for example no space left on `/data`, or a shared-library build that does not start there: the current binary is kept, and after the shared-library image the Hub sends the static one at the next update) and then reboots when it is on external power (cradle, USB port or wall charger); on battery it starts the new `remote_ui` in place instead (a reboot on battery switches the remote off), and a changed boot script applies at the next boot. The ACK comes after the install, so the Hub sends the same frame (same sequence number) up to 3 times, waiting 6 s each; a remote that already took it ignores the others. A remote whose checkpoint holds every chunk (its OTA_END was lost) answers OTA_START with the chunk count as the resume chunk, and the Hub then sends only OTA_END.
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: not implemented yet.** This is the format the Hub and the touchscreen remotes take for
-`HomeAssistant` devices (docs/API.md 12.2, 12.3); the Hub and `remote_ui` follow in their own
-changes. Until then no remote reports `RF_CAP_HA_DEVICES` and no remote gets these devices
-(docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on every remote, because
-the Hub sends the command.
+**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
+`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
+that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
+buttons bound to them work on every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -931,7 +935,7 @@ Hub -> remote, outside the config push (ACK'd):
 - `payload[0]`: `0x01` the bridge is connected, `0x00` it is not (`connected` of
   `GET /api/ha-bridge`, docs/API.md 12.6).
 - `payload[1..16]`: The icons chosen on the Hub for Home Assistant (a setting of the Hub's web
-  app; its route comes with the Hub's change, in docs/API.md 12.6), 8 icon ids, 16-bit
+  app, `/api/ha-bridge/icons`, docs/API.md 12.6), 8 icon ids, 16-bit
   little-endian: the "Home Assistant" row, then the groups `light`, `switch`, `input_boolean`,
   `cover`, `fan`, `media_player`, `scene`. An id is a stock icon's, or a custom icon's (`0x8000`
   set) whose image the Hub sends before, as for any custom icon; `0` keeps the remote's own icon.
@@ -1063,8 +1067,8 @@ for `RF_MSG_HA_BRIDGE`, and it builds a frame from the latest state when it send
 each resend (with a new sequence number when the content changed, so a late ACK of the older
 content does not count for it). So a newer state replaces one still waiting, and at most one frame per device is
 pending. At most one `RF_MSG_HA_BRIDGE` or `RF_MSG_HA_STATE` is in flight per slot, the bridge's
-first. A slot gets neither while a push or an RF OTA runs to it: they stay pending and go after
-it.
+first. A slot gets neither while a push, an RF OTA or a blob transfer (below: the IR tables, a remote
+plugin) runs: they stay pending and go after it.
 
 The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
 page changes), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
@@ -1074,13 +1078,71 @@ the next push. Before its first push since `hub_rf` started a remote gets every 
 that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
 `hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
 [{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
-"input": null}]}`, at most once a second per device, docs/API.md 13).
+"input": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
+(after its start, or some seconds after a post that failed) the first post also has `"all"`, the
+ids of all of them (`{"all": ["11", "13"], "devices": [...]}`): `hub_rf` drops the devices it does
+not name.
 
 #### Cost
 Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two frames for the
 group, up to four for the area, and the frames of the long labels and options. Ten devices of
 six commands with short labels add about 30 frames, under half a second of a streamed push. A
 change of a device's state is one `RF_MSG_HA_STATE` per remote.
+#### Blob transfer and infrared from the remote (`0x40`..`0x43`)
+A Harmony Elite or Ultimate has its own IR emitter. A device or command whose IR port mask has
+bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the Hub.
+
+- **Capabilities.** `payload[7]` of `RF_MSG_VERSION_REPORT` (the third capability byte, 4.x):
+  `0x01` (`RF_CAP_IR_TX`) the remote sends IR, `0x40` (`RF_CAP_IR_RX`) it learns IR. The remote now
+  sends 12 bytes (5.1). Both bits only on Linux 6.18 with the device open.
+- **Blobs.** One transfer for every large piece of data, shared with the remote plugin packages
+  (docs/REMOTE_PLUGINS.md): the same frames and statuses for every kind. The plugin packages have
+  their own receiver and sender for now (`remote_plugin.c`, `rf_plugin.c`), the IR kinds theirs
+  (`remote_blob.c`, `rf_blob.c`): the remote sends a START to the one of its kind, and refuses a
+  START with `0x01` (busy) while the other has a blob open; the Hub starts no transfer of one
+  while the other runs. Kinds (`RF_BLOB_KIND_*`): `0x01` a remote plugin package (`tar.gz`),
+  `0x02` the IR protocol table (`ir_tables.h`, `HIRT` 1), `0x03` the remote's IR config
+  (`ir_remote_config.h`, format 1, its own config version in byte 1), `0x04` a learned code (raw
+  timings as text, remote to Hub). Formats: `0x01` `tar.gz`, `0x02` raw (the IR kinds: the data
+  names its format; a wrong one fails at the install).
+  - `RF_MSG_BLOB_START` (ACK'd): `[0]` kind, `[1]` format, `[2..5]` size (LE, at most 1 MB),
+    `[6..9]` CRC-32 of the blob (LE); size and CRC name the transfer for a resume. ACK
+    `payload[1]` status (`RF_BLOB_*`): `0x00` send it, `0x01` busy (an update, another blob),
+    `0x03` no room, `0x04` too large, `0x05` kind or format not taken here (a stock kernel, no IR
+    emitter), `0x08` the receiver holds this blob already (same size and CRC: nothing follows; the
+    protocol table is sent once this way). With `0x00` a remote puts `0xF1` (`RF_OTA_WINDOWED`) in
+    `payload[4]` and the windowed chunk to resume from in `payload[6..7]`, the 22-byte chunk to
+    resume from in `payload[2..3]`.
+  - The data: the windowed OTA data frames (5.2: 26 bytes each, 3 ms apart, an ACK asked every 16th
+    chunk, go-back-N; the remote takes them while a blob is open), or `RF_MSG_BLOB_CHUNK` frames,
+    stop-and-wait: `[0..1]` chunk index (LE), `[2]` length 1..22, `[3..24]` the bytes; each ACKed
+    with the contiguous chunk count in `payload[2..3]` and `0xF1` in `payload[4]`.
+  - `RF_MSG_BLOB_END` (ACK'd): `[0]` `0x01` (SHA-256), `[1..20]` the first 20 bytes of the blob's
+    SHA-256. The receiver checks it has every chunk, the size, the CRC-32 and the digest (`0x06`
+    otherwise, a partial blob is kept for the resume), installs it, then ACKs: `0x00`, or `0x07`
+    with the reason in `payload[2]`. The Hub sends END up to 3 times, 8 s each; a repeat after the
+    install gets the same answer.
+  - Remote to Hub (kind `0x04` only, at most 16 KB): the same frames, stop-and-wait chunks only.
+  - The Hub pushes the protocol table (only when the IR config has codes; about 65 KB once, then
+    `0x08`) and the IR config after every config push to a remote with `RF_CAP_IR_TX`, in power
+    mode `0x30`. The remote keeps both in `/data/ir` outside the update.
+- **IR config.** Every IR command bound to the remote, as the code the Hub would send (a Harmony
+  keycode, Pronto or a learned raw code) with the device's `pressMinRepeats`, the header's
+  repeat count and whether a hold repeats. Bindings say which code a key sends by itself: hard keys
+  per activity (as the Hub resolves them with no layer on; a key that any layer binds is left to
+  the Hub), on-screen buttons and favourites per activity, device pages per device. Bindings with a
+  long or double press, a value, a plugin or another transport are left out.
+- **Key frames.** A remote that sent the code itself sets `0x40` (`RF_FLAG_IR_SENT`) in the frame
+  flags of `RF_MSG_BUTTON_PRESS`, `RF_MSG_DEVICE_CMD_REQUEST` and `RF_MSG_DEVICE_CMD_INDEX`, and
+  `0x80` (`RF_FLAG_IR_TOGGLE`) for the toggle bit it used. The Hub then does not ask a remote for
+  that command; its own outputs (when the command has them too) send the same toggle bit.
+- **`RF_MSG_IR_PLAY` (`0x43`, ACK'd).** For a command the Hub starts (an activity step, the app,
+  a key of a remote without the IR config): `[0]` IR config version, `[1..2]` code index (LE),
+  `[3]` action (`0` tap, `1` press, `2` release), `[4]` toggle bit `0`/`1`, `0xFF` the remote's
+  own. ACK status: `0x00` sending, `0x01` another IR config version or no such code (the Hub pushes
+  the config again), `0x02` failed, `0x03` busy. A remote that does not answer is woken once with
+  `RF_MSG_WAKE`. The Hub asks the remote that started the running activity, else the remote heard
+  last. A press repeats on the remote until its release, 60 s at most.
 
 #### Remote plugins: blob transfer (`0x40`..`0x42`), `RF_MSG_PLUGIN_CTRL` (`0x44`), `RF_MSG_PLUGIN_DATA` (`0x45`)
 docs/REMOTE_PLUGINS.md describes the packages; these frames carry them. Only a remote that reports

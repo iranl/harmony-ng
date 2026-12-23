@@ -27,6 +27,9 @@
 uint8_t g_tx_seq = 0;
 bool is_ota_busy(void) { return false; }
 void *config_push_worker(void *arg) { (void)arg; return NULL; }
+int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
+int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
+void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void record_config_diff(int slot, const char *old_json_str, cJSON *norm) { (void)slot; (void)old_json_str; (void)norm; }
 void rf_config_version_bump(void) {}

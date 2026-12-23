@@ -276,6 +276,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
     escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
     the field (a save there replaces the network).
+  - `eth_trial`: only while the Hub tries a new fixed address, or after it gave one up (8.3, "Trial of
+    a fixed address"): `{"state": "trying", "ip": "192.168.1.100"}`, or `{"state": "reverted", "ip":
+    "192.168.1.100", "reason": "no_answer"}`. `reason`: `no_answer`, `in_use` (another device has the
+    address) or `interrupted` (the Hub restarted during the trial). `reverted` stays until the next
+    save or restart. An older Hub does not report the field.
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -942,6 +947,34 @@ Returns running version, commit hash, build date, architecture, and whether an u
   again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
   there is room (for example with the data on a USB stick). An update that would not fit anyway
   removes nothing.
+  **Going back by itself** (`/data/harmony/update_trial.sh`): an installed update is on trial until
+  `hub_daemon` answers `/health`, `hub_rf` answers on its local port and `hub_btstack` runs, all for
+  2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
+  update and are not turned off. If that has not happened 10 minutes after the services started, or
+  at the start after three starts without it, the Hub puts the previous programs, scripts and
+  settings back and starts them. Changes made to the settings during the trial are lost then: a
+  setting that was added goes, an access token or account that was removed and a password that was
+  changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
+  again. The running activity and the record of the apps on the remotes stay, and the remotes get
+  their configuration again. The web UI, the network settings (Wi-Fi, Ethernet), plugins, and the
+  Linux 6.18 kernel and root file system stay as they are. During the trial the previous files are
+  in `/data/harmony/update_prev` (hard links: beyond the update's own room it takes only the
+  settings and 64 KB kept for going back), and `update_state` is `idle`. Every update is refused
+  then (`failed`), with two exceptions: the version on trial when its kernel was not written or
+  its update was cut, and any version while the kernel is incomplete and nothing watches the trial,
+  as that Hub must not restart. When there is no room to go back, the new version stays,
+  `/tmp/harmony-init.log` says so, and any update can be installed: over SSH or from a PC when it is
+  `hub_daemon` that does not run, as there is no web UI then. The Hub does not try again later, as
+  that would replace the settings changed since. The version that came back is not on trial, and the Hub installs nothing
+  by itself, so it never goes back and forth. An update cannot go back when it crosses to another
+  platform, or when the previous files or the settings could not be kept (no room): it is installed
+  all the same, and its output or `/tmp/harmony-init.log` says so.
+
+  `update_rolled_back` is there after the Hub went back, until an update succeeds:
+  `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not
+  work, `to` the one that runs again, `reason` the service that was not up, `restarts` (one kept
+  restarting) or `starts` (three starts without success). `version` is still offered
+  (`update_available`): a client should say what happened rather than offer it as new.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates
@@ -1286,7 +1319,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `mqttPulseMs`. A device never has `controlPort` and `mqttEnabled` together;
   - HTTP and TCP (`type` exactly `HTTP` or `TCP`, see 3.9): no `controlPort`, commands without
     `port` and `repeats`; instead `netHost`, `netPort`, `netTls`, `netTlsVerify`, `netTimeoutMs`,
-    and for HTTP `httpHeaders`, `httpAuthType`, `httpUser`. `httpPassword` and `httpToken` are
+    for TCP `tcpCloseDelayMs` when it is set, and for HTTP `httpHeaders`, `httpAuthType`, `httpUser`. `httpPassword` and `httpToken` are
     always sent as `""`, with `"hasHttpPassword": true` / `"hasHttpToken": true` when one is
     stored. Commands carry `keyCode` `HTTP:<name>` with `httpMethod`, `httpPath`, `httpBody`,
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
@@ -1378,7 +1411,8 @@ valid icon name ..."`).
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
 name or IP address: letters, digits, `.`, `-`, `_`, `:`), `netPort` (1 to 65535; an HTTP device
 without one uses 80, or 443 with TLS), `netTls` (bool), `netTlsVerify` (`verify`, the default,
-`pin` or `insecure`), `netTimeoutMs` (500 to 15000, default 3000), and for HTTP `httpHeaders`
+`pin` or `insecure`), `netTimeoutMs` (500 to 15000, default 3000), for TCP `tcpCloseDelayMs`
+(0 to 1000, default 0; 0 is not stored; see 3.9), and for HTTP `httpHeaders`
 (at most 8 `{"name", "value"}`; not `Host`, `Connection`, `Content-Length`,
 `Transfer-Encoding`), `httpAuthType` (`none`, `basic` or `bearer`), `httpUser`, `httpPassword`,
 `httpToken`. An empty or missing `httpPassword` / `httpToken` keeps the stored one, but only while
@@ -1387,7 +1421,7 @@ secret (send it again). Only the credentials of the chosen `httpAuthType` are ke
 and `httpPath` (with its query) are not secret: `GET` returns them as stored, so put a key in
 `httpToken` or `httpPassword`, not in a header or the path. `netHost` cannot be the Hub itself
 (`localhost`, `127.x`, `::1`) or start with `-`. With `netTlsVerify` `verify` the device must
-speak TLS 1.2; `pin` and `insecure` also accept TLS 1.0 and 1.1. A host, port, timeout, verify mode, auth type
+speak TLS 1.2; `pin` and `insecure` also accept TLS 1.0 and 1.1. A host, port, timeout, close delay, verify mode, auth type
 or header that cannot be used (a header name with a space, a value with CR or LF) is refused with
 `400`. The HTTP/TCP choice comes before the MQTT and Bluetooth guesses (only a plugin wins over
 it). The command fields are saved with `POST /api/command-save` (3.5) or a `commands` list.
@@ -1796,6 +1830,16 @@ device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Typ
 `text/plain`). Redirects are not followed. A command may carry its own `httpHeaders` (a
 `SOAPACTION` per action): they are sent first, and a device header of the same name is left out
 (8 headers in all).
+
+A TCP device closes the connection right after the write. Some devices drop a command when the
+close follows it at once (a Sony receiver on port 33335 does, harmony-ng#884): `tcpCloseDelayMs`
+(1 to 1000) keeps the connection open that long after the write, or until the device sends
+something back or closes, whichever comes first. The send queue does not wait for it: the next
+command, for this device or another, goes out at once. A command for the same device while its
+connection is still open is written on that connection, and the delay starts again from it, so a
+burst of key presses goes over one connection, closed that long after the last. Plain TCP only: a
+device with `netTls` closes at once. `POST /api/device-net-test` already waits for the answer and
+does not hold the connection; it and a connection check first close one held for the device.
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate
@@ -3175,6 +3219,36 @@ Behaviour:
   `ir_capture` event (10.13c) to WebSocket clients, and the retained MQTT `<base>/hub` is
   published again with it, whoever made the change (REST, WebSocket, MQTT).
 
+### 5.2b Infrared from a Screen Remote ("RF remote")
+A Harmony Elite or Ultimate running Harmony-NG on Linux 6.18 can send IR from its own emitter
+and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` per remote).
+
+- **Output.** Bit `0x80` (128) of a device's `controlPort` or a command's `port` is the
+  "RF remote" output: such a command goes out from a screen remote. It can be on with the Hub's
+  outputs (bits 0 to 6) or alone. Codes sent as they are (`POST /api/pronto-blast`, raw codes)
+  take only the Hub's outputs. When a key of a remote that holds the command is pressed, that
+  remote sends it at once; otherwise (an activity step, the app, the API) the Hub asks the remote
+  that started the running activity, else the one heard last. A command bound only to
+  "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
+- `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
+  `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
+  `unreachable`, `502` `failed`, `409` `busy`.
+
+#### `GET /api/ir-learned` (admin)
+Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
+(`/data/harmony/learned_ir.json`):
+```json
+{"ok": true, "codes": [{"id": "l19b4c2f1a20", "slot": 2, "learnedAt": 1766400000, "code": "F9470P0156S00ABP0015S..."}]}
+```
+Save one to a device with `POST /api/command-save` (as its `raw`). The event `ir_learned`
+(`{"id","slot"}`, WebSocket and MQTT `ir/learned`) says a new one came in.
+
+#### `DELETE /api/ir-learned/<id>` (admin)
+Takes one code out. `404` when there is none with this id.
+
+`POST /api/ir-learned` is `hub_rf`'s (loopback only): `{"slot":2,"code":"F..."}`.
+
 ## 6. Bluetooth Stack & HID
 
 ### 6.1 Bluetooth Status
@@ -3585,6 +3659,10 @@ An older `hub_daemon` ignores these lines.
   no hosts), or answers `link_sync`: its process id, the protocol version (1), the sequence
   number, and every host's link.
 
+With more than one Bluetooth adapter (6.10) every `HELLO` and link event ends with
+` inst=<id>`, the adapter of the `hub_btstack` that sent it; with one adapter the lines are as
+above. An older `hub_daemon` ignores the extra word.
+
 `<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
 the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
 datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
@@ -3626,6 +3704,50 @@ activity steps and `"live": true` presses never wait for a reply: they run on pa
 stop, and the reply only reaches the log. The step that closes a Bluetooth host's link after its
 power-off step stays in `hub_daemon`'s orchestrator, and the wake key keeps its 1.5 s: both
 unchanged.
+
+### 6.10 More than one Bluetooth adapter
+
+A Hub or a Linux box can use more than one Bluetooth adapter at once: the Hub's own CSR chip and a
+USB dongle, for example. One `hub_btstack` runs per adapter (an *instance*); each job goes to one
+of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
+
+```json
+{"adapters": [
+   {"id": "default", "addr": "00:1A:7D:DA:71:13", "label": "Internal"},
+   {"id": "usb1", "addr": "00:1B:DC:0F:AA:01", "hci": "hci1", "label": "CSR dongle"}],
+ "roles": {"ble_remote": "default", "hid_host": "usb1", "page": "usb1", "adv": "default"}}
+```
+
+- `id`: 1 to 8 of `a-z` and `0-9`, unique, up to four adapters. One must be `default`: its
+  instance keeps every file of a Hub with one adapter (link keys, default host, sockets), so the
+  pairings made before the file existed stay with it.
+- `addr`: the adapter's address, how `hub_btstack` finds its `hciN` (USB adapters do not always
+  come up in the same order). `hci` (`"hciN"` or `N`) is used when `addr` is left out or no
+  adapter has it, unless that `hciN` has another address. A named adapter that is not found is
+  never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
+  `BT_HCI_DEV` in the environment still wins over both.
+- `roles`: the adapter of each job. `ble_remote`: the Bluetooth LE remote (scan, pairing, its
+  keys). `hid_host`: the Hub as the keyboard, mouse or PS3 remote of hosts. `page`: `bt_page`,
+  waking a console with its controller's address (it needs a CSR, Broadcom, Cypress or Infineon
+  chip). `adv`: `adv` and `adv_listen`. A role left out goes to `default`.
+- A Bluetooth device in `config/devices.json` can name its own adapter with `"btAdapter": "<id>"`,
+  and the remote in `bt_remote_map.json` with `"remote": {"btAdapter": "<id>"}`; it wins over the
+  role. An id that is not an adapter is ignored. A host's link key belongs to the adapter it
+  paired with: a host moved to another adapter is paired again.
+
+No file, a file that is not valid (`hub_btstack` logs why) or a file with one adapter:
+one `hub_btstack`, on `hci0`, exactly as before.
+
+`hub_btstack --instance <id>` (or `BT_INSTANCE=<id>`) runs one adapter; without it, `default`.
+`hub_btstack --list-instances` prints the configured ids, one per line. An instance other than
+`default` keeps its own copy of each file: `-<id>` before the extension in `/tmp`
+(`/tmp/hub_btstack-usb1.sock`, `/tmp/hub_btstack_status-usb1.json`, `/tmp/bthid_input-usb1`,
+`/tmp/hub-btstack-usb1.log`) and `/data/harmony/bt/<id>/` for the files of `/data/harmony`
+(`btstack_keys.tlv`, `bthid_host_target`, `bt_host_profiles`, `bt_remote_target`,
+`bt_bd_addr.conf`). An instance only reconnects the hosts routed to it, and only the instance
+with the BLE remote looks for it. With more than one adapter the status file (6.1) also has
+`instance`, `hci`, `addr` (the controller's address), `manufacturer` (its company id, `-1` before
+the controller is up) and `roles` (a list), and the replies say whose they are (6.9).
 
 ---
 
@@ -4659,7 +4781,9 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
     "apply": "apply"
   }
   ```
-- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`, with `"trial_seconds": 120` when the save brings a new fixed address: it is tried first (below).
+- **Trial of a fixed address**: a save whose mode, address, netmask or gateway is a new fixed one keeps the previous settings beside the new ones. The new ones are tried when they are applied, or at the next boot after a save without `apply` (until then the Hub goes on with the previous ones). The address is kept as soon as the gateway answers from it, or a device of the network opens a connection to the Hub there (any request, also one without a login; the Hub itself does not count). Without either in 2 minutes, the Hub goes back to the previous settings, all of them, by itself. Without `eth_gateway` only a connection keeps the address. An address another device already uses is given up at once. A Hub that restarts or loses power during the trial starts with the previous settings. A client needs to do nothing: `eth_trial` in `GET /api/network-status` (1.5) tells the result. `dhcp` mode is not tried.
+- **Response `409`**: an address is on trial (`"The Hub is trying a new address, try again in a few seconds"`). Nothing is saved.
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
@@ -4679,7 +4803,8 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `bundle` (Full JSON snapshot of devices, activities, settings, MQTT, network, mappings, keys:
     one object with `version` (1), `timestamp`, one member per target below whose file exists,
     under the target's name (`devices`, `activities`, `settings` and `mqtt` are always there, empty
-    when the file is missing) and `hub_id` when the Hub has that file. The passwords and keys are
+    when the file is missing), `hub_id` when the Hub has that file and `ha_icons` (the icons chosen
+    for the Home Assistant levels, 12.6) when there are some. The passwords and keys are
     left out unless the request asks for them ("Secrets" below); with them it also has `wifi`,
     `auth`, `users`, `bt_host_profiles` (what each Bluetooth host paired the Hub as, text) when
     they exist, and `btstack_keys`, the Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
@@ -4808,7 +4933,7 @@ file, give the device another id in the file (and in the sections that name it),
   refuse refuses the import (`400`, `"Import refused, nothing was changed: device 3: inputs[1]
   \"X\": command \"Nope\" is not a command of the device"`); a valid list is stored in its checked
   form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
-  `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout` and `users` JSON objects
+  `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout`, `users` and `ha_icons` JSON objects
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
   different numbers from 1 to 6 (written as `a b c d e f`). A `users` section that turns
   authentication on (`auth_enabled` true or missing) must hold an admin account with a password or
@@ -5781,7 +5906,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/ha-bridge/icons`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
@@ -5925,10 +6050,10 @@ the frame size, the ping, the gate for the other writers, and who may send to th
 catalog (12.2), the exported devices with the rules for the other writers and the removals
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
-`HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none announces the
-capability yet), and a change of them alone starts no remote sync. The fixed `value` of 4.6 and
-the key maps (12.4 "Fixed values in bindings") is implemented too. Not yet: the remote capability
-filter (12.3 "Remotes"), which follows in step 2 of #351. The capability `ha_bridge`
+`HomeAssistant` devices are kept off port 8088 (1.12) and off every remote that does not report
+`RF_CAP_HA_DEVICES` (12.3 "Remotes"; `remote_ui` follows in its own change), and a change of
+them alone asks for a sync only when a remote takes them. The fixed `value` of 4.6 and
+the key maps (12.4 "Fixed values in bindings") is implemented too. The capability `ha_bridge`
 (`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work
 (discussion #461); only firmware 4.x (Linux 6.18) has it. The rules are stated here in full; #351
 holds the reasons, and `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes
@@ -6105,9 +6230,8 @@ always the whole catalog: what it does not list is no longer exported.
     standard name where one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
     `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
-    from step 2 of the roadmap on: the RF config push sends it to a remote that reports
-    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today these
-    devices are not sent to the remotes at all.
+    too: the RF config push sends it to a remote that reports `RF_CAP_HA_DEVICES`
+    (docs/HARMONY_RF_PROTOCOL.md 5.3).
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
     (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
@@ -6296,8 +6420,8 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   the export; it is one of the references that keep it (above). `command-delete` removes it.
   It is sent through that device, with its rules.
 - **Remotes.** A remote without the Home Assistant capability (`RF_CAP_HA_DEVICES`, bit `0x04`
-  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3, not
-  implemented yet) gets no `HomeAssistant` devices in its Devices list and in activity device
+  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3)
+  gets no `HomeAssistant` devices in its Devices list and in activity device
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
   command. A change that touches only `HomeAssistant` devices starts no sync for those remotes.
 - `config_changed` (10.10) is emitted after a catalog that changed something.
@@ -6564,6 +6688,23 @@ removed at once, the others stay with `exported: false` until their references a
 none is kept, it also clears `haRetiredIds` (12.2); `haNextId` stays. The next instance to send
 a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
+
+`GET /api/ha-bridge/icons` (every role) and `POST /api/ha-bridge/icons` (admin): the icons the
+touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant:
+
+```json
+{"icons": {"homeassistant": "home.png", "ha_light": "bulb_on.png", "ha_cover": null}}
+```
+
+- The keys: `homeassistant` (the "Home Assistant" row), then the groups
+  `ha_light`, `ha_switch`, `ha_input_boolean`, `ha_cover`, `ha_fan`, `ha_media_player`, `ha_scene`.
+- A value is the file name of an icon of the Hub's lists (`GET /api/icons`, a custom icon), 5 to 63
+  characters ending in `.png`; `null` or `""` goes back to the remote's own icon. A key not named
+  stays as it is.
+- Answer, for both: `{"ok": true, "icons": {...}}` with the icons chosen. `400` for another key, a
+  name that is not one, or a body without `icons`; `500` when the file cannot be written.
+- The Hub keeps them in `/data/harmony/config/ha_icons.json` and sends them to the remotes at once
+  (`RF_MSG_HA_BRIDGE`, docs/HARMONY_RF_PROTOCOL.md 5.3).
 
 An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that
 the place is free from the `ha_bridge` event the forget sends, whose `instance` is `null`; the

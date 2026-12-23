@@ -10,7 +10,12 @@ import type {
 } from '../../../lib/services/types';
 
 /** The Hub's bounds (docs/API.md 3.9). */
-export const NET_LIMITS = { port: [1, 65535], timeoutMs: [500, 15000], headers: 8 } as const;
+export const NET_LIMITS = {
+  port: [1, 65535],
+  timeoutMs: [500, 15000],
+  closeDelayMs: [0, 1000],
+  headers: 8,
+} as const;
 
 /**
  * The longest texts the Hub keeps, in bytes (config_sanitize.c, `sanitize_net_device` and
@@ -100,6 +105,8 @@ export interface ConnectionForm {
   /** Empty: the Hub's default (80, or 443 with TLS, for HTTP). A number field gives a number. */
   port: string | number;
   timeoutMs: string | number;
+  /** TCP without TLS: how long the connection stays open after a command (0: closed at once). */
+  closeDelayMs: string | number;
   tls: boolean;
   tlsCheck: TlsCheck;
   headers: string;
@@ -115,6 +122,7 @@ export function connectionForm(connection: NetConnection): ConnectionForm {
     host: connection.netHost ?? '',
     port: connection.netPort ? String(connection.netPort) : '',
     timeoutMs: String(connection.netTimeoutMs || NET_TIMEOUT_DEFAULT),
+    closeDelayMs: String(connection.tcpCloseDelayMs ?? 0),
     tls: connection.netTls === true,
     tlsCheck: connection.netTlsVerify ?? 'verify',
     headers: headerLines(connection.httpHeaders),
@@ -166,7 +174,12 @@ const inRange = (value: string | number, [low, high]: readonly [number, number])
   return Number.isInteger(number) && number >= low && number <= high;
 };
 
-type ConnectionField = 'host' | 'port' | 'timeoutMs' | 'headers' | 'user' | 'password' | 'token';
+type ConnectionField =
+  'host' | 'port' | 'timeoutMs' | 'closeDelayMs' | 'headers' | 'user' | 'password' | 'token';
+
+/** Whether a connection uses the close delay: plain TCP (a TLS one closes at once). */
+export const usesCloseDelay = (transport: NetTransport, form: ConnectionForm) =>
+  transport === 'tcp' && !form.tls;
 
 /**
  * What is wrong with a connection, field by field; empty when it can be saved. `stored` is the
@@ -194,6 +207,10 @@ export function connectionProblems(
     ...(!inRange(form.timeoutMs, NET_LIMITS.timeoutMs) && {
       timeoutMs: 'command_add.net_timeout_range',
     }),
+    ...(usesCloseDelay(transport, form) &&
+      !inRange(form.closeDelayMs, NET_LIMITS.closeDelayMs) && {
+        closeDelayMs: 'command_add.net_close_delay_range',
+      }),
     ...(headers && { headers }),
   };
 }
@@ -219,7 +236,11 @@ export function connectionSave(transport: NetTransport, form: ConnectionForm): N
     netTlsVerify: form.tlsCheck,
     netTimeoutMs: Number(form.timeoutMs),
   };
-  if (transport === 'tcp') return base;
+  // With TLS the field is hidden and the stored delay is left as it is (the Hub ignores it).
+  if (transport === 'tcp')
+    return usesCloseDelay(transport, form)
+      ? { ...base, tcpCloseDelayMs: Number(form.closeDelayMs) }
+      : base;
   const parsed = parseHeaders(form.headers);
   return {
     ...base,

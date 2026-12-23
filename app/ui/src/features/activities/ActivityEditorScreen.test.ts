@@ -1065,7 +1065,9 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
     const added = within(screen.getByRole('list', { name: 'Turn off' })).getAllByRole(
       'listitem',
     )[1]!;
-    await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Command' }), 'Mute');
+    const command = within(added).getByRole('combobox', { name: 'Command' });
+    expect(command).toHaveFocus();
+    await userEvent.selectOptions(command, 'Mute');
     expect(screen.queryByText(problem)).toBeNull();
     await userEvent.click(save());
     expect(saves).toHaveLength(1);
@@ -1079,6 +1081,17 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
 
     expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeInvalid();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    expect(saves).toEqual([]);
+  });
+
+  it('moves to the device of a step whose device was deleted', async () => {
+    const deleted = { type: 'Command', deviceId: '9', command: 'X' };
+    const { saves } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [deleted] }]));
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(save());
+
+    expect(await screen.findByRole('combobox', { name: 'Device' })).toHaveFocus();
     expect(saves).toEqual([]);
   });
 

@@ -133,7 +133,7 @@ describe('DebugLog', () => {
     const { backend } = await shown();
     await userEvent.click(screen.getByRole('button', { name: 'Export log' }));
     expect(backend.pickLogPath).toHaveBeenCalledWith('harmony-ng-install.log');
-    expect(backend.exportLog).toHaveBeenCalledWith('/home/user/harmony-ng-install.log');
+    expect(backend.exportLog).toHaveBeenCalledWith('/home/user/harmony-ng-install.log', []);
     expect(screen.getByRole('status')).toHaveTextContent(
       'Log saved to /home/user/harmony-ng-install.log',
     );

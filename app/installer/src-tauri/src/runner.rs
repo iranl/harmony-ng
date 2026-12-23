@@ -4,13 +4,14 @@
 //! `install_hub.py --json` or `install_remote.py --json`; hng-core can take its place behind the
 //! same trait and the same events, with nothing to change in the UI.
 
+use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +62,9 @@ pub trait Run: Send + Sync {
     fn answer(&self, reply: &Reply) -> Result<(), ReplyError>;
     /// Stops the run; it ends with [`Output::Stopped`] unless it sends its own result first.
     fn cancel(&self);
+    /// Skips the backup under way (a step event said `skippable`): its tool stops the transfer,
+    /// deletes what it read and goes on, once the user agreed when there is no other backup.
+    fn skip_backup(&self) -> std::io::Result<()>;
     /// Stops the run as [`Run::cancel`] does and waits for it to end, for when the app closes.
     fn shutdown(&self);
     fn is_running(&self) -> bool;
@@ -94,11 +98,14 @@ pub struct Launch {
     pub dir: Option<PathBuf>,
     /// A folder put at the end of PATH: the bundle's OpenSSH ([`bundled_ssh`]).
     pub path_end: Option<PathBuf>,
+    /// The file whose creation skips the running backup (`--skip-file`), for a run that takes one.
+    pub skip_file: Option<PathBuf>,
 }
 
 impl Launch {
-    /// `python -u script --json`, with `--hub-ip address` and `--start-fresh` for the Hub, run from
-    /// the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
+    /// `python -u script --json` with its options: `--hub-ip address`, `--start-fresh` and
+    /// `--no-backup` for the Hub, `--skip-file path` and `--no-backup` for a remote. Run from the
+    /// script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
     /// install_hub.py, which holds the remote's in `remote/`).
     pub fn python(
         python: &Python,
@@ -107,18 +114,30 @@ impl Launch {
         options: &StartOptions,
     ) -> Self {
         let mut launch = Self::script(python, script, bundle, &["--json"]);
-        if let StartOptions::Hub {
-            hub_ip,
-            start_fresh,
-        } = options
-        {
-            if let Some(address) = hub_ip {
-                launch.args.push("--hub-ip".into());
-                launch.args.push(address.clone());
+        let (hub_ip, start_fresh, skip_backup) = match options {
+            StartOptions::Hub {
+                hub_ip,
+                start_fresh,
+                skip_backup,
+            } => (hub_ip.as_ref(), *start_fresh, *skip_backup),
+            StartOptions::Remote { skip_backup } => {
+                let path = skip_file();
+                launch.args.push("--skip-file".into());
+                launch.args.push(path.to_string_lossy().into_owned());
+                launch.skip_file = Some(path);
+                (None, false, *skip_backup)
             }
-            if *start_fresh {
-                launch.args.push("--start-fresh".into());
-            }
+            StartOptions::Diagnose { hub_ip } => (hub_ip.as_ref(), false, false),
+        };
+        if let Some(address) = hub_ip {
+            launch.args.push("--hub-ip".into());
+            launch.args.push(address.clone());
+        }
+        if start_fresh {
+            launch.args.push("--start-fresh".into());
+        }
+        if skip_backup {
+            launch.args.push("--no-backup".into());
         }
         launch
     }
@@ -148,6 +167,7 @@ impl Launch {
             args: all,
             dir: script.parent().map(Path::to_path_buf),
             path_end: bundle.and_then(bundled_ssh),
+            skip_file: None,
         }
     }
 
@@ -173,6 +193,19 @@ impl Launch {
         hide_console(&mut command);
         command
     }
+}
+
+/// A path of this run's own in the temporary folder, where nothing is until the user skips a backup.
+fn skip_file() -> PathBuf {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    let started = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    std::env::temp_dir().join(format!(
+        "harmony-ng-skip-{}-{run}-{started}",
+        std::process::id()
+    ))
 }
 
 /// The Hubs `launch` (`install_hub.py --discover --json`) names, in its order. A line that is not a
@@ -258,10 +291,24 @@ pub enum StartOptions {
         /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
         #[serde(rename = "startFresh")]
         start_fresh: bool,
+        /// No stock backup: the root tool asks before it goes without one.
+        #[serde(rename = "skipBackup")]
+        skip_backup: bool,
     },
     /// `install_remote.py`, from the bundle of install_hub.py: every remote answers at the same
-    /// address, so it needs nothing more.
-    Remote,
+    /// address.
+    Remote {
+        /// No new backup: the tools ask when none of this remote is on the computer.
+        #[serde(rename = "skipBackup")]
+        skip_backup: bool,
+    },
+    /// `diagnose.py`, beside install_hub.py: checks the way to the Hub and the remote, installs
+    /// nothing.
+    Diagnose {
+        /// The Hub to check; else the one on USB, or one found on the network.
+        #[serde(rename = "hubIp")]
+        hub_ip: Option<String>,
+    },
 }
 
 impl Default for StartOptions {
@@ -269,6 +316,7 @@ impl Default for StartOptions {
         StartOptions::Hub {
             hub_ip: None,
             start_fresh: false,
+            skip_backup: false,
         }
     }
 }
@@ -318,6 +366,7 @@ impl Installer for ProcessInstaller {
             uncut: AtomicBool::new(false),
             prompt_cancelled: AtomicBool::new(false),
             grace: self.grace,
+            skip_file: self.launch.skip_file.clone(),
         });
 
         let session = Arc::clone(&run.session);
@@ -344,6 +393,10 @@ impl Installer for ProcessInstaller {
             }
             let status = child.wait();
             reader.ended.store(true, Ordering::SeqCst);
+            // A skip asked too late for the tool to see it leaves its file.
+            if let Some(path) = &reader.skip_file {
+                let _ = std::fs::remove_file(path);
+            }
             // The stderr lines that come last explain a crash: keep them before the ending.
             let _ = stderr_reader.join();
             let output = match ending {
@@ -388,6 +441,8 @@ struct ProcessRun {
     /// The stop cancelled an open prompt: the script then ends by itself, Windows included.
     prompt_cancelled: AtomicBool,
     grace: Duration,
+    /// See [`Launch::skip_file`].
+    skip_file: Option<PathBuf>,
 }
 
 impl ProcessRun {
@@ -497,6 +552,20 @@ impl Run for RunHandle {
         if self.0.stop() {
             let run = Arc::clone(&self.0);
             thread::spawn(move || run.kill_after(run.grace()));
+        }
+    }
+
+    fn skip_backup(&self) -> std::io::Result<()> {
+        let Some(path) = self.0.skip_file.as_ref().filter(|_| self.is_running()) else {
+            return Ok(());
+        };
+        // Never through a file or a link another program put there.
+        match OpenOptions::new().write(true).create_new(true).open(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(error),
+            _ => {
+                lock(&self.0.session).record_text("skipping the backup asked by the user");
+                Ok(())
+            }
         }
     }
 
@@ -675,7 +744,7 @@ mod tests {
             &python(),
             &remote,
             Some(bundle.path()),
-            &StartOptions::Remote,
+            &StartOptions::Remote { skip_backup: false },
         );
         assert_eq!(
             launch.path_end,
@@ -705,37 +774,77 @@ mod tests {
         let options = StartOptions::Hub {
             hub_ip: Some("192.0.2.10".into()),
             start_fresh: true,
+            skip_backup: true,
         };
         let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
         assert_eq!(
-            &launch.args[launch.args.len() - 3..],
-            ["--hub-ip", "192.0.2.10", "--start-fresh"]
+            &launch.args[launch.args.len() - 4..],
+            ["--hub-ip", "192.0.2.10", "--start-fresh", "--no-backup"]
         );
+        assert_eq!(launch.skip_file, None);
     }
 
     #[test]
-    fn starts_the_remote_installer_with_no_option() {
+    fn gives_each_remote_run_a_skip_file_of_its_own() {
         let script = Path::new("/b/remote/tools/install_remote.py");
-        let launch = Launch::python(&python(), script, None, &StartOptions::Remote);
+        let start = |skip_backup| {
+            Launch::python(
+                &python(),
+                script,
+                None,
+                &StartOptions::Remote { skip_backup },
+            )
+        };
+        let launch = start(false);
+        let skip_file = launch.skip_file.clone().unwrap();
         assert_eq!(
             launch.args,
-            ["-3", "-u", "/b/remote/tools/install_remote.py", "--json"]
+            [
+                "-3",
+                "-u",
+                "/b/remote/tools/install_remote.py",
+                "--json",
+                "--skip-file",
+                &skip_file.to_string_lossy()
+            ]
         );
+        assert!(!skip_file.exists());
+        assert_ne!(start(false).skip_file, Some(skip_file));
+        assert_eq!(start(true).args.last().unwrap(), "--no-backup");
+    }
+
+    #[test]
+    fn checks_the_hub_it_is_given() {
+        let hub_ip = Some("192.0.2.10".into());
+        let launch = Launch::python(
+            &python(),
+            Path::new("/b/tools/diagnose.py"),
+            None,
+            &StartOptions::Diagnose { hub_ip },
+        );
+        assert_eq!(&launch.args[3..], ["--json", "--hub-ip", "192.0.2.10"]);
     }
 
     #[test]
     fn reads_the_options_the_window_sends() {
-        let options: StartOptions =
-            serde_json::from_str(r#"{"device":"hub","hubIp":null,"startFresh":true}"#).unwrap();
+        let options: StartOptions = serde_json::from_str(
+            r#"{"device":"hub","hubIp":null,"startFresh":true,"skipBackup":false}"#,
+        )
+        .unwrap();
         assert_eq!(
             options,
             StartOptions::Hub {
                 hub_ip: None,
-                start_fresh: true
+                start_fresh: true,
+                skip_backup: false
             }
         );
-        let options: StartOptions = serde_json::from_str(r#"{"device":"remote"}"#).unwrap();
-        assert_eq!(options, StartOptions::Remote);
+        let options: StartOptions =
+            serde_json::from_str(r#"{"device":"remote","skipBackup":true}"#).unwrap();
+        assert_eq!(options, StartOptions::Remote { skip_backup: true });
+        let options: StartOptions =
+            serde_json::from_str(r#"{"device":"diagnose","hubIp":null}"#).unwrap();
+        assert_eq!(options, StartOptions::Diagnose { hub_ip: None });
         assert!(
             serde_json::from_str::<StartOptions>(r#"{"hubIp":null,"startFresh":true}"#).is_err()
         );

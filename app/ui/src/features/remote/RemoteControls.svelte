@@ -48,8 +48,8 @@
     bindings?: KeyBindings;
     /** The number pad's device until another is picked, by id. */
     numberDevice?: string | null;
-    /** A button next to More keys, on an Expanded window: beside its key, or in its panel. */
-    moreAction?: Snippet;
+    /** Buttons next to More keys, on an Expanded window: beside its key, or in its panel. */
+    moreActions?: Snippet;
   }
 
   let {
@@ -62,7 +62,7 @@
     keypadCell,
     bindings: given,
     numberDevice,
-    moreAction,
+    moreActions,
   }: Props = $props();
 
   const uid = $props.id();
@@ -126,7 +126,7 @@
 >
   {#if mode === 'buttons'}
     <div class="keypad-column">
-      <div class:with-action={moreAction && !wide.current} class:split>
+      <div class:with-actions={moreActions && !wide.current} class:split>
         <Keypad
           {split}
           {bindings}
@@ -134,7 +134,9 @@
           onmore={wide.current ? undefined : () => (moreOpen = true)}
           onpreview={(text) => (preview = text)}
         />
-        {#if !wide.current}{@render moreAction?.()}{/if}
+        {#if moreActions && !wide.current}
+          <div class="actions">{@render moreActions()}</div>
+        {/if}
       </div>
       <SendStatus {sender} {preview} />
     </div>
@@ -142,7 +144,7 @@
       <aside class="panel" aria-labelledby={`${uid}-more`}>
         <div class="panel-head">
           <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
-          {@render moreAction?.()}
+          {#if moreActions}<div class="actions">{@render moreActions()}</div>{/if}
         </div>
         {@render more()}
       </aside>
@@ -202,26 +204,31 @@
   }
 
   /*
-   * The keypad stays centred, and the action is level with its More keys key: at the end of the
-   * first row, or of the last one in the split layout.
+   * The keypad stays centred, and the actions are level with the More keys key: at the end of
+   * the first row, or of the last one in the split layout.
    */
-  .with-action {
+  .with-actions {
     display: grid;
     grid-template-columns: 1fr minmax(0, 440px) 1fr;
     align-items: start;
     column-gap: var(--space-2);
   }
 
-  .with-action.split {
+  .with-actions.split {
     align-items: end;
   }
 
-  .with-action > :global(.keypad) {
+  .with-actions > :global(.keypad) {
     grid-column: 2;
   }
 
-  .with-action > :global(.icon-button) {
+  .with-actions > .actions {
     margin-block: calc((var(--key-min) - var(--touch-min)) / 2);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-2);
   }
 
   .keypad-column > :global(.status) {

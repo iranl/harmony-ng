@@ -69,6 +69,7 @@ The number is the section of API.md.
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
 | 2.3 Apply an update: signature, digests, full flash, power cut | `test_update_apply.py`, `test_ota_verify.c`, `test_update_downloads.py`, `test_update_sh.py` | asserted | |
 | 2.3 Apply an update: kernel and root file system | `test_update_kernel6.py`, `test_flash_image.c`, `test_kernel_incomplete_gates.py` | asserted | |
+| 2.3 Apply an update: goes back when the new version does not work | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
 | 2.3 Apply an update: not during an activity switch | `test_update_activity_guard.py`, `test_update_reboot_waits.py` | asserted | |
 | 2.4 Development builds | `test_update_dev_api.py`, `test_update_dev_channel.py`, `test_dev_ota_workflow.py`, `test_publish_dev_ota.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |
@@ -80,7 +81,7 @@ The number is the section of API.md.
 | 3.6 Batch import of commands | `test_combined_device.py`, `test_command_api_edge_cases.py` | asserted | |
 | 3.7 Delete a command | `test_command_api_edge_cases.py` | partly | the `/ir/` and `/bt/` aliases |
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
-| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
+| 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c` | asserted | |
 | 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
@@ -97,6 +98,7 @@ The number is the section of API.md.
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |
+| 5.2b Infrared from a screen remote | `test_rf_blob_rx.c`, `test_ir_tables.c`, `test_remote_rf_decoders.c` | partly | the learned code from a remote, the IR protocol table and the blob routing are checked; the "RF remote" output (`0x80`), `POST /api/rf/ir-play`, `/api/ir-learned` and its event, and the remote's own emitter and receiver are not |
 | 5.3 Button press, MQTT | `test_mqtt_device_command.py`, `test_route_alias_role.py` | asserted | |
 | 5.4 Raw infrared | `test_ir_raw.py` | asserted | |
 | 5.5 Capture mode | `test_ir_capture_mode_race.c`, `test_ir_rx_wait_cpu.c`, `test_ws_events.py` | asserted | |
@@ -108,6 +110,7 @@ The number is the section of API.md.
 | 6.7 Bluetooth remote: keys | `test_bt_remote_layer.c`, `test_bt_remote_hold.c`, `test_bt_remote_live.c`, `test_hub_route_checks.py` | asserted | |
 | 6.8 Bluetooth mouse | `test_auth_hardening.py` | partly | the movement that reaches the host |
 | 6.9 Bluetooth replies | `test_bt_ack.py`, `test_bt_ack_e2e.c`, `test_bt_reply.c` | asserted | |
+| 6.10 Bluetooth adapters | `test_bt_adapters.c` | partly | per-instance paths and `--list-instances` only: routing in hub_daemon and two radios at once |
 | 7.1 RF status | `test_rf_status_json.c`, `test_rf_status_push.py`, `test_rf_battery.c` | asserted | |
 | 7.2 RF pairing window, button, refusals | `test_rf_pairing_window.c`, `test_rf_api_params.c`, `test_rf_slot_map.c` | asserted | |
 | 7.2 RF unpairing | `test_rf_unpair_backup.c`, `test_rf_released_slot.c`, `test_rf_pairing_window.c` | asserted | |
@@ -121,7 +124,7 @@ The number is the section of API.md.
 | 8.1 MQTT | `test_mqtt_v2.py`, `test_mqtt_client_io.c`, `test_mqtt_sequencer_sends.py`, `test_mqtt_ha_template.py` | asserted | |
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
 | 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
-| 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | partly | a wrong static address that is well formed is saved: nothing goes back to DHCP, and no test says so |
+| 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | asserted | |
 | 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py`, `test_backup_secrets.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
 | 9.2 Import: secrets left out are kept, and never go to another address | `test_backup_secrets.py` | asserted | |
@@ -171,7 +174,7 @@ Touchscreen remotes unless named; the sections are those of REMOTE.md.
 | Keys: press, hold, release, layers, long press | `test_remote_key_release.c`, `test_remote_key_counter.c`, `test_remote_key_wake.c` | asserted | |
 | Screens: activities, devices, gestures, number pad, Help | `test_remote_mock_ui.c`, `test_remote_gestures.c`, `test_remote_numpad.c`, `test_remote_activity_follow.c` | asserted | |
 | Settings menu | `test_remote_settings_screens.c`, `test_remote_settings_files.c` | partly | that every setting acts, not only that it is drawn and saved |
-| Factory reset and reboot from the menu | `test_factory_reset_wipe.py` | partly | the menu: the confirmation before the script runs |
+| Factory reset and reboot from the menu | `test_factory_reset_wipe.py`, `test_remote_power_paths.c`, `test_remote_settings_screens.c` | partly | the menu: the confirmation before the script runs |
 | Settings synced with the Hub | `test_rf_unpair_backup.c`, `test_remote_hebrew_sync.c` | partly | each field in both directions |
 | Pairing screen | `test_remote_pairing_entry.c` | partly | a pairing from start to end between the two real programs |
 | Themes, languages | `test_remote_theme_font.c`, `test_remote_theme_schedule.c`, `test_remote_i18n.c`, `test_remote_hebrew.c`, `test_remote_text_usb.py` | asserted | |
@@ -228,25 +231,22 @@ For the hardware checklist of a release (roadmap 0.8). The tests above pass with
 - **Bluetooth**: pairing, reconnection and wake of a real television, console and computer; the
   Bluetooth remote's scan and pairing.
 - **Network**: joining a real Wi-Fi network, a wrong password that falls back, a restored network,
-  USB Ethernet adapters, two bands, a router that restarts.
+  USB Ethernet adapters, two bands, a router that restarts, a wrong fixed address that goes back.
 - **Remote**: battery life, sleep and wake on the cradle and off it, the touch panel, the vibration,
   what the screen looks like.
 - **USB**: the root and deploy tools on Windows, macOS and Linux with a real device in each mode.
 
 ## 6. Gaps, worst first
 
-1. **A static Ethernet address that is wrong but well formed** can leave a Hub without Wi-Fi out of
-   reach. The Wi-Fi settings are tested before they are kept and go back by themselves; the
-   Ethernet ones are not, and no test describes what happens (8.3).
-2. **A whole pairing** between the real `hub_rf` and the real `remote_ui`: each side is tested
+1. **A whole pairing** between the real `hub_rf` and the real `remote_ui`: each side is tested
    against a script, never against the other (7.2, section 2).
-3. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
-4. **The remote's own factory reset**: the confirmation in its menu (section 2).
-5. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
+2. **Bluetooth remote**: the scan and the pairing it leads to (6.6).
+3. **The remote's own factory reset**: the confirmation in its menu (section 2).
+4. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
    turns authentication on without an admin (9.2).
-6. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
+5. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
    service off (1.6, 7.3, 7.4, 7.5).
-7. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
+6. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
    (section 4).
-8. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
-9. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
+7. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
+8. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.

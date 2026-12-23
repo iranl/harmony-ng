@@ -66,6 +66,10 @@ HUB_BUSYBOX = "/cache/bin/busybox"
 # in place together (the uploaded copy on a Hub that has none yet)
 SWITCH_LIST = "/data/harmony/install_switch"
 FIND_FINISH = 'f=/data/harmony/finish_install.sh; [ -f "$f" ] || f="$f.new"'
+# Ends the trial of an update (payload/scripts/update_trial.sh), its list first: its watcher would go back
+# to the previous version in the middle of the deploy, whose stopped services look like a failed update.
+# The previous programs it keeps take room the deploy may need.
+END_TRIAL = "rm -f /data/harmony/update_prev/list; rm -rf /data/harmony/update_prev"
 # Renamed first, in this order (switch_list)
 SWITCH_FIRST = ("/data/harmony/finish_install.sh", "/data/harmony/init.sh")
 
@@ -1715,6 +1719,7 @@ class HubDeployer:
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True
                 self.run_ssh(stop_cmd)
+                self.run_ssh(END_TRIAL)
 
             # 3. Migrate legacy codex paths
             print("[3/5] Migrating legacy codex paths and querying remote checksums...")

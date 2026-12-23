@@ -8,6 +8,7 @@
 #include "../cmd_class.h"
 #include "../key_disambig.h"
 #include "../remote_slots.h"
+#include "bt_paths.h"
 #include <sys/stat.h>
 #include <errno.h>
 
@@ -1290,8 +1291,10 @@ static void dispatch_button_event(bt_input_t *in, const char *btn, int is_press)
 
         struct stat est;
         if (stat(BT_EVENT_FILE, &est) == 0 && est.st_size > LOG_MAX_BYTES) {
-            unlink(BT_EVENT_FILE ".1");
-            rename(BT_EVENT_FILE, BT_EVENT_FILE ".1");
+            char old[128];
+            bt_path_ext(old, sizeof(old), BT_EVENT_FILE, ".1");
+            unlink(old);
+            rename(BT_EVENT_FILE, old);
         }
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {

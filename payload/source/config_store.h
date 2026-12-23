@@ -241,6 +241,8 @@ void config_store_invalidate_cache(void);
  * dropped after an import (the device state rebuilds its table, device_state.c). One listener. */
 void config_store_set_devices_listener(void (*fn)(void));
 void notify_rf_push_config(void);
+/* Only HomeAssistant devices changed (docs/HARMONY_RF_PROTOCOL.md 5.3) */
+void notify_rf_push_config_ha(void);
 
 #ifdef __cplusplus
 }

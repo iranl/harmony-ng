@@ -22,7 +22,13 @@
   import { sendDeviceCommand, sendIrCode } from '../../../lib/services/devices';
   import { commandForm, testPress } from '../command-form';
   import { HubError, type HubHttpClient } from '../../../lib/services/http';
-  import { learnIrCode, testLearnedCode, type LearnedCode } from '../../../lib/services/ir';
+  import {
+    forgetRemoteLearned,
+    learnIrCode,
+    remoteLearnedCodes,
+    testLearnedCode,
+    type LearnedCode,
+  } from '../../../lib/services/ir';
   import {
     appHarmonyArchive,
     type HarmonyArchive as Archive,
@@ -79,6 +85,8 @@
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: BtHub & Pick<HubStore, 'mqttStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
+    /** Takes a saved code out of the remotes' inbox (DELETE). */
+    inboxHttp?: Pick<HubHttpClient, 'delete'>;
     /** The Harmony IR archive, read on the Internet when asked. */
     archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
     /** The community infrared databases, read on the Internet when asked. */
@@ -90,6 +98,7 @@
     inventory = appInventory(),
     hub = getHub(),
     http = appHubHttp,
+    inboxHttp = appHubHttp,
     archive = appHarmonyArchive(),
     community = appCommunityIr(),
   }: Props = $props();
@@ -384,6 +393,8 @@
             learn={learnCode}
             test={(code) => testLearned(device, code)}
             add={(fields) => add(device, choice, fields)}
+            remoteCodes={() => remoteLearnedCodes(http)}
+            forgetRemote={(id) => forgetRemoteLearned(inboxHttp, id)}
           />
         </div>
         <div

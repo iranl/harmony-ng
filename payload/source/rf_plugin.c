@@ -4,6 +4,7 @@
 #include "rf_spi.h"
 #include "rf_ota.h"
 #include "rf_config_push.h"
+#include "rf_blob.h"
 #include "sha256.h"
 #include "cJSON.h"
 #include "atomic_file.h"
@@ -48,6 +49,11 @@ static const char *job_state_name(job_state_t s) {
         case JOB_FAILED: return "failed";
         default: return "idle";
     }
+}
+
+/* rf_blob.c's (the IR blobs); this default for the tests that link rf_plugin.c without it */
+__attribute__((weak)) bool rf_blob_busy(void) {
+    return false;
 }
 
 bool rf_plugin_busy(void) {
@@ -203,11 +209,12 @@ static void *install_worker(void *arg) {
     s_job.total = (uint32_t)size;
     pthread_mutex_unlock(&s_job_lock);
 
-    /* a config push that runs ends first (both use the radio's power mode); 60 s at most */
-    for (int w = 0; w < 600 && g_config_push_running && g_running; w++) usleep(100000);
-    if (g_config_push_running || is_ota_busy()) {
+    /* a config push or an IR blob that runs ends first (the radio's power mode, one blob at a
+     * time on the remote); 60 s at most */
+    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy()) && g_running; w++) usleep(100000);
+    if (g_config_push_running || rf_blob_busy() || is_ota_busy()) {
         fclose(f);
-        job_set(JOB_FAILED, "a config push or a remote update runs: try again when it ends");
+        job_set(JOB_FAILED, "a config push, an IR transfer or a remote update runs: try again when it ends");
         return NULL;
     }
     job_set(JOB_SENDING, NULL);
@@ -294,7 +301,7 @@ int rf_plugin_install_start(int slot, const char *path, const char *id) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || is_companion_slot((uint8_t)slot)) return -2;
     if (!g_remote_versions[slot - 1].theme_api && !g_remote_versions[slot - 1].plugin_api) return -2;
     if (!rf_plugin_stage_path_ok(path)) return -3;
-    if (is_ota_busy() || g_config_push_running) return -1;
+    if (is_ota_busy() || g_config_push_running || rf_blob_busy()) return -1;
     pthread_mutex_lock(&s_job_lock);
     if (s_job.state == JOB_PREPARING || s_job.state == JOB_SENDING || s_job.state == JOB_INSTALLING) {
         pthread_mutex_unlock(&s_job_lock);

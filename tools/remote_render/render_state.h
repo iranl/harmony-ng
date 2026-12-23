@@ -29,6 +29,7 @@ typedef struct {
     const char *ui_state; /* reported command states (RF_MSG_UI_STATE), comma separated: "bN=on",
                              "bN=off" for button entry N, "dD.C=on" for command C of device D;
                              "on45" is on at 45 % */
+    int skin;            /* the remote's skin id (0x64 the Ultimate, 0x70 the 950); 0 unknown, drawn as the Elite */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

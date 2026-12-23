@@ -693,6 +693,9 @@ const es: Catalog = {
     net_port: 'Puerto',
     net_port_hint: 'Vacío: 80, o 443 con TLS.',
     net_timeout: 'Tiempo de espera (ms)',
+    net_close_delay: 'Espera antes de cerrar (ms)',
+    net_close_delay_hint:
+      'Para un dispositivo que ignora un comando si la conexión se cierra justo después. 0: cerrar enseguida.',
     net_tls: 'Usar TLS',
     net_tls_check: 'Comprobación del certificado',
     net_check_verify: 'Autoridad de certificación de confianza',
@@ -723,6 +726,7 @@ const es: Catalog = {
     net_host_required: 'Introduce un host.',
     net_port_range: 'Un puerto va de 1 a 65535.',
     net_timeout_range: 'De 500 a 15000 ms.',
+    net_close_delay_range: 'De 0 a 1000 ms.',
     net_bad_header: 'Cada línea es «Nombre: valor».',
     net_too_many_headers: 'Como máximo 8 cabeceras.',
     net_header_hub: 'El Hub define él mismo Host, Connection, Content-Length y Transfer-Encoding.',
@@ -759,6 +763,10 @@ const es: Catalog = {
       one: '{count} comando añadido.',
       other: '{count} comandos añadidos.',
     },
+    remote_learned: 'Aprendido en un mando',
+    remote_learned_item: 'Mando {slot}, {time}',
+    remote_learned_use: 'Usar',
+    remote_learned_refresh: 'Actualizar',
     learn_hint: 'Sostén el mando a 5–8 cm del Hub, pulsa Aprender y luego la tecla una vez.',
     learn_start: 'Aprender',
     learn_again: 'Aprender de nuevo',
@@ -1937,6 +1945,21 @@ const es: Catalog = {
     sleep_cancel: 'Cancelar el temporizador',
     sleep_failed: 'No se pudo ajustar el temporizador: {error}',
   },
+  fix_it: {
+    title: '¿Algo no va bien?',
+    resend: 'Reenviar todo lo necesario',
+    off: 'Está apagado',
+    switch_input: 'Cambiar a {input}',
+    already_on: 'Ya encendido',
+    now_on: 'Ahora en {input}',
+    already_selected: 'Ya seleccionada',
+    none: 'No hay nada que solucionar por separado en esta actividad.',
+    sent: 'Enviado a {device}.',
+    nothing_to_send: 'Nada que enviar a {device}.',
+    busy: 'El Hub todavía está enviando comandos. Inténtelo de nuevo en un momento.',
+    not_running: 'Esta actividad ya no está en marcha.',
+    failed: 'El Hub no lo ha hecho: {error}',
+  },
   activities: {
     list: 'Todas las actividades',
     refresh: 'Actualizar',
@@ -2108,6 +2131,9 @@ const es: Catalog = {
     port_3: 'Hub y emisor 1',
     port_5: 'Hub y emisor 2',
     port_6: 'Emisores 1 y 2',
+    output_remote: 'Mando RF',
+    output_remote_hint:
+      'El mando que pulsas envía el código IR con su propio emisor. Apúntalo al equipo. Si el Hub y un mando envían al mismo equipo, pueden interferir.',
     output_hub: 'Hub',
     output_jack: 'Emisor {n}',
     port_all: 'Todos',
@@ -2779,6 +2805,20 @@ const es: Catalog = {
     way_back_router: 'Busca su dirección en la lista de dispositivos de tu router.',
     notice_applied:
       'Los ajustes IP están aplicados. Si esta página deja de responder, abre el Hub en su nueva dirección.',
+    notice_trial: {
+      one: 'El Hub prueba esta dirección. Si nada lo alcanza allí en {count} minuto, vuelve a sus ajustes anteriores.',
+      other:
+        'El Hub prueba esta dirección. Si nada lo alcanza allí en {count} minutos, vuelve a sus ajustes anteriores.',
+    },
+    notice_trial_next_start: {
+      one: 'El Hub probará esta dirección en su próximo arranque. Si nada lo alcanza allí en {count} minuto, vuelve a sus ajustes anteriores.',
+      other:
+        'El Hub probará esta dirección en su próximo arranque. Si nada lo alcanza allí en {count} minutos, vuelve a sus ajustes anteriores.',
+    },
+    reverted_no_answer: 'El Hub ha vuelto a sus ajustes IP anteriores: nada lo alcanzó en {ip}.',
+    reverted_in_use: 'El Hub ha vuelto a sus ajustes IP anteriores: otro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'El Hub ha vuelto a sus ajustes IP anteriores: se reinició mientras probaba {ip}.',
     notice_restarting:
       'El Hub se reinicia con los nuevos ajustes: vuelve en un minuto aproximadamente.',
     notice_joined:
@@ -3018,6 +3058,7 @@ const es: Catalog = {
     free: '{size} libres',
     this_hub: 'Este Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Tema del sistema',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',

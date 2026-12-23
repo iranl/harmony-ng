@@ -1067,6 +1067,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/ui-remote-layout") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 ||
             strcmp(clean_path, "/api/ha-bridge") == 0 || /* the Home Assistant bridge's status (API.md 12.6) */
+            strcmp(clean_path, "/api/ha-bridge/icons") == 0 || /* its icons on the remotes (API.md 12.6) */
             strcmp(clean_path, "/api/device-state") == 0 || /* device state (docs/API.md 13.5) */
             strcmp(clean_path, "/api/activity/help") == 0 || /* Help's list of single fixes (4.11) */
             /* a remote's key layers: hub_rf routes GET only, so no HEAD */

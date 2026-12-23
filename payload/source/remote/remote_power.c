@@ -1,3 +1,4 @@
+#include "remote_ir.h"
 #include "remote_power.h"
 #include "remote_input.h"
 #include "remote_transition.h"
@@ -269,7 +270,8 @@ bool remote_on_external_power(void) {
     if (!fp) return false; /* unknown: restart in place, which works on any power source */
     if (fscanf(fp, "%15s", psrc) != 1) psrc[0] = '\0';
     fclose(fp);
-    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0;
+    return strcmp(psrc, "cradle") == 0 || strcmp(psrc, "usb") == 0 ||
+           strcmp(psrc, "wall_adapter") == 0 || strcmp(psrc, "usb_charge") == 0;
 }
 
 void get_cpu_freq_status(char *out, size_t max_len) {
@@ -636,7 +638,7 @@ bool remote_deep_standby_due(uint64_t standby_s) {
  * remote that sleeps stops its pairing requests, and wakes into a locked switch overlay */
 bool remote_suspend_blocked(void) {
     return g_pairing_state == 1 || g_is_switching_activity || g_is_syncing_config || g_is_ota_updating ||
-           remote_key_held() || gestures_key_held();
+           remote_key_held() || gestures_key_held() || remote_ir_busy();
 }
 
 bool remote_should_suspend(uint64_t standby_s, uint64_t now_ms) {
@@ -864,6 +866,7 @@ void *power_manager(void *arg) {
                         pthread_mutex_unlock(&s_batt_lock);
                         g_wake_requested = 1;
                     } else {
+                        g_screen_dirty = true; /* no second wake, but the Restart remote page shows the source */
                         strncpy(s_last_dock_psrc, psrc, sizeof(s_last_dock_psrc) - 1);
                     }
                 }

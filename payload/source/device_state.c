@@ -1432,6 +1432,12 @@ static void follow_config(void) {
     if (behind) reload_now();
 }
 
+static void (*g_listener)(const cJSON *payload);
+
+void device_state_set_listener(void (*fn)(const cJSON *payload)) {
+    g_listener = fn;
+}
+
 void device_state_tick(void) {
     follow_config();
     long long now = mono_ms();
@@ -1444,6 +1450,7 @@ void device_state_tick(void) {
     if (cmd_text) g_cmd_dirty = 0;
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
+    if (payload && g_listener) g_listener(payload);
     if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
     if (cmd_text) {
         if (ds_write_cmd_file(cmd_file, cmd_text) != 0) {
