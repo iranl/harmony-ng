@@ -85,7 +85,8 @@ over, or removes, a theme folder without one (a built-in one).
   update small: they are packages in the official repository. A remote keeps the copy an older
   update installed (that copy has no `manifest.json`); a package of the same id replaces it, and
   it can be removed like any plugin theme. Without them the default day and night themes are
-  Colourful and Classic.
+  Colourful and Classic. A theme the Hub picks in the settings push (Dark or Light from the
+  app) that the remote does not have is ignored: the remote keeps the theme it shows.
 - **Bundled themes.** `aurora`, `dusk`, `tide`, `original-aurora`, `original-dusk` and
   `original-tide` come with the firmware and are also packages in the official repository. The
   firmware's copy has a `manifest.json` with `"bundled": true`, so the remote lists it as a plugin

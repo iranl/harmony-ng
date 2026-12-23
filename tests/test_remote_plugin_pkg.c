@@ -132,7 +132,7 @@ int main(void) {
     CHECK(rpkg_parse_manifest("{\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"skin\",\"api\":1}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_TYPE);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":2,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_API);
-    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"dark\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_RESERVED);
+    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"colourful\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_RESERVED);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"Bad\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_BAD_ID);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\",\"theme_api\":9}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_API);
