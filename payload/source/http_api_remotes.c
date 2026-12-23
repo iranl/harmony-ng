@@ -8,6 +8,7 @@
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
+#include "plugin_mgr.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -1327,6 +1328,50 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(st, "ok", 1);
         cJSON_AddBoolToObject(st, "bt_enabled", enable);
         cJSON_AddBoolToObject(st, "bt_running", enable ? is_proc_running("hub_btstack") : 0);
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/bt-classic-input {"action": "pair"} or {"action": "forget"}: a Classic HID
+     * remote control as a Hub input (hub_btstack bt_classic_input.c). "pair" needs a running
+     * classic-hid-input-v1 remote input plugin and runs an inquiry using the plugin's pairing
+     * metadata. GET /api/bt-status shows it as "classic_input". Admin only, like /api/bt-pairing. */
+    if (strcmp(clean_path, "/api/bt-classic-input") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
+        const char *cmd = NULL;
+        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "classic_input_pair\n";
+        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "classic_input_forget\n";
+        int forget = cmd && strcmp(cmd, "classic_input_forget\n") == 0;
+        cJSON_Delete(params);
+        if (!cmd) {
+            send_json_error(client_fd, 400, "action must be \"pair\" or \"forget\"");
+            close(client_fd);
+            return 1;
+        }
+        if (!is_proc_running("hub_btstack")) {
+            send_json_error(client_fd, 503, "Bluetooth is off");
+            close(client_fd);
+            return 1;
+        }
+        char input_plugin[64];
+        if (!forget && !plugin_mgr_classic_input(input_plugin, sizeof(input_plugin))) {
+            send_json_error(client_fd, 409, "Install and turn on a Classic HID remote input plugin before pairing");
+            close(client_fd);
+            return 1;
+        }
+        if (hub_send_btstack_cmd_live(cmd) != 0) {
+            send_json_error(client_fd, 500, "Could not reach hub_btstack");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *st = cJSON_CreateObject();
+        cJSON_AddBoolToObject(st, "ok", 1);
+        cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
+        cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
+                                : "Looking for a remote in pairing mode for about 10 s");
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
         close(client_fd);
