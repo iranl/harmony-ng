@@ -439,6 +439,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(st, "version", HARMONY_VERSION);
         cJSON_AddStringToObject(st, "commit", HARMONY_COMMIT);
         cJSON_AddStringToObject(st, "platform", PLATFORM_NAME); /* platform.h */
+        int cap_ir_tx = 1, cap_ir_rx = 1, cap_rf = 1, cap_bt = 1;
+        platform_hw_capabilities(&cap_ir_tx, &cap_ir_rx, &cap_rf, &cap_bt);
+        cJSON *caps = cJSON_CreateObject();
+        cJSON_AddBoolToObject(caps, "ir_tx", cap_ir_tx);
+        cJSON_AddBoolToObject(caps, "ir_rx", cap_ir_rx);
+        cJSON_AddBoolToObject(caps, "rf", cap_rf);
+        cJSON_AddBoolToObject(caps, "bt", cap_bt);
+        cJSON_AddItemToObject(st, "capabilities", caps);
         cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
         cJSON_AddStringToObject(st, "memory", mem_str);
         cJSON_AddNumberToObject(st, "mem_total_kb", total);

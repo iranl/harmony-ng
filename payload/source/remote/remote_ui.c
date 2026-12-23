@@ -905,10 +905,15 @@ void render_page_indicator(int page, int pages) {
 void render_key_hint(void) {
     ui_clear_panel();
     ui_label(12, 42, 216, 40, tr(STR_KEY_HINT_TITLE), &g_font_title, RGB_TEAL, false);
-    const remote_str_id_t hints[] = {STR_KEY_HINT_ACTIVITIES,
-        home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
-        STR_KEY_HINT_OFF,
-        g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU};
+    const bool printed = remote_keys_activities_devices(); /* else a star and a house */
+    const remote_str_id_t right = home_opens_activities()
+        ? (printed ? STR_KEY_HINT_DEVICES_ACTIVITIES : STR_KEY_HINT_HOME_ACTIVITIES)
+        : (printed ? STR_KEY_HINT_DEVICES : STR_KEY_HINT_HOME_DEVICES);
+    const remote_str_id_t menu = g_theme.footer_navigation
+        ? (printed ? STR_ORIGINAL_MENU_HINT : STR_ORIGINAL_MENU_HINT_STAR)
+        : (printed ? STR_KEY_HINT_MENU : STR_KEY_HINT_MENU_STAR);
+    const remote_str_id_t hints[] = {printed ? STR_KEY_HINT_ACTIVITIES : STR_KEY_HINT_STAR,
+        right, STR_KEY_HINT_OFF, menu};
     for (int i = 0; i < 4; i++) {
         int y = 82 + i * 45;
         const char *msg = tr(hints[i]);
@@ -1134,6 +1139,9 @@ void render_sync_overlay(void) {
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
+       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
+    theme_select_fonts(page, false);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1150,6 +1158,7 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
 
 /* The app runtime (remote_plugin_app.c); the host renderer (tools/remote_render) has none and

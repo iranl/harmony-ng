@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "http_api_custom_icons.h"
+#include "platform.h"
 #include "http_server.h"
 #include "http_util.h"
 #include "cJSON.h"
@@ -56,8 +57,20 @@ static size_t b64_decode_buffer(const char *src, size_t src_len, uint8_t *dst, s
  * 40 x 40 images of a few KB), and /data is small. Users with USB storage may raise these via
  * /api/settings (clamped to safe bounds). */
 #define CUSTOM_ICON_MAX_BYTES 16384
+#ifndef CUSTOM_ICONS_MAX_COUNT
+#if PLATFORM_OS_MANAGED
+#define CUSTOM_ICONS_MAX_COUNT 2048
+#else
 #define CUSTOM_ICONS_MAX_COUNT 128
+#endif
+#endif
+#ifndef CUSTOM_ICONS_MAX_TOTAL
+#if PLATFORM_OS_MANAGED
+#define CUSTOM_ICONS_MAX_TOTAL (32 * 1024 * 1024)
+#else
 #define CUSTOM_ICONS_MAX_TOTAL (512 * 1024)
+#endif
+#endif
 #define CUSTOM_ICON_USB_MARKER "/cache/kernel6/usb-storage"
 
 /* Matches http_api_network.c: non-empty /cache/kernel6/usb-storage means /data is on a USB stick. */
@@ -71,7 +84,7 @@ static void custom_icons_get_limits(size_t *max_bytes, size_t *max_count, size_t
     *max_bytes = CUSTOM_ICON_MAX_BYTES;
     *max_count = CUSTOM_ICONS_MAX_COUNT;
     *max_total = CUSTOM_ICONS_MAX_TOTAL;
-    if (!custom_icons_usb_storage_active()) return;
+    if (!PLATFORM_OS_MANAGED && !custom_icons_usb_storage_active()) return;
     if (config_store_get_settings(&s) != 0) return;
     if (s.custom_icon_max_bytes >= 4096 && s.custom_icon_max_bytes <= 262144) {
         *max_bytes = (size_t)s.custom_icon_max_bytes;

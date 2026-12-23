@@ -51,6 +51,15 @@ export const CONTROL_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
 
 /** Every output of the Hub (docs/API.md 3.1): on a three-output Hub the same as 7. */
 export const IR_PORTS_ALL = 0x7f;
+/** "RF remote" (docs/API.md 5.2b): a screen remote sends the command from its own emitter. */
+export const IR_PORT_REMOTE = 0x80;
+
+/** Whether a paired remote sends IR itself (`ir_tx` in `GET /api/rf/status`). */
+export function anyRemoteSendsIr(
+  slots: { active: boolean; ir_tx?: boolean }[] | undefined,
+): boolean {
+  return !!slots?.some((s) => s.active && s.ir_tx);
+}
 
 /** The name of each IR output, by mask bit: the Hub's emitters, then its jacks (a Hub Pro 2400 has 6). */
 export function irPortLabels(outputs: number): string[] {

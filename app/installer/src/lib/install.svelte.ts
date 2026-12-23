@@ -6,10 +6,12 @@
 import {
   DEVICE_STEPS,
   type Backend,
+  type CheckEvent,
   type CommandError,
   type Device,
   type FailureCode,
   type FoundHub,
+  type LinkSpeed,
   type LogEvent,
   type Output,
   type PromptEvent,
@@ -25,8 +27,11 @@ import {
 } from './backend';
 import { nextMeasure, type Measure } from './progress';
 
-/** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
-export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
+/**
+ * `remote`: what to plug in before a remote is installed; `diagnose`: the checks that install nothing;
+ * the other screens serve both devices.
+ */
+export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed' | 'diagnose';
 export type StepState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface StepView {
@@ -40,6 +45,8 @@ export interface StepView {
   measure: Measure | null;
   /** A part a stop must not cut runs: a stop waits for its end (see {@link Install.uncut}). */
   uncut: boolean;
+  /** The step takes a backup the user can skip. */
+  skippable: boolean;
 }
 
 /** Why the last run failed: a step the installer reports, or the runner itself. */
@@ -93,6 +100,7 @@ function waitingSteps(device: Device): StepView[] {
     percent: null,
     measure: null,
     uncut: false,
+    skippable: false,
   }));
 }
 
@@ -101,6 +109,16 @@ export type ActionError = CommandError | { code: 'unknown'; detail: string };
 
 export function actionError(error: unknown): ActionError {
   return isCommandError(error) ? error : { code: 'unknown', detail: String(error) };
+}
+
+type InstallOptions = Exclude<StartOptions, { device: 'diagnose' }>;
+
+/** The findings as the report's first lines: in English, for the issue it is attached to. */
+function report(checks: readonly CheckEvent[]): string[] {
+  const lines = checks.map(
+    ({ status, group, id, message }) => `[${status}] ${group}.${id}: ${message}`,
+  );
+  return ['Harmony-NG installer diagnostics', ...lines, ''];
 }
 
 export class Install {
@@ -125,6 +143,18 @@ export class Install {
   stopReason = $state<ResultError | null>(null);
   /** A second-hand Hub: the first deploy leaves the previous owner's setup out (--start-fresh). */
   startFresh = $state(false);
+  /** The next run takes no backup (--no-backup): chosen for one device, never kept for another. */
+  skipBackup = $state(false);
+  /** A skip of the running backup was asked: the installer has not said yet what comes of it. */
+  skipping = $state(false);
+  /** The USB link's speed, as the last remote run measured it. */
+  speed = $state<LinkSpeed | null>(null);
+  /** The findings of the last diagnostics, in the order they came. */
+  checks = $state.raw<CheckEvent[]>([]);
+  /** The diagnostics run: they use the backend's one run, as an install does. */
+  diagnosing = $state(false);
+  /** Why the last diagnostics ended early: they could not start, or their script failed. */
+  diagnosisError = $state<ActionError | Extract<Failure, { kind: 'runner' }> | null>(null);
   /** The user picked the script, rather than the app finding it next to itself. */
   scriptPicked = $state(false);
   /** Why the last start failed. */
@@ -161,6 +191,8 @@ export class Install {
   #nextLogId = 0;
   /** The last Hub run found the Hub on USB. */
   #hubInstalledOverUsb = false;
+  /** The screen the diagnostics were opened from. */
+  #diagnosedFrom: Screen = 'start';
   /** The latest search: an earlier one that ends after it is not shown. */
   #search = 0;
 
@@ -174,6 +206,8 @@ export class Install {
    * ends it, so a stop asked now takes effect once that part has ended.
    */
   readonly uncut = $derived(this.running && this.steps.some((step) => step.uncut));
+  /** A backup runs that the user can skip. */
+  readonly canSkipBackup = $derived(this.running && this.steps.some((step) => step.skippable));
   /**
    * A stop now ends the running step at once, without cleanup: on Windows, unless it cancels the
    * open prompt, which lets the installer end on its own.
@@ -244,12 +278,13 @@ export class Install {
    * address an earlier result named. It inspects the Hub there and skips what is done if it answers.
    */
   async start(hubIp: string | null = this.#hubAddress): Promise<void> {
-    await this.#run({ device: 'hub', hubIp, startFresh: this.startFresh });
+    const { startFresh, skipBackup } = this;
+    await this.#run({ device: 'hub', hubIp, startFresh, skipBackup });
   }
 
   /** Starts a remote's run: install_remote.py finds the remote on USB and skips what is done. */
   async startRemote(): Promise<void> {
-    await this.#run({ device: 'remote' });
+    await this.#run({ device: 'remote', skipBackup: this.skipBackup });
   }
 
   /** Runs the last device's installer again, after a failure. */
@@ -260,6 +295,7 @@ export class Install {
   /** The cable screen: what to plug in (and to unplug: a Hub on USB), then the remote's run. */
   async showRemote(): Promise<void> {
     this.device = 'remote';
+    this.skipBackup = false;
     this.stopped = false;
     this.startError = null;
     this.screen = 'remote';
@@ -276,12 +312,59 @@ export class Install {
   /** Back to the start screen, for the Hub. */
   showStart(): void {
     this.device = 'hub';
+    this.skipBackup = false;
     this.stopped = false;
     this.startError = null;
     this.screen = 'start';
   }
 
-  async #run(options: StartOptions): Promise<void> {
+  /** The diagnostics, which start at once: what they find is what the screen is for. */
+  async showDiagnostics(): Promise<void> {
+    this.#diagnosedFrom = this.screen;
+    this.screen = 'diagnose';
+    await this.diagnose();
+  }
+
+  /** Back to the screen the diagnostics were opened from, as it was: a failure keeps its retry. */
+  leaveDiagnostics(): void {
+    this.screen = this.#diagnosedFrom;
+  }
+
+  /** Checks the way to the Hub and the remote; installs nothing. */
+  async diagnose(): Promise<void> {
+    if (!this.canStart || this.script === null || this.diagnosing) return;
+    this.diagnosing = true;
+    this.checks = [];
+    this.log = [];
+    this.diagnosisError = null;
+    try {
+      const options: StartOptions = { device: 'diagnose', hubIp: this.#hubAddress };
+      await this.#backend.start(this.script, options, (output) => this.#diagnosed(output));
+    } catch (error) {
+      this.diagnosisError = actionError(error);
+      this.diagnosing = false;
+    }
+  }
+
+  async stopDiagnosis(): Promise<void> {
+    await this.#backend.cancel();
+  }
+
+  /** An output of the diagnostics: findings and log lines, then their end. */
+  #diagnosed(output: Output): void {
+    if (output.kind === 'event' && output.event.type === 'check') {
+      this.checks = [...this.checks, output.event];
+    } else if (output.kind === 'event' && output.event.type === 'log') {
+      this.#logged(output.event);
+    } else if (output.kind !== 'event' || output.event.type === 'result') {
+      this.diagnosing = false;
+      if (output.kind === 'failure') {
+        this.diagnosisError = { kind: 'runner', code: output.code, detail: output.detail };
+      }
+    }
+  }
+
+  async #run(options: InstallOptions): Promise<void> {
     if (!this.canStart || this.script === null) return;
     this.starting = true;
     this.startError = null;
@@ -294,6 +377,8 @@ export class Install {
     this.stopped = false;
     this.stopReason = null;
     this.stopping = null;
+    this.skipping = false;
+    this.speed = null;
     this.screen = 'run';
     try {
       await this.#backend.start(this.script, options, (output) => this.receive(output));
@@ -337,9 +422,13 @@ export class Install {
                 percent: event.percent ?? null,
                 measure: nextMeasure(step.measure, event, this.#now()),
                 uncut: event.uncut ?? false,
+                skippable: event.skippable ?? false,
               }
             : step,
         );
+        if (event.speed) this.speed = event.speed;
+        // The backup went on to its end, or was skipped.
+        if (!event.skippable) this.skipping = false;
         break;
       case 'prompt':
         // Once stopped, a prompt asked before the stop reached the installer is cancelled by the
@@ -348,31 +437,42 @@ export class Install {
         this.prompt = event;
         this.promptError = null;
         break;
-      case 'log': {
-        const { level, source, message } = event;
-        const entry: LogEntry = {
-          level,
-          source,
-          message,
-          id: this.#nextLogId++,
-          time: this.#now(),
-        };
-        this.log = [...this.log.slice(-(LOG_LINES - 1)), entry];
+      case 'log':
+        this.#logged(event);
         break;
-      }
       case 'result':
         if (event.hub) this.#hubAddress = event.hub.address;
+        if (event.speed) this.speed = event.speed;
         if (event.status === 'cancelled') {
           this.#stopped();
           this.stopReason = event.error ?? null;
         } else if (event.status === 'ok') {
           this.#end('done');
           this.result = event;
+          this.skipBackup = false;
         } else if (event.error) {
           this.#end('failed');
           this.failure = { kind: 'step', error: event.error };
         }
         break;
+    }
+  }
+
+  #logged({ level, source, message }: LogEvent): void {
+    const entry: LogEntry = { level, source, message, id: this.#nextLogId++, time: this.#now() };
+    this.log = [...this.log.slice(-(LOG_LINES - 1)), entry];
+  }
+
+  /**
+   * Skips the backup under way: the installer stops it at once when another one of this device is
+   * there, else asks first (a prompt).
+   */
+  async skipRunningBackup(): Promise<void> {
+    this.skipping = true;
+    try {
+      await this.#backend.skipBackup();
+    } catch {
+      this.skipping = false; // Not asked: the backup goes on, and the button can be tried again.
     }
   }
 
@@ -397,6 +497,8 @@ export class Install {
       // The next prompt can come before the answer call returns: keep it.
       if (this.prompt === answered) this.prompt = null;
       this.promptError = null;
+      // "No" to going on without a backup: it goes on, and can be skipped again.
+      this.skipping = false;
     } catch (error) {
       this.promptError = actionError(error);
     }
@@ -446,11 +548,14 @@ export class Install {
     }
   }
 
-  /** Asks where to save the log and writes it there; returns the path, or null if dismissed. */
+  /**
+   * Asks where to save the log and writes it there, under what the diagnostics found on their
+   * screen; returns the path, or null if dismissed.
+   */
   async exportLog(fileName: string): Promise<string | null> {
     const path = await this.#backend.pickLogPath(fileName);
     if (path === null) return null;
-    await this.#backend.exportLog(path);
+    await this.#backend.exportLog(path, this.screen === 'diagnose' ? report(this.checks) : []);
     return path;
   }
 

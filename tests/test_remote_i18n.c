@@ -11,6 +11,11 @@ int main(void) {
     assert(remote_lang_is_rtl()); /* embedded-assets build */
     assert(strcmp(tr(STR_HOME_KEY), tr_lang(STR_HOME_KEY, REMOTE_LANG_EN)) != 0);
     assert(strcmp(tr(STR_KEY_HINT_HOME_ACTIVITIES), tr_lang(STR_KEY_HINT_HOME_ACTIVITIES, REMOTE_LANG_EN)) != 0);
+    /* The Elite family's names for the same keys are their own strings, translated too */
+    assert(strcmp(tr(STR_DEVICES_KEY), tr_lang(STR_DEVICES_KEY, REMOTE_LANG_EN)) != 0);
+    assert(strcmp(tr(STR_KEY_HINT_DEVICES_ACTIVITIES), tr_lang(STR_KEY_HINT_DEVICES_ACTIVITIES, REMOTE_LANG_EN)) != 0);
+    assert(strcmp(tr_lang(STR_DEVICES_KEY, REMOTE_LANG_EN), "Devices key") == 0);
+    assert(strcmp(tr_lang(STR_HOME_KEY, REMOTE_LANG_EN), "Home key") == 0);
     g_language = REMOTE_LANG_EN;
     assert(!remote_lang_is_rtl());
 

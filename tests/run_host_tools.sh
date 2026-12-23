@@ -22,6 +22,8 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+# build/deploy_hub.py: a cut upload or switch leaves all old or all new programs (fake Hub, issue #917)
+python3 "$SCRIPT_DIR/test_deploy_hub_switch.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
@@ -93,6 +95,8 @@ python3 "$SCRIPT_DIR/test_hub_discovery.py"
 python3 "$SCRIPT_DIR/test_install_hub.py"
 # tools/install_remote.py: the same against a fake remote
 python3 "$SCRIPT_DIR/test_install_remote.py"
+# tools/diagnose.py: the installer's diagnostics against fake devices
+python3 "$SCRIPT_DIR/test_diagnose.py"
 # tools/setup_remote_driver.ps1: a static address on the remote's adapter alone (fake Windows cmdlets, needs pwsh)
 python3 "$SCRIPT_DIR/test_setup_remote_driver.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links

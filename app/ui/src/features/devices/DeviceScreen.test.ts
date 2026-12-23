@@ -189,6 +189,32 @@ describe('DeviceScreen', () => {
     ).toEqual(['On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App']);
   });
 
+  it('shows how far a cover is open', async () => {
+    const tab = devicesTab([
+      { id: '3200', name: 'Blind', type: 'HomeAssistant', group: 'cover', commands: [] },
+    ]);
+    tab.hub.deviceStates = {
+      '3200': {
+        device: '3200',
+        source: 'ha',
+        available: true,
+        power: 'unknown',
+        input: null,
+        level: 0.37,
+        since: null,
+        age: null,
+      },
+    };
+    renderDevice('#/devices/3200', { tab });
+
+    const strip = await screen.findByRole('list', { name: 'Device state' });
+    expect(
+      within(strip)
+        .getAllByRole('listitem')
+        .map((chip) => chip.textContent?.trim()),
+    ).toEqual(['Open', '37%']);
+  });
+
   it('follows the state the Hub pushes, and shows none without a source', async () => {
     const tab = renderDevice('#/devices/2001');
     await screen.findByRole('list', { name: 'Device state' });

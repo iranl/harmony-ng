@@ -347,7 +347,7 @@ The remote can be operated **100% via physical buttons**, allowing full control 
 
 ### Capacitive Fixed Buttons (Directly Below LCD)
 - **Left Button (`KEY_FAVORITES`, code 364)**: Jumps immediately to the **ACTIVITIES** view.
-- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Home key**.
+- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Devices key** (**Home key** on the Ultimate and Touch, where the key is a house).
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Navigation keys, per activity
@@ -414,9 +414,9 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 [SETTINGS]
   ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
-  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
+  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Devices key (Home key on the Ultimate and Touch)
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
-  ├── 5. System        --> Hub pairing, debug log, clock, restart, factory reset
+  ├── 5. System        --> Hub pairing, debug log, clock, learn infrared, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
 ```
 
@@ -495,7 +495,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
-- **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
+- **`Devices key`** (**`Home key`** on the Ultimate and Touch): `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where the right capacitive key (`KEY_HOME`, 102) takes you. The row and the key hints name the capacitive keys as the remote prints them, from its skin id: Activities and Devices on the Elite, 950 and Pro 2400 (and when the skin cannot be read), a star and a house on the Ultimate and Touch. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and no navigation keys, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 
 ### 4. Power
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The
@@ -519,6 +519,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
 - **`Clock`**: `24h` (default) or `12h`. With `12h` the status bar shows `9:30` or `11:59` (no leading zero and no AM/PM, so it fits the same slot as `00:00`), and Night starts / Night ends on the Theme page show `10 PM` / `7 AM`. A local key of the remote (`clock_format`, 0 or 1, in `/data/remote_settings.conf`): the Hub does not keep or push it, and the RF protocol is unchanged.
+- **Learn infrared** learns a code of another remote with the remote's IR receiver (Linux 6.18 remotes with `/data/ir/rx_format`, see below; elsewhere the row is muted and opens a notice). Press the key, then press it again: two presses with the same first frame are accepted. **Send** tries the code from the remote's emitter. **Save to Hub** puts it in the Hub's inbox (`GET /api/ir-learned`), and the web UI's Learn tab offers it for a command. Without a Hub link the code waits in `/data/ir/learned_pending.txt` and goes out when the Hub is back.
 - **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
@@ -532,6 +533,27 @@ The page shows the remote's version (`Remote SW`), whether the Hub offers a newe
 - **`Check for Updates`**: sends a version report and a sync query, so the Hub offers a waiting config or firmware.
 
 ---
+
+## Infrared From the Remote
+
+On Linux 6.18 the remote sends IR from its own emitter (`/dev/ir`) for commands whose IR output
+includes **RF remote** (port bit `0x80`). After each config push the Hub sends the IR protocol
+table (`/data/ir/protocols.bin`, about 65 KB, once) and the remote's IR config
+(`/data/ir/config.bin`): the codes, plus the keys, screen buttons, favourites and device page
+entries that send them. Both files stay outside the update. A bound key goes out at once from
+the remote, and its frame tells the Hub (`RF_FLAG_IR_SENT`). The Hub asks for the other sends
+(activity steps, the app) with `RF_MSG_IR_PLAY`. Protocol: `docs/HARMONY_RF_PROTOCOL.md`,
+"Blob transfer and infrared from the remote".
+
+The learn capture is not working on hardware yet. McASP0 now makes the capture's bit clock itself
+(build/kernel6_remote/da850-logitech-juniper.dts) and the capture delivers samples, but on an Elite
+the receiver line (AXR2) stays at "no light" while another remote sends, and no GPIO-readable pin
+follows the presses: the receiver may need an enable, sit on another pin, or not be usable for
+learning at all. Until that is found, a remote offers learning (and reports
+`RF_CAP_IR_RX`) only when `/data/ir/rx_format` exists. That file
+(`"<rate Hz> <swap16 0|1> <invert 0|1>"`, e.g. `22050 1 1`) also sets the capture's rate, byte order
+and polarity without a new build. A capture with no samples for 1 s ends with "The infrared
+receiver gives no signal".
 
 ## Hub-to-Remote Settings Configuration & Sync
 

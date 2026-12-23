@@ -65,16 +65,6 @@ typedef enum {
 #define RF_EQUAD_SPRITE_B       0x4027  /* Sprite (Companion) */
 #define RF_EQUAD_USB_DONGLE     0x880E
 
-/* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
- * the stock remote UI does (harmony.lua MODEL_NAME); any other skin is "Harmony Touch" there */
-#define RF_SKIN_ULTIMATE        0x64
-#define RF_SKIN_ULTIMATE_ONE    0x66
-#define RF_SKIN_ULTIMATE_HOME_A 0x69
-#define RF_SKIN_ULTIMATE_HOME_B 0x6C
-#define RF_SKIN_ELITE           0x6F
-#define RF_SKIN_950             0x70
-#define RF_SKIN_PRO_2400        0x74
-
 typedef struct {
     uint8_t slot;
     uint8_t rf_addr[4];

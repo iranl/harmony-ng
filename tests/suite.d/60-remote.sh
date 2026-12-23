@@ -59,6 +59,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_textured_grid"
 
+# A wide logo cropped to its ink scales from its own rows (transparent side margins, fast and slow scaler)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_logo_crop" \
+    "$SCRIPT_DIR/test_remote_logo_crop.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+"$BUILD_DIR/test_remote_logo_crop"
+
 # The Vibration setting: a pulse on the capacitive keys and command buttons, none on menus, swipes and hard keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_haptic" \
     "$SCRIPT_DIR/test_remote_haptic.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
@@ -70,7 +75,7 @@ rm -rf "$HAPTIC_DIR"
 # leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action,--wrap=blit_png_file -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"

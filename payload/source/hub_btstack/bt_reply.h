@@ -66,6 +66,10 @@ extern uint32_t g_wake_key_taken_req;
 
 /* Where a full hub_daemon socket is logged (bt_main.c sets log_msg; NULL: not logged) */
 extern void (*bt_reply_log)(const char *msg);
+/* With more than one adapter (../bt_adapters.h): this instance's id, sent as " inst=<id>" at the
+ * end of HELLO and the link events so hub_daemon knows whose links they are; NULL with one
+ * adapter (the lines are then as before). Older hub_daemons ignore the extra word. */
+extern const char *bt_reply_instance;
 /* Startup: HELLO with no hosts (hub_daemon forgets the links of the hub_btstack before) */
 void bt_reply_init(void);
 /* link_sync from hub_daemon: HELLO with every host's link as last sent */

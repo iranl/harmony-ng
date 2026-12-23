@@ -19,6 +19,7 @@
   import { deleteCommand, saveCommand } from '../../lib/services/commands';
   import { sendDeviceCommand, sendIrCode } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
+  import { anyRemoteSendsIr } from './settings/device-form';
   import { getHub } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
@@ -99,6 +100,8 @@
   }: Props = $props();
 
   const outputs = $derived(irOutputs ?? getHub().snapshot?.hub.ir_outputs ?? 3);
+  /** A paired screen remote sends IR itself: the "RF remote" output can be chosen. */
+  const remoteIr = $derived(anyRemoteSendsIr(getHub().rfStatus?.slots));
 
   const CODE_LABELS: Readonly<Record<CodeTransport, MessageKey>> = {
     ir: 'commands.code_ir',
@@ -452,6 +455,8 @@
       {outputs}
       options={portOptions}
       useDevice={t('commands.port_0')}
+      remote={remoteIr}
+      devicePort={device.controlPort ?? 7}
       value={form.port}
       onchange={(value) => (form.port = value)}
     />

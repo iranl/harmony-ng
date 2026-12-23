@@ -1,3 +1,4 @@
+#include "remote_ir.h"
 #include "remote_power.h"
 #include "remote_input.h"
 #include "remote_transition.h"
@@ -636,7 +637,7 @@ bool remote_deep_standby_due(uint64_t standby_s) {
  * remote that sleeps stops its pairing requests, and wakes into a locked switch overlay */
 bool remote_suspend_blocked(void) {
     return g_pairing_state == 1 || g_is_switching_activity || g_is_syncing_config || g_is_ota_updating ||
-           remote_key_held() || gestures_key_held();
+           remote_key_held() || gestures_key_held() || remote_ir_busy();
 }
 
 bool remote_should_suspend(uint64_t standby_s, uint64_t now_ms) {

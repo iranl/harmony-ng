@@ -1,4 +1,5 @@
 #include "http_api_ota.h"
+#include "platform.h"
 #include "http_util.h"
 #include "config_store.h"
 #include "ota_source.h"
@@ -528,9 +529,13 @@ cJSON *ota_update_status(void) {
     cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
     cJSON_AddStringToObject(st, "fw_version", fw_str);
     cJSON_AddStringToObject(st, "firmware", fw_str);
-    cJSON_AddStringToObject(st, "rf_version", "0x20 CC2544");
-    cJSON_AddStringToObject(st, "bt_version", "BTstack v1.5 (UART)");
-    cJSON_AddStringToObject(st, "arch", "mips (AR9330)");
+    char rf_ver[64], bt_ver[64], arch_str[64];
+    platform_rf_version(rf_ver, sizeof(rf_ver));
+    platform_bt_version(bt_ver, sizeof(bt_ver));
+    platform_arch(arch_str, sizeof(arch_str));
+    cJSON_AddStringToObject(st, "rf_version", rf_ver);
+    cJSON_AddStringToObject(st, "bt_version", bt_ver);
+    cJSON_AddStringToObject(st, "arch", arch_str);
     cJSON_AddBoolToObject(st, "update_available", has_update);
     add_last_check(st);
     cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());

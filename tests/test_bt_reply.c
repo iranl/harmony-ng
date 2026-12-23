@@ -21,6 +21,9 @@
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
+#include "../payload/source/hub_btstack/bt_paths.c"
+#include "../payload/source/hub_btstack/bt_instance.c"
+#include "../payload/source/bt_adapters.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
@@ -495,6 +498,25 @@ static void test_links(void) {
     rx_all(got, sizeof(got));
     snprintf(expect, sizeof(expect), "LINK_DOWN " A_STR " host 6500 %u\n", seq0 + 8);
     CHECK(strcmp(got, expect) == 0, "after a start every host's link is sent again (got '%s')", got);
+
+    /* more than one adapter (bt_adapters.h): every HELLO and link event ends with the instance */
+    bt_reply_instance = "usb1";
+    execute_btstack_cmd("link_sync");
+    rx_all(got, sizeof(got));
+    snprintf(expect, sizeof(expect), "HELLO %ld 1 %u 1 " A_STR " down host 6500 inst=usb1\n", (long)getpid(), seq0 + 9);
+    CHECK(strcmp(got, expect) == 0, "a named instance: HELLO ends with inst= (got '%s')", got);
+    g_hosts[0].link_ms = 8000;
+    update_status("ready");
+    rx_all(got, sizeof(got));
+    snprintf(expect, sizeof(expect), "LINK_DOWN " A_STR " host 8000 %u inst=usb1\n", seq0 + 10);
+    CHECK(strcmp(got, expect) == 0, "and so does a link event (got '%s')", got);
+    memset(&g_hosts[0], 0, sizeof(g_hosts[0]));
+    g_hosts[0].acl_handle = HCI_CON_HANDLE_INVALID;
+    update_status("ready");
+    rx_all(got, sizeof(got));
+    snprintf(expect, sizeof(expect), "LINK_GONE " A_STR " %u inst=usb1\n", seq0 + 11);
+    CHECK(strcmp(got, expect) == 0, "and LINK_GONE (got '%s')", got);
+    bt_reply_instance = NULL;
 }
 
 static int s_log_lines;

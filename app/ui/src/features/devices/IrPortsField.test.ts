@@ -59,6 +59,47 @@ describe('IrPortsField', () => {
     expect(onchange).toHaveBeenLastCalledWith(0x7f);
   });
 
+  it('adds the remote to a command on the device port, and goes back to it', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    const { rerender } = render(IrPortsField, {
+      props: {
+        label: 'Emitter port',
+        outputs: 3,
+        value: 0,
+        options: OPTIONS,
+        useDevice: 'Default (device setting)',
+        remote: true,
+        devicePort: 1,
+        onchange,
+      },
+    });
+    await user.click(screen.getByRole('switch', { name: /RF remote|output_remote/ }));
+    expect(onchange).toHaveBeenLastCalledWith(0x81);
+    await rerender({ value: 0x81 });
+    await user.click(screen.getByRole('switch', { name: /RF remote|output_remote/ }));
+    expect(onchange).toHaveBeenLastCalledWith(0);
+  });
+
+  it('lets a command send on the remote alone: none of the Hub outputs', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(IrPortsField, {
+      props: {
+        label: 'Emitter port',
+        outputs: 3,
+        value: 0x81,
+        options: OPTIONS,
+        useDevice: 'Default (device setting)',
+        remote: true,
+        devicePort: 1,
+        onchange,
+      },
+    });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Emitter port' }), 'remote-only');
+    expect(onchange).toHaveBeenLastCalledWith(0x80);
+  });
+
   it('keeps a command’s last chip on: turning every output off is the switch', async () => {
     const user = userEvent.setup();
     const onchange = vi.fn();
