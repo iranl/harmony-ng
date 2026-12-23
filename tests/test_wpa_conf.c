@@ -1,5 +1,5 @@
 /*
- * Wi-Fi values in wpa_supplicant.conf (wpa_conf.h, hub_network_util.c).
+ * Wi-Fi values in wpa_supplicant.conf and the network scan (wpa_conf.h, hub_network_util.c).
  *
  * wpa_supplicant reads a quoted value as it is (no escape sequences), so the values must be
  * written as typed: a backslash added before $ or " becomes part of the key. Checks:
@@ -10,7 +10,9 @@
  *   time (a second test while one runs is refused);
  * - net_get_stored_wifi_psk() reads the key of the network asked for (the file holds fallbacks
  *   too): a quoted pass phrase up to the last quote of the line, a raw key, nothing for another
- *   or an open network.
+ *   or an open network;
+ * - net_scan_wifi_networks() (GET /api/wifi-scan): the networks wpa_cli lists, each name once
+ *   with its strongest access point, strongest first; none when wpa_cli fails.
  *
  * The wpa_cli calls (popen, system), the file writes and fopen of /etc are replaced below;
  * nothing on the host is touched.
@@ -36,6 +38,8 @@ static char g_written[2048];
 static int g_writes;
 static volatile int g_block_ping, g_ping_entered;
 static char g_psk_file[256];
+static const char *g_scan_results; /* what wpa_cli prints; NULL: it cannot be run */
+static int g_scans;
 
 const char *config_store_path(const char *name) { return name; }
 
@@ -53,7 +57,10 @@ char *read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len) {
     return NULL; /* no previous configuration */
 }
 
-int system(const char *cmd) { (void)cmd; return 0; }
+int system(const char *cmd) {
+    if (strstr(cmd, "wpa_cli -i ath0 scan ")) g_scans++;
+    return 0;
+}
 
 /* the host's /etc is never looked at or changed: no Wi-Fi file there, removals only counted */
 int access(const char *path, int mode) {
@@ -81,6 +88,8 @@ FILE *popen(const char *cmd, const char *mode) {
         return fmemopen((void *)"PONG\n", 5, "r");
     }
     if (strstr(cmd, " status")) return fmemopen((void *)"wpa_state=COMPLETED\n", 20, "r");
+    if (strstr(cmd, " scan_results") && g_scan_results)
+        return fmemopen((void *)g_scan_results, strlen(g_scan_results), "r");
     return NULL;
 }
 
@@ -196,15 +205,109 @@ static void test_psk_reader(void) {
     unlink(g_psk_file);
 }
 
+#define SCAN_HEADER "bssid / frequency / signal level / flags / ssid\n"
+
+/* The "networks" of GET /api/wifi-scan when wpa_cli prints this */
+static cJSON *scan(const char *results) {
+    cJSON *networks = cJSON_CreateArray();
+    g_scan_results = results;
+    int count = net_scan_wifi_networks(networks);
+    if (count != cJSON_GetArraySize(networks)) CHECK(0, "scan: the count is the length of the list");
+    return networks;
+}
+
+static int scan_is(const char *results, const char *want) {
+    cJSON *networks = scan(results);
+    char *got = cJSON_PrintUnformatted(networks);
+    int same = strcmp(got, want) == 0;
+    if (!same) printf("  got  %s\n  want %s\n", got, want);
+    free(got);
+    cJSON_Delete(networks);
+    return same;
+}
+
+static void test_scan(void) {
+    g_scans = 0;
+    CHECK(scan_is(SCAN_HEADER
+                  "02:00:00:00:00:01\t2437\t-71\t[WPA2-PSK-CCMP][ESS]\tHome\n"
+                  "02:00:00:00:00:02\t2412\t-45\t[ESS]\t Guest  room \n"
+                  "02:00:00:00:00:03\t2484\t-60\t[WPA2-PSK-CCMP][ESS]\tit's <b>&amp; 100%\n",
+                  "[{\"ssid\":\" Guest  room \",\"bssid\":\"02:00:00:00:00:02\",\"signal\":-45,\"channel\":1,"
+                  "\"frequency\":2412,\"security\":\"Open\",\"flags\":\"[ESS]\"},"
+                  "{\"ssid\":\"it's <b>&amp; 100%\",\"bssid\":\"02:00:00:00:00:03\",\"signal\":-60,\"channel\":14,"
+                  "\"frequency\":2484,\"security\":\"WPA2\",\"flags\":\"[WPA2-PSK-CCMP][ESS]\"},"
+                  "{\"ssid\":\"Home\",\"bssid\":\"02:00:00:00:00:01\",\"signal\":-71,\"channel\":6,"
+                  "\"frequency\":2437,\"security\":\"WPA2\",\"flags\":\"[WPA2-PSK-CCMP][ESS]\"}]"),
+          "scan: every field, strongest first, names with spaces and punctuation unchanged");
+    CHECK(g_scans == 1, "scan: a new scan is asked for");
+
+    CHECK(scan_is(SCAN_HEADER
+                  "02:00:00:00:00:01\t2412\t-80\t[WPA-PSK-TKIP][ESS]\tMesh\n"
+                  "02:00:00:00:00:02\t2462\t-50\t[WPA2-PSK-CCMP][ESS]\tMesh\n"
+                  "02:00:00:00:00:03\t2437\t-70\t[ESS]\tMesh\n",
+                  "[{\"ssid\":\"Mesh\",\"bssid\":\"02:00:00:00:00:02\",\"signal\":-50,\"channel\":11,"
+                  "\"frequency\":2462,\"security\":\"WPA2\",\"flags\":\"[WPA2-PSK-CCMP][ESS]\"}]"),
+          "scan: a name heard from three access points is listed once, as the strongest");
+
+    CHECK(scan_is(SCAN_HEADER
+                  "02:00:00:00:00:01\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\t\n"
+                  "02:00:00:00:00:02\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\n"
+                  "02:00:00:00:00:03\t2412\n\n", "[]"),
+          "scan: networks without a name and cut lines are left out");
+
+    CHECK(scan_is(SCAN_HEADER, "[]"), "scan: nothing in range gives an empty list");
+    CHECK(scan_is("Failed to connect to non-global ctrl_ifname: ath0  error: No such file or directory\n", "[]"),
+          "scan: wpa_supplicant not running gives an empty list");
+    CHECK(scan_is(NULL, "[]"), "scan: wpa_cli that cannot be run gives an empty list");
+}
+
+static void test_scan_security(void) {
+    static const struct { const char *flags, *security; } cases[] = {
+        { "[WPA2-PSK-CCMP][WPS][ESS]", "WPA2" },
+        { "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]", "WPA/WPA2" },
+        { "[WPA2-SAE-CCMP][ESS]", "WPA3" },
+        { "[WPA2-PSK+SAE-CCMP][ESS]", "WPA2/WPA3" },
+        { "[WPA-PSK-TKIP][ESS]", "WPA" },
+        { "[WEP][ESS]", "WEP" },
+        { "[ESS]", "Open" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char results[256], msg[128];
+        snprintf(results, sizeof(results), SCAN_HEADER "02:00:00:00:00:01\t2412\t-50\t%s\tHome\n", cases[i].flags);
+        snprintf(msg, sizeof(msg), "scan: %s is %s", cases[i].flags, cases[i].security);
+        cJSON *networks = scan(results);
+        const char *got = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(networks, 0), "security"));
+        CHECK(got && strcmp(got, cases[i].security) == 0, msg);
+        cJSON_Delete(networks);
+    }
+}
+
+/* More networks than the list holds, with the longest names wpa_cli prints (32 bytes as \xHH) */
+static void test_scan_limits(void) {
+    static char results[70 * 256];
+    size_t len = (size_t)snprintf(results, sizeof(results), SCAN_HEADER);
+    for (int i = 0; i < 70; i++) {
+        len += (size_t)snprintf(results + len, sizeof(results) - len, "02:00:00:00:00:%02x\t2412\t-50\t[ESS]\t%02d", i, i);
+        for (int b = 2; b < 32; b++) len += (size_t)snprintf(results + len, sizeof(results) - len, "\\xc3");
+        len += (size_t)snprintf(results + len, sizeof(results) - len, "\n");
+    }
+    cJSON *networks = scan(results);
+    CHECK(cJSON_GetArraySize(networks) == 64, "scan: 64 networks at most");
+    cJSON_Delete(networks);
+}
+
 int main(void) {
     test_value_rules();
     test_written_as_typed();
     test_one_at_a_time();
     test_psk_reader();
+    test_scan();
+    test_scan_security();
+    test_scan_limits();
     if (g_failures) {
         printf("%d Wi-Fi configuration check(s) FAILED\n", g_failures);
         return 1;
     }
-    printf("All Wi-Fi configuration checks passed\n");
+    printf("All Wi-Fi configuration and scan checks passed\n");
     return 0;
 }
