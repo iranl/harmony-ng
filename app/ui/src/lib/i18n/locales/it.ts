@@ -3014,6 +3014,7 @@ const it: Catalog = {
     free: '{size} liberi',
     this_hub: 'Questo Hub',
     theme_signature: 'Signature',
+    'theme_signature-glass': 'Signature Glass',
     theme_system: 'Tema di sistema',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',

@@ -546,4 +546,12 @@
       overflow-wrap: break-word;
     }
   }
+
+  :global([data-theme='signature-glass']) .dpad {
+    background: var(--glass-pad);
+  }
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled:not(:active)) {
+    background: var(--glass-ok);
+    color: var(--on-primary);
+  }
 </style>
