@@ -2567,6 +2567,7 @@ const nl: Catalog = {
     rolled_back_restarts: 'Een deel van de Hub-software bleef opnieuw starten.',
     rolled_back_starts:
       'De Hub is drie keer gestart voordat de nieuwe versie lang genoeg had gewerkt.',
+    rolled_back_files: 'Niet alle bestanden van de nieuwe versie konden worden geïnstalleerd.',
     rolled_back_unknown: 'De nieuwe versie werkte niet goed.',
     rolled_back_lost:
       'De Hub is vanzelf teruggegaan. Instellingen, accounts en wachtwoorden die na de update zijn gewijzigd, zijn weer zoals ervoor. Koppel Bluetooth-apparaten en afstandsbedieningen die je sindsdien hebt gekoppeld opnieuw.',

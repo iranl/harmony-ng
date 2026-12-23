@@ -2535,6 +2535,7 @@ const nb: Catalog = {
     rolled_back_restarts: 'En del av hub-programvaren startet på nytt hele tiden.',
     rolled_back_starts:
       'Huben ble startet tre ganger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_files: 'Ikke alle filene i den nye versjonen kunne installeres.',
     rolled_back_unknown: 'Den nye versjonen fungerte ikke som den skulle.',
     rolled_back_lost:
       'Huben gikk tilbake av seg selv. Innstillinger, kontoer og passord som ble endret etter oppdateringen, er slik de var før den. Par på nytt Bluetooth-enheter og fjernkontroller du har paret siden da.',

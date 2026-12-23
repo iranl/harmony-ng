@@ -2592,6 +2592,7 @@ const de: Catalog = {
     rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
     rolled_back_starts:
       'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_files: 'Nicht alle Dateien der neuen Version konnten installiert werden.',
     rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
     rolled_back_lost:
       'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',

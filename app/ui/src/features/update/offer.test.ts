@@ -11,6 +11,7 @@ describe('rolledBackReason', () => {
       'starts',
       'The Hub was started three times before the new version had worked for long enough.',
     ],
+    ['files', 'Not every file of the new version could be installed.'],
     ['a_newer_reason', 'The new version did not work properly.'],
     ['', 'The new version did not work properly.'],
   ])('says %s in plain words', (reason, text) => {

@@ -2573,6 +2573,7 @@ const fr: Catalog = {
     rolled_back_restarts: 'Une partie du logiciel du Hub redémarrait sans cesse.',
     rolled_back_starts:
       'Le Hub a démarré trois fois avant que la nouvelle version ait fonctionné assez longtemps.',
+    rolled_back_files: 'Certains fichiers de la nouvelle version n’ont pas pu être installés.',
     rolled_back_unknown: 'La nouvelle version n’a pas fonctionné correctement.',
     rolled_back_lost:
       'Le Hub est revenu en arrière tout seul. Les réglages, comptes et mots de passe modifiés après la mise à jour ont repris leur état d’avant. Appairez de nouveau les appareils Bluetooth et les télécommandes appairés depuis.',

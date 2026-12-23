@@ -2549,6 +2549,7 @@ const it: Catalog = {
     rolled_back_restarts: 'Una parte del software dell’Hub continuava a riavviarsi.',
     rolled_back_starts:
       'L’Hub si è avviato tre volte prima che la nuova versione funzionasse abbastanza a lungo.',
+    rolled_back_files: 'Non è stato possibile installare tutti i file della nuova versione.',
     rolled_back_unknown: 'La nuova versione non ha funzionato correttamente.',
     rolled_back_lost:
       'L’Hub è tornato indietro da solo. Impostazioni, account e password modificati dopo l’aggiornamento sono di nuovo come prima. Associa di nuovo i dispositivi Bluetooth e i telecomandi associati da allora.',

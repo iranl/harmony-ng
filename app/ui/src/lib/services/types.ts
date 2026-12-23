@@ -1032,7 +1032,10 @@ export interface RolledBackUpdate {
   version: string;
   /** The version that runs again. */
   to: string;
-  /** `hub_daemon`, `hub_rf`, `hub_btstack`, `restarts` or `starts`; a newer Hub may add some. */
+  /**
+   * `hub_daemon`, `hub_rf`, `hub_btstack`, `restarts`, `starts` or `files`; a newer Hub may add
+   * some.
+   */
   reason: string;
 }
 

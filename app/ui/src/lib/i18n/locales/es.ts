@@ -2548,6 +2548,7 @@ const es: Catalog = {
     rolled_back_restarts: 'Una parte del software del Hub se reiniciaba una y otra vez.',
     rolled_back_starts:
       'El Hub arrancó tres veces antes de que la nueva versión funcionara el tiempo suficiente.',
+    rolled_back_files: 'No se pudieron instalar todos los archivos de la nueva versión.',
     rolled_back_unknown: 'La nueva versión no funcionó correctamente.',
     rolled_back_lost:
       'El Hub volvió atrás por sí solo. Los ajustes, cuentas y contraseñas cambiados después de la actualización vuelven a estar como antes. Empareja de nuevo los dispositivos Bluetooth y mandos emparejados desde entonces.',

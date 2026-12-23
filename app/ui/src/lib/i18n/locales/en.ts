@@ -2509,6 +2509,7 @@ const en = {
     rolled_back_restarts: 'A part of the Hub software kept restarting.',
     rolled_back_starts:
       'The Hub was started three times before the new version had worked for long enough.',
+    rolled_back_files: 'Not every file of the new version could be installed.',
     rolled_back_unknown: 'The new version did not work properly.',
     rolled_back_lost:
       'The Hub went back by itself. Settings, accounts and passwords changed after the update are as they were before it. Pair again any Bluetooth device or remote you paired since.',
