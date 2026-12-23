@@ -1977,9 +1977,11 @@ def main() -> None:
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
     parser.add_argument("--no-icons", action="store_true",
-                        help="Do not offer to build icons.tar.gz (that offer downloads Logitech's remote firmware, "
-                             "about 13 MB, and needs 7-Zip): Hub icons are left as they are. An icons.tar.gz that "
-                             "already exists is still deployed. For scripts, which have no one to answer the question")
+                        help="Do not offer to build icons.tar.gz (the build takes the icons from a remote's backup on this "
+                             "computer, else from a .hfw2 in firmware/, else it downloads Logitech's remote "
+                             "firmware, about 13 MB, and needs 7-Zip): Hub icons are left as they are. An "
+                             "icons.tar.gz that already exists is still deployed. For scripts, which have no one "
+                             "to answer the question")
     stock = parser.add_mutually_exclusive_group()
     stock.add_argument("--start-fresh", action="store_true",
                        help="Leave out the Logitech setup already on the Hub (a second-hand Hub's devices and "
