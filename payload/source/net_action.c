@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "net_action.h"
 #include "net_device.h"
+#include "device_command.h"
 #include "http_client.h"
 #include "tls_client.h"
 #include "hw_action.h"
@@ -39,6 +40,13 @@
  * waiting out the timeout again in front of the other devices */
 #define NET_SLOW_HOLD_MS 10000
 #define NET_SLOW_SLOTS 4
+/* Plain TCP connections held open after their write (tcpCloseDelayMs): the worker goes on with the
+ * queue and closes each one at its deadline, when the device answers or when it closes */
+#define NET_LINGER_SLOTS 8
+/* how often the worker looks at the held connections while the queue is empty */
+#define NET_LINGER_TICK_MS 25
+/* what is read from a device before its connection is closed, so the close is not a reset */
+#define NET_LINGER_DRAIN 4096
 
 typedef struct {
     int kind;
@@ -47,6 +55,7 @@ typedef struct {
     int tls;
     int verify;
     int timeout_ms;
+    int close_delay_ms;                     /* plain TCP: held open this long after the write (net_device.h) */
     int connect_only;
     char method[8];
     char *url;                              /* HTTP */
@@ -62,12 +71,13 @@ typedef struct {
     uint64_t queued_ms;                     /* monotonic, set by enqueue() */
     int live_key;                           /* a remote key press: dropped when late */
     key_trace_t trace;                      /* its key trace (key_trace.h), rx_ms 0 = none */
+    dcmd_t *event;                          /* its device_command event, NULL for a test */
 } net_job;
 
 /* The worker waits on s_work for a job, POST /api/device-net-test on s_done for its result
  * (both under s_lock, which is held only for a few instructions). */
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t s_work = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t s_work;   /* CLOCK_MONOTONIC (mono_cond_init when the worker starts) */
 static pthread_cond_t s_done;   /* CLOCK_MONOTONIC (mono_cond_init when the worker starts) */
 /* tls_pins.json: written by the worker (trust on first use) and by net_action_forget_pin */
 static pthread_mutex_t s_pins_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -76,6 +86,8 @@ static int s_head, s_count;
 static int s_started;
 /* Devices that timed out recently (worker thread only) */
 static struct { char host[256]; int port; uint64_t until_ms; } s_slow[NET_SLOW_SLOTS];
+/* Held connections (worker thread only): c NULL = a free slot */
+static struct { net_conn *c; char host[256]; int port; uint64_t until_ms; } s_linger[NET_LINGER_SLOTS];
 
 static uint64_t mono_ms(void)
 {
@@ -289,6 +301,11 @@ static net_job *job_build(const cJSON *dev, const cJSON *cmd, int want, const ch
     }
     const char *name = dev_name ? dev_name : "";
     if (kind == NET_KIND_TCP) {
+        /* plain TCP only: a TLS connection goes through hub_fetch */
+        if (!j->tls) {
+            j->close_delay_ms = jint(conn, "tcpCloseDelayMs", 0);
+            if (j->close_delay_ms < 0 || j->close_delay_ms > NET_CLOSE_DELAY_MAX_MS) j->close_delay_ms = 0;
+        }
         j->payload = tcp_bytes(jstr(cmd, "tcpPayload"), strcmp(jstr(cmd, "tcpFormat"), "hex") == 0, &j->payload_len);
         char *expanded = NULL;
         if (j->payload && strcmp(jstr(cmd, "tcpFormat"), "hex") != 0) {
@@ -418,9 +435,22 @@ static void pin_key(const char *host, int port, char *out, size_t sz)
 
 /* ---- Running a job (worker thread only) ---- */
 
+static void job_event_done(net_job *j, const char *result, const char *reason)
+{
+    dcmd_done(j->event, result, reason);
+    j->event = NULL;
+}
+
 static void result_set(net_job *j, int ok, int status, const char *error, const char *response,
                        const char *pin, int pinned)
 {
+    char http[24];
+    if (j->kind == NET_KIND_HTTP && status > 0 && (status < 200 || status > 299)) {
+        snprintf(http, sizeof http, "HTTP %d", status);
+        job_event_done(j, DCMD_FAILED, http);
+    } else {
+        job_event_done(j, !ok ? DCMD_FAILED : j->kind == NET_KIND_HTTP ? DCMD_ACKED : DCMD_SENT, ok ? NULL : error);
+    }
     if (!j->sync) return;
     cJSON *r = cJSON_CreateObject();
     if (!r) return;
@@ -680,6 +710,83 @@ void net_action_set_key_start_hook(key_trace_hook_t hook)
     s_key_start_hook = hook;
 }
 
+/* ---- Held connections (tcpCloseDelayMs; worker thread only) ---- */
+
+/* Reads what the device sent (up to NET_LINGER_DRAIN), then closes: with unread data the close
+ * would be a reset */
+static void linger_close(int i)
+{
+    char buf[512];
+    size_t total = 0;
+    while (total < NET_LINGER_DRAIN && net_conn_wait_readable(s_linger[i].c, 0) > 0) {
+        ssize_t n = net_conn_read(s_linger[i].c, buf, sizeof buf);
+        if (n <= 0) break;
+        total += (size_t)n;
+    }
+    net_conn_close(s_linger[i].c);
+    s_linger[i].c = NULL;
+}
+
+/* Closes the held connections that are due: deadline passed, or the device answered or closed */
+static void linger_service(uint64_t now)
+{
+    for (int i = 0; i < NET_LINGER_SLOTS; i++)
+        if (s_linger[i].c && (now >= s_linger[i].until_ms || net_conn_wait_readable(s_linger[i].c, 0) != 0))
+            linger_close(i);
+}
+
+/* The earliest deadline of a held connection, 0 when there is none */
+static uint64_t linger_next(void)
+{
+    uint64_t next = 0;
+    for (int i = 0; i < NET_LINGER_SLOTS; i++)
+        if (s_linger[i].c && (!next || s_linger[i].until_ms < next)) next = s_linger[i].until_ms;
+    return next;
+}
+
+/* The connection held for host:port, taken out of the list for the next command; NULL when there
+ * is none, or when the device has answered or closed it since (then it is closed) */
+static net_conn *linger_take(const char *host, int port)
+{
+    for (int i = 0; i < NET_LINGER_SLOTS; i++) {
+        if (!s_linger[i].c || s_linger[i].port != port || strcmp(s_linger[i].host, host) != 0) continue;
+        if (net_conn_wait_readable(s_linger[i].c, 0) != 0) {
+            linger_close(i);
+            return NULL;
+        }
+        net_conn *c = s_linger[i].c;
+        s_linger[i].c = NULL;
+        return c;
+    }
+    return NULL;
+}
+
+/* Closes the connection held for host:port, if any: a test or connection check of that device
+ * opens its own, and a device may take only one */
+static void linger_drop(const char *host, int port)
+{
+    for (int i = 0; i < NET_LINGER_SLOTS; i++)
+        if (s_linger[i].c && s_linger[i].port == port && strcmp(s_linger[i].host, host) == 0) linger_close(i);
+}
+
+/* Holds c open until until_ms; with every slot taken, the one due first is closed for it */
+static void linger_add(net_conn *c, const char *host, int port, uint64_t until_ms)
+{
+    int slot = -1;
+    for (int i = 0; i < NET_LINGER_SLOTS; i++) {
+        if (!s_linger[i].c) {
+            slot = i;
+            break;
+        }
+        if (slot < 0 || s_linger[i].until_ms < s_linger[slot].until_ms) slot = i;
+    }
+    if (s_linger[slot].c) linger_close(slot);
+    s_linger[slot].c = c;
+    snprintf(s_linger[slot].host, sizeof s_linger[slot].host, "%s", host);
+    s_linger[slot].port = port;
+    s_linger[slot].until_ms = until_ms;
+}
+
 static int job_run(net_job *j)
 {
     char addrs[NET_ADDRS_LEN];
@@ -758,17 +865,37 @@ static int job_run(net_job *j)
         if (rc == 0) printf("[*] HTTP %s: %s %.*s -> %d\n", j->label, j->method, (int)plen, path ? path : "", status);
         else printf("[!] HTTP %s: %s %s:%d failed: %s\n", j->label, j->method, j->host, j->port, err);
     } else {
-        net_conn *c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
+        /* a close delay: the connection held for this device since its last command, when there
+         * is one (a burst of presses goes over one connection, closed after the last) */
+        int hold = !j->connect_only && !j->sync && j->close_delay_ms > 0;
+        if (!hold) linger_drop(j->host, j->port);
+        net_conn *c = hold ? linger_take(j->host, j->port) : NULL;
+        int reused = c != NULL;
+        if (!c) c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
         if (c) {
             ok = 1;
             if (!j->connect_only && j->payload_len > 0 && net_conn_write(c, j->payload, j->payload_len) != 0) {
                 ok = 0;
                 snprintf(err, sizeof err, "%s", net_conn_error(c));
+                if (reused) {
+                    /* the held connection went away: once more on a new one */
+                    net_conn_close(c);
+                    c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
+                    if (c) {
+                        ok = net_conn_write(c, j->payload, j->payload_len) == 0;
+                        if (!ok) snprintf(err, sizeof err, "%s", net_conn_error(c));
+                    }
+                }
             }
             if (ok && j->sync && !j->connect_only && j->kind == NET_KIND_TCP) {
                 ssize_t n = net_conn_read(c, head, NET_RESPONSE_HEAD);
                 if (n > 0) printable(head, (size_t)n);
                 else head[0] = '\0';
+            } else if (ok && hold) {
+                /* held open after the write, without holding up the queue: the worker closes it
+                 * after the delay, or as soon as the device answers or closes */
+                linger_add(c, j->host, j->port, mono_ms() + (uint64_t)j->close_delay_ms);
+                c = NULL;
             }
             net_conn_close(c);
         }
@@ -801,21 +928,41 @@ static void *worker(void *arg)
     (void)arg;
     for (;;) {
         pthread_mutex_lock(&s_lock);
-        while (s_count == 0) pthread_cond_wait(&s_work, &s_lock);
+        while (s_count == 0) {
+            uint64_t next = linger_next();
+            if (!next) {
+                pthread_cond_wait(&s_work, &s_lock);
+                continue;
+            }
+            /* held connections: look at them every tick (a device that answers or closes) and at
+             * the first deadline; a new job wakes the worker at once */
+            uint64_t now = mono_ms();
+            if (next > now) {
+                uint64_t ms = next - now < NET_LINGER_TICK_MS ? next - now : NET_LINGER_TICK_MS;
+                struct timespec until = mono_deadline((long)ms);
+                pthread_cond_timedwait(&s_work, &s_lock, &until);
+            }
+            pthread_mutex_unlock(&s_lock);
+            linger_service(mono_ms());
+            pthread_mutex_lock(&s_lock);
+        }
         net_job *j = s_queue[s_head];
         s_head = (s_head + 1) % NET_QUEUE_LEN;
         s_count--;
         pthread_mutex_unlock(&s_lock);
+        linger_service(mono_ms());
 
         uint64_t now = mono_ms();
         if (!j->sync && j->live_key) {
             /* a live key press: late or behind a device that just timed out, it is dropped */
             int si = slow_slot(j);
-            const char *why = now - j->queued_ms > NET_QUEUE_MAX_AGE_MS ? "waited too long in the queue" :
+            int late = now - j->queued_ms > NET_QUEUE_MAX_AGE_MS;
+            const char *why = late ? "waited too long in the queue" :
                               (si >= 0 && now < s_slow[si].until_ms) ? "the device timed out just before" : NULL;
             if (why) {
                 printf("[!] %s dropped: %s\n", j->label, why);
                 fflush(stdout);
+                job_event_done(j, DCMD_SKIPPED, late ? "late" : "device timed out");
                 job_free(j);
                 continue;
             }
@@ -841,6 +988,7 @@ static int enqueue(net_job *j)
 {
     pthread_mutex_lock(&s_lock);
     if (!s_started) {
+        mono_cond_init(&s_work);
         mono_cond_init(&s_done);
         pthread_t t;
         pthread_attr_t attr;
@@ -850,6 +998,7 @@ static int enqueue(net_job *j)
         if (pthread_create(&t, &attr, worker, NULL) == 0) s_started = 1;
         pthread_attr_destroy(&attr);
         if (!s_started) {
+            pthread_cond_destroy(&s_work);
             pthread_cond_destroy(&s_done);
             pthread_mutex_unlock(&s_lock);
             return -1;
@@ -882,6 +1031,7 @@ static int enqueue(net_job *j)
     if (late) {
         printf("[!] %s dropped: waited too long in the queue (queue full)\n", late->label);
         fflush(stdout);
+        job_event_done(late, DCMD_SKIPPED, "late");
         job_free(late);
     }
     return 0;
@@ -897,6 +1047,7 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
         net_device_conn(dev, cmd, 0, &kind);
         printf("[!] %s %s (%s) '%s' skipped: %s\n", kind == NET_KIND_TCP ? "TCP" : "HTTP",
                dev_name ? dev_name : "", dev_id ? dev_id : "", command, err);
+        dcmd_note(DCMD_FAILED, err);
         return -2;
     }
     if (g_dry_run) {
@@ -917,8 +1068,10 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
         j->trace = *trace; /* the worker hands it to the hook; counted once */
         trace->rx_ms = 0;
     }
+    j->event = dcmd_take();
     int rc = enqueue(j);
     if (rc != 0) {
+        dcmd_give(j->event); /* the sender ends it with this failure */
         printf("[!] %s: send queue full, command dropped\n", j->label);
         fflush(stdout);
         job_free(j);

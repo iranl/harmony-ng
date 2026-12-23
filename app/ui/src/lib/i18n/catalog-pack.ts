@@ -1,10 +1,10 @@
 /**
- * The translations ship without their keys: English has them all. At build time,
- * `packCatalogs()` (scripts/pack-catalogs.ts) replaces a translation's object with one slot per
- * English message, in English's key order (`packMessages`): the translation's message, or `null`
- * where it has none. Its chunk rebuilds the catalogue along English's keys when it loads
- * (`unpackMessages`) and leaves a `null` slot out, so `t()` falls back to English for that key,
- * as it does for a key missing from a catalogue.
+ * The catalogues ship without their keys. At build time, `packCatalogs()`
+ * (scripts/pack-catalogs.ts) replaces each catalogue's object, English's included, with its
+ * messages in English's key order (`packMessages`), and `catalog-keys.ts` with those keys
+ * (`keysOf`). A language's chunk rebuilds its catalogue from the two when it loads
+ * (`unpackMessages`), so a visit loads the texts of one language only. A key a translation lacks
+ * gets English's message at build time.
  *
  * The build also loads this module, from vite.config.ts: it imports nothing but types.
  */
@@ -15,8 +15,10 @@ interface Group {
   readonly [key: string]: Message | Group;
 }
 
-/** A translation's messages along English's keys; `null` where it has none. */
-export type PackedMessages = (Message | null)[];
+/** English's groups and keys, in order, with 0 in place of each message. */
+export interface CatalogKeys {
+  readonly [key: string]: 0 | CatalogKeys;
+}
 
 export function isPluralMessage(value: unknown): value is PluralMessage {
   return (
@@ -36,16 +38,26 @@ function isGroup(value: unknown): value is Group {
 
 /** What `packMessages` found: the messages, and the dotted keys English does not match. */
 export interface Packed {
-  readonly messages: PackedMessages;
-  /** Keys English has and the translation lacks: shown in English. */
+  /** One message per English key, in English's order. */
+  readonly messages: Message[];
+  /** Keys English has and the translation lacks: they get English's message. */
   readonly missing: string[];
   /** Keys the translation has and English does not, or with a message where English has a group. */
   readonly extra: string[];
 }
 
-/** A translation's messages along English's keys (see the module comment). */
+/** The keys of English, for {@link unpackMessages}. */
+export function keysOf(english: Catalog): CatalogKeys {
+  const strip = (group: Group): CatalogKeys =>
+    Object.fromEntries(
+      Object.entries(group).map(([key, value]) => [key, isMessage(value) ? 0 : strip(value)]),
+    );
+  return strip(english);
+}
+
+/** A catalogue's messages along English's keys (see the module comment). */
 export function packMessages(english: Catalog, translation: Catalog): Packed {
-  const messages: PackedMessages = [];
+  const messages: Message[] = [];
   const missing: string[] = [];
   const extra: string[] = [];
   const walk = (reference: Group, group: Group | undefined, prefix: string): void => {
@@ -55,7 +67,7 @@ export function packMessages(english: Catalog, translation: Catalog): Packed {
       if (isMessage(value)) {
         if (isMessage(own)) messages.push(own);
         else {
-          messages.push(null);
+          messages.push(value);
           (own === undefined ? missing : extra).push(path);
         }
       } else {
@@ -71,25 +83,19 @@ export function packMessages(english: Catalog, translation: Catalog): Packed {
   return { messages, missing, extra };
 }
 
-/** The catalogue with English's keys and the translation's messages; see `packMessages`. */
-export function unpackMessages(english: Catalog, messages: Readonly<PackedMessages>): Catalog {
+/** The catalogue with English's keys and the packed messages; see `packMessages`. */
+export function unpackMessages(keys: CatalogKeys, messages: readonly Message[]): Catalog {
   let next = 0;
-  const build = (reference: Group): Group => {
-    const group: Record<string, Message | Group> = {};
-    for (const [key, value] of Object.entries(reference)) {
-      if (isMessage(value)) {
-        const message = messages[next++];
-        if (message !== null && message !== undefined) group[key] = message;
-      } else {
-        group[key] = build(value);
-      }
-    }
-    return group;
-  };
-  const catalog = build(english);
+  const build = (group: CatalogKeys): Group =>
+    Object.fromEntries(
+      Object.entries(group).map(([key, value]) => [
+        key,
+        value === 0 ? messages[next++] : build(value),
+      ]),
+    );
+  const catalog = build(keys);
   if (next !== messages.length) {
-    throw new Error(`The translation has ${messages.length} slots, English ${next} messages.`);
+    throw new Error(`The catalogue has ${messages.length} messages, English ${next}.`);
   }
-  // English's keys, less those the translation lacks: what t() reads, falling back to English.
   return catalog as Catalog;
 }

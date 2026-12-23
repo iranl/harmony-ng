@@ -436,7 +436,7 @@ pub struct UsbNetState { pub adapter: Option<String>, pub host_address: Option<I
 pub fn usbnet_state() -> UsbNetState;
 pub fn usbnet_prepare(state: &UsbNetState) -> Result<UsbNetState, RemoteError>;  // an elevated action on Windows (6.2 item 1)
 
-pub enum PowerSource { Usb, Cradle, Battery, Unknown(String) }
+pub enum PowerSource { Usb, UsbCharge, WallAdapter, Cradle, Battery, Unknown(String) }
 pub fn power_source(s: &Session) -> Result<PowerSource, RemoteError>;
 
 pub fn stock_backup(s: &Session, dest: &BackupDir) -> Result<RemoteBackup, RemoteError>;
@@ -518,7 +518,7 @@ These hold in every command the library sends (`.agents/rules/embedded_devices.m
 3. **No `head`, `tail` or `grep -E`**: use `cat`, `sed`, `grep`, `awk`. Never read a whole large log in `awk` or `sort` on the Hub: its RAM is small, and the kernel then stops the Harmony-NG services.
 4. **Dropbear without SFTP**: files go over `cat` on exec channels (6.4 item 1); the library does not use `scp`.
 5. **BusyBox limits**: the stock BusyBox 1.13.4 has no `tar`, no `df`, no `ls -R`, no `basename`, no `sha256sum` (Hub); the remote's has no `tar`, `sort`, `df`, `wc`. A project BusyBox is staged in `/tmp` (RAM, never flash) for the run and removed after. On a stock kernel it must be the 2017.05 build (32-bit time); the 6.18 rescue BusyBox cannot read files there (`FIRST_INSTALL_HUB.md:57`, `backup_hub.py:250-262`). On a stock Hub `/tmp` reports 0 KB total, so its free room is unknown, not zero (`deploy_hub.py:109-124`).
-6. **Uploads land beside the old file** (`<path>.new`), are checked with `md5sum`, then moved into place; a file that does not fit beside the old one is replaced in place only after a full copy sits in `/tmp` (`deploy_hub.py:557-642`). The data partition is 5 MB on a stock Hub, about 10 MB after the 6.18 switch.
+6. **Uploads land beside the old file** (`<path>.new`), are checked with `md5sum`, then moved into place. The programs, scripts, libraries, `VERSION`, the platform mark (`/data/harmony/platform`) and `config/` of a deploy move together: only once all of them are there, with the list `/data/harmony/install_switch` that `finish_install.sh` finishes after a cut (`install_programs()` in `deploy_hub.py`; `finish_install.sh` and `init.sh` first in the list, so that a Hub from before it is safe too). They are never replaced in place: when the new copies do not all fit beside the installed files, the deploy is refused before anything is uploaded. The room asked for is, for each changed file, its `gzip` size plus a quarter plus 128 bytes (its real size when that is smaller), then 64 KB, then four erase blocks of the `data` partition (256 KB when `/proc/mtd` does not tell); a free space the Hub cannot tell is not checked. Any other file that does not fit beside the old one is replaced in place only after a full copy sits in `/tmp` (`deploy_file_if_changed()`). The data partition is 5 MB on a stock Hub, about 10 MB after the 6.18 switch.
 7. **Flush before any restart** (`sync`, or `/cache/bin/busybox sync`), and check that `/bin/sh -c true` still runs (`deploy_hub.py:760-770`).
 8. **No restart while the kernel partition is incomplete** (`/tmp/harmony_kernel_incomplete`), nor while `update.sh apply` or `safe_reboot.sh` runs (`deploy_hub.py:304-307`, `install_kernel6.py:351-357`).
 9. **Ed25519 user key present before a Dropbear that takes only Ed25519 is installed**, else the next restart locks root out (`deploy_hub.py:128-146`).
@@ -528,7 +528,7 @@ These hold in every command the library sends (`.agents/rules/embedded_devices.m
 1. The remote has a hardware watchdog (DaVinci) with a **10 s heartbeat that cannot be stopped once armed**. `remote_ui` feeds it. While files are uploaded, `remote_ui` keeps running; the runtime is stopped and started in **one short command** at the end, so the watchdog goes unfed for a few seconds only (`deploy_remote.py:487-491`, `:624-640`).
 2. If anything still holds `/dev/watchdog` after the stop (an old `remote_ui` let `dropbear` inherit it), a new `remote_ui` cannot open it and the board resets a few seconds later: the deploy reboots cleanly instead (`:636-640`). The library keeps this test (any process with `watchdog` among its open files).
 3. A deploy that failed half way never restarts the runtime: the running `remote_ui` keeps feeding the watchdog, and a second run uploads what still differs (`:555-560`).
-4. **No reboot on battery**: a hardware reset on battery switches the remote off (`docs/REMOTE.md:485-486`). Before any reboot the library reads `/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource` (`payload/source/remote/remote_power.c:98`) and reboots only on `usb` or `cradle`; otherwise it restarts `remote_ui` or stops and asks for the cable. A remote on the USB cable is normally on `usb`; the check stays because the value is what decides.
+4. **No reboot on battery**: a hardware reset on battery switches the remote off (`docs/REMOTE.md:485-486`). Before any reboot the library reads `/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource` (`payload/source/remote/remote_power.c:98`) and reboots only on external power (`cradle`, `usb`, `wall_adapter` or `usb_charge`); otherwise it restarts `remote_ui` or stops and asks for the cable. A remote on the USB cable is normally on `usb`; the check stays because the value is what decides.
 5. On battery the remote suspends 2 s after its screen blanks by default (`docs/REMOTE.md:274-276`); on USB it does not. A flow that loses the remote's network while it is on battery reports "the remote may be asleep: press a key", not a failure of the device.
 
 #### 7.2.7 Addresses
@@ -695,7 +695,7 @@ Steps that only read or only ask (`usb_find`, `usb_open`, `hub_usb_status`, `sto
 - Verify: a new `hub_daemon` within 60 s (`deploy_hub.py:681-702`), `GET /api/status` answers with the release's version, the web UI answers.
 - Writes: `device`; the journal names each file replaced with its path, old and new MD5.
 - Observe: every file of the plan has the release's MD5 on the Hub.
-- Way back: any early end starts the services again by itself (`deploy_hub.py:652-671`); the rest is manual: the configuration backup, or deploy the previous release.
+- Way back: an early end starts the services again by itself (`deploy()` in `deploy_hub.py`), except when a new file could not be renamed: they stay stopped, rather than start on a mix, until the Hub restarts and finishes the switch. The rest is manual: the configuration backup, or deploy the previous release.
 
 **`hub_update`** (a Harmony-NG Hub, over the LAN): `system_detect`, `config_backup`, then `compare_system`: compare the kernel and root partitions with the release images by SHA-256 (nothing written when both match), `make_room` to `restart_wait` only for what differs, then `deploy`. Way back: `system_rollback` (to stock, from the switch backup), or the previous release.
 
@@ -796,13 +796,13 @@ pub fn write(s: &Session, plan: &ImportPlan) -> Result<WriteOutcome, ImportError
 
 **M5.6 `remote_deploy`**
 - Preconditions: M5.5 done; an Ed25519 key in root's `authorized_keys`; `/data` has room.
-- Run: hash, upload beside the old files and move into place while `remote_ui` runs (7.2.6); flush; then stop and start the runtime in one command (**no checkpoint** from the stop to the start); reboot instead when the watchdog is still held, and only on USB or cradle power.
+- Run: hash, upload beside the old files and move into place while `remote_ui` runs (7.2.6); flush; then stop and start the runtime in one command (**no checkpoint** from the stop to the start); reboot instead when the watchdog is still held, and only on external power (cradle, USB port or wall charger).
 - Verify: a new `remote_ui` runs (or the remote is back after the reboot with a shorter uptime), and the same `remote_ui` process is still running after the watchdog's 10 s window (7.7.4), and that process runs the deployed program: `/proc/<pid>/exe` is `/data/remote_ui`. `remote_watchdog.sh` restarts a crashed `remote_ui` after 2 s and, after 3 or 4 crashes, starts `/data/remote_ui.bak` or `/data/remote_ui.static` through a link named `remote_ui`, so a crash does not always reset the remote, and `pidof remote_ui` alone does not tell the deployed program from a fallback. `remote_ui` has no socket or ready file to ask.
 - Writes: `device`; the journal names each file replaced.
 - Observe: every file of the plan has the release's MD5 on the remote.
 - Way back: a partial upload leaves the old runtime running (no restart); the full way back is manual: the software factory reset (`factory_reset.sh`, `docs/FIRST_INSTALL_REMOTE.md:221-234`) or the hardware one.
 
-**M5.7 `remote_system`** (6.18, experimental on the remote): backup of every UBI volume (about 120 MB, about 20 minutes over USB), files to `kernel6/`, kernel write, wait for the new system, confirm it (`install_remote_kernel6.py`). We split it into steps when we port it; the kernel write has no checkpoint and writes `flash`, after the volume backup of the same run. Way back: automatic, `rollback_remote_kernel6.py` (from the backup, the kept stock kernel, or `kernel2`); manual, Menu and Off.
+**M5.7 `remote_system`** (6.18, experimental on the remote): backup of every UBI volume (about 120 MB, 10 to 40 minutes over USB), files to `kernel6/`, kernel write, wait for the new system, confirm it (`install_remote_kernel6.py`). We split it into steps when we port it; the kernel write has no checkpoint and writes `flash`, after the volume backup of the same run. Way back: automatic, `rollback_remote_kernel6.py` (from the backup, the kept stock kernel, or `kernel2`); manual, Menu and Off.
 
 **M5.8 `remote_pair`**
 - Preconditions: a Harmony-NG Hub reachable with an admin login or token; a free or chosen slot (1 to 6).
@@ -953,6 +953,7 @@ Kept locally in the run's journal folder, included in the report file (5.3):
 
 - `tests/mock_hardware/mock_hardware.c`: an `LD_PRELOAD` library that redirects the device files of `hub_daemon`, `hub_rf` and `remote_ui` (`/dev/*`, `/data`, `/tmp`) into a mock root (`HARMONY_MOCK_DIR`), with `tests/mock_hardware/mock_controller.py` to inject buttons, touches, battery and power state.
 - `tests/hub_harness.py`: builds `hub_daemon_test`, starts it in dry-run mode on a mock root with `tests/fixtures/ha/sample_config`, and gives tests WebSocket and HTTP clients.
+- `tests/sim_devices.py`: simulated devices around that daemon (infrared, Bluetooth, plugin, HTTP) that receive what it really sends, warm up, acknowledge or refuse a command and show their power and input through the device state sources, late or not at all when told to; the daemon can restart under them.
 - `tests/test_usb_wifi.py`: the real `hub_util usbwifi` built for the host, fed with 64-byte frames through a socket, driven by `HarmonyHid` itself; `wpa_cli` and `wpa_supplicant` are scripts. This is already a fake Harmony-NG Hub HID service.
 - `tests/test_hid_usbfs.py`: fake sysfs, `/dev/bus/usb`, usbfs ioctls and waits (with the Hub's real descriptors).
 - `tests/test_install_kernel6.py` (`FakeHub`), `tests/test_deploy_remote_failures.py` (fake remote: uploads into a dict, `md5sum` from it, the restart recorded): per-tool fakes of the SSH side.

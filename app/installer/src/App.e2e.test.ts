@@ -380,7 +380,9 @@ describe('the installer window', () => {
     expect(screen.getByText(/plug it in again and retry/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Export log' }));
-    expect(commands(ipc, 'export_log')).toEqual([{ path: '/home/user/harmony-ng-install.log' }]);
+    expect(commands(ipc, 'export_log')).toEqual([
+      { path: '/home/user/harmony-ng-install.log', summary: [] },
+    ]);
     expect(await screen.findByText(/Log saved to/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -610,7 +612,10 @@ describe('the installer window', () => {
     expect(await screen.findByRole('heading', { name: 'Plug in the remote' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
     expect(commands(ipc, 'start').at(-1)).toEqual(
-      expect.objectContaining({ script: READY.script, options: { device: 'remote' } }),
+      expect.objectContaining({
+        script: READY.script,
+        options: { device: 'remote', skipBackup: false },
+      }),
     );
     // The remote's steps, by the remote's names: no Wi-Fi.
     const steps = within(await screen.findByRole('list', { name: 'Install steps' }));

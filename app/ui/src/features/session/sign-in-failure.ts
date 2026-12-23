@@ -10,6 +10,8 @@ export function failureText(failure: SignInFailure): string {
       return t('session.locked', { count: failure.retryAfter });
     case 'unreachable':
       return t('session.unreachable');
+    case 'sso':
+      return t(`session.sso.${failure.code}`);
     case 'failed':
       return t('errors.generic', { error: failure.message });
   }

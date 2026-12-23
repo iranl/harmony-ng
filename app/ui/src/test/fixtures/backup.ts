@@ -1,6 +1,6 @@
 /**
- * A full backup as `GET /export/bundle` gives it (docs/API.md 9.1), with placeholder names,
- * addresses and keys only.
+ * A full backup with its passwords, as `GET /export/bundle?secrets=1` gives it (docs/API.md 9.1)
+ * and every older one is, with placeholder names, addresses and keys only.
  */
 export function bundleFixture(): Record<string, unknown> {
   return {
@@ -21,5 +21,22 @@ export function bundleFixture(): Record<string, unknown> {
     rf_slot_map: '1 2 3 4 5 6',
     hub_id: '20000101000000-000000',
     btstack_keys: 'AAAA',
+  };
+}
+
+/** The same backup as `GET /export/bundle` gives it: without the passwords and keys. */
+export function safeBundleFixture(): Record<string, unknown> {
+  const bundle: Record<string, unknown> = bundleFixture();
+  delete bundle.wifi;
+  delete bundle.btstack_keys;
+  return {
+    ...bundle,
+    secrets_left_out: [
+      { section: 'wifi' },
+      { section: 'btstack_keys' },
+      { section: 'mqtt', field: 'password' },
+      { section: 'devices', id: '101', name: 'Test TV', field: 'httpPassword' },
+      { section: 'devices', id: '101', name: 'Test TV', field: 'httpHeaders.Cookie' },
+    ],
   };
 }

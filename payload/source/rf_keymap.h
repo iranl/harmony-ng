@@ -58,6 +58,12 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                                         char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
                                         char *out_value, size_t value_sz);
 bool rf_label_matches_prefix(const char *label, const char *prefix);
+/* A HomeAssistant device of the bridge (docs/API.md 12.3): type HomeAssistant with ha.key. One
+ * without ha.key is a plain device and is sent as any other. */
+bool rf_is_ha_device(const cJSON *dev);
+/* Whether an entry of dev's "commands" is the one a remote named: by what the push sent for it,
+ * the label of a HomeAssistant device's command (12.2; its name when it has none), else the name */
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */
 bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx);
@@ -172,6 +178,12 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
  * also "bindings": {name: what its press runs, in the fields of POST /api/activity-key's answer,
  * with "longPress" and "doublePress" when the binding has them} (docs/API.md 4.12) */
 cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason);
+/* rf_keymap_api_keys_ex() with detail for activity as it is with no layer on, also when it runs
+ * (the bindings a remote may send by itself, rf_ir_push.c); NULL when the slot has no map */
+cJSON *rf_keymap_bindings_no_layer(uint8_t slot, const char *activity);
+/* Set on the receive thread while it queues a key frame: its RF_FLAG_IR_SENT and
+ * RF_FLAG_IR_TOGGLE bits, which the key channel then carries as "irSent" and "irToggle" */
+extern __thread uint8_t g_rf_key_ir_flags;
 
 #ifdef __cplusplus
 }

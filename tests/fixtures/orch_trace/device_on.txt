@@ -1,0 +1,44 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > on beam
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status movie target=movie state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+    220 > on beam
+    220   -> 0 steps=0 duration=6440 warmup=5000 reason= state= job=1 running=1 busy=:
+    220   status movie target=movie state=2 busy=0 sending=1 queued=
+    300 > on tv
+    300   -> -2 steps=2 duration=3500 warmup=3000 reason= state= job=0 running=0 busy=device_power:beam
+    300   status movie target=movie state=2 busy=0 sending=1 queued=
+    420 > help movie
+    420   -> -2
+    420   status movie target=movie state=2 busy=0 sending=1 queued=
+   1380 send beam Lamp tap origin=api rc=0
+   6760 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   6760 end in movie
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > on beam
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status movie target=movie state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+    200 > on beam
+    200   -> 0 steps=0 duration=6460 warmup=5000 reason= state= job=1 running=1 busy=:
+    200   status movie target=movie state=2 busy=0 sending=1 queued=
+    300 > on tv
+    300   -> -2 steps=2 duration=3500 warmup=3000 reason= state= job=0 running=0 busy=device_power:beam
+    300   status movie target=movie state=2 busy=0 sending=1 queued=
+    400 > help movie
+    400   -> -2
+    400   status movie target=movie state=2 busy=0 sending=1 queued=
+   1360 send beam Lamp tap origin=api rc=0
+   6720 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   6720 end in movie

@@ -42,6 +42,7 @@ function setup({
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
   render(RemoteScreen, {
     control: harness.control,
+    hub: harness.hub,
     inventory,
     session: { role: admin ? 'admin' : 'user' },
     noHub,

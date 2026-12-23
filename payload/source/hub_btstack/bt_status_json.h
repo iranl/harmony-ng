@@ -19,6 +19,10 @@
  *   link event, up or end, 0 when none since hub_btstack started), pin {state, addr, name, reason} (legacy PIN pairing, bt_pin.h:
  *   state "none", "required" or "waiting"; reason "default_refused" or "wrong_pin" for required,
  *   else null).
+ * With more than one adapter (../bt_adapters.h) also, after backend: instance (the adapter's
+ * id), hci (N of hciN), addr (the controller's BD_ADDR), manufacturer (its company id, -1 before
+ * the controller is up) and roles (["ble_remote", "hid_host", "page", "adv"], this instance's).
+ * With one adapter they are left out and the file is as before.
  * hub_daemon adds ok, running, connected and pairing when it serves it (state_watch.c), and takes
  * link_end and link_ms out: they feed its device state (bt_link, docs/API.md 13.2), not the API.
  */
@@ -58,6 +62,12 @@ typedef struct {
 
 typedef struct {
     int pid;
+    /* NULL with one adapter: the five instance fields are left out */
+    const char *instance;
+    int hci;
+    char local_addr[BT_STATUS_ADDR_LEN];
+    int manufacturer;
+    const char *roles; /* "page,hid_host": role names, comma separated */
     const char *state;
     char target[BT_STATUS_ADDR_LEN];
     const char *last_button;

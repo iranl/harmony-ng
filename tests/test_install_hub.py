@@ -33,6 +33,8 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
 from test_progress import COUNTS, check_counts  # noqa: E402
+from test_uncut import slow_to_end  # noqa: E402
+from wait_helpers import wait_for  # noqa: E402
 
 IP = "10.0.0.5"
 USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
@@ -187,6 +189,7 @@ class FakeHub:
         self.root_rc = 0
         self.root_backup = True          # the root tool takes the stock backup
         self.backup_only_works = True
+        self.backup_only_out = ""        # what the root tool prints with --backup-only
         self.backup_empty = False        # the backups the tools write have no entries
         self.kernel6_rc = 0
         self.kernel6_nothing = False
@@ -256,7 +259,7 @@ class FakeInstaller(ih.Installer):
         if name in ("root_hub_usb.py", "root_hub_lan.py") and "--backup-only" in argv:
             if h.backup_only_works:
                 h.write_backup()
-            return 0, ""
+            return 0, h.backup_only_out
         if name in ("root_hub_usb.py", "root_hub_lan.py"):
             if h.root_rc:
                 return h.root_rc, "[-] Error\n"
@@ -417,6 +420,54 @@ class Base(Case):
 # A fresh stock Hub on USB, with its Wi-Fi already set
 USB_ANSWERS = [{"id": "method", "value": "usb"}, {"id": "wifi_setup", "value": False},
                {"id": "battery", "value": True}]
+
+
+class SkippedStockBackup(Base):
+    """Issue #805 section 8.4: --no-backup reaches the root tools, which ask first (the stock backup is the
+    only way back to Logitech's firmware); a skipped one ends in rollback "none" and the install goes on"""
+
+    def test_root_without_the_stock_backup(self):
+        self.hub.root_backup = False
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.assertEqual(self.run_json("--no-backup", "--no-backup-without-rollback", answers=USB_ANSWERS), 0)
+        self.assertEqual(self.inst.calls[0][1][-2:], ["--no-backup", "--no-backup-without-rollback"])
+        self.assertEqual(self.tools(), ["root_hub_usb.py", "install_kernel6.py", "deploy_hub.py"])
+        step = [e for e in self.events if e["type"] == "step" and e["id"] == "backup"][-1]
+        self.assertEqual((step["status"], step["key"]), ("skipped", "backup.skipped_none"))
+        self.assertEqual(self.result["rollback"], "none")
+        self.assertNotIn("backup", self.result)
+
+    def test_a_failure_after_the_skip_says_it_too(self):
+        self.hub.root_backup, self.hub.deploy_rc = False, 1
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.assertEqual(self.run_json("--no-backup", answers=USB_ANSWERS), 1)
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_rooted_hub_without_the_backup_only_run(self):
+        self.hub.rooted = True
+        self.hub.backup_only_works = False
+        self.hub.backup_only_out = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.run_json("--hub-ip", IP, "--no-backup", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.inst.calls[0][1], ["--backup-only", "--hub-ip", IP, *PUBKEY, "--no-backup"])
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_lan_root_gets_it_too(self):
+        self.run_json("--method", "lan", "--hub-ip", IP, "--no-backup", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.inst.calls[0][1], [IP, "--no-shell", *PUBKEY, "--no-backup"])
+
+    def test_a_backup_taken_all_the_same_is_kept(self):
+        """The root tool took it (the user said no to going without): no lost rollback"""
+        self.run_json("--no-backup", answers=USB_ANSWERS)
+        self.assertEqual(self.final_status()["backup"], "done")
+        self.assertNotIn("rollback", self.result)
+
+    def test_text_mode_says_there_is_no_way_back(self):
+        self.hub.root_backup = False
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        rc, out, _ = self.run_text("--method", "usb", "--no-backup", "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no way back to Logitech's firmware", out)
 
 
 class HappyPaths(Base):
@@ -1521,7 +1572,7 @@ def counting_tool(*lines: str) -> str:
 # A tool that writes the kernel in a part a stop must not cut, and would restart the Hub after it
 UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
               "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
-              "time.sleep(1)\nprint('restarting', flush=True)\n")
+              "time.sleep(30)\nprint('restarting', flush=True)\n")
 
 
 class ToolQuestions(Base):
@@ -1702,7 +1753,7 @@ class ToolQuestions(Base):
         """a child tool that has printed its first line (its Ctrl+C handling is in place)"""
         proc = subprocess.Popen([sys.executable, "-c", "print('ready', flush=True)\n" + code],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+                                start_new_session=True, bufsize=0)   # stop_tool reads the pipe itself
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close()))
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
@@ -1715,7 +1766,8 @@ class ToolQuestions(Base):
         if uncut:
             inst.track(proc.stdout.readline().rstrip(b"\n"))
         chunks: list[bytes] = []
-        inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
+        with slow_to_end(proc, inst) if uncut else contextlib.nullcontext():
+            inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
         return inst, b"".join(chunks).decode()
 
     def test_windows_kills_at_once_and_starts_the_services_again(self):
@@ -1756,20 +1808,19 @@ class ToolQuestions(Base):
         thread, as one that lands just before the read) stops the tool now, not at its next line"""
         import threading
         import time
-        code = ("import time\ntry:\n    print('ready', flush=True)\n    time.sleep(4)\n    print('step ended')\n"
+        code = ("import time\ntry:\n    print('ready', flush=True)\n    time.sleep(30)\n    print('step ended')\n"
                 "except KeyboardInterrupt:\n    print('stopped', flush=True)\n")
 
         def stop_later():
-            time.sleep(0.5)
+            wait_for(lambda: hasattr(self, "ui") and "ready" in self.ui.err.getvalue(), 30)
+            time.sleep(0.5)   # install_hub.py waits for the next line by then
             signal.pthread_kill(threading.get_ident(), signal.SIGINT)
 
         threading.Thread(target=stop_later).start()
-        start = time.monotonic()
         with self.assertRaises(KeyboardInterrupt):
             self.run_child(code, [])
-        self.assertLess(time.monotonic() - start, 2.5, "the stop waited for the tool's next line")
+        self.assertNotIn("step ended", self.ui.err.getvalue(), "the stop waited for the tool's next line")
         self.assertIn("stopped", self.ui.err.getvalue())
-        self.assertNotIn("step ended", self.ui.err.getvalue())
 
     def test_killed_only_after_the_time_limit(self):
         """Ctrl+C in a terminal reached the tool already: it is not sent a second one, which would cut
@@ -1801,7 +1852,7 @@ class ToolQuestions(Base):
     def test_kernel_tool_ends_its_write(self):
         """Its SIGINT is held until the write has ended, past the time limit; then it stops there"""
         proc = self.started(UNCUT_TOOL)
-        with mock.patch.object(ih, "STOP_WAIT", 0.2):
+        with mock.patch.object(ih, "STOP_WAIT", 0.5):
             inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
         self.assertIn("kernel written", out)
         self.assertNotIn("restarting", out)
@@ -1910,7 +1961,8 @@ class Process(Case):
         self.assertIn("SSH host key", res.stderr, "reset_host's own text goes to stderr")
         self.assertIn("-o BatchMode=yes", log[0])
         self.assertIn("HostKeyAlias=", log[0], "the shared host key options")
-        self.assertTrue(log[0].endswith(f"root@{IP} {ih.PROBE}"), log[0])
+        # the login of the session the commands share (tools/ssh_session.py: PROBE then goes over its stdin)
+        self.assertTrue(log[0].endswith(f"root@{IP} {ih.install_core.ssh_session.SHELL}"), log[0])
 
     def test_no_ssh_client(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 #ifndef CLASSIC_INPUT_FILE
-#define CLASSIC_INPUT_FILE "/data/harmony/bt_classic_input"
+#define CLASSIC_INPUT_FILE bt_path(BT_P_CLASSIC_INPUT) /* this instance's remote (bt_paths.h) */
 #endif
 
 /* on_button: where the keys go, dispatch_button_event's signature (1 press, 2 hold, 0 release) */

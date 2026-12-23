@@ -78,6 +78,9 @@ store. Feature-specific logic stays in `src/features/`.
   token of the account's role, never the password; `endLogin()` deletes it (or logs a session out)
   on sign-out and when the Hub is removed (`removeAppHub()`). A saved Hub's `SessionStore` signs in
   this way (`SessionHub.tokenIdKey`); the page's Hub keeps a 24 h session.
+- `hub-images.ts` — `hubImages`: the images of a Hub that does not serve the page, read through its
+  client as `data:` addresses, four at a time, the last ones kept. `HubImage.svelte` shows them while
+  they are on screen, and a plain `<img>` on the Hub's own page: use it for any image of the Hub.
 - `hub-scan.svelte.ts` — `HubScan`: asks `/health` on port 8089 at every address of the local
   /24 subnets, a few at a time, with progress and cancel; it only lists what it finds.
 - `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen
@@ -103,8 +106,8 @@ store. Feature-specific logic stays in `src/features/`.
   the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
   (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
   legacy `android-app/src/device_templates.js`.
-- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
-  (docs/API.md 12.6).
+- `ha-bridge.ts` — `getHaBridge()` and `forgetHaBridge()`: the Home Assistant bridge status and
+  forgetting its stored instance (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;

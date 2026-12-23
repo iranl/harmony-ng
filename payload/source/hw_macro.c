@@ -4,6 +4,7 @@
 #include "net_device.h"
 #include "config_sanitize.h"
 #include "plugin_ipc.h"
+#include "utf8_cut.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -23,6 +24,11 @@ typedef struct {
     int route;
     int slot;
     int mqtt_login;
+    /* for the steps' device_command events (docs/API.md 14.2) */
+    int step;
+    char button[64];
+    char activity[32];
+    char request_id[65];
 } macro_caller_t;
 
 typedef struct {
@@ -58,6 +64,10 @@ static void caller_take(macro_caller_t *c) {
     c->route = x ? x->route : HA_ORIGIN_API;
     c->slot = x ? x->slot : 0;
     c->mqtt_login = x ? x->mqtt_login : 0;
+    c->step = x ? x->step : 0;
+    utf8_copy(c->button, sizeof(c->button), x ? x->button : NULL);
+    utf8_copy(c->activity, sizeof(c->activity), x ? x->activity : NULL);
+    utf8_copy(c->request_id, sizeof(c->request_id), x ? x->request_id : NULL);
 }
 
 /* A step is sent with the context of whoever started the macro: no value (a macro step has
@@ -67,6 +77,10 @@ static ha_send_ctx_t *caller_push(const macro_caller_t *c, ha_send_ctx_t *ctx) {
     ha_ctx_init(ctx, c->origin);
     ctx->route = c->route;
     ctx->slot = c->slot;
+    ctx->step = c->step;
+    ctx->button = c->button;
+    ctx->activity = c->activity;
+    ctx->request_id = c->request_id;
     ctx->mqtt_login = c->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : c->mqtt_login);
     return ha_ctx_push(ctx);
 }

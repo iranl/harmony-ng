@@ -119,7 +119,7 @@ async function readSocket(target: ContractTarget): Promise<Answer[]> {
     onSnapshot: (frame) => (snapshot = frame),
     socketFactory: (url) => {
       const socket = new WebSocket(url);
-      // The client drops a frame whose type it does not route (`ha_bridge`): count them here.
+      // Count any frame whose type the client does not route (a future Hub event).
       socket.addEventListener('message', ({ data }) => {
         const frame = typeof data === 'string' ? parseBody(data) : null;
         const type = isRecord(frame) ? frame.type : undefined;

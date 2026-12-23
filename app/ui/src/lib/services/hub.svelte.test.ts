@@ -12,6 +12,11 @@ import {
   configChangedMultipleFixture,
 } from '../../test/fixtures/configChanged';
 import { deviceStateEventFixture } from '../../test/fixtures/deviceState';
+import {
+  haBridgeConnectedFixture,
+  haBridgeEmptyFixture,
+  haBridgeLeftFixture,
+} from '../../test/fixtures/haBridge';
 import { irCaptureFixture, irReceivedFixture } from '../../test/fixtures/ir';
 import { mqttStatusDisabledFixture, mqttStatusFixture } from '../../test/fixtures/mqttStatus';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
@@ -117,6 +122,7 @@ describe('HubStore', () => {
     expect(store.btStatus).toEqual(snapshotFixture.bt_status);
     expect(store.rfStatus).toEqual(snapshotFixture.rf_status);
     expect(store.mqttStatus).toEqual(snapshotFixture.mqtt_status);
+    expect(store.haBridge).toEqual({ type: 'ha_bridge', ...snapshotFixture.ha_bridge });
     expect(Object.values(store.deviceStates)).toEqual(snapshotFixture.device_state);
     expect(store.irCapture).toMatchObject({ type: 'ir_capture', ir_capture: false });
     expect(store.sleepTimer).toMatchObject({
@@ -150,16 +156,19 @@ describe('HubStore', () => {
     socket.message({ ...mqttStatusDisabledFixture, seq: 46 });
     expect(store.mqttStatus?.enabled).toBe(false);
 
-    socket.message({ ...irReceivedFixture, seq: 47 });
+    socket.message({ ...haBridgeLeftFixture, seq: 47 });
+    expect(store.haBridge).toEqual({ ...haBridgeLeftFixture, seq: 47 });
+
+    socket.message({ ...irReceivedFixture, seq: 48 });
     expect(store.irReceived?.timings).toEqual(irReceivedFixture.timings);
 
-    socket.message({ ...irCaptureFixture, seq: 48 });
+    socket.message({ ...irCaptureFixture, seq: 49 });
     expect(store.irCapture?.ir_capture).toBe(true);
 
-    socket.message({ ...activityProgressFixture, seq: 49 });
+    socket.message({ ...activityProgressFixture, seq: 50 });
     expect(store.activityProgress?.currentStep).toBe(2);
 
-    socket.message({ ...activityStateRunningFixture, seq: 50 });
+    socket.message({ ...activityStateRunningFixture, seq: 51 });
     expect(store.activityState?.state).toBe(2);
     expect(store.currentActivityId).toBe('1001');
     expect(store.isTransitioning).toBe(false);
@@ -178,12 +187,14 @@ describe('HubStore', () => {
     socket.message({ ...btStatusFixture, seq: 44 });
     socket.message({ ...rfStatusFixture, seq: 45 });
     socket.message({ ...mqttStatusFixture, seq: 46 });
-    socket.message({ ...activityStateFixture, seq: 47 });
+    socket.message({ ...haBridgeEmptyFixture, seq: 47 });
+    socket.message({ ...activityStateFixture, seq: 48 });
 
     expect(store.configChanged?.files).toEqual(['activities', 'settings', 'remote_map']);
     expect(store.btStatus?.connected).toBe(true);
     expect(store.rfStatus?.paired).toBe(true);
     expect(store.mqttStatus?.connected).toBe(true);
+    expect(store.haBridge?.instance).toBeNull();
     expect(store.activityState?.state).toBe(1);
   });
 
@@ -437,6 +448,7 @@ describe('store review regressions', () => {
       bt_status: null,
       rf_status: null,
       mqtt_status: null,
+      ha_bridge: null,
       sleep_timer: null,
     });
     expect(store.updateState).toMatchObject({ updating: false, update_state: 'idle' });
@@ -444,6 +456,7 @@ describe('store review regressions', () => {
     expect(store.btStatus).toBeNull();
     expect(store.rfStatus).toBeNull();
     expect(store.mqttStatus).toBeNull();
+    expect(store.haBridge).toBeNull();
     expect(store.sleepTimer).toBeNull();
     expect(store.activityProgress).toBeNull();
     socket.message({ ...snapshotFixture, seq: 2, activity_state: null });
@@ -878,7 +891,8 @@ describe('Hub switch isolation', () => {
     socket.message({ ...buttonFixture, seq: 44 });
     socket.message({ ...irReceivedFixture, seq: 45 });
     socket.message({ ...configChangedFixture, seq: 46 });
-    socket.message({ ...deviceStateEventFixture, seq: 47 });
+    socket.message({ ...haBridgeConnectedFixture, seq: 47 });
+    socket.message({ ...deviceStateEventFixture, seq: 48 });
   }
 
   function expectCleared(store: HubStore): void {
@@ -890,6 +904,7 @@ describe('Hub switch isolation', () => {
       'btStatus',
       'rfStatus',
       'mqttStatus',
+      'haBridge',
       'lastButton',
       'irReceived',
       'irCapture',

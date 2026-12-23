@@ -293,6 +293,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
          * answer by another way. */
         ha_send_ctx_t hctx;
         ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
+        hctx.activity = current;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send(dev_id, cmd);
         ha_ctx_pop(hprev);
@@ -676,6 +677,7 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
          * with it */
         ha_send_ctx_t hctx;
         ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
+        hctx.activity = act_id;
         cJSON *val = step_value_load(st.value);
         hctx.value = val;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
@@ -860,6 +862,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 cJSON_AddStringToObject(suc, "state", rc == 1 ? "queued" : "starting");
                 send_cjson_resp(client_fd, 200, suc);
                 cJSON_Delete(suc);
+            } else if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) {
+                send_json_error(client_fd, 404, "Activity not found");
             } else {
                 send_json_error(client_fd, 500, "Could not build the transition");
             }

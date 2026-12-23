@@ -1,7 +1,7 @@
 <script lang="ts">
   import refreshIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
@@ -40,11 +40,13 @@
     ActivityStateCode,
     RfSlot,
   } from '../../lib/services/types';
+  import { moveItem } from '../../lib/util/list';
+  import { expandedWindow } from '../remote/wide-window.svelte';
   import ActivityIconPicker from './ActivityIconPicker.svelte';
   import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
   import { draftFromActivity, saveRequest } from './draft';
-  import { deviceNames, reorder } from './list';
+  import { deviceNames, inOrder, reorder } from './list';
   import PowerOffRow from './PowerOffRow.svelte';
   import RemoteChoiceSheet from './RemoteChoiceSheet.svelte';
   import TransitionSimulator from './TransitionSimulator.svelte';
@@ -55,7 +57,8 @@
    * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only. Starts and
    * power offs go through the app's activity control, as on the Remote tab: the activity banner
    * follows them and reports a refusal, with Retry. The transition preview, for every role as in
-   * the legacy page, closes the screen.
+   * the legacy page, closes the screen. On an expanded window a row shows its main actions as
+   * icons; elsewhere they are all in its menu.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
@@ -67,6 +70,8 @@
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
     control?: Pick<ActivityControl, 'startActivity' | 'powerOff'>;
+    /** Whether the rows have room for their actions. */
+    expanded?: { readonly current: boolean };
   }
 
   let {
@@ -76,6 +81,7 @@
     snackbar = appSnackbar(),
     inventory = appInventory(),
     control = getActivityControl(),
+    expanded = expandedWindow(),
   }: Props = $props();
 
   const router = getRouter();
@@ -88,7 +94,12 @@
   /** The state the list came with, until the event stream gives a newer one. */
   let listed = $state<{ id: string; state: ActivityStateCode }>({ id: POWER_OFF_ID, state: 0 });
   let failed = $state(false);
-  let busy = $state(false);
+  /** The changes sent to the Hub or waiting for their turn: one runs at a time (`act`). */
+  let pending = $state(0);
+  let queue = Promise.resolve();
+  const busy = $derived(pending > 0);
+  /** The ids in the order the user moved them to, until the Hub has stored it. */
+  let wanted = $state.raw<string[] | null>(null);
   let deleting = $state<Activity | null>(null);
   let iconFor = $state<Activity | null>(null);
   /** The activity whose keys are to be edited, while the user picks one of several remotes. */
@@ -98,7 +109,8 @@
   // Signed-in users and open Hubs can edit; the user role runs activities only (6.17).
   const devices = $derived(inventory.devices ?? []);
   const canEdit = $derived(session.role !== 'user');
-  const entries = $derived((activities ?? []).filter((activity) => !isPowerOffEntry(activity)));
+  const stored = $derived((activities ?? []).filter((activity) => !isPowerOffEntry(activity)));
+  const entries = $derived(wanted ? inOrder(stored, wanted) : stored);
   const powerOffEntry = $derived((activities ?? []).find(isPowerOffEntry) ?? null);
   const currentId = $derived(hub.activityState?.activity ?? listed.id);
   const stateCode = $derived(hub.activityState?.state ?? listed.state);
@@ -135,30 +147,44 @@
   inventory.follow();
   onMount(() => void load().catch(() => undefined));
 
+  // The browser drops the focus of a row it moves: give it back, so that a button pressed again
+  // moves the same activity.
+  $effect.pre(() => {
+    void entries;
+    const focused = document.activeElement;
+    void tick().then(() => {
+      if (document.activeElement === document.body && focused instanceof HTMLElement)
+        focused.focus();
+    });
+  });
+
   function reason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
   }
 
   /**
-   * Runs one change on the Hub, then `done` with its answer. A failure says what and why, and
-   * Retry runs the whole of it again, `done` included.
+   * Runs one change on the Hub once the ones before it are over, then `done` with its answer. A
+   * failure says what and why, and Retry runs the whole of it again, `done` included.
    */
-  async function act<T>(
+  function act<T>(
     run: () => Promise<T>,
     failure: (why: string) => string,
     done?: (answer: T) => void,
   ): Promise<void> {
-    busy = true;
-    try {
-      const answer = await run();
-      done?.(answer);
-    } catch (error) {
-      snackbar.show(failure(reason(error)), {
-        action: { label: t('actions.retry'), onclick: () => void act(run, failure, done) },
-      });
-    } finally {
-      busy = false;
-    }
+    pending += 1;
+    queue = queue.then(async () => {
+      try {
+        const answer = await run();
+        done?.(answer);
+      } catch (error) {
+        snackbar.show(failure(reason(error)), {
+          action: { label: t('actions.retry'), onclick: () => void act(run, failure, done) },
+        });
+      } finally {
+        pending -= 1;
+      }
+    });
+    return queue;
   }
 
   /** Reads the list and the devices again; a failure over the list shown says so, with Retry. */
@@ -171,42 +197,66 @@
 
   const turnOff = (): void => void control.powerOff();
 
-  function saveChanges(
+  const saveFailed = (why: string): string => t('activities.save_failed', { reason: why });
+
+  /** Saves the changes, then reads back what the Hub stored, also after a failure half-way. */
+  async function save(
     changes: Array<{ activity: Activity; patch: { order?: number; icon?: string } }>,
-    done?: () => void,
   ): Promise<void> {
-    return act(
-      async () => {
-        try {
-          for (const { activity, patch } of changes) {
-            // A Retry runs after the list was read back: it saves what the Hub stores now.
-            const stored = activities?.find((each) => each.id === activity.id) ?? activity;
-            await saveActivity(http, { ...saveRequest(draftFromActivity(stored)), ...patch });
-          }
-        } finally {
-          // Read back what the Hub stored, also after a failure half-way through a reorder.
-          await load().catch(() => undefined);
-        }
-      },
-      (why) => t('activities.save_failed', { reason: why }),
-      done,
-    );
+    try {
+      for (const { activity, patch } of changes) {
+        // A Retry runs after the list was read back: it saves what the Hub stores now.
+        const latest = activities?.find((each) => each.id === activity.id) ?? activity;
+        await saveActivity(http, { ...saveRequest(draftFromActivity(latest)), ...patch });
+      }
+    } finally {
+      await load().catch(() => undefined);
+    }
   }
 
-  async function move(index: number, delta: -1 | 1): Promise<void> {
-    const changes = reorder(entries, index, delta).map(({ activity, order }) => ({
-      activity,
-      patch: { order },
-    }));
-    await saveChanges(changes);
+  /**
+   * Moves the activity one place up (-1) or down (+1), shown at once. The moves made while the
+   * Hub stores an earlier one are saved together after it.
+   */
+  function move(activity: Activity, delta: -1 | 1): void {
+    const ids = entries.map(({ id }) => id);
+    const index = ids.indexOf(activity.id);
+    const saving = wanted !== null;
+    wanted = moveItem(ids, index, index + delta);
+    if (!saving) saveOrder(wanted);
+  }
+
+  function saveOrder(order: string[]): void {
+    void act(async () => {
+      // On a Retry the rows are back in the Hub's order: show the wanted one again.
+      wanted ??= order;
+      try {
+        do {
+          order = wanted;
+          // Not `stored` and `entries`: a `$derived` goes stale once the user has left the page.
+          const list = (activities ?? []).filter((each) => !isPowerOffEntry(each));
+          await save(
+            reorder(list, inOrder(list, order)).map(({ activity, order }) => ({
+              activity,
+              patch: { order },
+            })),
+          );
+        } while (wanted !== order);
+      } finally {
+        order = wanted;
+        wanted = null;
+      }
+    }, saveFailed);
   }
 
   async function setIcon(key: string): Promise<void> {
     const activity = iconFor;
     iconFor = null;
     if (!activity || key === activity.icon) return;
-    await saveChanges([{ activity, patch: { icon: key } }], () =>
-      snackbar.show(t('activities.icon_saved', { name: activity.name })),
+    await act(
+      () => save([{ activity, patch: { icon: key } }]),
+      saveFailed,
+      () => snackbar.show(t('activities.icon_saved', { name: activity.name })),
     );
   }
 
@@ -235,7 +285,7 @@
     );
   }
 
-  function onaction(activity: Activity, index: number, action: ActivityAction): void {
+  function onaction(activity: Activity, action: ActivityAction): void {
     const path = encodeURIComponent(activity.id);
     if (action === 'edit') void router.navigate(`/activities/${path}/edit`);
     else if (action === 'duplicate') void router.navigate(`/activities/new/${path}`);
@@ -243,7 +293,7 @@
       if (remotes.length === 1) openButtons(remotes[0]!, activity);
       else buttonsFor = activity;
     } else if (action === 'icon') iconFor = activity;
-    else if (action === 'up' || action === 'down') void move(index, action === 'up' ? -1 : 1);
+    else if (action === 'up' || action === 'down') move(activity, action === 'up' ? -1 : 1);
     else deleting = activity;
   }
 </script>
@@ -307,12 +357,13 @@
               running={activity.id === currentId && stateCode !== 0}
               {busy}
               {canEdit}
+              expanded={expanded.current}
               hasRemote={remotes.length > 0}
               first={index === 0}
               last={index === entries.length - 1}
               onstart={() => void control.startActivity(activity.id)}
               onturnoff={turnOff}
-              onaction={(action) => onaction(activity, index, action)}
+              onaction={(action) => onaction(activity, action)}
             />
           {/each}
         </ListGroup>
@@ -324,6 +375,7 @@
       {busy}
       idle={stateCode === 0}
       {canEdit}
+      expanded={expanded.current}
       onturnoff={turnOff}
       onedit={() => void router.navigate(`/activities/${POWER_OFF_ID}/edit`)}
     />

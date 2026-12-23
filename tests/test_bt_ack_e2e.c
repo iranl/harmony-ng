@@ -41,6 +41,22 @@ static void links_cb(const bt_ack_link_t *links, int n, int alive) {
     pthread_mutex_unlock(&lk);
 }
 
+/* the keys hub_btstack sends itself */
+static char g_own_key[128];
+static int g_own_done, g_own_state;
+static void *own_key_cb(const char *device, const char *command_id, const char *command, const char *button, int action) {
+    (void)action;
+    snprintf(g_own_key, sizeof(g_own_key), "%s|%s|%s|%s", device, command_id, command, button);
+    return g_own_key;
+}
+static void own_key_done(void *arg, const bt_ack_result_t *res) {
+    CHECK(arg == g_own_key, "the listener's argument comes back");
+    pthread_mutex_lock(&lk);
+    g_own_state = res ? (int)res->state : -1;
+    g_own_done++;
+    pthread_mutex_unlock(&lk);
+}
+
 static const bt_ack_link_t *link_of(const char *addr) {
     for (int i = 0; i < g_n; i++) {
         if (strcmp(g_links[i].addr, addr) == 0) return &g_links[i];
@@ -203,6 +219,31 @@ int main(void) {
               bt_ack_reason_text(res.reason));
         bt_ack_release(id);
     }
+    printf("[-] keys hub_btstack sends itself\n");
+    bt_ack_set_key_listener(own_key_cb, own_key_done);
+    bt_req_begin_own("press", "6", "c_1", "Home", "HomeKey");
+    bt_req_report_done(bt_req_note_report(true, "00:11:22:33:44:01"), 1, NULL);
+    bt_req_end(true, true);
+    WAIT_LOCKED(g_own_done == 1);
+    CHECK(strcmp(g_own_key, "6|c_1|Home|HomeKey") == 0 && g_own_state == BT_ACK_ACKED, "the key and its ACK ('%s', %d)",
+          g_own_key, g_own_state);
+    /* a request of hub_daemon whose key line has not come yet is not touched */
+    id = request();
+    bt_req_take(id);
+    bt_req_begin_own("tap", "6", "", "Down", "DownKey");
+    bt_req_end(true, false);
+    WAIT_LOCKED(g_own_done == 2);
+    CHECK(strcmp(g_own_key, "6||Down|DownKey") == 0 && g_own_state == BT_ACK_NACKED, "no link: its NACK ('%s', %d)", g_own_key,
+          g_own_state);
+    bt_req_begin();
+    bt_req_end_command();
+    CHECK(bt_ack_wait(id, 1000, &res) == BT_ACK_ACKED, "a request that waited for its line is still answered");
+    bt_ack_release(id);
+    bt_req_begin_own("tap", "6", "", "Mute", "MuteKey");
+    bt_req_drop_own();
+    WAIT_LOCKED(g_own_done == 3);
+    CHECK(g_own_state == -1, "a key that goes another way is forgotten (%d)", g_own_state);
+
     printf("[-] two key lines in one tracked call: the first is the tracked one\n");
     bt_ack_track_begin();
     uint32_t first = bt_ack_begin("'Home' (Box)", 1);

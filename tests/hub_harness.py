@@ -53,16 +53,18 @@ HTTP_TIMEOUT_S = float(os.environ.get("HARMONY_TEST_HTTP_TIMEOUT", "10"))
 # Sources of the host build of hub_daemon (keep in sync with build/compile_all.sh;
 # tests/run_tests.sh builds through build_hub_daemon_test)
 HUB_DAEMON_SOURCES = [
-    "hub_daemon.c", "http_server.c", "http_util.c", "http_auth.c", "http_api_auth.c",
+    "hub_daemon.c", "http_server.c", "http_util.c", "http_auth.c", "http_api_auth.c", "http_oidc.c", "oidc_claims.c",
     "http_api_activities.c", "http_api_devices.c", "http_api_commands.c",
     "http_api_custom_icons.c", "icon_pack.c", "http_api_network.c", "hub_network_util.c", "wifi_config.c",
-    "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "http_api_system.c",
+    "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "backup_secrets.c", "http_api_system.c",
     "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",
+    "http_api_remote_plugins.c", "remote_plugin_pkg.c", "remote_plugin_catalog.c", "remote_plugin_gateway.c",
     "config_store.c", "bt_migrate.c", "remote_map_compact.c", "config_sanitize.c", "orchestrator.c",
-    "orchestrator_queue.c", "sleep_timer.c", "hub_mqtt.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",
-    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "hub_led_ack.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
+    "orchestrator_queue.c", "sleep_timer.c", "hub_mqtt.c", "hub_mqtt_topics.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",
+    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "device_command.c", "hub_led_ack.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
     "ws_server.c", "state_watch.c", "device_state.c", "bt_ack.c", "hub_events.c", "hub_info.c", "hub_mdns.c", "hub_ssdp.c", "hbus_config.c", "hbus_server.c", "hub_cmd.c", "mfg_id.c", "mqtt_client.c", "sha256.c", "ota_verify.c", "tweetnacl.c",
     "timezone_db.c", "tls_client.c", "http_client.c", "net_action.c", "key_latency.c", "ha_catalog.c", "ha_bridge.c", "ha_bridge_daemon.c", "ha_command.c", "ha_command_daemon.c",
+    "ota_autocheck.c", "ota_autocheck_daemon.c",
 ]
 
 
@@ -238,6 +240,18 @@ class HubHarness:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write(content if isinstance(content, str) else json.dumps(content))
+        self._launch("wb")
+
+    def restart(self, while_down=None):
+        """Kills the daemon and starts it again on the same mock root: its files stay, /tmp too, as
+        when it crashes. while_down() is called in between."""
+        self._kill()
+        if while_down:
+            while_down()
+        self._launch("ab")
+
+    def _launch(self, log_mode):
+        """Starts the daemon on the mock root and waits until it answers; cleans up when it does not"""
         env = os.environ.copy()
         env["HARMONY_MOCK_DIR"] = self.mock_dir
         env["HARMONY_MOCK_ROLE"] = "hub"
@@ -245,15 +259,14 @@ class HubHarness:
         env["HARMONY_HUB_FETCH"] = build_hub_fetch_test()
         env.update(self.extra_env)
         if self.log_path:
-            self.log_file = open(self.log_path, "wb")
+            self.log_file = open(self.log_path, log_mode)
             out = self.log_file
         else:
             out = subprocess.DEVNULL
         # Another daemon already on the port (a test left running, a second suite run) would
         # answer the health check while ours failed to bind: refuse to start instead.
         if _port_answers(self.host, self.port):
-            shutil.rmtree(self.mock_dir, ignore_errors=True)
-            self.mock_dir = None
+            self.stop()
             raise RuntimeError("port %d is already in use by another process" % self.port)
         cmd = [self.hub_bin]
         if self.dry_run:
@@ -300,6 +313,14 @@ class HubHarness:
     def stop(self):
         """Kills the daemon and everything it started, removes the mock root. Raises
         RuntimeError when the daemon is not reaped within 10 s (after the rest is cleaned up)."""
+        try:
+            self._kill()
+        finally:
+            if self.mock_dir and os.path.isdir(self.mock_dir):
+                shutil.rmtree(self.mock_dir, ignore_errors=True)
+            self.mock_dir = None
+
+    def _kill(self):
         stuck = None
         if self.proc:
             kill_process_tree(self.proc.pid)
@@ -311,9 +332,6 @@ class HubHarness:
         if self.log_file:
             self.log_file.close()
             self.log_file = None
-        if self.mock_dir and os.path.isdir(self.mock_dir):
-            shutil.rmtree(self.mock_dir, ignore_errors=True)
-        self.mock_dir = None
         if stuck is not None:
             raise RuntimeError("hub_daemon_test (pid %d) not reaped 10 s after SIGKILL" % stuck)
 

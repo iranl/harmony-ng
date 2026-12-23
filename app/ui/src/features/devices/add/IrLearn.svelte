@@ -8,7 +8,11 @@
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { CommandFields } from '../../../lib/services/commands';
-  import type { LearnedCode } from '../../../lib/services/ir';
+  import {
+    learnedCodeStats,
+    type LearnedCode,
+    type RemoteLearnedCode,
+  } from '../../../lib/services/ir';
   import type { Device } from '../../../lib/services/types';
   import { nameKey, type TransportChoice } from '../devices';
   import { nameInSlot } from './add-command';
@@ -20,6 +24,8 @@
    * receiver records one press as raw timings, shown with its carrier, frames and length; the
    * code is sent once to try it, and saved under a name. Automatic keeps the press as it was
    * learned; the other formats store it as a Harmony keycode, an NEC value or edited timings.
+   * Codes learned on a screen remote (its Settings > System > Learn infrared) wait in the Hub's
+   * inbox: one picked fills the same form, and leaves the inbox once it is saved.
    */
   interface Props {
     device: Device;
@@ -27,9 +33,44 @@
     learn: () => Promise<LearnedCode>;
     test: (code: string) => Promise<string>;
     add: (fields: CommandFields) => Promise<string>;
+    /** The inbox of codes learned on the remotes (`GET /api/ir-learned`); none: not shown. */
+    remoteCodes?: () => Promise<RemoteLearnedCode[]>;
+    /** Takes a saved code out of the inbox. */
+    forgetRemote?: (id: string) => Promise<unknown>;
   }
 
-  let { device, choice, learn, test, add }: Props = $props();
+  let { device, choice, learn, test, add, remoteCodes, forgetRemote }: Props = $props();
+
+  let inbox = $state.raw<RemoteLearnedCode[]>([]);
+  /** The inbox code in the form, taken out of the inbox when it is saved. */
+  let fromRemote = $state<string | null>(null);
+
+  async function loadInbox(): Promise<void> {
+    if (!remoteCodes) return;
+    try {
+      inbox = await remoteCodes();
+    } catch {
+      inbox = []; // a user without the admin role, or an older Hub: no list
+    }
+  }
+
+  $effect(() => {
+    void loadInbox();
+  });
+
+  function pick(entry: RemoteLearnedCode): void {
+    const code = learnedCodeStats(entry.code);
+    learned = code;
+    raw = code.raw;
+    nec = necHex(raw);
+    compact = necHexKeycode(nec);
+    format = 'auto';
+    fromRemote = entry.id;
+  }
+
+  function learnedAt(entry: RemoteLearnedCode): string {
+    return new Date(entry.learnedAt * 1000).toLocaleString();
+  }
 
   let name = $state('');
   let learned = $state.raw<LearnedCode | null>(null);
@@ -66,6 +107,7 @@
   function listen(): void {
     void request.run(async () => {
       const code = await learn();
+      fromRemote = null;
       learned = code;
       raw = code.raw;
       nec = necHex(raw);
@@ -83,9 +125,15 @@
     if (nameProblem || !selected) return;
     const fields = { name: name.trim(), raw: selected };
     if (await request.run(() => add(fields))) {
+      const used = fromRemote;
       name = '';
       learned = null;
+      fromRemote = null;
       checked = false;
+      if (used && forgetRemote) {
+        await forgetRemote(used).catch(() => undefined);
+        inbox = inbox.filter((entry) => entry.id !== used);
+      }
       if (router.leavePending) router.confirmLeave();
     }
   }
@@ -98,6 +146,32 @@
   }}
 >
   <p class="note">{t('command_add.learn_hint')}</p>
+  {#if inbox.length}
+    <section class="inbox" aria-label={t('command_add.remote_learned')}>
+      <div class="inbox-head">
+        <span class="label">{t('command_add.remote_learned')}</span>
+        <Button variant="text" size="small" onclick={() => void loadInbox()}>
+          {t('command_add.remote_learned_refresh')}
+        </Button>
+      </div>
+      <ul>
+        {#each inbox as entry (entry.id)}
+          <li>
+            <span>
+              {t('command_add.remote_learned_item', { slot: entry.slot, time: learnedAt(entry) })}
+            </span>
+            <Button
+              variant={fromRemote === entry.id ? 'filled' : 'outlined'}
+              size="small"
+              onclick={() => pick(entry)}
+            >
+              {t('command_add.remote_learned_use')}
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   <TextField
     label={t('commands.name_label')}
     error={nameProblem ? t(nameProblem) : undefined}
@@ -177,6 +251,34 @@
 
   .problem {
     color: var(--error);
+  }
+
+  .inbox {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .inbox-head,
+  .inbox li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .inbox ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .inbox .label {
+    font-size: var(--size-label);
+    color: var(--text-variant);
   }
 
   .actions {

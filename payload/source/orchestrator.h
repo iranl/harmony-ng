@@ -166,8 +166,10 @@ orch_state_t orch_get_state(void);
  * is not queued). If dry_run != 0, does not execute; populates preview_json with the step list
  * (dry runs are refused while busy).
  * Returns 0 when started (or already in that activity), 1 when queued, -2 when a dry run finds the
- * orchestrator busy, -1 on error.
+ * orchestrator busy, ORCH_ERR_UNKNOWN_ACTIVITY when no activity has that id (nothing is sent or
+ * queued; a dry run does not check it), -1 on error.
  */
+#define ORCH_ERR_UNKNOWN_ACTIVITY (-4)
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
 

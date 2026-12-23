@@ -1,4 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  deviceStateOnFixture,
+  deviceStateUnknownFixture,
+} from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
@@ -133,11 +137,8 @@ test('keeps the Remote state across tabs and Back, without reading it again', as
     .getByRole('link', { name: 'Devices' })
     .click();
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
-  await expect(banner(page).getByRole('button', { name: 'Watch TV' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  // Away from the Remote tab, the banner carries the transition.
+  await expect(banner(page)).toHaveCount(0);
+  // Away from the Remote tab, the banner carries the transition, also where it has no activities.
   hub.send(activityState('1001', 1), step('1002', 1, 2, 'Amplifier PowerOn'));
   await expect(banner(page).getByText('Starting Listen to Music…')).toBeVisible();
   await expect(banner(page).getByText('Step 1 of 2 · Amplifier PowerOn')).toBeVisible();
@@ -152,13 +153,26 @@ const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
 const irSends = (hub: Awaited<ReturnType<typeof fakeHub>>) =>
   hub.posts.filter(({ path }) => path === 'ir-send').map(({ body }) => body);
 
+test('Signature Glass OK shows a captured press even without :active', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature-glass'));
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  const ok = keypad(page).getByRole('button', { name: 'OK', exact: true });
+  const gradient = () => ok.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  await expect(ok).toBeEnabled();
+  await expect.poll(gradient).toBe('1');
+  // Synthetic pointer events exercise RemoteKey without setting the browser's :active flag.
+  await ok.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0 });
+  await expect.poll(gradient).toBe('0');
+  await ok.dispatchEvent('pointercancel', { pointerType: 'touch' });
+  await expect.poll(gradient).toBe('1');
+});
+
 test('sends the running activity keys: on release, held to repeat, nothing when slid off', async ({
   page,
 }) => {
   const hub = await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
-  await expect(page.getByText('Living Room TV, Amplifier')).toBeVisible();
-
   await keypad(page).getByRole('button', { name: 'OK' }).click();
   await expect
     .poll(() => irSends(hub))
@@ -197,9 +211,11 @@ test('sends the running activity keys: on release, held to repeat, nothing when 
   expect(irSends(hub)).toHaveLength(sent);
 });
 
-test('switches activity from its name and turns it off with Power', async ({ page }) => {
+test('switches activity from its name and turns it off with Power on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const hub = await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
+  await expect(page.getByText('Living Room TV, Amplifier')).toBeVisible();
 
   await page.getByRole('heading', { name: 'Watch TV' }).getByRole('button').click();
   await page
@@ -218,6 +234,206 @@ test('switches activity from its name and turns it off with Power', async ({ pag
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-stop', body: {} });
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+] as const)
+  test(`leaves the header to the activity bar at ${width}x${height}, with Edit next to More keys`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await fakeHub(page, activityState('1001', 2));
+    await page.goto('/#/remote');
+    const box = async (target: Locator) => (await target.boundingBox())!;
+
+    // The bar names the running activity and turns it off; the heading is for screen readers.
+    await expect(banner(page).getByRole('button', { name: 'Watch TV' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeEnabled();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watch TV');
+    await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
+
+    // The keys start right under the bar, and the whole keypad is in view.
+    const [bar, keys] = [await box(banner(page)), await box(keypad(page))];
+    expect(keys.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
+    expect(keys.y + keys.height).toBeLessThanOrEqual(height);
+
+    // Edit is level with More keys, on its right.
+    const edit = page.getByRole('button', { name: 'Edit on-screen buttons' });
+    const more =
+      width >= 1100
+        ? page.getByRole('heading', { name: 'More keys' })
+        : keypad(page).getByRole('button', { name: 'More keys' });
+    const [editBox, moreBox] = [await box(edit), await box(more)];
+    expect(editBox.x).toBeGreaterThanOrEqual(moreBox.x + moreBox.width);
+    expect(
+      Math.abs(editBox.y + editBox.height / 2 - (moreBox.y + moreBox.height / 2)),
+    ).toBeLessThanOrEqual(1);
+
+    // Tab goes from the last key of the keypad to Edit.
+    await keypad(page).getByRole('button', { name: 'Channel down' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(edit).toBeFocused();
+  });
+
+for (const width of [360, 768, 1024, 1440]) {
+  test(`shows the live state of the activity’s devices above the keypad at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const hub = await fakeHub(page, activityState('1001', 2));
+    await page.goto('/#/remote');
+    const moreKeys = page.getByText('More keys').first();
+    await expect(moreKeys).toBeVisible();
+    const strips = page.getByRole('list', { name: /^Device state/ });
+    await expect(strips).toHaveCount(0);
+
+    const tv = { ...deviceStateOnFixture, device: '2001', input: 'HDMI 2 (the streaming box)' };
+    hub.send({
+      type: 'device_state',
+      devices: [tv, { ...deviceStateUnknownFixture, device: '2002' }],
+    });
+    await expect(strips).toHaveCount(2);
+    await expect(strips.nth(0).getByRole('listitem')).toHaveText([
+      'Living Room TV · On',
+      'HDMI 2 (the streaming box)',
+      'Vol 35',
+      'Playing',
+      'Example App',
+    ]);
+    await expect(strips.nth(1).getByRole('listitem')).toHaveText(['Amplifier · State unknown']);
+    const keypadTop = (await moreKeys.boundingBox())!.y;
+    for (const strip of await strips.all()) {
+      const { y, height } = (await strip.boundingBox())!;
+      expect(y + height).toBeLessThan(keypadTop);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    hub.send({
+      type: 'device_state',
+      devices: [
+        { ...tv, power: 'off', input: null },
+        { device: '2002', removed: true },
+      ],
+    });
+    await expect(strips).toHaveCount(1);
+    await expect(strips.getByRole('listitem')).toHaveText(['Living Room TV · Off']);
+  });
+}
+
+test('keeps the state of four devices on one row on a phone, with the whole keypad in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hub = await fakeHub(page, activityState('1001', 2));
+  const devices = ['TV', 'Receiver', 'Player', 'Console'].map((name, index) => ({
+    id: `300${index}`,
+    name,
+    type: 'IR',
+    commands: [{ name: 'Select' }, { name: 'VolumeUp' }],
+  }));
+  const deviceIds = devices.map(({ id }) => id);
+  const activity = { id: '1001', name: 'Watch TV', type: 'WatchTV', order: 1, deviceIds };
+  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
+  await page.route('**/api/activities', (route) =>
+    route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
+  );
+  await page.goto('/#/remote');
+  await expect(keypad(page)).toBeVisible();
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  const states = page.getByRole('group', { name: 'Device state' });
+  await expect(states.getByRole('list')).toHaveCount(4);
+
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  expect((await box(states)).height).toBeLessThanOrEqual(32);
+  const keys = await box(keypad(page));
+  const tabs = await box(page.getByRole('navigation'));
+  expect(keys.y + keys.height).toBeLessThanOrEqual(tabs.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  // The row fades at its end while there is more, except under the keyboard's focus ring.
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
+
+  // The keyboard reaches the row and scrolls it to the last device.
+  const last = states.getByText('Example App').last();
+  await expect(last).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Turn off' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(states).toBeFocused();
+  await expect(states).toHaveCSS('mask-image', 'none');
+  for (let press = 0; press < 40; press += 1) await page.keyboard.press('ArrowRight');
+  await expect(last).toBeInViewport();
+  await states.blur();
+  await expect(states).toHaveCSS('mask-image', 'none');
+
+  // A strip that comes back starts at its beginning, so it fades again.
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ device, removed: true })),
+  });
+  await expect(states).toHaveCount(0);
+  hub.send({
+    type: 'device_state',
+    devices: deviceIds.map((device) => ({ ...deviceStateOnFixture, device })),
+  });
+  await expect(states).toHaveCSS('mask-image', /linear-gradient/);
+});
+
+test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.remote-layout', 'split'));
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+
+  const middle = async (target: Locator) => {
+    const box = (await target.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const more = await middle(keypad(page).getByRole('button', { name: 'More keys' }));
+  const edit = await middle(page.getByRole('button', { name: 'Edit on-screen buttons' }));
+  expect(Math.abs(edit - more)).toBeLessThanOrEqual(1);
+});
+
+for (const home of ['standard', 'classic'])
+  test(`always shows the running activity’s name and a way to turn it off, ${home} home`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (layout) => localStorage.setItem('harmony-ng.home-layout', layout),
+      home,
+    );
+    await fakeHub(page, activityState('1001', 2));
+    await page.goto('/#/remote');
+    await expect(keypad(page)).toBeVisible();
+
+    // A phone, a tablet, a phone on its side, then both layouts of an Expanded window.
+    for (const [width, height] of [
+      [390, 844],
+      [839, 1000],
+      [844, 390],
+      [840, 700],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const compact = width >= 840 && height >= 480;
+      const name = page.getByRole('heading', { name: 'Watch TV' }).getByRole('button');
+      await expect(name).toHaveCount(compact ? 0 : 1);
+      const [shown, off] = compact
+        ? [
+            banner(page).getByRole('button', { name: 'Watch TV' }),
+            banner(page).getByRole('button', { name: 'Power Off' }),
+          ]
+        : [name, page.getByRole('button', { name: 'Turn off' })];
+      await expect(shown).toBeVisible();
+      await expect(off).toBeEnabled();
+    }
+  });
 
 test('opens More keys in a sheet on a phone: saved buttons, numbers and every command', async ({
   page,

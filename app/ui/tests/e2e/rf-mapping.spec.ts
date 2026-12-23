@@ -285,9 +285,13 @@ test('lights a key bound here while it is down on the remote, with a readable le
 
   // Dark, where the system's highlighted text and the app's own differ.
   await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
-  await expect(body).toHaveCSS('fill', await colour('Highlight'));
-  const highlightText = await colour('HighlightText');
-  await expect(mute.locator('.multi')).toHaveCSS('fill', highlightText);
-  await expect(mute.locator('.glyph')).toHaveCSS('fill', highlightText);
-  await expect(mute.locator('.glyph .line').first()).toHaveCSS('stroke', highlightText);
+  // Chromium changes the system colours a few milliseconds after the media query: each try reads them again.
+  await expect(async () => {
+    const once = { timeout: 250 };
+    await expect(body).toHaveCSS('fill', await colour('Highlight'), once);
+    const highlightText = await colour('HighlightText');
+    await expect(mute.locator('.multi')).toHaveCSS('fill', highlightText, once);
+    await expect(mute.locator('.glyph')).toHaveCSS('fill', highlightText, once);
+    await expect(mute.locator('.glyph .line').first()).toHaveCSS('stroke', highlightText, once);
+  }).toPass({ timeout: 5000 });
 });

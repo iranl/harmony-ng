@@ -21,9 +21,12 @@
     http: Pick<HubHttpClient, 'get' | 'post'>;
     /** The pause between the reads of a service that is starting. */
     retryMs?: number;
+    /** Hide a service row when the platform reports the hardware is absent. */
+    showRf?: boolean;
+    showBt?: boolean;
   }
 
-  let { http, retryMs = 1000 }: Props = $props();
+  let { http, retryMs = 1000, showRf = true, showBt = true }: Props = $props();
 
   /** Bluetooth starts within about 5 s (docs/API.md 1.6): the reads that wait for it. */
   const STARTING_READS = 6;
@@ -48,9 +51,14 @@
     return () => (mounted = false);
   });
 
+  const visibleServices = $derived([
+    ...(showRf ? (['rf'] as const) : []),
+    ...(showBt ? (['bt'] as const) : []),
+  ]);
+
   const rows = $derived(
     services
-      ? (['rf', 'bt'] as const).map((service) => {
+      ? visibleServices.map((service) => {
           const enabled = services![`${service}_enabled`];
           const running = services![`${service}_running`];
           return {
@@ -95,59 +103,61 @@
   }
 </script>
 
-<SectionLabel label={t('services.title')} id="services-label" />
-{#if failed}
-  <p class="note">{t('services.load_failed')}</p>
-{/if}
-<ListGroup labelledby="services-label">
-  {#each rows as row (row.service)}
-    <ListRow
-      title={t(row.service === 'rf' ? 'services.rf' : 'services.bt')}
-      subtitle={row.service === 'rf' ? 'hub_rf' : 'hub_btstack'}
-    >
-      {#snippet trailing()}
-        <span class="controls">
-          <StatusDot tone={row.tone} label={row.state} />
-          <Button
-            size="small"
-            variant="tonal"
-            disabled={busy}
-            onclick={() => (asking = { service: row.service, enable: !row.enabled })}
-          >
-            {t(row.enabled ? 'services.turn_off' : 'services.turn_on')}
-          </Button>
-        </span>
-      {/snippet}
-    </ListRow>
-  {/each}
-</ListGroup>
+{#if visibleServices.length > 0}
+  <SectionLabel label={t('services.title')} id="services-label" />
+  {#if failed}
+    <p class="note">{t('services.load_failed')}</p>
+  {/if}
+  <ListGroup labelledby="services-label">
+    {#each rows as row (row.service)}
+      <ListRow
+        title={t(row.service === 'rf' ? 'services.rf' : 'services.bt')}
+        subtitle={row.service === 'rf' ? 'hub_rf' : 'hub_btstack'}
+      >
+        {#snippet trailing()}
+          <span class="controls">
+            <StatusDot tone={row.tone} label={row.state} />
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={busy}
+              onclick={() => (asking = { service: row.service, enable: !row.enabled })}
+            >
+              {t(row.enabled ? 'services.turn_off' : 'services.turn_on')}
+            </Button>
+          </span>
+        {/snippet}
+      </ListRow>
+    {/each}
+  </ListGroup>
 
-<Dialog
-  open={asking !== null}
-  destructive={asking?.enable === false}
-  title={t(
-    asking?.service === 'bt'
-      ? asking.enable
-        ? 'services.bt_on_title'
-        : 'services.bt_off_title'
-      : asking?.enable
-        ? 'services.rf_on_title'
-        : 'services.rf_off_title',
-  )}
-  message={t(
-    asking?.service === 'bt'
-      ? asking.enable
-        ? 'services.bt_on_message'
-        : 'services.bt_off_message'
-      : asking?.enable
-        ? 'services.rf_on_message'
-        : 'services.rf_off_message',
-  )}
-  confirmLabel={t(asking?.enable ? 'services.turn_on' : 'services.turn_off')}
-  cancelLabel={t('actions.cancel')}
-  onconfirm={() => void apply()}
-  oncancel={() => (asking = null)}
-/>
+  <Dialog
+    open={asking !== null}
+    destructive={asking?.enable === false}
+    title={t(
+      asking?.service === 'bt'
+        ? asking.enable
+          ? 'services.bt_on_title'
+          : 'services.bt_off_title'
+        : asking?.enable
+          ? 'services.rf_on_title'
+          : 'services.rf_off_title',
+    )}
+    message={t(
+      asking?.service === 'bt'
+        ? asking.enable
+          ? 'services.bt_on_message'
+          : 'services.bt_off_message'
+        : asking?.enable
+          ? 'services.rf_on_message'
+          : 'services.rf_off_message',
+    )}
+    confirmLabel={t(asking?.enable ? 'services.turn_on' : 'services.turn_off')}
+    cancelLabel={t('actions.cancel')}
+    onconfirm={() => void apply()}
+    oncancel={() => (asking = null)}
+  />
+{/if}
 
 <style>
   .controls {

@@ -19,6 +19,7 @@
     problemText,
     secretHint,
     TLS_CHECKS,
+    usesCloseDelay,
   } from './net';
   import { CreatorRequest } from './request.svelte';
 
@@ -117,6 +118,18 @@
       label={t('command_add.net_tls_check')}
       options={checkOptions}
       bind:value={form.tlsCheck}
+    />
+  {/if}
+  {#if usesCloseDelay(transport, form)}
+    <TextField
+      label={t('command_add.net_close_delay')}
+      type="number"
+      min="0"
+      max="1000"
+      step="50"
+      hint={t('command_add.net_close_delay_hint')}
+      error={problems.closeDelayMs && problemText(problems.closeDelayMs)}
+      bind:value={form.closeDelayMs}
     />
   {/if}
   {#if isHttp}

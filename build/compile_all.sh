@@ -19,7 +19,8 @@ fi
 # uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop (for a MIPS target). No
 # unversioned fallback and no glibc fallback: either would silently build the wrong C-library ABI.
 # The remote (ARM) and apk targets need no MIPS toolchain (build_remote picks the ARM one itself).
-# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either.
+# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either. Its hub_rf
+# needs a USB radio that gives the CC2544's frames (RF_SPI_DEV, docs/HARMONY_RF_PROTOCOL.md).
 HOST_BUILD=0
 case "${1:-all}" in
     remote|elite|apk) NEEDS_MIPS=0 ;;
@@ -54,7 +55,7 @@ if [ -z "${CC:-}" ] && [ "$NEEDS_MIPS" = 1 ]; then
     STRIP="mips-buildroot-linux-uclibc-strip"
     command -v "$CC" >/dev/null 2>&1 || { echo "[!] $CC not found in $TC_ROOT/bin" >&2; exit 1; }
 fi
-# host: hub_daemon, hub_fetch and hub_btstack for a Linux host with glibc, with the host gcc or the
+# host: hub_daemon, hub_fetch, hub_rf and hub_btstack for a Linux host with glibc, with the host gcc or the
 # CC given (a cross compiler such as aarch64-linux-gnu-gcc). For projects that run the firmware on
 # other hardware and supply their own parts, it takes:
 #   IR_SRC        the IR backend, an implementation of ir_i2s.h (default: the Hub's ir_i2s.c)
@@ -258,6 +259,8 @@ build_daemon() {
         payload/source/http_util.c \
         payload/source/http_auth.c \
         payload/source/http_api_auth.c \
+        payload/source/http_oidc.c \
+        payload/source/oidc_claims.c \
         payload/source/http_api_activities.c \
         payload/source/http_api_devices.c \
         payload/source/http_api_commands.c \
@@ -269,8 +272,13 @@ build_daemon() {
         payload/source/http_api_remotes.c \
         payload/source/http_api_ota.c \
         payload/source/http_api_backup.c \
+        payload/source/backup_secrets.c \
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
+        payload/source/http_api_remote_plugins.c \
+        payload/source/remote_plugin_pkg.c \
+        payload/source/remote_plugin_catalog.c \
+        payload/source/remote_plugin_gateway.c \
         payload/source/plugin_mgr.c \
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
@@ -281,6 +289,7 @@ build_daemon() {
         payload/source/orchestrator_queue.c \
         payload/source/sleep_timer.c \
         payload/source/hub_mqtt.c \
+        payload/source/hub_mqtt_topics.c \
         payload/source/hub_mqtt_ha.c \
         payload/source/hub_ws.c \
         payload/source/hub_ntp.c \
@@ -289,6 +298,7 @@ build_daemon() {
         payload/source/ir_encoder.c \
         $IR_SRC \
         payload/source/hw_action.c \
+        payload/source/device_command.c \
         payload/source/hub_led_ack.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \
@@ -320,6 +330,8 @@ build_daemon() {
         payload/source/ha_bridge_daemon.c \
         payload/source/ha_command.c \
         payload/source/ha_command_daemon.c \
+        payload/source/ota_autocheck.c \
+        payload/source/ota_autocheck_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 
@@ -341,7 +353,7 @@ build_sync() {
 
 build_rf() {
     echo "[-] Building hub_rf..."
-    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
+    RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_ha.c payload/source/rf_ha_page.c payload/source/rf_ir_push.c payload/source/rf_blob.c payload/source/rf_plugin.c payload/source/ir_tables.c payload/source/ir_tables_builtin.c payload/source/rf_api.c payload/source/rf_main.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
     "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_rf" $RF_SRCS payload/source/cJSON.c payload/source/uclibc_static_locks.c $COMPAT_SRC -lpthread -lm
 }
 
@@ -388,7 +400,7 @@ build_remote() {
     "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
     cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -412,7 +424,7 @@ build_remote() {
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
         ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
-        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
+        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)
         for b in remote_ui remote_sync; do
@@ -529,6 +541,7 @@ case "$TARGET" in
     host)
         build_daemon
         build_fetch
+        build_rf
         build_btstack
         ;;
     all)

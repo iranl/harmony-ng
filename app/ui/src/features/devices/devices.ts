@@ -461,6 +461,17 @@ export function deviceCommands(device: Device): CommandMatch[] {
   return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));
 }
 
+/**
+ * A remote's page of a device lists its first 255 commands (rf_config_push.c), or the buttons
+ * chosen for it, 255 too. The Hub itself keeps more, and sends them by name.
+ */
+export const REMOTE_COMMANDS_MAX = 255;
+
+/** Whether a remote's page of the device leaves commands out; one hidden on the remote has no page. */
+export function overRemoteLimit(device: Device): boolean {
+  return device.commands.length > REMOTE_COMMANDS_MAX && device.hideOnRemote !== true;
+}
+
 /** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
@@ -525,11 +536,35 @@ export function shownState(
 }
 
 /**
- * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
- * unknown" when the source cannot see the device, "Off" only when a source says off.
+ * How far open a cover is, 0 to 1, or null. A cover has no power state: its source reports
+ * `power` unknown and its position in `level` (docs/API.md 13.4).
  */
-export function powerState(state: DeviceStateEntry | undefined): PowerState | null {
+function coverPosition(
+  state: DeviceStateEntry | undefined,
+  device: Pick<Device, 'group'> | undefined,
+): number | null {
+  if (device?.group !== 'cover' || state?.available !== true || state.power !== 'unknown')
+    return null;
+  const { level } = state;
+  return typeof level === 'number' && level >= 0 && level <= 1 ? level : null;
+}
+
+/**
+ * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
+ * unknown" when the source cannot see the device, "Off" only when a source says off. A cover
+ * (`device`) that reports its position is "Open" or "Closed" instead.
+ */
+export function powerState(
+  state: DeviceStateEntry | undefined,
+  device?: Pick<Device, 'group'>,
+): PowerState | null {
   if (state === undefined) return null;
+  const position = coverPosition(state, device);
+  if (position !== null) {
+    return position > 0
+      ? { label: t('devices.state_open'), tone: 'live' }
+      : { label: t('devices.state_closed'), tone: 'inactive' };
+  }
   if (!state.available || state.power === 'unknown') {
     return { label: t('devices.state_unknown'), tone: 'attention' };
   }
@@ -546,9 +581,19 @@ const PLAYING: Readonly<Record<NonNullable<DeviceStateEntry['playing']>, Message
 
 /**
  * What the source reports of a device that is on: its input in lists, then on the device page
- * the volume, mute, playback and app (`full`).
+ * the volume, mute, playback and app (`full`). Of a cover (`device`) partly open, how far.
  */
-export function stateDetails(state: DeviceStateEntry | undefined, full = false): string[] {
+export function stateDetails(
+  state: DeviceStateEntry | undefined,
+  full = false,
+  device?: Pick<Device, 'group'>,
+): string[] {
+  const position = coverPosition(state, device);
+  if (position !== null && position > 0 && position < 1) {
+    // Never 0% or 100%: those are "Closed" and "Open".
+    const percent = Math.min(99, Math.max(1, Math.round(position * 100)));
+    return [formatNumber(percent / 100, { style: 'percent' })];
+  }
   if (state?.available !== true || state.power !== 'on') return [];
   const details = state.input ? [state.input] : [];
   if (!full) return details;
@@ -569,8 +614,8 @@ export function stateDetails(state: DeviceStateEntry | undefined, full = false):
 export function deviceSubtitle(device: Device, state: DeviceStateEntry | undefined): string {
   const model = [device.manufacturer, device.model].filter(Boolean).join(' ');
   return [
-    powerState(state)?.label,
-    ...stateDetails(state),
+    powerState(state, device)?.label,
+    ...stateDetails(state, false, device),
     model,
     t('counts.commands', { count: device.commands.length }),
   ]

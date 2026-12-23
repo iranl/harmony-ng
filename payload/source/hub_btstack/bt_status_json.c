@@ -61,6 +61,29 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
     fprintf(f, "{\n");
     fprintf(f, "  \"backend\": \"btstack\",\n");
     fprintf(f, "  \"pid\": %d,\n", v->pid);
+    if (v->instance) {
+        fprintf(f, "  \"instance\": "); put_str(f, v->instance); fprintf(f, ",\n");
+        fprintf(f, "  \"hci\": %d,\n", v->hci);
+        fprintf(f, "  \"addr\": "); put_str(f, v->local_addr); fprintf(f, ",\n");
+        fprintf(f, "  \"manufacturer\": %d,\n", v->manufacturer);
+        fprintf(f, "  \"roles\": [");
+        const char *p = v->roles ? v->roles : "";
+        int first = 1;
+        while (*p) {
+            size_t n = strcspn(p, ",");
+            if (n > 0 && n < 32) {
+                char role[32];
+                memcpy(role, p, n);
+                role[n] = 0;
+                if (!first) fputs(", ", f);
+                put_str(f, role);
+                first = 0;
+            }
+            p += n;
+            if (*p == ',') p++;
+        }
+        fprintf(f, "],\n");
+    }
     fprintf(f, "  \"state\": "); put_str(f, v->state); fprintf(f, ",\n");
     fprintf(f, "  \"target\": "); put_str(f, v->target); fprintf(f, ",\n");
     fprintf(f, "  \"last_button\": "); put_str(f, v->last_button); fprintf(f, ",\n");

@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test';
 import type { ActivityStateEvent } from '../../../src/lib/services/types.ts';
 import { activitiesFixture } from '../../../src/test/fixtures/activities.ts';
+import { activityHelpFixture } from '../../../src/test/fixtures/activityHelp.ts';
 import { activityStateRunningFixture } from '../../../src/test/fixtures/activityState.ts';
+import { haBridgeStateFixture } from '../../../src/test/fixtures/haBridge.ts';
 import { hubStatusFixture } from '../../../src/test/fixtures/hubStatus.ts';
 import { customIconsFixture, iconNamesFixture } from '../../../src/test/fixtures/icons.ts';
 import { inventoryFixture } from '../../../src/test/fixtures/inventory.ts';
@@ -21,11 +23,13 @@ const answers: Record<string, unknown> = {
   '/health': { service: 'hub_daemon', status: 'ok', version: '2.4.2' },
   '/api/auth/me': { ok: true, auth_enabled: false, authenticated: false },
   '/api/activities': activitiesFixture,
+  '/api/activity/help': activityHelpFixture,
   '/api/inventory': inventoryFixture,
   '/api/status': hubStatusFixture,
   '/api/settings': hubSettingsFixture,
   '/api/network-status': networkStatusFixture,
   '/api/mqtt-status': mqttStatusResponseFixture,
+  '/api/ha-bridge': { ok: true, ...haBridgeStateFixture },
   '/api/plugins': pluginsFixture,
   '/api/plugins/marketplace': marketplaceFixture,
   '/api/plugins/repositories': { ok: true, repositories: [] },
@@ -51,6 +55,22 @@ const answers: Record<string, unknown> = {
     ],
   },
   '/api/auth/tokens': { ok: true, tokens: [] },
+  '/api/auth/oidc/config': {
+    ok: true,
+    enabled: true,
+    usable: true,
+    auth_enabled: true,
+    issuer: 'https://id.example/realms/home',
+    client_id: 'harmony-hub',
+    has_client_secret: true,
+    redirect_uri: 'http://hub.test/api/auth/oidc/callback',
+    scopes: 'profile',
+    username_claim: 'preferred_username',
+    role_claim: 'groups',
+    admin_values: ['hub-admins'],
+    user_values: ['hub-users'],
+    label: 'Keycloak',
+  },
   '/api/update-status': {
     current_version: '2.4.2',
     remote_version: 'v2.4.2',
@@ -58,6 +78,8 @@ const answers: Record<string, unknown> = {
     updating: false,
     update_state: 'idle',
     channel: 'stable',
+    // Checked an hour ago, as a Hub that checks by itself: the app does not ask on open.
+    last_check: Math.floor(Date.now() / 1000) - 3600,
   },
   '/api/system-info': {
     ok: true,
@@ -96,7 +118,7 @@ const isHubRoute = (url: URL) => url.pathname === '/health' || url.pathname.star
 
 /**
  * Answers `answers` and opens the socket with the snapshot fixture, Watch TV running unless
- * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state);
+ * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state) and Fix it;
  * anything else gets a 404, as from a Hub that does not know the route. Writes are not part of the
  * audit.
  */
@@ -112,7 +134,7 @@ export async function a11yHub(
   });
   const hub = {
     ...snapshotFixture.hub,
-    capabilities: [...snapshotFixture.hub.capabilities, 'sleep_timer'],
+    capabilities: [...snapshotFixture.hub.capabilities, 'sleep_timer', 'activity_help_fix'],
   };
   await page.routeWebSocket('**/ws', (ws) =>
     ws.send(JSON.stringify({ ...snapshotFixture, hub, activity_state: activityState })),

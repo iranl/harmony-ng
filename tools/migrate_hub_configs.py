@@ -371,6 +371,25 @@ def convert_hid_code(code: str) -> str:
     return convert_hid_code_checked(code)[0]
 
 
+def btstack_tlv_unpad(data: bytes) -> bytes:
+    """A BTstack key file without the 1 or 2 zero bytes that a bundle exported before the Hub's
+    base64 encoder padded with '=' (up to 4.0.1) decodes to; anything else as it is. The same rule
+    as btstack_tlv_unpad() in payload/source/http_util.c, so both restore paths write the file the
+    Hub exported."""
+    if len(data) < 8 or data[:7] != b"BTstack":
+        return data
+    pos = 8
+    while len(data) - pos >= 8:
+        vlen = int.from_bytes(data[pos + 4:pos + 8], "big")
+        if vlen > len(data) - pos - 8:
+            return data
+        pos += 8 + vlen
+    rest = data[pos:]
+    if 0 < len(rest) <= 2 and not any(rest):
+        return data[:pos]
+    return data
+
+
 def _write_secret(path: str, data: bytes) -> None:
     """Write a file that holds a password or key readable by the owner only (0600)."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -774,6 +793,11 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
 
         cp = d.get("ControlPort")
         control_port = _int(cp, 7, keep_zero=True)
+        # A stock IR device with ControlPort 0 was sent by the handheld remote only: the
+        # "RF remote" output (bit 0x80, IR_PORT_REMOTE). Only here, from a stock
+        # account: in a Harmony-NG config 0 means "no outputs" on purpose.
+        if clean_type == "IR" and control_port == 0:
+            control_port = 0x80
 
         inter_device = _int(d.get("InterDeviceDelay"), 500)
         inter_key = _int(d.get("InterKeyDelay"), 100)
@@ -2289,6 +2313,10 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
                              "mqtt": False, "settings": False, "bt_keys": False, "warnings": []}
     warnings: List[str] = stats["warnings"]
 
+    if bundle.get("secrets_left_out"):
+        warnings.append("This bundle was downloaded without its passwords and keys: enter them again, or download "
+                        "it with them (/export/bundle?secrets=1)")
+
     dev_obj = None
     dev_data = bundle.get("devices")
     if dev_data:
@@ -2355,7 +2383,7 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
         try:
             if not isinstance(bt_keys, str):
                 raise ValueError("not a base64 string")
-            raw_keys = base64.b64decode("".join(bt_keys.split()), validate=True)
+            raw_keys = btstack_tlv_unpad(base64.b64decode("".join(bt_keys.split()), validate=True))
             for name in ("btstack_keys.tlv", "btstack_keys.bin"):
                 _write_secret(os.path.join(dest_harmony, name), raw_keys)
             stats["bt_keys"] = True

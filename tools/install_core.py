@@ -28,8 +28,10 @@ import traceback
 from collections.abc import Callable
 from typing import IO, Any
 
+import backup_skip
 import progress
 import ssh_hostkeys
+import ssh_session
 import uncut
 
 REPLY_LIMIT = 2048   # bytes of one reply in a debug line
@@ -148,9 +150,10 @@ class Ui:
         return {f"{prefix}key": message.key, **({f"{prefix}params": params} if params else {})}
 
     def step(self, sid: str, status: str, message: Text, percent: int | None = None, uncut: bool = False,
-             counts: dict[str, int] | None = None) -> None:
-        """uncut (with progress only): the step's tool runs a part a stop must not cut, until the step's
-        next event. counts (with progress only): done_bytes and total_bytes, or elapsed_s and limit_s"""
+             counts: dict[str, int] | None = None, skippable: bool = False, speed: dict[str, Any] | None = None) -> None:
+        """With progress only: uncut, the step's tool runs a part a stop must not cut, and skippable, a
+        backup the user can skip, both until the step's next event; counts, done_bytes and total_bytes or
+        elapsed_s and limit_s; speed, the USB link's (link_speed.parse)"""
         english = redact(str(message), self.secrets)
         if not uncut:
             self.said[sid] = message
@@ -159,7 +162,9 @@ class Ui:
             self.emit({"type": "step", "id": sid, "status": status, "message": english, **self.keyed(message),
                        **({"percent": percent} if percent is not None and moving else {}),
                        **(counts if counts and moving else {}),
-                       **({"uncut": True} if uncut and moving else {})})
+                       **({"uncut": True} if uncut and moving else {}),
+                       **({"skippable": True} if skippable and moving else {}),
+                       **({"speed": speed} if speed and moving else {})})
         else:
             self.human(f"[{sid}] {status}: {english}")
 
@@ -350,12 +355,18 @@ class ToolSteps:
         self.current = self.STEPS[0]
         self.tool_stop: Text | None = None   # how a tool stopped in the middle of its step ended, for the result
         self.tool_uncut = False   # the running tool is in a part a stop must not cut (track)
+        self.session: ssh_session.Session | None = None   # ssh's one login while the target stays the same
+        self.tool_skippable = False   # the running tool takes a backup the user can skip (track)
         self.counted: tuple[str, float] | None = None   # the step and the time of the last count sent
 
     def run(self) -> None:
-        for sid in self.STEPS:
-            self.current = sid
-            getattr(self, f"step_{sid}")()
+        try:
+            for sid in self.STEPS:
+                self.current = sid
+                getattr(self, f"step_{sid}")()
+        finally:
+            if self.session is not None:
+                self.session.close()
 
     # ---- what a subclass gives ------------------------------------------------------------
     def ssh_command(self, command: str) -> list[str]:
@@ -437,6 +448,8 @@ class ToolSteps:
                     f.close()
             if self.tool_uncut:   # it ended inside such a part (an error, a kill): the window can stop again
                 self.track(uncut.END.encode())
+            if self.tool_skippable:
+                self.track(backup_skip.SKIPPABLE_END.encode())
         if pending:
             self.show(pending[shown:])
             self.track(pending)
@@ -452,17 +465,26 @@ class ToolSteps:
         self.ui.debug("tool", text_line)
         if text_line.startswith(uncut.START) and not self.tool_uncut:
             self.tool_uncut = True
-            self.ui.step(self.current, "progress", UNCUT_TEXT, uncut=True)
+            self.tool_progress()
         elif text_line == uncut.END and self.tool_uncut:
             self.tool_uncut = False
-            self.ui.step(self.current, "progress", self.ui.said.get(self.current, UNCUT_ENDED))
+            self.tool_progress()
+        elif text_line in (backup_skip.SKIPPABLE, backup_skip.SKIPPABLE_END) and self.current in self.ui.said:
+            self.tool_skippable = text_line == backup_skip.SKIPPABLE
+            self.tool_progress()
+
+    def tool_progress(self, **fields: Any) -> None:
+        """A progress event of the running tool's step, with its last message. Each one says again
+        what the tool is in, uncut and skippable: without them the window takes them as ended"""
+        self.ui.step(self.current, "progress",
+                     UNCUT_TEXT if self.tool_uncut else self.ui.said.get(self.current, UNCUT_ENDED),
+                     uncut=self.tool_uncut, skippable=self.tool_skippable, **fields)
 
     def count(self, unit: str, done: int, total: int | None) -> None:
         """A count of the running tool (tools/progress.py) as a progress event of its step, with the
         step's last message: at most one a second, and the end of a transfer always"""
         now = self.clock()
-        message = UNCUT_TEXT if self.tool_uncut else self.ui.said.get(self.current)
-        if message is None:
+        if not self.tool_uncut and self.current not in self.ui.said:
             return
         total = total or None   # an empty transfer has no total to count against
         if unit == progress.BYTES:
@@ -475,8 +497,7 @@ class ToolSteps:
         if not last and self.counted and self.counted[0] == self.current and now - self.counted[1] < progress.INTERVAL:
             return
         self.counted = (self.current, now)
-        self.ui.step(self.current, "progress", message, uncut=self.tool_uncut, counts=counts,
-                     percent=done * 100 // total if unit == progress.BYTES and total else None)
+        self.tool_progress(counts=counts, percent=done * 100 // total if unit == progress.BYTES and total else None)
 
     def show(self, data: bytes) -> None:
         """tool output, redacted, on stdout (stderr with --json)"""
@@ -562,11 +583,15 @@ class ToolSteps:
 
     def ssh(self, command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
         """command run as root on the device (ssh_command); the exit status and stderr are kept for the
-        host key check"""
+        host key check. The commands share one login (tools/ssh_session.py, issue #805 section 8.6)."""
         cmd = self.ssh_command(command)
         self.ui.debug("ssh", f"$ {command}")
+        if self.session is None or self.session.ssh_base != cmd[:-1]:   # a new address or key: a new login
+            if self.session is not None:
+                self.session.close()
+            self.session = ssh_session.Session(cmd[:-1])
         try:
-            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            res = self.session.run(command, timeout=timeout)
         except subprocess.TimeoutExpired:
             res = subprocess.CompletedProcess(cmd, 255, "", f"timed out after {timeout} s")
         self.ui.debug(self.REPLY_SOURCE, (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")

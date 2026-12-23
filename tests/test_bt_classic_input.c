@@ -25,6 +25,9 @@ static void on_button(const char *btn, int is_press) {
 }
 
 #include "../payload/source/hub_btstack/bt_state.c"
+#include "../payload/source/hub_btstack/bt_paths.c"
+#include "../payload/source/hub_btstack/bt_instance.c"
+#include "../payload/source/bt_adapters.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
