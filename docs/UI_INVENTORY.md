@@ -356,7 +356,8 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 ### 11.2 Remote settings (per slot)
 
-`#rfConfigModal`, `openRfConfigModal`, `saveRfConfig` (`/api/rf/remote-config`).
+`#rfConfigModal`, `openRfConfigModal`, `saveRfConfig` (`/api/rf/remote-config`). In the new app they
+are on the page of the button map (11.3), saved with it, since #1083.
 
 | ID | Function | `frontend/` | Target | New app |
 |---|---|---|---|---|
@@ -381,7 +382,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 11.3.01 | No remote paired: message | `#rfNoRemotesPairedMsg` | ❌ | 7.6 Remotes | ☑ #540 |
-| 11.3.02 | Slot switcher | `#rfRemoteSlotSelectorBar`, `switchRemoteSlot` | ✅ | 7.6 Remotes | ☑ #540 |
+| 11.3.02 | Slot switcher | `#rfRemoteSlotSelectorBar`, `switchRemoteSlot` | ✅ | 7.6 Remotes | ☑ #540; since #1083 a tab per paired remote, the Bluetooth remote included, which keeps the activity, and "Edit remotes" on the Remote tab opens the page; an unpaired slot's map opens by its address |
 | 11.3.03 | Scope: activity or device; activity picker (with Off / idle defaults); device picker | `#remoteActivitySelectCard` | ✅ | 7.4 button maps | ☑ #540 |
 | 11.3.04 | Copy another slot's mappings, its remote settings or both (#421). Both UIs warn on empty maps, check the source before copying buttons and make settings opt-in; a remote without a screen leaves out what it cannot show | `copySlotMappings`, `#rfCopySlotModal`, `#rfEmptyMapNotice`, `confirmCopySlotModal` | ✅ | 7.6 Remotes | ☑ #540, notice #590, ☑ source check |
 | 11.3.05 | Save all to the Hub; push to the remote | `saveAllRemoteMappings`, `pushRemoteConfiguration` | ✅ | 7.4 | ☑ #540 |
