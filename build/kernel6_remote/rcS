@@ -88,7 +88,16 @@ dropbear -R -p 22 && up "SSH"
 
 ui=0
 if [ ! -f $D/kernel6/no-ui ] && [ ! -f $D/kernel6/ui-upgrade-pending ] && [ -x /data/init.sh ]; then
-    if [ ! -r /sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource ]; then
+    # the PMIC's powersource attribute comes a moment after modprobe (the juniper_pm cell probes
+    # later): wait for it, up to 10 s, before taking it as missing
+    ps=/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource
+    n=0
+    while [ ! -r $ps ] && [ $n -lt 10 ]; do
+        sleep 1
+        n=$((n + 1))
+    done
+    [ $n -gt 0 ] && up "powersource after ${n} s"
+    if [ ! -r $ps ]; then
         # Older remote_ui binaries stop USB when powersource is unreadable; keep SSH reachable.
         up "powersource missing: skipping remote_ui so USB stays up"
     else
