@@ -923,7 +923,6 @@ const en = {
     action_help: 'Activity help',
     action_sleep_timer: 'Sleep timer',
     action_layer_toggle: 'Toggle key layer',
-    target_device: 'Target device',
     target_command: 'Command',
     target_activity: 'Target activity',
     target_layer: 'Target layer',
@@ -1242,8 +1241,6 @@ const en = {
     new_title: 'New button',
     edit_title: 'Edit button',
     no_command: 'Choose a command for the button.',
-    scope_devices: 'Devices of this activity',
-    other_devices: 'Other devices',
     on_keypad:
       'The keypad already has this key: the button keeps its place for the older remotes, but More keys does not show it.',
     variant: 'Style',
