@@ -366,8 +366,8 @@ static const font_aa_t *rcv_small_font(void) {
  * receiver's level, or the receiver alone. Two lines are the same height for both, so no key moves
  * when the film starts. */
 static int dock_h(void) {
-    int h = 2 * rcv_small_font()->height + 10;
-    return (h < 40 ? 40 : h) + 6;
+    int h = 2 * rcv_small_font()->height + 6;
+    return (h < 36 ? 36 : h) + 6;
 }
 
 static int dock_top(void) {
