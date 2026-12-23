@@ -33,6 +33,11 @@ K=/kernel6
 B=$K/busybox
 export PATH=$K/bin
 
+# the kernel mounts devtmpfs on /dev only when the data volume has dev/ (a volume formatted
+# anew had none at first): then here, or no loop device for the image and no console
+if [ ! -c /dev/null ]; then
+    $B mkdir -p /dev && $B mount -t devtmpfs dev /dev
+fi
 $B mkdir -p $K/bin $K/rom $K/upper $K/work $K/root $K/cache
 $B --install -s $K/bin
 # to the kernel log too: dmesg keeps it, and the rescue below saves it (not every remote has its

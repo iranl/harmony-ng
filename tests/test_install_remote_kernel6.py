@@ -1999,6 +1999,9 @@ class GrowData(Base):
             self.inst.restore_data(tar)
         self.assertEqual(send.call_args[0][1], tar.read_bytes())
         self.assertNotIn(irk.RESTORE_MARK, self.inst.r.files)
+        # /data bound to the files put back, before the mark goes (the checks after read /data)
+        log = self.inst.r.log
+        self.assertLess(log.index(irk.BIND_DATA), log.index(f"rm -f {irk.RESTORE_MARK}; sync"))
 
     def test_restore_data_missing_a_file_keeps_the_mark(self):
         tar = self.backups / "x.tar"

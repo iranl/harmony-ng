@@ -118,6 +118,9 @@ GROW_LOG = f"{DATA}/kernel6/growdata.log"   # what /kernel6/init and layout.sh g
 # the mounts on the data volume: the 6.18 kernel's /dev and the image's lower layer (the dirs stay)
 DATA_TAR = f"cd {DATA} && printf './dev/*\\n./kernel6/rom/*\\n' > /tmp/data.x && tar cf - -X /tmp/data.x ."
 DATA_SUMS = f"cd {DATA} && find . -xdev -type f -exec md5sum {{}} +"
+# /data is the data volume's data/ (rcS binds it at boot, which on a volume formatted anew finds no
+# data/ yet): bound once the files are back, as rcS does, for the checks and copies that follow
+BIND_DATA = f"grep -q ' /data ' /proc/mounts || mount --bind {DATA}/data /data"
 # remote_ui and its watchdogs (which restart it): nothing writes the data volume while it is copied
 STOP_UI = "killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui 2>/dev/null; true"
 
@@ -741,6 +744,7 @@ class Installer:
             raise SystemExit("Error: putting the data volume's files back failed" +
                              (f" ({bad[:3]})" if bad else f": {r.stderr.decode(errors='replace').strip()}") +
                              f". Run this tool again: it puts them back from {tar} first.")
+        self.r.run(BIND_DATA)
         self.r.run(f"rm -f {RESTORE_MARK}; sync")
         print(f"  {len(want)} files back")
 
@@ -1047,15 +1051,16 @@ def main() -> None:
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    # a run cut after the data volume's reformat: its files first (the checks below read some of
+    # them, /data/init.sh), then the system as asked, forced
+    pending = inst.pending_data()
+    if pending:
+        inst.restore_data(pending)
+        a.force = True
     inst.probe()
     if inst.ubootng:
         inst.check_ubootng()
     inst.check_user_key()
-    pending = inst.pending_data()
-    if pending:
-        # a run cut after the reformat: the files first, then the system as asked (forced)
-        inst.restore_data(pending)
-        a.force = True
     print(f"=== {a.host}: " + ("stock kernel: switch to the Linux 6.18 system" if inst.mode == STOCK
                                else "6.18 system: update") + " ===")
     bk = None

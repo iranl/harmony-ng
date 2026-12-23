@@ -295,7 +295,10 @@ layout_data_grow() {
     ${LAYOUT_BB}ubiupdatevol "$(layout_dev data)" -t || { layout_say "data: wiping failed"; return 2; }
     mkdir -p "$r/new"
     mount -t ubifs -o compr=lzo ubi0:data "$r/new" || { layout_say "data: formatting failed"; return 2; }
-    cp -a "$r/keep/." "$r/new/" || { layout_say "data: putting kernel6/ back failed"; umount "$r/new"; return 2; }
+    # dev/: the kernel mounts devtmpfs there before /kernel6/init (without it: no loop device for
+    # the root file system image)
+    mkdir -p "$r/new/dev" && cp -a "$r/keep/." "$r/new/" ||
+        { layout_say "data: putting kernel6/ back failed"; umount "$r/new"; return 2; }
     layout_say "data: $have -> $n LEBs, formatted anew; its files come back from install_remote_kernel6.py"
     [ -z "$LAYOUT_LOG" ] || cp "$LAYOUT_LOG" "$r/new/kernel6/growdata.log"
     sync

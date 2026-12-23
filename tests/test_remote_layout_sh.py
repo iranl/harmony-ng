@@ -355,6 +355,8 @@ class Layout(unittest.TestCase):
         self.assertIn(f"ubiupdatevol {self.dev}/ubi0_3 -t", calls)
         self.assertIn(f"mount -t ubifs -o compr=lzo ubi0:data {self.ram}/new", calls)
         self.assertEqual((self.ram / "new" / "kernel6" / "init").read_text(), "init\n")
+        # the kernel's devtmpfs mount point
+        self.assertTrue((self.ram / "new" / "dev").is_dir())
         self.assertTrue((self.ram / "new" / "home" / "root" / ".ssh" / "authorized_keys").is_file())
         self.assertIn(f"415 -> {415 + free} LEBs", out.stdout)
         # sysfs first: before it is in the RAM root no volume shows
