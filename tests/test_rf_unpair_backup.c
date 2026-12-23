@@ -165,8 +165,8 @@ int main(void) {
           n1, out[0], out[1], out[2], n1 > 3 ? out[3] : 0);
     CHECK(!g_paired_remotes[0].active, "slot 1 still paired");
     CHECK(strcmp(g_remote_versions[0].sw_version, "unknown") == 0 && g_remote_versions[0].config_version == 0 &&
-          g_remote_versions[0].caps == 0, "slot 1 kept version %s, config %u, caps 0x%02X of the gone remote",
-          g_remote_versions[0].sw_version, g_remote_versions[0].config_version, g_remote_versions[0].caps);
+          g_remote_versions[0].caps == 0, "slot 1 kept version %s, config %u, caps 0x%06X of the gone remote",
+          g_remote_versions[0].sw_version, g_remote_versions[0].config_version, (unsigned)g_remote_versions[0].caps);
     CHECK(g_remote_versions[0].remote_id[0] == '\0' && g_remote_batteries[0].percent == 0,
           "slot 1 kept unit id '%s' and battery %u%%", g_remote_versions[0].remote_id, g_remote_batteries[0].percent);
     CHECK(g_paired_remotes[1].active, "control: slot 2 must stay paired");

@@ -71,3 +71,27 @@ rm -rf "$RF50_MOCK"
 # RF_MSG_SLEEP_STATUS answer (issue #338)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sleep" "$SCRIPT_DIR/test_rf_sleep.c" \
     "$REPO_ROOT/payload/source/rf_sleep.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_sleep"
+
+# Remote Now Playing: Hub encode -> RF wire -> Remote decode, RF_CAP_NOW_PLAYING, anti-flooding, DS priority
+NP_MOCK=$(mktemp -d /tmp/hng_np.XXXXXX)
+mkdir -p "$NP_MOCK/ver" "$NP_MOCK/remote"
+build_test -Wall -O2 -DNP_MODE_HUB -include sys/stat.h -include time.h -Dmain=hub_rf_main \
+    -I"$REPO_ROOT/payload/source" -Wl,--wrap=rf_send_frame -o "$BUILD_DIR/test_np_hub" \
+    "$SCRIPT_DIR/test_remote_now_playing.c" $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+build_test -Wall -O2 -DNP_MODE_REMOTE \
+    -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_np_remote" "$SCRIPT_DIR/test_remote_now_playing.c" \
+    "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_ha,remote_ir,remote_blob,remote_ir_tx,remote_ir_rx,remote_ir_codec,remote_ui_ir_learn,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
+    "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm
+build_test -Wall -O2 -DNP_MODE_DS -DTEST_HARNESS=1 \
+    -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_np_ds" "$SCRIPT_DIR/test_remote_now_playing.c" \
+    "$REPO_ROOT"/payload/source/{config_sanitize,timezone_db,cJSON}.c -lpthread -lm
+NP_FRAMES_FILE="$NP_MOCK/frames.bin" NP_VER_DIR="$NP_MOCK/ver" "$BUILD_DIR/test_np_hub"
+NP_FRAMES_FILE="$NP_MOCK/frames.bin" HARMONY_MOCK_DIR="$NP_MOCK/remote" HARMONY_MOCK_ROLE=remote \
+    LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_np_remote"
+"$BUILD_DIR/test_np_ds"
+rm -rf "$NP_MOCK"
+
+# The volume, sound mode and signal of the device on a remote's volume keys (rf_receiver.c)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_receiver" "$SCRIPT_DIR/test_rf_receiver.c" \
+    "$REPO_ROOT/payload/source/rf_receiver.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_receiver"

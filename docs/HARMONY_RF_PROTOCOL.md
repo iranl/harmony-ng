@@ -272,7 +272,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
 | `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
-| `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
+| `0x3F` | `RF_MSG_NOW_PLAYING` | Hub -> Remote | What plays on the running activity's media device: title, artist or episode, app, position and length, in up to 6 parts; only to remotes that report `RF_CAP_NOW_PLAYING` (`payload[7]` bit `0x08`) |
 | `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
 | `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
 | `0x42` | `RF_MSG_BLOB_END` | Both | End of a blob: the first 20 bytes of its SHA-256 (ACK'd); the receiver checks and installs it before the ACK |
@@ -281,6 +281,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
 | `0x47` | `RF_MSG_KEY_FEEDBACK` | Hub -> Remote | A key's long press fired: the remote gives a pulse of its vibration motor (issue #748). Sent once, no ACK; only to remotes that report `RF_CAP_KEY_FEEDBACK` |
+| `0x49` | `RF_MSG_RECEIVER_INFO` | Hub -> Remote | Volume, mute, sound mode, input and incoming signal of the device on the remote's volume keys (ACK'd); only to remotes that report `RF_CAP9_RECEIVER` in `VERSION_REPORT` `payload[9]` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -349,8 +350,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     screen); not to be used for anything else.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
     and sends their values (5.3).
-  - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
-    to be used for anything else.
+  - `0x08` (`RF_CAP_NOW_PLAYING`, `0x080000`): shows `RF_MSG_NOW_PLAYING` (`0x3F`).
   - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
     (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
     `payload[23]`. Only such a remote gets `2`.
@@ -359,11 +359,12 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 - `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
 - `payload[9]`: Capabilities, a second bit mask (`RF_CAP9_*`), kept apart as `caps9` (bits
-  `0x02` and `0x08` of `payload[7]` are promised to #351 and #959). The frame is
+  `0x02` of `payload[7]` is promised to #351). The frame is
   zero-filled, so an older remote sends `0x00`.
   - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
     `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
     `GET /api/rf/status`.
+  - `0x04` (`RF_CAP9_RECEIVER`): shows and ACKs `RF_MSG_RECEIVER_INFO` (`0x49`).
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -383,6 +384,15 @@ Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT
 - `payload[3 + 3k .. 5 + 3k]`: entry `k`: `icon_id` little endian (stock id, or custom id with `0x8000` as in `0x32`), `flags` (`RF_BTN_FLAG_ICON_ONLY` `0x04`, `RF_BTN_FLAG_CONFIRM` `0x08`).
 
 An entry's icon is its own `icon`, else the `icon` of the command it sends (the device and command it names, else the page's device; `commandId` before `command`). Not counted as a config chunk (`CONFIG_END` total unchanged). A `0x12` for an entry clears its stored `icon_id` and `flags`. The remote keeps them in its config file as `devices[].command_icons`, a list of `[cmd_idx, icon_id, flags]`.
+
+#### `RF_MSG_RECEIVER_INFO` (`0x49`, Hub -> Remote, ACK'd)
+What the device on the remote's volume keys reports (`docs/API.md` 13.4). The Hub finds the device for each slot from what its `VolumeUp` key sends in the running activity: the key layer, the activity's keys, then the fallback's. It sends an update when something changed, and again when a remote that did not acknowledge one is heard; not during a config push or an RF OTA.
+- `payload[0]`: part, `payload[1]`: sequence number of the update
+- part `0`: `payload[2]` flags, `payload[3]` volume (`0` to `100`, `0xFF` none), `payload[4..7]` device id (its first 4 bytes, as in `0x0C`), `payload[8..18]` the volume on the device's own scale
+- part `1`: `payload[2..24]` sound mode; part `2`: `payload[2..24]` incoming signal; part `3`: `payload[2..24]` the name of the selected input (`input` of `docs/API.md` 13.4, cut to 23 bytes)
+- flags: `0x01` something to show, `0x02` muted, `0x04` part 1 follows, `0x08` part 2 follows, `0x10` keep the texts of the last update (a change of the volume alone is one frame), `0x20` part 3 follows
+
+The remote shows an update once all its announced parts are there. Texts are UTF-8, NUL-padded.
 
 #### `RF_MSG_KEY_FEEDBACK` (`0x47`)
 - `payload[0]`: What happened: `0x01` (`RF_KEY_FEEDBACK_LONG`) the key's long press fired. A remote

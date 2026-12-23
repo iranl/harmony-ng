@@ -47,6 +47,9 @@ const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_co
 void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
+/* The device the slot's VolumeUp key reaches in the activity (its layer, its own keys, else the
+ * fallback's); false when the key sends no device command */
+bool rf_keymap_volume_device(uint8_t slot, const char *act_id, char *out, size_t out_len);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
 bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);
 bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);

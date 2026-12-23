@@ -276,7 +276,10 @@ int gestures_threshold(void);
 /* (x, y) is on the activity screen's handle */
 bool gestures_pull_handle_at(int x, int y);
 /* The bottom of the activity screen's content: above the handle while it is drawn */
+#define HERO_DEVICE_ROWS 4
 int activity_screen_bottom(void);
+/* The page being drawn: during a slide also the one that comes in */
+ui_view_t ui_render_view(void);
 /* The main loop gives each touch here first: true when the gesture code takes it (a touch on the
  * gesture screen below the status bar, or on the activity screen's handle); its moves and its end
  * then come here too and nowhere else. gestures_touch_up() also releases a key a swipe holds. */
@@ -454,6 +457,21 @@ void ui_sleep_handle_tap(int x, int y);
 bool ui_sleep_timer_running(void);
 /* The renderer: the screen in a given state, without the Hub */
 void ui_sleep_preview(bool active, int minutes_left, int sel);
+
+/* Now Playing UI helpers (remote_ui_devices.c / remote_ui_activity.c) */
+void np_format_time(char *out, size_t sz, uint32_t s);
+uint32_t np_live_elapsed(void);
+void np_build_subtitle(char *out, size_t sz, bool include_app);
+bool np_active(void);
+int now_playing_bar_h(void);
+void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
+                      uint16_t accent, uint16_t track);
+int dock_room(void); /* the height the dock takes: the media bar or the receiver's strip */
+void render_now_playing_bar(void);
+bool now_playing_bar_hit(int x, int y);
+int np_matching_dev_idx(const rf_activity_t *act);
+void ui_panel(int x, int y, int w, int h, bool pressed);
+void draw_receiver_sound(int x, int y, int w, int h);
 
 #ifdef __cplusplus
 }

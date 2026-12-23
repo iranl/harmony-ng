@@ -165,6 +165,33 @@
 #define RF_MSG_DEVICE_CMD_ICONS    0x46
 #define RF_DEVICE_CMD_ICONS_MAX    7
 
+/* Hub -> Remote: what the device on the remote's volume keys reports (ACK'd, rf_receiver.c); only to
+ * remotes that report RF_CAP9_RECEIVER in VERSION_REPORT payload[9].
+ *   payload[0] = part (RF_RCV_PART_*), payload[1] = seq (groups the parts of one update)
+ *   LEVEL:  payload[2] = flags (RF_RCV_*), payload[3] = volume 0..100 or RF_RCV_NO_VOLUME,
+ *           payload[4..7] = device id as in RF_MSG_DEVICE_LIST_CHUNK (first 4 bytes, NUL-padded),
+ *           payload[8..18] = the volume on the device's own scale ("45.5", "-34 dB"; empty: none)
+ *   MODE:   payload[2..24] = sound mode ("A.F.D. Multi", "Stereo")
+ *   SIGNAL: payload[2..24] = incoming signal ("Dolby D+ 5.1")
+ *   INPUT:  payload[2..24] = the selected input, by its name on the Hub ("TV")
+ * The remote shows an update once every part its flags announce is there. Without RF_RCV_SHOWN it
+ * shows nothing; with RF_RCV_SAME_TEXTS it keeps the other texts it has. Texts are UTF-8. */
+#define RF_MSG_RECEIVER_INFO       0x49
+#define RF_RCV_PART_LEVEL          0
+#define RF_RCV_PART_MODE           1
+#define RF_RCV_PART_SIGNAL         2
+#define RF_RCV_PART_INPUT          3
+#define RF_RCV_SHOWN               0x01
+#define RF_RCV_MUTED               0x02
+#define RF_RCV_HAS_MODE            0x04
+#define RF_RCV_HAS_SIGNAL          0x08
+#define RF_RCV_SAME_TEXTS          0x10
+#define RF_RCV_HAS_INPUT           0x20
+#define RF_RCV_NO_VOLUME           0xFF
+#define RF_RCV_ID_LEN              4
+#define RF_RCV_LEVEL_LEN           11
+#define RF_RCV_TEXT_LEN            23
+
 /* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), only with RF_CAP_HA_DEVICES */
 #define RF_MSG_HA_DEVICE           0x3A  /* Hub -> Remote: a HomeAssistant device's command kinds (push, ACK'd) */
 #define RF_MSG_HA_TEXT             0x3B  /* Hub -> Remote: its group, area, a long label or a select option (push, ACK'd) */
@@ -364,6 +391,34 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_MSG_KEY_FEEDBACK        0x47
 #define RF_KEY_FEEDBACK_LONG       0x01  /* the key's long press fired */
 
+/* Now Playing metadata relay (Hub -> Remote, only to remotes that report RF_CAP_NOW_PLAYING).
+ * Multi-frame message grouped by payload[1] (seq):
+ *   payload[0] = (part << 4) | (state & 0x03)
+ *   PART_TITLE (0):   payload[2] = RF_NP_FLAG_HAS_*, payload[3..24] = title[0..21] (UTF-8)
+ *                     state == RF_NP_STOPPED clears the remote's Now Playing state immediately.
+ *   PART_ARTIST (1):  payload[2..24] = artist[0..22] (UTF-8)
+ *   PART_APP (2):     payload[2..7] = device_id (<= 6 B), payload[8..24] = app (<= 17 B, UTF-8)
+ *   PART_TIME (3):    payload[2] = flags (RF_NP_TIME_ONLY for standalone time/state update),
+ *                     payload[3..6] = elapsed_s LE, payload[7..10] = duration_s LE
+ *   PART_TITLE2 (4):  payload[2..24] = title[22..44] (UTF-8)
+ *   PART_ARTIST2 (5): payload[2..24] = artist[23..45] (UTF-8) */
+#define RF_MSG_NOW_PLAYING         0x3F
+#define RF_NP_STOPPED              0
+#define RF_NP_PLAYING              1
+#define RF_NP_PAUSED               2
+#define RF_NP_PART_TITLE           0
+#define RF_NP_PART_ARTIST          1
+#define RF_NP_PART_APP             2
+#define RF_NP_PART_TIME            3
+#define RF_NP_PART_TITLE2          4
+#define RF_NP_PART_ARTIST2         5
+#define RF_NP_FLAG_HAS_ARTIST      0x01
+#define RF_NP_FLAG_HAS_APP         0x02
+#define RF_NP_FLAG_HAS_TIME        0x04
+#define RF_NP_FLAG_HAS_TITLE2      0x08
+#define RF_NP_FLAG_HAS_ARTIST2     0x10
+#define RF_NP_TIME_ONLY            0x01
+
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
 #define RF_CTYPE_SCREEN_BTN        0x01
@@ -513,6 +568,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
                                                 SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
 #define RF_CAP_KEY_FEEDBACK        0x200000  /* gives a pulse on RF_MSG_KEY_FEEDBACK */
+#define RF_CAP_NOW_PLAYING         0x080000  /* shows RF_MSG_NOW_PLAYING (0x3F) */
 #define RF_CAP_IR_RX               0x400000  /* learns IR (the ALSA capture): sends RF_BLOB_KIND_IR_LEARNED */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
@@ -527,6 +583,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+#define RF_CAP9_RECEIVER           0x04  /* shows RF_MSG_RECEIVER_INFO (0x49) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -604,7 +661,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_RECEIVER_INFO) || (t == RF_MSG_NOW_PLAYING) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -617,7 +674,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_RECEIVER_INFO) || (t == RF_MSG_NOW_PLAYING) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }

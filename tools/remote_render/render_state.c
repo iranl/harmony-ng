@@ -198,6 +198,16 @@ void render_load(const render_options_t *o) {
     g_active_activity_name[0] = '\0';
     if (o->active) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", o->active);
+        const rf_activity_t *act = rf_activity_by_id(o->active);
+        if (o->receiver && act && act->dev_count && act->devs[act->dev_count - 1] < g_rf_device_count) {
+            g_receiver = (remote_receiver_t){ .shown = true, .percent = RF_RCV_NO_VOLUME };
+            int percent = -1;
+            snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%.4s", g_rf_devices[act->devs[act->dev_count - 1]].id);
+            sscanf(o->receiver, "%11[^/]/%23[^/]/%23[^/]/%23[^/]/%d", g_receiver.level, g_receiver.mode,
+                   g_receiver.signal, g_receiver.input, &percent);
+            if (percent >= 0 && percent <= 100) g_receiver.percent = (uint8_t)percent;
+            g_receiver.muted = !strcmp(g_receiver.level, "muted");
+        }
         for (int i = 0; i < g_activity_count; i++) {
             if (strcmp(g_activities[i].id, o->active) == 0) {
                 snprintf(g_active_activity_name, sizeof(g_active_activity_name), "%s", g_activities[i].name);
@@ -208,6 +218,18 @@ void render_load(const render_options_t *o) {
         for (int i = 0; i < g_activity_count; i++) {
             keyword_icon_path(o->icons, activity_keyword(i), g_activities[i].icon_path, sizeof(g_activities[i].icon_path));
         }
+    }
+    memset(&g_now_playing, 0, sizeof(g_now_playing));
+    if (o->np_state != RF_NP_STOPPED && o->np_title && o->np_title[0]) {
+        g_now_playing.state = o->np_state;
+        g_now_playing.seq = 1;
+        if (o->np_device) copy_str(g_now_playing.device_id, sizeof(g_now_playing.device_id), o->np_device);
+        copy_str(g_now_playing.title, sizeof(g_now_playing.title), o->np_title);
+        if (o->np_artist) copy_str(g_now_playing.artist, sizeof(g_now_playing.artist), o->np_artist);
+        if (o->np_app) copy_str(g_now_playing.app, sizeof(g_now_playing.app), o->np_app);
+        g_now_playing.elapsed_s = o->np_elapsed_s;
+        g_now_playing.duration_s = o->np_duration_s;
+        g_now_playing.updated_ms = 0; /* deterministic snapshot in host renderer */
     }
     set_view(o);
     if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)

@@ -9,6 +9,7 @@
 #include "rf_config_push.h"
 #include "rf_help.h"
 #include "rf_sleep.h"
+#include "rf_receiver.h"
 #include "rf_ha.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
@@ -195,6 +196,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                 enqueue_remote_button(slot, name, action, dev_id);
             }
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
+            rf_receiver_remote_heard(slot, 0);
             rf_ha_heard(slot); /* awake: the Home Assistant states it missed */
 
             static uint32_t s_last_sync_ms = 0;
@@ -347,6 +349,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
 
             rf_send_hub_activity_query_reply(f->seq, slot);
             rf_sleep_remote_heard(slot, 0);
+            rf_receiver_remote_heard(slot, 0);
             rf_ha_heard(slot & 0x0F); /* awake: the Home Assistant states it missed */
 
             if (req_type == 0x02) {
@@ -359,6 +362,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             } else {
                 usleep(10000);
                 rf_send_hub_time_sync_slot_if_due(slot);
+                rf_resend_now_playing_slot(slot, 0);
             }
             break;
         }
@@ -443,6 +447,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06X, caps9 0x%02X, libc %u\n", slot,
                    g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, caps9, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
+            rf_receiver_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();
@@ -461,6 +466,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             if (uflags) {
                 usleep(25000);
                 rf_notify_update_available(slot);
+            }
+            if (!is_ota_busy() && (caps & RF_CAP_NOW_PLAYING)) {
+                rf_resend_now_playing_slot(slot, 1);
             }
             break;
         }
