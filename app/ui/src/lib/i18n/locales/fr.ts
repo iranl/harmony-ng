@@ -1251,6 +1251,13 @@ const fr: Catalog = {
     saved: 'Boutons à l’écran enregistrés',
     save_failed: 'Impossible d’enregistrer les boutons à l’écran : {error}',
     unsaved: 'Les boutons à l’écran ne sont pas encore enregistrés.',
+    changed_elsewhere:
+      'Ces boutons ont été modifiés ailleurs. Rechargez pour voir ce changement ; vos modifications non enregistrées seront alors perdues.',
+    reload: 'Recharger',
+    replace_title: 'Remplacer la modification faite ailleurs ?',
+    replace_message:
+      'Ces boutons ont été enregistrés depuis une autre fenêtre ou application pendant votre modification. L’enregistrement met les vôtres à leur place.',
+    replace: 'Remplacer',
     new_title: 'Nouveau bouton',
     edit_title: 'Modifier le bouton',
     no_command: 'Choisissez une commande pour le bouton.',

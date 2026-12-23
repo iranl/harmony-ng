@@ -1244,6 +1244,13 @@ const nl: Catalog = {
     saved: 'Schermknoppen opgeslagen',
     save_failed: 'Kon de schermknoppen niet opslaan: {error}',
     unsaved: 'De schermknoppen zijn nog niet opgeslagen.',
+    changed_elsewhere:
+      'Deze knoppen zijn elders gewijzigd. Laad opnieuw om die wijziging te zien; je niet-opgeslagen wijzigingen gaan dan verloren.',
+    reload: 'Opnieuw laden',
+    replace_title: 'De elders gemaakte wijziging vervangen?',
+    replace_message:
+      'Deze knoppen zijn vanuit een ander venster of een andere app opgeslagen terwijl je bewerkte. Bij het opslaan komen de jouwe ervoor in de plaats.',
+    replace: 'Vervangen',
     new_title: 'Nieuwe knop',
     edit_title: 'Knop bewerken',
     no_command: 'Kies een commando voor de knop.',
