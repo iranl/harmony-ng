@@ -35,7 +35,7 @@
 
   const options = $derived([
     { value: '', label: t('remote_map.nav_key_none') },
-    ...NAV_KEY_CHOICES.map((id) => ({ value: id, label: keyName(id) })),
+    ...NAV_KEY_CHOICES.map((id) => ({ value: id, label: keyName(id, 'touch') })),
   ]);
   const missing = $derived(NAV_ROLES.some((role) => !keys[role]));
 </script>
