@@ -4,10 +4,12 @@ import { samePlace, slotOf, type Slot } from './web-edit';
 /** How far the mouse moves before a press is a drag; what a finger may move while it holds. */
 const SLOP = 8;
 /** How long a finger holds a key before it drags it: until then, it scrolls the page. */
-export const HOLD_MS = 300;
-/** Near the top or the bottom of the window, a drag scrolls the page. */
+const HOLD_MS = 300;
+/** Near the top or the bottom of the window, a drag towards it scrolls the page. */
 const EDGE = 120;
-const SCROLL_STEP = 12;
+/** In px per ms, on any screen; a frame that comes late counts for no more than this. */
+const SCROLL_SPEED = 0.72;
+const LONGEST_FRAME_MS = 50;
 
 /** A key off its slot, under the pointer. */
 export interface Dragged {
@@ -50,6 +52,7 @@ export class KeyDrag {
     const listeners = new AbortController();
     let [x, y] = [startX, startY];
     let frame = 0;
+    let last: number | undefined;
 
     const follow = () => {
       const { width, height } = box;
@@ -58,11 +61,15 @@ export class KeyDrag {
       const over = slotOf(under?.dataset.place);
       this.dragged = { from, over, left, top, width, height };
     };
-    const scroll = () => {
+    const scroll = (now: number) => {
       const edge = Math.min(EDGE, window.innerHeight / 4);
-      const by = y < edge ? -SCROLL_STEP : y > window.innerHeight - edge ? SCROLL_STEP : 0;
-      if (by) {
-        window.scrollBy({ top: by, behavior: 'instant' });
+      // A key lifted near an edge may only be going to its neighbour.
+      const up = y < Math.min(edge, startY - SLOP);
+      const down = y > Math.max(window.innerHeight - edge, startY + SLOP);
+      const by = Math.round(SCROLL_SPEED * Math.min(now - (last ?? now), LONGEST_FRAME_MS));
+      last = now;
+      if (by && (up || down)) {
+        window.scrollBy({ top: up ? -by : by, behavior: 'instant' });
         follow();
       }
       frame = requestAnimationFrame(scroll);
@@ -111,8 +118,7 @@ export class KeyDrag {
         key.stopPropagation();
         if (key.key !== 'Escape') return;
         this.cancel();
-        // The button is still down.
-        window.addEventListener('pointerup', swallowClick, { once: true });
+        swallowRelease();
       },
       { capture: true },
     );
@@ -127,6 +133,17 @@ export class KeyDrag {
   cancel(): void {
     this.stop?.();
   }
+}
+
+/** After Escape the button is still down: leaves out the click of its release, if there is one. */
+function swallowRelease(): void {
+  const over = new AbortController();
+  const end = ({ type }: Event) => {
+    over.abort();
+    if (type === 'pointerup') swallowClick();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'pointerdown'])
+    window.addEventListener(type, end, { capture: true, signal: over.signal });
 }
 
 /** Leaves out the click that follows the end of a drag: it is no press. */

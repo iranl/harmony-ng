@@ -181,6 +181,39 @@ test.describe('on a phone, by touch', () => {
     });
   });
 
+  test('leaves the page still under a key held near its end, until the finger goes there', async ({
+    page,
+  }) => {
+    await open(page);
+    const client = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+      client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+      });
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const rewind = page.getByRole('button', { name: /^Rewind,/ });
+    // In the last 120 px of the window, clear of the bars.
+    await rewind.evaluate((key) =>
+      window.scrollBy({
+        top: key.getBoundingClientRect().bottom - window.innerHeight + 85,
+        behavior: 'instant',
+      }),
+    );
+    const { x, y } = await middle(rewind);
+    expect(y).toBeGreaterThan(page.viewportSize()!.height - 120);
+    const before = await scrolled();
+
+    await finger('touchStart', x, y);
+    await expect(page.locator('.dragged')).toBeVisible();
+    await finger('touchMove', x + 60, y - 4);
+    await page.waitForTimeout(300);
+    expect(await scrolled()).toBe(before);
+    await finger('touchMove', x + 60, y + 30);
+    await expect.poll(scrolled).toBeGreaterThan(before + 50);
+    await finger('touchEnd', x, y);
+  });
+
   test('drags a key held for a moment, past the end of the window; before, the finger scrolls', async ({
     page,
   }) => {
