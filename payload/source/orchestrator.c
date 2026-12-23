@@ -1942,7 +1942,7 @@ static void repair_go_on(void) {
 int orch_step_answer(const char *activity, int step, orch_answer_t answer) {
     queue_lock();
     int rc = -3;
-    if (g_step_state == ORCH_STEP_REPAIR && g_wait.ask && (!step || step == (int)g_wait.i + 1) &&
+    if (g_step_state == ORCH_STEP_REPAIR && g_wait.ask && step == (int)g_wait.i + 1 &&
         (!activity || strcmp(activity, g_target_act) == 0)) {
         rc = 0;
         ORCH_LOG("Orch: step %zu '%s': %s", g_wait.i + 1, g_queue[g_wait.i].description,

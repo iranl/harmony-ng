@@ -340,7 +340,8 @@ static void test_ask(void) {
           strcmp(p.command, "First") == 0 && strcmp(p.activity, "A") == 0 && strcmp(p.reason, "link closed") == 0,
           "the state says which step, and why");
     check(orch_get_state() == ORCH_STATE_STARTING, "it is still starting");
-    check(orch_step_answer(NULL, 2, ORCH_ANSWER_RETRY) == -3, "an answer for another step is refused");
+    check(orch_step_answer(NULL, 2, ORCH_ANSWER_RETRY) == -3 && orch_step_answer("A", 0, ORCH_ANSWER_RETRY) == -3,
+          "an answer for another step is refused, or without one");
     check(orch_step_answer("B", 1, ORCH_ANSWER_RETRY) == -3, "one about another transition too");
     usleep(60000);
     check(orch_step_answer("A", 1, ORCH_ANSWER_RETRY) == 0, "the answer is taken");
@@ -348,14 +349,14 @@ static void test_ask(void) {
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the question is gone");
     wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "sent again, whatever its class");
-    check(orch_step_answer(NULL, 0, ORCH_ANSWER_RETRY) == -3, "nothing waits any more");
+    check(orch_step_answer(NULL, 1, ORCH_ANSWER_RETRY) == -3, "nothing waits any more");
 
     begin("the user is asked: go on", "-1");
     two_steps(ACKED, STEP_ON_FAIL_ASK, ORCH_RETRY_NO);
     on("First", 0, 0, 5, "failed", "link closed");
     go("A");
     wait_for("frame 1 waiting (link closed) ask", 1000);
-    check(orch_step_answer(NULL, 0, ORCH_ANSWER_SKIP) == 0, "the answer is taken");
+    check(orch_step_answer(NULL, 1, ORCH_ANSWER_SKIP) == 0, "the answer is taken");
     wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/Next", "the next step");
     check(count("end Transition completed failed=1") == 1, "reported");
@@ -534,7 +535,7 @@ static void test_replaced(void) {
             size_t n = 0;
             check(orch_repair_activity("A", 0, tg, 2, &n, NULL, 0, NULL, NULL, 0) == 0, "Help starts");
         } else if (how == 1) {
-            check(orch_step_answer("A", 0, ORCH_ANSWER_ABORT) == 0, "the answer ends the switch");
+            check(orch_step_answer("A", 2, ORCH_ANSWER_ABORT) == 0, "the answer ends the switch");
         } else {
             orch_cancel();
         }

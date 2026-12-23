@@ -182,7 +182,7 @@ void orch_step_result(unsigned token, const char *result, const char *reason);
 
 /* The user's answer to a failed step with "on_fail": "ask": send it again, go on without it, or
  * end the transition. activity: where the transition asked about goes, NULL for whichever runs;
- * step: the number of the step, 0 for whatever waits. 0, -3 when no such step waits for an answer. */
+ * step: the number of the step. 0, -3 when no such step waits for an answer. */
 typedef enum { ORCH_ANSWER_RETRY, ORCH_ANSWER_SKIP, ORCH_ANSWER_ABORT } orch_answer_t;
 int orch_step_answer(const char *activity, int step, orch_answer_t answer);
 

@@ -2118,12 +2118,14 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
   ```json
   {"answer": "retry", "activity": "123456", "step": 2}
   ```
-  `retry` sends the command again whatever its class (when it fails again, the Hub asks again), `skip`
+  `retry` always sends the command again, whatever its class: also a power toggle, which
+  `"on_fail": "retry"` sends again only when that does no harm (4.6), because here the user has
+  decided (when it fails again, the Hub asks again). `skip`
   goes on with the next step, `abort` ends the transition as below. Without an answer in time the
-  sequence goes on, as with `skip`. `step` and `activity`, the values of the question, are optional:
-  with both, an answer that comes too late cannot reach the question about another step, nor the one
-  of the next transition. Another request (a start, a power off, a cancel) ends the question, as it
-  ends every wait.
+  sequence goes on, as with `skip`. `step` and `activity` are the values of the question: `step` is
+  required, so an answer that comes too late cannot reach the question about another step; with
+  `activity` (optional) it cannot reach the one of the next transition either. Another request (a
+  start, a power off, a cancel) ends the question, as it ends every wait.
 - **`"on_fail": "abort"`**, or the answer `abort`: the transition ends there. The Hub stays in the
   activity it was in (`state` running, or idle in PowerOff), the steps left are not sent, and the
   activity state has the step, with the same fields, as `failed`, until the next start, power off or
@@ -2138,8 +2140,8 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
 - In Help (4.11) `ask` works as in a start; `abort` ends Help, and its activity goes on running,
   without `failed`.
 - **Response `200 OK`**: `{"ok": true}`
-- **Error `400`**: `answer` is not `retry`, `skip` or `abort`, `step` is not a step number, or
-  `activity` is not an activity id.
+- **Error `400`**: `answer` is not `retry`, `skip` or `abort`, `step` is missing or not a step
+  number, or `activity` is not an activity id.
 - **Error `409`**: `{"ok": false, "error": "No step waits for an answer"}`: the question was answered
   or is over, or it is about another step or another transition.
 - WebSocket and MQTT: the `activity_step_answer` action (10.6f, 8.1). Open to the `user` role.
@@ -5308,11 +5310,11 @@ string, with the texts of 4.4a; `409` as in 4.4a. A change is also pushed as the
 
 #### 10.6f Answer About a Failed Step
 `activity_step_answer` is `POST /api/activity/step-answer` (4.3a): `answer` (`retry`, `skip` or
-`abort`) and, optional, `activity` and `step`. Open to a `user` token.
+`abort`), `step` and, optional, `activity`. Open to a `user` token.
 ```json
 {"action": "activity_step_answer", "answer": "retry", "activity": "123456", "step": 2, "msgId": 81}
 ```
-**Response**: an `ack`; `409` when no step waits for an answer.
+**Response**: an `ack`; `400` without `step`, `409` when no such step waits for an answer.
 
 #### 10.7 Bluetooth HID Key Simulation
 ```json

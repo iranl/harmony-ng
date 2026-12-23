@@ -262,10 +262,10 @@ int activity_step_answer(const cJSON *req, cJSON **out) {
     const char *why = NULL;
     int code = 400;
     if (which == 3) why = "answer must be retry, skip or abort";
-    else if (js && !cJSON_IsNull(js) && !(cJSON_IsNumber(js) && js->valuedouble == js->valueint && js->valueint > 0))
+    else if (!cJSON_IsNumber(js) || js->valuedouble != js->valueint || js->valueint <= 0)
         why = "step must be a step number";
     else if (jact && !cJSON_IsNull(jact) && !act[0]) why = "activity must be an activity id";
-    else if (orch_step_answer(act[0] ? act : NULL, js ? js->valueint : 0, answers[which]) != 0) {
+    else if (orch_step_answer(act[0] ? act : NULL, js->valueint, answers[which]) != 0) {
         why = "No step waits for an answer";
         code = 409;
     }

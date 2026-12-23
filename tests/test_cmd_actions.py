@@ -142,7 +142,7 @@ def main():
                 "id": "77", "name": "Asks", "type": "Custom", "devices": [{"id": "1"}],
                 "startSequence": [{"type": "Command", "deviceId": "1", "command": "NoSuchCommand", "on_fail": "ask"}]})
             check(st == 200, "an activity whose first step fails and asks", str(rr)[:200])
-            r = ask(cmd, {"id": "a0", "action": "activity_step_answer", "answer": "skip"})
+            r = ask(cmd, {"id": "a0", "action": "activity_step_answer", "answer": "skip", "step": 1})
             check(r is not None and r.get("ok") is False and r.get("code") == 409, "no step waits: 409", str(r))
             ask(cmd, {"id": "a1", "action": "start_activity", "activity": "77"})
             m = cmd.wait_for(BASE + "/activity_state", 15, lambda p: (jload(p) or {}).get("ask"))

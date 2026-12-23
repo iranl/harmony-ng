@@ -2093,8 +2093,8 @@ paths:
               properties:
                 answer: {type: string, enum: [retry, skip, abort]}
                 activity: {type: string, description: "The activity in ask; left out, whichever transition runs"}
-                step: {type: integer, minimum: 1, description: "The step number in ask; left out, whatever step waits"}
-              required: [answer]
+                step: {type: integer, minimum: 1, description: "The step number in ask"}
+              required: [answer, step]
             example:
               answer: retry
               activity: "123456"
@@ -2107,7 +2107,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: answer is not retry, skip or abort, step is not a step number, or activity is not an activity id
+          description: answer is not retry, skip or abort, step is missing or not a step number, or activity is not an activity id
         '409':
           description: No such step waits for an answer
           content:

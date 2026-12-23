@@ -382,6 +382,7 @@ def events(hub):
     check(r and r.get("ask") == want, "so does get_state", r)
     check(any(f.get("type") == "activity_state" and f.get("ask") == want for f in frames + more), "and the event", frames)
     for body, code in (({}, 400), ({"answer": "maybe"}, 400), ({"answer": "skip", "step": "1"}, 400),
+                       ({"answer": "skip"}, 400), ({"answer": "skip", "activity": "31"}, 400), ({"answer": "skip", "step": None}, 400),
                        ({"answer": "skip", "step": 2}, 409), ({"answer": "skip", "activity": ["31"]}, 400),
                        ({"answer": "skip", "activity": "32", "step": 1}, 409)):
         st, r = hub.http_post("/api/activity/step-answer", body)
@@ -390,13 +391,13 @@ def events(hub):
     check(st == 200 and r == {"ok": True}, "the answer is taken", (st, r))
     m, frames = ws.wait_for("activity_progress", 5, asked)
     check(m is not None, "sent again, refused again: asked again", frames)
-    ws.send_json({"action": "activity_step_answer", "answer": "skip", "activity": 31, "msgId": 8})
+    ws.send_json({"action": "activity_step_answer", "answer": "skip", "activity": 31, "step": 1, "msgId": 8})
     r, frames = ws.wait_for("ack", 3, lambda m: m.get("msgId") == 8)
     check(r and r.get("ok") is True, "answered over the WebSocket", r)
     m = next((f for f in frames if done(f)), None) or ws.wait_for("activity_progress", 5, done)[0]
     check(m and m.get("failedSteps") == 1 and "ask" not in state() and state().get("activity") == "31",
           "the start goes on and reports the step", (m, state()))
-    st, r = hub.http_post("/api/activity/step-answer", {"answer": "skip"})
+    st, r = hub.http_post("/api/activity/step-answer", {"answer": "skip", "step": 1})
     check(st == 409, "nothing waits any more", (st, r))
     off()
 
