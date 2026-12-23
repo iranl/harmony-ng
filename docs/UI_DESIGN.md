@@ -152,7 +152,7 @@ Dutch run 30% longer than English: no fixed-width labels.
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
 | Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
 page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
@@ -305,10 +305,8 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
-when Home is on the keypad and both are bound, available Page up/down keys, Guide,
-Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
-"Send log".
+**More keys** (sheet): what is not in the remote's grid, the number pad, then "All device commands"
+and "Send log".
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
