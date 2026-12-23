@@ -579,6 +579,12 @@ version, and plugins are built for it, so the Hub comes first.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.
+- When the control that has the focus goes with its screen (an activity starts, the Hub is lost, a
+  wizard moves on), the new heading takes the focus.
+- A label that several buttons of a page share is read with what it acts on: "Forget HomeNet",
+  "Less: Warm-up time (ms)".
+- A change nobody pointed at is announced once, politely: an activity that starts, runs or is off
+  (not each of its steps), the Hub that is back, a stepper's new value, what keeps Save off.
 - Lists and the keypad are fully usable by keyboard and by a screen reader; the keypad is one
   group with named keys.
 - Nothing depends on colour alone, hover alone, or a gesture with no button alternative.

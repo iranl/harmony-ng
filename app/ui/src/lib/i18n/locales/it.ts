@@ -48,6 +48,10 @@ const it: Catalog = {
     capture_monitor: 'Monitor di cattura',
     bt_keyboard: 'Tastiera Bluetooth',
   },
+  stepper: {
+    less: 'Meno: {label}',
+    more: 'Più: {label}',
+  },
   actions: {
     save: 'Salva',
     cancel: 'Annulla',
@@ -2099,8 +2103,6 @@ const it: Catalog = {
     repeat_per_hold: 'Un passo per pressione prolungata',
     repeat_per_hold_detail:
       'Un tasto tenuto premuto invia di nuovo il comando a ogni battito del telecomando, con una pausa in mezzo, invece di un segnale continuo. Per un volume che sale troppo in fretta tenendo premuto.',
-    less: 'Meno',
-    more: 'Più',
     state: 'Stato',
     state_source: 'Da dove viene il suo stato',
     state_assumed: 'Nessuna: l’Hub lo deduce da ciò che ha inviato',
@@ -2302,8 +2304,6 @@ const it: Catalog = {
     order_hint: 'I numeri più bassi vengono prima, anche sui telecomandi.',
     more_icons: 'Altre icone',
     icon: 'Icona',
-    less: 'Meno',
-    more: 'Più',
     power_order: 'Ordine di accensione',
     no_devices: 'Ancora nessun dispositivo: aggiungili qui sotto.',
     add_devices: 'Aggiungi dispositivi',

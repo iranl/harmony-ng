@@ -1,6 +1,6 @@
 <script lang="ts">
   import lockIcon from '@phosphor-icons/core/assets/regular/lock.svg?raw';
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import BrandMark from '../../lib/components/BrandMark.svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -36,6 +36,7 @@
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
+  import ActivityAnnouncer from './ActivityAnnouncer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
   import ClassicHome from './ClassicHome.svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
@@ -112,7 +113,6 @@
   setTopBarContext(topBar);
 
   let shellElement = $state<HTMLElement | null>(null);
-  let frameElement = $state<HTMLElement | null>(null);
   // The main column is the shell minus the rail or the bottom bar: the difference keeps the
   // snackbar off them, whatever size the user's text size gives them.
   let shellWidth = $state(0);
@@ -261,6 +261,24 @@
     }
   });
 
+  function focusHeading(): void {
+    shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }
+
+  // An activity that starts, runs or stops, or a Hub that is lost, replaces controls, and on the
+  // Remote tab the whole screen: when the focused one goes, the heading takes the focus.
+  let lastFocused: Element | null = null;
+  const activityView = $derived(
+    [activities.transitioning, activities.phase, activities.currentId].join(),
+  );
+  $effect(() => {
+    void activityView;
+    void tick().then(() => {
+      const lost = lastFocused?.isConnected === false && document.activeElement === document.body;
+      if (lost) focusHeading();
+    });
+  });
+
   // The sign-in card replacing the screen (signed out, or the session ran out), and the screen
   // coming back once signed in, move the focus to the new heading, as a route change does.
   let signInWasShown: boolean | undefined;
@@ -268,7 +286,7 @@
     const shown = signInShown;
     const changed = signInWasShown !== undefined && shown !== signInWasShown;
     signInWasShown = shown;
-    if (changed) frameElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    if (changed) focusHeading();
   });
 
   // A route change is announced by moving the focus to the new screen heading, then the
@@ -297,8 +315,7 @@
     // Another tab of the same screen: the focus stays on the tab that was picked.
     if (navigation.keepFocus) return;
 
-    const heading = shellElement?.querySelector<HTMLElement>('h1');
-    heading?.focus({ preventScroll: true });
+    focusHeading();
     window.scrollTo(0, navigation.kind === 'pop' ? (navigation.scroll ?? 0) : 0);
   });
 </script>
@@ -308,6 +325,7 @@
   class:shell--expanded={expanded}
   class:shell--stacked={!expanded}
   bind:this={shellElement}
+  onfocusin={(event) => (lastFocused = event.target as Element)}
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
@@ -334,13 +352,13 @@
     <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
     <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
       {#if !needsHub}
-        <ConnectionBanner {hub} />
+        <ConnectionBanner {hub} status={hubLine.label} />
+        <ActivityAnnouncer control={activities} />
         <DryRunBanner
           {hub}
           {dryRun}
           canTurnOff={session.role === 'admin'}
-          onturnedoff={() =>
-            shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
+          onturnedoff={focusHeading}
         />
         <RfBanners
           hidePending={classicHome}
@@ -369,7 +387,6 @@
         class="shell__frame"
         class:shell__frame--wide={wide}
         class:shell__frame--start={startAligned}
-        bind:this={frameElement}
       >
         {#key screenHub}{@render screen()}{/key}
       </div>

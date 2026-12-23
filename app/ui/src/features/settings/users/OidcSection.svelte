@@ -135,8 +135,14 @@
   {:else}
     <ListGroup labelledby="sso-label">
       <ListRow title={t('users.sso_provider')} {subtitle}>
-        {#snippet trailing()}
-          <Button size="small" variant="tonal" disabled={!config} onclick={openSheet}>
+        {#snippet trailing(titleId)}
+          <Button
+            context={titleId}
+            size="small"
+            variant="tonal"
+            disabled={!config}
+            onclick={openSheet}
+          >
             {t(config?.issuer ? 'users.change' : 'users.set_up')}
           </Button>
         {/snippet}

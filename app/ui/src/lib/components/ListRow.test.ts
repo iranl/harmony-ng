@@ -183,4 +183,12 @@ describe('ListRow', () => {
 
     expect(event.defaultPrevented).toBe(true);
   });
+
+  it('gives its trailing control the id of its title', () => {
+    const forget = createRawSnippet((titleId: () => string) => ({
+      render: () => `<button aria-labelledby="${titleId()}">Forget</button>`,
+    }));
+    render(ListRow, { props: { title: 'HomeNet', trailing: forget } });
+    expect(screen.getByRole('button')).toHaveAccessibleName('HomeNet');
+  });
 });

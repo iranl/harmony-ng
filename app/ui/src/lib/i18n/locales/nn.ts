@@ -48,6 +48,10 @@ const nn: Catalog = {
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
   },
+  stepper: {
+    less: 'Mindre: {label}',
+    more: 'Meir: {label}',
+  },
   actions: {
     save: 'Lagre',
     cancel: 'Avbryt',
@@ -2096,8 +2100,6 @@ const nn: Catalog = {
     repeat_per_hold: 'Eitt steg per hald',
     repeat_per_hold_detail:
       'Ein tast som blir halden inne, sender kommandoen på nytt ved kvart slag frå fjernkontrollen, med ein pause imellom, i staden for eit samanhengande signal. For lydstyrke som stig for fort når tasten blir halden inne.',
-    less: 'Mindre',
-    more: 'Meir',
     state: 'Tilstand',
     state_source: 'Kvar tilstanden kjem frå',
     state_assumed: 'Ingen: huben går ut frå det han sende',
@@ -2298,8 +2300,6 @@ const nn: Catalog = {
     order_hint: 'Lågare tal kjem først, også på fjernkontrollane.',
     more_icons: 'Fleire ikon',
     icon: 'Ikon',
-    less: 'Mindre',
-    more: 'Meir',
     power_order: 'Påslåingsrekkjefølgje',
     no_devices: 'Ingen einingar enno: legg dei til nedanfor.',
     add_devices: 'Legg til einingar',

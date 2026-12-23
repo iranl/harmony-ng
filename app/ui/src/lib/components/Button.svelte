@@ -18,6 +18,11 @@
     onclick?: (event: MouseEvent) => void;
     /** Draws the button as a link to this address, for an action that opens another screen. */
     href?: string;
+    /**
+     * The id of the text saying what the button acts on (its row's title), read after a label that
+     * several buttons of the page share: "Forget HomeNet".
+     */
+    context?: string;
   }
 
   let {
@@ -31,8 +36,12 @@
     element = $bindable(),
     onclick,
     href,
+    context,
     ...rest
   }: Props = $props();
+
+  const labelId = $props.id();
+  const labelledby = $derived(context ? `${labelId} ${context}` : undefined);
 
   // A link takes the attributes every element has (aria-*, data-*, id, title); the button-only
   // ones (form, name, value) mean nothing on it.
@@ -51,6 +60,7 @@
 {#if href}
   <!-- A link opens its screen: it has no disabled or loading state. -->
   <a
+    aria-labelledby={labelledby}
     {...linkAttributes}
     {href}
     class="button {className}"
@@ -58,10 +68,11 @@
     data-size={size}
     {onclick}
   >
-    <span class="label">{@render children()}</span>
+    <span class="label" id={context && labelId}>{@render children()}</span>
   </a>
 {:else}
   <button
+    aria-labelledby={labelledby}
     {...rest}
     bind:this={element}
     {type}
@@ -76,7 +87,7 @@
     {#if loading}
       <span class="spinner" aria-hidden="true"></span>
     {/if}
-    <span class="label">{@render children()}</span>
+    <span class="label" id={context && labelId}>{@render children()}</span>
   </button>
 {/if}
 

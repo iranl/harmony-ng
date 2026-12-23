@@ -48,6 +48,10 @@ const es: Catalog = {
     capture_monitor: 'Monitor de captura',
     bt_keyboard: 'Teclado Bluetooth',
   },
+  stepper: {
+    less: 'Menos: {label}',
+    more: 'Más: {label}',
+  },
   actions: {
     save: 'Guardar',
     cancel: 'Cancelar',
@@ -2095,8 +2099,6 @@ const es: Catalog = {
     repeat_per_hold: 'Un paso por pulsación mantenida',
     repeat_per_hold_detail:
       'Una tecla mantenida envía el comando de nuevo en cada pulso del mando, con una pausa entre ellos, en lugar de una señal continua. Para un volumen que sube demasiado rápido al mantener.',
-    less: 'Menos',
-    more: 'Más',
     state: 'Estado',
     state_source: 'De dónde viene su estado',
     state_assumed: 'Ninguna: el Hub lo supone por lo que envió',
@@ -2299,8 +2301,6 @@ const es: Catalog = {
     order_hint: 'Los números más bajos van primero, también en los mandos.',
     more_icons: 'Más iconos',
     icon: 'Icono',
-    less: 'Menos',
-    more: 'Más',
     power_order: 'Orden de encendido',
     no_devices: 'Aún no hay dispositivos: añádelos abajo.',
     add_devices: 'Añadir dispositivos',

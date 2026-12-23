@@ -59,6 +59,10 @@ const en = {
     capture_monitor: 'Capture monitor',
     bt_keyboard: 'Bluetooth keyboard',
   },
+  stepper: {
+    less: 'Less: {label}',
+    more: 'More: {label}',
+  },
   actions: {
     save: 'Save',
     cancel: 'Cancel',
@@ -2069,8 +2073,6 @@ const en = {
     repeat_per_hold: 'Step once per hold',
     repeat_per_hold_detail:
       'A held key sends the command again at each beat of the remote, with a pause between, instead of a continuous stream. For volume that ramps too fast while held.',
-    less: 'Less',
-    more: 'More',
     state: 'State',
     state_source: 'Where its state comes from',
     state_assumed: 'None: the Hub assumes it from what it sent',
@@ -2268,8 +2270,6 @@ const en = {
     order_hint: 'Lower numbers come first, on the remotes too.',
     more_icons: 'More icons',
     icon: 'Icon',
-    less: 'Less',
-    more: 'More',
     power_order: 'Power-on order',
     no_devices: 'No devices yet: add them below.',
     add_devices: 'Add devices',

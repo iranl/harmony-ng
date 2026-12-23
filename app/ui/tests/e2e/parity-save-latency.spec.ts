@@ -69,6 +69,37 @@ test('device settings left during a save that fails stay, and ask', async ({ pag
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
 });
 
+test('the steppers look off while the page saves', async ({ page }) => {
+  const release = await holdSave(page, '/api/device-save', () => ({ json: { ok: true } }));
+  await page.goto('/#/devices/2001/settings');
+  const more = page.getByRole('button', { name: 'More: Warm-up time (ms)' });
+  await page.getByRole('textbox', { name: 'Name' }).fill('Living TV');
+  await more.hover();
+  const hovered = await more.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await expect(more).toHaveCSS('opacity', '1');
+
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(more).toBeDisabled();
+  await more.hover({ force: true });
+  await expect(more).toHaveCSS('opacity', '0.38');
+  await expect(more).not.toHaveCSS('background-color', hovered);
+
+  // Forced colours draw the signs themselves: grey, as the browser's own disabled text.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const [sign, grey] = await more.evaluate((button) => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.cssText = 'forced-color-adjust: none; color: GrayText';
+    const colors = [
+      getComputedStyle(button.firstElementChild!, '::before').backgroundColor,
+      getComputedStyle(probe).color,
+    ];
+    probe.remove();
+    return colors;
+  });
+  expect(sign).toBe(grey);
+  release();
+});
+
 test('the on-screen buttons editor keeps Done off while it saves, and an edit made meanwhile asks', async ({
   page,
 }) => {

@@ -38,7 +38,7 @@ test('starts an activity from a card, shows its steps and the next request, then
   hub.answers['activity-start'] = { success: true, state: 'queued' };
   await banner(page).getByRole('button', { name: 'Listen to Music' }).click();
   hub.send(activityState('-1', 1, '1002'));
-  await expect(page.getByText('Next: Listen to Music')).toBeVisible();
+  await expect(page.getByText('Next: Listen to Music', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-cancel', body: {} });
