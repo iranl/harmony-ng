@@ -153,6 +153,21 @@ const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
 const irSends = (hub: Awaited<ReturnType<typeof fakeHub>>) =>
   hub.posts.filter(({ path }) => path === 'ir-send').map(({ body }) => body);
 
+test('Signature Glass OK shows a captured press even without :active', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature-glass'));
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  const ok = keypad(page).getByRole('button', { name: 'OK', exact: true });
+  const gradient = () => ok.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  await expect(ok).toBeEnabled();
+  await expect.poll(gradient).toBe('1');
+  // Synthetic pointer events exercise RemoteKey without setting the browser's :active flag.
+  await ok.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0 });
+  await expect.poll(gradient).toBe('0');
+  await ok.dispatchEvent('pointercancel', { pointerType: 'touch' });
+  await expect.poll(gradient).toBe('1');
+});
+
 test('sends the running activity keys: on release, held to repeat, nothing when slid off', async ({
   page,
 }) => {

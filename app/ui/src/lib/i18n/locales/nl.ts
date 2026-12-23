@@ -3066,6 +3066,7 @@ const nl: Catalog = {
     free: '{size} vrij',
     this_hub: 'Deze Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systeemthema',
     theme_dark: 'Donker',
     theme_light: 'Licht',
