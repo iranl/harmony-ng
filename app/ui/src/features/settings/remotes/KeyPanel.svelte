@@ -31,10 +31,13 @@
     /** What the key's press does whatever the map gives it (Off ending the activity); else null. */
     tap: string | null;
     names: Names;
+    /** The activity whose bindings a home control key on a device's page is shown with. */
+    activity: string;
     onedit: () => void;
   }
 
-  let { keyId, resolved, scope, reserved, editable, tap, names, onedit }: Props = $props();
+  let { keyId, resolved, scope, reserved, editable, tap, names, activity, onedit }: Props =
+    $props();
 
   const titleId = $props.id();
 
@@ -57,6 +60,9 @@
     if (reserved) return t('remote_map.hint_reserved');
     if (resolved.source === 'none' && scope === 'layer') return t('remote_map.hint_layer');
     if (tap && editable) return t('remote_map.hint_fixed_presses');
+    if (resolved.source === 'default' && scope === 'device') {
+      return t('remote_map.hint_device', { activity });
+    }
     const key = HINTS[resolved.source];
     return key ? t(key) : null;
   });

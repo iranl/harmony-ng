@@ -52,7 +52,10 @@
     devices: Device[];
     activities: Activity[];
     layerNames: string[];
-    /** A device page's keys send that device's commands only. */
+    /**
+     * A device page's keys are given that device's commands only; a binding they inherit, or have
+     * from elsewhere, is shown as it is until it is changed.
+     */
     fixedDevice: string | null;
     /** What the key takes from the fallback entry without a binding of its own. */
     inherited: RemoteKeyBinding | null;
@@ -107,30 +110,32 @@
     const binding = summarizeBinding(inherited, { activities, devices });
     return t('remote_map.action_nothing_override', { binding });
   });
-  const actionOptions = $derived<SelectOption[]>([
-    { value: 'none', label: noneLabel },
-    { value: 'command', label: t('remotes.action_command') },
-    ...(scope === 'device'
-      ? []
-      : [
-          { value: 'activity_start', label: t('remotes.action_activity_start') },
-          { value: 'activity_stop', label: t('remotes.action_activity_stop') },
-          ...(screenItem
-            ? []
-            : [
-                { value: 'help', label: t('remotes.action_help') },
-                { value: 'sleep_timer', label: t('remotes.action_sleep_timer') },
-                { value: 'layer_toggle', label: t('remotes.action_layer_toggle') },
-              ]),
-        ]),
-    ...(form.action === 'script'
-      ? [{ value: 'script', label: t('remote_map.action_script') }]
-      : []),
-  ]);
+  /** A device page's keys are given commands; another action stays in the list while it is set. */
+  const offered = $derived(scope === 'device' ? ['none', 'command', 'script', form.action] : null);
+  const actionOptions = $derived<SelectOption[]>(
+    [
+      { value: 'none', label: noneLabel },
+      { value: 'command', label: t('remotes.action_command') },
+      { value: 'activity_start', label: t('remotes.action_activity_start') },
+      { value: 'activity_stop', label: t('remotes.action_activity_stop') },
+      ...(screenItem
+        ? []
+        : [
+            { value: 'help', label: t('remotes.action_help') },
+            { value: 'sleep_timer', label: t('remotes.action_sleep_timer') },
+            { value: 'layer_toggle', label: t('remotes.action_layer_toggle') },
+          ]),
+      ...(form.action === 'script'
+        ? [{ value: 'script', label: t('remote_map.action_script') }]
+        : []),
+    ].filter(({ value }) => offered?.includes(value) ?? true),
+  );
 
   function formAt(of: RemoteKeyBinding, at: StageKey) {
     const fields = formFor(of, at, devices, activities);
-    return fixedDevice === null ? fields : { ...fields, deviceId: fixedDevice };
+    return fixedDevice === null || stageTarget(of, at)?.command
+      ? fields
+      : { ...fields, deviceId: fixedDevice };
   }
 
   /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
@@ -232,7 +237,7 @@
       <CommandField
         devices={fixedDevice === null
           ? devices
-          : devices.filter(({ id }) => String(id) === fixedDevice)}
+          : devices.filter(({ id }) => [fixedDevice, form.deviceId].includes(String(id)))}
         inventory={devices}
         current={choiceOf(form)}
         onpick={(match) => Object.assign(form, pickedFields(match))}
