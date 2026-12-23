@@ -108,9 +108,11 @@ def main():
     state = os.path.join(tmp, "hub_update.state")
     log = os.path.join(tmp, "update_apply.log")
     uptime = os.path.join(tmp, "uptime")
+    rolled_back = os.path.join(tmp, "update_rolled_back")
     env = {"HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPDATE_STATE": state, "HARMONY_TEST_UPDATE_LOG": log,
            "HARMONY_TEST_UPTIME_FILE": uptime, "HARMONY_TEST_UPDATE_CHANNEL": os.path.join(tmp, "update_channel"),
-           "HARMONY_TEST_UPDATE_CONF": os.path.join(tmp, "update_state.conf"), "HARMONY_MQTT_LIVE": "1"}
+           "HARMONY_TEST_UPDATE_CONF": os.path.join(tmp, "update_state.conf"), "HARMONY_MQTT_LIVE": "1",
+           "HARMONY_TEST_UPDATE_ROLLED_BACK": rolled_back}
     write(uptime, "1000.50 0.0\n")
     broker = MockBroker()
     mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE, "clientId": "harmony-test",
@@ -172,6 +174,18 @@ def main():
                   same_fields(r or {}, rest))
             check(not os.path.exists(log) and not os.path.exists(flag) and not os.path.exists(state),
                   "update_status runs nothing: no apply log, no flag, no state file")
+
+            print("[-] update_rolled_back: the update the Hub went back from")
+            check("update_rolled_back" not in rest, "absent when there is none", rest)
+            running = rest.get("current_version")
+            write(rolled_back, "version=9.9.9\nto=%s\nreason=hub_daemon\n" % running)
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_rolled_back") == {"version": "9.9.9", "to": running, "reason": "hub_daemon"},
+                  "the version that did not work, the one that runs again and why", rest.get("update_rolled_back"))
+            write(rolled_back, "version=9.9.9\nto=0.0.1\nreason=hub_daemon\n")
+            st, rest = hub.http_get("/api/update-status")
+            check("update_rolled_back" not in rest, "absent once another version runs", rest.get("update_rolled_back"))
+            os.unlink(rolled_back)
 
             print("[-] state changes are pushed")
             write(flag, "")

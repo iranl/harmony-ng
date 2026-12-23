@@ -5755,6 +5755,16 @@ paths:
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)
+                  update_rolled_back:
+                    type: object
+                    description: The last update did not work and the Hub went back to the version before by itself; present until an update succeeds (see docs/API.md 2.1)
+                    properties:
+                      version: {type: string, description: The version that did not work}
+                      to: {type: string, description: "The version the Hub went back to, equal to current_version"}
+                      reason:
+                        type: string
+                        enum: [hub_daemon, hub_rf, hub_btstack, restarts, starts]
+                        description: The service that was not up, restarts (one kept restarting) or starts (the Hub was started again too often before the version had worked for 2 minutes)
                   ota_installable:
                     type: boolean
                     description: false when remote_version is shown but installed with the release bundle only (another major version, or published so; docs/API.md 2.1)
