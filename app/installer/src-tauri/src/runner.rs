@@ -410,7 +410,7 @@ impl Installer for ProcessInstaller {
             let _ = stderr_reader.join();
             let output = match ending {
                 Ending::Result => return,
-                Ending::Refused(output) => output,
+                Ending::Refused(output) => *output,
                 Ending::Closed if reader.stopped.load(Ordering::SeqCst) => Output::Stopped,
                 Ending::Closed => Output::Failure {
                     code: FailureCode::NoResult,
@@ -433,7 +433,7 @@ enum Ending {
     /// The installer sent its result.
     Result,
     /// A line was refused and the installer stopped.
-    Refused(Output),
+    Refused(Box<Output>),
     /// stdout closed before a result.
     Closed,
 }
@@ -483,10 +483,10 @@ impl ProcessRun {
                         LineError::UnsupportedVersion(_) => FailureCode::UnsupportedVersion,
                         LineError::Invalid(_) => FailureCode::InvalidLine,
                     };
-                    return Ending::Refused(Output::Failure {
+                    return Ending::Refused(Box::new(Output::Failure {
                         code,
                         detail: error.to_string(),
-                    });
+                    }));
                 }
             }
         }
