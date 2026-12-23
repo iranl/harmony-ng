@@ -25,12 +25,18 @@ test.beforeEach(async ({ page, baseURL }) => {
   asked = await cutInternet(page, baseURL!);
 });
 
+/** Leaves the screen a moment once the network is idle, for a request it makes late. */
+async function expectNothingAsked(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1000);
+  expect(asked).toEqual([]);
+}
+
 for (const [screen, text] of Object.entries(screens)) {
   test(`${screen} loads nothing from the internet`, async ({ page }) => {
     await page.goto(`/#${screen}`);
     await expect(page.getByText(text).first()).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    expect(asked).toEqual([]);
+    await expectNothingAsked(page);
   });
 }
 
@@ -39,8 +45,7 @@ for (const { screen, button, name, role } of overlays) {
     await page.goto(`/#${screen}`);
     await page.getByRole('button', { name: button, exact: true }).click();
     await expect(page.getByRole(role ?? 'dialog')).toHaveAccessibleName(name);
-    await page.waitForLoadState('networkidle');
-    expect(asked).toEqual([]);
+    await expectNothingAsked(page);
   });
 }
 
@@ -122,8 +127,7 @@ for (const { name, screen, path, ask, from, failure } of catalogues) {
     await path?.(page);
     const button = page.getByRole('button', { name: ask, exact: true });
     await expect(button).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    expect(asked).toEqual([]);
+    await expectNothingAsked(page);
 
     await button.click();
     await expect(page.getByText(failure).first()).toBeVisible();
