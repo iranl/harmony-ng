@@ -165,6 +165,22 @@ int main(void) {
     CHECK(strcmp(str_of(a1, "local_addr"), "00:1B:DC:00:00:01") == 0, "the controller's address as local_addr");
     cJSON_Delete(m);
 
+    printf("[-] a host paired with both adapters, connected on the other one\n");
+    char st_default2[512];
+    snprintf(st_default2, sizeof(st_default2),
+             "{\"pid\":%d,\"state\":\"listening\",\"instance\":\"default\",\"hci\":0,"
+             "\"host\":{\"pairing\":false},\"hosts\":[{\"addr\":\"AA:BB:CC:DD:EE:01\",\"connected\":true},"
+             "{\"addr\":\"AA:BB:CC:DD:EE:03\",\"connected\":true}]}", (int)getpid());
+    write_status("default", st_default2);
+    m = bt_route_status_merged(&missing);
+    const cJSON *h03 = host_by_addr(m, "aa:bb:cc:dd:ee:03");
+    if (!h03) h03 = host_by_addr(m, "AA:BB:CC:DD:EE:03");
+    CHECK(m && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(m, "hosts")) == 3, "still three hosts");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(h03, "connected")) && strcmp(str_of(h03, "adapter"), "default") == 0,
+          "host 03 shows connected, on default (%s)", str_of(h03, "adapter"));
+    cJSON_Delete(m);
+    write_status("default", st_default);
+
     printf("[-] only one instance has a file\n");
     unlink(p_usb1);
     m = bt_route_status_merged(&missing);

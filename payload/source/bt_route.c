@@ -202,18 +202,28 @@ static void merge_hosts(cJSON *out_hosts, cJSON *st, const char *id) {
     while (cJSON_GetArraySize(hosts) > 0) {
         cJSON *h = cJSON_DetachItemFromArray(hosts, 0);
         const cJSON *addr = cJSON_GetObjectItemCaseSensitive(h, "addr");
-        int dup = 0;
+        int at = -1, i = 0;
         const cJSON *o = NULL;
         cJSON_ArrayForEach(o, out_hosts) {
             const cJSON *oa = cJSON_GetObjectItemCaseSensitive(o, "addr");
-            if (cJSON_IsString(addr) && cJSON_IsString(oa) && strcasecmp(addr->valuestring, oa->valuestring) == 0) dup = 1;
-        }
-        if (dup) {
-            cJSON_Delete(h);
-            continue;
+            if (at < 0 && cJSON_IsString(addr) && cJSON_IsString(oa) &&
+                strcasecmp(addr->valuestring, oa->valuestring) == 0)
+                at = i;
+            i++;
         }
         cJSON_DeleteItemFromObjectCaseSensitive(h, "adapter");
         cJSON_AddStringToObject(h, "adapter", id);
+        if (at >= 0) {
+            /* A host paired with two adapters: an open link on either is enough (bt_ack_host_linked),
+             * so a connected entry takes the place of a disconnected one */
+            const cJSON *kept = cJSON_GetArrayItem(out_hosts, at);
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(h, "connected")) &&
+                !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(kept, "connected")))
+                cJSON_ReplaceItemInArray(out_hosts, at, h);
+            else
+                cJSON_Delete(h);
+            continue;
+        }
         cJSON_AddItemToArray(out_hosts, h);
     }
 }
