@@ -102,6 +102,25 @@ describe('RemoteButtonsScreen', () => {
     await setLocale('en');
   });
 
+  it.each([
+    ['elite', 'Plug 1', 'Light 2'],
+    ['companion', 'Light 2', 'Plug 1'],
+  ])('names Ha2 and Ha3 as the %s sends them', async (model, ha2, ha3) => {
+    const slots = rfStatusFixture.slots!.map((slot) =>
+      slot.slot === 1 ? { ...slot, model, has_screen: model === 'elite' } : slot,
+    );
+    setup({
+      map: { activities: { '-1': { Ha2: tvMute, Ha3: ampMute } } },
+      rfStatus: { ...rfStatusFixture, slots } as RfStatusEvent,
+    });
+    await ready();
+
+    expect(key(ha2)).toHaveAccessibleName(`${ha2}: TV › Mute (Set here)`);
+    expect(key(ha3)).toHaveAccessibleName(`${ha3}: Amp › Mute (Set here)`);
+    await userEvent.click(key(ha2));
+    expect(screen.getByRole('heading', { name: ha2 })).toBeVisible();
+  });
+
   it('shows each key with what it does and where that comes from', async () => {
     setup();
     await ready();
