@@ -800,7 +800,8 @@ prune_www() {
 
 # drop_icons FREE NEED: removes the icon archive when that is what makes an update fit (FREE KB
 # free plus what the archive takes reach NEED KB); 0 when removed. Never for an update that would
-# not fit anyway: its refusal changes nothing.
+# not fit anyway: its refusal changes nothing. A copy waits in RAM when there is enough
+# (icons_to_ram), and icons_back puts it back once the flash has room again.
 # The archive holds Logitech's icons, so no update source publishes it: build/deploy_hub.py
 # builds it on the PC from the official remote firmware and copies it to a Hub that lacks it.
 # Meanwhile the web UIs show the devices and activities without their stock icons.
@@ -811,9 +812,72 @@ drop_icons() {
   case "$2" in ''|*[!0-9]*) return 1 ;; esac
   flash_bytes "$_di" || return 1
   [ $(( $1 + _fb_bytes / 1024 )) -ge "$2" ] || return 1
-  rm -f "$_di" 2>/dev/null || return 1
-  [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
-  echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
+  _di_kept=0
+  icons_to_ram "$_di" && _di_kept=1
+  if ! rm -f "$_di" 2>/dev/null; then
+    rm -f "$ICON_RAM" 2>/dev/null
+    return 1
+  fi
+  if [ -L /data/harmony/icons.tar.gz ]; then
+    rm -f /data/harmony/icons.tar.gz 2>/dev/null
+    [ $_di_kept = 1 ] && { echo > "$ICON_RAM.link"; } 2>/dev/null
+  fi
+  if [ $_di_kept = 1 ]; then
+    echo "[*] Not enough room on flash: the icon archive ($_di) waits in RAM during this update."
+  else
+    icons_gone_note
+  fi
+  return 0
+}
+
+# The icon archive in RAM while an update installs (drop_icons), and beside it a mark when its link in
+# /data/harmony went too. A restart loses both.
+ICON_RAM=/tmp/ota_icons.tar.gz
+
+icons_gone_note() {
+  echo "[!] Not enough room on flash: the icon archive ($(icons_dest)) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
+}
+
+# icons_to_ram FILE: a checked copy of the archive in ICON_RAM; 1, with none left, when RAM cannot
+# hold it with PLUGIN_RAM_SPARE_KB to spare or the copy failed
+icons_to_ram() {
+  _it_kb=$(wc -c < "$1" 2>/dev/null)
+  _it_ram=$(ram_free_kb)
+  case "$_it_kb" in ''|*[!0-9]*) return 1 ;; esac
+  case "$_it_ram" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_it_ram" -ge $((_it_kb / 1024 + PLUGIN_RAM_SPARE_KB)) ] || return 1
+  if ! cp "$1" "$ICON_RAM" 2>/dev/null || ! cmp -s "$1" "$ICON_RAM"; then
+    rm -f "$ICON_RAM" 2>/dev/null
+    return 1
+  fi
+  return 0
+}
+
+# icons_back [undo]: the archive in RAM goes back on flash when it fits there with the reserve (undo,
+# after a failed update: without it, as the archive was there before). 1, with the copy still in RAM,
+# when it does not. An archive that is there meanwhile (the package's) stays.
+icons_back() {
+  [ -f "$ICON_RAM" ] || return 0
+  _ib_d=$(icons_dest)
+  if [ ! -e "$_ib_d" ]; then
+    _ib_kb=$(wc -c < "$ICON_RAM" 2>/dev/null)
+    _ib_free=$(flash_free_kb "${_ib_d%/*}")
+    _ib_res=0
+    [ "$1" = undo ] || _ib_res=$(flash_reserve_kb)
+    case "$_ib_kb" in ''|*[!0-9]*) return 1 ;; esac
+    case "$_ib_free" in ''|*[!0-9]*) return 1 ;; esac
+    case "$_ib_res" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_ib_free" -ge $((_ib_kb / 1024 + 1 + _ib_res)) ] || return 1
+    if ! cp "$ICON_RAM" "$_ib_d.new" 2>/dev/null || ! cmp -s "$ICON_RAM" "$_ib_d.new" ||
+       ! chmod 644 "$_ib_d.new" 2>/dev/null || ! mv -f "$_ib_d.new" "$_ib_d" 2>/dev/null; then
+      rm -f "$_ib_d.new" 2>/dev/null
+      return 1
+    fi
+    [ -f "$ICON_RAM.link" ] && [ ! -e /data/harmony/icons.tar.gz ] &&
+      ln -sf "$_ib_d" /data/harmony/icons.tar.gz 2>/dev/null
+    echo "[+] The icon archive is back on flash."
+  fi
+  rm -f "$ICON_RAM" "$ICON_RAM.link" 2>/dev/null
   return 0
 }
 
@@ -1029,7 +1093,12 @@ install_room_check() {
         _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
         _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
         case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
-        case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again."; return 1 ;; esac
+        case "$_rc_need" in ''|*[!0-9]*)
+          _rc_gone="was removed (see above)"
+          [ -f "$ICON_RAM" ] && _rc_gone="goes back on flash"
+          echo "[-] Could not measure the flash space the update needs. The icon archive $_rc_gone; nothing else was changed. Restart the Hub and run the update again."
+          return 1 ;;
+        esac
         [ "$_rc_free" -ge "$_rc_need" ] && continue
       fi
     fi
@@ -1621,10 +1690,45 @@ cleanup_stale() {
 # next boot, before it mounts it, build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
 # with the old root file system.
 # kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
-# 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
+# 6.18 system, no image in the release, the old flash layout, or the Hub runs this very image:
+# K6_SAME=1), 1 when the update must stop.
+
+# flash_holds FILE MTD...: 0 when the partitions, one after the other, start with FILE of the signed
+# manifest in $TMPDIR (its size and SHA-256). 1 also when anything cannot be read.
+flash_holds() {
+  _fh_sha=$(kpkg_manifest_sha "$1")
+  _fh_size=$(awk -v k="\"$1\"" 'index($0, k) { f = 1 } f && /"size"/ { sub(/.*"size"[: ]*/, ""); sub(/[^0-9].*/, ""); print; exit }' \
+    "$TMPDIR/manifest.json" 2>/dev/null)
+  shift
+  [ ${#_fh_sha} -eq 64 ] || return 1
+  case "$_fh_size" in ''|0|*[!0-9]*) return 1 ;; esac
+  _fh_devs=""
+  for _fh_n; do
+    _fh_m=$(grep "\"$_fh_n\"" /proc/mtd 2>/dev/null | cut -d: -f1)
+    [ -n "$_fh_m" ] || return 1
+    _fh_devs="$_fh_devs /dev/$_fh_m"
+  done
+  # shellcheck disable=SC2086
+  [ "$(cat $_fh_devs 2>/dev/null | head -c "$_fh_size" 2>/dev/null | sha256sum 2>/dev/null | cut -d' ' -f1)" = "$_fh_sha" ]
+}
+
+# kernel6_same: 0 when the flash holds the release's kernel and root file system already, so there is
+# nothing to download, stage or write (most releases carry the image of the one before). Not while
+# another root file system or staged programs wait for the next boot (the whole path replaces them),
+# nor after a kernel write that did not end.
+kernel6_same() {
+  [ ! -e /cache/kernel6/rootfs.sqfs ] && [ ! -e /tmp/harmony_kernel_incomplete ] || return 1
+  [ ! -d "$STAGE_DIR" ] && [ ! -d "$STAGE_DIR.old" ] || return 1
+  grep -q '^overlay / overlay' /proc/mounts 2>/dev/null || return 1
+  flash_holds kernel6/harmony-hub-flash.uImage kernel kernel2 &&
+    flash_holds kernel6/harmony-hub-rootfs.sqfs root
+}
+
 K6=0
+K6_SAME=0
 kernel6_fetch() {
   K6=0
+  K6_SAME=0
   K6_DEFER_KB=0
   KPKG_KB=0
   KPKG_NEW=""
@@ -1641,6 +1745,17 @@ kernel6_fetch() {
     echo "[-] This Hub still has the old flash layout (separate cache partition): the system image is not updated."
     echo "    Run the install tool from a PC: python tools/install_kernel6.py <hub-ip>"
     return 0
+  fi
+  if kernel6_same; then
+    K6_PF=$(kpkg_platform)
+    kpkg_prune
+    kpkg_plan required
+    # (a package the Hub cannot do without and that is missing comes with the whole image, below)
+    if [ -z "$KPKG_NEW" ]; then
+      K6_SAME=1
+      echo "[+] The Hub runs the release's Linux 6.18 system image already: it is not written again."
+      return 0
+    fi
   fi
   echo "[*] Linux 6.18 system image in the release: kernel and root file system..."
   for _f in harmony-hub-flash.uImage harmony-hub-rootfs.sqfs; do
@@ -1929,7 +2044,11 @@ kernel6_killed() {
 }
 
 apply_kernel6() {
-  [ "$K6" = 1 ] || return 1
+  if [ "$K6" != 1 ]; then
+    # the same system stays: only the packages asked for that are not there yet
+    [ "$K6_SAME" = 1 ] && kpkg_bring_optional "$K6_PF"
+    return 1
+  fi
   # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
   K6_WAS_INCOMPLETE=0
   [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
@@ -2119,8 +2238,9 @@ do_apply() {
 
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
   led_updating
-  # plugin programs an earlier run left in RAM (killed before it put them back)
+  # plugin programs and the icon archive an earlier run left in RAM (killed before it put them back)
   plugins_back
+  icons_back undo
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
   # files no page loads take room the checks below would miss (kernel6_fetch, install_room_check)
@@ -2475,9 +2595,15 @@ do_apply() {
   wait_activity_switch
   # Plugin programs moved to RAM go back with the services stopped: until the old programs exit,
   # the flash they took is not free again (the new ones were written beside them)
-  if [ -f "$PLUGIN_MARK" ]; then
+  # The icon archive last. It cannot go back beside a new root file system that waits for the
+  # restart when both do not fit, and the restart then loses the copy in RAM.
+  if [ -f "$PLUGIN_MARK" ] || [ -f "$ICON_RAM" ]; then
     [ -x /data/harmony/init.sh ] && /data/harmony/init.sh stop >/dev/null 2>&1 </dev/null
     plugins_back
+    if ! icons_back; then
+      icons_gone_note
+      rm -f "$ICON_RAM" "$ICON_RAM.link" 2>/dev/null
+    fi
   fi
   # As build/deploy_hub.py: restarting the services loads the new files, no reboot needed (an
   # update has no kernel modules; a new rcS.local and the network boot itself wait for the next
@@ -2766,6 +2892,8 @@ apply_locked() {
     else
       stage_drop
     fi
+    # the staged copies are gone: the icon archive fits again (if not, the next run tries again)
+    icons_back undo || echo "[!] The icon archive waits in RAM until the next update run; a restart of the Hub loses it."
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
   return $_rc

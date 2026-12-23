@@ -94,6 +94,7 @@ class ApplyKernel6(unittest.TestCase):
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
         func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
+                                                  "icons_gone_note", "icons_to_ram", "ram_free_kb", "flash_holds", "kernel6_same",
                                                   "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
@@ -701,6 +702,7 @@ class DoApplyKernel6(unittest.TestCase):
         # the sandbox also for /proc and for the whole-root search of cleanup_stale
         text = u.script.read_text()
         text = re.sub(r"(?<![\w./])/proc/", f"{r}/proc/", text).replace("find / -xdev", f"find {r} -xdev")
+        text = text.replace(" /dev/$_fh_m", f" {r}/dev/$_fh_m")   # flash_holds
         u.script.write_text(text)
         u.write(r / "proc/mtd", 'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
                                 'mtd2: 00300000 00010000 "kernel2"\nmtd3: 00500000 00010000 "root"\n')
@@ -953,6 +955,104 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.OLD_VER)
         self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
 
+    def flash(self, kernel: bytes | None = None, root: bytes | None = None):
+        """The release's manifest with the sizes and hashes of its images, and a flash that holds
+        them (kernel over two partitions, erased flash behind each image) unless told otherwise"""
+        r = self.root
+        k = (r / "serve/kernel6/harmony-hub-flash.uImage").read_bytes()
+        s = (r / "serve/kernel6/harmony-hub-rootfs.sqfs").read_bytes()
+        files = {f"kernel6/{n}": {"size": len(d), "sha256": hashlib.sha256(d).hexdigest()}
+                 for n, d in (("harmony-hub-flash.uImage", k), ("harmony-hub-rootfs.sqfs", s))}
+        self.u.write(r / "serve/manifest.json", json.dumps({"version": tua.NEW_VER, "files": files}, indent=2))
+        k = (k if kernel is None else kernel) + b"\xff" * 1024
+        (r / "dev").mkdir(exist_ok=True)
+        (r / "dev/mtd1").write_bytes(k[:3000])
+        (r / "dev/mtd2").write_bytes(k[3000:])
+        (r / "dev/mtd3").write_bytes((s if root is None else root) + b"\xff" * 4096)
+
+    def ram(self, kb: int = 30000):
+        self.u.write(self.root / "proc_meminfo", f"MemTotal: 60000 kB\nMemAvailable: {kb} kB\n")
+
+    def test_same_system_image_is_not_written_and_the_icons_stay(self):
+        """A Hub short of flash, and a release with the kernel and root file system it already runs.
+        The update staged the image again, and the icon archive went to make room for it"""
+        icons = self.icon_budget(1000)
+        self.ram(0)
+        self.flash()
+        for f in (self.root / "serve/kernel6").iterdir():
+            f.unlink()   # not even downloaded
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertIn("system image already", a.stdout)
+        self.assertEqual(icons.read_bytes(), self.old_icons)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertIn("init.sh restart", self.u.restarted(), "no new system: the services restart, no reboot")
+
+    def test_another_or_unsettled_system_is_written(self):
+        """Anything but this very image on flash, with nothing pending, takes the whole path"""
+        cases = {
+            "kernel": lambda: self.flash(kernel=b"K" * 4095 + b"X"),
+            "root": lambda: self.flash(root=b"R" * 4095 + b"X"),
+            "unreadable": lambda: (self.root / "dev/mtd3").unlink(),
+            "pending root": lambda: self.u.write(self.root / "cache/kernel6/rootfs.sqfs", "another root"),
+            "staged programs": lambda: (self.root / "cache/kernel6/stage").mkdir(parents=True),
+            "incomplete kernel": lambda: self.mark.write_text(""),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                self.flash()
+                change()
+                a = self.apply()
+                self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+                self.assertIn("Linux 6.18 kernel written", a.stdout)
+                self.assertEqual((self.root / "cache/kernel6/rootfs.sqfs").read_text(), "R" * 4096)
+
+    def test_icon_archive_comes_back_when_the_install_leaves_room(self):
+        """The archive goes only for the running programs' second copies: once they stopped it
+        fits beside the new root file system and is back before the restart"""
+        r = self.root
+        (self.u.data / "bin/hub_daemon").write_bytes(b"o" * 600 * 1024)
+        self.u.new_files["bin/hub_daemon"] = b"n" * 600 * 1024
+        self.u.new_files["scripts/init.sh"] = (
+            f"#!/bin/sh\n[ \"$1\" = stop ] && rm -f {r}/held/*\n" + self.u.restart_script("new "))
+        (r / "proc/101").mkdir(parents=True)
+        (r / "proc/101/exe").symlink_to(self.u.data / "bin/hub_daemon")
+        icons = self.icon_budget(1024 + 256 + 500)
+        (self.u.data / "icons.tar.gz").symlink_to(r / "cache/icons.tar.gz")
+        self.ram()
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertIn("waits in RAM", a.stdout)
+        self.assertIn("back on flash", a.stdout)
+        self.assertNotIn("deploy_hub.py", a.stdout)
+        self.assertEqual(icons.read_bytes(), self.old_icons)
+        self.assertEqual((self.u.data / "icons.tar.gz").read_bytes(), self.old_icons, "the link too")
+        self.assertFalse((r / "tmp/ota_icons.tar.gz").exists())
+        self.assertTrue((r / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("safe_reboot.sh", self.u.restarted())
+
+    def test_icon_archive_that_cannot_come_back_is_reported(self):
+        """The new root file system waits on flash where the archive was: the log says it is gone"""
+        icons = self.icon_budget(1000)
+        self.ram()
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertFalse(icons.exists())
+        self.assertIn("build/deploy_hub.py", a.stdout)
+        self.assertFalse((self.root / "tmp/ota_icons.tar.gz").exists())
+
+    def test_icon_archive_comes_back_after_a_failed_update(self):
+        icons = self.icon_budget(1000)
+        self.ram()
+        a = self.fail_twice()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("waits in RAM", a.stdout)
+        self.assertEqual(icons.read_bytes(), self.old_icons)
+        self.assertFalse((self.root / "tmp/ota_icons.tar.gz").exists())
+
     def test_package_and_root_that_fit_are_installed(self):
         self.budget(2050)
         a = self.apply()
@@ -1200,7 +1300,7 @@ class RoomMeasurement(unittest.TestCase):
                 setup_fn(root)
             funcs = "".join(function_text(n) for n in (
                 "file_md5", "flash_bytes", "www_room_bytes", "install_room_kb", "room_need_kb",
-                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept"))
+                "install_room_check", "drop_icons", "icons_gone_note", "icons_to_ram", "ram_free_kb", "icons_dest", "pkg_dropbear", "link_kept"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = funcs + """
 df() { echo header; echo 'flash 1000 935 65'; }
@@ -1315,7 +1415,7 @@ drop_icons 10 100
                 '{"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}'
             )
             (root / "tmp/harmony-hub-rootfs.sqfs").write_bytes(b"r" * (200 * 1024))
-            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "kernel6_fetch"))
+            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "flash_holds", "kernel6_same", "kernel6_fetch"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = f"""
 TMPDIR="{tmp}/tmp"
