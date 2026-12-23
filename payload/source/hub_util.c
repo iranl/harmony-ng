@@ -233,17 +233,25 @@ static int mtd_mounted(int num) {
     return found;
 }
 
+static long long mtd_offset(int n);
+
 /* Kernel: a uImage over "kernel" (and "kernel2"). Root file system: an XZ squashfs over "root",
  * which may not be mounted (the Linux 6.18 system writes a new root from its fallback boot:
- * build/kernel6/init.c). Back to the stock system: hub_util restore. */
+ * build/kernel6/init.c). Back to the stock system: hub_util restore.
+ * U-Boot-NG at the start of the stock "kernel" partition (0x10000) is never written over. The
+ * stock system under U-Boot-NG (the way back to stock keeps it: restore) gets the kernel behind
+ * it, at 0x70000, with --keep-ubootng (tools/install_kernel6.py); U-Boot-NG then boots it with the
+ * U-Boot-NG layout, whose root init writes from the staged image. */
 static int run_flash_image(int argc, char **argv) {
-    int dry = 0, first = 1;
+    int dry = 0, keep = 0, first = 1;
+    uint32_t koff = 0;
     for (; first < argc && argv[first][0] == '-'; first++) {
         if (strcmp(argv[first], "--dry-run") == 0) dry = 1;
+        else if (strcmp(argv[first], "--keep-ubootng") == 0) keep = 1;
         else break;
     }
     if (argc - first < 2 || argc - first > 3) {
-        fprintf(stderr, "usage: hub_util flash-image [--dry-run] <uImage> /dev/mtdN [/dev/mtdN+1]\n"
+        fprintf(stderr, "usage: hub_util flash-image [--dry-run] [--keep-ubootng] <uImage> /dev/mtdN [/dev/mtdN+1]\n"
                         "       hub_util flash-image [--dry-run] <squashfs> /dev/mtdN\n");
         return 2;
     }
@@ -281,8 +289,14 @@ static int run_flash_image(int argc, char **argv) {
         return 3;
     }
 
+    if (root && keep) {
+        fprintf(stderr, "flash-image: --keep-ubootng is for a kernel\n");
+        free(img);
+        return 3;
+    }
+
     struct flash_part parts[2];
-    int prev = -1, rc = 3;   /* 3 until the flash may have changed */
+    int prev = -1, first_num = -1, rc = 3;   /* 3 until the flash may have changed */
     for (int i = 0; i < nparts; i++) parts[i].fd = -1;
     for (int i = 0; i < nparts; i++) {
         const char *dev = argv[first + 1 + i];
@@ -307,6 +321,7 @@ static int run_flash_image(int argc, char **argv) {
             goto out;
         }
         prev = num;
+        if (i == 0) first_num = num;
         parts[i].fd = open(dev, dry ? O_RDONLY : O_RDWR);
         struct mtd_info_user mi;
         if (parts[i].fd < 0 || ioctl(parts[i].fd, MEMGETINFO, &mi) != 0) {
@@ -320,8 +335,35 @@ static int run_flash_image(int argc, char **argv) {
         parts[i].size = mi.size;
         parts[i].erasesize = mi.erasesize;
     }
+    if (!root) {
+        uint8_t hdr[64];
+        int has_ng = pread(parts[0].fd, hdr, sizeof(hdr), 0) == (ssize_t)sizeof(hdr) &&
+                     ubootng_uimage_len(hdr, sizeof(hdr)) && strncmp((const char *)hdr + 32, "U-Boot-NG", 9) == 0;
+        if (has_ng && !keep) {
+            fprintf(stderr, "flash-image: \"kernel\" starts with U-Boot-NG, which is never written over (nothing "
+                            "written). The stock system under U-Boot-NG: --keep-ubootng. The 6.18 system: an install "
+                            "of U-Boot-NG was cut; restart the Hub, it starts through U-Boot-NG or its fastboot "
+                            "(amber) for the installer app's repair\n");
+            goto out;
+        }
+        if (keep) {
+            if (!has_ng || nparts != 2 || mtd_offset(first_num) != UBOOTNG_OFFSET) {
+                fprintf(stderr, "flash-image: --keep-ubootng: %s\n", !has_ng ? "\"kernel\" does not start with U-Boot-NG"
+                                : "\"kernel\" and \"kernel2\" from 0x10000 are needed");
+                goto out;
+            }
+            if (len > UBOOTNG_KERNEL_MAX) {
+                fprintf(stderr, "flash-image: the kernel (%u bytes) is over %u: it would reach the stock root\n",
+                        (unsigned)len, UBOOTNG_KERNEL_MAX);
+                goto out;
+            }
+            koff = UBOOTNG_KERNEL_OFF - UBOOTNG_OFFSET;
+            printf("flash-image: U-Boot-NG stays, the kernel goes behind it (0x%x)\n", UBOOTNG_KERNEL_OFF);
+        }
+    }
     uint64_t total = 0;
     for (int i = 0; i < nparts; i++) total += parts[i].size;
+    total -= koff;
     printf("%s: %u bytes, valid %s; %d partition(s), %llu bytes\n", image, (unsigned)len,
            root ? "squashfs" : "uImage", nparts, (unsigned long long)total);
     if (len > total) {
@@ -334,7 +376,8 @@ static int run_flash_image(int argc, char **argv) {
     }
     const struct flash_ops ops = flash_mtd_ops;
     int written;
-    int fr = flash_write_image(parts, nparts, &ops, img, len, &written, err, sizeof(err));
+    int fr = keep ? ubootng_write_at(parts, nparts, koff, &ops, img, len, &written, err, sizeof(err))
+                  : flash_write_image(parts, nparts, &ops, img, len, &written, err, sizeof(err));
     if (fr != 0) {
         fprintf(stderr, "flash-image: %s (%d blocks were rewritten%s)\n", err, written,
                 fr == -2 ? ", nothing erased or written" : "");
@@ -356,8 +399,12 @@ out:
  * Subcommand: restore [--dry-run] <kernels.bin> <root.bin> <datacache.bin>
  * Back to the stock system (tools/rollback_kernel6.py): the backup tools/install_kernel6.py made
  * at the migration. kernels.bin (stock kernel + kernel2, a uImage first) goes
- * over "kernel" + "kernel2" (U-Boot-NG layout: over 0x10000-0x1f0000, U-Boot-NG included, and root.bin
- * from 0x1f0000: the stock offsets), root.bin (the stock LZMA squashfs) over "root", datacache.bin (the
+ * over "kernel" + "kernel2", root.bin (the stock LZMA squashfs) over "root". The U-Boot-NG layout
+ * keeps U-Boot-NG (USB recovery): the stock kernel alone (the first uImage of kernels.bin) goes
+ * to "kernel" at 0x70000, which U-Boot-NG boots with the stock bootargs, and root.bin to 0x1f0000,
+ * where the stock kernel's fixed partition table has it (from 0x180000 into "kernel" on). The
+ * stock kernel's own "kernel" and "kernel2" partitions then hold U-Boot-NG and that kernel: the
+ * stock system only reads them. datacache.bin (the
  * raw stock data then cache partitions, 10 MB) over "data" and the partition after it ("state"
  * on the merged layout, "cache" on the stock one). Run a static hub_util from /tmp. The files
  * are mapped, not copied: tmpfs pages from /tmp, or (32 MB Hubs, too little /tmp) page-cache
@@ -526,6 +573,7 @@ static const char *const ng_names[4] = { "u-boot-ng", "u-boot-env", "kernel", "r
 static const uint32_t ng_sizes[4] = { UBOOTNG_SLOT, UBOOTNG_AREA - UBOOTNG_SLOT, 0x1e0000, UBOOTNG_ROOT_SIZE };
 #define STOCK_KERNELS 0x1e0000u   /* stock kernel + kernel2 */
 #define STOCK_ROOT    0x400000u
+#define STOCK_ROOT_OFF 0x1f0000u
 
 static int run_restore(int argc, char **argv) {
     const struct flash_ops ops = flash_mtd_ops;
@@ -533,6 +581,8 @@ static int run_restore(int argc, char **argv) {
     struct flash_part kparts[2], dparts[2], rpart, ngparts[4];
     char err[160], next[32];
     int dry = 0, first = 1, rc = 1, written, dnum = -1;
+    uint32_t klen;
+    const uint8_t *kimg;
 
     /* line by line: the rollback tool runs it with the output in a file and reads its progress */
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -562,8 +612,8 @@ static int run_restore(int argc, char **argv) {
     }
     kparts[0].fd = kparts[1].fd = dparts[0].fd = dparts[1].fd = rpart.fd = -1;
     for (int i = 0; i < 4; i++) ngparts[i].fd = -1;
-    /* U-Boot-NG layout: the stock kernels and root go over u-boot-ng, u-boot-env, kernel and root,
-     * which cover the stock partitions exactly; U-Boot-NG goes with it */
+    /* U-Boot-NG layout: u-boot-ng, u-boot-env, kernel and root cover the stock kernel, kernel2 and
+     * root partitions exactly; U-Boot-NG stays, the stock kernel goes to "kernel" (0x70000) */
     int ng = mtd_by_name("u-boot-ng") >= 0;
     if (ng) {
         int prev = -1, num;
@@ -587,14 +637,26 @@ static int run_restore(int argc, char **argv) {
         fprintf(stderr, "restore: no \"state\" or \"cache\" partition after \"data\"\n");
         goto out;
     }
-    if ((ng ? f[0].len > STOCK_KERNELS || f[1].len > STOCK_ROOT
+    /* the stock kernel, without kernel2 behind it: up to the stock root at 0x1f0000. A backup of a
+     * stock system under U-Boot-NG starts with U-Boot-NG: its stock kernel is at 0x70000 (0x60000 in) */
+    kimg = f[0].data;
+    if (ng && ubootng_uimage_len(kimg, f[0].len) && strncmp((const char *)kimg + 32, "U-Boot-NG", 9) == 0) {
+        kimg = f[0].len > UBOOTNG_AREA ? f[0].data + UBOOTNG_AREA : NULL;
+        if (!kimg || uimage_check(kimg, f[0].len - UBOOTNG_AREA, err, sizeof(err)) != 0) {
+            fprintf(stderr, "restore: %s starts with U-Boot-NG and has no stock kernel at 0x70000\n", f[0].path);
+            goto out;
+        }
+    }
+    klen = ng ? ubootng_uimage_len(kimg, f[0].len - (size_t)(kimg - f[0].data)) : (uint32_t)f[0].len;
+    if ((ng ? f[0].len > STOCK_KERNELS || klen > f[0].len - (size_t)(kimg - f[0].data) || klen > STOCK_ROOT_OFF - UBOOTNG_KERNEL_OFF ||
+              f[1].len > STOCK_ROOT
             : f[0].len > kparts[0].size + kparts[1].size || f[1].len > rpart.size) ||
         dparts[0].size + dparts[1].size != f[2].len) {
         fprintf(stderr, "restore: the images do not match the partitions\n");
         goto out;
     }
-    printf("restore: kernels %u, root %u, data + cache %u bytes: valid\n", (unsigned)f[0].len,
-           (unsigned)f[1].len, (unsigned)f[2].len);
+    printf("restore: %s %u, root %u, data + cache %u bytes: valid%s\n", ng ? "kernel" : "kernels",
+           (unsigned)klen, (unsigned)f[1].len, (unsigned)f[2].len, ng ? " (U-Boot-NG stays)" : "");
     if (dry) {
         rc = 0;
         goto out;
@@ -609,13 +671,13 @@ static int run_restore(int argc, char **argv) {
         goto out;
     }
     /* from here the flash changes: on a failure carry on, stopping halfway helps nothing */
-    printf("restore: writing the kernels%s\n", ng ? " (over U-Boot-NG)" : "");
-    if ((ng ? ubootng_write_at(ngparts, 3, 0, &ops, f[0].data, f[0].len, &written, err, sizeof(err))
+    printf("restore: writing the %s\n", ng ? "kernel (U-Boot-NG stays)" : "kernels");
+    if ((ng ? ubootng_write_at(ngparts + 2, 1, 0, &ops, kimg, klen, &written, err, sizeof(err))
             : flash_write_image(kparts, 2, &ops, f[0].data, f[0].len, &written, err, sizeof(err))) != 0)
         fprintf(stderr, "restore: kernels: %s\n", err);
     printf("restore: writing root\n");
     /* U-Boot-NG layout: the stock root starts 0x180000 into "kernel" (0x1f0000) */
-    if ((ng ? ubootng_write_at(ngparts + 2, 2, STOCK_KERNELS - UBOOTNG_AREA, &ops, f[1].data, f[1].len,
+    if ((ng ? ubootng_write_at(ngparts + 2, 2, STOCK_ROOT_OFF - UBOOTNG_KERNEL_OFF, &ops, f[1].data, f[1].len,
                                &written, err, sizeof(err))
             : flash_write_image(&rpart, 1, &ops, f[1].data, f[1].len, &written, err, sizeof(err))) != 0)
         fprintf(stderr, "restore: root: %s\n", err);

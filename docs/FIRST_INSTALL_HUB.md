@@ -414,6 +414,8 @@ Back to the stock firmware, as it was at the switch:
 python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
 ```
 
+A Hub with U-Boot-NG (USB recovery, `--uboot-ng`) keeps it on the stock firmware too. The stock kernel goes behind U-Boot-NG (0x70000) and U-Boot-NG starts it with the stock U-Boot's boot arguments. The stock root goes back to 0x1f0000, where the stock kernel looks for it. U-Boot-NG does not count the stock kernel's boots: only **Pair held at power on** starts fastboot (amber), and this replaces the stock factory reset on that button. A rollback that is cut, or a stock system that no longer starts, is repaired over USB with the installer app; no serial console is needed. `install_kernel6.py` later writes the 6.18 kernel behind U-Boot-NG again and leaves U-Boot-NG in place. A Logitech firmware update on the stock system would write its kernels over U-Boot-NG: the Hub then runs the plain stock firmware without USB recovery (`--uboot-ng` installs it again after the next switch).
+
 ---
 
 ## 5. Accessing the Web App & Android App

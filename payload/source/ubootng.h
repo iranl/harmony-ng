@@ -8,6 +8,9 @@
  *   0x1f0000 root      0x250000 root (3.625 MB)
  *   0x5f0000 data, state, mfg: the same
  *
+ * The stock system under U-Boot-NG (hub_util restore keeps U-Boot-NG): the stock kernel at
+ * 0x70000, the stock root at 0x1f0000, where the stock kernel's fixed partitions have it.
+ *
  * The device I/O goes through flash_ops, so the writes run on plain files in tests. */
 #ifndef UBOOTNG_H
 #define UBOOTNG_H

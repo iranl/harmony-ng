@@ -4,6 +4,8 @@ builds the 10 MB data + cache image (or refuses a backup without one)."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import pathlib
 import re
 import sys
@@ -397,7 +399,8 @@ class RoomCheck(unittest.TestCase):
 
 
 class WriteKernel(unittest.TestCase):
-    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = "", ng_layout: bool = False):
+    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = "", ng_layout: bool = False,
+                  keep_ubootng: bool = False):
         import subprocess
         parts = {"kernel": "/dev/mtd3"} if ng_layout else {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}
 
@@ -420,6 +423,7 @@ class WriteKernel(unittest.TestCase):
         hub = Flash()
         with tempfile.TemporaryDirectory() as d:
             inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            inst.keep_ubootng = keep_ubootng
             err = None
             import contextlib
             import io
@@ -442,6 +446,15 @@ class WriteKernel(unittest.TestCase):
     def test_both_stock_kernel_partitions(self):
         hub, _err = self.run_flash("0")
         self.assertTrue(any(re.search(r"flash-image \S+ /dev/mtd1 /dev/mtd2 2>&1", c) for c in hub.cmds), hub.cmds)
+
+    def test_stock_under_uboot_ng_writes_behind_it(self):
+        # the stock system under U-Boot-NG: both stock partitions, the kernel behind U-Boot-NG
+        hub, err = self.run_flash("0", keep_ubootng=True)
+        self.assertIsNone(err)
+        self.assertTrue(any(re.search(r"flash-image --keep-ubootng \S+ /dev/mtd1 /dev/mtd2 2>&1", c) for c in hub.cmds),
+                        hub.cmds)
+        hub, _err = self.run_flash("0")
+        self.assertFalse(any("--keep-ubootng" in c for c in hub.cmds), hub.cmds)
 
     def test_uboot_ng_layout_one_kernel_partition(self):
         # booted by U-Boot-NG: one "kernel" partition, no "kernel2"
@@ -1176,6 +1189,12 @@ class RollbackWait(unittest.TestCase):
             rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
         self.assertIn("ended during the write", str(ctx.exception))
         self.assertIn("Do not restart", str(ctx.exception))
+        self.assertIn("serial console", str(ctx.exception))
+        # U-Boot-NG stayed: USB recovery, no serial console
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0], ubootng=True)
+        self.assertIn("U-Boot-NG starts fastboot", str(ctx.exception))
+        self.assertNotIn("serial console", str(ctx.exception))
 
     def test_restarting_then_unreachable_is_no_power_cycle_advice(self):
         # one "written, restarting" answer, then the Hub boots the stock firmware without SSH here
@@ -1735,6 +1754,31 @@ class KernelSha256Check(unittest.TestCase):
             self.assertEqual(len(wipe), 1, hub.cmds)
             self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
             self.assertEqual(called, ["/cache/k6_flash.uImage"])
+
+    def ubootng_probe(self, name: str, flash_size: int = 1024):
+        """Installer.ubootng_in_kernel on a stock Hub whose "kernel" starts with a uImage of this name"""
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return name if remote == ik.UBOOTNG_PROBE else ""
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "harmony-hub-flash.uImage").write_bytes(b"K" * flash_size)
+            return ik.Installer(Hub(), root, root, None, root / "bk").ubootng_in_kernel()
+
+    def test_stock_under_uboot_ng_is_seen(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG"))
+        self.assertFalse(self.ubootng_probe("Pimento K"))   # the stock kernel at 0x10000
+        self.assertFalse(self.ubootng_probe(""))
+
+    def test_a_kernel_too_large_for_behind_uboot_ng_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            self.ubootng_probe("U-Boot-NG", flash_size=ik.UBOOTNG_KERNEL_MAX + 1)
+        self.assertIn("Nothing was changed", str(e.exception))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(self.ubootng_probe("U-Boot-NG", flash_size=ik.UBOOTNG_KERNEL_MAX))
 
     def test_from_stock_stops_services_before_backup_and_after_room_check(self):
         events = []

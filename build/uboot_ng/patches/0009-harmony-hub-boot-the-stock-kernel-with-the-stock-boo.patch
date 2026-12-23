@@ -1,0 +1,131 @@
+From 24351265707520aaa7ca624f5043e88ec1b99dad Mon Sep 17 00:00:00 2001
+From: Harmony-NG <harmony-ng@invalid>
+Date: Wed, 23 Dec 2026 12:46:32 +0000
+Subject: [PATCH] harmony-hub: boot the stock kernel with the stock bootargs,
+ uncounted
+
+The way back to stock keeps U-Boot-NG: hub_util restore writes the
+stock kernel to 0x70000 and leaves the stock root at 0x1f0000, where
+the stock kernel's fixed partition table has it. A kernel without
+"harmony" in its uImage name gets the stock U-Boot's bootargs (no
+mtdparts=), and its boots are not counted: it never marks a healthy
+boot, so three warm restarts would end in fastboot. Pair at power on
+and "reboot fastboot" still start fastboot.
+---
+ board/logitech/harmony-hub/harmony_hub.c | 52 ++++++++++++++++++++----
+ include/configs/harmony-hub.h            |  5 ++-
+ 2 files changed, 46 insertions(+), 11 deletions(-)
+
+diff --git a/board/logitech/harmony-hub/harmony_hub.c b/board/logitech/harmony-hub/harmony_hub.c
+index 6e5359ee..442f5693 100644
+--- a/board/logitech/harmony-hub/harmony_hub.c
++++ b/board/logitech/harmony-hub/harmony_hub.c
+@@ -19,6 +19,7 @@
+ #include <linux/string.h>
+ #include <net.h>
+ #include <vsprintf.h>
++#include <image.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -74,8 +75,32 @@ int fastboot_set_reboot_flag(enum fastboot_reboot_reason reason)
+ 	return 0;
+ }
+ 
+-/* Why this boot goes to fastboot instead of Linux, or NULL; counts the boot */
+-static const char *hub_fastboot_reason(int pair)
++/*
++ * The kernel at 0x70000 is the stock firmware's (the way back to stock keeps U-Boot-NG: hub_util
++ * restore writes the stock kernel there and leaves the stock root at 0x1f0000, where the stock
++ * kernel's fixed partition table has it). A Harmony-NG kernel has "harmony" in its uImage name
++ * (build/build_kernel6.sh); the stock one is "Pimento Kernel Image".
++ */
++#define HUB_KERNEL_FLASH	0x1f070000
++
++static int hub_stock_kernel(void)
++{
++	const struct legacy_img_hdr *hdr = (const void *)KSEG1ADDR(HUB_KERNEL_FLASH);
++	char name[IH_NMLEN + 1];
++
++	if (image_get_magic(hdr) != IH_MAGIC)
++		return 0;
++	memcpy(name, hdr->ih_name, IH_NMLEN);
++	name[IH_NMLEN] = '\0';
++	return !strstr(name, "harmony");
++}
++
++/*
++ * Why this boot goes to fastboot instead of Linux, or NULL; counts the boot. Not the boots of the
++ * stock kernel: it does not mark a healthy boot (harmony_bootstate.c), so only Pair and "reboot
++ * fastboot" lead to fastboot there.
++ */
++static const char *hub_fastboot_reason(int pair, int count_boots)
+ {
+ 	struct hub_state *st = hub_state();
+ 	ulong limit = env_get_ulong("bootlimit", 10, 3);
+@@ -92,14 +117,18 @@ static const char *hub_fastboot_reason(int pair)
+ 		why = "pair";
+ 	else if (cmd == HUB_CMD_FASTBOOT)
+ 		why = "reboot";
+-	else if (limit && count >= limit)
++	else if (count_boots && limit && count >= limit)
+ 		why = "bootcount";
+ 
+ 	/* fastboot starts the count over: "fastboot reboot" gets bootlimit more tries */
+-	hub_state_write(why ? 0 : count + 1, 0);
+-	printf("Boot:  %u of %lu since the last healthy boot%s%s\n", why ? 0 : count + 1, limit,
+-	       why ? ", fastboot: " : "", why ? why : "");
+-	env_set_ulong("bootcount", why ? 0 : count + 1);
++	hub_state_write(why || !count_boots ? 0 : count + 1, 0);
++	if (!count_boots)
++		printf("Boot:  the stock kernel (not counted)%s%s\n", why ? ", fastboot: " : "",
++		       why ? why : "");
++	else
++		printf("Boot:  %u of %lu since the last healthy boot%s%s\n", why ? 0 : count + 1,
++		       limit, why ? ", fastboot: " : "", why ? why : "");
++	env_set_ulong("bootcount", why || !count_boots ? 0 : count + 1);
+ 	return why;
+ }
+ 
+@@ -205,7 +234,7 @@ int board_late_init(void)
+ 	ofnode node = ofnode_path("/pimento");
+ 	void __iomem *func1;
+ 	const char *why;
+-	int held = 0;
++	int held = 0, stock;
+ 
+ 	env_set_ulong("ramsize_mb", gd->ram_size >> 20);
+ 	hub_net_setup();
+@@ -225,7 +254,12 @@ int board_late_init(void)
+ 	env_set_ulong("pair", held);
+ 	printf("Pair:  %s\n", held ? "held" : "released");
+ 
+-	why = hub_fastboot_reason(held);
++	stock = hub_stock_kernel();
++	if (stock) {
++		/* the stock U-Boot's bootargs (and mem=): its kernel has fixed partitions */
++		env_set("mtdparts_linux", NULL);
++	}
++	why = hub_fastboot_reason(held, !stock);
+ 	env_set("fbreason", why);
+ 	/* red while Pair is held, green otherwise; bootcmd shows fastboot as amber */
+ 	hub_light(held, !held);
+diff --git a/include/configs/harmony-hub.h b/include/configs/harmony-hub.h
+index ed3a59ba..8816cea6 100644
+--- a/include/configs/harmony-hub.h
++++ b/include/configs/harmony-hub.h
+@@ -19,8 +19,9 @@
+  * Fastboot runs over USB, on a Hub Pro 2400 (hubnet=1, its USB is power only) over UDP on the
+  * Ethernet with an address from DHCP, asked again until a server answers; "fastboot continue"
+  * boots Linux in both. autoload=no: DHCP only takes the address, it loads no boot file.
+- * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there and writes the
+- * stock kernels over them to go back to the stock system.
++ * u-boot-ng and u-boot-env stay writable for Linux: hub_util updates U-Boot-NG there. The way back
++ * to stock keeps U-Boot-NG: the stock kernel at 0x70000 boots with the stock bootargs (no
++ * mtdparts, board_late_init) and its root stays at 0x1f0000.
+  */
+ #define CFG_EXTRA_ENV_SETTINGS \
+ 	"kernel_addr=0x9f070000\0" \
+-- 
+2.43.0
+

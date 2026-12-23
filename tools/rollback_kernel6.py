@@ -12,6 +12,13 @@ hub_util (TOOLCHAIN_VER=2017.05 LINK=static sh build/compile_all.sh util) checks
 read-only, writes them and restarts the Hub (hub_util restore). Do not cut the power until the
 Hub is back on the stock firmware: a cut write leaves a Hub that needs the serial console.
 
+A Hub with U-Boot-NG (USB recovery, install_kernel6.py --uboot-ng) keeps it: the stock kernel goes
+behind it (0x70000) and U-Boot-NG starts it with the stock boot arguments; the stock root goes where
+the stock kernel looks for it (0x1f0000). Pair held at power on then starts fastboot (USB recovery)
+instead of the stock factory reset, also on the stock firmware, and a cut write needs no serial
+console: the installer app repairs the Hub over USB. install_kernel6.py later writes the 6.18 kernel
+behind U-Boot-NG again.
+
 --factory-fresh: for a backup without data.bin/cache.bin (made by the old shell tool): the data
 and cache partitions are erased instead, and the stock firmware starts like a new Hub.
 """
@@ -175,6 +182,9 @@ def main() -> None:
             raise SystemExit("Nothing changed.")
 
     kernels = (bk / "kernel.bin").read_bytes() + (bk / "kernel2.bin").read_bytes()
+    ng = '"u-boot-ng"' in hub.run("cat /proc/mtd", check=False)
+    if ng:
+        print("U-Boot-NG (USB recovery) stays: the stock kernel goes behind it.")
 
     print("=== Stopping Harmony-NG services ===")
     # services off before copying images to RAM (/tmp) and before flash writes (CC2544 shares
@@ -209,7 +219,7 @@ def main() -> None:
     print("\n".join(ln for ln in out.splitlines() if not ln.startswith(("pid=", "boot="))))
 
     print("=== Waiting for the stock firmware ===")
-    wait_restore(hub, kv.get("pid", ""), kv.get("boot", ""), alt_hubs=alt_hubs)
+    wait_restore(hub, kv.get("pid", ""), kv.get("boot", ""), alt_hubs=alt_hubs, ubootng=ng)
 
 
 def hub_ips(hub) -> list[str]:
@@ -284,7 +294,8 @@ def restore_state(out: str) -> tuple[str, str]:
     return "not_started", last
 
 
-def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time, alt_hubs: list | None = None) -> None:
+def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time, alt_hubs: list | None = None,
+                 ubootng: bool = False) -> None:
     # The 6.18 system answers until the write ends: 16 MB of NOR take about 15 minutes (test Hub,
     # 2026-11-28).
     sleep(60)
@@ -311,10 +322,12 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time, alt_
             elif state == "restarting":
                 print(f"  written, the Hub restarts: {info}")   # no new limit: the restart must come
             elif state == "stopped":
+                fallback = ("else hold Pair while you plug the Hub in: U-Boot-NG starts fastboot (amber), and "
+                            "the installer app repairs it over USB" if ubootng else
+                            "else the serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md")
                 raise SystemExit(f"Error: hub_util restore failed or ended during the write ({info}): the flash is "
                                  "incomplete. Do not restart or unplug the Hub: run this tool again now, while the "
-                                 "6.18 system still answers (else the serial console, "
-                                 "docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                                 f"6.18 system still answers ({fallback}).")
             elif state == "not_started":
                 raise SystemExit("Error: the Hub still runs the 6.18 system: the restore did not happen "
                                  f"({info or 'no log'}). See /tmp/rb/log or run it by hand.")

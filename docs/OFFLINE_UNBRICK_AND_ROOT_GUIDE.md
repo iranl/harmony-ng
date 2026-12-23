@@ -144,7 +144,8 @@ python tools/rollback_kernel6.py 192.168.7.1 backups/<hub>-<date>
 ```
 
 The Hub is then as it was on that day. Do not cut the power until it is back: a cut write needs the
-serial console.
+serial console. A Hub with U-Boot-NG (USB recovery) keeps it on the stock firmware: there a cut write
+is repaired over USB instead (hold Pair while you plug the Hub in, then the installer app's repair).
 
 ---
 

@@ -15,7 +15,8 @@ What it does depends on what the Hub runs:
                           in the data partition (the rescue BusyBox too when it fits, else after
                           the first boot), empties /cache but its BusyBox (the 6.18 system makes
                           a new one; the kernel image is staged there), writes the 6.18 kernel
-                          and restarts.
+                          and restarts. A stock system under U-Boot-NG (the way back to stock
+                          keeps it) keeps it: the 6.18 kernel goes behind it, to 0x70000.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
@@ -117,6 +118,11 @@ STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
 STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
+# behind U-Boot-NG and its env (0x70000) up to the stock root (0x1f0000): payload/source/ubootng.h
+UBOOTNG_KERNEL_MAX = 0x1f0000 - 0x70000
+# the uImage name at the start of the stock "kernel" partition (its first 9 bytes)
+UBOOTNG_PROBE = ("k=$(grep '\"kernel\"' /proc/mtd | cut -d: -f1); "
+                 "[ -n \"$k\" ] && dd if=/dev/$k bs=1 skip=32 count=9 2>/dev/null; true")
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
 KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 # the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
@@ -466,6 +472,8 @@ class Installer:
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
+        # the stock system under U-Boot-NG (the way back to stock keeps it): the kernel goes behind it
+        self.keep_ubootng = False
         self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
 
     def same_as_hub(self) -> tuple[bool, bool]:
@@ -751,7 +759,8 @@ class Installer:
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd_if_any("kernel2")
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
-                               f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
+                               f"/tmp/k6_hub_util flash-image {'--keep-ubootng ' if self.keep_ubootng else ''}"
+                               f"{kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
                                check=False)
         except subprocess.TimeoutExpired:
             out = ""
@@ -962,8 +971,23 @@ class Installer:
                              "plugins or custom icons (or move them to a USB stick) and run this again.")
         return need
 
+    def ubootng_in_kernel(self) -> bool:
+        """The stock system runs under U-Boot-NG: the stock "kernel" partition (0x10000) starts
+        with U-Boot-NG, the stock kernel is behind it (hub_util restore keeps U-Boot-NG). The switch
+        then writes the 6.18 kernel behind it too (flash-image --keep-ubootng); it must fit before
+        the stock root (0x1f0000), which stays mounted until the restart."""
+        name = self.hub.run(UBOOTNG_PROBE, check=False)
+        if name != "U-Boot-NG":
+            return False
+        if self.flash.is_file() and self.flash.stat().st_size > UBOOTNG_KERNEL_MAX:
+            raise SystemExit(f"Error: {self.flash.name} is {self.flash.stat().st_size} bytes: behind U-Boot-NG "
+                             f"there are {UBOOTNG_KERNEL_MAX}. Nothing was changed.")
+        print("  U-Boot-NG starts this stock system: it stays, the 6.18 kernel goes behind it")
+        return True
+
     def from_stock(self) -> None:
         h = self.hub
+        self.keep_ubootng = self.ubootng_in_kernel()
         if h.run("ls /lib/firmware/csr8811-a06.psr /lib/firmware/csr8811-a08.psr "
                  "/lib/firmware/csr8811-a08-pb1.psr >/dev/null 2>&1 && echo ok; true").strip() != "ok":
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
