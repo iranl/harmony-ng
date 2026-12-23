@@ -399,6 +399,21 @@ describe('ScreenButtonList', () => {
     expect(screen.getByRole('switch', { name: 'Show the favourites grid' })).toBeChecked();
   });
 
+  it('offers the channel import on the favourites only', async () => {
+    setup(movie);
+    expect(screen.queryByRole('button', { name: 'Import channels' })).toBeNull();
+  });
+
+  it('opens the channel import from the favourites', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    setup(favorites);
+    await userEvent.click(screen.getByRole('button', { name: 'Import channels' }));
+    // no fixture device has the digit commands
+    expect(within(sheet()).getByText(/No device has the digit commands/)).toBeInTheDocument();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('says under the favourites when the slot may have more than one push sends', async () => {
     const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
     const { state } = setup(favorites, [mute]);

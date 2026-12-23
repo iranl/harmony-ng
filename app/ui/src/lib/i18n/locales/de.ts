@@ -1102,6 +1102,39 @@ const de: Catalog = {
       other: '{count} Tasten belegen',
     },
   },
+  favorites_import: {
+    open: 'Sender importieren',
+    title: 'Sender importieren',
+    message:
+      'Füge eine Senderliste ein oder wähle eine Datei. Jeder Sender wird ein Favorit, der seine Nummer sendet: eine Sequenz „Channel <Nummer>“ des Geräts, sofort auf dem Hub gespeichert.',
+    list: 'Senderliste',
+    list_hint:
+      'Ein Sender pro Zeile: Nummer, Name und optional eine Symbol-ID (dazwischen Komma, Semikolon oder Tab). M3U-Playlists mit tvg-chno gehen auch.',
+    file: 'Oder eine Datei lesen (CSV, Text, M3U)',
+    device: 'Gerät, das umschaltet',
+    enter: 'Nach der Nummer {command} senden',
+    mode: 'Favoriten',
+    append: {
+      one: 'Nach dem {count} vorhandenen Favoriten anfügen',
+      other: 'Nach den {count} vorhandenen Favoriten anfügen',
+    },
+    replace: 'Vorhandene Favoriten ersetzen',
+    preview: 'Gefundene Sender',
+    summary: {
+      one: '{count} Sender zum Importieren, {skipped} übersprungen.',
+      other: '{count} Sender zum Importieren, {skipped} übersprungen.',
+    },
+    no_number: 'Zeile {line}: keine Sendernummer',
+    too_long: 'Zeile {line}: zu viele Ziffern für eine Sequenz',
+    duplicate: 'Zeile {line}: schon aufgeführt',
+    over_limit: 'Zeile {line}: über 48 Favoriten',
+    no_device: 'Kein Gerät hat die Ziffernbefehle 0 bis 9: füge sie zuerst dem Sendergerät hinzu.',
+    nothing: 'Kein Sender der Liste kann importiert werden.',
+    submit: 'Importieren',
+    submit_count: { one: '{count} Sender importieren', other: '{count} Sender importieren' },
+    saving: 'Sequenzen werden gespeichert: {done} von {total}',
+    failed: 'Der Import brach nach {done} Sequenzen ab: {error}',
+  },
   screen_buttons: {
     add_favorite: 'Favorit hinzufügen',
     help_favorites:

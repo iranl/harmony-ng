@@ -1089,6 +1089,40 @@ const nl: Catalog = {
       other: '{count} toetsen toewijzen',
     },
   },
+  favorites_import: {
+    open: 'Zenders importeren',
+    title: 'Zenders importeren',
+    message:
+      'Plak een zenderlijst of kies een bestand. Elke zender wordt een favoriet die zijn nummer verstuurt: een reeks “Channel <nummer>” van het apparaat, meteen op de Hub opgeslagen.',
+    list: 'Zenderlijst',
+    list_hint:
+      'Eén zender per regel: nummer, naam en eventueel een pictogram-id (komma, puntkomma of tab ertussen). M3U-playlists met tvg-chno werken ook.',
+    file: 'Of lees een bestand (CSV, tekst, M3U)',
+    device: 'Apparaat dat afstemt',
+    enter: '{command} na het nummer versturen',
+    mode: 'Favorieten',
+    append: {
+      one: 'Toevoegen na de {count} bestaande favoriet',
+      other: 'Toevoegen na de {count} bestaande favorieten',
+    },
+    replace: 'Bestaande favorieten vervangen',
+    preview: 'Gevonden zenders',
+    summary: {
+      one: '{count} zender om te importeren, {skipped} overgeslagen.',
+      other: '{count} zenders om te importeren, {skipped} overgeslagen.',
+    },
+    no_number: 'Regel {line}: geen zendernummer',
+    too_long: 'Regel {line}: te veel cijfers voor één reeks',
+    duplicate: 'Regel {line}: al eerder genoemd',
+    over_limit: 'Regel {line}: voorbij 48 favorieten',
+    no_device:
+      'Geen apparaat heeft de cijferopdrachten 0 tot 9: voeg ze eerst toe aan het zenderapparaat.',
+    nothing: 'Geen zender in de lijst kan worden geïmporteerd.',
+    submit: 'Importeren',
+    submit_count: { one: '{count} zender importeren', other: '{count} zenders importeren' },
+    saving: 'Reeksen opslaan: {done} van {total}',
+    failed: 'Het importeren stopte na {done} reeksen: {error}',
+  },
   screen_buttons: {
     add_favorite: 'Favoriet toevoegen',
     help_favorites:

@@ -1077,6 +1077,39 @@ const en = {
       other: 'Bind {count} keys',
     },
   },
+  favorites_import: {
+    open: 'Import channels',
+    title: 'Import channels',
+    message:
+      'Paste a channel list or pick a file. Each channel becomes a favourite that sends its number: a sequence “Channel <number>” of the device, saved on the Hub at once.',
+    list: 'Channel list',
+    list_hint:
+      'One channel a line: number, name and optionally an icon id (comma, semicolon or tab between). M3U playlists with tvg-chno also work.',
+    file: 'Or read a file (CSV, text, M3U)',
+    device: 'Device that tunes',
+    enter: 'Send {command} after the number',
+    mode: 'Favourites',
+    append: {
+      one: 'Add after the {count} present favourite',
+      other: 'Add after the {count} present favourites',
+    },
+    replace: 'Replace the present favourites',
+    preview: 'Channels found',
+    summary: {
+      one: '{count} channel to import, {skipped} skipped.',
+      other: '{count} channels to import, {skipped} skipped.',
+    },
+    no_number: 'Line {line}: no channel number',
+    too_long: 'Line {line}: too many digits for one sequence',
+    duplicate: 'Line {line}: listed before',
+    over_limit: 'Line {line}: past the 48 favourites',
+    no_device: 'No device has the digit commands 0 to 9: add them to the channel device first.',
+    nothing: 'No channel in the list can be imported.',
+    submit: 'Import',
+    submit_count: { one: 'Import {count} channel', other: 'Import {count} channels' },
+    saving: 'Saving sequences: {done} of {total}',
+    failed: 'The import stopped after {done} sequences: {error}',
+  },
   screen_buttons: {
     add_favorite: 'Add a favourite',
     help_favorites:

@@ -1083,6 +1083,40 @@ const es: Catalog = {
       other: 'Asignar {count} teclas',
     },
   },
+  favorites_import: {
+    open: 'Importar canales',
+    title: 'Importar canales',
+    message:
+      'Pega una lista de canales o elige un archivo. Cada canal se convierte en un favorito que envía su número: una secuencia «Channel <número>» del dispositivo, guardada en el Hub enseguida.',
+    list: 'Lista de canales',
+    list_hint:
+      'Un canal por línea: número, nombre y opcionalmente un id de icono (coma, punto y coma o tabulador entre ellos). Las listas M3U con tvg-chno también sirven.',
+    file: 'O leer un archivo (CSV, texto, M3U)',
+    device: 'Dispositivo que sintoniza',
+    enter: 'Enviar {command} después del número',
+    mode: 'Favoritos',
+    append: {
+      one: 'Añadir tras el {count} favorito actual',
+      other: 'Añadir tras los {count} favoritos actuales',
+    },
+    replace: 'Sustituir los favoritos actuales',
+    preview: 'Canales encontrados',
+    summary: {
+      one: '{count} canal para importar, {skipped} omitidos.',
+      other: '{count} canales para importar, {skipped} omitidos.',
+    },
+    no_number: 'Línea {line}: sin número de canal',
+    too_long: 'Línea {line}: demasiados dígitos para una secuencia',
+    duplicate: 'Línea {line}: ya listado',
+    over_limit: 'Línea {line}: pasa de 48 favoritos',
+    no_device:
+      'Ningún dispositivo tiene los comandos de dígitos 0 a 9: añádelos antes al dispositivo de canales.',
+    nothing: 'Ningún canal de la lista se puede importar.',
+    submit: 'Importar',
+    submit_count: { one: 'Importar {count} canal', other: 'Importar {count} canales' },
+    saving: 'Guardando secuencias: {done} de {total}',
+    failed: 'La importación se detuvo tras {done} secuencias: {error}',
+  },
   screen_buttons: {
     add_favorite: 'Añadir un favorito',
     help_favorites:

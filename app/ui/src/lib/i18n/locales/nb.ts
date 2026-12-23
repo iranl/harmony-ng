@@ -1082,6 +1082,39 @@ const nb: Catalog = {
       other: 'Tilordne {count} taster',
     },
   },
+  favorites_import: {
+    open: 'Importer kanaler',
+    title: 'Importer kanaler',
+    message:
+      'Lim inn en kanalliste eller velg en fil. Hver kanal blir en favoritt som sender nummeret sitt: en sekvens «Channel <nummer>» på enheten, lagret på huben med en gang.',
+    list: 'Kanalliste',
+    list_hint:
+      'Én kanal per linje: nummer, navn og eventuelt en ikon-id (komma, semikolon eller tab mellom). M3U-spillelister med tvg-chno fungerer også.',
+    file: 'Eller les en fil (CSV, tekst, M3U)',
+    device: 'Enhet som bytter kanal',
+    enter: 'Send {command} etter nummeret',
+    mode: 'Favoritter',
+    append: {
+      one: 'Legg til etter den {count} eksisterende favoritten',
+      other: 'Legg til etter de {count} eksisterende favorittene',
+    },
+    replace: 'Erstatt de eksisterende favorittene',
+    preview: 'Kanaler funnet',
+    summary: {
+      one: '{count} kanal å importere, {skipped} hoppet over.',
+      other: '{count} kanaler å importere, {skipped} hoppet over.',
+    },
+    no_number: 'Linje {line}: ikke noe kanalnummer',
+    too_long: 'Linje {line}: for mange sifre for én sekvens',
+    duplicate: 'Linje {line}: allerede oppført',
+    over_limit: 'Linje {line}: forbi 48 favoritter',
+    no_device: 'Ingen enhet har sifferkommandoene 0 til 9: legg dem til kanalenheten først.',
+    nothing: 'Ingen kanal i listen kan importeres.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} kanal', other: 'Importer {count} kanaler' },
+    saving: 'Lagrer sekvenser: {done} av {total}',
+    failed: 'Importen stoppet etter {done} sekvenser: {error}',
+  },
   screen_buttons: {
     add_favorite: 'Legg til en favoritt',
     help_favorites:
