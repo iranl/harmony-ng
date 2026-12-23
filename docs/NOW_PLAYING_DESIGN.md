@@ -1,11 +1,11 @@
 # Now Playing and Media Sources
 
-Design document, version 0.2 (2026-12-23). Status: proposed
+Design document, version 0.3 (2026-12-23). Status: proposed
 ([discussion #359](https://github.com/Harmony-NG/harmony-ng/discussions/359); it has no roadmap
 task yet, the tasks are added to `docs/ROADMAP.md` once this is agreed). It merges the design of
 `#359`, the core contract already landed in `#944` (`device_state_media`), the remote's Now Playing
-screens in draft `#946`, and the band and folding ideas from closed `#787`. Version 0.2 takes in the
-review of `#959`.
+screens in draft `#946`, and the band and folding ideas from closed `#787`. Versions 0.2
+and 0.3 take in the two reviews of `#959`.
 
 `docs/API.md` 13.4 and 13.5 define the implemented `#944` fields. This document specifies the rest
 of the contract and the remote protocol, so the Hub firmware, the remotes, the web UI,
@@ -101,7 +101,9 @@ Rules:
 - A `shuffle`, `repeat` or `controls` of the wrong type rejects the entry, like every other field
   of 13.4.
 - **`cover` is never given out:** not in `GET /api/device-state`, the event, the snapshot, MQTT, or
-  a log line. A Home Assistant `entity_picture` carries a token in its query.
+  a log line. A Home Assistant `entity_picture` carries a token in its query. `hub_fetch` prints the
+  whole URL on stderr when it fails, so the cover helper discards that output and logs the device
+  and the error only.
 - `coverHash` is `null` from the moment `cover` changes until the new cover is ready, so a new
   title is never shown with the old cover. When the cover is ready (or `cover` becomes `null`) the
   entry is marked as changed and goes out with the next `device_state` event.
@@ -186,7 +188,7 @@ say `Next`. A catalog command therefore gets an optional field `control`:
 ### REST, WebSocket and MQTT
 
 - **`POST /api/media/control`** (`user` role): `{"device": "<id>", "control": "<Control>",
-  "value": <int?>, "action": "<action?>"}`. Without `device` it goes to the running activity's
+  "value": <int?>, "action": "<action?>", "live": <bool?>}`. Without `device` it goes to the running activity's
   selected media device (section 4), or, when none is selected, to the device its `mediaDevice`
   names (`404` when it names none).
 
@@ -198,9 +200,19 @@ say `Next`. A catalog command therefore gets an optional field `control`:
   | `503` | the plugin does not run, or the bridge is not connected |
   | `502`, `504`, `403`, `409` | a `HomeAssistant` device only, as 12.4 defines them: the integration refused, no answer in 2 s, authentication is off (12.1), the command is no longer exported |
 
+  `live` is the field of 5.1: a person's press, checked and handed on, answered at once. For a
+  `HomeAssistant` device the answer then does not wait for Home Assistant, so `502` and `504` do not
+  occur.
+- **The event** (`device_command`, section 14): `command` is the command that was sent, as for any
+  other send, and the control's name for a marked control. A new field `control` names the control.
+  The origin follows the sender: `remote` with `slot` and `button` for a hard key, `remote` with
+  `slot` and no `button` for a touch control (`0x48`), `bt_remote`, `api` or `mqtt` otherwise.
+  `hub_rf` gives `origin` and `slot` in the body, which the route takes only from the Hub itself
+  (14.2).
 - **`GET /api/media/now-playing`** (`user` role): the selection of section 4 and the whole
-  `device_state` entry of that device: `{"ok": true, "activity": "5", "device": "7", "state":
-  {...}}`; `device` and `state` are `null` when nothing is selected.
+  `device_state` entry of that device: `{"ok": true, "activity": "5", "device": "7", "position": 42,
+  "state": {...}}`; `device`, `position` and `state` are `null` when nothing is selected. `position`
+  is `elapsed` as of this answer, counted on the Hub's monotonic clock; `null` when `elapsed` is.
 - **`GET /api/media/cover/<hash>`** (`user` role): section 6.
 - **WebSocket**: the action `media_control` with the fields of the REST body and `msgId`; `user`
   role, as its REST twin. `media_watch`: section 5.
@@ -209,8 +221,8 @@ say `Next`. A catalog command therefore gets an optional field `control`:
 
 ### Hard keys
 
-One rule, for the RF remotes and the Bluetooth remote, on every screen and also on a remote without
-one. The Hub applies it, so a remote sends its keys as it does today:
+One rule, for the RF remotes and the Bluetooth remote, on every screen but a device's page, and also
+on a remote without a screen. The Hub applies it, so a remote sends its keys as it does today:
 
 - **A key the user bound keeps its binding.** "Bound" is the lookup of `POST /api/activity-key`:
   the key layer, the activity, then the map's `"-1"`, `"default"` or only entry. What works today
@@ -232,6 +244,12 @@ one. The Hub applies it, so a remote sends its keys as it does today:
   after a seek the position last asked for, so three quick presses move 30 s and not 10.
 - `VolumeUp` and `VolumeDown` repeat while held. In an activity with an AVR the volume keys are
   bound to the AVR and stay there.
+- **A key pressed on a device's page stays with that device**, as today: it runs that device's
+  command, or nothing when it has none, and never goes to the media device. On the page of the TV
+  `Play` must not start the speaker.
+- `GET /api/activity-keys` lists these keys while they would reach the media device, since their
+  press runs something then. With `detail=1` their binding is `{"kind": "media_control",
+  "deviceId": "7", "command": "Pause"}`.
 - `POST /api/activity-key` answers such a key with `kind` `media_control`, the `deviceId` and the
   control in `command`, instead of `unbound`.
 
@@ -239,7 +257,9 @@ one. The Hub applies it, so a remote sends its keys as it does today:
 favourite opens the remote's Now Playing screen, as `{"action": "sleep_timer"}` opens the Sleep
 Timer. It is sent in `RF_MSG_BUTTON_LIST_CHUNK` with `payload[24]` `0x06` (`RF_ATYPE_NOW_PLAYING`),
 only to remotes with `RF_CAP_NOW_PLAYING`, and with the Sleep Timer key's rules for hard keys and
-for older remotes.
+for older remotes. A key of the fallback layout takes one entry per activity. Both kinds share the 24
+entries of `RF_SLEEP_TRIGGERS_MAX`: the Sleep Timer keys go first, and a `now_playing` key that finds
+no room is left out with a log line.
 
 ## 4. The activity's media device
 
@@ -256,10 +276,17 @@ An activity gets an optional field, saved with `POST /api/activity-save`:
   device, no `media_watch` and no covers for its sake. An AVR is part of almost every activity, and
   with a console or the radio its state is only noise. A device whose id is `none` cannot be chosen.
 - A save that names a device that does not exist is refused (`400`). Left out, the field keeps its
-  value; `null` or `""` clears it (automatic). An import that names a device it does not bring
-  clears the field, with a log line.
+  value; `null` or `""` clears it (automatic). An import clears the field,
+  with a log line, only when the Hub does not have that device **after** the import: a Hub with Home
+  Assistant devices keeps its own ones and ignores the file's.
 - For `device-delete` a device named here counts as a reference, as `numpadDevice` does
   (`docs/API.md` 3.3): the delete is refused while an activity names the device.
+- **The editor helps with keys that are already bound.** A bound key never goes to the media device
+  (section 3), so in an activity such as "Music" the choice alone would change nothing. When the
+  user picks a `mediaDevice` and the activity itself binds `Play`, `Pause`, `Stop`, `SkipForward`,
+  `SkipBackward`, `FastForward` or `Rewind`, the editor lists those keys and offers to clear them.
+  They stay unless the user agrees. Volume keys are not in the offer: they often belong to an AVR. A
+  key bound in the fallback layout is only named, since other activities use it too.
 
 Selection (`device_state_select_now_playing()`), for the running activity:
 
@@ -277,8 +304,9 @@ Selection (`device_state_select_now_playing()`), for the running activity:
 
 The time in 2.3 is a new one per entry (`media_ms`), set only when one of those four fields
 changes. `value_ms` cannot be used: it moves with every report, so two reporters' heartbeats would
-switch the card back and forth. The selection is computed again only when an input of this rule
-changes.
+switch the card back and forth. The comparison is with the last value that was not `null`, so a
+source that polls does not become the newest only because somebody looked (section 5). The selection
+is computed again only when an input of this rule changes.
 
 A `mediaDevice` that reports no state (an IR device, `stateSource` `assumed`) is never selected: no
 card, no hard keys. `POST /api/media/control` without `device` still reaches its own commands
@@ -298,7 +326,7 @@ when somebody does.
   Hub's screen timeout is not used: with a long one the cradle's 10 s requests would count.
 - **A key**: any remote's key counts for 30 s while an activity runs, so a remote without a screen
   can use section 3's rule. The first press after a quiet time may come before the source has
-  reported; it then does nothing.
+  reported: "The gap after a quiet time" below.
 - **An app page that says so**: the WebSocket action `media_watch` with `{"active": true, "device":
   "<id>?"}` (`user` role), renewed every 60 s while the page is visible, ended by `{"active":
   false}`, by a closed connection, or after 90 s without a renewal. A connection alone never counts:
@@ -325,6 +353,36 @@ To a plugin, on its socket with `MSG_DONTWAIT`:
   `stateSource` is `ha`, with the same rules and once at each connect. Like `ha_command` it goes to
   the bridge's connection only and is no bus event.
 
+### How `hub_daemon` learns that a remote is looking
+
+Only `hub_rf` sees `RF_MSG_SYNC_REQUEST`, and `hub_daemon` sends the notices. `hub_rf` posts to the
+loopback route **`POST /api/rf/media-watch`** of `hub_daemon` (internal, as
+`POST /api/rf/status-changed`, but with no event for clients): `{"slots": [1, 3], "key": false}`.
+
+- `slots`: the slots that count as looking. Posted when the list changes and once when `hub_rf`
+  starts.
+- `key` is `true` for a key of any slot, also one that is bound to nothing, at most every 10 s. The
+  30 s count from the last such post.
+- `hub_daemon` reads the list from `hub_rf` (`GET /api/rf/media-watch`) when it starts itself. It
+  drops the list when `hub_rf` stops. Keys of the Bluetooth remote reach it already
+  (`POST /api/button-press`).
+
+### The gap after a quiet time
+
+A source that polls says `null` while nobody looks (below). Taken as it is, every pickup of the
+remote would clear the card first, and the first `Pause` would do nothing. The Hub knows that it is
+not watching such a device, so for one whose plugin declares `media_source`:
+
+- **A `null` while the device is not watched** is stored and given out as any report, but leaves the
+  selection and the session on the remotes as they were. A report of `"idle"`, `available: false`
+  or the 90 s rule ends the session, watched or not.
+- **When it becomes watched** the old session stays until the device's next report, for at most 5 s.
+  Then the report counts, `null` too.
+- **An unbound media key in that time** waits for that report, at most 3 s, and is then sent or
+  dropped by section 3. Only the last such key waits, and a held volume key as one
+  `tap`. `controls` is `null` before the report, so
+  nothing could be sent earlier without a guess.
+
 ### What a plugin declares and does
 
 - `manifest.json` gets an optional array `capabilities`. `"media_source"` in it says that the
@@ -336,7 +394,7 @@ To a plugin, on its socket with `MSG_DONTWAIT`:
 - **While not watched** a source that polls keeps its heartbeat of 30 s with `available` and
   `power`, and sends every field it no longer reads as `null`: `playing`, `title`, `artist`,
   `album`, `elapsed`, `duration`, `shuffle`, `repeat`, `cover`, `controls` (13.4 rule 2, never
-  invent state). Old metadata then cannot drive section 4.
+  invent state). The Hub bridges the gap as above.
 - **When it becomes watched** it polls at once and reports.
 - A source that is told of changes (Sonos events, a local WebSocket) may ignore `media_watch` and
   report all the time.
@@ -365,7 +423,10 @@ tracks cost a download.
    the tree's `stb_image.h` on a PC, the peak of a decode to RGB is 6.0 MB for a 1024x1024 baseline
    JPEG and 12.0 MB for a progressive one, both 4:4:4; at 1600x1600 it is 14.7 and 29.3 MB, too much
    for a 32 MB Hub. Reporters give a URL of 300 to 640 pixels where the source offers sizes. JPEG
-   has to be compiled in for this helper: `icon_pack.c` reads PNG only.
+   has to be compiled in for this helper: `icon_pack.c` reads PNG only. **One helper runs at a time
+   on the Hub**, at low priority (`nice`) and with a time limit (`RLIMIT_CPU`, 10 s to start with):
+   two progressive 1024x1024 pictures at once would need 24 MB. The others wait, and one whose
+   `cover` is no longer the current one is dropped.
 5. **Encode** as a palette PNG of at most 120x120 pixels, center-cropped, with 64 colours and, while
    it is above **8192 bytes**, with 32 and then 16. Remotes decode PNG only. Measured with Pillow on
    42 album covers of 600x600: as RGB PNG 38 of 42 are above the 16384 bytes of `RF_ICON_MAX_BYTES`;
@@ -415,9 +476,9 @@ the 16 characters of `coverHash` as the id, only to remotes with `RF_CAP_NOW_PLA
 | **`0x48`** | `RF_MSG_MEDIA_CONTROL` | Remote -> Hub (ACK'd) |
 
 A type of its own for the controls matches the rest of the protocol (`RF_MSG_HA_VALUE` beside
-`RF_MSG_HA_STATE`). On `main` everything up to `0x46` is used or reserved, and open pull requests
-take `0x47` (`#1058`) and `0x4A` to `0x4C` (`#993`), so `0x48` is the first free number. Both types
-are added to `rf_is_valid_frame()`.
+`RF_MSG_HA_STATE`). On `main` everything up to `0x47` is used or reserved. Open pull requests
+take `0x49` with the capability `payload[9]` bit `0x04` (`#1089`, a receiver's volume) and `0x4A` to
+`0x4C` (`#993`), so `0x48` is the first free number. Both types are added to `rf_is_valid_frame()`.
 
 ### `RF_MSG_NOW_PLAYING` (`0x3F`)
 
@@ -462,7 +523,11 @@ app.
   A META with the `gen` of the staging buffer shows the new text and its own fields together. A META
   with the `gen` already shown keeps the text and changes the rest: that is how new `controls` or a
   new cover travel. A TIME with another `gen` than the one shown is ACK'd and ignored.
-- **No session** is a META with state `0`. The remote clears its card.
+- **No session** is a META with state `0`. The remote clears its card, the shown text, the staging
+  buffer and both `gen` values, so the next part of any `gen` starts from nothing.
+- **After a start of `hub_rf`** the first `0x3F` to a slot is a META with state `0`, before any text.
+  `gen` starts again there while the remote kept running, and could otherwise match the one it
+  shows: it would then keep the old title for the new track.
 - **When**: a META when anything it carries changes, except that a change of state, position,
   volume, mute, shuffle or repeat alone goes as a TIME. A smooth `elapsed` sends nothing; a TIME to
   correct the clock goes out at most every 15 s while playing. At most one update a second per slot.
@@ -475,8 +540,11 @@ app.
   state goes out at its end.
 - No frame to a slot without the capability, or while a push, a blob transfer or an RF OTA to it
   runs.
-- When `RF_MSG_ACTIVITY_SYNC` names another activity or `"-1"`, the remote clears the session
-  itself.
+- **When the activity changes** the remote keeps its session until the Hub's next META. If both
+  activities select the same device, nothing differs, nothing is sent, and the card is still right;
+  otherwise the new session or state `0` follows. Only for `"-1"` in `RF_MSG_ACTIVITY_SYNC` the
+  remote clears the session itself, and the Hub forgets what that slot ACKed, so the next activity
+  gets everything.
 
 A track change is at most 6 frames, about 1 s at the 7 frames a second of `RF_PM_ACTIVE`.
 
@@ -487,6 +555,21 @@ A track change is at most 6 frames, about 1 s at the 7 frames a second of `RF_PM
 - `payload[5]`: `0` tap, or `RF_CMD_FLAG_PRESS` (`0x04`), `RF_CMD_FLAG_HOLD` (`0x08`),
   `RF_CMD_FLAG_RELEASE` (`0x10`) for a held `VolumeUp` or `VolumeDown`
 - `payload[6..9]`: `value`, 32 bits signed, little-endian; `-1` toggle; `0` for a control without one
+- `payload[10]`: an event counter, 1 to 255 and then 1 again, never 0. Every resend of one event
+  carries the same number
+
+**Tries**: 3, 300 ms each. When only the ACK was lost, the Hub gets an event twice, and a second
+`Next` or toggle would undo or double it. So the Hub keeps the last number and its status per slot:
+a repeated number is ACK'd with the same status and not run again. While the first is still being
+checked, the repeat is not answered; the ACK follows with the result. A `RF_MSG_VERSION_REPORT`
+(`remote_ui` started, its count begins again) clears the number.
+
+**The device**: 4 bytes cannot name every device, since an id may be longer. `hub_rf` keeps the full
+id of the last META it sent to the slot and compares the 4 bytes with that one's. Another device is
+answered `0x01`: the card has changed since.
+
+**The route**: `hub_rf` sends `POST /api/media/control` with the full id, `"live": true` and the slot
+(section 3), on its worker and not on the receive thread, and ACKs with what the answer says.
 
 ACK status (`payload[1]` of the ACK): `0x00` sent on (the Hub does not wait for the device), `0x01`
 no such device, `0x02` not advertised, no such command, or a value it does not take, `0x03` the
@@ -500,7 +583,9 @@ Assistant states (`POST /api/rf/ha-state`):
 
 - `hub_daemon` posts the whole answer of `GET /api/media/now-playing` to the loopback route
   **`POST /api/rf/now-playing`** (`404` through the `/api/rf/*` proxy) when it changes, at most once
-  a second, and once when `hub_daemon` starts.
+  a second, and once when `hub_daemon` starts. `position` is the one at the moment of posting.
+  `hub_rf` counts on from it with its own monotonic clock and does not read `elapsedAt`, which is
+  `null` while the Hub's clock is not set and jumps when it is.
 - `hub_rf` reads `GET /api/media/now-playing` when it starts, again every 5 s until it succeeds, and
   sends no `0x3F` before.
 - For a cover it reads the file named by `coverHash` in `/tmp/media_covers`.
@@ -543,7 +628,7 @@ artist line is left out. A larger font is a separate topic.
      (`RF_MSG_BUTTON_PRESS`). The Hub then applies the activity's bindings, so the AVR gets them
      where it should, and else the media device (section 3);
    - an optional setting, off by default, to open the screen when the session starts to play.
-   - Hard keys act as on every other screen (section 3); the touch controls always go to the device
+   - Hard keys act as on the activity screen (section 3); the touch controls always go to the device
      shown.
 3. **No device switcher in the first version.** The remote does not know the other sessions and no
    frame carries them. `mediaDevice` is the way to choose; bit `0x80` of `flags` is left free for a
@@ -554,7 +639,7 @@ artist line is left out. A larger font is a separate topic.
 ## 9. Web UI, Home Assistant and plugins
 
 - **Web UI (`app/ui`)**: the choice of the media device in the activity editor (Automatic, a device,
-  Off), and a Now Playing card on `GET /api/media/now-playing`, the `device_state` event, the cover route and
+  Off) with the offer to clear bound playback keys (section 4), and a Now Playing card on `GET /api/media/now-playing`, the `device_state` event, the cover route and
   `POST /api/media/control`. While its page is visible it sends `media_watch`.
 - **Home Assistant (`ha-harmony-ng`)**: `control` in the catalog, `SeekTo`, `Shuffle` and `Repeat`
   as new commands, and in the reports `title`, `artist`, `album`, `elapsed`, `duration`, `shuffle`,
@@ -573,7 +658,7 @@ it.
 | Phase | Scope |
 |---|---|
 | **PR 0** | This document |
-| **PR 1** | Hub core: the fields of section 2, controls and routing, hard keys, `GET /api/media/now-playing`, `mediaDevice` **with its choice in the `app/ui` activity editor**, `media_watch`, the manifest's `capabilities`. The documents below |
+| **PR 1** | Hub core: the fields of section 2, controls and routing, hard keys, `GET /api/media/now-playing`, `mediaDevice` **with its choice and the offer for bound keys in the `app/ui` activity editor**, `media_watch`, the manifest's `capabilities`. The documents below |
 | **PR 2** | Covers on the Hub: helper, cache, `GET /api/media/cover/<hash>` |
 | **PR 3** | RF: `0x3F`, `0x48`, type `3` covers, the capability bit, the card, the Now Playing screen, the `now_playing` key; `#946` rebased onto PR 1 and PR 2. Switches the feature on |
 | **PR 4** | The `app/ui` card; `ha-harmony-ng` (section 9); `sonos-upnp` (`harmony-ng-plugins#66`), which must report `controls`, `shuffle`, `repeat` and `cover`, take marked controls (it has `MuteToggle`, `ShuffleToggle` and `RepeatToggle` today, and no `SeekTo`), answer `media_watch` or say that it is told of changes, declare `media_source` and set `min_harmony_version` |
@@ -583,17 +668,25 @@ it.
 Documents that change with PR 1:
 
 - `docs/API.md` 1.2 and 10.14 (the capability), 3.3 (`mediaDevice` as a reference), activity-save,
-  `POST /api/activity-key` (`media_control`), 7.6 (`now_playing`);
+  `POST /api/activity-key` and `GET /api/activity-keys` with `detail` (`media_control`), 7.6
+  (`now_playing`);
+- 5.1 (`live` on `POST /api/media/control`), 8.1 (the MQTT action `media_control`), section 10 (the
+  WebSocket actions `media_control` and `media_watch`), 14 (`control` in `device_command`);
 - 11.5: `/api/media/now-playing` and `/api/media/cover/...` in the `user` role's `GET` row,
   `/api/media/control` in the `POST` row, `media_control` and `media_watch` in the WebSocket list;
 - 12.2 (`control`), 12.4, and `media_watch` to the bridge in 12;
 - 13.4: the new fields and `covers_dropped`; rule 8 ("Display fields do not drive anything") no
   longer holds, since `playing` and `controls` choose the media device and route its keys, though
-  still not the activity engine; the size budget: an entry with a long `cover` and `controls` is
-  about 900 bytes, so 4 fit a 4095-byte frame and 9 a plugin's datagram of 8192 bytes;
+  still not the activity engine; the size budget: an entry with all 13
+  controls, a 512-byte `cover` and 30-byte texts takes about 1000 bytes. 8 fit a plugin's datagram of
+  8192 bytes, 6 with texts at their limit, 14 with a 100-byte `cover` (measured in the review);
 - 13.5: "always all eleven" display fields becomes fifteen (`shuffle`, `repeat`, `coverHash`,
   `controls`);
-- `docs/PLUGINS.md`, `docs/openapi.yaml`, `docs/ROADMAP.md` (the tasks).
+- `docs/PLUGINS.md`, `docs/openapi.yaml`, `docs/ROADMAP.md` (the tasks). `docs/PLUGINS.md` gets the
+  rule for a report that is too long: a report holds all devices of its reporter and cannot be split,
+  so above 8192 bytes the plugin leaves out `cover` fields, the longest first, until it fits. The Hub
+  drops a longer datagram whole, today without a word, and after 90 s every device of that plugin is
+  `unknown`. It gets a log line, at most once a minute.
 
 `docs/HARMONY_RF_PROTOCOL.md` changes with PR 3.
 
@@ -607,15 +700,16 @@ The open questions of version 0.1:
 | Covers on the remote in RAM or flash | RAM (section 6) |
 | `mediaDevice` outside `deviceIds` | Allowed (section 4) |
 | Now Playing off for one activity | `"mediaDevice": "none"` (section 4) |
-| Transport keys the activity leaves unbound | They go to the selected media device; bound keys keep their binding (section 3) |
+| Transport keys the activity leaves unbound | They go to the selected media device; bound keys keep their binding, and a device page's keys stay with that device (section 3). Settled in the review of `#959` |
 | One capability or several | One, `now_playing` (section 1) |
 | Decoder on the Hub | `stb_image.h`, already in the tree, in a helper process. New: a small quantiser and a palette PNG encoder (section 6) |
 
 To measure on hardware before PR 2 and PR 3 are merged:
 
 1. The helper's peak memory on a 32 MB Hub with a 1024x1024 progressive JPEG, and whether 16 MB is
-   the right limit.
+   the right limit; the time it takes there, for the 10 s of `RLIMIT_CPU`.
 2. The time of an 8 KB cover in `RF_PM_TRANSFER` on an Elite and an Ultimate, and whether keys
    pressed meanwhile are slower.
 3. A track change with two remotes awake, and five quick skips in a row.
-4. How 64, 32 and 16 colours look on the remote's screen.
+4. How long a source that polls takes to report after a pickup, for the 5 s and 3 s of section 5.
+5. How 64, 32 and 16 colours look on the remote's screen.
