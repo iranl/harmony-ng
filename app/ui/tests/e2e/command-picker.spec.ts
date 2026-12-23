@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { activityState, fakeHub } from './fake-hub.ts';
+import { fakeHub } from './support/rf-hub.ts';
 
 /** The command picker of the button editors, with devices of several hundred commands. */
 const commands = Array.from({ length: 800 }, (_, index) => ({ name: `Code${index}` }));
@@ -20,10 +20,10 @@ const row = (page: Page, options: { name?: string; exact?: boolean; selected?: b
 const picker = (page: Page) => page.getByRole('dialog', { name: 'Choose a command' });
 
 async function openForm(page: Page): Promise<void> {
-  await fakeHub(page, activityState('1001', 2));
+  await fakeHub(page);
   await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
-  await page.goto('/#/remote');
-  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+  await page.goto('/#/settings/remotes/1/buttons');
+  await page.getByLabel('Activity', { exact: true }).selectOption('Watch TV');
   await page.getByRole('button', { name: 'Add a button' }).click();
 }
 
@@ -71,7 +71,7 @@ test.describe('on a desktop', () => {
     await expect(row(page)).toHaveText([/Only7\s*Bedroom device 7/]);
     await page.keyboard.press('Enter');
     await expect(picker(page)).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'New button' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New on-screen button' })).toBeVisible();
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveAccessibleName('Command Bedroom device 7 › Only7');
 
