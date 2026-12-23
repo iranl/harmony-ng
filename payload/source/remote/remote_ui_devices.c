@@ -639,19 +639,18 @@ void render_now_playing_bar(void) {
     int inner = h - (dur > 0 ? 6 : 2), ty = y + 1 + (inner - 2 * f->height) / 2;
     int left = x + 10, right = x + w - 11;
 
-    /* The level over the sound mode, behind a hairline */
+    /* The level over the sound mode, behind a hairline; either one alone sits in the middle */
     int lw = g_receiver.shown ? receiver_level_width(f) : 0;
-    if (lw) {
+    if (lw || (g_receiver.shown && g_receiver.mode[0])) {
         char mode[32] = "";
-        int cell = lw, most = w * 2 / 5;
+        int cell = lw, most = w * 2 / 5, mid = y + 1 + (inner - f->height) / 2;
         if (g_receiver.mode[0]) {
             fb_fit_text_aa(mode, sizeof(mode), g_receiver.mode, f, most);
             int mw = fb_text_width_aa(mode, f);
             if (mw > cell) cell = mw;
         }
-        int ly = mode[0] ? ty : y + 1 + (inner - f->height) / 2;
-        draw_receiver_level(right, ly + f->height / 2, f);
-        if (mode[0]) fb_draw_text_aa(right - fb_text_width_aa(mode, f), ty + f->height, mode, RGB_TEXT_MUTED, f);
+        draw_receiver_level(right, (mode[0] ? ty : mid) + f->height / 2, f);
+        if (mode[0]) fb_draw_text_aa(right - fb_text_width_aa(mode, f), lw ? ty + f->height : mid, mode, RGB_TEXT_MUTED, f);
         right -= cell + 8;
         fb_fill_rect(right, ty + 3, 1, 2 * f->height - 6, fb_mix(RGB_CARD_BORDER, RGB_TEXT_MUTED, 8));
         right -= 8;
