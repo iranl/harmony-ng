@@ -625,6 +625,21 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Sending...", "Sende...", "Envoi...", "Verzenden...", "Enviando...", "Invio...", "שולח..." },
     /* STR_FIX_NO_LIST: the Hub answered, but its list of single fixes did not come */
     { "The list of fixes could not be loaded", "Die Liste konnte nicht geladen werden", "La liste n'a pas pu etre chargee", "De lijst kon niet worden geladen", "No se pudo cargar la lista", "Impossibile caricare l'elenco", "לא ניתן היה לטעון את הרשימה" },
+    /* STR_HA_AWAY: the Hub's Home Assistant bridge is not connected */
+    { "Home Assistant not connected", "Home Assistant nicht verbunden", "Home Assistant non connecte",
+      "Home Assistant niet verbonden", "Home Assistant no conectado", "Home Assistant non connesso",
+      "Home Assistant לא מחובר" },
+    /* STR_HA_NOT_SENT: the Hub refused a value */
+    { "Not sent", "Nicht gesendet", "Non envoye", "Niet verzonden", "No enviado", "Non inviato", "לא נשלח" },
+    /* STR_HOME_ASSISTANT: the device list's row for the Home Assistant devices */
+    { "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant",
+      "Home Assistant", "Home Assistant" },
+    /* STR_HA_BY_AREA: shows the Home Assistant groups by area */
+    { "Group by area", "Nach Bereich", "Par piece", "Per ruimte", "Por zona", "Per area", "קיבוץ לפי אזור" },
+    /* STR_HA_BY_DOMAIN: shows the Home Assistant groups by domain (the default) */
+    { "Group by type", "Nach Typ", "Par type", "Per type", "Por tipo", "Per tipo", "קיבוץ לפי סוג" },
+    /* STR_HA_NO_AREA: the group of the devices without an area */
+    { "No area", "Kein Bereich", "Sans piece", "Geen ruimte", "Sin zona", "Nessuna area", "ללא אזור" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

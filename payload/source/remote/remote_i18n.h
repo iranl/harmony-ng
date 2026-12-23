@@ -365,6 +365,12 @@ typedef enum {
     STR_FIX_UNKNOWN,
     STR_FIX_SENDING,
     STR_FIX_NO_LIST,
+    STR_HA_AWAY,
+    STR_HA_NOT_SENT,
+    STR_HOME_ASSISTANT,
+    STR_HA_BY_AREA,
+    STR_HA_BY_DOMAIN,
+    STR_HA_NO_AREA,
     STR_COUNT
 } remote_str_id_t;
 

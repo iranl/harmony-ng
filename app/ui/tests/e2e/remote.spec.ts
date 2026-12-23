@@ -4,6 +4,7 @@ import {
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
+import { pickCommand } from './support/pick-command.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
 const cards = (page: Page) => page.getByRole('list', { name: 'Activities' });
@@ -533,7 +534,7 @@ test('edits the on-screen buttons of the running activity and saves them to the 
   await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
   await editor.getByRole('button', { name: 'Add a button' }).click();
   const sheet = page.getByRole('dialog', { name: 'New button' });
-  await sheet.getByLabel('Command').selectOption('PowerToggle');
+  await pickCommand(sheet, 'PowerToggle');
   await sheet.getByLabel('Label').fill('TV power');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await editor.getByRole('button', { name: 'Save to the Hub' }).click();
@@ -568,8 +569,7 @@ test('gives a keypad key another device in the editor, saves it, and the keypad 
   );
   await keys.getByRole('button', { name: /^Volume up/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
-  await sheet.getByLabel('Target device').selectOption('Living Room TV');
-  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await pickCommand(sheet, 'VolumeUp', 'Living Room TV');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
     'Living Room TV › VolumeUp · changed here',
@@ -597,8 +597,7 @@ test('gives Menu an MQTT command under a caption, saves it, and the key shows an
   const keys = page.getByRole('list', { name: 'Keypad keys' });
   await keys.getByRole('button', { name: /^Menu/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Key: Menu' });
-  await sheet.getByLabel('Target device').selectOption('Set-top Box');
-  await sheet.getByLabel('Command').selectOption('TVGuide');
+  await pickCommand(sheet, 'TVGuide', 'Set-top Box');
   await sheet.getByLabel('Label').fill('TV guide');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(keys.getByRole('button', { name: /^Menu/ })).toContainText(

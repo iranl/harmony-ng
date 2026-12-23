@@ -41,6 +41,7 @@ describe('DevicesScreen', () => {
       'Media Player State unknown · Example Stream-1 · 2 commands Bluetooth',
       'Receiver Example AV-1 · 2 commands Network · IR',
       'Lamp 1 command Home Assistant',
+      'Hidden devices (1)',
     ]);
     expect(rows[0]).toHaveAttribute('href', '#/devices/2001');
     // The stored keyword's icon, as the remote draws it: a TV, then a light for Home Assistant.
@@ -53,6 +54,23 @@ describe('DevicesScreen', () => {
     renderScreen();
 
     expect(within(await deviceList()).queryByText('Projector')).toBeNull();
+  });
+
+  it('ends the list with a row to the hidden devices, for every role, but not in search results', async () => {
+    renderScreen(devicesTab(), 'user');
+
+    const row = within(await deviceList()).getByRole('link', { name: 'Hidden devices (1)' });
+    expect(row).toHaveAttribute('href', '#/devices/hidden');
+
+    await userEvent.type(screen.getByRole('searchbox'), 'TV');
+    expect(screen.queryByRole('link', { name: /Hidden devices/ })).toBeNull();
+  });
+
+  it('has no such row when no device is hidden', async () => {
+    renderScreen(devicesTab(inventoryFixture.devices.filter((d) => !d.hideInDevicesTab)));
+    await deviceList();
+
+    expect(screen.queryByRole('link', { name: /Hidden devices/ })).toBeNull();
   });
 
   it('marks a device hidden on the remote with an eye-slash pill, and no other', async () => {
@@ -76,7 +94,13 @@ describe('DevicesScreen', () => {
       devicesTab(inventoryFixture.devices.map((d) => ({ ...d, hideInDevicesTab: true }))),
     );
 
-    expect(await screen.findByText(/All devices are hidden from this tab/)).toBeTruthy();
+    expect(
+      await screen.findByText(/All devices are hidden from this tab. Clear "Hide in Devices" in/),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Hidden devices (5)' })).toHaveAttribute(
+      'href',
+      '#/devices/hidden',
+    );
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
@@ -88,6 +112,7 @@ describe('DevicesScreen', () => {
       'href',
       '#/devices/new',
     );
+    expect(screen.queryByRole('link', { name: /Hidden devices/ })).toBeNull();
   });
 
   it('opens the device wizard from the round "+"', async () => {
@@ -178,9 +203,11 @@ describe('DevicesScreen', () => {
     renderScreen();
     await deviceList();
 
-    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    await userEvent.type(screen.getByRole('searchbox'), 'projector');
 
-    expect(screen.getByText('No device or command matches "zzz".')).toBeTruthy();
+    expect(screen.getByText('No device or command matches "projector".')).toBeTruthy();
+    // It may be a hidden one: the way to them stays.
+    expect(screen.getByRole('link', { name: 'Hidden devices (1)' })).toBeTruthy();
   });
 
   it('keeps the commands found but cannot send them while the Hub is out of reach', async () => {
@@ -349,6 +376,7 @@ describe('DevicesScreen', () => {
       expect.stringContaining('Receiver'),
       expect.stringContaining('Media Player'),
       expect.stringContaining('Lamp'),
+      expect.stringContaining('Hidden devices'),
     ]);
   });
 

@@ -167,6 +167,7 @@ bool ui_link_panel_dismiss(void);
 void render_page_indicator(int page, int pages);
 /* The first page of the browser can be drawn without opening it. */
 void render_device_list(bool preview);
+void render_device_parent(void);
 /* The home layout: the Settings choice, or the theme's when it is "theme". Drawing
    and touch handling place activities with these. */
 bool home_layout_is_grid(void);
@@ -207,6 +208,12 @@ void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
+/* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
+ * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
+void ha_slider_touch_down(int x, int y);
+bool ha_slider_touch_move(int x, int y);
+bool ha_slider_touch_up(int x);
+void ha_slider_touch_cancel(void); /* the touch ended with the screen off: nothing goes out */
 /* Returns true if the given button/row is currently held down, writing the repeat pulse count. */
 bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out);
 /* Draws a crisp held-state border and pulsing repeat dots inside a button/row rectangle. */
@@ -298,7 +305,16 @@ int activity_list_count(void);
  * it, else "Tap again to confirm" */
 const char *activity_confirm_prompt(void);
 int browser_item_count(void);
+int device_list_count(void);
+bool device_browser_in_sub(void);
+/* The command index of the Home Assistant select whose options the device page shows, or -1 */
+int browser_options_cmd(void);
+int browser_geom_key(void);
+int device_list_parent_row(void);
+int device_list_parent_scroll(void);
 const rf_dev_cmd_t *browser_cmd(int n);
+/* How many rows the row n takes: a Home Assistant slider two, one tall card */
+int browser_row_span(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
 int browser_row_height(void);
 int browser_page_size(void);
@@ -308,11 +324,13 @@ void open_device_browser(void);
 void open_device_from_card(int dev);
 ui_view_t device_browser_parent(void);
 void device_browser_back(void);
+void device_browser_settle(void);
 /* One screen back, for the Back key and a left-to-right swipe; false when there is nowhere to go */
 bool ui_go_back(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
 bool device_browser_ok_confirm(void);
+void device_browser_activate_at(int n, int x);
 
 void trigger_activity_switch(const char *target_id, const char *target_name);
 void trigger_activity_switch_external(const char *id, const char *name);

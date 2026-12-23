@@ -956,7 +956,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
   update and are not turned off. If that has not happened 10 minutes after the services started, or
   at the start after three starts without it, the Hub puts the previous programs, scripts and
-  settings back and starts them. Changes made to the settings during the trial are lost then: a
+  settings back and starts them. So it does at a start that cannot put every new file in place
+  (2.3). Changes made to the settings during the trial are lost then: a
   setting that was added goes, an access token or account that was removed and a password that was
   changed are valid as before, and a Bluetooth host or remote paired meanwhile has to be paired
   again. The running activity and the record of the apps on the remotes stay, and the remotes get
@@ -977,7 +978,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `update_rolled_back` is there after the Hub went back, until an update succeeds:
   `{"version": "4.0.3", "to": "4.0.2", "reason": "hub_daemon"}`. `version` is the one that did not
   work, `to` the one that runs again, `reason` the service that was not up, `restarts` (one kept
-  restarting) or `starts` (three starts without success). `version` is still offered
+  restarting), `starts` (three starts without success) or `files` (not every new file could be put
+  in place). `version` is still offered
   (`update_available`): a client should say what happened rather than offer it as new.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
@@ -1091,6 +1093,13 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   place. When a file cannot be written (flash full), or the power is cut before the renames, the
   installed programs stay. A cut during the renames is finished at the next start, before any
   service starts (`/data/harmony/finish_install.sh`, from the list `/data/harmony/install_switch`).
+  When a file still cannot take its place at that start, the Hub puts the previous programs back
+  (2.1, going back by itself), except for an update installed during the trial of another one. When
+  it cannot do that, or nothing was kept to go back to, no Hub service starts on the mix of new and
+  old programs, nor on the old programs with settings of the new version: only the network and SSH
+  do, `/tmp/harmony-init.log` says so, and the next start tries again. Not covered: a new file that
+  is damaged on flash after others took their place, when nothing was kept to go back to. The mix
+  starts then, until the update runs again.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
@@ -4506,7 +4515,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   setting then stays (also through the remote's settings backup and a save of the remote settings)
   until a later start can give the keys, and no new config version is made. An older map with its
   activities at the top level gets an `"activities"` object first.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. On the page of a `HomeAssistant` device they act the same, but a `slider` or a `select` shows its name and value without an icon (HARMONY_RF_PROTOCOL.md 5.3). When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
@@ -6412,7 +6421,7 @@ catalog (12.2), the exported devices with the rules for the other writers and th
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
 `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote that does not report
-`RF_CAP_HA_DEVICES` (12.3 "Remotes"; `remote_ui` follows in its own change), and a change of
+`RF_CAP_HA_DEVICES` (12.3 "Remotes"; the touchscreen remotes' `remote_ui` does), and a change of
 them alone asks for a sync only when a remote takes them. The fixed `value` of 4.6 and
 the key maps (12.4 "Fixed values in bindings") is implemented too. The capability `ha_bridge`
 (`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work

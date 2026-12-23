@@ -5,6 +5,7 @@
 #include "remote_fb.h"
 #include "remote_transition.h"
 #include "remote_config.h"
+#include "remote_ha.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -134,7 +135,7 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
             if (running && ui_pressed(x, ry, FB_WIDTH, row_h))
                 ui_row(x + 8, ry, FB_WIDTH - 16, row_h, false, true, false);
             char dpath[128] = {0};
-            bool has_icon = resolve_device_icon(d->icon_id, d->icon, d->name, d->id, dpath, sizeof(dpath)) &&
+            bool has_icon = resolve_device_icon_ha(d->icon_id, d->icon, d->name, d->id, remote_ha_group(act->devs[i]), dpath, sizeof(dpath)) &&
                             blit_png_file(x + 12, ry + (row_h - HERO_DEVICE_ICON)/2, HERO_DEVICE_ICON, HERO_DEVICE_ICON, dpath);
             int tx = x + (has_icon ? 49 : 16);
             ui_label(tx, ry, x + FB_WIDTH - (running ? 22 : 16) - tx, row_h, d->name,
