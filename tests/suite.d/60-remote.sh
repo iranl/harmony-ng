@@ -2,7 +2,7 @@
 
 . "$SCRIPT_DIR/remote_test_srcs.sh"
 
-# Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
+# Suspend gates, the reboot decision after leaving the cradle and per power source, the last look before a suspend,
 # SIGUSR2 and a clock step (power thread on the mock; no helper, exec or clock change on the host)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_power_paths" \
     "$SCRIPT_DIR/test_remote_power_paths.c" "${REMOTE_TEST_SRCS[@]}" \
@@ -72,7 +72,8 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits
+# leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits,
+# the Restart remote page follows the power source
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
     -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action,--wrap=blit_png_file -lpthread -lm

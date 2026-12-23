@@ -183,8 +183,8 @@ and from then on 300 s before the next one.
   else, so getting there proves the libraries and, with `-z now`, every symbol), writes every
   file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
-  `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
-  battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
+  `<target>.bak`. It then reboots on external power (cradle, USB port or wall charger), and
+  restarts `remote_ui` in place on battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
   `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
   later shared-library updates leave alone; installing a static build removes it). When
   `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
@@ -222,7 +222,7 @@ event log on flash for that case.
 | `SUSPEND_ENTER` | Right before the kernel is asked to sleep |
 | `SUSPEND_RETURN` | After the resume: `slept_ms`, `awake_ms` (time spent going in and coming out), `wakeup_event` (`key`, `alarm`, `touch`, `lowbatt`, `none`), or the error |
 | `KLOG` | After every resume: the newest lines the kernel printed since the last one (the board's pin dump is left out) |
-| `POWER` | The power source changed (battery, usb, cradle) |
+| `POWER` | The power source changed (battery, usb, usb_charge, cradle, wall_adapter) |
 | `HEARTBEAT` | Every 5 minutes awake, and after a resume |
 | `EXIT` / `CRASH` | A clean stop, or a crash signal |
 
@@ -525,7 +525,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
 
 USB Ethernet and SSH need no setting: they start when the remote boots on USB power (see "Recovery").
-On a cradle or USB power, Restart remote reboots the device. On battery it restarts `remote_ui` because a hardware reset on battery would switch the remote off.
+On external power (the cradle, a computer's USB port or a wall charger), Restart remote reboots the device. On battery it restarts only `remote_ui`, because a hardware reset on battery would switch the remote off; the confirmation says so.
 
 ### 6. Updates
 The page shows the remote's version (`Remote SW`), whether the Hub offers a newer one (`Hub Image: <version> [READY]` or `[UP TO DATE]`) and the battery level.

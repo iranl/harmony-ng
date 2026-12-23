@@ -9,6 +9,8 @@
  *  3. Back and Cancel return focus to the row that opened the child page.
  *  4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
  *     and the prompt that names the Select key fits on the notice's one line in every language.
+ *  5. The Restart remote page says on battery that the restart is not a full one, on external power
+ *     (a wall charger too) that it takes a few seconds; both fit in every language.
  *
  * Linked with --wrap for text, row and key drawing and settings actions.
  */
@@ -326,6 +328,52 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
     }
 }
 
+static void put_power_source(const char *source) {
+    const char *md = getenv("HARMONY_MOCK_DIR");
+    char p[400];
+    snprintf(p, sizeof(p), "%s/sysfs/powersource", md && md[0] ? md : "/tmp/harmony_mock");
+    FILE *f = fopen(p, "w");
+    if (!f) {
+        printf("[-] cannot write %s\n", p);
+        s_fail = 1;
+        return;
+    }
+    fputs(source, f);
+    fclose(f);
+}
+
+static bool drawn(const char *text) {
+    for (int i = 0; i < s_boxes; i++)
+        if (strcmp(s_box[i].text, text) == 0) return true;
+    return false;
+}
+
+static void check_restart_page(void) {
+    static const struct { const char *source; bool full; } sources[] = {
+        {"battery", false}, {"cradle", true}, {"usb", true}, {"wall_adapter", true},
+    };
+    remote_lang_t lang_was = g_language;
+    int failed = s_fail;
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
+        put_power_source(sources[i].source);
+        for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+            g_language = (remote_lang_t)lang;
+            draw_page(SETTINGS_VIEW_REBOOT);
+            check_text(SETTINGS_VIEW_REBOOT, g_language);
+            if (remote_lang_is_rtl()) continue; /* drawn in visual order: only the fit is checked */
+            bool full = drawn(tr(STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS));
+            bool partial = drawn(tr(STR_DETAIL_BATTERY_NO_FULL_RESTART));
+            if (full != sources[i].full || partial == sources[i].full) {
+                printf("[-] %s, %s: Restart remote page says full=%d partial=%d\n", remote_lang_code(g_language),
+                       sources[i].source, full, partial);
+                s_fail = 1;
+            }
+        }
+    }
+    g_language = lang_was;
+    if (s_fail == failed) printf("[+] Restart remote page: says on battery that it is no full restart, on every other source not\n");
+}
+
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
@@ -381,6 +429,9 @@ int main(void) {
         printf("[-] Navigation keys: prompt fits %d, TOUCH page rows %d\n", keys_fit, get_settings_sub_count());
         s_fail = 1;
     }
+
+    /* 5. The Restart remote page follows the power source */
+    check_restart_page();
 
     if (s_fail) {
         printf("[-] test_remote_settings_screens: FAILED\n");
