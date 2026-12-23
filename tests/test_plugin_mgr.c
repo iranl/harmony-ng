@@ -269,6 +269,9 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [\"zigbee\"]}", "does not provide" },
         /* the reporter name of Home Assistant state reports (docs/API.md 13.4) */
         { "{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\"}", "reserved" },
+        /* a remote plugin package (docs/REMOTE_PLUGINS.md) goes through /api/remote-plugins */
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"target\": \"remote\"}", "for the screen remotes" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"target\": 1}", "for the screen remotes" },
     };
     for (size_t i = 0; i < sizeof(bad_manifests) / sizeof(bad_manifests[0]); i++) {
         make_src("ok", "1", "exec sleep 300");
@@ -475,6 +478,27 @@ int main(void) {
     plugin_mgr_uninstall("abiany");
     unlink("/tmp/test_abi.tar.gz");
     printf("[+] Plugin platform gate: other platform refused at install and start, matching one installed.\n");
+
+    /* The marketplace lists entries of this kind of box (the host build is v4, a Hub): its own
+     * platform, "any", or another Hub platform (shown as not installable); never a Linux-only one
+     * (harmony-ng-plugins#80) */
+    {
+        static const struct { const char *json; int listed; } cases[] = {
+            { "{\"id\": \"a\"}", 1 },
+            { "{\"id\": \"a\", \"platform\": \"v4\"}", 1 },
+            { "{\"id\": \"a\", \"platform\": \"any\"}", 1 },
+            { "{\"id\": \"a\", \"platform\": \"v4-time64\"}", 1 },
+            { "{\"id\": \"a\", \"platform\": \"linux-arm64\"}", 0 },
+            { "{\"id\": \"a\", \"platform\": \"linux-x86_64\"}", 0 },
+            { "{\"id\": \"a\", \"platform\": \"v40\"}", 0 },
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            cJSON *e = cJSON_Parse(cases[i].json);
+            assert(e && plugin_mgr_platform_listed(e) == cases[i].listed);
+            cJSON_Delete(e);
+        }
+    }
+    printf("[+] Marketplace: entries for another kind of box are not listed.\n");
 
     /* 3. Archives that write outside the unpack directory, or link, are refused before the
      * unpack. Python writes the entries: tar drops '../' when it packs. A hard link is

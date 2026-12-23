@@ -9,12 +9,22 @@
 #include "bt_reply.h"
 #include "bt_cmd.h"
 #include "bt_identity.h"
+#include "bt_instance.h"
+#include "bt_paths.h"
+
+/* bt_state.h gives this instance's paths; the tests' fake BTstack leaves these to the defaults */
+#ifndef BT_HOSTS_UP_FILE
+#define BT_HOSTS_UP_FILE BT_LEGACY_HOSTS_UP_FILE
+#endif
+#ifndef HOST_TARGET_FILE
+#define HOST_TARGET_FILE BT_LEGACY_HOST_TARGET
+#endif
 #include "../atomic_file.h"
 #include "../net_device.h"
 
-/* Hosts connected right now, kept in /tmp: after a hub_btstack restart (deploy, crash) the same
- * hosts are reconnected, not only the activity's. Gone after a reboot. */
-#define BT_HOSTS_UP_FILE "/tmp/hub_btstack_hosts_up"
+/* Hosts connected right now, kept in /tmp (BT_HOSTS_UP_FILE, bt_state.h): after a hub_btstack
+ * restart (deploy, crash) the same hosts are reconnected, not only the activity's. Gone after a
+ * reboot. */
 static uint8_t s_hosts_before[MAX_HOST_CONNS][6];
 static int s_hosts_before_n;
 static bool s_hosts_restore_done;
@@ -23,9 +33,6 @@ static int s_hosts_saved_n = -1;
 
 #include "bt_wake_key.h"
 
-#ifndef HOST_TARGET_FILE
-#define HOST_TARGET_FILE "/data/harmony/bthid_host_target"
-#endif
 #ifndef DEVICES_FILE
 #define DEVICES_FILE "/data/harmony/config/devices.json"
 #endif
@@ -172,7 +179,11 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
         unlink(BT_PROFILES_FILE);
         return;
     }
-    if (atomic_file_write_str(BT_PROFILES_FILE, out) != 0) log_msg("Could not save " BT_PROFILES_FILE);
+    if (atomic_file_write_str(BT_PROFILES_FILE, out) != 0) {
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "Could not save %s", BT_PROFILES_FILE);
+        log_msg(emsg);
+    }
 }
 
 bool is_any_host_connected(void) {
@@ -362,12 +373,14 @@ void update_bthid_status(void) {
     cJSON_Delete(root);
     if (!out) return;
 
-    FILE *f = fopen(BTHID_STATUS_FILE ".new", "w");
+    char tmp[128];
+    bt_path_ext(tmp, sizeof(tmp), BTHID_STATUS_FILE, ".new");
+    FILE *f = fopen(tmp, "w");
     if (f) {
         fputs(out, f);
         fputc('\n', f);
         fclose(f);
-        rename(BTHID_STATUS_FILE ".new", BTHID_STATUS_FILE);
+        rename(tmp, BTHID_STATUS_FILE);
     }
     free(out);
 }
@@ -377,6 +390,20 @@ void update_status(const char *state_str) {
     bt_status_view_t v;
     memset(&v, 0, sizeof(v));
     v.pid = (int)getpid();
+    char roles[64];
+    if (bt_instance_multi()) {
+        v.instance = bt_instance_id();
+        v.hci = bt_instance_hci();
+        bt_instance_roles(roles, sizeof(roles));
+        v.roles = roles;
+        v.manufacturer = -1;
+        if (g_hci_inited && hci_get_state() == HCI_STATE_WORKING) {
+            bd_addr_t la;
+            gap_local_bd_addr(la);
+            snprintf(v.local_addr, sizeof(v.local_addr), "%s", bd_addr_to_str(la));
+            v.manufacturer = (int)hci_get_manufacturer();
+        }
+    }
     v.state = state_str;
     snprintf(v.target, sizeof(v.target), "%s", bd_addr_to_str(remote_device.addr));
     v.last_button = g_last_btn;
@@ -433,16 +460,20 @@ void update_status(const char *state_str) {
     bt_reply_links(links, v.nhosts);
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
-    FILE *f = fopen(STATUS_FILE ".new", "w");
+    char tmp[128];
+    bt_path_ext(tmp, sizeof(tmp), STATUS_FILE, ".new");
+    FILE *f = fopen(tmp, "w");
     if (f) {
         bt_status_write(f, &v);
-        if (fclose(f) == 0) rename(STATUS_FILE ".new", STATUS_FILE);
-        else unlink(STATUS_FILE ".new");
+        if (fclose(f) == 0) rename(tmp, STATUS_FILE);
+        else unlink(tmp);
     }
     update_bthid_status();
 }
 
 int get_pinned_target(bd_addr_t addr) {
+    /* another adapter's hub_btstack has the BLE remote (bt_instance.h) */
+    if (!bt_instance_owns_ble_remote()) return 0;
     FILE *f = fopen(TARGET_FILE, "r");
     if (!f) f = fopen(MAP_FILE, "r");
     if (!f) return 0;
@@ -479,7 +510,10 @@ int get_pinned_host_target(bd_addr_t addr) {
                 char mac[18];
                 strncpy(mac, p, 17);
                 mac[17] = 0;
-                if (parse_bd_addr(mac, addr) && !is_null_bd_addr(addr)) return 1;
+                /* devices.json lists every adapter's hosts; the default host file is this
+                 * instance's own */
+                if (parse_bd_addr(mac, addr) && !is_null_bd_addr(addr) &&
+                    (fi == 0 || bt_instance_owns_host_addr(addr))) return 1;
             }
         }
     }
@@ -1046,7 +1080,7 @@ bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t o
                         cJSON *jaddr = cJSON_GetObjectItemCaseSensitive(dev, "bdaddr");
                         int dev_bt = (jtype && cJSON_IsString(jtype) && strcasecmp(jtype->valuestring, "BT") == 0) ||
                                      (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
-                        if (dev_bt &&
+                        if (dev_bt && bt_instance_owns_device(dev) &&
                             jaddr && cJSON_IsString(jaddr) && parse_bd_addr(jaddr->valuestring, out) && !is_null_bd_addr(out)) {
                             found = true;
                         }
@@ -1100,6 +1134,8 @@ void init_known_hosts(void) {
                             cJSON *ja = cJSON_GetObjectItemCaseSensitive(item, "bdaddr");
                             if (!ja) ja = cJSON_GetObjectItemCaseSensitive(item, "btHost");
                             cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+                            /* a host of another adapter's hub_btstack (bt_instance.h) */
+                            if (!bt_instance_owns_device(item)) continue;
                             if (ja && cJSON_IsString(ja) && ja->valuestring[0]) {
                                 bd_addr_t ba;
                                 if (parse_bd_addr(ja->valuestring, ba)) {
@@ -1448,12 +1484,14 @@ void write_scan_results(bool scanning) {
     cJSON_Delete(root);
     if (!out) return;
 
-    FILE *f = fopen(SCAN_RESULT_FILE ".tmp", "w");
+    char tmp[128];
+    bt_path_ext(tmp, sizeof(tmp), SCAN_RESULT_FILE, ".tmp");
+    FILE *f = fopen(tmp, "w");
     if (f) {
         fputs(out, f);
         fputc('\n', f);
         fclose(f);
-        rename(SCAN_RESULT_FILE ".tmp", SCAN_RESULT_FILE);
+        rename(tmp, SCAN_RESULT_FILE);
     }
     free(out);
 }
@@ -1578,7 +1616,11 @@ void start_user_pair(const char *addr_str) {
 
     char tline[32];
     snprintf(tline, sizeof(tline), "%s\n", addr_str);
-    if (atomic_file_write_str(TARGET_FILE, tline) != 0) log_msg("Could not save " TARGET_FILE);
+    if (atomic_file_write_str(TARGET_FILE, tline) != 0) {
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "Could not save %s", TARGET_FILE);
+        log_msg(emsg);
+    }
 
     g_user_scan_active = false;
     btstack_run_loop_remove_timer(&reconnect_timer);

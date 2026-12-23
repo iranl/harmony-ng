@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { RfOtaState, RfSlot, RfStatus } from './types';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
 import {
+  NO_OTA_TRACK,
   ackPercent,
+  followOta,
   batteryReport,
   hasAddress,
   isRemote,
@@ -147,5 +149,60 @@ describe('rf-status', () => {
       pendingPushTarget({ ...rfStatusFixture, sync_pending: true, sync_pending_slot: 9 }),
     ).toBe(0);
     expect(pendingPushTarget({ ...rfStatusStoppedFixture, sync_pending: true })).toBeNull();
+  });
+
+  describe('followOta', () => {
+    const at = (ota: Partial<RfOtaState>, slot: Partial<RfSlot>): RfStatus => ({
+      ...withOta(ota),
+      slots: [{ ...ultimate, ...slot }, companion],
+    });
+    const sending = at(
+      { in_progress: true, status: 1, slot: 1, sent_chunks: 9000, total_chunks: 9736 },
+      { ota_available: true, sw_version: '4.0.0' },
+    );
+
+    it('ends as done when the remote reports its new version, whatever the chunk count', () => {
+      // The Elite of 2026-12-21: no read saw "installing" alone, and 9733 of 9736 chunks.
+      let track = followOta(NO_OTA_TRACK, sending, 1);
+      expect(track).toEqual({ slot: 1, outcome: null });
+      track = followOta(
+        track,
+        at(
+          { in_progress: false, status: 2, slot: 1, sent_chunks: 9733, total_chunks: 9736 },
+          { ota_available: false, sw_version: '4.0.1' },
+        ),
+        2,
+      );
+      expect(track).toEqual({
+        slot: 0,
+        outcome: { kind: 'done', slot: 1, version: '4.0.1', at: 2 },
+      });
+      // Later idle reads keep the outcome.
+      expect(followOta(track, at({}, { ota_available: false }), 3)).toBe(track);
+    });
+
+    it('ends as stopped when the update is still offered', () => {
+      const track = followOta(
+        followOta(NO_OTA_TRACK, sending, 1),
+        at({}, { ota_available: true }),
+        2,
+      );
+      expect(track).toEqual({ slot: 0, outcome: { kind: 'stopped', slot: 1 } });
+    });
+
+    it('leaves a failure to the status, and starts over with the next update', () => {
+      const failed = followOta(
+        followOta(NO_OTA_TRACK, sending, 1),
+        at({ status: -1, slot: 1, error: 'Low battery' }, { ota_available: true }),
+        2,
+      );
+      expect(failed).toEqual(NO_OTA_TRACK);
+      const stopped = { slot: 0, outcome: { kind: 'stopped', slot: 1 } } as const;
+      expect(followOta(stopped, sending, 3)).toEqual({ slot: 1, outcome: null });
+    });
+
+    it('concludes nothing without an update seen under way', () => {
+      expect(followOta(NO_OTA_TRACK, at({}, { ota_available: false }), 1)).toBe(NO_OTA_TRACK);
+    });
   });
 });

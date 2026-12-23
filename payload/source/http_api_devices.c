@@ -17,6 +17,7 @@
 #include "utf8_cut.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_icon.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
 #include "net_device.h"
@@ -80,7 +81,8 @@ static uint8_t device_ir_ports(const char *dev_id) {
         else if (jid && cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
         if (strcmp(id, dev_id) != 0) continue;
         cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_ALL) ports = (uint8_t)cp->valueint;
+        /* the Hub's outputs only: a code sent as it is never goes to a remote (IR_PORT_REMOTE) */
+        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_VALID) ports = (uint8_t)(cp->valueint & IR_PORT_ALL);
         break;
     }
     config_store_release(&snap);
@@ -342,14 +344,14 @@ static int device_net_fields_valid(const cJSON *p) {
     return 1;
 }
 
-/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
 /* The port used: 0 or none means the default of the scheme (443 with TLS, else 80) */
 static int net_effective_port(const cJSON *port, int tls) {
     int v = cJSON_IsNumber(port) ? port->valueint : 0;
     return v > 0 ? v : (tls ? 443 : 80);
 }
 
-static int net_address_changes(const cJSON *p, const cJSON *dev) {
+/* A body field of the connection (netHost, netPort, netTls) differs from the stored one */
+int net_address_changes(const cJSON *p, const cJSON *dev) {
     const cJSON *nt = cJSON_GetObjectItemCaseSensitive(p, "netTls");
     int old_tls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "netTls"));
     int new_tls = nt ? cJSON_IsTrue(nt) : old_tls;
@@ -1230,6 +1232,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                           * (roadmap 1.4) or of hub_btstack (6.9) */
         cJSON *raw_value = NULL; /* "value" as given: a Home Assistant slider or select takes it (12.4) */
         int origin = HA_ORIGIN_API, origin_slot = 0;
+        char origin_button[64] = "";
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1307,8 +1310,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
             if (jval && !cJSON_IsNull(jval)) raw_value = cJSON_Duplicate(jval, 1);
 
-            /* hub_rf's and hub_btstack's sends over this route: the origin of a Home Assistant
-             * command follows the sender (12.4), and only a Hub process on loopback names one */
+            /* hub_rf's and hub_btstack's sends over this route: the origin follows the sender
+             * (12.4, 14.2), and only a Hub process on loopback names one */
             const char *jorig = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "origin"));
             char peer[64] = "";
             if (jorig && get_client_ip(client_fd, peer, sizeof(peer)) == 0 &&
@@ -1320,6 +1323,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                  * (12.4 "Fixed values in bindings"). Any other command ignores it and the key is
                  * sent, as from the key channel: no plugin value, no 400 for a text. */
                 if (origin == HA_ORIGIN_REMOTE || origin == HA_ORIGIN_BT_REMOTE) {
+                    utf8_copy(origin_button, sizeof(origin_button),
+                              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "button")));
                     has_value = 0;
                     bad_value = 0;
                     value = HW_VALUE_NONE;
@@ -1369,6 +1374,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             ha_send_ctx_t hctx;
             ha_ctx_init(&hctx, origin);
             hctx.slot = origin_slot;
+            hctx.button = origin_button;
             hctx.value = raw_value;
             hctx.value_not_int = bad_value;
             /* a single tap waits for the integration's result (12.4); everything else, a live
@@ -2049,7 +2055,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddStringToObject(found_dev, "model", (j_model && cJSON_IsString(j_model)) ? j_model->valuestring : "");
                     int init_is_plugin = plugin_mgr_device_plugin_id(p, NULL, 0);
                     if (!init_is_plugin && !net_device_kind(p)) {
-                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_ALL ? cp_val : IR_PORT_ALL);
+                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_VALID ? cp_val : IR_PORT_ALL);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     /* before the Home Assistant devices, which stay last (API.md 12.3) */
@@ -2438,9 +2444,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (arr) {
                         /* refused below, before the device is stored */
                         if (!bad_msg[0]) cmd_scripts_check(arr, stored_cmds, bad_msg, sizeof(bad_msg));
+                        if (!bad_msg[0]) {
+                            const cJSON *ci_chk = NULL;
+                            cJSON_ArrayForEach(ci_chk, arr) {
+                                if (cJSON_IsObject(ci_chk) && !cmd_icon_request_ok(ci_chk)) {
+                                    snprintf(bad_msg, sizeof(bad_msg), "icon must be a valid icon name (1-63 chars: letters, digits, _, -, .), or null / \"\" to remove it");
+                                    break;
+                                }
+                            }
+                        }
                         cmd_ids_keep_stored(found_dev, arr, stored_cmds);
                         cmd_ranges_keep_stored(arr, stored_cmds);
                         cmd_ir_alt_keep_stored(arr, stored_cmds);
+                        cmd_icons_keep_stored(arr, stored_cmds);
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
                         cJSON_AddItemToObject(found_dev, "commands", arr);
                     }

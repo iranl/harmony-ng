@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionStatus } from '../../lib/services/session.svelte';
 import type { UserRole } from '../../lib/services/types';
+import { mockHubHttp } from '../../test/mock-hub-http';
 import SettingsScreen from './SettingsScreen.svelte';
 
 function renderScreen(
@@ -24,6 +25,7 @@ describe('SettingsScreen', () => {
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
       [
         'hub',
+        'updates',
         'remotes',
         'bluetooth',
         'integrations',
@@ -37,7 +39,7 @@ describe('SettingsScreen', () => {
         'app',
       ].map((id) => `#/settings/${id}`),
     );
-    expect(links[7]).toHaveTextContent('Users and access');
+    expect(links[8]).toHaveTextContent('Users and access');
   });
 
   it.each<[SessionStatus, string | null, string]>([
@@ -67,7 +69,7 @@ describe('SettingsScreen', () => {
   it('marks the admin-only pages for a signed-in admin', () => {
     const list = renderScreen('signed-in', 'alice', 'admin');
 
-    expect(hrefs(list)).toHaveLength(12);
+    expect(hrefs(list)).toHaveLength(13);
     expect(list.getByRole('link', { name: /^Network/ })).toHaveTextContent('Admin');
     expect(list.getByRole('link', { name: /^Custom icons/ })).toHaveTextContent('Admin');
     expect(list.getByRole('link', { name: /^Users and access/ })).not.toHaveTextContent('Admin');
@@ -77,7 +79,7 @@ describe('SettingsScreen', () => {
   it('marks nothing when sign-in is off, as everybody is admin', () => {
     const list = renderScreen('open', 'admin', 'admin');
 
-    expect(hrefs(list)).toHaveLength(12);
+    expect(hrefs(list)).toHaveLength(13);
     expect(list.queryByText('Admin')).toBeNull();
   });
 
@@ -115,5 +117,34 @@ describe('SettingsScreen', () => {
 
     await rerender({ session, status: { lines: {}, load, connected: true } });
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides network setup and absent RF/BT sections on generic Linux', async () => {
+    const http = mockHubHttp(
+      async (path: string) => {
+        if (path === '/api/system-info') {
+          return {
+            ok: true,
+            platform: 'linux',
+            capabilities: { ir_tx: false, ir_rx: true, rf: false, bt: false },
+          };
+        }
+        return {};
+      },
+      async () => ({}),
+    );
+    render(SettingsScreen, {
+      session: { status: 'open', username: null, role: 'admin' },
+      status: { lines: {}, load: vi.fn(), connected: true },
+      http,
+    });
+    const list = within(screen.getByRole('list', { name: 'Settings' }));
+
+    await vi.waitFor(() => {
+      expect(list.queryByRole('link', { name: /^Network/ })).toBeNull();
+      expect(list.queryByRole('link', { name: /^Remotes/ })).toBeNull();
+      expect(list.queryByRole('link', { name: /^Bluetooth/ })).toBeNull();
+    });
+    expect(list.getByRole('link', { name: /^System/ })).toBeInTheDocument();
   });
 });

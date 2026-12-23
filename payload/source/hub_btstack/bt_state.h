@@ -20,6 +20,7 @@
 #include <arpa/inet.h>
 
 #include "../bt_sockets.h"
+#include "bt_paths.h"
 #include "btstack_config.h"
 #include "btstack.h"
 #include "btstack_event.h"
@@ -48,25 +49,66 @@
 extern "C" {
 #endif
 
-#define PID_FILE            "/tmp/hub_btstack.pid"
-#define STATUS_FILE         "/tmp/hub_btstack_status.json"
-#define LOG_FILE            "/tmp/hub-btstack.log"
+/* This instance's files (bt_paths.h): the default instance's are the paths of the single-adapter
+ * Hub; a test can give its own by defining the name first */
+#ifndef PID_FILE
+#define PID_FILE            bt_path(BT_P_PID)
+#endif
+#ifndef STATUS_FILE
+#define STATUS_FILE         bt_path(BT_P_STATUS)
+#endif
+#ifndef LOG_FILE
+#define LOG_FILE            bt_path(BT_P_LOG)
+#endif
 #define DAEMON_PORT         8089
-#define BT_EVENT_FILE       "/tmp/bt_remote_events.log"
+#ifndef BT_EVENT_FILE
+#define BT_EVENT_FILE       bt_path(BT_P_EVENTS)
+#endif
 #define MAP_FILE            "/data/harmony/bt_remote_map.json"
 #define CURRENT_ACT_FILE    "/data/harmony/current_activity"
-#define TARGET_FILE         "/data/harmony/bt_remote_target"
-#define TLV_DB_PATH         "/data/harmony/btstack_keys.tlv"
+#ifndef TARGET_FILE
+#define TARGET_FILE         bt_path(BT_P_TARGET)
+#endif
+#ifndef TLV_DB_PATH
+#define TLV_DB_PATH         bt_path(BT_P_TLV_DB)
+#endif
 #define DEBUG_LOG_CONFIG    "/data/harmony/debug_logging.conf"
 #define BT_DEBUG_FLAG       "/data/harmony/bt_remote_debug"
 
-#define CMD_FILE            "/tmp/hub_btstack_cmd"
-#define CMD_SOCK            HUB_BTSTACK_SOCK /* ../bt_sockets.h, shared with hub_daemon */
-#define SCAN_RESULT_FILE    "/tmp/hub_btstack_scan.json"
-#define BTHID_FIFO          "/tmp/bthid_input"
-#define BTHID_STATUS_FILE   "/tmp/bthid_status"
+#ifndef CMD_FILE
+#define CMD_FILE            bt_path(BT_P_CMD_FILE)
+#endif
+#ifndef CMD_SOCK
+#define CMD_SOCK            bt_path(BT_P_CMD_SOCK) /* HUB_BTSTACK_SOCK (../bt_sockets.h) for the default */
+#endif
+#ifndef SCAN_RESULT_FILE
+#define SCAN_RESULT_FILE    bt_path(BT_P_SCAN)
+#endif
+#ifndef BTHID_FIFO
+#define BTHID_FIFO          bt_path(BT_P_BTHID_FIFO)
+#endif
+#ifndef BTHID_STATUS_FILE
+#define BTHID_STATUS_FILE   bt_path(BT_P_BTHID_STATUS)
+#endif
 /* "AA:BB:CC:DD:EE:FF ps3" per host paired with a profile other than the keyboard */
-#define BT_PROFILES_FILE    "/data/harmony/bt_host_profiles"
+#ifndef BT_PROFILES_FILE
+#define BT_PROFILES_FILE    bt_path(BT_P_PROFILES)
+#endif
+#ifndef HOST_TARGET_FILE
+#define HOST_TARGET_FILE    bt_path(BT_P_HOST_TARGET)
+#endif
+#ifndef BT_HOSTS_UP_FILE
+#define BT_HOSTS_UP_FILE    bt_path(BT_P_HOSTS_UP)
+#endif
+#ifndef BT_PENDING_PAIR_FILE
+#define BT_PENDING_PAIR_FILE bt_path(BT_P_PENDING_PAIR)
+#endif
+#ifndef BT_BD_ADDR_FILE
+#define BT_BD_ADDR_FILE     bt_path(BT_P_BD_ADDR)
+#endif
+#ifndef KEY_TRACE_LOG
+#define KEY_TRACE_LOG       bt_path(BT_P_KEY_TRACE)
+#endif
 #define LOG_MAX_BYTES       65536
 
 #define TLV_TAG_HOGD ((((uint32_t)'H') << 24) | (((uint32_t)'O') << 16) | (((uint32_t)'G') << 8) | 'D')
@@ -116,6 +158,8 @@ typedef struct {
 
 /* Shared Globals */
 extern app_state_t app_state;
+/* hci_init has run: before it BTstack has no hci_stack, and hci_get_state() reads through NULL */
+extern bool g_hci_inited;
 extern le_device_addr_t remote_device;
 extern hci_con_handle_t connection_handle;
 extern uint16_t hids_cid;

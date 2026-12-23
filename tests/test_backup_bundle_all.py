@@ -102,18 +102,21 @@ def main():
         write(os.path.join(d, "ethernet.conf"), "ETH_ENABLED=1\n")
         write(os.path.join(d, "bt_remote_map.json"), json.dumps({"remote": {"name": "BT"}, "activities": {}}))
         write(os.path.join(d, "web_remote_layouts.json"), json.dumps({"layouts": {}}))
+        with open(os.path.join(d, "btstack_keys.bin"), "wb") as f:
+            f.write(b"stale-bin")
         with open(os.path.join(d, "btstack_keys.tlv"), "wb") as f:
             f.write(b"\x01\x02\x03keys")
         write(os.path.join(d, "bt_host_profiles"), "00:11:22:33:44:03 ps3\n")
 
-        st, bundle = hub.http_get("/export/bundle")
+        st, bundle = hub.http_get("/export/bundle?secrets=1")
         check(st == 200 and isinstance(bundle, dict), "bundle exported", str(st))
         bundle = bundle if isinstance(bundle, dict) else {}
         for n in range(1, 7):
             check(isinstance(bundle.get("remote_slot%d_map" % n), dict), "slot %d map in the bundle" % n)
         check(bundle.get("rf_slot_map") == "1 4 3 2 5 6\n", "slot table exported as text", repr(bundle.get("rf_slot_map")))
         check(bundle.get("hub_id") == "20130507121425-002126\n", "hub_id exported as text", repr(bundle.get("hub_id")))
-        check(bool(bundle.get("btstack_keys")), "Bluetooth keys in the bundle")
+        check(bundle.get("btstack_keys") == base64.b64encode(b"\x01\x02\x03keys").decode(),
+              "Bluetooth keys exported from .tlv before .bin", repr(bundle.get("btstack_keys")))
         check(bundle.get("bt_host_profiles") == "00:11:22:33:44:03 ps3\n", "Bluetooth host profiles exported as text",
               repr(bundle.get("bt_host_profiles")))
 
@@ -149,6 +152,16 @@ def main():
         rf.close()
         with open(os.path.join(d, "hub_id")) as f:
             check(f.read() == "20130507121425-002126\n", "a cut numeric hub_id is not restored")
+
+        # Bluetooth keys from a bundle exported before b64_encode() padded with '=': 'A' instead,
+        # which decodes to 1 or 2 zero bytes after the last entry; the restored file is the exported one
+        tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
+        old_keys = dict(old)
+        old_keys["btstack_keys"] = base64.b64encode(tlv).decode().replace("=", "A")
+        st, r = hub.http_post("/import", {"target": "bundle", "payload": old_keys}, timeout=15)
+        check(st == 200, "bundle with old Bluetooth keys imported", "%s %s" % (st, r))
+        with open(os.path.join(d, "btstack_keys.tlv"), "rb") as f:
+            check(f.read() == tlv, "old Bluetooth keys restored without the extra zero byte")
 
     reports = [f for f in os.listdir(log_dir) if f.startswith("asan")]
     detail = ""

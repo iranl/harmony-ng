@@ -7,8 +7,8 @@
  *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
  *     and tapping a gap must never activate a neighbouring item.
  *  3. Back and Cancel return focus to the row that opened the child page.
- *  4. Turning Physical Button Nav on shows a notice with the keys that drive the screen, which fits
- *     on the notice's one line in every language; turning it off shows none.
+ *  4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
+ *     and the prompt that names the Select key fits on the notice's one line in every language.
  *
  * Linked with --wrap for text, row and key drawing and settings actions.
  */
@@ -19,6 +19,7 @@
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf.h"
 #include "remote/remote_rf_ota.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_input.h"
@@ -82,7 +83,24 @@ static const char *page_name(int v) {
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
+/* The images a page asks for (linked with --wrap=blit_png_file): the rows' icons */
+bool __real_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
+static char s_image[32][160];
+static int s_images;
+bool __wrap_blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath) {
+    if (s_images < 32) snprintf(s_image[s_images++], sizeof(s_image[0]), "%s", filepath ? filepath : "");
+    return __real_blit_png_file(dst_x, dst_y, target_w, target_h, filepath);
+}
+
+static int image_requests(const char *name) {
+    int n = 0;
+    for (int i = 0; i < s_images; i++)
+        if (strstr(s_image[i], name)) n++;
+    return n;
+}
+
 static void draw_page(int page) {
+    s_images = 0;
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = (settings_subview_t)page;
     g_selected_sub_item = 0;
@@ -176,19 +194,43 @@ static void check_settings_layout(void) {
         }
         g_font_size = RF_FONT_NORMAL;
         theme_apply_font_size(g_font_size);
-        for (int original = 0; original <= 1; original++) {
-            g_theme.footer_navigation = original;
-            for (int activities = 0; activities <= 1; activities++) {
-                g_home_key_activities = original ? !activities : activities;
-                g_original_home_activities = original ? activities : !activities;
-                draw_page(SETTINGS_VIEW_TOUCH);
-                check_text(SETTINGS_VIEW_TOUCH, g_language);
-                expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-                s_boxes = 0;
-                render_key_hint();
-                expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+        /* The capacitive keys are named as printed: Activities and Devices on the Elite family (and
+         * when the skin is unknown), a star and a house on every other skin */
+        const uint8_t skins[] = { 0, RF_SKIN_ELITE, RF_SKIN_950, RF_SKIN_PRO_2400, RF_SKIN_ULTIMATE,
+                                  RF_SKIN_ULTIMATE_ONE, RF_SKIN_ULTIMATE_HOME_A, RF_SKIN_ULTIMATE_HOME_B, 0x63 };
+        for (size_t k = 0; k < sizeof(skins); k++) {
+            g_remote_skin_id = skins[k];
+            const bool printed = k < 4;
+            for (int original = 0; original <= 1; original++) {
+                g_theme.footer_navigation = original;
+                for (int activities = 0; activities <= 1; activities++) {
+                    g_home_key_activities = original ? !activities : activities;
+                    g_original_home_activities = original ? activities : !activities;
+                    draw_page(SETTINGS_VIEW_TOUCH);
+                    check_text(SETTINGS_VIEW_TOUCH, g_language);
+                    /* Classic: the Touch keys row asks for the Devices icon too; the last row for the
+                     * Devices icon on the Elite family, the house on the others */
+                    const int devices = image_requests("footer/devices.png"), house = image_requests("footer/wiihome.png");
+                    if (devices != (printed ? 2 : 1) || house != (printed ? 0 : 1)) {
+                        printf("[-] skin 0x%02X: the Touch page asks for %d Devices and %d house icons\n",
+                               skins[k], devices, house);
+                        s_fail = 1;
+                    }
+                    expect_text(tr(printed ? STR_DEVICES_KEY : STR_HOME_KEY));
+                    expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
+                    s_boxes = 0;
+                    render_key_hint();
+                    expect_text(tr(printed ? STR_KEY_HINT_ACTIVITIES : STR_KEY_HINT_STAR));
+                    expect_text(tr(activities ? (printed ? STR_KEY_HINT_DEVICES_ACTIVITIES : STR_KEY_HINT_HOME_ACTIVITIES)
+                                              : (printed ? STR_KEY_HINT_DEVICES : STR_KEY_HINT_HOME_DEVICES)));
+                    const char *menu = tr(original ? (printed ? STR_ORIGINAL_MENU_HINT : STR_ORIGINAL_MENU_HINT_STAR)
+                                                   : (printed ? STR_KEY_HINT_MENU : STR_KEY_HINT_MENU_STAR));
+                    /* a hint wider than the row wraps onto two lines, two texts here (the Hebrew Original one) */
+                    if (fb_text_width_aa(menu, g_theme.font_main_base) <= 216) expect_text(menu);
+                }
             }
         }
+        g_remote_skin_id = 0;
         g_theme.footer_navigation = false;
         g_original_home_activities = true;
         g_home_key_activities = false;
@@ -317,30 +359,26 @@ int main(void) {
     }
     if (!s_fail) printf("[+] Settings pages: Cancel and Back restore focus and clear pending actions\n");
 
-    /* 4. Turning Physical Button Nav on names the keys that drive the screen; turning it off does not */
+    /* 4. The navigation keys are set per activity at the Hub: the TOUCH page has no switch for them,
+     * and the prompt that names the Select key fits on one line in every language */
     bool keys_fit = true;
     for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
-        const char *keys = tr_lang(STR_NOTICE_PHYSICAL_NAV_KEYS, (remote_lang_t)lang);
-        int w = fb_text_width_aa(keys, &g_font_main);
-        if (w > FB_WIDTH - 8 || strlen(keys) >= sizeof(g_notice_msg)) {
-            printf("[-] %s: the Physical Button Nav notice is %d px, %zu bytes (%d px, %zu bytes fit)\n",
-                   remote_lang_code((remote_lang_t)lang), w, strlen(keys), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
+        char prompt[96];
+        snprintf(prompt, sizeof(prompt), tr_lang(STR_PRESS_KEY_TO_CONFIRM, (remote_lang_t)lang), nav_key_label(0x0FF3));
+        int w = fb_text_width_aa(prompt, &g_font_main);
+        if (w > FB_WIDTH - 8 || strlen(prompt) >= sizeof(g_notice_msg)) {
+            printf("[-] %s: \"%s\" is %d px, %zu bytes (%d px, %zu bytes fit)\n", remote_lang_code((remote_lang_t)lang),
+                   prompt, w, strlen(prompt), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
             keys_fit = false;
         }
     }
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    g_physical_nav_enabled = false;
-    show_notice(NULL, 0);
-    __real_execute_settings_action(3);
-    bool on_ok = g_physical_nav_enabled && g_notice_until_ms > 0 && strcmp(g_notice_msg, tr(STR_NOTICE_PHYSICAL_NAV_KEYS)) == 0;
-    show_notice(NULL, 0);
-    __real_execute_settings_action(3);
-    bool off_ok = !g_physical_nav_enabled && g_notice_until_ms == 0;
-    if (keys_fit && on_ok && off_ok) {
-        printf("[+] Physical Button Nav: turning it on shows the keys that drive the screen, on one line in every language\n");
+    bool rows_ok = get_settings_sub_count() == 5;
+    if (keys_fit && rows_ok) {
+        printf("[+] Navigation keys: no switch on the TOUCH page, the Select key prompt fits in every language\n");
     } else {
-        printf("[-] Physical Button Nav notice: fits %d, shown when turned on %d, none when turned off %d\n", keys_fit, on_ok, off_ok);
+        printf("[-] Navigation keys: prompt fits %d, TOUCH page rows %d\n", keys_fit, get_settings_sub_count());
         s_fail = 1;
     }
 

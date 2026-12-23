@@ -224,7 +224,11 @@ describe('PluginsScreen, marketplace', () => {
 
     expect(gets(http)).toContain('/api/plugins/marketplace');
     const tv = screen.getByRole('article', { name: 'Demo TV' });
-    expect(within(tv).getByRole('button', { name: 'Update to v1.3.0' })).toBeEnabled();
+    // Plugins update from the Updates screen, after the Hub.
+    expect(within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates' })).toHaveAttribute(
+      'href',
+      '#/settings/updates',
+    );
     expect(within(tv).getByRole('link', { name: 'Documentation' })).toHaveAttribute(
       'href',
       'https://example.com/plugins/demo-tv',

@@ -3,6 +3,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import HubImage from '../../lib/components/HubImage.svelte';
   import Progress from '../../lib/components/Progress.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import TextField from '../../lib/components/TextField.svelte';
@@ -284,7 +285,7 @@
       <div class="icon-list">
         {#each icons as icon (icon.filename)}
           <div class="icon-row">
-            <img src={icon.url} alt={icon.filename} width="40" height="40" loading="lazy" />
+            <HubImage src={icon.url} alt={icon.filename} size={40} />
             <div class="icon-info">
               <span class="icon-name">{icon.filename}</span>
               <span class="muted">{(icon.size / 1024).toFixed(1)} KB</span>

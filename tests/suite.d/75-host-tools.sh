@@ -18,3 +18,14 @@ python3 "$SCRIPT_DIR/test_migrate_stock_timezone.py"
 python3 "$SCRIPT_DIR/test_ssh_host_keys.py"
 # build/check_fallback_modules.py: the modules of the previous root file system load in a new kernel
 python3 "$SCRIPT_DIR/test_check_fallback_modules.py"
+# scripts/package_installer.py: the portable installer archives (fake Python archive and app)
+python3 "$SCRIPT_DIR/test_package_installer.py"
+# scripts/generate_release_notes.py: the Install links, and the length GitHub accepts
+python3 "$SCRIPT_DIR/test_release_notes_install.py"
+python3 "$SCRIPT_DIR/test_release_notes_length.py"
+# scripts/update_ca_bundle.py: the curated CA bundle
+python3 "$SCRIPT_DIR/test_ca_bundle.py"
+# tools/harmony_firmware.py: which 7-Zip unpacks the remote firmware's icons
+python3 "$SCRIPT_DIR/test_harmony_firmware_7z.py"
+# remote/setup_remote.py: the remote's address checked on the right adapter, driver errors (issue #483)
+python3 "$SCRIPT_DIR/test_setup_remote_issue_483.py"

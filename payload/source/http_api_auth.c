@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "http_auth.h"
+#include "http_oidc.h"
+#include "oidc_claims.h"
 #include "http_util.h"
 #include "sha256.h"
 #include "http_api_ota.h"
@@ -98,6 +100,19 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
                  "{\"version\":1,\"session_ttl_seconds\":%d,\"session_sliding\":false,\"pat_expires\":false}",
                  AUTH_SESSION_TTL);
         cJSON_AddRawToObject(resp, "lifecycle", lifecycle);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* GET /api/auth/providers: the ways to log in besides a password (open: the login dialog
+     * asks before anyone is logged in) */
+    if (strcmp(clean_path, "/api/auth/providers") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON *list = cJSON_AddArrayToObject(resp, "providers");
+        http_oidc_add_provider(list);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -314,6 +329,13 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         }
         char owner[MAX_USERNAME_LEN] = {0};
         http_auth_check_request(req, client_ip, method, owner, sizeof(owner));
+        /* A token belongs to an account in users.json and ends with it; an OpenID Connect login
+         * has none, so its token would never be valid */
+        if (oidc_is_account_name(owner)) {
+            send_json_error(client_fd, 409, "Access tokens need a local account: sign in with a password to create one");
+            close(client_fd);
+            return 1;
+        }
         cJSON *params = parse_request_params(body);
         /* Copied: the reply is built after params is freed, and the name pointed into it */
         char tname[64] = "Personal Access Token";

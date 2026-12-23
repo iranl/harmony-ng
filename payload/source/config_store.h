@@ -6,12 +6,24 @@
 #include "cJSON.h"
 
 /* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
- * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones) */
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones). A host build may raise
+ * these with -D in its EXTRA_CFLAGS (harmony-ng-linux's build.sh does); a config with more, restored
+ * onto a Hub, keeps only the first ones. */
+#ifndef MAX_IR_DEVICES
 #define MAX_IR_DEVICES 96
+#endif
+#ifndef MAX_IR_COMMANDS
 #define MAX_IR_COMMANDS 512
+#endif
+#ifndef MAX_ACTIVITIES
 #define MAX_ACTIVITIES 24
+#endif
+#ifndef MAX_ACTIVITY_STEPS
 #define MAX_ACTIVITY_STEPS 64
+#endif
+#ifndef MAX_INPUT_TARGETS
 #define MAX_INPUT_TARGETS 8
+#endif
 
 #define BT_TEXT_FIFO "/tmp/bthid_input"
 
@@ -120,6 +132,7 @@ struct hub_settings {
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
+    int auto_update_check;          /* the Hub checks for a new release once a day (default: 1) */
     int custom_icon_max_bytes;      /* 0 = flash default (16 KB); USB-mode override (4 KB..256 KB) */
     int custom_icon_max_count;      /* 0 = flash default (128); USB-mode override (16..2048) */
     int custom_icon_max_total_bytes;/* 0 = flash default (512 KB); USB-mode override (128 KB..64 MB) */

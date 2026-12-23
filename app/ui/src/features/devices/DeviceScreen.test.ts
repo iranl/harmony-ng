@@ -11,12 +11,14 @@ import { haCombinedFixture, haLightsFixture } from '../../test/fixtures/haDevice
 import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
+import type { WindowSizeClass } from '../shell/window-size.svelte';
 
 function renderDevice(
   hash: string,
-  { role = 'user', tab = devicesTab() } = {} as {
+  { role = 'user', tab = devicesTab(), size = 'compact' } = {} as {
     role?: UserRole;
     tab?: ReturnType<typeof devicesTab>;
+    size?: WindowSizeClass;
   },
 ) {
   window.history.replaceState(null, '', hash);
@@ -28,6 +30,7 @@ function renderDevice(
     session: { role },
     sender: tab.sender,
     http: tab.http as unknown as HubHttpClient,
+    windowSize: { current: size, destroy: () => {} },
   });
   return { ...tab, rerender };
 }
@@ -58,6 +61,17 @@ describe('DeviceScreen', () => {
     // The same tab of the other device, as a page of its own. The shell leaves the focus on the
     // field, so the arrows of a closed select go on through the devices.
     expect(navigate).toHaveBeenCalledWith('/devices/2004/commands', { keepFocus: true });
+  });
+
+  it.each([255, 256])('says what a remote shows of a device of %i commands', async (count) => {
+    const commands = Array.from({ length: count }, (_, n) => ({ name: `C${n}`, keyCode: 'x' }));
+    renderDevice('#/devices/3096/commands', {
+      tab: devicesTab([{ id: '3096', name: 'Big', type: 'IR', commands }]),
+    });
+    await commandList();
+    const notice = /^Big has 256 commands\. .* shows only the first 255, unless you choose/;
+    if (count > 255) expect(await screen.findByText(notice)).toBeVisible();
+    else expect(document.querySelector('.banner')).toBeNull();
   });
 
   it('lists a hidden device while it is the one shown', async () => {
@@ -173,6 +187,32 @@ describe('DeviceScreen', () => {
         .getAllByRole('listitem')
         .map((chip) => chip.textContent?.trim()),
     ).toEqual(['On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App']);
+  });
+
+  it('shows how far a cover is open', async () => {
+    const tab = devicesTab([
+      { id: '3200', name: 'Blind', type: 'HomeAssistant', group: 'cover', commands: [] },
+    ]);
+    tab.hub.deviceStates = {
+      '3200': {
+        device: '3200',
+        source: 'ha',
+        available: true,
+        power: 'unknown',
+        input: null,
+        level: 0.37,
+        since: null,
+        age: null,
+      },
+    };
+    renderDevice('#/devices/3200', { tab });
+
+    const strip = await screen.findByRole('list', { name: 'Device state' });
+    expect(
+      within(strip)
+        .getAllByRole('listitem')
+        .map((chip) => chip.textContent?.trim()),
+    ).toEqual(['Open', '37%']);
   });
 
   it('follows the state the Hub pushes, and shows none without a source', async () => {
@@ -473,12 +513,31 @@ describe('DeviceScreen', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/settings'));
   });
 
-  it('shows no settings to the user role', async () => {
-    renderDevice('#/devices/2001');
-    await screen.findByRole('heading', { name: 'TV' });
+  it('names the settings under the tabs on an expanded window, not in the top bar', async () => {
+    renderDevice('#/devices/2001', { role: 'admin', size: 'expanded' });
 
+    const link = await screen.findByRole('link', { name: 'Device settings' });
+    expect(link).toHaveAttribute('href', '#/devices/2001/settings');
     expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
+    // Reading order: the picker, its tabs, then the settings.
+    const tabs = screen.getByRole('tablist', { name: 'Device views' });
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(
+      screen.getByRole('combobox', { name: 'Device' }).compareDocumentPosition(tabs) & following,
+    ).toBeTruthy();
+    expect(tabs.compareDocumentPosition(link) & following).toBeTruthy();
   });
+
+  it.each(['compact', 'expanded'] as const)(
+    'shows no settings to the user role (%s)',
+    async (size) => {
+      renderDevice('#/devices/2001', { size });
+      await screen.findByRole('heading', { name: 'TV' });
+
+      expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Device settings' })).toBeNull();
+    },
+  );
 
   it('sends every command of the device from Send all, and stops when the sheet closes', async () => {
     const { http } = renderDevice('#/devices/2001/commands');

@@ -5,6 +5,7 @@
   numbers written as text must not stop the whole migration;
 - a stock DeviceList.json without ActivityList.json migrates the devices and warns;
 - a failed migration leaves nothing in --dest and says why on stderr;
+- a bundle downloaded without its passwords and keys says so;
 - a bundle with unreadable Bluetooth link keys says so instead of reporting success;
 - the Wi-Fi passphrase, MQTT password and link keys are written readable by the owner only;
 - a codex folder or bundle that still holds 8-digit stock device ids gets short ids, in the
@@ -273,12 +274,43 @@ class MigrateInputShapes(unittest.TestCase):
         self.assertIn("Migration failed", res.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [], "a failed run left files in --dest")
 
+    def test_bundle_without_secrets_warns(self):
+        bundle = self.base / "bundle.json"
+        devices = {"devices": [{"id": "1", "name": "TV"}]}
+        write_json(bundle, {"devices": devices, "secrets_left_out": [{"section": "wifi"}]})
+        stats = mig.migrate(str(bundle), str(self.base / "out"))
+        self.assertTrue([w for w in stats["warnings"] if "without its passwords and keys" in w], stats["warnings"])
+        write_json(bundle, {"devices": devices})
+        stats = mig.migrate(str(bundle), str(self.base / "out2"))
+        self.assertFalse([w for w in stats["warnings"] if "passwords" in w], stats["warnings"])
+
     def test_bundle_bad_link_keys_warns(self):
         bundle = self.base / "bundle.json"
         write_json(bundle, {"devices": {"devices": [{"id": "1", "name": "TV"}]}, "btstack_keys": "not*base64"})
         stats = mig.migrate(str(bundle), str(self.base / "out"))
         self.assertFalse(stats["bt_keys"])
         self.assertTrue(any("link keys" in w for w in stats["warnings"]), stats["warnings"])
+
+    def test_bundle_old_link_keys_trimmed(self):
+        # a bundle from a Hub up to 4.0.1: 'A' where base64 has '=', 1 or 2 zero bytes too many
+        tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
+        bundle = self.base / "bundle.json"
+        write_json(bundle, {"devices": {"devices": [{"id": "1", "name": "TV"}]},
+                            "btstack_keys": base64.b64encode(tlv).decode().replace("=", "A")})
+        out = self.base / "out"
+        stats = mig.migrate(str(bundle), str(out))
+        self.assertTrue(stats["bt_keys"])
+        for name in ("btstack_keys.tlv", "btstack_keys.bin"):
+            self.assertEqual((out / name).read_bytes(), tlv, name)
+
+    def test_btstack_tlv_unpad(self):
+        tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0"), tlv)
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0\0"), tlv)
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\0\0\0"), tlv + b"\0\0\0")
+        self.assertEqual(mig.btstack_tlv_unpad(tlv + b"\x01"), tlv + b"\x01")
+        self.assertEqual(mig.btstack_tlv_unpad(tlv[:-1]), tlv[:-1])
+        self.assertEqual(mig.btstack_tlv_unpad(b"\x01\x02\x03"), b"\x01\x02\x03")
 
     def test_secrets_owner_only(self):
         bundle = self.base / "bundle.json"

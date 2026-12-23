@@ -47,6 +47,7 @@ const screenOnly = new Set([
   'numpadFirst',
   'startPage',
   'deviceOrder',
+  'navKeys',
   'SwipeUp',
   'SwipeDown',
   'SwipeLeft',
@@ -56,8 +57,8 @@ const screenOnly = new Set([
 ]);
 
 /** Sync only confirms delivery. A slot can have no keys even after a successful sync.
- * Keep unfamiliar fields out of the empty-map prompt. A device order binds no key: a map with
- * only that still asks to be set up. */
+ * Keep unfamiliar fields out of the empty-map prompt. A device order or navigation keys bind no
+ * key: a map with only those still asks to be set up. */
 export function emptyButtonMap(map: RemoteSlotMap, screenless = false): boolean {
   return Object.entries(map).every(([key, section]) => {
     if (key === 'remote' || key === 'deviceOrder' || (screenless && key === 'devices')) return true;
@@ -74,7 +75,7 @@ export function emptyButtonMap(map: RemoteSlotMap, screenless = false): boolean 
         Object.entries(bindings).every(
           ([name, value]) =>
             (screenless && key === 'activities' && screenOnly.has(name)) ||
-            (key === 'activities' && name === 'deviceOrder') ||
+            (key === 'activities' && (name === 'deviceOrder' || name === 'navKeys')) ||
             ((name === 'screen_buttons' || name === 'favorites') &&
               Array.isArray(value) &&
               !value.length),

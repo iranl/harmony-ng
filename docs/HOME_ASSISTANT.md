@@ -70,7 +70,7 @@ in API.md, section 1.11.
 **The MQTT transport is gone.** Up to its release 0.1.12 the integration could also reach the Hub
 through the broker. Release 0.1.13 removed that transport, as decided in discussion #351: one path
 to build and test, and the bridge (roadmap 4.3, [API.md
-12](API.md#12-home-assistant-bridge-proposed-roadmap-43)), which the Hub announces with the
+12](API.md#12-home-assistant-bridge-roadmap-43)), which the Hub announces with the
 `ha_bridge` capability, needs the WebSocket. Entries set up on
 MQTT moved to the API automatically, with the same entities. The Hub's own MQTT (section 2) is not
 affected.
@@ -97,7 +97,7 @@ sends each command back to Home Assistant, which runs it as a service call. From
   key bindings survive a rename. (Integration 1.0.0; older releases send the full name always, and
   "Scenes" for "Actions".)
 - Exported entities report their state (1.2): the web app shows whether they are on, their input
-  and volume.
+  and volume, and how far a cover is open.
 
 **What it needs.**
 1. Sign-in on (web app: Settings, Users and access, "Require sign-in") and an access token of role
@@ -128,14 +128,15 @@ no Harmony-NG device or entity in Home Assistant. To stop exporting one, remove 
   in to the broker with a user name and password. An activity sends its Home Assistant steps
   whoever started it.
 
-The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-proposed-roadmap-43).
+The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-roadmap-43).
 
 ### 1.2 Device state from Home Assistant
 
 **What it is.** Home Assistant tells the Hub whether its devices are on, which input they are on,
-and for media players the volume, mute, playing state and app. The web app shows it on the devices,
-and the activity engine will use power and input to skip steps already done. From Harmony-NG 4.0.0
-(capability `device_state_reports`).
+for media players the volume, mute, playing state and app, and how far a cover is open. The web app
+shows it on the devices (a cover's position only on an exported cover, 1.1), and the activity engine
+will use power and input to skip steps already done. From Harmony-NG 4.0.0 (capability
+`device_state_reports`).
 
 **Configure.**
 - Exported entities (1.1) report their own state: nothing to set.

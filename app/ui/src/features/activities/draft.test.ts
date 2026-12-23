@@ -5,6 +5,7 @@ import {
   draftChanged,
   draftFromActivity,
   duplicateDraft,
+  hasNewWarning,
   inputCommands,
   isInputCommand,
   newDraft,
@@ -346,5 +347,21 @@ describe('checkDraft', () => {
     powerOff.startSequence = [commandStep('3', 'PowerOff')];
 
     expect(checkDraft(powerOff, devices)).toEqual([]);
+  });
+});
+
+describe('hasNewWarning', () => {
+  const saved = { ...newDraft([]), id: '2', name: 'TV', deviceIds: ['3'] };
+  saved.startSequence = [delayStep(), commandStep('3', 'Mute')];
+
+  it('leaves out the warnings the activity was stored with, moved steps included', () => {
+    expect(hasNewWarning(saved, saved, devices)).toBe(false);
+    const moved = { ...saved, startSequence: [...saved.startSequence].reverse() };
+    expect(hasNewWarning(moved, saved, devices)).toBe(false);
+  });
+
+  it('finds the one a change brought, and leaves errors to checkDraft', () => {
+    expect(hasNewWarning({ ...saved, deviceIds: [] }, saved, devices)).toBe(true);
+    expect(hasNewWarning({ ...saved, name: '' }, saved, devices)).toBe(false);
   });
 });

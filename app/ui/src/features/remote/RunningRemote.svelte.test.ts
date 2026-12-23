@@ -12,6 +12,7 @@ import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import {
   lamp,
   movieActivity,
@@ -74,6 +75,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
+      hub: harness.hub,
       inventory,
       session,
       noHub: false,
@@ -89,6 +91,15 @@ function setup({
   return { ...harness, inventory, router, sends, user: userEvent.setup() };
 }
 
+/** A window this wide, and tall enough not to be a phone on its side; jsdom has no media queries. */
+function windowWidth(width: number): void {
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), {
+      matches: width >= Number(/min-width: (\d+)px/.exec(query)![1]),
+    }),
+  );
+}
+
 describe('RunningRemote', () => {
   beforeEach(async () => {
     initRemoteLayout().setPreference('standard');
@@ -97,6 +108,7 @@ describe('RunningRemote', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     for (const stop of stops.splice(0)) stop();
   });
 
@@ -312,6 +324,139 @@ describe('RunningRemote', () => {
     await user.click(screen.getByRole('button', { name: 'Turn everything off' }));
 
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
+  });
+
+  describe('on an Expanded window, under the activity bar', () => {
+    const edit = () => screen.queryByRole('button', { name: 'Edit on-screen buttons' });
+
+    it.each([840, 1100])('keeps only the heading of its header at %i px', async (width) => {
+      windowWidth(width);
+      setup();
+      await findKeypad();
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toHaveAttribute(
+        'tabindex',
+        '-1',
+      );
+      expect(screen.queryByRole('button', { name: 'Watch a Movie' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+      expect(screen.queryByText('AV Receiver, Streaming Box, Living Room TV')).toBeNull();
+      // The devices stay one click away, under the keypad.
+      expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
+    });
+
+    it('has the whole header just below 840 px', async () => {
+      windowWidth(839);
+      setup();
+      await findKeypad();
+
+      expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
+      expect(edit()).toBeInTheDocument();
+    });
+
+    it('gives the focus back to Edit in the header too, once the editor is closed', async () => {
+      windowWidth(839);
+      const { user } = setup();
+      await findKeypad();
+      await user.click(edit()!);
+      await user.click(await screen.findByRole('button', { name: 'Done' }));
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+    });
+
+    it('still shows a failed start', async () => {
+      windowWidth(1100);
+      const { control } = setup();
+      await findKeypad();
+      control.failure = {
+        target: movieActivity.id,
+        activity: movieActivity.id,
+        count: 1,
+        steps: [],
+      };
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Watch a Movie');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    it('has Edit in the More keys panel, and right after the keypad when they are in a sheet', async () => {
+      windowWidth(1100);
+      setup();
+      await findKeypad();
+      const panel = screen.getByRole('complementary', { name: 'More keys' });
+      expect(within(panel).getByRole('button', { name: 'Edit on-screen buttons' })).toBe(edit());
+
+      document.body.innerHTML = '';
+      for (const stop of stops.splice(0)) stop();
+      windowWidth(840);
+      setup();
+      expect((await findKeypad()).nextElementSibling).toBe(edit());
+    });
+
+    it('opens and closes the editor from there, and offers it to admins only', async () => {
+      windowWidth(1100);
+      const { user } = setup();
+      await findKeypad();
+      expect(edit()).toHaveAttribute('title', 'Edit on-screen buttons');
+      await user.click(edit()!);
+      const editor = await screen.findByRole('region', { name: 'On-screen buttons' });
+      expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toBeInTheDocument();
+      await user.click(within(editor).getByRole('button', { name: 'Done' }));
+      expect(await findKeypad()).toBeInTheDocument();
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+
+      document.body.innerHTML = '';
+      for (const stop of stops.splice(0)) stop();
+      setup({ admin: false });
+      await findKeypad();
+      expect(edit()).toBeNull();
+    });
+  });
+
+  describe('the state strip', () => {
+    const strips = () =>
+      screen.queryAllByRole('list', { name: /^Device state/ }).map((strip) =>
+        within(strip)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent?.trim()),
+      );
+
+    it('names each device of the activity that has a state, and says what it reports', async () => {
+      const { hub, push } = setup();
+      await findKeypad();
+      expect(strips()).toEqual([]);
+
+      push({
+        deviceStates: {
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id },
+          [streamer.id]: { ...deviceStateUnknownFixture, device: streamer.id },
+          [lamp.id]: { ...deviceStateOnFixture, device: lamp.id },
+        },
+      });
+      // The receiver has no state source, and the lamp is not in the activity.
+      expect(strips()).toEqual([
+        ['Streaming Box · State unknown'],
+        ['Living Room TV · On', 'HDMI 1', 'Vol 35', 'Playing', 'Example App'],
+      ]);
+
+      push({
+        deviceStates: {
+          ...hub.deviceStates,
+          [tv.id]: { ...deviceStateOnFixture, device: tv.id, power: 'off', input: null },
+        },
+      });
+      expect(strips()).toContainEqual(['Living Room TV · Off']);
+    });
+
+    it('leaves the page while the on-screen buttons are edited', async () => {
+      const { push, user } = setup();
+      await findKeypad();
+      push({ deviceStates: { [tv.id]: { ...deviceStateOnFixture, device: tv.id } } });
+      expect(strips()).toHaveLength(1);
+
+      await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+      expect(strips()).toEqual([]);
+    });
   });
 
   it('sends a key when it is let go, and says what it sent', async () => {

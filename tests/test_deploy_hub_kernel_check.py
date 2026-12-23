@@ -119,6 +119,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         d.local_platform = lambda: "v4"
         d.finish_services = lambda: True
         d.deploy_file_if_changed = lambda *a, **k: True
+        d.install_programs = lambda files: True
         return d
 
     def run_deploy(self, d: deploy_hub.HubDeployer, user_input: str = "n") -> tuple[bool, str]:

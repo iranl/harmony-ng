@@ -2,7 +2,7 @@
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
@@ -13,10 +13,12 @@
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
+  import type { HubStore } from '../../lib/services/hub.svelte';
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import ActivityStates from './ActivityStates.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
   import { mappedKeys, readRemoteMaps } from './mapped-keys';
@@ -24,11 +26,13 @@
   import { isOldActivityDefault } from './legacy-layout';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { wideWindow } from './wide-window.svelte';
+  import { expandedWindow, wideWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
-   * activity, its devices and Power, then the remote engine for its devices.
+   * activity, its devices and Power, then the remote engine for its devices. On an Expanded
+   * window the activity bar above already shows the running activity, the others and Power Off:
+   * the header is then only a heading for screen readers, and Edit goes next to More keys.
    */
   interface Props {
     control: Pick<ActivityControl, 'activities' | 'currentId' | 'startActivity' | 'powerOff'>;
@@ -36,6 +40,8 @@
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
     inventory: readonly Device[];
     devicesLine: (activity: Activity) => string | undefined;
+    /** The live state of the devices, for the state strip. */
+    hub: Pick<HubStore, 'connection' | 'deviceStates'>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -43,6 +49,8 @@
     sender?: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide?: { readonly current: boolean };
+    /** No header of its own, from 840 px: the activity bar has it (section 6.1). */
+    expanded?: { readonly current: boolean };
     /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
     canEdit?: boolean;
   }
@@ -52,10 +60,12 @@
     activity,
     inventory,
     devicesLine,
+    hub,
     notice,
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
+    expanded = expandedWindow(),
     canEdit = false,
   }: Props = $props();
 
@@ -84,47 +94,52 @@
   });
   let switchOpen = $state(false);
   let editing = $state(false);
+  let editButton = $state<HTMLButtonElement>();
+
+  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
+  async function closeEditor(): Promise<void> {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
 </script>
 
 <div class="running">
-  <header class="head">
-    <div class="titles">
-      <h1 class="title" tabindex="-1">
-        <button
-          type="button"
-          class="switch"
-          disabled={editing}
-          aria-haspopup="dialog"
-          aria-describedby={`${uid}-switch`}
-          onclick={() => (switchOpen = true)}
-        >
-          <Icon paths={activityIconPaths(activity)} />
-          <span>{activity.name}</span>
-          <Icon paths={chevronPaths} size={20} />
-        </button>
-      </h1>
-      <!-- Read as the button's description only, not as text of its own. -->
-      <span id={`${uid}-switch`} hidden>{t('remote.switch_activity')}</span>
-      <p class="devices">
-        <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
-      </p>
-    </div>
-    {#if canEdit}
+  {#if expanded.current}
+    <h1 class="unseen" tabindex="-1">{activity.name}</h1>
+  {:else}
+    <header class="head">
+      <div class="titles">
+        <h1 class="title" tabindex="-1">
+          <button
+            type="button"
+            class="switch"
+            disabled={editing}
+            aria-haspopup="dialog"
+            aria-describedby={`${uid}-switch`}
+            onclick={() => (switchOpen = true)}
+          >
+            <Icon paths={activityIconPaths(activity)} />
+            <span>{activity.name}</span>
+            <Icon paths={chevronPaths} size={20} />
+          </button>
+        </h1>
+        <!-- Read as the button's description only, not as text of its own. -->
+        <span id={`${uid}-switch`} hidden>{t('remote.switch_activity')}</span>
+        <p class="devices">
+          <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
+        </p>
+      </div>
+      {#if canEdit}{@render edit()}{/if}
       <IconButton
-        aria-label={t('remote_edit.open')}
-        icon={editGlyph}
+        class="power"
+        aria-label={t('terms.turn_off')}
+        icon={powerGlyph}
         disabled={editing}
-        onclick={() => (editing = true)}
+        onclick={() => void control.powerOff()}
       />
-    {/if}
-    <IconButton
-      class="power"
-      aria-label={t('terms.turn_off')}
-      icon={powerGlyph}
-      disabled={editing}
-      onclick={() => void control.powerOff()}
-    />
-  </header>
+    </header>
+  {/if}
 
   {@render notice?.()}
 
@@ -139,9 +154,10 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => (editing = false)}
+      onclose={() => void closeEditor()}
     />
   {:else}
+    <ActivityStates {devices} {hub} />
     <!-- Mounted again after editing: it reads the layout as saved. -->
     <RemoteControls
       {devices}
@@ -153,6 +169,7 @@
       {http}
       {sender}
       {wide}
+      moreAction={canEdit && expanded.current ? edit : undefined}
     />
     {#if visibleDevices.length}
       <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -172,6 +189,17 @@
   {devicesLine}
   onclose={() => (switchOpen = false)}
 />
+
+{#snippet edit()}
+  <IconButton
+    bind:element={editButton}
+    aria-label={t('remote_edit.open')}
+    title={t('remote_edit.open')}
+    icon={editGlyph}
+    disabled={editing}
+    onclick={() => (editing = true)}
+  />
+{/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
@@ -223,6 +251,17 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
+  }
+
+  /* Out of sight, still the page's heading: it takes the focus when the screen opens. */
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .title {

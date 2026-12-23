@@ -86,7 +86,7 @@ void render_numpad_screen(void) {
             if (n == 9 || n == 11) continue;
             int x, y;
             cell_rect(n, &x, &y);
-            if (n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled))
+            if (n == g_numpad_sel && ui_key_focus())
                 fb_draw_rect(x + 1, y + 1, 78, 61, RGB_WHITE);
             const font_aa_t *digits = theme_keypad_font();
             const char *text = k_labels[n];
@@ -107,7 +107,7 @@ void render_numpad_screen(void) {
         uint16_t code = k_codes[n];
         bool confirming = (g_confirm_pending_rf_code == (int)code && now < g_confirm_pending_rf_deadline_ms);
         /* The selection shows only where the rocker drives the screen */
-        bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
+        bool sel = n == g_numpad_sel && ui_key_focus();
         bool pressed = ui_pressed(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
         if (confirming) ui_confirm_key(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
         else ui_cell(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel, pressed);

@@ -722,15 +722,77 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
-  it('keeps the keys of physical navigation out of reach', async () => {
-    setup({ config: { physicalNavEnabled: true } });
+  it("keeps an activity's navigation keys out of reach in that activity only", async () => {
+    setup({
+      map: {
+        activities: {
+          '-1': { VolumeMute: ampMute },
+          '100': { navKeys: { select: 'Ha1', up: 'RockerUp' } },
+        },
+      },
+    });
     await ready();
 
+    // Off has no navigation keys: Light 1 is a key like the others.
+    expect(key('Light 1')).not.toHaveAttribute('aria-disabled', 'true');
+    await pickActivity('Watch TV');
     const light = key('Light 1');
     expect(light).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(light);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText(/physical navigation uses this key/)).toBeTruthy();
+    expect(screen.getByText(/A navigation key of this activity/)).toBeTruthy();
+    expect(screen.getByLabelText('Select', { selector: 'select' })).toHaveDisplayValue('Light 1');
+  });
+
+  it('sets a navigation key per activity, a key doing one role at a time', async () => {
+    const { posts } = setup({
+      map: { activities: { '-1': { VolumeMute: ampMute }, '100': { navKeys: { up: 'Select' } } } },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.selectOptions(screen.getByLabelText('Select', { selector: 'select' }), 'OK');
+    await userEvent.selectOptions(screen.getByLabelText('Back', { selector: 'select' }), 'Back');
+    await userEvent.click(save());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    const sent = posts[0]!.body as RemoteSlotMap;
+    expect(sent.activities['100']).toEqual({ navKeys: { select: 'Select', back: 'Back' } });
+    expect(sent.activities['-1']).toEqual({ VolumeMute: ampMute });
+  });
+
+  it('asks for all six navigation keys everywhere while the touchscreen is off', async () => {
+    const { posts } = setup({ config: { touchEnabled: false } });
+    await ready();
+
+    // The banner's live text comes a frame after it is drawn
+    const missing = await screen.findByText(/Missing in: Off, Watch TV/);
+    const banner = missing.closest('.banner') as HTMLElement;
+    expect(screen.getAllByText('Needed with the touchscreen off')).toHaveLength(6);
+    await userEvent.selectOptions(screen.getByLabelText('Up', { selector: 'select' }), 'Volume up');
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(within(banner).getByRole('button', { name: 'Use the default keys' }));
+    await waitFor(() => expect(screen.queryByText(/Missing in:/)).toBeNull());
+    await userEvent.click(save());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    const sent = posts[0]!.body as RemoteSlotMap;
+    // The key chosen stays; the default for Up is not taken twice.
+    expect(sent.activities['-1']!['navKeys']).toEqual({
+      up: 'VolumeUp',
+      down: 'RockerDown',
+      left: 'Ha2',
+      right: 'Ha4',
+      select: 'Ha1',
+      back: 'Ha3',
+    });
+    expect(sent.activities['100']!['navKeys']).toEqual({
+      up: 'RockerUp',
+      down: 'RockerDown',
+      left: 'Ha2',
+      right: 'Ha4',
+      select: 'Ha1',
+      back: 'Ha3',
+    });
   });
 
   it("shows a Companion's keys, numbers included, without device pages or a push", async () => {

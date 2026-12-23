@@ -439,6 +439,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(st, "version", HARMONY_VERSION);
         cJSON_AddStringToObject(st, "commit", HARMONY_COMMIT);
         cJSON_AddStringToObject(st, "platform", PLATFORM_NAME); /* platform.h */
+        int cap_ir_tx = 1, cap_ir_rx = 1, cap_rf = 1, cap_bt = 1;
+        platform_hw_capabilities(&cap_ir_tx, &cap_ir_rx, &cap_rf, &cap_bt);
+        cJSON *caps = cJSON_CreateObject();
+        cJSON_AddBoolToObject(caps, "ir_tx", cap_ir_tx);
+        cJSON_AddBoolToObject(caps, "ir_rx", cap_ir_rx);
+        cJSON_AddBoolToObject(caps, "rf", cap_rf);
+        cJSON_AddBoolToObject(caps, "bt", cap_bt);
+        cJSON_AddItemToObject(st, "capabilities", caps);
         cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
         cJSON_AddStringToObject(st, "memory", mem_str);
         cJSON_AddNumberToObject(st, "mem_total_kb", total);
@@ -959,6 +967,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
         cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
                                 s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
         cJSON_AddNumberToObject(resp, "custom_icon_max_count",
@@ -1023,6 +1032,11 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (item) {
                 if (cJSON_IsBool(item)) s.legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
                 else if (cJSON_IsNumber(item)) s.legacy_enabled = item->valueint ? 1 : 0;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "auto_update_check");
+            if (item) {
+                if (cJSON_IsBool(item)) s.auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.auto_update_check = item->valueint ? 1 : 0;
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "update_repo");
             if (item && cJSON_IsString(item) && item->valuestring) {
@@ -1104,6 +1118,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
         cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
                                 s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
         cJSON_AddNumberToObject(resp, "custom_icon_max_count",

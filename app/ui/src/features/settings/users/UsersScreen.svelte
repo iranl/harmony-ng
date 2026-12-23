@@ -18,6 +18,7 @@
   import type { HubAccounts } from '../../../lib/services/types';
   import AccessCheckSection from './AccessCheckSection.svelte';
   import AccountsSection from './AccountsSection.svelte';
+  import OidcSection from './OidcSection.svelte';
   import SignInSection from './SignInSection.svelte';
   import { roleKey } from './roles';
   import TokensSection from './TokensSection.svelte';
@@ -99,6 +100,7 @@
       />
     {:else if accounts}
       <SignInSection {http} {session} {check} {accounts} onchanged={loadAccounts} />
+      <OidcSection {http} authEnabled={accounts.auth_enabled} />
       <AccountsSection {http} {accounts} signedIn={session.username} onchanged={loadAccounts} />
     {/if}
   {/if}

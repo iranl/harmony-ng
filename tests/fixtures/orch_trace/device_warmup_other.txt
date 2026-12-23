@@ -1,0 +1,44 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on beam
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+   1380 send beam Lamp tap origin=api rc=0
+   2520 > on amp
+   2520   -> 0 steps=2 duration=4240 warmup=1500 reason= state= job=2 running=0 busy=:
+   2520   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   2520 send amp PowerToggle tap origin=api rc=0
+   3500 > off beam
+   3500   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=3 running=0 busy=:
+   3500   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   3500 send beam PowerToggle tap origin=api rc=0
+   4880 send beam PowerToggle tap origin=api rc=0
+   7260 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   7260 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > on beam
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=6600 warmup=5000 reason= state= job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+   1360 send beam Lamp tap origin=api rc=0
+   2500 > on amp
+   2500   -> 0 steps=2 duration=4220 warmup=1500 reason= state= job=2 running=0 busy=:
+   2500   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   2500 send amp PowerToggle tap origin=api rc=0
+   3500 > off beam
+   3500   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=3 running=0 busy=:
+   3500   status -1 target=-1 state=0 busy=0 sending=1 queued=
+   3500 send beam PowerToggle tap origin=api rc=0
+   4860 send beam PowerToggle tap origin=api rc=0
+   7220 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   7220 end in -1
