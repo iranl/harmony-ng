@@ -74,6 +74,7 @@ class DeployHubRestart(unittest.TestCase):
         d.run_ssh = fake_ssh
         d.local_platform = lambda: "v4"   # as the Hub's missing /rom/etc/harmony/platform
         d.deploy_file_if_changed = lambda *a, **k: True
+        d.install_programs = lambda files: True
         # The web UI file by file, as a Hub that cannot take it in one transfer: the one-transfer
         # path has its own tests (test_deploy_hub_webui_archive.py)
         d.send_webui_archive = lambda files: None

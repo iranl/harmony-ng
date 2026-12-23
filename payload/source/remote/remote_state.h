@@ -117,7 +117,8 @@ typedef enum {
     SETTINGS_VIEW_REBOOT,
     SETTINGS_VIEW_SUSPEND,
     SETTINGS_VIEW_THEME_SCHEDULE,
-    SETTINGS_VIEW_THEME_PICKER
+    SETTINGS_VIEW_THEME_PICKER,
+    SETTINGS_VIEW_IR_LEARN       /* System > Learn infrared (remote_ui_ir_learn.c) */
 } settings_subview_t;
 
 

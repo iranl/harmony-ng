@@ -233,7 +233,6 @@
     flex: 1 1 0;
     flex-direction: column;
     gap: var(--space-4);
-    max-width: 440px;
     min-width: 0;
     padding: var(--space-4);
     border-radius: var(--radius-card);

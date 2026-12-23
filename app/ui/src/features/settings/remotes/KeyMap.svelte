@@ -518,7 +518,7 @@
    */
   @media (min-width: 900px) {
     .columns {
-      grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+      grid-template-columns: minmax(240px, 280px) minmax(0, var(--page));
       grid-template-areas:
         'picture context'
         'picture side';

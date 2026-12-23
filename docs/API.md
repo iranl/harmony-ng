@@ -275,6 +275,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
     escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
     the field (a save there replaces the network).
+  - `eth_trial`: only while the Hub tries a new fixed address, or after it gave one up (8.3, "Trial of
+    a fixed address"): `{"state": "trying", "ip": "192.168.1.100"}`, or `{"state": "reverted", "ip":
+    "192.168.1.100", "reason": "no_answer"}`. `reason`: `no_answer`, `in_use` (another device has the
+    address) or `interrupted` (the Hub restarted during the trial). `reverted` stays until the next
+    save or restart. An older Hub does not report the field.
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -1056,7 +1061,8 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   The room check counts every new file beside the installed ones, and refuses before anything is
   written. Not covered: the web UI, which can be left incomplete by an update that fails there (run
   the update again), and the Linux 6.18 kernel and root file system (2.1). A Hub runs its installed
-  `update.sh`, so this protects the updates after the one that brings it.
+  `update.sh`, so this protects the updates after the one that brings it. `build/deploy_hub.py`
+  switches the programs the same way, also on a Hub whose version has no `finish_install.sh` yet.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
@@ -3184,6 +3190,36 @@ Behaviour:
   `ir_capture` event (10.13c) to WebSocket clients, and the retained MQTT `<base>/hub` is
   published again with it, whoever made the change (REST, WebSocket, MQTT).
 
+### 5.2b Infrared from a Screen Remote ("RF remote")
+A Harmony Elite or Ultimate running Harmony-NG on Linux 6.18 can send IR from its own emitter
+and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` per remote).
+
+- **Output.** Bit `0x80` (128) of a device's `controlPort` or a command's `port` is the
+  "RF remote" output: such a command goes out from a screen remote. It can be on with the Hub's
+  outputs (bits 0 to 6) or alone. Codes sent as they are (`POST /api/pronto-blast`, raw codes)
+  take only the Hub's outputs. When a key of a remote that holds the command is pressed, that
+  remote sends it at once; otherwise (an activity step, the app, the API) the Hub asks the remote
+  that started the running activity, else the one heard last. A command bound only to
+  "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
+- `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
+  `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
+  `unreachable`, `502` `failed`, `409` `busy`.
+
+#### `GET /api/ir-learned` (admin)
+Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
+(`/data/harmony/learned_ir.json`):
+```json
+{"ok": true, "codes": [{"id": "l19b4c2f1a20", "slot": 2, "learnedAt": 1766400000, "code": "F9470P0156S00ABP0015S..."}]}
+```
+Save one to a device with `POST /api/command-save` (as its `raw`). The event `ir_learned`
+(`{"id","slot"}`, WebSocket and MQTT `ir/learned`) says a new one came in.
+
+#### `DELETE /api/ir-learned/<id>` (admin)
+Takes one code out. `404` when there is none with this id.
+
+`POST /api/ir-learned` is `hub_rf`'s (loopback only): `{"slot":2,"code":"F..."}`.
+
 ## 6. Bluetooth Stack & HID
 
 ### 6.1 Bluetooth Status
@@ -4668,7 +4704,9 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
     "apply": "apply"
   }
   ```
-- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`, with `"trial_seconds": 120` when the save brings a new fixed address: it is tried first (below).
+- **Trial of a fixed address**: a save whose mode, address, netmask or gateway is a new fixed one keeps the previous settings beside the new ones. The new ones are tried when they are applied, or at the next boot after a save without `apply` (until then the Hub goes on with the previous ones). The address is kept as soon as the gateway answers from it, or a device of the network opens a connection to the Hub there (any request, also one without a login; the Hub itself does not count). Without either in 2 minutes, the Hub goes back to the previous settings, all of them, by itself. Without `eth_gateway` only a connection keeps the address. An address another device already uses is given up at once. A Hub that restarts or loses power during the trial starts with the previous settings. A client needs to do nothing: `eth_trial` in `GET /api/network-status` (1.5) tells the result. `dhcp` mode is not tried.
+- **Response `409`**: an address is on trial (`"The Hub is trying a new address, try again in a few seconds"`). Nothing is saved.
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
@@ -6765,7 +6803,7 @@ A reporter sends the state of every device it reports in one object:
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
-| `level` | 0 to 1 (brightness, position or speed); may be null or left out |
+| `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open); may be null or left out |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not

@@ -150,6 +150,8 @@ const de: Catalog = {
     state_on: 'An',
     state_off: 'Aus',
     state_unknown: 'Zustand unbekannt',
+    state_open: 'Offen',
+    state_closed: 'Geschlossen',
     state_volume: 'Lautst. {volume}',
     state_muted: 'Stumm',
     state_playing: 'Wiedergabe',
@@ -773,6 +775,10 @@ const de: Catalog = {
       one: '{count} Befehl hinzugefügt.',
       other: '{count} Befehle hinzugefügt.',
     },
+    remote_learned: 'Auf einer Fernbedienung gelernt',
+    remote_learned_item: 'Fernbedienung {slot}, {time}',
+    remote_learned_use: 'Verwenden',
+    remote_learned_refresh: 'Aktualisieren',
     learn_hint:
       'Halten Sie die Fernbedienung 5 bis 8 cm vor den Hub, tippen Sie auf Lernen und dann einmal auf die Taste.',
     learn_start: 'Lernen',
@@ -2003,13 +2009,19 @@ const de: Catalog = {
     turn_off_name: '{name} ausschalten',
     more: 'Mehr zu {name}',
     edit: 'Bearbeiten',
+    edit_name: '{name} bearbeiten',
     buttons: 'Tasten',
+    buttons_name: 'Tasten von {name}',
     buttons_remote: 'Tasten von {name} auf welcher Fernbedienung?',
     change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
+    duplicate_name: '{name} duplizieren',
     move_up: 'Nach oben',
+    move_up_name: '{name} nach oben verschieben',
     move_down: 'Nach unten',
+    move_down_name: '{name} nach unten verschieben',
     delete_title: '{name} löschen?',
+    delete_name: '{name} löschen',
     delete_message: 'Ihre Schritte werden mitgelöscht; ihre Geräte bleiben.',
     deleted: '{name} gelöscht',
     icon_saved: 'Symbol von {name} geändert',
@@ -2142,6 +2154,9 @@ const de: Catalog = {
     port_3: 'Hub und Sender 1',
     port_5: 'Hub und Sender 2',
     port_6: 'Sender 1 und 2',
+    output_remote: 'RF-Fernbedienung',
+    output_remote_hint:
+      'Die gedrückte Fernbedienung sendet den IR-Code mit ihrem eigenen Sender. Richte sie auf das Gerät. Senden Hub und Fernbedienung an dasselbe Gerät, können sie sich stören.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',
@@ -2289,7 +2304,9 @@ const de: Catalog = {
     power_off_help:
       'Schritte, die der Hub ausführt, wenn alles ausgeschaltet wird und wenn eine Aktivität aus Power Off startet.',
     next: 'Weiter: {step}',
+    next_short: 'Weiter',
     save: 'Aktion speichern',
+    save_changes: 'Änderungen speichern',
     name: 'Name',
     name_required: 'Gib der Aktion einen Namen.',
     order: 'Anzeigereihenfolge',
@@ -2820,6 +2837,22 @@ const de: Catalog = {
     way_back_router: 'Seine Adresse steht in der Geräteliste Ihres Routers.',
     notice_applied:
       'Die IP-Einstellungen sind angewendet. Wenn diese Seite nicht mehr antwortet, öffnen Sie den Hub unter seiner neuen Adresse.',
+    notice_trial: {
+      one: 'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    notice_trial_next_start: {
+      one: 'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    reverted_no_answer:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Unter {ip} wurde er nicht erreicht.',
+    reverted_in_use:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
+    reverted_interrupted:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Er wurde beim Ausprobieren von {ip} neu gestartet.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:

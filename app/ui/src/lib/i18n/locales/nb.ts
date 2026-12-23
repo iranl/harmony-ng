@@ -149,6 +149,8 @@ const nb: Catalog = {
     state_on: 'På',
     state_off: 'Av',
     state_unknown: 'Ukjent tilstand',
+    state_open: 'Åpen',
+    state_closed: 'Lukket',
     state_volume: 'Vol {volume}',
     state_muted: 'Dempet',
     state_playing: 'Spiller',
@@ -760,6 +762,10 @@ const nb: Catalog = {
       one: '{count} kommando er lagt til.',
       other: '{count} kommandoer er lagt til.',
     },
+    remote_learned: 'Lært på en fjernkontroll',
+    remote_learned_item: 'Fjernkontroll {slot}, {time}',
+    remote_learned_use: 'Bruk',
+    remote_learned_refresh: 'Oppdater',
     learn_hint:
       'Hold fjernkontrollen 5 til 8 cm fra huben, trykk på Lær inn og trykk deretter én gang på tasten.',
     learn_start: 'Lær inn',
@@ -1960,13 +1966,19 @@ const nb: Catalog = {
     turn_off_name: 'Slå av {name}',
     more: 'Mer for {name}',
     edit: 'Rediger',
+    edit_name: 'Rediger {name}',
     buttons: 'Knapper',
+    buttons_name: 'Knapper for {name}',
     buttons_remote: 'Tastene til {name} på hvilken fjernkontroll?',
     change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
+    duplicate_name: 'Dupliser {name}',
     move_up: 'Flytt opp',
+    move_up_name: 'Flytt {name} opp',
     move_down: 'Flytt ned',
+    move_down_name: 'Flytt {name} ned',
     delete_title: 'Slette {name}?',
+    delete_name: 'Slett {name}',
     delete_message: 'Trinnene slettes sammen med den; enhetene blir værende.',
     deleted: '{name} er slettet',
     icon_saved: 'Ikonet til {name} er endret',
@@ -2098,6 +2110,9 @@ const nb: Catalog = {
     port_3: 'Huben og sender 1',
     port_5: 'Huben og sender 2',
     port_6: 'Sender 1 og 2',
+    output_remote: 'RF-fjernkontroll',
+    output_remote_hint:
+      'Fjernkontrollen du trykker på, sender IR-koden fra sin egen sender. Pek den mot enheten. Hub og fjernkontroll som sender til samme enhet, kan forstyrre hverandre.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',
@@ -2244,7 +2259,9 @@ const nb: Catalog = {
     review_help: 'Dette er det huben vil lagre. Velg en linje for å endre den.',
     power_off_help: 'Trinn huben kjører når alt slås av, og når en aktivitet startes fra «Slå av».',
     next: 'Neste: {step}',
+    next_short: 'Neste',
     save: 'Lagre aktivitet',
+    save_changes: 'Lagre endringer',
     name: 'Navn',
     name_required: 'Gi aktiviteten et navn.',
     order: 'Visningsrekkefølge',
@@ -2759,6 +2776,22 @@ const nb: Catalog = {
     way_back_router: 'Finn adressen i ruterens liste over enheter.',
     notice_applied:
       'IP-innstillingene er tatt i bruk. Hvis denne siden slutter å svare, åpne huben på den nye adressen.',
+    notice_trial: {
+      one: 'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
+    notice_trial_next_start: {
+      one: 'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutt, går den tilbake til de forrige innstillingene.',
+      other:
+        'Huben prøver denne adressen fra neste oppstart. Hvis ingenting når den der innen {count} minutter, går den tilbake til de forrige innstillingene.',
+    },
+    reverted_no_answer:
+      'Huben gikk tilbake til de forrige IP-innstillingene: ingenting nådde den på {ip}.',
+    reverted_in_use:
+      'Huben gikk tilbake til de forrige IP-innstillingene: en annen enhet bruker {ip}.',
+    reverted_interrupted:
+      'Huben gikk tilbake til de forrige IP-innstillingene: den startet på nytt mens den prøvde {ip}.',
     notice_restarting:
       'Huben starter på nytt med de nye innstillingene: tilbake om omtrent ett minutt.',
     notice_joined:

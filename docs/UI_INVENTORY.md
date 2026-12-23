@@ -214,7 +214,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☑ #510 |
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
-| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
+| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510; Save on every step of an existing activity: #1017 |
 | 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☑ #723 (the rules of the Hub's own plan, `orch_build_steps()`, less Home Assistant power by class, the Bluetooth link close and a device-power job just taken over; phase 3, roadmap 3.2 and 3.10, may change them) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
@@ -241,7 +241,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 7.2.01 | Device selector, properties line (type, brand, model) | `#manageDeviceSelect`, `updateStudioDeviceView` | ✅ list then device | 7.5 device page | ☑ #644 |
-| 7.2.02 | Mobile segmented nav: Commands, Add / Learn, Device Settings | `#irStudioMobileNav` | 🟡 one page of cards | 7.5 | ☑ #644: one column at every width; Commands tab, Add command (#621) and the Settings gear (#539) are the three places |
+| 7.2.02 | Mobile segmented nav: Commands, Add / Learn, Device Settings | `#irStudioMobileNav` | 🟡 one page of cards | 7.5 | ☑ #644: one column at every width; Commands tab, Add command (#621) and the Settings gear (#539; from 840 px a "Device settings" button under the tabs) are the three places |
 | 7.2.03 | Edit details: name, manufacturer, model (the type is shown but not saved: only "Convert to combined" changes it) | `#devEditConfigBox`, `saveDeviceDetails` | ❌ only icon, visibility and plugin settings can be changed | 7.5 device settings | ☑ #539 |
 | 7.2.04 | Change transports of a combined device, and its plugins (one or more, #395); convert a device to combined | `saveDeviceTransports`, `#btnDevConvertCombined` | ❌ | 7.5 | ☑ #539 |
 | 7.2.05 | Icon | `#editDevIcon` | ✅ | 7.5 | ☑ #539 |

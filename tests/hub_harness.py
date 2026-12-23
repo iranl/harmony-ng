@@ -240,6 +240,18 @@ class HubHarness:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write(content if isinstance(content, str) else json.dumps(content))
+        self._launch("wb")
+
+    def restart(self, while_down=None):
+        """Kills the daemon and starts it again on the same mock root: its files stay, /tmp too, as
+        when it crashes. while_down() is called in between."""
+        self._kill()
+        if while_down:
+            while_down()
+        self._launch("ab")
+
+    def _launch(self, log_mode):
+        """Starts the daemon on the mock root and waits until it answers; cleans up when it does not"""
         env = os.environ.copy()
         env["HARMONY_MOCK_DIR"] = self.mock_dir
         env["HARMONY_MOCK_ROLE"] = "hub"
@@ -247,15 +259,14 @@ class HubHarness:
         env["HARMONY_HUB_FETCH"] = build_hub_fetch_test()
         env.update(self.extra_env)
         if self.log_path:
-            self.log_file = open(self.log_path, "wb")
+            self.log_file = open(self.log_path, log_mode)
             out = self.log_file
         else:
             out = subprocess.DEVNULL
         # Another daemon already on the port (a test left running, a second suite run) would
         # answer the health check while ours failed to bind: refuse to start instead.
         if _port_answers(self.host, self.port):
-            shutil.rmtree(self.mock_dir, ignore_errors=True)
-            self.mock_dir = None
+            self.stop()
             raise RuntimeError("port %d is already in use by another process" % self.port)
         cmd = [self.hub_bin]
         if self.dry_run:
@@ -302,6 +313,14 @@ class HubHarness:
     def stop(self):
         """Kills the daemon and everything it started, removes the mock root. Raises
         RuntimeError when the daemon is not reaped within 10 s (after the rest is cleaned up)."""
+        try:
+            self._kill()
+        finally:
+            if self.mock_dir and os.path.isdir(self.mock_dir):
+                shutil.rmtree(self.mock_dir, ignore_errors=True)
+            self.mock_dir = None
+
+    def _kill(self):
         stuck = None
         if self.proc:
             kill_process_tree(self.proc.pid)
@@ -313,9 +332,6 @@ class HubHarness:
         if self.log_file:
             self.log_file.close()
             self.log_file = None
-        if self.mock_dir and os.path.isdir(self.mock_dir):
-            shutil.rmtree(self.mock_dir, ignore_errors=True)
-        self.mock_dir = None
         if stuck is not None:
             raise RuntimeError("hub_daemon_test (pid %d) not reaped 10 s after SIGKILL" % stuck)
 

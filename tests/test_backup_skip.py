@@ -74,6 +74,18 @@ class Confirmed(unittest.TestCase):
         self.assertEqual(cm.exception.code, 0)
 
 
+class Skippable(unittest.TestCase):
+    def test_said_only_with_a_skip_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path, lines in ((None, []), (pathlib.Path(tmp) / "skip",
+                                             [backup_skip.SKIPPABLE, backup_skip.SKIPPABLE_END])):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(KeyboardInterrupt), \
+                        backup_skip.skippable(backup_skip.SkipRequest(path)):
+                    raise KeyboardInterrupt
+                self.assertEqual(out.getvalue().splitlines(), lines)
+
+
 class RootToolsAskFirst(unittest.TestCase):
     """--no-backup of the root tools: the end of the input is a no, before USB or the network"""
 

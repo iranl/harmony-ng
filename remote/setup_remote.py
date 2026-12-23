@@ -445,7 +445,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         )
         t0 = time.time()
         try:
-            with open(part, "wb") as f:
+            with open(part, "wb") as f, backup_skip.skippable(BACKUP_SKIP):
                 rc = follow_stream(subprocess.Popen(ssh + [tar_cmd], stdin=subprocess.DEVNULL, stdout=f,
                                                     stderr=subprocess.DEVNULL), part)
             if rc is None:

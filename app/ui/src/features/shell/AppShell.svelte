@@ -177,6 +177,11 @@
   const lockPaths = phosphorPaths(lockIcon);
 
   const expanded = $derived(windowSize.current === 'expanded');
+  const wide = $derived(
+    !needsHub && (router.route?.wide === true || (expanded && !!router.route?.wide)),
+  );
+  // The connect screen and the sign-in card stay in the middle of the window.
+  const startAligned = $derived(expanded && !needsHub && !signInShown);
   const compact = $derived(windowSize.current === 'compact');
   const activeTab = $derived(router.route?.tab ?? '');
   const subPage = $derived(router.route?.subPage === true);
@@ -356,13 +361,14 @@
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
-            wrap={expanded}
+            wide={expanded}
           />
         {/if}
       {/if}
       <div
         class="shell__frame"
-        class:shell__frame--wide={router.route?.wide === true}
+        class:shell__frame--wide={wide}
+        class:shell__frame--start={startAligned}
         bind:this={frameElement}
       >
         {#key screenHub}{@render screen()}{/key}
@@ -503,13 +509,17 @@
 
   .shell__frame {
     width: 100%;
-    max-width: 720px;
+    max-width: var(--page);
     margin-inline: auto;
   }
 
-  /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
   .shell__frame--wide {
-    max-width: 920px;
+    max-width: var(--page-wide);
+  }
+
+  /* A narrow page starts where a wide one does: titles keep their place from page to page. */
+  .shell__frame--start {
+    margin-inline-start: max(0px, calc((100% - var(--page-wide)) / 2));
   }
 
   .shell__status,

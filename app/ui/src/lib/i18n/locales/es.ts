@@ -148,6 +148,8 @@ const es: Catalog = {
     state_on: 'Encendido',
     state_off: 'Apagado',
     state_unknown: 'Estado desconocido',
+    state_open: 'Abierto',
+    state_closed: 'Cerrado',
     state_volume: 'Vol {volume}',
     state_muted: 'Silenciado',
     state_playing: 'Reproduciendo',
@@ -761,6 +763,10 @@ const es: Catalog = {
       one: '{count} comando añadido.',
       other: '{count} comandos añadidos.',
     },
+    remote_learned: 'Aprendido en un mando',
+    remote_learned_item: 'Mando {slot}, {time}',
+    remote_learned_use: 'Usar',
+    remote_learned_refresh: 'Actualizar',
     learn_hint: 'Sostén el mando a 5–8 cm del Hub, pulsa Aprender y luego la tecla una vez.',
     learn_start: 'Aprender',
     learn_again: 'Aprender de nuevo',
@@ -1965,13 +1971,19 @@ const es: Catalog = {
     turn_off_name: 'Apagar {name}',
     more: 'Más para {name}',
     edit: 'Editar',
+    edit_name: 'Editar {name}',
     buttons: 'Botones',
+    buttons_name: 'Botones de {name}',
     buttons_remote: '¿Botones de {name} en qué mando?',
     change_icon: 'Cambiar icono',
     duplicate: 'Duplicar',
+    duplicate_name: 'Duplicar {name}',
     move_up: 'Subir',
+    move_up_name: 'Subir {name}',
     move_down: 'Bajar',
+    move_down_name: 'Bajar {name}',
     delete_title: '¿Eliminar {name}?',
+    delete_name: 'Eliminar {name}',
     delete_message: 'Sus pasos se eliminan con ella; sus dispositivos se quedan.',
     deleted: '{name} eliminada',
     icon_saved: 'Icono de {name} cambiado',
@@ -2104,6 +2116,9 @@ const es: Catalog = {
     port_3: 'Hub y emisor 1',
     port_5: 'Hub y emisor 2',
     port_6: 'Emisores 1 y 2',
+    output_remote: 'Mando RF',
+    output_remote_hint:
+      'El mando que pulsas envía el código IR con su propio emisor. Apúntalo al equipo. Si el Hub y un mando envían al mismo equipo, pueden interferir.',
     output_hub: 'Hub',
     output_jack: 'Emisor {n}',
     port_all: 'Todos',
@@ -2252,7 +2267,9 @@ const es: Catalog = {
     power_off_help:
       'Pasos que el Hub ejecuta cuando todo se apaga y cuando una actividad empieza desde Power Off.',
     next: 'Siguiente: {step}',
+    next_short: 'Siguiente',
     save: 'Guardar actividad',
+    save_changes: 'Guardar cambios',
     name: 'Nombre',
     name_required: 'Pon un nombre a la actividad.',
     order: 'Orden de visualización',
@@ -2773,6 +2790,20 @@ const es: Catalog = {
     way_back_router: 'Busca su dirección en la lista de dispositivos de tu router.',
     notice_applied:
       'Los ajustes IP están aplicados. Si esta página deja de responder, abre el Hub en su nueva dirección.',
+    notice_trial: {
+      one: 'El Hub prueba esta dirección. Si nada lo alcanza allí en {count} minuto, vuelve a sus ajustes anteriores.',
+      other:
+        'El Hub prueba esta dirección. Si nada lo alcanza allí en {count} minutos, vuelve a sus ajustes anteriores.',
+    },
+    notice_trial_next_start: {
+      one: 'El Hub probará esta dirección en su próximo arranque. Si nada lo alcanza allí en {count} minuto, vuelve a sus ajustes anteriores.',
+      other:
+        'El Hub probará esta dirección en su próximo arranque. Si nada lo alcanza allí en {count} minutos, vuelve a sus ajustes anteriores.',
+    },
+    reverted_no_answer: 'El Hub ha vuelto a sus ajustes IP anteriores: nada lo alcanzó en {ip}.',
+    reverted_in_use: 'El Hub ha vuelto a sus ajustes IP anteriores: otro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'El Hub ha vuelto a sus ajustes IP anteriores: se reinició mientras probaba {ip}.',
     notice_restarting:
       'El Hub se reinicia con los nuevos ajustes: vuelve en un minuto aproximadamente.',
     notice_joined:

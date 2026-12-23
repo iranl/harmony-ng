@@ -1475,6 +1475,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_DEVICE_STATE: g_ds_dirty = 1; break; /* the list goes out from hub_mqtt_tick */
         case HUB_EV_DEVICE_COMMAND: pub_json("device_command", ev->payload, 0, 1); break;
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
+        case HUB_EV_IR_LEARNED: pub_json("ir/learned", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */
         case HUB_EV_UPDATE_STATE: publish_hub_object(); break; /* and the update state */
         case HUB_EV_BUTTON: {

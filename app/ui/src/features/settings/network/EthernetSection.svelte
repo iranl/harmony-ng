@@ -71,6 +71,16 @@
     else confirming = mode;
   }
 
+  /** What the page says after a save: a new fixed address is tried first (docs/API.md 8.3). */
+  function notice(mode: ApplyMode, trialSeconds?: number): string | undefined {
+    if (trialSeconds) {
+      const key = mode === 'save' ? 'network.notice_trial_next_start' : 'network.notice_trial';
+      return t(key, { count: Math.ceil(trialSeconds / 60) });
+    }
+    if (mode === 'save') return undefined;
+    return t(mode === 'apply' ? 'network.notice_applied' : 'network.notice_restarting');
+  }
+
   async function save(mode: ApplyMode): Promise<void> {
     confirming = null;
     running = mode;
@@ -90,14 +100,8 @@
                 : 'network.restarting',
         ),
       );
-      await onsaved(
-        mode === 'save'
-          ? undefined
-          : {
-              message: t(mode === 'apply' ? 'network.notice_applied' : 'network.notice_restarting'),
-              addresses,
-            },
-      );
+      const message = notice(mode, answer.trial_seconds);
+      await onsaved(message ? { message, addresses } : undefined);
     } catch (error) {
       appSnackbar().show(t('network.save_failed', { error: errorMessage(error) }));
     } finally {

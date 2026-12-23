@@ -37,10 +37,11 @@ export interface AppRoute {
    */
   readonly adminOnly?: boolean;
   /**
-   * The screen may be wider than the 720 px of lists and forms: the remote shows More keys beside
-   * its keypad from 1100 px (docs/UI_DESIGN.md 6.1); it keeps its own lists narrow.
+   * The screen may be wider than a form: `true` in every window (the keypad and the keys beside
+   * it), `expanded` in an expanded one only (lists and grids). `--page` and `--page-wide` of
+   * tokens.css are the widths.
    */
-  readonly wide?: boolean;
+  readonly wide?: boolean | 'expanded';
   readonly load: RouteLoader;
 }
 
@@ -75,6 +76,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/activities',
     tab: 'activities',
     titleKey: 'nav.activities',
+    wide: 'expanded',
     load: () => import('../../features/activities/ActivitiesScreen.svelte'),
   },
   {
@@ -82,6 +84,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/devices',
     tab: 'devices',
     titleKey: 'nav.devices',
+    wide: 'expanded',
     load: () => import('../../features/devices/DevicesScreen.svelte'),
   },
   {
@@ -89,6 +92,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/settings',
     tab: 'settings',
     titleKey: 'nav.settings',
+    wide: 'expanded',
     load: () => import('../../features/settings/SettingsScreen.svelte'),
   },
 ];
@@ -185,6 +189,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
+    wide: 'expanded',
     load: loadDeviceScreen,
   },
   {
@@ -205,6 +210,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
+    wide: 'expanded',
     load: loadDeviceScreen,
   },
   {
@@ -275,6 +281,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings',
     adminOnly: true,
+    wide: 'expanded',
     load: () => import('../../features/settings/plugins/PluginsScreen.svelte'),
   },
   {
@@ -315,6 +322,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings',
     adminOnly: true,
+    wide: 'expanded',
     load: () => import('../../features/settings/updates/UpdatesScreen.svelte'),
   },
   {
@@ -407,6 +415,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
+    wide: 'expanded',
     load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
   {
@@ -418,6 +427,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
+    wide: 'expanded',
     load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
 ];

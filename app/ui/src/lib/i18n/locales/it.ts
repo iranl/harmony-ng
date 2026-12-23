@@ -149,6 +149,8 @@ const it: Catalog = {
     state_on: 'Acceso',
     state_off: 'Spento',
     state_unknown: 'Stato sconosciuto',
+    state_open: 'Aperto',
+    state_closed: 'Chiuso',
     state_volume: 'Vol {volume}',
     state_muted: 'Muto',
     state_playing: 'In riproduzione',
@@ -764,6 +766,10 @@ const it: Catalog = {
       one: '{count} comando aggiunto.',
       other: '{count} comandi aggiunti.',
     },
+    remote_learned: 'Appreso su un telecomando',
+    remote_learned_item: 'Telecomando {slot}, {time}',
+    remote_learned_use: 'Usa',
+    remote_learned_refresh: 'Aggiorna',
     learn_hint: 'Tieni il telecomando a 5–8 cm dall’Hub, premi Impara, poi il tasto una volta.',
     learn_start: 'Impara',
     learn_again: 'Impara di nuovo',
@@ -1967,13 +1973,19 @@ const it: Catalog = {
     turn_off_name: 'Spegni {name}',
     more: 'Altro per {name}',
     edit: 'Modifica',
+    edit_name: 'Modifica {name}',
     buttons: 'Pulsanti',
+    buttons_name: 'Pulsanti di {name}',
     buttons_remote: 'Pulsanti di {name} su quale telecomando?',
     change_icon: 'Cambia icona',
     duplicate: 'Duplica',
+    duplicate_name: 'Duplica {name}',
     move_up: 'Sposta su',
+    move_up_name: 'Sposta {name} su',
     move_down: 'Sposta giù',
+    move_down_name: 'Sposta {name} giù',
     delete_title: 'Eliminare {name}?',
+    delete_name: 'Elimina {name}',
     delete_message: 'I suoi passi vengono eliminati con essa; i dispositivi restano.',
     deleted: '{name} eliminata',
     icon_saved: 'Icona di {name} cambiata',
@@ -2108,6 +2120,9 @@ const it: Catalog = {
     port_3: 'Hub ed emettitore 1',
     port_5: 'Hub ed emettitore 2',
     port_6: 'Emettitori 1 e 2',
+    output_remote: 'Telecomando RF',
+    output_remote_hint:
+      'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
     output_hub: 'Hub',
     output_jack: 'Emettitore {n}',
     port_all: 'Tutti',
@@ -2255,7 +2270,9 @@ const it: Catalog = {
     power_off_help:
       'Passi che l’Hub esegue quando tutto si spegne e quando un’attività parte da Power Off.',
     next: 'Avanti: {step}',
+    next_short: 'Avanti',
     save: 'Salva attività',
+    save_changes: 'Salva modifiche',
     name: 'Nome',
     name_required: 'Dai un nome all’attività.',
     order: 'Ordine di visualizzazione',
@@ -2773,6 +2790,22 @@ const it: Catalog = {
     way_back_router: 'Cerca il suo indirizzo nell’elenco dei dispositivi del router.',
     notice_applied:
       'Le impostazioni IP sono applicate. Se questa pagina smette di rispondere, apri l’Hub al suo nuovo indirizzo.',
+    notice_trial: {
+      one: 'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub prova questo indirizzo. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    notice_trial_next_start: {
+      one: 'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuto, torna alle impostazioni precedenti.',
+      other:
+        'L’Hub proverà questo indirizzo al prossimo avvio. Se nulla lo raggiunge lì entro {count} minuti, torna alle impostazioni precedenti.',
+    },
+    reverted_no_answer:
+      'L’Hub è tornato alle impostazioni IP precedenti: nulla lo ha raggiunto a {ip}.',
+    reverted_in_use:
+      'L’Hub è tornato alle impostazioni IP precedenti: un altro dispositivo usa {ip}.',
+    reverted_interrupted:
+      'L’Hub è tornato alle impostazioni IP precedenti: si è riavviato mentre provava {ip}.',
     notice_restarting: 'L’Hub si riavvia con le nuove impostazioni: torna tra circa un minuto.',
     notice_joined:
       'L’Hub è su {ssid}. Se ha ricevuto un altro indirizzo, questa pagina smette di rispondere.',

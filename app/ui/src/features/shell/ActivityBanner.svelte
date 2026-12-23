@@ -22,8 +22,11 @@
     canRepair: boolean;
     /** The transition and its failure; the Remote tab shows them itself, with every step. */
     details?: boolean;
-    /** Every activity in view, on as many lines as it takes: the expanded window has the room. */
-    wrap?: boolean;
+    /**
+     * The expanded window's bar: every activity in view, on as many lines as it takes, and beside
+     * them the sleep timer and Power Off as icons.
+     */
+    wide?: boolean;
     /** Leaves out the activities, the sleep timer and Power Off: only a transition shows. */
     hideSwitcher?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
@@ -33,7 +36,7 @@
     control,
     canRepair,
     details = true,
-    wrap = false,
+    wide = false,
     hideSwitcher = false,
     snackbar = appSnackbar(),
   }: Props = $props();
@@ -92,10 +95,10 @@
 </script>
 
 {#if shown && (!hideSwitcher || (details && (control.transitioning || control.failure)))}
-  <section class="activity-banner" aria-label={t('activity.banner')}>
+  <section class="activity-banner" class:wide aria-label={t('activity.banner')}>
     {#if !hideSwitcher}
       <div class="bar">
-        <ul class="switcher" class:wrap>
+        <ul class="switcher">
           {#each control.activities ?? [] as activity (activity.id)}
             {@const current = control.phase === 'running' && activity.id === control.currentId}
             <li>
@@ -116,16 +119,18 @@
         </ul>
         <div class="actions">
           {#if control.phase === 'running' && control.sleepTimerSupported}
-            <SleepTimerMenu {control} />
+            <SleepTimerMenu {control} compact={wide} />
           {/if}
           <Button
             size="small"
             variant="power"
             disabled={!connected || (off && !control.transitioning)}
+            aria-label={t('activity.power_off')}
+            title={wide ? t('activity.power_off') : undefined}
             onclick={() => void control.powerOff()}
           >
             <Icon paths={powerPaths} size={20} />
-            <span>{t('activity.power_off')}</span>
+            {#if !wide}<span>{t('activity.power_off')}</span>{/if}
           </Button>
         </div>
       </div>
@@ -144,9 +149,13 @@
     flex-direction: column;
     gap: var(--space-3);
     width: 100%;
-    max-width: 720px;
+    max-width: var(--page);
     margin-inline: auto;
     font-family: var(--font-sans);
+  }
+
+  .activity-banner.wide {
+    max-width: var(--page-wide);
   }
 
   /* The actions go to a line of their own when they would leave the activities too little room. */
@@ -175,13 +184,30 @@
   }
 
   /*
-   * Every activity in view: beside the actions when they all fit there, else on full-width lines
-   * above them. The small buttons' 48 px hit areas reach 4 px past them, within the 8 px row gap.
+   * Every activity in view, with the actions on their first line, clear of them: a missed click
+   * must not turn everything off. The small buttons' 48 px hit areas reach 4 px past them, within
+   * the 8 px row gap.
    */
-  .switcher.wrap {
-    flex-basis: auto;
+  .wide .bar {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    column-gap: var(--space-6);
+  }
+
+  .wide .switcher {
     flex-wrap: wrap;
     overflow-x: visible;
+  }
+
+  /* A name longer than the line wraps in its button, or it would run under the actions. */
+  .wide .switcher li {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .wide .switcher :global(.button) {
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
 
   /* Sleep timer and Power Off: one under the other when a long language leaves no room. */
@@ -193,5 +219,19 @@
     align-items: center;
     gap: var(--space-2);
     margin-inline-start: auto;
+  }
+
+  .wide .actions {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: var(--space-4);
+    /* Level with the first line of the activities, which has the same. */
+    padding-top: var(--space-1);
+  }
+
+  /* The buttons that are an icon alone have a tooltip: round, 40 px, with a 48 px hit area. */
+  .wide .actions :global(.button[title]) {
+    width: 40px;
+    padding: 0;
   }
 </style>
