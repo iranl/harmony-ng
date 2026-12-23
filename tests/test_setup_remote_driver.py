@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tools/setup_remote_driver.ps1 -AdapterGuid: a static address on the remote's network adapter, nothing else.
+"""tools/setup_remote_driver.ps1 -AdapterGuid: a static address on the remote's network adapter, nothing else;
+and the whole script: the bundled driver on x86/x64, Windows' own RNDIS driver on Windows on ARM (#986).
 
 The script runs in PowerShell with the Windows cmdlets and the administrator check replaced; the fakes
 write each change they are asked for. Skipped where there is no pwsh (the CI runners have it).
@@ -75,6 +76,101 @@ class AddressOnly(unittest.TestCase):
 
     def test_an_adapter_that_is_gone(self):
         self.assertEqual(self.run_script((3, "169.254.12.34"), status="Disconnected"), (1, []))
+
+
+# The whole script (no -AdapterGuid): the driver, then the address. The remote is bound as a serial port
+# (COM) or as a network adapter; Windows' own RNDIS driver is bound by a fake HarmonyNg.RndisBinder, which
+# the script then takes instead of compiling its own.
+FULL_FAKES = """
+$env:PROCESSOR_ARCHITECTURE = '%(arch)s'
+$env:PROCESSOR_ARCHITEW6432 = $null
+$env:SystemRoot = '%(root)s'
+function Get-CimInstance { [CmdletBinding()] param($ClassName) [pscustomobject]@{ Architecture = %(cpu)s } }
+function Test-Path { [CmdletBinding()] param($Path) $true }
+function Resolve-Path { [CmdletBinding()] param($Path) [pscustomobject]@{ Path = $Path } }
+function Start-Sleep { }
+function pnputil.exe { Write-Host "CHANGE pnputil $($args[0])"; $global:LASTEXITCODE = %(pnputil)s }
+function Get-PnpDevice {
+    [CmdletBinding()] param([switch]$PresentOnly, $InstanceId)
+    [pscustomobject]@{ InstanceId = '%(device)s'; FriendlyName = 'USB Serial Device (COM5)'; Class = '%(cls)s';
+                       Status = 'OK'; Problem = 'CM_PROB_NONE' }
+}
+$global:bound = %(bound_before)s
+function Get-NetAdapter {
+    if ($global:bound) {
+        [pscustomobject]@{ Name = 'Ethernet 3'; Status = 'Up'; ifIndex = 3; InterfaceGuid = '{%(remote)s}';
+                           PnPDeviceID = '%(device)s'; InterfaceDescription = 'Remote NDIS Compatible Device' }
+    }
+}
+function Get-NetIPAddress { }
+function Get-NetRoute { }
+function Remove-NetRoute { process { Write-Host "CHANGE route $_" } }
+function Remove-NetIPAddress { Write-Host "CHANGE remove $args" }
+function Get-ChildItem { }
+function New-NetIPAddress {
+    [CmdletBinding()] param($InterfaceIndex, $IPAddress, $PrefixLength, $DefaultGateway, [switch]$Confirm)
+    Write-Host "CHANGE add $IPAddress/$PrefixLength on $InterfaceIndex gateway=$DefaultGateway"
+}
+function Test-NetConnection { [CmdletBinding()] param($ComputerName, $Port) [pscustomobject]@{ TcpTestSucceeded = $true } }
+Add-Type -TypeDefinition @'
+namespace HarmonyNg {
+    public static class RndisBinder {
+        public static int Bind(string instanceId, string inf, out string detail) {
+            detail = "fake";
+            // the file name, whichever separator Join-Path used (92: a backslash)
+            string name = inf.Substring(inf.LastIndexOfAny(new char[] { '/', (char)92 }) + 1);
+            System.Console.WriteLine("CHANGE bind " + instanceId + " " + name);
+            return %(bind_rc)s;
+        }
+    }
+}
+'@
+"""
+DEVICE = r"USB\VID_0525&PID_A4A2\5&1A2B3C4D&0&1"
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "no PowerShell")
+class Driver(unittest.TestCase):
+    def run_script(self, arch: str = "ARM64", cpu: int = 12, cls: str = "Ports", bind_rc: int = 0,
+                   pnputil: int = 0) -> tuple[int, list[str], str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            # the fake binder sets the adapter up once it is called (the bound flag is read by Get-NetAdapter)
+            binder_sets = "$global:bound = $true; " if bind_rc == 0 else ""
+            fakes = FULL_FAKES % {"arch": arch, "cpu": cpu, "root": tmp, "pnputil": pnputil, "device": DEVICE,
+                                  "cls": cls, "bound_before": "$true" if cls == "Net" else "$false",
+                                  "remote": REMOTE, "bind_rc": bind_rc}
+            lines = SCRIPT.read_text(encoding="utf-8").splitlines()
+            at = next(i for i, line in enumerate(lines) if line.startswith(ADMIN_CHECK))
+            lines[at] = fakes + "$isAdmin = $true"
+            text = "\n".join(lines).replace(
+                "$rc = [HarmonyNg.RndisBinder]::Bind($InstanceId, $inf, [ref]$detail)",
+                "$rc = [HarmonyNg.RndisBinder]::Bind($InstanceId, $inf, [ref]$detail); " + binder_sets)
+            script = pathlib.Path(tmp) / SCRIPT.name
+            script.write_text(text, encoding="utf-8")
+            res = subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-NonInteractive"],
+                                 capture_output=True, text=True, timeout=120)
+        # sorted: the fake binder writes to the console itself, beside PowerShell's host output
+        return res.returncode, sorted(line for line in res.stdout.splitlines() if line.startswith("CHANGE")), res.stdout
+
+    def test_windows_on_arm_binds_windows_own_rndis_driver(self):
+        """#986: the bundled driver has no ARM64 section; netrndis.inf is bound, then the address is set"""
+        for arch, cpu in (("ARM64", 12), ("AMD64", 12)):   # native, and PowerShell under x64 emulation
+            with self.subTest(arch=arch):
+                rc, changes, _ = self.run_script(arch=arch, cpu=cpu)
+                self.assertEqual((rc, changes), (0, ["CHANGE add 192.168.2.2/24 on 3 gateway=",
+                                                     f"CHANGE bind {DEVICE} netrndis.inf"]))
+
+    def test_a_driver_that_cannot_be_bound_names_the_device_manager_steps(self):
+        rc, changes, out = self.run_script(bind_rc=5)
+        self.assertEqual((rc, changes), (3, [f"CHANGE bind {DEVICE} netrndis.inf"]))
+        self.assertIn("Remote NDIS Compatible Device", out)
+        self.assertIn("netrndis.inf", out)
+
+    def test_x64_uses_the_bundled_driver(self):
+        """The remote bound already: pnputil adds the package but installs it nowhere (259), which is no
+        failure, and the adapter without an IPv4 address gets one (#986)"""
+        rc, changes, _ = self.run_script(arch="AMD64", cpu=9, cls="Net", pnputil=259)
+        self.assertEqual((rc, changes), (0, ["CHANGE add 192.168.2.2/24 on 3 gateway=", "CHANGE pnputil /add-driver"]))
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "no PowerShell")
