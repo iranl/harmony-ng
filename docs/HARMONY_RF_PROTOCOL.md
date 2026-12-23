@@ -353,7 +353,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
     (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
     `payload[23]`. Only such a remote gets `2`.
-  - `0x20` (`RF_CAP_IR_RX`, `0x200000`): learns IR with its own receiver and sends the code to
+  - `0x20`: reserved for the long-press vibration (`RF_CAP_KEY_FEEDBACK`, #1058); not to be
+    used for anything else.
+  - `0x40` (`RF_CAP_IR_RX`, `0x400000`): learns IR with its own receiver and sends the code to
     the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 - `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
 - `payload[9]`: Capabilities, a second bit mask (`RF_CAP9_*`), kept apart as `caps9` (bits
@@ -1058,7 +1060,7 @@ A Harmony Elite or Ultimate has its own IR emitter. A device or command whose IR
 bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the Hub.
 
 - **Capabilities.** `payload[7]` of `RF_MSG_VERSION_REPORT` (the third capability byte, 4.x):
-  `0x01` (`RF_CAP_IR_TX`) the remote sends IR, `0x20` (`RF_CAP_IR_RX`) it learns IR. The remote now
+  `0x01` (`RF_CAP_IR_TX`) the remote sends IR, `0x40` (`RF_CAP_IR_RX`) it learns IR. The remote now
   sends 12 bytes (5.1). Both bits only on Linux 6.18 with the device open.
 - **Blobs.** One transfer for every large piece of data, shared with the remote plugin packages
   (docs/REMOTE_PLUGINS.md): the same frames and statuses for every kind. The plugin packages have
