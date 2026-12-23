@@ -456,7 +456,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    max-width: 720px;
   }
 
   .header-row {

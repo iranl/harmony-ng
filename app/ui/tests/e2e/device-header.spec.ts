@@ -45,6 +45,7 @@ async function open(page: Page, path: string): Promise<void> {
 const picker = (page: Page) => page.locator('main select').first();
 const tabs = (page: Page) => page.getByRole('tablist');
 const settingsLink = (page: Page) => page.locator('main a[href$="/settings"]');
+const panel = (page: Page) => page.getByRole('tabpanel');
 
 async function box(page: Page, of: (page: Page) => ReturnType<Page['locator']>) {
   const found = (await of(page).boundingBox())!;
@@ -76,6 +77,10 @@ for (const width of [840, 1440]) {
         places.push({ y, x: x - start, right: right - start });
         expect(await offset(page)).toBeLessThanOrEqual(1);
         expect((await box(page, picker)).right).toBeLessThan(x);
+        // Both rows end where the page does.
+        const end = (await box(page, panel)).right;
+        expect(right).toBeCloseTo(end, 0);
+        expect((await box(page, settingsLink)).right).toBeCloseTo(end, 0);
       }
       for (const place of places) {
         expect(place.y).toBe(places[0].y);
