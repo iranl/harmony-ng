@@ -149,6 +149,8 @@ const fr: Catalog = {
     state_on: 'Allumé',
     state_off: 'Éteint',
     state_unknown: 'État inconnu',
+    state_open: 'Ouvert',
+    state_closed: 'Fermé',
     state_volume: 'Vol {volume}',
     state_muted: 'Muet',
     state_playing: 'Lecture',

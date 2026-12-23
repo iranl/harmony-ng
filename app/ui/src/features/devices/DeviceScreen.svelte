@@ -278,11 +278,11 @@
 
 {#snippet stateStrip(device: Device)}
   {@const state = shownState(hub, device.id)}
-  {@const power = powerState(state)}
+  {@const power = powerState(state, device)}
   {#if power}
     <ul class="state-strip" aria-label={t('devices.state')}>
       <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
-      {#each stateDetails(state, true) as detail, index (index)}
+      {#each stateDetails(state, true, device) as detail, index (index)}
         <li><Chip label={detail} /></li>
       {/each}
     </ul>

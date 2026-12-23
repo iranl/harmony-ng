@@ -436,7 +436,9 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Device:** on, off, unknown; input; and, where reported, volume, mute, playing, app. Shown
   as the state strip on the remote and device page, and as the first words of the subtitle in
   lists. A device with no state source shows no state at all; a device whose source went silent
-  shows "State unknown" in amber. "Off" appears only when a source says off.
+  shows "State unknown" in amber. "Off" appears only when a source says off. A Home
+  Assistant device of the group `cover` has no power: with a position it shows "Closed", or
+  "Open" and how far ("Open · 37%").
 - **Hub connection:** a dot by the title: connected (green), connecting (amber, after 2 s),
   unreachable (a banner with Retry; controls stay visible but disabled).
 - **Remote control (hardware):** battery percent and charging, in sync or "update pending",
