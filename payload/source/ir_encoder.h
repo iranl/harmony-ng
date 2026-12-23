@@ -59,15 +59,15 @@ int ir_parse_harmony_raw(const char *code, uint32_t *carrier_hz, int32_t *timing
 int ir_encode_harmony_keycode(const char *keycode, uint8_t min_repeats,
                              uint8_t **out_buf, size_t *out_len);
 
-/* 1 when keycode is a "G:<protocol>:..." code whose protocol has a toggle bit: an RC5
- * "Toggle" protocol of the hand-written encoder, or a table protocol with a ToggleBit
- * (Microsoft 30 Bit, Thomson 12 Bit Toggle, ...) */
+/* 1 when keycode is a "G:<protocol>:..." code whose protocol has a toggle bit: a table protocol
+ * with a ToggleBit (Philips RC5 13 Bit Toggle, Microsoft 30 Bit, Thomson 12 Bit Toggle, ...), or
+ * an RC5 "Toggle" name the table does not hold (the hand-written RC5 encoder) */
 int ir_keycode_has_toggle(const char *keycode);
 
-/* ir_encode_harmony_keycode() with the toggle bit of this press. An RC5 "Toggle" code gets its
- * toggle bit (bit 11 of the 13 sent) flipped for toggle 1 and is sent as stored for 0; a table
- * protocol's toggle bit is overwritten with toggle, as a stock Hub overwrites it with its press
- * counter. Other codes ignore it. A stock Hub keeps the bit per device and protocol and flips
+/* ir_encode_harmony_keycode() with the toggle bit of this press. A table protocol's toggle bit is
+ * overwritten with toggle, as a stock Hub overwrites it with its press counter; an RC5 "Toggle"
+ * name the table does not hold gets its toggle bit (bit 11 of the 13 sent) flipped for toggle 1
+ * and is sent as stored for 0. Other codes ignore it. A stock Hub keeps the bit per device and protocol and flips
  * it after each press. */
 int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len);

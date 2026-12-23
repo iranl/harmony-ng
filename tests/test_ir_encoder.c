@@ -512,11 +512,14 @@ int main(void) {
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x140D)():3", 36000, &RC5, 13, 0x140D, 1);
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x1410)():3", 36000, &RC5, 13, 0x1410, 1);
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x0450)():3", 36000, &RC5, 13, 0x0450, 1);
-    /* The toggle bit (bit 11 of the 13) of a "Toggle" code is flipped when the caller says so
-     * (hw_action.c keeps it per device and protocol); a code without one is sent as stored */
+    /* The toggle bit (bit 11 of the 13) of a "Toggle" code is the press's toggle (hw_action.c
+     * keeps it per device and protocol), whatever the stored code has: the table protocol's
+     * ToggleBit, overwritten as a stock Hub overwrites it with its press counter. A code without
+     * one is sent as stored. */
     check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 0, 0x043B);
-    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B ^ 0x0800);
-    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 1, 0x043B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 1, 0x0C3B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 0, 0x043B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 1, 0x0C3B);
     check_toggle("G:Philips RC5 13 Bit:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B);
     assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3") == 1);
     assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit:()(0x043B)():3") == 0);
