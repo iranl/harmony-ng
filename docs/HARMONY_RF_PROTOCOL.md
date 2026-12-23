@@ -989,9 +989,12 @@ and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
   the next frame).
 
 The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
-moves nothing is sent. A sideways drag may start anywhere on the slider and moves the value by the
-distance dragged, from the value shown; with no value known it takes the point under the finger. A
-tap sends nothing. From a key:
+moves nothing is sent. A sideways drag may start anywhere on the slider but in the 40 pixels at the
+left edge of the screen, which stay the page's (the swipe that goes Back), unless it starts on the
+knob itself (a light at 0 %). It moves the value by the distance dragged, from the value shown; with
+no value known it takes the point under the finger. On a slider whose state field is `volume` one
+drag adds at most `300`, and sends nothing while the volume is not known. A tap sends nothing. From
+a key:
 - a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`, or the same from the
   last value it sent when none is shown, and nothing when it sent none either: `0` could switch off
   a light that is on and reports no level;
@@ -1002,9 +1005,18 @@ tap sends nothing. From a key:
 
 For up to 6 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE`
 with another value comes: that frame may have left before Home Assistant applied the value. It then
-shows the last value it got. A frame with the value sent ends the wait. The new state usually takes
+shows the last value it got. A frame with the value sent ends the wait; for a slider a value at most
+`10` away counts as the one sent, since it comes back rounded (a light keeps its brightness in steps
+of 1/255, a cover or a fan in whole percents). The new state usually takes
 2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md 13.4), and the Hub sends at most one
 event a second for a device.
+
+The icons and flags of `RF_MSG_DEVICE_CMD_ICONS` hold on these pages too. With **Confirm** the first
+press only asks on the row and the second one, within 4 s, sends: a slider or a `select` stepped
+with a key keeps the value asked for, which a tap on the slider or `OK` then sends (another drag
+sends the value it ends at); in the list of a `select`'s options each option asks for itself. A
+button or a switch shows its icon, alone with **Icon only**; a slider and a `select` show their name
+and value, without an icon.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,

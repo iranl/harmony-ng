@@ -150,6 +150,7 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx) {
 
 const rf_dev_cmd_t *browser_cmd(int n);
 static void device_browser_send_cmd(int n, uint8_t dev_flags);
+static void ha_group_opened(void);
 
 static struct {
     bool pending;
@@ -700,6 +701,30 @@ static void device_confirm_drop(void) {
     show_notice(NULL, 0);
 }
 
+/* Row n of the device page, or of the options of one of its selects, asks "Confirm?" now */
+static bool device_confirm_pending(int n) {
+    return g_confirm_pending_btn_ctype == 0xFE && g_confirm_pending_btn_idx == ((g_browse_dev << 8) | n) &&
+           get_monotonic_ms() < g_confirm_pending_btn_deadline_ms;
+}
+
+/* The value of a Home Assistant slider or select that waits for its second press, -1: none */
+static long s_confirm_value = -1;
+
+/* A press of a Confirm entry: true when it is the second one, else the row asks for 4 s */
+static bool device_confirm_pass(int n, long value) {
+    if (device_confirm_pending(n)) {
+        device_confirm_drop();
+        return true;
+    }
+    s_confirm_value = value;
+    g_confirm_pending_btn_ctype = 0xFE;
+    g_confirm_pending_btn_idx = (g_browse_dev << 8) | n;
+    g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+    show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 3000);
+    g_screen_dirty = true;
+    return false;
+}
+
 void open_device_browser(void) {
     ui_clear_activity_confirm();
     device_confirm_drop(); /* every way back to a device page comes through here or below */
@@ -829,6 +854,8 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
 #define HA_TRACK_W(width) ((width) - 24)
 #define HA_TRACK_H 18
 #define HA_KNOB 28
+#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
+#define HA_VOLUME_DRAG_MAX 300 /* thousandths one drag may add to a volume */
 #define HA_OPTION_MARK 18 /* the round mark before a select's option */
 
 /* The slider's value (0..RF_HA_SLIDER_SCALE) at a point x of a command row */
@@ -839,12 +866,15 @@ static long ha_slider_value_at(int x) {
 }
 
 /* A touch that starts anywhere on a Home Assistant slider and moves sideways drags the slider, not
- * the page: a small screen leaves no room to aim at the knob, and a miss would leave the page. The
- * value moves by the distance dragged from the one shown, so it never jumps to the finger, and goes
- * out once, on the lift. A touch that moves up or down first is left to the list. */
+ * the page: a small screen leaves no room to aim at the knob, and a miss would leave the page. Only
+ * the left edge is left to the swipe that goes Back, but for a knob that is there (a light at 0 %).
+ * The value moves by the distance dragged from the one shown, so it never jumps to the finger, and
+ * goes out once, on the lift; one drag adds at most HA_VOLUME_DRAG_MAX to a volume, so a swipe
+ * taken for one is never full volume. A touch that moves up or down first is left to the list. */
 static struct {
     bool armed, active;
     bool dead;       /* something came over the page: the touch goes on, no value goes out */
+    bool volume;     /* its state field is the volume */
     int idx, down_x, down_y, x;
     int base;        /* the value shown when the drag began, -1: not known */
     char dev_id[sizeof(((rf_device_t *)0)->id)]; /* what the finger took: a push may move the indexes */
@@ -852,10 +882,12 @@ static struct {
 } s_ha_drag;
 static long s_ha_dragged = -1; /* the value a drag ended at: a plain tap on a slider sends none */
 
-/* The value with the finger at x: the point of the track itself while none is known */
+/* The value with the finger at x. While none is known: the point of the track itself, for a volume
+ * -1, nothing to send (as from a key) */
 static long ha_drag_value(int x) {
-    if (s_ha_drag.base < 0) return ha_slider_value_at(x);
+    if (s_ha_drag.base < 0) return s_ha_drag.volume ? -1 : ha_slider_value_at(x);
     long v = s_ha_drag.base + (long)(x - s_ha_drag.down_x) * RF_HA_SLIDER_SCALE / HA_TRACK_W(FB_WIDTH - 2 * BROWSER_X);
+    if (s_ha_drag.volume && v > s_ha_drag.base + HA_VOLUME_DRAG_MAX) v = s_ha_drag.base + HA_VOLUME_DRAG_MAX;
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
@@ -874,6 +906,12 @@ static bool ha_drag_same(void) {
            remote_ha_kind(g_browse_dev, c->cmd_idx) == RF_HA_KIND_SLIDER;
 }
 
+/* The value row idx's slider shows: one that waits for its second press, else the state's */
+static int ha_slider_shown(int idx, const rf_dev_cmd_t *c) {
+    if (device_confirm_pending(idx) && s_confirm_value >= 0) return (int)s_confirm_value;
+    return remote_ha_value(g_browse_dev, c->cmd_idx);
+}
+
 void ha_slider_touch_down(int x, int y) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
     if (ha_page_covered() || g_browse_dev >= g_rf_device_count) return;
@@ -883,7 +921,12 @@ void ha_slider_touch_down(int x, int y) {
     if (ha_gap_row(idx)) idx--; /* the lower half of the slider's card */
     const rf_dev_cmd_t *c = idx >= 0 ? browser_cmd(idx) : NULL;
     if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER) return;
+    if (x < HA_BACK_EDGE) {
+        int width = FB_WIDTH - 2 * BROWSER_X, v = ha_slider_shown(idx, c);
+        if (v < 0 || abs(x - HA_TRACK_X(width) - HA_TRACK_W(width) * v / RF_HA_SLIDER_SCALE) > HA_KNOB / 2) return;
+    }
     s_ha_drag.armed = true;
+    s_ha_drag.volume = remote_ha_field(g_browse_dev, c->cmd_idx) == RF_HA_FIELD_VOLUME;
     s_ha_drag.idx = idx;
     s_ha_drag.down_x = s_ha_drag.x = x;
     s_ha_drag.down_y = y;
@@ -906,7 +949,7 @@ bool ha_slider_touch_move(int x, int y) {
         }
         if (abs(dx) <= touch_tap_slop() / 2 || abs(dx) * 2 < abs(dy) * 3) return false;
         s_ha_drag.active = true;
-        s_ha_drag.base = remote_ha_value(g_browse_dev, s_ha_drag.cmd.cmd_idx);
+        s_ha_drag.base = ha_slider_shown(s_ha_drag.idx, &s_ha_drag.cmd);
         ui_press_cancel();
         list_scroll_cancel();
     }
@@ -938,9 +981,10 @@ void ha_slider_touch_cancel(void) {
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
  * volume a small one that ends at full, and nothing while its value is not known; a select opens
- * the list of its options, or from a key takes the next one. Returns true when handled here;
- * buttons and switches go on as any command. */
-static bool ha_activate(const rf_dev_cmd_t *c, int x) {
+ * the list of its options, or from a key takes the next one. With Confirm the value waits, shown,
+ * for a second press of row n. Returns true when handled here; buttons and switches go on as any
+ * command. */
+static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
     if (remote_ha_away()) {
@@ -951,7 +995,9 @@ static bool ha_activate(const rf_dev_cmd_t *c, int x) {
     if (kind == RF_HA_KIND_BUTTON || kind == RF_HA_KIND_SWITCH) return false;
     int base = remote_ha_key_base(dev, c->cmd_idx);
     long v = -1; /* nothing to send */
-    if (kind == RF_HA_KIND_SLIDER) {
+    if ((kind == RF_HA_KIND_SLIDER || x < 0) && s_ha_dragged < 0 && device_confirm_pending(n)) {
+        v = s_confirm_value; /* the second press: the value asked for */
+    } else if (kind == RF_HA_KIND_SLIDER) {
         if (x >= 0) {
             /* a tap sends nothing: the slider moves only when dragged (a missed Back) */
             v = s_ha_dragged;
@@ -965,10 +1011,11 @@ static bool ha_activate(const rf_dev_cmd_t *c, int x) {
             if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
         }
     } else if (kind == RF_HA_KIND_SELECT) {
-        int n = remote_ha_option_count(dev, c->cmd_idx);
-        if (n > 0 && x >= 0) options_open(c);
-        else if (n > 0) v = (base + 1) % n;
+        int count = remote_ha_option_count(dev, c->cmd_idx);
+        if (count > 0 && x >= 0) options_open(c);
+        else if (count > 0) v = (base + 1) % count;
     }
+    if (v >= 0 && (c->flags & RF_BTN_FLAG_CONFIRM) && !device_confirm_pass(n, v)) return true;
     if (v >= 0 && !remote_ha_send_value(dev, c->cmd_idx, c->name, kind, (unsigned)v))
         show_notice(tr(STR_HA_NOT_SENT), 3000);
     /* another kind: shown, not sent (5.3) */
@@ -984,6 +1031,7 @@ static void options_choose(int opt) {
         show_notice(tr(STR_HA_AWAY), 3000);
         return;
     }
+    if ((c->flags & RF_BTN_FLAG_CONFIRM) && !device_confirm_pass(opt, -1)) return;
     if (!remote_ha_send_value(g_browse_dev, c->cmd_idx, c->name, RF_HA_KIND_SELECT, (unsigned)opt))
         show_notice(tr(STR_HA_NOT_SENT), 3000);
     options_close();
@@ -1016,43 +1064,27 @@ void device_browser_activate_at(int n, int x) {
             g_browse_ha = 1;
             g_browse_sel = 0;
         } else if (g_browse_ha == 1 && n == browser_item_count() - 1) {
-            g_ha_group_by_area = !g_ha_group_by_area; /* the switch: the groups change, it stays */
+            g_ha_group_by_area = !g_ha_group_by_area;
+            g_browse_sel = browser_item_count() - 1; /* the groups change, the switch stays selected */
             save_settings_conf();
         } else if (g_browse_ha == 1) {
             g_browse_ha_group = n;
+            ha_group_opened();
             g_browse_ha = 2;
             g_browse_sel = 0;
         }
         return;
     }
     const rf_dev_cmd_t *c = browser_cmd(n);
-    if (c && ha_activate(c, x)) return;
-    if (c && (c->flags & RF_BTN_FLAG_CONFIRM)) {
-        uint64_t now = get_monotonic_ms();
-        int key = (g_browse_dev << 8) | n;
-        if (g_confirm_pending_btn_ctype == 0xFE &&
-            g_confirm_pending_btn_idx == key &&
-            now < g_confirm_pending_btn_deadline_ms) {
-            g_confirm_pending_btn_ctype = 0;
-            g_confirm_pending_btn_idx = -1;
-            g_confirm_pending_btn_deadline_ms = 0;
-            show_notice(NULL, 0);
-        } else {
-            g_confirm_pending_btn_ctype = 0xFE;
-            g_confirm_pending_btn_idx = key;
-            g_confirm_pending_btn_deadline_ms = now + 4000;
-            show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 3000);
-            g_screen_dirty = true;
-            return;
-        }
-    }
+    if (c && ha_activate(c, n, x)) return;
+    if (c && (c->flags & RF_BTN_FLAG_CONFIRM) && !device_confirm_pass(n, -1)) return;
     device_browser_send_cmd(n, 0);
 }
 
 /* OK confirms a device-page entry that asks "Press again to confirm": true when one was pending
  * (and is now sent), whatever the Physical Nav and touch settings (docs/REMOTE.md, Confirm) */
 bool device_browser_ok_confirm(void) {
-    if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || browser_options_cmd() >= 0) return false;
+    if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0) return false;
     if (g_confirm_pending_btn_ctype != 0xFE || g_confirm_pending_btn_idx < 0) return false;
     if (get_monotonic_ms() >= g_confirm_pending_btn_deadline_ms) return false;
     if ((g_confirm_pending_btn_idx >> 8) != g_browse_dev) return false;
@@ -1194,6 +1226,32 @@ static int ha_level_left(int level) {
     return level == 2 && ha_group_first(g_browse_ha_group) < 0 ? 1 : level;
 }
 
+/* The group open, by its name: a push may move its place in the list. s_group_at: the place the
+ * name was read at, -1: none. */
+static char s_group_name[REMOTE_HA_GROUP_SIZE + 64];
+static int s_group_at = -1;
+
+static void ha_group_opened(void) {
+    int first = ha_group_first(g_browse_ha_group);
+    s_group_at = first >= 0 ? g_browse_ha_group : -1;
+    snprintf(s_group_name, sizeof(s_group_name), "%s", first >= 0 ? ha_key(first) : "");
+}
+
+/* After a push: the place the open group has now, or none (ha_level_left() goes back then) */
+static void ha_group_follow(void) {
+    if (g_browse_ha != 2) {
+        s_group_at = -1;
+        return;
+    }
+    if (s_group_at < 0 || s_group_at != g_browse_ha_group) {
+        ha_group_opened();
+        return;
+    }
+    int first[MAX_RF_DEVICES], n = ha_groups(first, MAX_RF_DEVICES), g = 0;
+    while (g < n && strcmp(ha_key(first[g]), s_group_name) != 0) g++;
+    g_browse_ha_group = s_group_at = g < n ? g : -1;
+}
+
 static void leave_empty_ha_level(void) {
     int left = g_browse_dev < 0 ? ha_level_left(g_browse_ha) : g_browse_ha;
     if (left == g_browse_ha) return;
@@ -1230,10 +1288,11 @@ static void render_ha_options(const rf_dev_cmd_t *c) {
         fb_round(mx, my, d, d, d / 2, mark, mark); /* a ring, filled for the option shown */
         fb_round(mx + 2, my + 2, d - 4, d - 4, (d - 4) / 2, RGB_CARD, RGB_CARD);
         if (on) fb_round(mx + 5, my + 5, d - 10, d - 10, (d - 10) / 2, mark, mark);
-        const char *text = remote_ha_option(dev, c->cmd_idx, idx);
+        bool confirming = device_confirm_pending(idx);
+        const char *text = confirming ? tr(STR_CONFIRM_QUESTION) : remote_ha_option(dev, c->cmd_idx, idx);
         int tx = mx + d + 10;
         ui_label(tx, y, BROWSER_X + width - 6 - tx, card_h, text ? text : "", &g_font_main,
-                 remote_ha_away() ? RGB_TEXT_MUTED : RGB_WHITE, false);
+                 confirming ? RGB_YELLOW : remote_ha_away() ? RGB_TEXT_MUTED : RGB_WHITE, false);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);
@@ -1246,6 +1305,7 @@ static void render_device_page(bool preview);
 void device_browser_settle(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_is_syncing_config) return;
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
+    ha_group_follow();
     leave_empty_ha_level();
     if (browser_options_cmd() >= 0 && !options_select()) {
         s_opt_cmd = -1;
@@ -1293,6 +1353,22 @@ void render_device_browser_view(void) {
     render_device_page(false);
 }
 
+/* A command's name in the middle of its row, after its icon (a path, or NULL), or the icon alone */
+static void command_row(int y, int width, int card_h, const char *label, uint16_t col, const char *icon, bool icon_only) {
+    int icon_size = 20, iy = y + (card_h - icon_size) / 2;
+    if (icon && icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, iy, icon_size, icon_size, icon)) return;
+    /* An icon must never displace a command name. */
+    int tw = fb_text_width_aa(label, &g_font_main);
+    int block = tw + icon_size + 6;
+    int bx = BROWSER_X + (width - block) / 2;
+    bool rtl = label_is_rtl(label);
+    if (icon && block <= width - 12 && blit_png_file(rtl ? bx + tw + 6 : bx, iy, icon_size, icon_size, icon)) {
+        fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, col, &g_font_main);
+    } else {
+        ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, col, true);
+    }
+}
+
 /* The browsed device's commands. preview: drawn behind the options of one of its selects, which
  * are the page shown and keep their own scroll. */
 static void render_device_page(bool preview) {
@@ -1323,11 +1399,7 @@ static void render_device_page(bool preview) {
         bool is_held = !preview && screen_btn_is_held(0, idx, true, &hold_pulse);
         bool pressed = is_held || (!preview && ui_pressed(BROWSER_X, y, width, card_h));
         const rf_dev_cmd_t *c = page_cmd(idx);
-        uint64_t now = get_monotonic_ms();
-        bool confirming = c && (c->flags & RF_BTN_FLAG_CONFIRM) &&
-                          g_confirm_pending_btn_ctype == 0xFE &&
-                          g_confirm_pending_btn_idx == ((g_browse_dev << 8) | idx) &&
-                          now < g_confirm_pending_btn_deadline_ms;
+        bool confirming = !preview && c && (c->flags & RF_BTN_FLAG_CONFIRM) && device_confirm_pending(idx);
         if (!c && remote_ha_is_device(g_browse_dev)) continue; /* the slider above covers it */
         /* a slider takes the row after it too: one tall card, the label over the track, which is far
          * from the heading above and the command below */
@@ -1348,13 +1420,13 @@ static void render_device_page(bool preview) {
         if (c && remote_ha_is_device(g_browse_dev)) {
             /* A Home Assistant command: its label as Home Assistant gives it, with the state its
              * field has: a select its option, a button or a switch on or off, a slider its track;
-             * greyed while the bridge is away or when a press sends nothing
-             * (docs/HARMONY_RF_PROTOCOL.md 5.3) */
+             * greyed while the bridge is away or when a press sends nothing; a button or a switch
+             * with an icon chosen for it shows that too (docs/HARMONY_RF_PROTOCOL.md 5.3) */
             int dev = g_browse_dev;
             char text[REMOTE_HA_LABEL_SIZE + REMOTE_HA_OPTION_SIZE + 4];
             snprintf(text, sizeof(text), "%s", ha_command_label(dev, c, command_label, sizeof(command_label)));
             uint8_t kind = remote_ha_kind(dev, c->cmd_idx);
-            int value = remote_ha_value(dev, c->cmd_idx);
+            int value = kind == RF_HA_KIND_SLIDER && !preview ? ha_slider_shown(idx, c) : remote_ha_value(dev, c->cmd_idx);
             if (kind == RF_HA_KIND_SLIDER && s_ha_drag.active && !s_ha_drag.dead && s_ha_drag.idx == idx && ha_drag_same())
                 value = (int)ha_drag_value(s_ha_drag.x); /* follows the finger */
             const char *opt = kind == RF_HA_KIND_SELECT && value >= 0 ? remote_ha_option(dev, c->cmd_idx, value) : NULL;
@@ -1364,7 +1436,9 @@ static void render_device_page(bool preview) {
                 size_t l = strlen(text);
                 snprintf(text + l, sizeof(text) - l, ": %s", opt);
             }
-            uint16_t col = remote_ha_away() || !remote_ha_sendable(dev, c->cmd_idx) ? RGB_TEXT_MUTED : RGB_WHITE;
+            if (confirming) snprintf(text, sizeof(text), "%s", tr(STR_CONFIRM_QUESTION));
+            uint16_t col = confirming ? RGB_YELLOW
+                         : remote_ha_away() || !remote_ha_sendable(dev, c->cmd_idx) ? RGB_TEXT_MUTED : RGB_WHITE;
             if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
                  * value in percent beside the label; the whole row takes the touch */
@@ -1390,28 +1464,17 @@ static void render_device_page(bool preview) {
                 ui_label(BROWSER_X + 20, y, width - 40, card_h, text, &g_font_main, col, true);
                 fb_chevron(BROWSER_X + width - 12, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
             } else {
-                ui_label(BROWSER_X + 6, y, width - 12, card_h, text, &g_font_main, col, true);
+                bool icon = !confirming && !remote_ha_away() &&
+                            resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path));
+                command_row(y, width, card_h, text, col, icon ? dev_icon_path : NULL,
+                            (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0);
             }
             continue;
         }
-        bool has_icon = c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
+        bool has_icon = !confirming && c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                               resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
-        bool icon_only = !confirming && has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0;
-        int icon_size = 20;
-        if (icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            continue;
-        }
-        /* An icon must never displace a command name. */
-        int tw = fb_text_width_aa(label, &g_font_main);
-        int block = tw + icon_size + 6;
-        int bx = BROWSER_X + (width - block) / 2;
-        bool rtl = label_is_rtl(label);
-        if (!confirming && block <= width - 12 && has_icon &&
-            blit_png_file(rtl ? bx + tw + 6 : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, text_col, &g_font_main);
-        } else {
-            ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, text_col, true);
-        }
+        command_row(y, width, card_h, label, text_col, has_icon ? dev_icon_path : NULL,
+                    has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);

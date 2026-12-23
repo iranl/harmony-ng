@@ -49,6 +49,8 @@ typedef struct {
     int16_t level, volume, input;
 } ha_state_t;
 
+#define ROUNDING 10 /* thousandths a slider's value may be off when it comes back (sent_came_back()) */
+
 /* A value this remote sent: resent until its ACK, and shown until the Hub tells the same value, at
  * most HOLD_MS: another state meanwhile may have left before Home Assistant applied the value */
 typedef struct {
@@ -203,6 +205,12 @@ static int16_t thousandths(const uint8_t *p) {
     return v > RF_HA_SLIDER_SCALE ? -1 : (int16_t)v;
 }
 
+/* v is the value sent, as the state tells it. A slider's comes back rounded: the integration sends
+ * whole percents, and a light keeps its brightness in steps of 1/255. */
+static bool sent_came_back(const ha_sent_t *e, int v) {
+    return e->kind == RF_HA_KIND_SLIDER ? v >= 0 && abs(v - e->value) <= ROUNDING : v == e->value;
+}
+
 void remote_ha_state_frame(const uint8_t *p) {
     char id[5] = {0};
     memcpy(id, p, 4);
@@ -222,7 +230,7 @@ void remote_ha_state_frame(const uint8_t *p) {
     s_states[dev] = st;
     for (int i = 0; i < SENT_MAX; i++) {
         ha_sent_t *e = &s_sent[i];
-        if (!e->used || e->dev != dev || field_value_locked(dev, e->cmd) != e->value) continue;
+        if (!e->used || e->dev != dev || !sent_came_back(e, field_value_locked(dev, e->cmd))) continue;
         e->confirmed = true; /* the value sent came back: the states count again */
         if (!e->in_flight) e->used = false;
     }

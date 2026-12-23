@@ -29,6 +29,8 @@
 #include "remote/remote_fb.h"
 #include "remote/remote_ha.h"
 #include "remote/remote_i18n.h"
+#include "remote/remote_input.h"
+#include "remote/remote_transition.h"
 
 #define MAX_SENT 64
 static rf_frame_t s_sent[MAX_SENT];
@@ -69,6 +71,24 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t color, cons
 bool __wrap_resolve_button_icon(const char *key, const char *label, char *path, size_t size) {
     (void)key; (void)label; (void)path; (void)size;
     return false;
+}
+
+static bool s_animate; /* pages may follow a finger */
+bool __wrap_fb_can_animate(void) { return s_animate; }
+
+/* the images drawn: taken as drawn, faded or not */
+static char s_blit[128];
+static bool s_blit_faded;
+bool __wrap_blit_png_file(int x, int y, int w, int h, const char *path) {
+    (void)x; (void)y; (void)w; (void)h;
+    snprintf(s_blit, sizeof(s_blit), "%s", path);
+    s_blit_faded = false;
+    return true;
+}
+bool __wrap_blit_png_file_faded(int x, int y, int w, int h, const char *path) {
+    __wrap_blit_png_file(x, y, w, h, path);
+    s_blit_faded = true;
+    return true;
 }
 
 static int drawn(const char *text) {
@@ -205,6 +225,40 @@ static void render_page(void) {
     render_device_browser_view();
 }
 
+/* The first line of the screen on row n of the list shown */
+static int row_y(int n) {
+    for (int y = UI_CONTENT_Y; y < FB_HEIGHT; y++)
+        if (list_item_at(FB_WIDTH / 2, y) == n) return y;
+    assert(!"row not on the screen");
+    return -1;
+}
+
+/* A drag along row n's slider: the values sent, -1 when the slider did not take the touch */
+static int drag(int n, int from, int to) {
+    int y = row_y(n);
+    s_sent_count = 0;
+    ha_slider_touch_down(from, y);
+    bool taken = ha_slider_touch_move(to, y);
+    assert(ha_slider_touch_up(to) == taken);
+    return taken ? count_of(RF_MSG_HA_VALUE) : -1;
+}
+
+/* A whole touch on the page, as the main loop ends it */
+static void touch(int x0, int y0, int x1, int y1) {
+    g_touch_down_x = x0;
+    g_touch_down_y = y0;
+    handle_screen_touch_tap(x1, y1);
+}
+
+/* icon and flags of one entry of the lamp's page */
+static void cmd_flags(uint8_t cmd, uint16_t icon, uint8_t flags) {
+    uint8_t p[25] = { 1, cmd, 1, (uint8_t)icon, (uint8_t)(icon >> 8), flags };
+    hub_frame(RF_MSG_DEVICE_CMD_ICONS, p);
+    g_is_syncing_config = false; /* as at the end of the push it comes in */
+}
+
+static int s_group_from; /* push_many(): the first device's group, the others follow round */
+
 /* n Home Assistant devices, each in a group of its own or all in one */
 static void push_many(int n, bool one_group) {
     uint8_t p[25] = {0};
@@ -213,7 +267,7 @@ static void push_many(int n, bool one_group) {
     for (int i = 0; i < n; i++) {
         char name[17], group[8];
         snprintf(name, sizeof(name), "Dev %d", i);
-        snprintf(group, sizeof(group), "g%d", one_group ? 0 : i);
+        snprintf(group, sizeof(group), "g%d", one_group ? 0 : (i + s_group_from) % n);
         memset(p, 0, sizeof(p));
         p[0] = (uint8_t)i; p[1] = (uint8_t)n; p[2] = 1;
         snprintf((char *)&p[3], 4, "%d", 20 + i);
@@ -923,6 +977,260 @@ int main(void) {
     g_browse_dev = -1;
     puts("PASS: RF_MSG_HA_STATE sets the slider to the level and the device's power");
 
+    /* the left edge is the page's (Back), but for a knob that is there; one drag adds at most 30 %
+     * to a volume, and nothing is sent for one that is not known */
+    push();
+    g_rf_fd = 42;
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    hub_state(1, 1, 300, 200, 0, 1);
+    render_page();
+    assert(drag(0, 39, 200) == -1 && drag(2, 30, 200) == -1 && s_sent_count == 0);
+    assert(drag(0, 40, 90) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    assert(drag(2, 60, 230) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    assert(drag(2, 230, 60) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 0); /* down: no limit */
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_state(1, 0, RF_HA_LEVEL_NONE, RF_HA_LEVEL_NONE, 0, 1); /* off: 0 %, its knob at the edge */
+    assert(drag(0, 2, 60) == -1 && drag(0, 20, 60) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 200);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    assert(drag(2, 60, 200) == 0); /* the slider's, but no value */
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_state(1, 1, 300, 200, 0, 1);
+    assert(drag(1, 100, 150) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550); /* the card's lower half */
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    puts("PASS: a drag from the left edge is the page's, a volume goes up by at most 30 % a drag");
+
+    /* a slider's value comes back rounded: that ends the wait too; a select's is exact */
+    show_notice(NULL, 0);
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 500));
+    hub_state(1, 1, 502, 200, 0, 1);
+    for (int k = 1; k <= 5; k++) remote_ha_tick(get_monotonic_ms() + 400 * (uint64_t)k);
+    assert(!g_notice_msg[0] && remote_ha_value(1, 1) == 502);
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 750));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_state(1, 1, 738, 200, 0, 1); /* too far off: another value */
+    assert(remote_ha_value(1, 1) == 750);
+    hub_state(1, 1, 749, 200, 0, 1);
+    hub_state(1, 1, 300, 200, 0, 1);
+    assert(remote_ha_value(1, 1) == 300);
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 5));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_state(1, 1, RF_HA_LEVEL_NONE, 200, 0, 1); /* not known is not close to 0 */
+    assert(remote_ha_value(1, 1) == 5);
+    assert(remote_ha_send_value(1, 2, "Source", RF_HA_KIND_SELECT, 2));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_state(1, 1, 300, 200, 0, 1);
+    assert(remote_ha_value(1, 2) == 2);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    puts("PASS: a slider's value a little off is the one sent, a select's is exact");
+
+    /* a refused value that took the place of one still waiting: back to the one before both */
+    hub_state(1, 1, RF_HA_LEVEL_NONE, 200, 0, 1);
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 300));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 400));
+    assert(remote_ha_send_value(1, 1, "Brightness", RF_HA_KIND_SLIDER, 600));
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_NO_COMMAND);
+    assert(remote_ha_value(1, 1) == -1 && remote_ha_key_base(1, 1) == 300);
+    puts("PASS: a refused value goes back past the one it replaced");
+
+    /* Confirm (RF_MSG_DEVICE_CMD_ICONS): the first press asks on the row, the second one sends */
+    hub_state(1, 1, 300, 200, 0, 1);
+    for (uint8_t i = 0; i < 6; i++) cmd_flags(i, 0, RF_BTN_FLAG_CONFIRM);
+    const char *ask = tr(STR_CONFIRM_QUESTION);
+    render_page();
+    s_sent_count = 0;
+    device_browser_activate(0); /* a key on the slider */
+    render_page();
+    snprintf(want, sizeof(want), "%s  55%%", ask); /* with the value it is about */
+    int at = drawn(want);
+    assert(s_sent_count == 0 && at >= 0 && s_drawn_col[at] == RGB_YELLOW);
+    device_browser_activate(0);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 550);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    assert(drag(0, 100, 140) == 0); /* a drag asks with its value, a tap or OK sends that one */
+    device_browser_activate_at(0, 100);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    assert(drag(0, 100, 140) == 0 && device_browser_ok_confirm() && value_of(last_of(RF_MSG_HA_VALUE)) == 500);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    assert(drag(0, 100, 140) == 0);
+    g_confirm_pending_btn_deadline_ms = 0; /* 4 s later: a tap sends nothing */
+    device_browser_activate_at(0, 100);
+    assert(count_of(RF_MSG_HA_VALUE) == 0);
+    s_sent_count = 0;
+    device_browser_activate_at(4, 100); /* the switch */
+    render_page();
+    assert(s_sent_count == 0 && drawn(ask) >= 0);
+    device_browser_activate_at(4, 100);
+    assert(count_of(RF_MSG_DEVICE_CMD_INDEX) == 1);
+    s_sent_count = 0;
+    device_browser_activate(5); /* a key on the select: the next option */
+    assert(count_of(RF_MSG_HA_VALUE) == 0);
+    device_browser_activate(5);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[6] == 2);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    s_sent_count = 0;
+    device_browser_activate_at(5, 100); /* a tap opens the options, a tap on one asks */
+    assert(browser_options_cmd() == 2 && g_confirm_pending_btn_ctype == 0);
+    device_browser_activate_at(0, 100);
+    s_drawn_count = 0;
+    render_device_browser_view();
+    assert(s_sent_count == 0 && browser_options_cmd() == 2 && drawn(ask) >= 0);
+    device_browser_activate_at(2, 100); /* another option asks for itself */
+    assert(s_sent_count == 0 && device_browser_ok_confirm());
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[6] == 2 && browser_options_cmd() == -1);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    puts("PASS: Confirm asks on a slider, a switch, a select and its options before anything is sent");
+
+    /* the bridge away: a button held sends nothing, the devices are grey in their group */
+    for (uint8_t i = 0; i < 6; i++) cmd_flags(i, 0, 0);
+    for (int away = 0; away < 2; away++) {
+        hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){!away});
+        render_page();
+        int y = row_y(4);
+        s_sent_count = 0;
+        screen_btn_touch_down(FB_WIDTH / 2, y, 1000);
+        screen_btn_touch_tick(2000);
+        screen_btn_touch_up();
+        assert((count_of(RF_MSG_DEVICE_CMD_INDEX) > 0) == !away);
+        g_browse_dev = -1;
+        g_browse_ha = 2;
+        g_browse_ha_group = 0;
+        s_drawn_count = 0;
+        render_device_browser_view();
+        assert(drawn("Lamp") >= 0 && s_drawn_col[drawn("Lamp")] == (away ? RGB_TEXT_MUTED : RGB_WHITE));
+    }
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    puts("PASS: with the bridge away a held button sends nothing, the devices are grey");
+
+    /* the keys bring a slider's whole card into view, its lower half too */
+    {
+        uint8_t q[25] = {0};
+        q[0] = 1; q[2] = 7;
+        for (int i = 0; i < 7; i++) q[3 + i / 2] |= (uint8_t)(RF_HA_KIND_SLIDER << (i % 2 ? 4 : 0));
+        hub_frame(RF_MSG_HA_DEVICE, q);
+        g_is_syncing_config = false;
+        render_page();
+        list_scroll_to(0);
+        list_geom_t cg;
+        assert(list_geometry(&cg));
+        int k = 0;
+        while ((k + 2) * cg.row_pitch - LIST_ROW_GAP <= cg.view_h) k += 2; /* the first card cut off */
+        g_browse_sel = k - 2;
+        device_browser_move(1);
+        assert(g_browse_sel == k);
+        list_scroll_reveal(1000);
+        list_scroll_tick(9000);
+        int top = k * cg.row_pitch - list_scroll_offset();
+        assert(top >= 0 && top + 2 * cg.row_pitch - LIST_ROW_GAP <= cg.view_h);
+        push();
+        g_rf_fd = 42;
+    }
+    puts("PASS: a slider selected with the keys is shown whole");
+
+    /* Back from every level: the Back key, Prev Tab, the heading and the swipe; not a swipe left */
+    g_touch_enabled = g_cap_buttons_enabled = true;
+    g_screen_on = true;
+    for (int way = 0; way < 4; way++) {
+        render_page();
+        g_browse_ha = 2;
+        g_browse_ha_group = 0;
+        for (int left = 3; left > 0; left--) {
+            assert((g_browse_dev >= 0 ? 3 : g_browse_ha) == left);
+            touch(200, 200, 60, 200); /* right to left: stays */
+            assert((g_browse_dev >= 0 ? 3 : g_browse_ha) == left && g_current_view == VIEW_DEVICE_BROWSER);
+            static uint16_t behind[FB_WIDTH * FB_HEIGHT];
+            const int top = UI_CONTENT_Y * FB_WIDTH;
+            if (way == 3) { /* only a swipe to the right moves the page: the one it lands on is behind it */
+                transition_reset();
+                transition_prepare(screen_place());
+                s_animate = g_touch_is_down = true;
+                assert(!transition_drag(-60) && transition_drag(60));
+                transition_drag(0);
+                s_animate = g_touch_is_down = false;
+                render_adjacent_page(device_browser_parent());
+                memcpy(behind, g_backbuffer, sizeof(behind));
+            }
+            g_touch_enabled = way >= 2; /* the keys act on the screen when touch does not */
+            if (way == 0) handle_navigation_key(158, 1);
+            else if (way == 1) handle_navigation_key(202, 1);
+            else if (way == 2) touch(60, UI_CONTENT_Y + 8, 60, UI_CONTENT_Y + 8);
+            else touch(60, 200, 200, 200);
+            g_touch_enabled = true;
+            assert(g_current_view == VIEW_DEVICE_BROWSER);
+            if (way == 3) {
+                transition_reset();
+                render_frame();
+                assert(memcmp(behind + top, g_backbuffer + top, sizeof(behind) - (size_t)top * 2) == 0);
+            }
+        }
+        assert(g_browse_ha == 0 && !device_browser_in_sub());
+    }
+    puts("PASS: Back, Prev Tab, the heading and a swipe go up one level, a swipe left stays");
+
+    /* the choice by type or by area is kept over a restart */
+    for (int area = 1; area >= 0; area--) {
+        g_ha_group_by_area = area;
+        save_settings_conf();
+        g_ha_group_by_area = !area;
+        load_settings_conf();
+        assert(g_ha_group_by_area == (area != 0));
+    }
+    puts("PASS: the grouping is kept in the settings file");
+
+    /* the switch stays selected when the groups become fewer or more */
+    push_many(4, false);
+    g_browse_dev = -1;
+    g_browse_ha = 1;
+    g_browse_sel = 4;
+    device_browser_activate(4);
+    assert(g_ha_group_by_area && browser_item_count() == 2 && g_browse_sel == 1);
+    device_browser_activate(1);
+    assert(!g_ha_group_by_area && browser_item_count() == 5 && g_browse_sel == 4 && g_browse_ha == 1);
+    puts("PASS: the grouping switch stays selected");
+
+    /* a push moves the open group's place, then takes it away */
+    device_browser_activate(1);
+    s_drawn_count = 0;
+    render_device_browser_view();
+    assert(g_browse_ha == 2 && drawn("G1") >= 0 && drawn("Dev 1") >= 0);
+    s_group_from = 1; /* Dev 0 is g1 now */
+    push_many(4, false);
+    s_drawn_count = 0;
+    render_device_browser_view();
+    assert(g_browse_ha == 2 && drawn("G1") >= 0 && drawn("Dev 0") >= 0 && drawn("Dev 1") < 0);
+    device_browser_back();
+    assert(g_browse_ha == 1 && g_browse_sel == 0);
+    device_browser_activate(0);
+    device_browser_activate(0); /* in its device: the same after a push */
+    assert(g_browse_dev == 0);
+    s_group_from = 0;
+    push_many(4, false);
+    render_device_browser_view();
+    device_browser_back();
+    s_drawn_count = 0;
+    render_device_browser_view();
+    assert(g_browse_ha == 2 && drawn("G1") >= 0 && drawn("Dev 1") >= 0);
+    push_many(1, false); /* g0 only */
+    s_drawn_count = 0;
+    render_device_browser_view();
+    assert(g_browse_ha == 1 && g_browse_sel == 0 && drawn("G0") >= 0);
+    push();
+    g_rf_fd = 42;
+    g_browse_dev = -1;
+    g_browse_ha = g_browse_ha_group = 0;
+    puts("PASS: the open group stays the same one after a push");
+
     {
         char ipath[128], plain[128];
         assert(!resolve_ha_type_icon(NULL, ipath, sizeof(ipath)) && !resolve_ha_type_icon("climate", ipath, sizeof(ipath)));
@@ -957,6 +1265,31 @@ int main(void) {
         assert(remote_ha_icon(0) == 0x8001 && remote_ha_icon(4) == 0x8002 && remote_ha_icon(1) == 0);
         assert(resolve_ha_type_icon("cover", ipath, sizeof(ipath)) &&
                strcmp(ipath, "/data/assets/custom/32770.png") == 0);
+        /* a device that is off: its icon faded; a command's own icon, before its name or alone */
+        b[1 + 2 * 1] = 0x01; /* ha_light */
+        b[2 + 2 * 1] = 0x80;
+        hub_frame(RF_MSG_HA_BRIDGE, b);
+        map_icon_type_to_str(0, g_rf_devices[1].name, g_rf_devices[1].icon, sizeof(g_rf_devices[1].icon)); /* no icon of its own */
+        for (int power = 0; power < 2; power++) {
+            hub_state(1, power, RF_HA_LEVEL_NONE, 200, 0, 1);
+            g_browse_dev = -1;
+            g_browse_ha = 2;
+            g_browse_ha_group = 0;
+            render_device_browser_view();
+            assert(strcmp(s_blit, "/data/assets/custom/32769.png") == 0 && s_blit_faded == !power);
+        }
+        for (int only = 0; only < 2; only++) {
+            cmd_flags(0, 0x8002, only ? RF_BTN_FLAG_ICON_ONLY : 0);
+            s_blit[0] = '\0';
+            render_page();
+            assert(strcmp(s_blit, "/data/assets/custom/32770.png") == 0);
+            bool named = false;
+            for (int k = 0; k < s_drawn_count; k++) named |= strncmp(s_drawn[k], "Toggle", 6) == 0;
+            assert(named == !only);
+        }
+        cmd_flags(0, 0, 0);
+        g_browse_dev = -1;
+        g_browse_ha = 0;
         /* the icon key a remote makes from the name when the Hub sent no type is not the device's own */
         char key[sizeof(g_rf_devices[0].icon)];
         map_icon_type_to_str(0, "Roleta Bucatarie Mare Living", key, sizeof(key));
