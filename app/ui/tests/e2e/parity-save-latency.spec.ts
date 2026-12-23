@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { hubSettingsFixture } from '../../src/test/fixtures/settings.ts';
 import { a11yHub } from './support/a11y-hub.ts';
+import { pickCommand } from './support/pick-command.ts';
 
 /**
  * A slow Hub (the parity audit ran the suite with 100 ms of round trip, docs/PARITY_REPORT.md):
@@ -68,22 +69,28 @@ test('device settings left during a save that fails stay, and ask', async ({ pag
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
 });
 
-test('the web remote’s editor left during its save waits for it, then goes without asking', async ({
+test('the on-screen buttons editor keeps Done off while it saves, and an edit made meanwhile asks', async ({
   page,
 }) => {
   const release = await holdSave(page, '/api/ui-remote-layout', () => ({ json: { ok: true } }));
-  await page.goto('/#/remote/edit/1001');
-  await page.getByRole('button', { name: /^HDMI 1,/ }).click();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await tab(page, 'Devices').click();
-  await discard(page).getByRole('button', { name: 'Keep editing' }).click();
-  await expect(page.getByRole('button', { name: /^HDMI 1,/ })).toHaveCount(0);
+  await page.goto('/#/remote');
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+  const editor = page.getByRole('region', { name: 'On-screen buttons' });
+  const addButton = async (command: string) => {
+    await editor.getByRole('button', { name: 'Add a button' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New button' });
+    await pickCommand(sheet, command);
+    await sheet.getByRole('button', { name: 'Save' }).click();
+  };
+  await addButton('PowerOff');
+  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(editor.getByRole('button', { name: 'Done' })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Save' }).click();
+  // Not in the request: still unsaved once the Hub answers.
+  await addButton('Input HDMI 1');
   await tab(page, 'Devices').click();
   await expect(discard(page)).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/remote\/edit\/1001$/);
   release();
-  await expect(page).toHaveURL(/#\/devices$/);
-  await expect(page.getByText('Web remote saved')).toBeVisible();
+  await expect(discard(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/remote$/);
 });

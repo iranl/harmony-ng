@@ -69,9 +69,6 @@ const PRESETS = {
 } as const satisfies Record<string, readonly [MessageKey, readonly KeyRole[]]>;
 type Preset = keyof typeof PRESETS;
 
-/** The app's keys of the grid, in the order of the default. */
-export const GRID_ROLES: readonly KeyRole[] = Object.values(PRESETS).flatMap(([, roles]) => roles);
-
 export interface WebSection {
   preset?: string;
   title?: string;
@@ -79,7 +76,6 @@ export interface WebSection {
   keys: (WebKey | null)[];
 }
 
-/** A layout as stored; the fields this app does not know go back as they were. */
 export interface WebLayout {
   block: { hidden?: boolean; keys?: Partial<Record<BlockKey, WebKey>> };
   sections: WebSection[];
@@ -110,7 +106,6 @@ export function webLayout(
   if (!isRecord(record)) return madeLayout(source, layouts?.[key]);
   const { block, sections } = record;
   return {
-    ...record,
     block: isRecord(block) ? block : {},
     sections: Array.isArray(sections)
       ? sections.filter(isRecord).map((section) => ({
@@ -135,7 +130,7 @@ function madeLayout(
   const grid = legacy?.grid ?? [];
   const changed = keypadCell ? savedKeypadKeys(grid, devices, keypadCell) : {};
   const keys: KeyBindings = { ...bindings, ...changed };
-  const buttons = savedButtons(grid, devices, keys, keypadCell);
+  const buttons = savedButtons(grid, devices, keys, { keypadCell });
   const sent = buttons.flatMap((button) => savedKey(button, devices)?.binding ?? []);
   const cell = (role: KeyRole): WebKey =>
     changed[role] ? changedKey(role, grid[EDITABLE_KEYS.get(role)!]!) : { key: role };
@@ -227,29 +222,19 @@ export function sectionTitle({ title, preset }: WebSection): string | null {
 }
 
 /**
- * A stored key as it counts now. The name, the colour and the hold given to a key of the app's
- * with a command were for that command: once its device or it is gone, the key is the plain one.
- */
-export const currentCell = (cell: WebKey, devices: readonly Device[]): WebKey =>
-  isKeyRole(cell.key) &&
-  typeof cell.command === 'string' &&
-  !savedKey(cell as LayoutButton, devices)
-    ? { key: cell.key }
-    : cell;
-
-/**
  * A stored key, with what it sends: its own command, else what the app's key of that role sends.
- * A button whose device or command is gone sends nothing, as one this app does not know.
+ * When its device or command is gone, a button sends nothing, and a key of the app's is the plain
+ * one again: its name and its colour were for that command. Null for a slot this app cannot read.
  */
-function webKey(stored: WebKey, bindings: KeyBindings, devices: readonly Device[]): RemoteKey {
-  const cell = currentCell(stored, devices);
+function webKey(cell: WebKey, bindings: KeyBindings, devices: readonly Device[]): RemoteKey | null {
   const own = typeof cell.command === 'string' ? savedKey(cell as LayoutButton, devices) : null;
   if (!isKeyRole(cell.key)) {
-    const label = String(cell.label || cell.command || cell.key || '?');
-    return own ?? { label, binding: null, repeats: false };
+    if (typeof cell.command !== 'string') return null;
+    return own ?? { label: String(cell.label || cell.command), binding: null, repeats: false };
   }
   const role = cell.key;
   const key = roleKey(role, bindings);
+  if (typeof cell.command === 'string' && !own) return key;
   const binding = own?.binding ?? key.binding;
   const command = own?.binding?.command;
   const caption =

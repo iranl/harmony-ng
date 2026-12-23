@@ -4,7 +4,6 @@
  */
 export const screens: Record<string, string> = {
   '/remote': 'TV · On',
-  '/remote/edit/1001': 'Add a section',
   '/activities': 'Listen to Music',
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',

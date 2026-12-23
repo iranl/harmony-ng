@@ -10,9 +10,9 @@ import {
   streamer,
   tv,
 } from '../../test/fixtures/remote';
-import { asKey } from '../../test/legacy-key';
 import { bindKeys } from './keys';
-import { EDITABLE_KEYS, legacyKeypadCell } from './layout';
+import { EDITABLE_KEYS } from './layout';
+import { asKey, legacyKeypadCell } from './layout-edit';
 import { legacyDefaultGrid } from './legacy-layout';
 import { usableSections, webLayout, webRemote, type LayoutSource } from './web-layout';
 

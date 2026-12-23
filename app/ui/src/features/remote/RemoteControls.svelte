@@ -51,7 +51,7 @@
     bound?: boolean;
     /** The number pad's device until another is picked, by id. */
     numberDevice?: string | null;
-    /** Buttons next to More keys. */
+    /** Buttons next to More keys, on an Expanded window. */
     moreActions?: Snippet;
   }
 
@@ -174,6 +174,7 @@
 
 <style>
   .body {
+    container: remote / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-5);

@@ -35,8 +35,5 @@ const ICONS: Partial<Record<KeyRole, readonly string[]>> = {
 };
 
 /** The icon of a key of the app's, unless it has a caption to show. */
-export const keyIcon = ({
-  role,
-  captioned,
-}: Pick<RemoteKey, 'role' | 'captioned'>): readonly string[] | undefined =>
+export const keyIcon = ({ role, captioned }: RemoteKey): readonly string[] | undefined =>
   role && !captioned ? ICONS[role] : undefined;

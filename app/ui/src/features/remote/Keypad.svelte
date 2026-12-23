@@ -1,17 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import { t } from '../../lib/i18n/index.svelte';
   import type { CommandSender } from '../devices/command-sender.svelte';
-  import Dpad from './Dpad.svelte';
   import { KeyPress } from './key-press';
-  import type { KeyShape } from './KeyFace.svelte';
-  import KeyGrid from './KeyGrid.svelte';
   import type { KeyRole, RemoteKey } from './keys';
-  import RemoteFrame from './RemoteFrame.svelte';
   import RemoteKeyButton from './RemoteKey.svelte';
-  import VolumeKeys from './VolumeKeys.svelte';
   import { usableSections, type WebRemote } from './web-layout';
 
   /**
@@ -176,6 +172,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="keypad"
+  class:beside={wide && !paged && remote.block !== null}
   role="group"
   aria-label={t('remote.keypad')}
   aria-describedby={hintId}
@@ -186,72 +183,114 @@
 >
   <p id={hintId} class="hint">{t('remote.keypad_hint')}</p>
 
-  {#if paged && remote.block}
-    <div class="paged">
-      <SegmentedTabs
-        id={tabsId}
-        label={t('remote.control_page')}
-        segments={[
-          { id: 'block', label: t('remote.navigation_page') },
-          { id: 'grid', label: t('remote.other_keys') },
-        ]}
-        selected={page}
-        onselect={(id) => changePage(id as Page)}
-        panelId={() => panelId}
-      />
-      <div
-        class="stage"
-        id={panelId}
-        role="tabpanel"
-        tabindex="-1"
-        aria-labelledby={segmentTabId(tabsId, page)}
-        ontouchstart={swipeStart}
-        ontouchmove={swipe}
-        ontouchend={swipe}
-        ontouchcancel={swipe}
-      >
-        {#if page === 'block'}<Dpad block={remote.block} {key} />{:else}{@render grid()}{/if}
-      </div>
-      <VolumeKeys block={remote.block} {key} />
-      {@render status()}
-      {@render actions()}
+  {#if paged}
+    <SegmentedTabs
+      id={tabsId}
+      label={t('remote.control_page')}
+      segments={[
+        { id: 'block', label: t('remote.navigation_page') },
+        { id: 'grid', label: t('remote.other_keys') },
+      ]}
+      selected={page}
+      onselect={(id) => changePage(id as Page)}
+      panelId={() => panelId}
+    />
+    <div
+      class="stage"
+      id={panelId}
+      role="tabpanel"
+      tabindex="-1"
+      aria-labelledby={segmentTabId(tabsId, page)}
+      ontouchstart={swipeStart}
+      ontouchmove={swipe}
+      ontouchend={swipe}
+      ontouchcancel={swipe}
+    >
+      {#if page === 'block'}{@render dpad()}{:else}{@render grid()}{/if}
     </div>
+    {@render volume()}
+    {@render status()}
+    {@render actions()}
   {:else}
-    <RemoteFrame {wide} block={remote.block ? block : undefined}>
-      {#if !remote.block}{@render status()}{/if}
+    <div class="block">
+      {@render dpad()}
+      {@render volume()}
+      {@render status()}
+    </div>
+    <div class="grid">
       {@render grid()}
       {@render actions()}
-    </RemoteFrame>
+    </div>
   {/if}
 </div>
 
-{#snippet block()}
+{#snippet dpad()}
   {#if remote.block}
-    <Dpad block={remote.block} {key} />
-    <VolumeKeys block={remote.block} {key} />
-    {@render status()}
+    <div class="dpad">
+      <div class="up">{@render key(remote.block.up, 'segment')}</div>
+      <div class="left">{@render key(remote.block.left, 'segment')}</div>
+      <div class="ok">{@render key(remote.block.select, 'round')}</div>
+      <div class="right">{@render key(remote.block.right, 'segment')}</div>
+      <div class="down">{@render key(remote.block.down, 'segment')}</div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet volume()}
+  {#if remote.block}
+    <div class="volume" role="group" aria-label={t('remote.volume_overline')}>
+      {@render key(remote.block.volumeDown)}
+      {@render key(remote.block.mute)}
+      {@render key(remote.block.volumeUp)}
+    </div>
   {/if}
 {/snippet}
 
 {#snippet grid()}
-  <KeyGrid {sections} {key} />
+  {#each sections as { title, keys }, index (index)}
+    {@const id = title === null ? undefined : `${tabsId}-section-${index}`}
+    <section aria-labelledby={id}>
+      {#if title !== null}<SectionLabel {id} label={title} />{/if}
+      <div class="slots">
+        {#each keys as shown, slot (slot)}
+          {#if shown}{@render key(shown)}{:else}<span></span>{/if}
+        {/each}
+      </div>
+    </section>
+  {/each}
 {/snippet}
 
-{#snippet key(shown: RemoteKey, shape: KeyShape | undefined)}
+{#snippet key(shown: RemoteKey, shape: 'key' | 'round' | 'segment' = 'key')}
   <RemoteKeyButton key={shown} {sender} {shape} {onpreview} />
 {/snippet}
 
 <style>
   .keypad {
-    border-radius: var(--radius-card);
-  }
-
-  .paged {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    width: 100%;
     max-width: 440px;
     margin-inline: auto;
+    border-radius: var(--radius-card);
+  }
+
+  /* Large text takes the room of the second column: the grid is then under the block. */
+  @container remote (min-width: 40rem) {
+    .keypad.beside {
+      display: grid;
+      grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+      align-items: start;
+      gap: var(--space-6);
+      max-width: none;
+    }
+  }
+
+  .block,
+  .grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
   }
 
   .stage {
@@ -260,6 +299,22 @@
     min-height: 15rem;
     /* A swipe across changes the page. */
     touch-action: pan-y;
+  }
+
+  .stage > .dpad {
+    place-self: center;
+  }
+
+  .volume,
+  .slots {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  /* Four on every window, so that an empty slot stays where it was left. */
+  .slots {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .keypad:focus-visible {
@@ -275,5 +330,87 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* The ring: four segments around OK, on one round key surface. */
+  .dpad {
+    display: grid;
+    /* minmax(0, …): a caption in a segment wraps in it and leaves the ring round. */
+    grid-template:
+      '. up .' minmax(0, 1fr)
+      'left ok right' minmax(0, 1.3fr)
+      '. down .' minmax(0, 1fr)
+      / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+    align-self: center;
+    /*
+     * The ring takes what the height leaves: a phone shows the whole keypad without scrolling.
+     * --dpad-less: the height something above the keypad takes (ActivityStates).
+     */
+    width: min(100%, 18rem, 34svh - var(--dpad-less, 0px));
+    min-width: min(12rem, 100%);
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--radius-full);
+    background: var(--key);
+  }
+
+  .dpad > div {
+    display: flex;
+  }
+
+  .dpad > div > :global(.remote-key) {
+    flex: 1;
+  }
+
+  .up {
+    grid-area: up;
+  }
+
+  .down {
+    grid-area: down;
+  }
+
+  .left {
+    grid-area: left;
+  }
+
+  .right {
+    grid-area: right;
+  }
+
+  .ok {
+    grid-area: ok;
+  }
+
+  .ok > :global(.remote-key) {
+    background: var(--key-raised);
+    font-size: var(--size-row);
+  }
+
+  :global([data-theme='signature-glass']) .dpad {
+    background: var(--glass-pad);
+  }
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* Fade the gradient over the raised key. Pointer capture can clear :active during a hold. */
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--glass-ok);
+    opacity: var(--ok-highlight, 0);
+    transition: opacity var(--dur-short) var(--ease-standard);
+  }
+
+  :global([data-theme='signature-glass'])
+    .ok
+    > :global(.remote-key:enabled:not(.pressed):not(:active)) {
+    --ok-highlight: 1;
+    color: var(--on-primary);
   }
 </style>
