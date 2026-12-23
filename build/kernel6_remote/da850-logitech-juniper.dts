@@ -76,8 +76,12 @@
 
 	/*
 	 * IR receiver (learning): McASP0 serializer AXR2 captured as audio, as the stock "Juniper"
-	 * card (davinci-mcasp.0 + spdif-dit, DSP_A, frame inverted, McASP frame provider and bit
-	 * clock consumer). The stock HAL reads it with ALSA (device "default").
+	 * card (davinci-mcasp.0 + spdif-dit, DSP_A, frame inverted). The stock HAL reads it with ALSA
+	 * (device "default"). McASP0 provides the frame sync and the bit clock itself, from its
+	 * internal AUXCLK (24 MHz, system-clock-direction-out): its ACLKR/ACLKX pins are GPIOs
+	 * (PINMUX0), so nothing drives a bit clock in from outside. As a bit clock consumer it got
+	 * none (RSTAT RCKFAIL, no period ever came; checked on an Elite). The driver
+	 * divides AUXCLK per rate: rate x 32 bits (2 slots of 16), e.g. 22050 Hz from 12 MHz / 17.
 	 */
 	ir_rx_codec: ir-receiver {
 		compatible = "linux,spdif-dir";
@@ -89,11 +93,13 @@
 		simple-audio-card,name = "Juniper";
 		simple-audio-card,format = "dsp_a";
 		simple-audio-card,frame-inversion;
-		simple-audio-card,bitclock-master = <&ir_rx_link_codec>;
+		simple-audio-card,bitclock-master = <&ir_rx_link_cpu>;
 		simple-audio-card,frame-master = <&ir_rx_link_cpu>;
 
 		ir_rx_link_cpu: simple-audio-card,cpu {
 			sound-dai = <&mcasp0>;
+			system-clock-frequency = <24000000>;
+			system-clock-direction-out;
 		};
 
 		ir_rx_link_codec: simple-audio-card,codec {

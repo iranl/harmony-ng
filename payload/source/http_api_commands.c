@@ -53,7 +53,7 @@ static void cmd_set_ir_fields(cJSON *cmd, const cJSON *j_rep, const cJSON *j_por
     int port = cmd_int_field(j_port);
     if (port == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
-    } else if (port >= 1 && port <= 0x7f) {
+    } else if (port >= 1 && port <= 0xff) { /* bit 0x80: "RF remote" (IR_PORT_REMOTE) */
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
         cJSON_AddNumberToObject(cmd, "port", port);
     }

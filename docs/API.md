@@ -275,6 +275,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
     escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
     the field (a save there replaces the network).
+  - `eth_trial`: only while the Hub tries a new fixed address, or after it gave one up (8.3, "Trial of
+    a fixed address"): `{"state": "trying", "ip": "192.168.1.100"}`, or `{"state": "reverted", "ip":
+    "192.168.1.100", "reason": "no_answer"}`. `reason`: `no_answer`, `in_use` (another device has the
+    address) or `interrupted` (the Hub restarted during the trial). `reverted` stays until the next
+    save or restart. An older Hub does not report the field.
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -3174,6 +3179,36 @@ Behaviour:
   `ir_capture` event (10.13c) to WebSocket clients, and the retained MQTT `<base>/hub` is
   published again with it, whoever made the change (REST, WebSocket, MQTT).
 
+### 5.2b Infrared from a Screen Remote ("RF remote")
+A Harmony Elite or Ultimate running Harmony-NG on Linux 6.18 can send IR from its own emitter
+and learn codes with its IR receiver (`ir_tx`, `ir_rx` in `GET /api/rf/status` per remote).
+
+- **Output.** Bit `0x80` (128) of a device's `controlPort` or a command's `port` is the
+  "RF remote" output: such a command goes out from a screen remote. It can be on with the Hub's
+  outputs (bits 0 to 6) or alone. Codes sent as they are (`POST /api/pronto-blast`, raw codes)
+  take only the Hub's outputs. When a key of a remote that holds the command is pressed, that
+  remote sends it at once; otherwise (an activity step, the app, the API) the Hub asks the remote
+  that started the running activity, else the one heard last. A command bound only to
+  "RF remote" fails with `504` "Remote not reachable" when no remote sent it.
+- `hub_rf` (port 8092, loopback) has `POST /api/rf/ir-play` for this:
+  `{"deviceId":"12","command":"VolumeUp","commandId":"","action":"tap|press|release","slot":0,"toggle":-1}`
+  (`slot` 0: as above). `200 {"ok":true,"slot":2}`; `404` `not_remote_ir` / `no_remote`, `504`
+  `unreachable`, `502` `failed`, `409` `busy`.
+
+#### `GET /api/ir-learned` (admin)
+Codes learned on a screen remote (Settings > System > Learn infrared), newest first, at most 20
+(`/data/harmony/learned_ir.json`):
+```json
+{"ok": true, "codes": [{"id": "l19b4c2f1a20", "slot": 2, "learnedAt": 1766400000, "code": "F9470P0156S00ABP0015S..."}]}
+```
+Save one to a device with `POST /api/command-save` (as its `raw`). The event `ir_learned`
+(`{"id","slot"}`, WebSocket and MQTT `ir/learned`) says a new one came in.
+
+#### `DELETE /api/ir-learned/<id>` (admin)
+Takes one code out. `404` when there is none with this id.
+
+`POST /api/ir-learned` is `hub_rf`'s (loopback only): `{"slot":2,"code":"F..."}`.
+
 ## 6. Bluetooth Stack & HID
 
 ### 6.1 Bluetooth Status
@@ -3584,6 +3619,10 @@ An older `hub_daemon` ignores these lines.
   no hosts), or answers `link_sync`: its process id, the protocol version (1), the sequence
   number, and every host's link.
 
+With more than one Bluetooth adapter (6.10) every `HELLO` and link event ends with
+` inst=<id>`, the adapter of the `hub_btstack` that sent it; with one adapter the lines are as
+above. An older `hub_daemon` ignores the extra word.
+
 `<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
 the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
 datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
@@ -3625,6 +3664,50 @@ activity steps and `"live": true` presses never wait for a reply: they run on pa
 stop, and the reply only reaches the log. The step that closes a Bluetooth host's link after its
 power-off step stays in `hub_daemon`'s orchestrator, and the wake key keeps its 1.5 s: both
 unchanged.
+
+### 6.10 More than one Bluetooth adapter
+
+A Hub or a Linux box can use more than one Bluetooth adapter at once: the Hub's own CSR chip and a
+USB dongle, for example. One `hub_btstack` runs per adapter (an *instance*); each job goes to one
+of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
+
+```json
+{"adapters": [
+   {"id": "default", "addr": "00:1A:7D:DA:71:13", "label": "Internal"},
+   {"id": "usb1", "addr": "00:1B:DC:0F:AA:01", "hci": "hci1", "label": "CSR dongle"}],
+ "roles": {"ble_remote": "default", "hid_host": "usb1", "page": "usb1", "adv": "default"}}
+```
+
+- `id`: 1 to 8 of `a-z` and `0-9`, unique, up to four adapters. One must be `default`: its
+  instance keeps every file of a Hub with one adapter (link keys, default host, sockets), so the
+  pairings made before the file existed stay with it.
+- `addr`: the adapter's address, how `hub_btstack` finds its `hciN` (USB adapters do not always
+  come up in the same order). `hci` (`"hciN"` or `N`) is used when `addr` is left out or no
+  adapter has it, unless that `hciN` has another address. A named adapter that is not found is
+  never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
+  `BT_HCI_DEV` in the environment still wins over both.
+- `roles`: the adapter of each job. `ble_remote`: the Bluetooth LE remote (scan, pairing, its
+  keys). `hid_host`: the Hub as the keyboard, mouse or PS3 remote of hosts. `page`: `bt_page`,
+  waking a console with its controller's address (it needs a CSR, Broadcom, Cypress or Infineon
+  chip). `adv`: `adv` and `adv_listen`. A role left out goes to `default`.
+- A Bluetooth device in `config/devices.json` can name its own adapter with `"btAdapter": "<id>"`,
+  and the remote in `bt_remote_map.json` with `"remote": {"btAdapter": "<id>"}`; it wins over the
+  role. An id that is not an adapter is ignored. A host's link key belongs to the adapter it
+  paired with: a host moved to another adapter is paired again.
+
+No file, a file that is not valid (`hub_btstack` logs why) or a file with one adapter:
+one `hub_btstack`, on `hci0`, exactly as before.
+
+`hub_btstack --instance <id>` (or `BT_INSTANCE=<id>`) runs one adapter; without it, `default`.
+`hub_btstack --list-instances` prints the configured ids, one per line. An instance other than
+`default` keeps its own copy of each file: `-<id>` before the extension in `/tmp`
+(`/tmp/hub_btstack-usb1.sock`, `/tmp/hub_btstack_status-usb1.json`, `/tmp/bthid_input-usb1`,
+`/tmp/hub-btstack-usb1.log`) and `/data/harmony/bt/<id>/` for the files of `/data/harmony`
+(`btstack_keys.tlv`, `bthid_host_target`, `bt_host_profiles`, `bt_remote_target`,
+`bt_bd_addr.conf`). An instance only reconnects the hosts routed to it, and only the instance
+with the BLE remote looks for it. With more than one adapter the status file (6.1) also has
+`instance`, `hci`, `addr` (the controller's address), `manufacturer` (its company id, `-1` before
+the controller is up) and `roles` (a list), and the replies say whose they are (6.9).
 
 ---
 
@@ -4658,7 +4741,9 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
     "apply": "apply"
   }
   ```
-- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`, with `"trial_seconds": 120` when the save brings a new fixed address: it is tried first (below).
+- **Trial of a fixed address**: a save whose mode, address, netmask or gateway is a new fixed one keeps the previous settings beside the new ones. The new ones are tried when they are applied, or at the next boot after a save without `apply` (until then the Hub goes on with the previous ones). The address is kept as soon as the gateway answers from it, or a device of the network opens a connection to the Hub there (any request, also one without a login; the Hub itself does not count). Without either in 2 minutes, the Hub goes back to the previous settings, all of them, by itself. Without `eth_gateway` only a connection keeps the address. An address another device already uses is given up at once. A Hub that restarts or loses power during the trial starts with the previous settings. A client needs to do nothing: `eth_trial` in `GET /api/network-status` (1.5) tells the result. `dhcp` mode is not tried.
+- **Response `409`**: an address is on trial (`"The Hub is trying a new address, try again in a few seconds"`). Nothing is saved.
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.

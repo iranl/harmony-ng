@@ -101,6 +101,12 @@ remote is paired with the Hub (with how to pair it when not); **Another remote**
 cable screen for the next one. **Cancel** stops the install and every tool it runs at once, the
 backup included, except while the Linux 6.18 system is written: the window then says so, asks
 first, and stops once that part has ended (within a few minutes, the restart included). The
+**Skip the backup** button stops a running backup, also when the USB link is slow (the window says so and
+what to try: a port of the computer itself, not a hub, dock or monitor); unless a complete backup of this
+remote is on the computer, the installer asks first, as there is then no way back, and the last screen
+says so. The switch on the cable screen skips the backup from the start, with the same question.
+**Diagnostics** checks the remote and the way to it without installing anything ([the installer
+app](FIRST_INSTALL_HUB.md#the-installer-app)). The
 prerequisites above (the network
 adapter, the Linux udev rule, the SSH client) apply as they are.
 

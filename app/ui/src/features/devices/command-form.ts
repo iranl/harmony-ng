@@ -30,7 +30,7 @@ import {
   holdClassOf,
   isLockedCommand,
 } from './devices';
-import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
+import { CONTROL_PORTS, IR_PORTS_ALL, IR_PORT_REMOTE } from './settings/device-form';
 import { btScriptOfCode } from './tools/bt-macro.svelte';
 
 /**
@@ -82,7 +82,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     protocol: irProtocol(code) ?? 'raw',
     code,
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
-    port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
+    port: Number.isInteger(port) && port >= 0 && port <= (IR_PORTS_ALL | IR_PORT_REMOTE) ? port : 0,
     commandClass: holdClassOf(command),
     icon: command.icon ?? '',
     httpMethod: normalizeHttpMethod(command.httpMethod),
@@ -336,8 +336,10 @@ function pluginExtras({ range, irKeyCode, irWhen }: DeviceCommand): Partial<Comm
  */
 export function testPress(device: Device, form: CommandForm, outputs = 3): CodePress {
   const all = outputs >= 7 ? IR_PORTS_ALL : 7;
-  const port =
+  let port =
     form.port > 0 ? form.port : device.controlPort === 0 ? 0 : Number(device.controlPort) || all;
+  // Test sends from the Hub: a code sent as it is never goes to a remote (docs/API.md 5.2b)
+  if (port & IR_PORT_REMOTE) port = port & IR_PORTS_ALL || all;
   return {
     port,
     ...(typeof device.pressMinRepeats === 'number' && { repeats: device.pressMinRepeats }),

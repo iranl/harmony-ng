@@ -237,9 +237,42 @@ test('reaches Save with the keyboard, and takes the user to what stops it', asyn
   await expect(page.getByRole('alert')).toHaveText('Turn on, step 3: choose a command.');
   // Said in the bar: in sight without scrolling, over a step longer than the window.
   await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
-  await expect(save).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Command' }).last()).toBeFocused();
   expect(hub.posts).toEqual([]);
 });
+
+for (const size of [
+  { width: 390, height: 780 },
+  { width: 740, height: 360 },
+  { width: 1280, height: 800 },
+]) {
+  test(`shows the step that stops Save, clear of the bars, at ${size.width} × ${size.height}`, async ({
+    page,
+  }) => {
+    const hub = await fakeHub(page);
+    const mute = { type: 'Command', deviceId: '1', command: 'Mute' };
+    hub.activities[0]!.startSequence = Array.from({ length: 9 }, (_, index) =>
+      index === 5 ? { ...mute, command: '' } : mute,
+    );
+    await page.setViewportSize(size);
+    await page.goto('/#/activities/2/edit');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Records');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+
+    await expect(page.getByRole('alert')).toHaveText('Turn on, step 6: choose a command.');
+    const command = page.getByRole('combobox', { name: 'Command' }).nth(5);
+    await expect(command).toBeFocused();
+    // Nothing covers it, the bar with its message included.
+    const covered = await command.evaluate((field) => {
+      const { left, top, right, bottom } = field.getBoundingClientRect();
+      return [top + 1, bottom - 1].some(
+        (y) => document.elementFromPoint((left + right) / 2, y) !== field,
+      );
+    });
+    expect(covered).toBe(false);
+    expect(hub.posts).toEqual([]);
+  });
+}
 
 test('keeps a warning on screen after a double click on Save, or Enter held', async ({ page }) => {
   const hub = await fakeHub(page);

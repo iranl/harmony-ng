@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_rf.h"
+#include "remote_ir.h"
 #include "harmony_version.h"
 #include "remote_plugin_app.h"
 
@@ -62,6 +63,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_FACTORY_RESET: return 2;
         case SETTINGS_VIEW_REBOOT:        return 2;
         case SETTINGS_VIEW_SUSPEND:       return 2;
+        case SETTINGS_VIEW_IR_LEARN:      return ui_ir_learn_button_count();
         default: return 0;
     }
 }
@@ -104,6 +106,11 @@ static int settings_action_y(int i) {
     return SETTINGS_BOTTOM_Y - (1 - i) * (SETTINGS_ACTION_H + SETTINGS_ACTION_GAP);
 }
 
+/* Learn infrared: one to three buttons, the last at the bottom */
+static int ir_learn_button_y(int i, int n) {
+    return settings_action_y(i + 2 - n);
+}
+
 /* Three pairs and a full-width Classic swatch with the bundled packages.
  * Additional installed themes paginate in the same two-column grid. */
 typedef struct { int x, y, w, h; } picker_rect_t;
@@ -125,6 +132,13 @@ int settings_item_at(int x, int y) {
         for (int i = first; i < n && i < first + SETTINGS_PICKER_PAGE; i++) {
             picker_rect_t r = picker_rect(i);
             if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
+        }
+        return -1;
+    }
+    if (g_settings_subview == SETTINGS_VIEW_IR_LEARN) {
+        for (int i = 0; i < n; i++) {
+            int top = ir_learn_button_y(i, n);
+            if (y >= top && y < top + SETTINGS_ACTION_H) return i;
         }
         return -1;
     }
@@ -458,6 +472,72 @@ static void render_settings_suspend(void) {
     settings_decision(tr(STR_SUSPEND_TO_RAM_NOW), RGB_TEAL);
 }
 
+/* Learn infrared (remote_ui_ir_learn.c): what to do or what was learned, and its buttons */
+static void render_settings_ir_learn(void) {
+    ir_learn_info_t in;
+    ui_ir_learn_info(&in);
+    setting_heading(tr(STR_IR_LEARN));
+    char a[96] = "", b[96] = "", c[96] = "";
+    uint16_t tone = RGB_TEAL;
+    switch (in.stage) {
+        case IR_LEARN_RESULT:
+        case IR_LEARN_SAVING:
+        case IR_LEARN_SAVED:
+        case IR_LEARN_SAVED_LATER:
+            snprintf(a, sizeof(a), "%s", tr(STR_IR_LEARN_LEARNED));
+            snprintf(b, sizeof(b), tr(STR_IR_LEARN_DETAILS), (in.carrier_hz + 500) / 1000, in.frames, in.length_ms);
+            if (in.stage == IR_LEARN_SAVING) snprintf(c, sizeof(c), "%s", tr(STR_IR_LEARN_SAVING));
+            else if (in.stage == IR_LEARN_SAVED) snprintf(c, sizeof(c), "%s", tr(STR_IR_LEARN_SAVED));
+            else if (in.stage == IR_LEARN_SAVED_LATER) {
+                snprintf(c, sizeof(c), "%s", tr(STR_IR_LEARN_SAVED_LATER));
+                tone = RGB_YELLOW;
+            }
+            break;
+        case IR_LEARN_TIMEOUT:
+        case IR_LEARN_FAILED:
+            snprintf(a, sizeof(a), "%s", tr(in.stage == IR_LEARN_TIMEOUT ? STR_IR_LEARN_TIMEOUT
+                                             : in.no_receiver ? STR_IR_LEARN_NO_RECEIVER : STR_IR_LEARN_FAILED));
+            tone = RGB_YELLOW;
+            break;
+        default:
+            snprintf(a, sizeof(a), "%s", tr(in.stage == IR_LEARN_AGAIN ? STR_IR_LEARN_PRESS_AGAIN : STR_IR_LEARN_POINT));
+            if (in.stage != IR_LEARN_AGAIN) snprintf(b, sizeof(b), "%s", tr(STR_IR_LEARN_PRESS_ONCE));
+            if (in.weak) {
+                snprintf(c, sizeof(c), "%s", tr(STR_IR_LEARN_WEAK));
+                tone = RGB_YELLOW;
+            } else {
+                snprintf(c, sizeof(c), tr(STR_IR_LEARN_SECONDS), in.seconds_left);
+            }
+            break;
+    }
+    const char *lines[3] = { a, b, c };
+    const font_aa_t *font = &g_font_main;
+    for (int i = 0; i < 3; i++)
+        if (fb_text_width_aa(lines[i], font) > FB_WIDTH - 28 || font->height > 23) font = g_theme.font_main_base;
+    for (int i = 0; i < 3; i++) {
+        int y = SETTINGS_LIST_Y + 7 + i * 26 + (26 - font->height) / 2 + (i == 2 ? 8 : 0);
+        ui_label(14, y, FB_WIDTH - 28, font->height, lines[i], font, i < 2 ? RGB_WHITE : tone, false);
+    }
+    int n = ui_ir_learn_button_count();
+    remote_str_id_t labels[3] = { STR_CANCEL, STR_CANCEL, STR_CANCEL };
+    if (in.stage == IR_LEARN_RESULT) {
+        labels[0] = STR_IR_LEARN_SEND;
+        labels[1] = STR_IR_LEARN_AGAIN;
+        labels[2] = STR_IR_LEARN_SAVE;
+    } else if (n == 2) {
+        labels[0] = STR_IR_LEARN_DONE;
+        labels[1] = STR_IR_LEARN_AGAIN;
+    }
+    for (int i = 0; i < n; i++) {
+        int y = ir_learn_button_y(i, n);
+        setting_action(y, SETTINGS_ACTION_H, i);
+        ui_label(14, y, FB_WIDTH - 28, SETTINGS_ACTION_H, tr(labels[i]), &g_font_title,
+                 (in.stage == IR_LEARN_RESULT && i == 2) ? RGB_TEAL : RGB_WHITE, true);
+    }
+    /* the countdown moves while it listens */
+    if (in.stage == IR_LEARN_LISTEN || in.stage == IR_LEARN_AGAIN || in.stage == IR_LEARN_SAVING) g_screen_dirty = true;
+}
+
 static void render_settings_update(void) {
     setting_heading(tr(STR_CAT_UPDATE));
     char sw[96], image[96], battery[96];
@@ -601,7 +681,8 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_TOUCH: {
             /* The navigation keys are set per activity in the Hub's remote map, not here */
             const char *labels[5] = { tr(STR_TOUCHSCREEN), tr(STR_CAP_BUTTONS), tr(STR_TOUCH_SENSITIVITY),
-                                      tr(STR_HAPTIC_FEEDBACK), tr(STR_HOME_KEY) };
+                                      tr(STR_HAPTIC_FEEDBACK),
+                                      tr(remote_keys_activities_devices() ? STR_DEVICES_KEY : STR_HOME_KEY) };
             char values[5][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_touch_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[1], sizeof(values[1]), "%s", g_cap_buttons_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
@@ -617,12 +698,14 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 RGB_TEAL,
                 g_haptic_ms > 0 ? RGB_GREEN : RGB_RED, RGB_TEAL
             };
-            static const setting_icon_t icons[5] = {
+            /* The last row shows the key as printed: the Devices footer icon, or a house */
+            const setting_icon_t icons[5] = {
                 { NULL, "gesture/hint" },
                 { "settings/softkeys", "footer/devices" },
                 { NULL, "gesture/gesturehand" },
                 { "settings/vibration", "footer/gesture_cue" },
-                { "controls/home", "footer/wiihome" },
+                remote_keys_activities_devices() ? (setting_icon_t){ NULL, "footer/devices" }
+                                                 : (setting_icon_t){ "controls/home", "footer/wiihome" },
             };
             const setting_control_t controls[5] = {
                 [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled)
@@ -673,26 +756,30 @@ static void render_settings_view(settings_subview_t page, int selected) {
         }
         case SETTINGS_VIEW_SYSTEM: {
             const char *labels[SETTINGS_SYSTEM_COUNT] = {
-                tr(STR_RF_PAIRING_LINK), tr(STR_DEBUG_LOGGING), tr(STR_CLOCK_FORMAT),
+                tr(STR_RF_PAIRING_LINK), tr(STR_DEBUG_LOGGING), tr(STR_CLOCK_FORMAT), tr(STR_IR_LEARN),
                 tr(STR_REBOOT_REMOTE), tr(STR_FACTORY_RESET)
             };
+            /* Learn infrared: muted on a remote without a receiver it can use (a notice says so) */
+            bool ir_rx = (remote_ir_caps() & RF_CAP_IR_RX) != 0;
             char values[SETTINGS_SYSTEM_COUNT][32] = {{0}};
             snprintf(values[SETTINGS_SYSTEM_HUB], sizeof(values[0]), "%s", tr(g_rf_link_connected ? STR_DETAIL_LINKED : STR_DETAIL_OPEN));
             snprintf(values[SETTINGS_SYSTEM_DEBUG], sizeof(values[0]), "%s", tr(g_debug_logging ? STR_DETAIL_ON : STR_DETAIL_OFF));
             snprintf(values[SETTINGS_SYSTEM_CLOCK], sizeof(values[0]), "%s", g_clock_format == CLOCK_FORMAT_12H ? "12h" : "24h");
             uint16_t cols[SETTINGS_SYSTEM_COUNT] = {
                 g_rf_link_connected ? RGB_TEAL : RGB_YELLOW,
-                g_debug_logging ? RGB_TEAL : RGB_TEXT_MUTED, RGB_TEAL, RGB_TEAL, RGB_RED
+                g_debug_logging ? RGB_TEAL : RGB_TEXT_MUTED, RGB_TEAL, ir_rx ? RGB_TEAL : RGB_TEXT_MUTED,
+                RGB_TEAL, RGB_RED
             };
             static const setting_icon_t icons[SETTINGS_SYSTEM_COUNT] = {
                 { NULL, "pairing/connectHub" },
                 { "settings/log", "header/charging" },
                 { NULL, "commands/145" },
+                { "settings/infrared", "footer/devices" },
                 { NULL, "home/power_icon" },
                 { "settings/restore", "footer/close" },
             };
             const setting_control_t controls[SETTINGS_SYSTEM_COUNT] = {
-                SUBPAGE, toggle(g_debug_logging), VALUE, SUBPAGE, SUBPAGE
+                SUBPAGE, toggle(g_debug_logging), VALUE, SUBPAGE, SUBPAGE, SUBPAGE
             };
             render_settings_items(page, selected, tr(STR_CAT_SYSTEM), SETTINGS_SYSTEM_COUNT, labels, values, cols, icons, controls);
             break;
@@ -708,6 +795,9 @@ static void render_settings_view(settings_subview_t page, int selected) {
             break;
         case SETTINGS_VIEW_FACTORY_RESET:
             render_settings_factory_reset();
+            break;
+        case SETTINGS_VIEW_IR_LEARN:
+            render_settings_ir_learn();
             break;
         default:
             render_settings_categories();
@@ -730,6 +820,9 @@ settings_subview_t settings_parent(int *row) {
         case SETTINGS_VIEW_SUSPEND:
             *row = SETTINGS_POWER_SUSPEND_ITEM;
             return SETTINGS_VIEW_POWER;
+        case SETTINGS_VIEW_IR_LEARN:
+            *row = SETTINGS_SYSTEM_IR_LEARN;
+            return SETTINGS_VIEW_SYSTEM;
         case SETTINGS_VIEW_THEME_PICKER:
             *row = settings_theme_picker_row();
             return SETTINGS_VIEW_THEME_SCHEDULE;

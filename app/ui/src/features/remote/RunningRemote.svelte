@@ -3,7 +3,7 @@
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import fixIcon from '@phosphor-icons/core/assets/regular/wrench.svg?raw';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -106,6 +106,14 @@
   let editing = $state(false);
   let fixOpen = $state(false);
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
+  let editButton = $state<HTMLButtonElement>();
+
+  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
+  async function closeEditor(): Promise<void> {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
 </script>
 
 <div class="running">
@@ -160,7 +168,7 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => (editing = false)}
+      onclose={() => void closeEditor()}
     />
   {:else}
     <ActivityStates {devices} {hub} />
@@ -221,7 +229,9 @@
 
 {#snippet edit()}
   <IconButton
+    bind:element={editButton}
     aria-label={t('remote_edit.open')}
+    title={t('remote_edit.open')}
     icon={editGlyph}
     disabled={editing}
     onclick={() => (editing = true)}

@@ -486,9 +486,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - sensible defaults are filled in and shown as such ("We filled these in from the devices you
   picked. 29 of 36 set."), with an undo;
 - a flow that edits something that exists has "Save changes" beside Back and Next on every step,
-  enabled once something changed. When another step has a problem, it opens that step and says
-  what is wrong instead of saving. When the changes brought a new warning, it opens Review, which
-  shows it, before saving. Under 840 px, the labels are only "Next" and "Save";
+  enabled once something changed. When a step has a problem, it opens that step, scrolls to
+  the field to change with the focus on it, and says what is wrong instead of saving. When the
+  changes brought a new warning, it opens Review, which shows it, before saving. Under 840 px, the
+  labels are only "Next" and "Save";
 - closing asks "Discard changes?" only when something changed; the flow closes only after the
   Hub accepted the save.
 

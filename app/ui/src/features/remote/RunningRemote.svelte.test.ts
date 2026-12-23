@@ -356,6 +356,15 @@ describe('RunningRemote', () => {
       expect(edit()).toBeInTheDocument();
     });
 
+    it('gives the focus back to Edit in the header too, once the editor is closed', async () => {
+      windowWidth(839);
+      const { user } = setup();
+      await findKeypad();
+      await user.click(edit()!);
+      await user.click(await screen.findByRole('button', { name: 'Done' }));
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
+    });
+
     it('still shows a failed start', async () => {
       windowWidth(1100);
       const { control } = setup();
@@ -389,12 +398,13 @@ describe('RunningRemote', () => {
       windowWidth(1100);
       const { user } = setup();
       await findKeypad();
+      expect(edit()).toHaveAttribute('title', 'Edit on-screen buttons');
       await user.click(edit()!);
       const editor = await screen.findByRole('region', { name: 'On-screen buttons' });
       expect(screen.getByRole('heading', { level: 1, name: 'Watch a Movie' })).toBeInTheDocument();
       await user.click(within(editor).getByRole('button', { name: 'Done' }));
       expect(await findKeypad()).toBeInTheDocument();
-      expect(edit()).toBeEnabled();
+      await vi.waitFor(() => expect(edit()).toHaveFocus());
 
       document.body.innerHTML = '';
       for (const stop of stops.splice(0)) stop();

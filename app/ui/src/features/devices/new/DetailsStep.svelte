@@ -9,7 +9,7 @@
   import type { MarketplacePlugin } from '../../../lib/services/types';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, type CombinedTransport } from '../devices';
   import IrPortsField from '../IrPortsField.svelte';
-  import { CONTROL_PORTS } from '../settings/device-form';
+  import { anyRemoteSendsIr, CONTROL_PORTS } from '../settings/device-form';
   import {
     draftErrors,
     pluginDefaults,
@@ -55,6 +55,7 @@
   );
   const withIr = $derived(draft.kind === 'IR' || (combined && draft.transports.includes('ir')));
   const irOutputs = $derived(getHub().snapshot?.hub.ir_outputs ?? 3);
+  const remoteIr = $derived(anyRemoteSendsIr(getHub().rfStatus?.slots));
   const portOptions = $derived(
     CONTROL_PORTS.map((port) => ({
       value: String(port),
@@ -157,6 +158,7 @@
       hint={t('device_settings.port_hint')}
       outputs={irOutputs}
       options={portOptions}
+      remote={remoteIr}
       value={draft.controlPort}
       onchange={(value) => (draft.controlPort = value)}
     />

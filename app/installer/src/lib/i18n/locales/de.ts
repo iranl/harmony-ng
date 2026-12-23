@@ -98,6 +98,8 @@ const de: InstallerCatalog = {
       'Das Linux-6.18-System wird geschrieben: Lassen Sie die Fernbedienung am USB-Kabel. Dieser Teil wird nie abgebrochen.',
     stopping_uncut:
       'Wird beendet, sobald das Linux-6.18-System geschrieben ist: Lassen Sie das Gerät bis dahin eingesteckt.',
+    slow_link:
+      'Die USB-Verbindung ist langsam ({rate} KB/s): Eine Sicherung kann eine Stunde dauern. Stecken Sie das Kabel direkt in einen Anschluss des Computers, nicht in einen Hub, ein Dock oder einen Monitor, oder probieren Sie ein anderes Datenkabel.',
   },
   prompt: {
     submit: 'Weiter',
@@ -144,6 +146,10 @@ const de: InstallerCatalog = {
     unpaired_hint:
       'Öffnen Sie auf der Fernbedienung Settings > System > RF Pairing & Link > Start Pairing to Hub und klicken Sie dann innerhalb von 30 Sekunden in der Web-App des Hub auf Koppeln (Einstellungen > Fernbedienungen).',
     finish: 'Fertig',
+    no_rollback:
+      'Die Sicherung wurde übersprungen: Ohne sie gibt es auf diesem Hub keinen Weg zurück zur Firmware von Logitech.',
+    no_rollback_remote:
+      'Eine Sicherung wurde übersprungen: Ohne sie gibt es keinen Weg zurück zur Originalfirmware dieser Fernbedienung.',
   },
   remote: {
     open: 'Fernbedienung installieren',
@@ -158,7 +164,7 @@ const de: InstallerCatalog = {
     root_hint:
       'Eine Fernbedienung mit Original-Firmware, einmal: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
     kernel6_hint:
-      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal etwa 20 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
+      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal 10 bis 40 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
     deploy_hint: 'Die Oberfläche der Fernbedienung, mit jeder neuen Version aktualisiert.',
     next_remote:
       'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und erneut starten. Installieren Sie mit jeder neuen Harmony-NG-Version jede Fernbedienung erneut: Schritte, die sie schon hat, werden übersprungen.',
@@ -167,6 +173,8 @@ const de: InstallerCatalog = {
     guide: 'Anleitung für Fernbedienungen',
     start: 'Auf dieser Fernbedienung installieren',
     stopped: 'Die Installation der Fernbedienung wurde angehalten.',
+    plug_direct:
+      'Direkt in einen Anschluss des Computers: Ein Hub, Dock oder Monitor kann die Sicherung stark verlangsamen',
   },
   failed: {
     title: 'Die Installation wurde angehalten',
@@ -176,6 +184,34 @@ const de: InstallerCatalog = {
     unsupported_version:
       'Dieser Installer ist neuer als diese App. Verwenden Sie die App aus demselben Harmony-NG-Release.',
     no_result: 'Der Installer wurde beendet, ohne zu melden, wie die Installation ausging.',
+  },
+  backup: {
+    skip: 'Sicherung überspringen',
+    skip_hint_hub:
+      'Nur für einen Hub, dessen Originalfirmware Sie schon gesichert haben. Das Installationsprogramm fragt nach, bevor es ohne Sicherung weitermacht.',
+    skip_hint_remote:
+      'Eine vollständige Sicherung des Systems dieser Fernbedienung auf diesem Computer wird ohnehin weiterverwendet. Gibt es keine, fragt das Installationsprogramm nach, bevor es weitermacht.',
+  },
+  diagnose: {
+    help: 'Etwas funktioniert nicht?',
+    hint: 'Die Verbindung zum Hub und zur Fernbedienung prüfen, ohne etwas zu installieren',
+    open: 'Diagnose',
+    title: 'Diagnose',
+    intro:
+      'Prüft diesen Computer sowie den Hub und die Fernbedienung, die er erreicht. Auf ihnen wird nichts installiert oder geändert.',
+    computer: 'Dieser Computer',
+    hub: 'Hub',
+    remote: 'Fernbedienung',
+    status_ok: 'OK',
+    status_warn: 'Beachten',
+    status_fail: 'Problem',
+    running: 'Prüfung läuft … Bei einer langsamen Verbindung kann das eine Minute dauern.',
+    again: 'Erneut prüfen',
+    export: 'Bericht exportieren',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'Bericht gespeichert unter {path}',
+    report_hint:
+      'Der Bericht enthält diese Ergebnisse und das Debug-Protokoll, auch das der letzten Installation. Er enthält kein Passwort, nennt aber Ihre Hubs und deren Netzwerkadressen: Lesen Sie ihn, bevor Sie ihn an ein öffentliches Issue anhängen.',
   },
   hub: {
     address: 'Hub-Adresse für den nächsten Lauf: {address}',
@@ -213,6 +249,48 @@ const de: InstallerCatalog = {
     unknown: 'Etwas ist schiefgelaufen: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'Der OpenSSH-Client wurde nicht gefunden ({missing})',
+      ssh_key: 'SSH-Schlüssel {name}',
+      no_ssh_key:
+        'Kein SSH-Schlüssel von Harmony-NG auf diesem Computer: Die erste Installation legt einen an',
+      hub_no_usb: 'Kein Hub an USB',
+      hub_usb: 'Hub an USB',
+      hub_usb_ng: 'Hub an USB, mit Harmony-NG',
+      hubs: 'Im Netzwerk: {names}',
+      no_hubs: 'Kein Hub hat im Netzwerk geantwortet',
+      remote_no_usb: 'Keine Fernbedienung an USB',
+      remote_hid: 'Fernbedienung an USB, Originalfirmware {version}',
+      remote_driver:
+        'Fernbedienung an USB, aber diesem Computer fehlt der Treiber für ihr USB-Netzwerk',
+      remote_usb: 'Fernbedienung an USB, in ihrem USB-Netzwerk',
+      remote_address:
+        'Der USB-Netzwerkadapter hat nur die Adresse {ip}, mit der die Fernbedienung nicht erreichbar ist',
+      address: 'USB-Netzwerkadapter mit der Adresse {ip}',
+      ssh_silent:
+        '{ip} antwortet nicht über SSH (Originalfirmware noch nicht geöffnet, oder Neustart)',
+      ssh_key_changed:
+        'Der SSH-Hostschlüssel von {ip} hat sich geändert, seit dieser Computer ihn zuletzt gesehen hat',
+      ssh_timeout:
+        'Die SSH-Anmeldung bei {ip} wurde nicht rechtzeitig beantwortet: Das Gerät ist vielleicht beschäftigt oder startet neu. In einer Minute erneut prüfen',
+      ssh_refused:
+        'root kann sich mit dem Schlüssel dieses Computers nicht über SSH bei {ip} anmelden',
+      ssh: 'root meldet sich über SSH bei {ip} an',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB frei in {folder}',
+      no_api: 'Die Dienste von Harmony-NG antworten auf dem Hub nicht',
+      channel_update: 'Update-Kanal {channel}: {version} ist verfügbar',
+      channel: 'Update-Kanal {channel}: auf dem neuesten Stand',
+      plugins_stale: 'Plugins für eine andere Plattform, die nicht starten: {names}',
+      plugins: 'Plugins, die zu diesem System passen: {count}',
+      no_speed: 'Der Geschwindigkeitstest bekam keine Antwort',
+      speed_slow:
+        'Langsame USB-Verbindung: {up} KB/s hin, {down} KB/s zurück. Stecken Sie das Kabel direkt in einen Anschluss des Computers (nicht in einen Hub, ein Dock oder einen Monitor) oder probieren Sie ein anderes Datenkabel',
+      speed: 'Verbindung: {up} KB/s hin, {down} KB/s zurück',
+    },
     detect: {
       looking: 'Hub wird gesucht',
       ssh_system: 'Der Hub unter {ip} antwortet per SSH (Linux-6.18-System)',
@@ -326,7 +404,7 @@ const de: InstallerCatalog = {
       remote_driver:
         'Den USB-Netzwerktreiber für die Fernbedienung jetzt installieren? Windows fragt nach Administratorrechten.',
       remote_switch:
-        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (etwa 20 Minuten mit ihrer Sicherung). Fortfahren?',
+        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (10 bis 40 Minuten mit ihrer Sicherung). Fortfahren?',
     },
     error: {
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',

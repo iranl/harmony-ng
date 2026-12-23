@@ -547,8 +547,9 @@ class Installer:
                 self.r.pull(f"{self.k6}/stock.uImage", images["kernel"])
                 print(f"  kernel: {images['kernel'].stat().st_size} bytes (the kept stock kernel, not read from "
                       "the volume)")
-            differ = self.r.pull_volumes([(dev, size, images[name]) for name, (dev, size) in vols
-                                          if not (kept and name == "kernel")], self.skip_now, self.bb)
+            with backup_skip.skippable(self.skip):
+                differ = self.r.pull_volumes([(dev, size, images[name]) for name, (dev, size) in vols
+                                              if not (kept and name == "kernel")], self.skip_now, self.bb)
             if differ is None:
                 shutil.rmtree(partial)
                 return None
