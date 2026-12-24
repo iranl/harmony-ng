@@ -13,11 +13,12 @@ other device modules are empty stubs until their port from the Python tools.
 |---|---|---|
 | `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The USB HID protocol (`usb`: frames, the client that reads and writes a Hub's files, and the device per operating system), Hub discovery (`hub::discover`) and status (`hub::status`, over USB or the network), and a small HTTP client for the Hub on the LAN (`net`). Stub modules for the rest of `hub`, and for `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
+| `hub-account/` | `hng-hub-account` | Sign-in to a Hub's account for the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the first admin account, the Hub's identity over mDNS, and saved access as a token that can be revoked (Windows Credential Manager, or the app's own vault elsewhere). The app supplies the HTTP client. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
-will come later; apart from the installer, this workspace contains the library
-and the CLI.
+will come later; apart from the installer, this workspace contains the library,
+the CLI and the crates shared with the native apps.
 
 ## Requirements
 
