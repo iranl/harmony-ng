@@ -5341,7 +5341,8 @@ gist of the owner's GitHub account, encrypted with a passphrase. Users: `docs/GI
 Every route is for admins only (not in the table of 11.5). Firmware without these routes answers
 `404`; the web app then hides the section.
 
-- **Kept on the Hub** in `/data/harmony/backup_gist.json` (mode `600`, in no export or backup):
+- **Kept on the Hub** in `/data/harmony/backup_gist.json` (mode `600`, in no export; a copy of the
+  whole `/data/harmony` folder, as `tools/backup_hub.py` makes, holds it in clear):
   the token, the passphrase, the gist's id and address, the token's GitHub login and the list of
   the backups. No answer carries the token or the passphrase.
 - **Each backup is one file of the gist**, named `harmony-ng-<auto|manual>-YYYYMMDD-HHMMSS.json`
@@ -5357,17 +5358,24 @@ Every route is for admins only (not in the table of 11.5). Firmware without thes
   (`deriveKey` PBKDF2, `decrypt` AES-GCM with the tag after the ciphertext) and Python's
   `cryptography` (`AESGCM`) read it as it is. `hub_fetch --seal` / `--open` do it on the Hub
   (`backup_seal.c`); a file asks for at most 5000000 iterations.
-- **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first an hour after they
-  are turned on, then once a period; not before the Hub's clock is set; a failed try waits an
-  hour. One whose configuration (the bundle without its `timestamp`) did not change since the last
-  upload is not uploaded. The newest **10** stay: an upload that would make an 11th removes the
-  oldest automatic file in the same request.
+- **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first at the next check
+  after they are turned on (once a minute), then once a period; not before the Hub's clock is set;
+  a failed try waits an hour (also when the settings file could not be saved: the Hub keeps that
+  try in memory and reports it in `last_error`). One whose configuration (the bundle without its
+  `timestamp`) did not change since the last upload is not uploaded, once the Hub has read that the
+  gist is still there; deleting a backup makes the next automatic one go up. The newest **10**
+  stay: an upload that would make an 11th removes the oldest automatic file in the same request;
+  when GitHub refuses that (a file already removed there), the new file goes up alone and each old
+  one is removed on its own.
 - **Manual backups** (`POST /api/backup/gist/run`): at most **10**, never replaced or removed by
   the Hub, also uploaded when nothing changed. With 10 a new one is refused until one is deleted.
 - **GitHub keeps every revision of a gist**, also of files removed from it: a removed backup can
   still be read in the gist's history (with the passphrase). Deleting the whole gist on GitHub is the
   only way to remove that history. A gist deleted on GitHub is noticed at the next upload: the Hub
-  makes a new one, and the list starts again.
+  makes a new one, and the list starts again. GitHub answers `404` to a write also when the token
+  lacks the gist scope; the Hub then reads the gist (`GET /gists/{id}`, which works for a secret gist
+  without the scope) and drops the gist and its list only when that read answers `404` too, and the
+  old id stays until the new gist exists.
 - **The token** needs only the `gist` scope (classic token), or *Gists: read and write* (fine-grained).
 
 #### `GET /api/backup/gist`
@@ -5392,7 +5400,9 @@ manual backups or while one runs, `400` without a token or passphrase, `503` wit
 
 #### `POST /api/backup/gist/delete`
 `{"name"}`: removes the file from the gist and the list (a file GitHub no longer has is removed from
-the list as well). `404` for a name not in the list, `502` when GitHub refuses or cannot be reached.
+the list as well). While it runs, `running` is true and no backup starts. `404` for a name not in
+the list, `502` when GitHub refuses (also a token without the gist scope: the list stays) or cannot
+be reached, `500` when the list could not be saved on the Hub.
 
 #### `POST /api/backup/gist/restore`
 `{"name", "passphrase"?}`: downloads the file (`gist.githubusercontent.com`), opens it with the
@@ -5402,8 +5412,10 @@ wrong passphrase (a file made with an earlier one: give that one), `404`, `502`.
 
 #### `POST /api/backup/decrypt`
 `{"file": {envelope}}` or `{"text": "<envelope as text>"}`, and `"passphrase"`: an encrypted file
-(downloaded from the gist) opened, `{"ok": true, "bundle": {...}}`. The body may be up to 2 MB.
-`400` for a file that is no envelope (or of a newer `version`), `422` for a wrong passphrase.
+(downloaded from the gist) opened, `{"ok": true, "bundle": {...}}`. The body may be up to 3 MB (the
+envelope of a 2 MB bundle). `400` for a file that is no envelope (or of a newer `version`), or a
+passphrase of fewer than 8 or more than 256 characters (also for `restore`), `422` for a wrong
+passphrase.
 
 ---
 

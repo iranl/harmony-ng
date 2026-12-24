@@ -164,4 +164,16 @@ describe('GistBackupSection', () => {
     await waitFor(() => expect(http.get).toHaveBeenCalled());
     expect(screen.queryByText('Backups to GitHub (encrypted)')).toBeNull();
   });
+
+  it('keeps polling a running backup after one failed status request', async () => {
+    let calls = 0;
+    const http = mockHubHttp(async () => {
+      calls += 1;
+      if (calls === 2) throw new HubError('network', 'Cannot reach the Hub');
+      return calls < 3 ? { ...ready, running: true } : ready;
+    });
+    render(GistBackupSection, { http, onopened: vi.fn(), pollMs: 5 });
+    await waitFor(() => expect(calls).toBeGreaterThanOrEqual(3));
+    await waitFor(() => expect(screen.queryByText(/A backup is running/)).not.toBeInTheDocument());
+  });
 });

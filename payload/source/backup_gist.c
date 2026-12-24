@@ -138,8 +138,7 @@ long long gist_next_auto(const gist_conf *c, long long now)
 {
     if (!ready(c)) return 0;
     long long every = c->weekly ? 7 * GIST_DAY : GIST_DAY;
-    /* the first one an hour after it was turned on (or the clock was set), then every period;
-     * a failed try waits an hour */
+    /* the first one at once (the next check), then every period; a failed try waits an hour */
     long long next = c->last_auto ? c->last_auto + every : (c->last_try ? c->last_try + 3600 : now);
     if (c->last_try > c->last_auto && c->last_try + 3600 > next) next = c->last_try + 3600;
     return next;

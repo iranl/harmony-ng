@@ -89,6 +89,11 @@
     } catch (error) {
       if (error instanceof HubError && error.status === 404) unsupported = true;
       else failure = errorMessage(error);
+      // a backup was running: one failed request does not end the polling
+      if (!unsupported && status?.running && pollMs > 0) {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void load(), pollMs);
+      }
     }
   }
 

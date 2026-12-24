@@ -3,7 +3,9 @@
 The Hub can keep copies of its whole configuration in a **secret gist** of your GitHub account:
 devices, activities, button maps, settings, accounts, Wi-Fi, MQTT and the Bluetooth pairings, with
 their passwords and keys. Every copy is encrypted on the Hub with a passphrase you choose before it
-leaves the Hub. GitHub, and anyone who finds the gist, sees only encrypted data.
+leaves the Hub. GitHub, and anyone who finds the gist, sees only encrypted data, apart from the
+gist's description (with your Hub's name) and the file names (the date and time of each copy, and
+whether it was automatic or manual).
 
 Set it up in the web app: **Settings**, **Backup**, **Backups to GitHub (encrypted)**.
 
@@ -20,8 +22,9 @@ Set it up in the web app: **Settings**, **Backup**, **Backups to GitHub (encrypt
   manager). Without it nobody can open the backups, not even the Hub after a factory reset, and there
   is no way to get it back.
 
-The Hub keeps the token and the passphrase in a private file. They are not in any download or backup,
-and the app never shows them again.
+The Hub keeps the token and the passphrase in a private file. They are not in any download from the
+app, and the app never shows them again. A copy of the Hub's whole `/data/harmony` folder (as
+`tools/backup_hub.py` makes) does hold them in clear: keep such copies private.
 
 ## How many backups are kept
 
