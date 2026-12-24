@@ -235,6 +235,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
 | 7.1.05 | From template (Denon, Kodi, Sonos, ...): search, pick, fill the fields, transports; installs the plugin it needs | `#tplModal`, `openTemplatePicker`, `createDeviceFromTemplate` | ❌ | 7.5 | ☑ #537 |
 | 7.1.06 | A new plugin device, also a Combined one or one from a template, gets the command sequences among the plugin's default commands (`transport: "macro"`), with their steps and `stopOnError` (#609) | `plugin_fields.js` `pluginDefaultCommand`, `pluginCombinedCommand`, `device_templates.js` | 🟡 plugin devices only | 7.5 | ☑ #609 |
+| 7.1.07 | Combine devices: tick 2 to 8 devices in order (the first one's settings lead), name the new Combined device, download a full backup first, preview what moves (renamed commands, activities, devices, remote maps and layouts), then combine: the Hub moves every reference and deletes the old devices, all or nothing (`docs/API.md` 3.11) | not in the legacy UI | ❌ | 7.5 | ☑ |
 
 ### 7.2 Device page
 

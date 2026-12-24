@@ -32,6 +32,7 @@ const nl: Catalog = {
     route_error: 'Dit scherm kon niet worden geladen.',
   },
   screen: {
+    combine_devices: 'Apparaten combineren',
     device_settings: 'Apparaatinstellingen',
     activity_editor: 'Activiteit bewerken',
     activity_new: 'Nieuwe activiteit',
@@ -3554,6 +3555,7 @@ const nl: Catalog = {
     saved: 'Toewijzing opgeslagen op de Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Maak van meerdere apparaten één',
     title: 'Hulpmiddelen',
     lab_subtitle: 'Enkele commando’s van een apparaat na elkaar versturen',
     capture_subtitle: 'De infraroodcodes zien die de Hub ontvangt',
@@ -3617,6 +3619,36 @@ const nl: Catalog = {
     copy: 'Kopiëren',
     copied: 'Tijden gekopieerd',
     copy_failed: 'De tijden konden niet worden gekopieerd',
+  },
+  combine: {
+    intro:
+      'Maak van twee of meer apparaten één apparaat dat elk commando op zijn eigen manier verstuurt: infrarood, Bluetooth, netwerk of plugin. Activiteiten, afstandsbedieningstoetsen, favorieten en indelingen gaan naar het nieuwe apparaat, en de oude apparaten worden verwijderd.',
+    backup_first:
+      'Download eerst een volledige back-up: zonder die back-up kun je de oude apparaten niet terughalen.',
+    backup_done: 'Back-up gedownload. Houd het bestand privé: het bevat wachtwoorden en sleutels.',
+    backup: 'Volledige back-up downloaden',
+    devices: 'Te combineren apparaten',
+    order_note:
+      'Vink 2 tot {max} apparaten aan. Het eerst aangevinkte apparaat bepaalt: zijn vertragingen en instellingen blijven. Elk apparaat houdt zijn eigen aan/uit-commando’s en ingangen.',
+    name: 'Naam van het nieuwe apparaat',
+    name_long: 'De naam is te lang.',
+    refused: 'De Hub weigerde: {error}. Er is niets gewijzigd.',
+    preview: 'Voorbeeld',
+    combine: 'Combineren',
+    preview_title: 'Wat er verandert',
+    new_device: "{commands} commando's · {transports}",
+    moves:
+      'Activiteiten: {activities} · Andere apparaten: {devices} · Toetsindelingen en indelingen: {maps}',
+    renamed: '‘{from}’ wordt ‘{to}’',
+    confirm_title: { one: '{count} apparaat combineren?', other: '{count} apparaten combineren?' },
+    confirm_message:
+      '{names} worden één apparaat en worden verwijderd. Zonder de back-up kun je dit niet ongedaan maken.',
+    done: '{name} is klaar.',
+    unknown:
+      'De Hub gaf geen antwoord: {error}. Misschien heeft hij de apparaten al samengevoegd: kijk in de apparatenlijst voordat je het opnieuw probeert.',
+    input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
+    input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
+    power_steps: 'Activiteiten die aan/uit-stappen voor de andere apparaten krijgen: {count}',
   },
   usb: {
     title: 'USB-opslag',

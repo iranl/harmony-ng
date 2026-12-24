@@ -263,6 +263,8 @@ build_daemon() {
         payload/source/oidc_claims.c \
         payload/source/http_api_activities.c \
         payload/source/http_api_devices.c \
+        payload/source/http_api_device_combine.c \
+        payload/source/device_combine.c \
         payload/source/http_api_commands.c \
         payload/source/http_api_custom_icons.c \
         payload/source/icon_pack.c \
