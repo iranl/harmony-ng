@@ -1077,6 +1077,8 @@ static void c_help_tail(void) {
         CHECK(k_again[i]("a") == 0);
         run_to(1500);
         dev_says("tv", 1, "");
+        run_to(2000);
+        dev_says("tv", 0, ""); /* the second time it takes the branch of the first */
         run_out();
         EXPECT("1000 #1/8 waits\n1500 #1/8 true then\n1500 #5-5 else left out\n1500 key B\n2100 key C\n2200 key E\n2300 key A\n"
                "2400 #9/13 true then\n2400 #12-12 else left out\n2400 key B\n3000 key C\n3100 key E\n");
