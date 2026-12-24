@@ -2061,8 +2061,8 @@ them at it, and deletes them, in one request. Admin only.
   after it at the stop. Then the power steps of the other sources that the sequence does not power are added,
   at the start as the first steps, at the stop as the last ones (before a `Switched` step), with their waits
   in the `delay` of the power steps. Of these added steps, one that is no power command (`Sleep`) is sent on
-  every switch away from or to that activity. The Power
-  Off activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
+  every switch away from or to that activity, and the `Delay` steps after it run too. The Power Off
+  activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
 - **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
   new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,

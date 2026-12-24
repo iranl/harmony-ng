@@ -1562,8 +1562,10 @@ wait_activity_switch() {
   local said=0
   local st
   local qstart
+  led_keep
   while [ "$(since_secs "$start" "$counted")" -lt "$max" ]; do
-    [ -n "$LED_UPDATING" ] && led_keep
+    # a fresh busy file is enough here: hub_daemon then leaves the light alone
+    [ -n "$LED_UPDATING" ] && touch "$HUB_LED_BUSY" 2>/dev/null
     qstart=$(now_secs)
     if st=$($WGET -q -T 3 -O - "http://127.0.0.1:8089/api/activity" 2>/dev/null); then
       fail_start=""
