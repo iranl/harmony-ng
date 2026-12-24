@@ -80,5 +80,48 @@ class FactoryReset(unittest.TestCase):
         self.assertFalse(self.flag.exists())
 
 
+@unittest.skipUnless(SH, "no sh")
+class NewRoot(unittest.TestCase):
+    """usb_root.sh --new: an update's root file system in place at boot, only under the kernel of
+    its tag (update.sh kernel6_stick renames the root, then the kernel: a cut between the two leaves
+    the old kernel)"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.s = pathlib.Path(self.tmp.name) / "main"
+        self.s.mkdir()
+        (self.s / "uImage").write_bytes(b"K" * 24 + bytes.fromhex("12ab007f") + b"K" * 100)
+        (self.s / "rootfs.sqfs").write_bytes(b"old")
+        (self.s / "rootfs.sqfs.new").write_bytes(b"new")
+
+    def new(self) -> None:
+        res = subprocess.run([SH, str(SCRIPT), "--new", str(self.s)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_the_root_of_this_kernel_goes_in_place(self):
+        (self.s / "rootfs.sqfs.new.kernel").write_text("12ab007f\n")
+        self.new()
+        self.assertEqual((self.s / "rootfs.sqfs").read_bytes(), b"new")
+        self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
+
+    def test_the_root_of_another_kernel_is_dropped(self):
+        (self.s / "rootfs.sqfs.new.kernel").write_text("0badf00d\n")
+        self.new()
+        self.assertEqual((self.s / "rootfs.sqfs").read_bytes(), b"old")
+        self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
+
+    def test_a_root_without_a_tag_goes_in_place(self):
+        """usb_boot.sh update of an older root file system wrote none"""
+        self.new()
+        self.assertEqual((self.s / "rootfs.sqfs").read_bytes(), b"new")
+
+    def test_a_tag_without_a_root_goes(self):
+        (self.s / "rootfs.sqfs.new").unlink()
+        (self.s / "rootfs.sqfs.new.kernel").write_text("12ab007f\n")
+        self.new()
+        self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1631,8 +1631,16 @@ cleanup_stale() {
 # kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
 # 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
 K6=0
+# A system on a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): K6_USB=1, its folder
+# K6_STICK on the stick (/usb, K6_USB_MNT in tests), and the kernel is the USB one
+K6_USB=0
+K6_STICK=""
+K6_KERNEL=harmony-hub-flash.uImage
 kernel6_fetch() {
   K6=0
+  K6_USB=0
+  K6_STICK=""
+  K6_KERNEL=harmony-hub-flash.uImage
   K6_DEFER_KB=0
   KPKG_KB=0
   KPKG_NEW=""
@@ -1644,28 +1652,45 @@ kernel6_fetch() {
   grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   # Booted from a USB stick (U-Boot-NG, harmony.usb=<name>, docs/USB_BOOT.md): the flash is
-  # read-only and has no kernel partition, and the stick system runs the USB kernel
-  # (harmony-hub-usb.uImage), not this one. A release of the kernel build it runs (kpkg.build, the
-  # build of both kernels) updates only the programs, as a release without a system image; another
-  # build stops before anything is staged or stopped.
+  # read-only, and the stick system runs the USB kernel (harmony-hub-usb.uImage). The update puts
+  # that kernel and the root file system in the system's folder on the stick (apply_kernel6,
+  # kernel6_stick). A release without the USB kernel (from before it was published) updates only
+  # the programs when it has the kernel build the stick runs, and stops for another build.
   if grep -q '\(^\| \)harmony\.usb=' /proc/cmdline 2>/dev/null; then
-    if kpkg_release_has_build "$KPKG_BUILD"; then
-      echo "[*] This Hub runs a system from a USB stick, and the release has its Linux 6.18 build: only the programs are updated."
-      return 0
+    _sys=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^harmony\.usb=//p' | head -n 1)
+    case "$_sys" in
+      "" | .* | */* | *[!A-Za-z0-9._-]*)
+        echo "[-] This Hub runs a system from a USB stick with a bad name ('$_sys'). Nothing was changed."
+        return 1 ;;
+    esac
+    if ! grep -q '"kernel6/harmony-hub-usb.uImage"' "$TMPDIR/manifest.json" 2>/dev/null; then
+      if kpkg_release_has_build "$KPKG_BUILD"; then
+        echo "[*] This Hub runs a system from a USB stick, and the release has its Linux 6.18 build but no USB kernel: only the programs are updated."
+        return 0
+      fi
+      echo "[-] This Hub runs a system from a USB stick, and the release has another Linux 6.18 build but no USB kernel for it. Nothing was changed."
+      echo "    Update the stick system from a PC (python tools/install_usb_boot.py --update), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
+      return 1
     fi
-    echo "[-] This Hub runs a system from a USB stick: an update with another Linux 6.18 build cannot be applied to it. Nothing was changed."
-    echo "    Update the stick system from a PC (python tools/install_usb_boot.py --update, kernel6/ of the release bundle), or on the Hub with /usr/lib/kernel6/usb_boot.sh update."
-    return 1
+    K6_STICK="${K6_USB_MNT:-/usb}/harmony/$_sys"
+    if [ ! -f "$K6_STICK/uImage" ]; then
+      echo "[-] The folder of this USB stick system ($K6_STICK) was not found. Nothing was changed."
+      return 1
+    fi
+    K6_USB=1
+    K6_KERNEL=harmony-hub-usb.uImage
+    # copies an earlier update left when it was cut
+    rm -f "$K6_STICK/rootfs.sqfs.tmp" "$K6_STICK/uImage.tmp" 2>/dev/null
   fi
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
   # the install tool only (tools/install_kernel6.py), never by an update
-  if grep -q '"cache"' /proc/mtd; then
+  if [ "$K6_USB" = 0 ] && grep -q '"cache"' /proc/mtd; then
     echo "[-] This Hub still has the old flash layout (separate cache partition): the system image is not updated."
     echo "    Run the install tool from a PC: python tools/install_kernel6.py <hub-ip>"
     return 0
   fi
-  echo "[*] Linux 6.18 system image in the release: kernel and root file system..."
-  for _f in harmony-hub-flash.uImage harmony-hub-rootfs.sqfs; do
+  echo "[*] Linux 6.18 system image in the release: kernel and root file system${K6_STICK:+ (for the USB stick)}..."
+  for _f in "$K6_KERNEL" harmony-hub-rootfs.sqfs; do
     if ! download_retry "${REPO}/kernel6/${_f}?_=${TIMESTAMP}" "$TMPDIR/$_f" 35 3 signed; then
       echo "[-] kernel6/$_f could not be downloaded. Nothing was changed: run the update again."
       return 1
@@ -1683,6 +1708,11 @@ kernel6_fetch() {
   # a root file system boot does not need the fallback boot's modules any more
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
   _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) + KPKG_KB ))
+  # on a stick (/cache is its system's cache/): also the copies apply_kernel6 makes beside the
+  # running ones, the root file system and the kernel
+  if [ "$K6_USB" = 1 ]; then
+    _need=$(( _need + $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + $(wc -c < "$TMPDIR/$K6_KERNEL") / 1024 + 1024 ))
+  fi
   mkdir -p /cache/kernel6
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
   # per file system also with a long device name (install_room_check)
@@ -1930,6 +1960,38 @@ kernel6_flash() {
   wait "$_fp"
 }
 
+# kernel6_stick: apply_kernel6 on a system booted from a USB stick (K6_USB=1). Nothing is written
+# to the flash: the USB kernel and the root file system go to the system's folder on the stick
+# (K6_STICK), copied beside the running ones first. Then, in this order: the root's kernel tag
+# (rootfs.sqfs.new.kernel), the root as rootfs.sqfs.new, the kernel as uImage. usb_root.sh puts
+# rootfs.sqfs.new in place at the next boot only under the kernel of its tag: a cut between the
+# two renames boots the old kernel with the old root. Same exit codes as apply_kernel6.
+kernel6_stick() {
+  _s=$K6_STICK
+  if ! cp /cache/kernel6/rootfs.sqfs.new "$_s/rootfs.sqfs.tmp" || ! cp "$TMPDIR/$K6_KERNEL" "$_s/uImage.tmp"; then
+    rm -f "$_s/rootfs.sqfs.tmp" "$_s/uImage.tmp" /cache/kernel6/rootfs.sqfs.new
+    stage_drop
+    kernel6_not_written "[-] The new system could not be copied to the USB stick (full?): the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
+  rm -f /cache/kernel6/rootfs.sqfs.new
+  sync
+  if ! { $BB od -An -tx1 -j24 -N4 "$_s/uImage.tmp" | tr -d ' \n'; echo; } > "$_s/rootfs.sqfs.new.kernel" ||
+     ! mv -f "$_s/rootfs.sqfs.tmp" "$_s/rootfs.sqfs.new" || ! sync || ! mv -f "$_s/uImage.tmp" "$_s/uImage"; then
+    rm -f "$_s/rootfs.sqfs.tmp" "$_s/uImage.tmp" "$_s/rootfs.sqfs.new" "$_s/rootfs.sqfs.new.kernel"
+    sync
+    stage_drop
+    kernel6_not_written "[-] The new system could not be put in place on the USB stick: the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
+  sync
+  # the running platform: a pending crossing's stage goes with the root this one replaced
+  [ -n "$STAGE" ] || stage_commit
+  rm -f /data/harmony/kernel_retry
+  echo "[+] The new Linux 6.18 system is on the USB stick: kernel and root file system in place at the next boot."
+  return 0
+}
+
 # apply_locked, after the apply subshell died inside the kernel step (kill -9, an OOM kill; TERM):
 # the kernel partition may be half written. Wait for a flash-image still running (at most 5
 # minutes; the lock stays meanwhile, so no second writer starts), keep the incomplete mark (set
@@ -1970,6 +2032,10 @@ apply_kernel6() {
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel
     stage_drop
     kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
+  if [ "$K6_USB" = 1 ]; then
+    kernel6_stick
     return $?
   fi
   # the kernel this root goes with: the data CRC of its uImage header (build/kernel6/init.c drops

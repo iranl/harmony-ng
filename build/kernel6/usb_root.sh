@@ -7,7 +7,8 @@
 #   /harmony/boot.env             hng_system=<system>: the one U-Boot-NG boots
 #   /harmony/<system>/uImage      this image (kernel, its drivers and this helper)
 #   /harmony/<system>/rootfs.sqfs the root file system of the same kernel build
-#   /harmony/<system>/rootfs.sqfs.new  an update: it replaces rootfs.sqfs at the next boot
+#   /harmony/<system>/rootfs.sqfs.new  an update: it replaces rootfs.sqfs at the next boot, under
+#                                 the kernel of rootfs.sqfs.new.kernel (when there is one)
 #   /harmony/<system>/data/       the overlay's writable layer (upper/, work/)
 #   /harmony/<system>/cache/      /cache
 #
@@ -19,7 +20,8 @@
 # not touched.
 #
 #   usb_root.sh --reset <dir>   only the factory reset of the system in <dir>
-#                               (tests/test_usb_root_reset.py)
+#   usb_root.sh --new <dir>     only the new root file system of the system in <dir> put in place
+#                               (both: tests/test_usb_root_reset.py)
 SYS="$1"
 R=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
 
@@ -46,10 +48,31 @@ factory_reset() {
     sync
 }
 
-if [ "$1" = --reset ]; then
-    factory_reset "$2"
-    exit
-fi
+# The new root file system of the system in $1 (an update: update.sh kernel6_stick, usb_boot.sh
+# update), in place of rootfs.sqfs. With its kernel tag (rootfs.sqfs.new.kernel: the data CRC of
+# the uImage header it goes with), only under that kernel, as init.c does for the flash: an update
+# cut between its two renames left the old kernel, and the new root is dropped.
+new_root() {
+    [ -f "$1/rootfs.sqfs.new" ] || { rm -f "$1/rootfs.sqfs.new.kernel"; return 0; }
+    if [ -f "$1/rootfs.sqfs.new.kernel" ]; then
+        tag=$(head -c 8 "$1/rootfs.sqfs.new.kernel")
+        have=$(od -An -tx1 -j24 -N4 "$1/uImage" 2>/dev/null | tr -d ' \n')
+        if [ ${#tag} = 8 ] && [ "$tag" != "$have" ]; then
+            say "the new root file system belongs to another kernel than $1/uImage: dropped"
+            rm -f "$1/rootfs.sqfs.new" "$1/rootfs.sqfs.new.kernel"
+            sync
+            return 0
+        fi
+    fi
+    mv -f "$1/rootfs.sqfs.new" "$1/rootfs.sqfs" && say "the new root file system is in place"
+    rm -f "$1/rootfs.sqfs.new.kernel"
+    sync
+}
+
+case "$1" in
+--reset) factory_reset "$2"; exit ;;
+--new) new_root "$2"; exit ;;
+esac
 export PATH=/bin:/sbin
 /bin/busybox --install -s /bin
 echo /sbin/modprobe > /proc/sys/kernel/modprobe
@@ -85,10 +108,7 @@ done
 say "$SYS on $found"
 
 S=/usb/harmony/$SYS
-if [ -f "$S/rootfs.sqfs.new" ]; then
-    mv -f "$S/rootfs.sqfs.new" "$S/rootfs.sqfs" && say "the new root file system is in place"
-    sync
-fi
+new_root "$S"
 factory_reset "$S"
 mkdir -p "$S/data/upper" "$S/data/work" "$S/cache/kernel6"
 mount -t squashfs -o loop,ro "$S/rootfs.sqfs" /rom || { umount /usb; die "cannot mount $S/rootfs.sqfs"; }

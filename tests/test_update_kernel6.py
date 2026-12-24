@@ -95,7 +95,7 @@ class ApplyKernel6(unittest.TestCase):
         hub_util.chmod(0o755)
         func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
                                                   "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
-                                                  "kernel_retry_early", "kernel6_flash", "stage_commit",
+                                                  "kernel_retry_early", "kernel6_flash", "kernel6_stick", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
                                                   "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
                                                   "kpkg_adapter_on", "kpkg_wifi_24_fallback",
@@ -118,6 +118,7 @@ NEW_VER=9.9.9
 REPO=http://pkg.invalid
 TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
+K6_USB_MNT='{r}/usb'
 K6_DEFER_KB=0
 K6_PF=v4
 install_room_kb() {{ _irk_kb=100; }}
@@ -269,6 +270,67 @@ echo "rc=$?"
         self.assertFalse((self.root / "downloads").exists())
         self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
         self.assertFalse(self.staged().exists())
+        self.assertEqual(self.calls(), [])
+
+    def stick_release(self) -> pathlib.Path:
+        """booted from the stick system "main", and a release with the USB kernel (data CRC
+        12ab007f); the system's folder on the stick with its running kernel and root"""
+        r = self.root
+        (r / "proc/cmdline").write_text("console=ttyS0,115200 harmony.usb=main rootwait\n")
+        (r / "proc/mtd").write_text(
+            'dev:    size   erasesize  name\nmtd0: 01000000 00010000 "flash"\nmtd1: 00010000 00010000 "mfg"\n')
+        (r / "tmpdir/manifest.json").write_text(
+            '{"files": {"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-usb.uImage": {}, '
+            '"kernel6/harmony-hub-rootfs.sqfs": {}}}')
+        (r / "serve/harmony-hub-usb.uImage").write_bytes(b"U" * 24 + b"\x12\xab\x00\x7f" + b"U" * 972)
+        s = r / "usb/harmony/main"
+        s.mkdir(parents=True)
+        (s / "uImage").write_bytes(b"O" * 1000)
+        (s / "rootfs.sqfs").write_bytes(b"o" * 2048)
+        return s
+
+    def test_stick_system_gets_the_new_kernel_and_root(self):
+        """full update of a stick system: the USB kernel and the root on the stick, nothing on the
+        flash; the root in place at the next boot (usb_root.sh), with the tag of its kernel"""
+        s = self.stick_release()
+        out = self.run_it()
+        self.assertIn("fetch=0", out)
+        self.assertIn("rc=0", out, out)
+        self.assertEqual(self.calls(), [], "no flash write")
+        downloads = (self.root / "downloads").read_text()
+        self.assertIn("kernel6/harmony-hub-usb.uImage", downloads)
+        self.assertNotIn("harmony-hub-flash.uImage", downloads)
+        self.assertEqual((s / "uImage").read_bytes()[24:28], b"\x12\xab\x00\x7f")
+        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"R" * 2048)
+        self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "12ab007f\n")
+        self.assertEqual((s / "rootfs.sqfs").read_bytes(), b"o" * 2048, "the running root stays")
+        self.assertEqual(sorted(p.name for p in s.iterdir()),
+                         ["rootfs.sqfs", "rootfs.sqfs.new", "rootfs.sqfs.new.kernel", "uImage"])
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+        self.assertFalse(self.staged().exists(), "nothing staged for the flash")
+
+    def test_stick_system_whose_rename_fails_keeps_the_old_system(self):
+        s = self.stick_release()
+        out = self.run_it(MV_FAIL="1")
+        self.assertIn("rc=3", out)
+        self.assertIn("old system stays", out)
+        self.assertEqual((s / "uImage").read_bytes(), b"O" * 1000)
+        self.assertEqual(sorted(p.name for p in s.iterdir()), ["rootfs.sqfs", "uImage"])
+        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9")
+
+    def test_stick_system_without_its_folder_stops(self):
+        s = self.stick_release()
+        (s / "uImage").unlink()
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse((self.root / "downloads").exists())
+
+    def test_stick_system_with_a_bad_name_stops(self):
+        self.stick_release()
+        (self.root / "proc/cmdline").write_text("console=ttyS0,115200 harmony.usb=../x\n")
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
         self.assertEqual(self.calls(), [])
 
     def test_flash_boot_with_other_arguments_updates(self):

@@ -180,7 +180,8 @@ def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) ->
 
 
 STICK_BOOT = ("Error: this Hub runs a system from a USB stick, and the flash is read-only there. Nothing was "
-              "changed. Update the stick system with tools/install_usb_boot.py --update; to install on the flash, "
+              "changed. The stick system takes software updates (the kernel included), or "
+              "tools/install_usb_boot.py --update; to install on the flash, "
               "unplug the stick and restart the Hub.")
 
 

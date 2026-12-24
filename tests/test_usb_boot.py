@@ -137,11 +137,14 @@ class UsbBoot(unittest.TestCase):
         self.install("main")
         new, kernel = self.root / "new.sqfs", self.root / "new.uImage"
         new.write_bytes(b"N" * 10)
-        kernel.write_bytes(b"L" * 10)
+        kernel.write_bytes(b"L" * 24 + b"\x01\x02\x03\x04" + b"L" * 4)
+        (self.usb / "harmony/main/rootfs.sqfs.new.kernel").write_text("deadbeef\n")   # an earlier update's
         res = self.run_script("update", "main", str(new), str(kernel))
         self.assertEqual(res.returncode, 0, res.stderr)
         s = self.usb / "harmony" / "main"
-        self.assertEqual((s / "uImage").read_bytes(), b"L" * 10)
+        self.assertEqual((s / "uImage").read_bytes(), kernel.read_bytes())
+        # the kernel the new root goes with: usb_root.sh puts the root in place only under it
+        self.assertEqual((s / "rootfs.sqfs.new.kernel").read_text(), "01020304\n")
         self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"N" * 10)
         self.assertFalse((s / "rootfs.sqfs.tmp").exists() or (s / "uImage.tmp").exists())
 

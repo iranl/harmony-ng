@@ -176,6 +176,10 @@ update)
     if [ -n "$4" ]; then
         mv -f "$S/uImage.tmp" "$S/uImage" || { rm -f "$S/rootfs.sqfs.tmp" "$S/uImage.tmp"; die "cannot copy the kernel"; }
     fi
+    # the kernel the new root goes with (usb_root.sh puts it in place only under that one): the
+    # one in place now, so that the tag an earlier update left does not drop this root
+    { od -An -tx1 -j24 -N4 "$S/uImage" | tr -d ' \n'; echo; } > "$S/rootfs.sqfs.new.kernel" ||
+        rm -f "$S/rootfs.sqfs.new.kernel"
     mv -f "$S/rootfs.sqfs.tmp" "$S/rootfs.sqfs.new" || die "cannot copy the root file system"
     sync
     echo "$ME: $2 updated: in place at its next boot (its data stay)"

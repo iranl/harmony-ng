@@ -757,7 +757,7 @@ jobs:
           VERSION="${{ needs.prepare-version.outputs.version }}"
           # scripts/publish_ota.py ships the system image from build/output/kernel6 (kernel6/ in the manifest)
           mkdir -p build/output/kernel6
-          cp -f artifacts/kernel6-images/harmony-hub-flash.uImage artifacts/kernel6-images/harmony-hub-rootfs.sqfs build/output/kernel6/
+          cp -f artifacts/kernel6-images/harmony-hub-flash.uImage artifacts/kernel6-images/harmony-hub-usb.uImage artifacts/kernel6-images/harmony-hub-rootfs.sqfs build/output/kernel6/
           mkdir -p build/output/kernel6/kpkg
           cp -f artifacts/kernel6-images/kpkg/* build/output/kernel6/kpkg/
           cp -f artifacts/kernel6-images/kbuild-id build/output/kernel6/

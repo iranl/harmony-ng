@@ -42,13 +42,19 @@ On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `def
 
 ## Updates
 
-A stick system takes updates of Harmony-NG's programs as the flash system does (they go to its
-`data/upper`). A release of the Linux 6.18 build the stick runs updates only the programs; one
-with another build stops before it changes anything and says so: the stick runs the USB kernel,
-and the flash is read-only. Put the new build on the stick with
-`tools/install_usb_boot.py <hub> --update` (from `kernel6/` of the release bundle) or
-`usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`, then install the release.
-`tools/install_kernel6.py` also stops at once on a stick system.
+A stick system takes software updates as the flash system does, the Linux 6.18 system included:
+the programs go to its `data/upper`, and the USB kernel (`kernel6/harmony-hub-usb.uImage` of the
+release) and the root file system go to its folder on the stick. Nothing is written to the flash.
+The new root is copied as `rootfs.sqfs.new` with the tag of its kernel
+(`rootfs.sqfs.new.kernel`), then the new kernel takes the place of `uImage`. At the next boot
+`usb_root.sh` puts the new root in place, but only under the kernel of its tag: an update cut
+between the two steps boots the old kernel with the old root, and offers the update again. A
+release from before the USB kernel was published updates only the programs when it has the
+kernel build the stick runs, and stops for another build.
+
+From a PC: `tools/install_usb_boot.py <hub> --update` (`kernel6/` of the release bundle), or on
+the Hub `usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]`. `tools/install_kernel6.py` writes
+the flash only, and stops at once on a stick system.
 
 ## How it boots
 
@@ -79,6 +85,7 @@ only after a power cut, and its starts never lead to fastboot.
     /harmony/<name>/uImage             harmony-hub-usb.uImage
     /harmony/<name>/rootfs.sqfs        the root file system of the same build
     /harmony/<name>/rootfs.sqfs.new    an update, in place at the next boot
+    /harmony/<name>/rootfs.sqfs.new.kernel  the kernel it goes with (uImage header data CRC)
     /harmony/<name>/data/upper, work   the overlay's writable layer
     /harmony/<name>/cache/             /cache
 

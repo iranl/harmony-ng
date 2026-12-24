@@ -100,6 +100,13 @@ class KernelPackages(unittest.TestCase):
         # what update.sh kpkg_release_has_build writes and compares
         self.assertEqual(files["kernel6/kbuild-id"]["sha256"], hashlib.sha256((self.BUILD + "\n").encode()).hexdigest())
 
+    def test_the_usb_stick_kernel_is_published_when_built(self):
+        """a system on a USB stick takes its kernel from the OTA (update.sh kernel6_stick)"""
+        (self.k6 / "harmony-hub-usb.uImage").write_bytes(b"U")
+        files = self.publish()
+        self.assertIn("kernel6/harmony-hub-usb.uImage", files)
+        self.assertEqual(files["kernel6/harmony-hub-usb.uImage"]["size"], 1)
+
     def test_a_missing_or_foreign_package_stops_the_publish(self):
         self.package("usb-wifi", "0123456789abcdef")
         with self.assertRaises(SystemExit):
