@@ -154,13 +154,14 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
 | Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
-**Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
-page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. It starts
-near the rail, at most 48 px after the gutter, however wide the window is: the room left over is at
-the end. The remote starts at the page's left edge too, in both control layouts. Forms, wizard steps and running text stay at 720 px, since long fields and lines are harder to read; they
-start at the page's left edge, so titles keep their place from page to page. On the remotes'
-page the drawing of the remote has a column of its own, and the scope, the keys and the remote's
-settings beside it keep up to 720 px. The remote keypad is never wider than 440 px on any window.
+**Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the page
+is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. It starts near the
+rail, at most 48 px after the gutter, however wide the window is: the room left over is at the end.
+The remote starts at the page's left edge too, in both control layouts. Forms, wizard steps and
+running text stay at 720 px, since long fields and lines are harder to read; they start at the
+page's left edge, so titles keep their place from page to page. On the remotes' page the drawing of
+the remote has a column of its own, and the scope, the keys and the remote's settings beside it keep
+up to 720 px. The remote keypad is never wider than 440 px on any window.
 
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
 layout with the remote scaled to the height.
