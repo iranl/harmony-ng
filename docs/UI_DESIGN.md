@@ -184,9 +184,9 @@ layout with the remote scaled to the height.
   are many they scroll sideways, faded at the end where there is more, with a small arrow there for
   the mouse, and the running one comes in view. The sleep timer and Power off do not scroll: they
   are icon buttons at the end of the row, each with a tooltip and an accessible name, 24 px or more
-  away from the activities. Power off keeps the power container colour. Compact windows have no
-  bar: the remote's header (7.3) switches, sets the timer and turns off, and "Everything's off"
-  (7.1) has the activities as tiles.
+  away from the activities. Power off keeps the power container colour. Compact windows, and any
+  window higher than it is wide (a tablet held upright), have no bar: the remote's header (7.3)
+  switches, sets the timer and turns off, and "Everything's off" (7.1) has the activities as tiles.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
   a tooltip and an accessible name; with less room they are in the row's menu. The order is the
   same in both, and Delete is last, on the power container (3.2), and asks first (10.2).

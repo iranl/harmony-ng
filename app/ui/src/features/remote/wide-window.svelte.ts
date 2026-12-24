@@ -3,8 +3,9 @@ import { MediaQuery } from 'svelte/reactivity';
 // Window sizes of docs/UI_DESIGN.md 6.1; not a window as short as a phone on its side.
 const EXPANDED_QUERY = '(min-width: 840px) and (min-height: 480px)';
 
-/** Not a phone, upright or on its side. */
-const ACTIVITY_BAR_QUERY = '(min-width: 600px) and (min-height: 480px)';
+/** Not a phone, nor a tablet held upright. */
+const ACTIVITY_BAR_QUERY =
+  '(min-width: 600px) and (min-height: 480px) and (orientation: landscape)';
 
 /** A column for the editor's panel beside the remote, which keeps its block and its grid apart. */
 const PANEL_QUERY = '(min-width: 1200px) and (min-height: 480px)';

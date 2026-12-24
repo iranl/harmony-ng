@@ -424,7 +424,7 @@ for (const home of ['standard', 'classic'])
       [1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const barred = width >= 600 && height >= 480;
+      const barred = width >= 600 && height >= 480 && width >= height;
       const name = page.getByRole('heading', { name: 'Watch TV' }).getByRole('button');
       await expect(name).toHaveCount(barred ? 0 : 1);
       const [shown, off] = barred

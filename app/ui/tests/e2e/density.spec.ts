@@ -111,7 +111,7 @@ for (const width of [840, 1440]) {
   test(`has the sleep timer and Power Off as icons beside the activities at ${width} px`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: 800 });
     const hub = await fakeHub(page, activityState('1001', 2), { more });
     await page.goto('/#/remote');
     const bar = page.getByRole('region', { name: 'Activities' });
@@ -169,6 +169,8 @@ for (const width of [840, 1440]) {
 for (const [width, height] of [
   [390, 844],
   [844, 390],
+  [768, 1024],
+  [1024, 1366],
 ] as const) {
   test(`has the sleep timer and one power button in the header, and no bar, at ${width}×${height}`, async ({
     page,
@@ -272,7 +274,7 @@ for (const [width, x, wide] of [
   test(`gives lists and grids up to 1200 px at ${width} px, forms 720 px from the same edge`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: 800 });
     await a11yHub(page);
     const form = Math.min(wide, 720);
     for (const [path, expected] of [
