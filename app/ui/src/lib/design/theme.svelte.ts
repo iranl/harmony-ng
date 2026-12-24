@@ -34,7 +34,8 @@ export interface ThemeStore {
   setPreference(preference: ThemePreference, options?: { persist?: boolean }): void;
   /**
    * The Hub's app themes (GET /api/plugins/app-themes). A chosen plugin theme takes the Hub's
-   * current colours; one the Hub no longer has falls back to System.
+   * current colours. One the Hub does not list shows System, but stays the saved choice: a theme
+   * missing only while it is updated, or from another Hub's late list, comes back with the next.
    */
   setAppThemes(themes: readonly AppTheme[]): void;
   destroy(): void;
@@ -126,6 +127,8 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
   // The custom properties set on root, to take them off again: at first those public/theme-boot.js
   // may have set from the saved copy, which the app may since have found unusable.
   let applied: string[] = savedTokenNames(storage);
+  // The plugin theme the user chose, kept while the Hub does not list it
+  let wanted: ThemePreference | null = pluginThemeId(saved) !== null ? saved : null;
 
   // A plain function, not $derived: the app-wide store can be created inside a component (the
   // gallery), and a derived owned by that component would go stale once it unmounts.
@@ -155,6 +158,7 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     preference = next;
     plugin = theme;
     if (persist) {
+      wanted = id === null ? null : next;
       storage?.set(THEME_STORAGE_KEY, next);
       storage?.set(THEME_PLUGIN_STORAGE_KEY, theme ? JSON.stringify(theme) : '');
     }
@@ -184,10 +188,18 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     },
     setAppThemes(themes: readonly AppTheme[]): void {
       appThemes = themes;
-      const id = pluginThemeId(preference);
-      if (id === null) return;
-      // the Hub's current colours, or System when the theme is gone (uninstalled, disabled)
-      choose(themes.some((t) => t.id === id) ? preference : 'system', true);
+      const target = wanted ?? (pluginThemeId(preference) !== null ? preference : null);
+      if (target === null) return;
+      const id = pluginThemeId(target);
+      if (themes.some((t) => t.id === id)) {
+        choose(target, true); // the Hub's current colours
+      } else {
+        // not listed (uninstalled, disabled, or only now being updated): shown as System, the
+        // saved choice stays
+        preference = 'system';
+        plugin = null;
+        apply();
+      }
     },
     destroy(): void {
       media?.removeEventListener('change', onSystemChange);

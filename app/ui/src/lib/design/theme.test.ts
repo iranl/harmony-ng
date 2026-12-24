@@ -264,7 +264,7 @@ describe('app theme plugins', () => {
     expect(storage.value(THEME_PLUGIN_STORAGE_KEY)).toBe('');
   });
 
-  it('starts with the saved copy, then takes the Hub’s colours, or System when it is gone', () => {
+  it('starts with the saved copy, then takes the Hub’s colours, or shows System while it is not listed', () => {
     const root = document.createElement('div');
     const storage = createStorage({
       [THEME_STORAGE_KEY]: 'plugin:ocean',
@@ -282,7 +282,17 @@ describe('app theme plugins', () => {
     expect(store.preference).toBe('system');
     expect(root.dataset.theme).toBe('dark');
     expect(root.style.getPropertyValue('--canvas')).toBe('');
-    expect(storage.value(THEME_STORAGE_KEY)).toBe('system');
+    // the choice stays saved: a theme missing only while it is updated comes back
+    expect(storage.value(THEME_STORAGE_KEY)).toBe('plugin:ocean');
+    store.setAppThemes([ocean]);
+    expect(store.preference).toBe('plugin:ocean');
+    expect(root.style.getPropertyValue('--primary')).toBe('rgb(64 160 255)');
+
+    // a built-in theme picked meanwhile ends the wait
+    store.setAppThemes([]);
+    store.setPreference('dark');
+    store.setAppThemes([ocean]);
+    expect(store.preference).toBe('dark');
   });
 
   it('takes off what the first-paint script set from a damaged copy', () => {

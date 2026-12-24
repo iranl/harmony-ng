@@ -513,6 +513,8 @@ static void test_app_theme(void) {
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"xrgb(0 0 0)\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"-rgb(0 0 0)\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"var(--x)\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"#12345\"}}" },
+        { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"rgb(0 0 0) #000\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":\"\\\"a\\\"\"}}" },
         { "app_theme", "{\"base\":\"dark\",\"tokens\":{\"--canvas\":5}}" },
         { "entrypoint", "\"bin/x\"" },

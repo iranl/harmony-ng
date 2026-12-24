@@ -397,7 +397,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature, then the Hub's app theme plugins, docs/PLUGINS.md), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 **The remotes' page** ("Edit remotes", `#/settings/remotes/<slot>/buttons/<activity>`): one tab per
 paired remote, the Bluetooth remote's included, which keeps the activity. Under it, the drawing of

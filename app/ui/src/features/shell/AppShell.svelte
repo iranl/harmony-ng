@@ -269,7 +269,7 @@
   });
 
   // The Hub's app themes: on every connection, after a resync and once signed in, so a chosen
-  // plugin theme follows its update, and one that was uninstalled goes back to System.
+  // plugin theme follows its update, and one the Hub does not list shows System (the choice stays).
   $effect(() => {
     void hub.resyncCount;
     void session.status;

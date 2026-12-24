@@ -108,6 +108,11 @@ static inline int app_theme_token_value_ok(const char *v) {
     size_t len = v ? strlen(v) : 0;
     if (!len || len > APP_THEME_MAX_VALUE) return 0;
     if (strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%.,()/ -") != len) return 0;
+    /* a '#' only as a whole hex colour of 3, 4, 6 or 8 digits: "#12345" is the likely typo */
+    if (strchr(v, '#')) {
+        size_t hex = strspn(v + 1, "0123456789abcdefABCDEF");
+        if (v[0] != '#' || hex + 1 != len || !(hex == 3 || hex == 4 || hex == 6 || hex == 8)) return 0;
+    }
     /* functions other than colours: url(), image-set(), element(), var() of another name, ...;
      * a name is letters and hyphens, as the app reads it (app-theme.ts FUNCTION): no -rgb( */
     const char *allowed[] = { "rgb(", "rgba(", "hsl(", "hsla(", NULL };

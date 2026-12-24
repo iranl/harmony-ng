@@ -15,14 +15,17 @@ export async function getAppThemes(http: Pick<HubHttpClient, 'get'>): Promise<Ap
  * older Hub), the store keeps what it has: a chosen plugin theme stays as it was last applied.
  */
 export async function refreshAppThemes(
-  http: Pick<HubHttpClient, 'get'>,
+  http: Pick<HubHttpClient, 'get' | 'baseUrl'>,
   theme: Pick<ThemeStore, 'setAppThemes'>,
 ): Promise<void> {
+  const { baseUrl } = http;
   let themes: AppTheme[];
   try {
     themes = await getAppThemes(http);
   } catch {
     return;
   }
+  // Another Hub meanwhile: this list is the previous Hub's
+  if (http.baseUrl !== baseUrl) return;
   theme.setAppThemes(themes);
 }

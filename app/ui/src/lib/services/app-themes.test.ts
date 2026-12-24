@@ -30,4 +30,13 @@ describe('app themes service', () => {
     );
     expect(theme.setAppThemes).not.toHaveBeenCalled();
   });
+
+  it('drops a list that arrives after a switch to another Hub', async () => {
+    const theme = { setAppThemes: vi.fn() };
+    const http = { baseUrl: 'http://a', get: async () => ({ themes: [] }) };
+    const pending = refreshAppThemes(http as never, theme);
+    http.baseUrl = 'http://b';
+    await pending;
+    expect(theme.setAppThemes).not.toHaveBeenCalled();
+  });
 });

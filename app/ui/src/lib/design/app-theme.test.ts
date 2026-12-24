@@ -1,7 +1,7 @@
 // @vitest-environment node
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   APP_THEME_TOKENS,
   isAppThemeValue,
@@ -41,6 +41,9 @@ describe('app themes', () => {
     '',
     'a'.repeat(65),
     5,
+    '#12345',
+    '#06141',
+    'rgb(0 0 0) #000',
   ])('refuses the value %s', (value) => expect(isAppThemeValue(value)).toBe(false));
 
   it('keeps known tokens with good values, and drops the rest', () => {
@@ -63,6 +66,31 @@ describe('app themes', () => {
     expect(sanitizeAppTheme({ id: 'ocean', base: 'sepia', tokens: {} })).toBeNull();
     expect(sanitizeAppTheme({ id: 'ocean', base: 'dark' })).toBeNull();
     expect(sanitizeAppTheme({ id: 'ocean', base: 'dark', tokens: {} })?.name).toBe('ocean');
+  });
+
+  it('drops a value the browser does not take for the token, which then keeps the base value', () => {
+    const supports = vi.fn(
+      (property: string, value: string) =>
+        (property === 'color') === !value.endsWith('px') && value !== 'notacolour',
+    );
+    vi.stubGlobal('CSS', { supports });
+    try {
+      const theme = sanitizeAppTheme({
+        id: 'ocean',
+        base: 'dark',
+        tokens: {
+          '--canvas': '12px',
+          '--text': 'notacolour',
+          '--card': '#101820',
+          '--radius-card': '12px',
+          '--radius-key': 'red',
+        },
+      });
+      expect(theme?.tokens).toEqual({ '--card': '#101820', '--radius-card': '12px' });
+      expect(supports).toHaveBeenCalledWith('border-radius', '12px');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reads the Hub's list, without entries it cannot use", () => {

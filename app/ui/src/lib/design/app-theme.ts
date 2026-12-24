@@ -76,9 +76,12 @@ const ID = /^[A-Za-z0-9_-]{1,63}$/;
 const VALUE = /^[A-Za-z0-9#%.,()/ -]{1,64}$/;
 const FUNCTION = /([A-Za-z-]*)\(/g;
 const COLOUR_FUNCTIONS = new Set(['rgb', 'rgba', 'hsl', 'hsla']);
+// A '#' only as a whole hex colour of 3, 4, 6 or 8 digits (the Hub's rule too)
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 export function isAppThemeValue(value: unknown): value is string {
   if (typeof value !== 'string' || !VALUE.test(value)) return false;
+  if (value.includes('#') && !HEX.test(value)) return false;
   for (const [, name] of value.matchAll(FUNCTION)) {
     if (!COLOUR_FUNCTIONS.has((name ?? '').toLowerCase())) return false;
   }
@@ -89,6 +92,16 @@ export function isPluginThemeId(id: unknown): id is string {
   return typeof id === 'string' && ID.test(id);
 }
 
+/**
+ * Whether the browser takes the value for the token: a colour, or a length for a radius. A value it
+ * does not take would make every declaration that uses the token invalid (a transparent page for a
+ * wrong --canvas); left out, the token keeps the base theme's value.
+ */
+function browserTakes(name: string, value: string): boolean {
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return true;
+  return CSS.supports(name.startsWith('--radius-') ? 'border-radius' : 'color', value);
+}
+
 /** The theme with only the tokens and values the app applies, or null when it is not a theme. */
 export function sanitizeAppTheme(value: unknown): AppTheme | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -97,7 +110,8 @@ export function sanitizeAppTheme(value: unknown): AppTheme | null {
   if (typeof theme.tokens !== 'object' || theme.tokens === null) return null;
   const tokens: Record<string, string> = {};
   for (const [name, token] of Object.entries(theme.tokens as Record<string, unknown>)) {
-    if (TOKENS.has(name) && isAppThemeValue(token)) tokens[name] = token;
+    if (TOKENS.has(name) && isAppThemeValue(token) && browserTakes(name, token))
+      tokens[name] = token;
   }
   return {
     id: theme.id,
