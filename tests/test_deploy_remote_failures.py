@@ -470,6 +470,28 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertNotIn("rm -f", run_calls[0])
         self.assertEqual(run_calls[2:], ["rm -f /tmp/busybox"])
 
+    def test_failed_cleanup_after_the_check_does_not_stop_the_deploy(self):
+        """The rm of /tmp/busybox gets no answer, or the link is down: one try, still ready to go"""
+        for fails in ("timeout", "link down"):
+            run_calls = []
+
+            def fake_run(cmd, **kwargs):
+                run_calls.append(cmd[-1])
+                if cmd[-1] == "rm -f /tmp/busybox":
+                    if fails == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+                    return subprocess.CompletedProcess(cmd, 255, b"", b"")
+                return subprocess.CompletedProcess(cmd, 0, self._df_output(), b"")
+
+            out = io.StringIO()
+            with self.subTest(fails), \
+                 mock.patch.object(self.mod.ssh_hostkeys, "run_with_input",
+                                   return_value=subprocess.CompletedProcess([], 0, b"", b"")), \
+                 mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+                 contextlib.redirect_stdout(out):
+                self.assertTrue(self.mod.ready_to_go("root@192.168.2.1", [], [], {}), out.getvalue())
+                self.assertEqual(run_calls[1:], ["rm -f /tmp/busybox"])
+
     def test_staging_timeout_fresh_remote_no_bogus_errors(self):
         run_calls = []
 

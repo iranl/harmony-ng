@@ -316,9 +316,8 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         # only reads (the /tmp copy goes after the answer): safe to repeat
         res = retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(),
                                                     capture_output=True, timeout=30))
-        if staged:   # also a part left by a failed copy
-            retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, f"rm -f {CHECK_BUSYBOX}"],
-                                                  capture_output=True, timeout=30))
+        if staged:   # also a part left by a failed copy; one try, its failure does not change the check's result
+            ssh_hostkeys._cleanup_remote_path(["ssh", *ssh_opts, target], CHECK_BUSYBOX, 15)
     except (OSError, subprocess.TimeoutExpired) as e:
         problems.append((f"The check could not connect to the remote: {e}",
                          "Check the USB connection and SSH key, then run the deployment again"))
