@@ -147,11 +147,13 @@ def main():
         full = [{"type": "If", "when": {"deviceId": "3", "is": "on"}, "on_unknown": "else", "then": [],
                  "else": [{"type": "Command", "deviceId": "3", "command": "Mute"}]}] + watch["stopSequence"]
         full += [{"type": "Delay", "delay": 1}] * (64 - 1 - len(full))
-        st, r = hub.http_post("/api/activity-save", dict(watch, stopSequence=full))
+        st, r = hub.http_post("/api/activity-save", dict(watch, name="Films with the family, é and more", stopSequence=full))
         check(st == 200, "a stop sequence of 64 steps with an If step is saved", "%s %s" % (st, r))
         st, r = hub.http_post("/api/devices/combine", dict(body, preview=True))
         check(st == 400 and "stopSequence" in str(r.get("error")) and "64" in str(r.get("error")),
               "its power steps would make it too long: 400", "%s %s" % (st, r))
+        check(str(r.get("error")).startswith("activity Films with the family, : stopSequence"),
+              "a long name is cut between two characters", str(r))
         st, r = hub.http_post("/api/activity-save", watch)
         check(st == 200 and snapshot(hub) == before, "the activity as before", "%s %s" % (st, r))
 

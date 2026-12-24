@@ -25,6 +25,7 @@
 #include "ha_catalog.h"
 #include "net_device.h" /* device_is_ha_typed */
 #include "remote_slots.h" /* REMOTE_MAP_FILE_MAX */
+#include "utf8_cut.h"
 
 /* POST /api/devices/combine (docs/API.md 3.11): devices made into one new Combined device, and
  * everything that named them pointed at it, in one go. Written in an order that leaves a
@@ -332,9 +333,10 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
             /* the added steps can be too many for a sequence with an If step: it would not start */
             if (was_ok && config_activity_problem(a, why, sizeof(why)) != 0) {
                 const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
+                char label[25];
+                utf8_copy(label, sizeof(label), cJSON_IsString(name) ? name->valuestring : "");
                 code = 400;
-                snprintf(err, sizeof(err), "activity %.24s: %.160s",
-                         cJSON_IsString(name) ? name->valuestring : "", why);
+                snprintf(err, sizeof(err), "activity %s: %.160s", label, why);
                 goto done;
             }
         }
