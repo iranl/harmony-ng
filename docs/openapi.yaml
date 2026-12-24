@@ -2623,7 +2623,8 @@ paths:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity. While the Hub is already off it does nothing, unless resendOff is true: then it sends the discrete power offs of the activities' devices again (no toggle, no Bluetooth device, no isPowerAlwaysOn device), without a switch (docs/API.md 4.4, capability activity_restart).
+      description: >-
+        Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity. While the Hub is already off it does nothing, unless resendOff is true: then it sends the discrete power offs of the activities' devices again (no toggle, no Bluetooth device, no isPowerAlwaysOn device), without a switch (docs/API.md 4.4, capability activity_restart).
       requestBody:
         required: false
         content:
