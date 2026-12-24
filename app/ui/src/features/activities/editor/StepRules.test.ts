@@ -22,7 +22,10 @@ const tv: Device = {
   commands: ['InputHdmi1', 'Mute', 'PowerToggle'],
 };
 
-function row(step: ActivityStep, props: { rules?: boolean; devices?: Device[] } = {}) {
+function row(
+  step: ActivityStep,
+  props: { rules?: boolean; turnsOff?: boolean; devices?: Device[] } = {},
+) {
   const onchange = vi.fn<(step: ActivityStep) => void>();
   render(StepRow, {
     step,
@@ -133,7 +136,7 @@ describe('StepRules', () => {
     );
   });
 
-  it('keeps `verified` and `ask`, which it does not offer', async () => {
+  it('keeps `ask`, which it does not offer, and a wait for a state its device lost', async () => {
     const step = {
       ...commandStep('5', 'InputTv'),
       complete: 'verified',
@@ -141,9 +144,13 @@ describe('StepRules', () => {
       on_fail: 'ask',
     };
     const onchange = row(step);
-    expect(summary()).toBe('Waits for the device’s state · Asks if it fails');
+    const error = 'The device’s state cannot show this: choose “Once the command is sent”.';
+    expect(summary()).toBe(error);
     expect(done()).toHaveDisplayValue('Once the device’s state shows it');
-    expect(done()).toBeValid();
+    expect(done()).toBeInvalid();
+    expect(done()).toHaveAccessibleDescription(error);
+    expect(screen.queryByRole('combobox', { name: 'Its state shows', hidden: true })).toBeNull();
+    expect(screen.getByText(/set “Where its state comes from”/)).toBeInTheDocument();
     expect(fails()).toHaveDisplayValue('Ask me');
     expect(fails()).toHaveAccessibleDescription(/^The app cannot ask yet/);
     expect(fails()).not.toHaveAccessibleDescription(/A refusal that comes after the step/);
@@ -153,6 +160,88 @@ describe('StepRules', () => {
       ...commandStep('5', 'VolumeUp'),
       on_fail: 'ask',
     });
+  });
+
+  const seen: Device = {
+    ...tv,
+    stateSource: 'ha',
+    inputs: [
+      { name: 'HDMI 1', command: 'InputHdmi1' },
+      { name: 'Game', command: 'InputGame' },
+    ],
+  };
+  const shows = () => screen.getByRole('combobox', { name: 'Its state shows', hidden: true });
+  const seconds = () =>
+    screen.getByRole('spinbutton', { name: 'For at most (seconds)', hidden: true });
+
+  it('waits for the state of a device that has a source, the likeliest first', async () => {
+    const step = commandStep('3', 'InputHdmi1');
+    const onchange = row(step, { devices: [seen] });
+    expect(labels(done())).toEqual([
+      'Once the command is sent',
+      'Once the device’s state shows it',
+    ]);
+    expect(screen.queryByText(/Where its state comes from/)).toBeNull();
+    await userEvent.selectOptions(done(), 'verified');
+    expect(onchange).toHaveBeenLastCalledWith({
+      ...step,
+      complete: 'verified',
+      verify: { condition: 'input=HDMI 1' },
+    });
+  });
+
+  it('edits what the state must show, and for how long', async () => {
+    const step = {
+      ...commandStep('3', 'InputHdmi1'),
+      complete: 'verified',
+      verify: { condition: 'input=HDMI 1' },
+    };
+    const onchange = row(step, { devices: [seen] });
+    expect(summary()).toBe('Waits for the state “Input HDMI 1”');
+    expect(labels(shows())).toEqual(['Input HDMI 1', 'On', 'Off']);
+    expect(seconds()).toHaveValue(15);
+
+    await userEvent.selectOptions(shows(), 'On');
+    expect(onchange).toHaveBeenLastCalledWith({ ...step, verify: { condition: 'on' } });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'More: For at most (seconds)', hidden: true }),
+    );
+    expect(onchange).toHaveBeenLastCalledWith({
+      ...step,
+      verify: { condition: 'input=HDMI 1', timeout_ms: 16000 },
+    });
+  });
+
+  it('starts with Off in a sequence that turns devices off', async () => {
+    const onchange = row(commandStep('3', 'PowerToggle'), { devices: [seen], turnsOff: true });
+    await userEvent.selectOptions(done(), 'verified');
+    expect(onchange.mock.lastCall?.[0].verify).toEqual({ condition: 'off' });
+  });
+
+  it('shows a condition the state can no longer show, to be replaced', () => {
+    const verify = { condition: 'input=Old name' };
+    row({ ...commandStep('3', 'InputHdmi1'), complete: 'verified', verify }, { devices: [seen] });
+    expect(summary()).toBe(
+      'The device’s state never shows this after this command: choose another one.',
+    );
+    expect(done()).toBeValid();
+    expect(shows()).toBeInvalid();
+    expect(shows()).toHaveDisplayValue('Input Old name');
+    expect(labels(shows())).toHaveLength(4);
+  });
+
+  it('says that a verified toggle needs a longer wait to be sent again', () => {
+    const verify = { condition: 'on' };
+    const step = { ...commandStep('3', 'PowerToggle'), complete: 'verified', verify };
+    row({ ...step, on_fail: 'retry' }, { devices: [seen] });
+    expect(fails()).toHaveAccessibleDescription(/wait for more than 45 seconds/);
+  });
+
+  it('says why no step waits for the state of a device', () => {
+    row(commandStep('3', 'Mute'));
+    expect(screen.getByText(/^The Hub does not know this device’s state\./)).toBeInTheDocument();
+    row(commandStep('3', 'Mute'), { devices: [{ ...tv, type: 'HomeAssistant' }] });
+    expect(screen.getByText(/^Home Assistant gives no state/)).toBeInTheDocument();
   });
 
   it('shows a rule it does not know by its stored value', () => {

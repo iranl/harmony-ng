@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityStep, Device } from '../../lib/services/types';
 import { withDeviceInput } from './draft';
 import { commandStep, delayStep } from './sequence';
-import { canWait, resend, stepRules, withoutLostWait, withRule } from './step-rules';
+import {
+  canWait,
+  endsBeforeResend,
+  hasLostState,
+  resend,
+  rulesText,
+  stateConditions,
+  stepRules,
+  withCondition,
+  withoutLostWait,
+  withRule,
+} from './step-rules';
 
 const player: Device = {
   id: '5',
@@ -80,6 +91,110 @@ describe('withoutLostWait', () => {
   });
 });
 
+describe('stateConditions', () => {
+  const inputs = [
+    { name: 'HDMI 1', command: 'InputHdmi1' },
+    { name: 'Game', command: 'InputGame' },
+  ];
+  const seen: Device = { ...tv, stateSource: 'ha', inputs };
+  const of = (command: string, device: Device, turnsOff = false) =>
+    stateConditions(commandStep(device.id, command), device, turnsOff);
+
+  it('is empty without a state source, or once the device lost what its source needs', () => {
+    expect(of('PowerOn', tv)).toEqual([]);
+    expect(of('PowerOn', { ...tv, stateSource: 'assumed' })).toEqual([]);
+    expect(of('PowerOn', { ...tv, stateSource: 'bt_link' })).toEqual([]);
+    expect(of('PowerOn', { ...tv, stateSource: 'plugin' })).toEqual([]);
+    expect(stateConditions(commandStep('3', 'PowerOn'), undefined)).toEqual([]);
+    const raw = { type: 'BTCommand', deviceId: '3', command: 'HID:KEY_HOME' };
+    expect(stateConditions(raw, seen)).toEqual([]);
+  });
+
+  it('gives what each source can report', () => {
+    expect(of('PowerOn', { ...seen, stateSource: 'probe' })).toEqual(['on', 'off']);
+    const linked: Device = { ...seen, stateSource: 'bt_link', bdaddr: '00:11:22:33:44:55' };
+    expect(of('PowerOn', linked)).toEqual(['on', 'off', 'link_up']);
+    // An older file names the host in `btHost`.
+    const older: Device = { ...linked, bdaddr: undefined, btHost: linked.bdaddr };
+    expect(of('PowerOn', older)).toEqual(['on', 'off', 'link_up']);
+    const all = ['on', 'off', 'input=HDMI 1', 'input=Game'];
+    expect(of('PowerOn', seen)).toEqual(all);
+    expect(of('PowerOn', { ...seen, stateSource: 'plugin', plugin: 'tv' })).toEqual(all);
+  });
+
+  it('starts with what the command leads to', () => {
+    expect(of('PowerOff', seen)[0]).toBe('off');
+    expect(of('PowerOn', seen, true)[0]).toBe('on');
+    expect(of('Menu', seen)[0]).toBe('on');
+    expect(of('Menu', seen, true)[0]).toBe('off');
+    // The Hub refuses an input that another command selects.
+    expect(of('inputhdmi1', seen)).toEqual(['input=HDMI 1', 'on', 'off']);
+  });
+
+  it('takes the input of a Home Assistant select from the step’s value', () => {
+    const select: Device = {
+      ...seen,
+      type: 'HomeAssistant',
+      commands: ['Source'],
+      inputs: inputs.map(({ name }) => ({ name, command: 'Source' })),
+    };
+    expect(of('Source', select)).toEqual(['input=HDMI 1', 'input=Game', 'on', 'off']);
+    const game = { ...commandStep('3', 'Source'), value: 'Game' };
+    expect(stateConditions(game, select)).toEqual(['input=Game', 'on', 'off']);
+  });
+});
+
+describe('a verified step', () => {
+  const probed: Device = { ...tv, stateSource: 'probe' };
+  const on = withCondition(commandStep('3', 'PowerOn'), probed, 'on');
+
+  it('keeps its time, and waits longer for a Bluetooth link to close', () => {
+    expect(on).toEqual({
+      ...commandStep('3', 'PowerOn'),
+      complete: 'verified',
+      verify: { condition: 'on' },
+    });
+    const linked: Device = { ...tv, stateSource: 'bt_link', bdaddr: '00:11:22:33:44:55' };
+    expect(withCondition(on, linked, 'off').verify).toEqual({
+      condition: 'off',
+      timeout_ms: 30000,
+    });
+    const timed = { ...on, verify: { condition: 'on', timeout_ms: 5000 } };
+    expect(withCondition(timed, linked, 'off').verify).toEqual({
+      condition: 'off',
+      timeout_ms: 5000,
+    });
+  });
+
+  it('is lost when the state can no longer show its condition', () => {
+    expect(hasLostState(on, probed)).toBe(false);
+    expect(hasLostState(on, tv)).toBe(true);
+    expect(hasLostState(on, undefined)).toBe(false);
+    expect(hasLostState(commandStep('3', 'PowerOn'), tv)).toBe(false);
+    expect(hasLostState(withCondition(on, probed, 'link_up'), probed)).toBe(true);
+    expect(hasLostState({ ...on, verify: undefined }, probed)).toBe(true);
+  });
+
+  it('is in the rules by what it waits for, while the device has a state', () => {
+    expect(stepRules(on, probed)).toEqual(['verified']);
+    expect(stepRules(on, tv)).toEqual([]);
+    expect(rulesText(['verified', 'abort'], 'on')).toBe(
+      'Waits for the state “On” · Stops if it fails',
+    );
+    expect(rulesText(['verified'], 'input=HDMI 1')).toBe('Waits for the state “Input HDMI 1”');
+    expect(rulesText(['verified'], 'link_up')).toBe('Waits for the state “Bluetooth link open”');
+    expect(rulesText(['verified'])).toBe('Waits for the device’s state');
+  });
+
+  it('ends before a toggle can be sent again unless it waits for more than 45 s', () => {
+    const waiting = (timeout_ms: number) => ({ ...on, verify: { condition: 'on', timeout_ms } });
+    expect(endsBeforeResend(on)).toBe(true);
+    expect(endsBeforeResend(waiting(45000))).toBe(true);
+    expect(endsBeforeResend(waiting(46000))).toBe(false);
+    expect(endsBeforeResend(commandStep('3', 'PowerToggle'))).toBe(false);
+  });
+});
+
 describe('resend', () => {
   const of = (device: Device, command: string) => resend(commandStep(device.id, command), device);
   /** The TV with its state read, a toggle, and a sequence of that name. */
@@ -121,7 +236,9 @@ describe('resend', () => {
   it('sends a power toggle again only with a device state to read', () => {
     expect(of(player, 'PowerToggle')).toBe('never');
     expect(of({ ...player, stateSource: 'assumed' }, 'PowerToggle')).toBe('never');
-    expect(of({ ...player, stateSource: 'bt_link' }, 'PowerToggle')).toBe('state');
+    const linked: Device = { ...player, stateSource: 'bt_link' };
+    expect(of(linked, 'PowerToggle')).toBe('never');
+    expect(of({ ...linked, bdaddr: '00:11:22:33:44:55' }, 'PowerToggle')).toBe('state');
     // A command in both power sequences is the device's toggle, whatever its name.
     const both = [commandStep('0', 'Menu')];
     const toggled = { ...tv, powerOnSequence: both, powerOffSequence: both };
@@ -141,6 +258,9 @@ describe('resend', () => {
     expect(of({ ...player, powerOnSequence: lower }, 'Home')).toBe('never');
     const inputs = [{ name: 'HDMI 1', command: 'menu' }];
     expect(of({ ...tv, inputs }, 'Menu')).toBe('always');
+    // An input picked in the device's menu has no command (docs/API.md 4.6a).
+    const menu = [{ name: 'TV' }] as Device['inputs'];
+    expect(of({ ...tv, inputs: menu }, 'Menu')).toBe('never');
     // Unless its own class says what it is.
     const action = { ...tv, inputs, commands: [{ name: 'Menu', class: 'action' }] };
     expect(of(action, 'Menu')).toBe('never');
@@ -152,6 +272,13 @@ describe('resend', () => {
     expect(of(macro('Movie', 'Mute', 'InputHdmi1'), 'Movie')).toBe('always');
     expect(of(macro('Movie', 'Mute', 'Menu'), 'Movie')).toBe('never');
     expect(of(macro('Movie', 'Toggle', 'InputHdmi1'), 'Movie')).toBe('always');
+  });
+
+  it('sends a verified sequence again as a whole, by its own class', () => {
+    const verified = (device: Device, command: string) =>
+      resend({ ...commandStep('3', command), complete: 'verified' }, device);
+    expect(verified(macro('Movie', 'InputHdmi1'), 'Movie')).toBe('never');
+    expect(verified(macro('PowerOn', 'Mute'), 'PowerOn')).toBe('always');
   });
 
   it('sends a toggle in a sequence again only where the step is to switch the device', () => {

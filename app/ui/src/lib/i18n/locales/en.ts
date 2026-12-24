@@ -2365,6 +2365,18 @@ const en = {
       'The next step waits for the answer, 20 seconds at most. Without an answer the sequence goes on.',
     done_acked_never: 'Nothing confirms this command: choose “Once the command is sent”.',
     done_no_answer: 'Nothing confirms this command: the Hub only knows whether it could send it.',
+    done_verified_hint:
+      'The next step waits for it. If the state still shows something else when the time is over, the step has failed; if nobody knows the state, the sequence goes on.',
+    done_verified_never: 'The device’s state cannot show this: choose “Once the command is sent”.',
+    done_no_state:
+      'The Hub does not know this device’s state. To wait for it, set “Where its state comes from” in the device’s settings.',
+    done_no_state_ha: 'Home Assistant gives no state for this device, so no step can wait for it.',
+    state_shows: 'Its state shows',
+    state_input: 'Input {input}',
+    state_link: 'Bluetooth link open',
+    state_never: 'The device’s state never shows this after this command: choose another one.',
+    state_seconds: 'For at most (seconds)',
+    state_seconds_hint: 'A network check or Home Assistant can notice a change some seconds late.',
     if_it_fails: 'If it fails',
     fail_go_on: 'Go on with the next step',
     fail_retry: 'Send it once more',
@@ -2372,6 +2384,8 @@ const en = {
     fail_ask: 'Ask me',
     fail_retry_hint: 'Sent again after a second. If that fails too, the sequence goes on.',
     fail_retry_state: 'Sent again only when the device’s state shows that it did not switch.',
+    fail_retry_early:
+      'This step also has to wait for more than 45 seconds: until then the state can be the old one.',
     fail_retry_never:
       'The Hub does not send this command twice, as that could do harm: the sequence goes on.',
     fail_abort_hint: 'The steps left are not sent, and the Hub stays in the activity it was in.',
@@ -2383,6 +2397,7 @@ const en = {
       'A refusal that comes after the step is not noticed, unless the step is done “Once the device confirms it”.',
     rule_acked: 'Waits for confirmation',
     rule_verified: 'Waits for the device’s state',
+    rule_verified_for: 'Waits for the state “{state}”',
     rule_retry: 'Sent again if it fails',
     rule_ask: 'Asks if it fails',
     rule_abort: 'Stops if it fails',
@@ -2406,6 +2421,8 @@ const en = {
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
     problem_step_unconfirmed:
       '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
+    problem_step_unverified:
+      '{sequence}, step {step}: the state of {device} cannot show what the step waits for. Choose something else.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',
