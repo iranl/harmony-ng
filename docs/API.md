@@ -2341,7 +2341,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     `state` can be `started` with that step only), `no_power_commands` (no power sequence and no
     power command: no power step and no warm-up; a power off still closes a Bluetooth link),
     `already_on` or `already_off` (the device state already shows the result: its power
-    toggle, or its `PowerOn`, is left out, below; a power off still closes a Bluetooth link).
+    toggle, or on a power on only the warm-up, is left out, below, so `state` can be `started`; a
+    power off still closes a Bluetooth link).
   - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
     gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
     source.
@@ -2349,10 +2350,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
   device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
   `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
-  on its discrete `PowerOn` (class `power_on`) too, which is not needed (`reason` `already_on` or
-  `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
-  "everything off" must work even when the state lags the device (a TV switched on with its own
-  remote while the probe still says `off`). The `Delay` steps right after a left-out command
+  on the warm-up (`reason` `already_on` or `already_off`). A discrete `PowerOn` (class `power_on`) or
+  `PowerOff` is always sent, whatever the state says: it does no harm, and the state can lag the
+  device (a TV switched on with its own remote while the probe still says `off`). The `Delay` steps right after a left-out command
   in the power sequence go with it (the wait for the device to come up or go down); the next
   command keeps its place, and a power on that keeps other steps (an input) has no warm-up. Only
   a measured state counts: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off`
@@ -2428,7 +2428,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
       class as above, unless the switch powers the device off first; the start sequence of a
       configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
       when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
-      before the start sequence;
+      before the start sequence. Not so a device whose warm-up the job left out (`already_on`): its
+      state can be late, so the switch handles it as if there had been no job (4.6b);
     - a device powered off: its power off is not sent again (neither the switch's own power steps
       for it, nor the power steps of the stop sequence or of a configured PowerOff activity's
       start sequence); its Bluetooth link is still closed. An activity that uses it powers it on,
@@ -2486,10 +2487,11 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   the macro's steps, as in an activity (4.3): they are the job's steps (named
   `"Power on <device>: <command>"`), `durationMs`, `sending` and the `409` rules cover them, and
   the warm-up comes after the last one. The rule above looks at the macro's own name, not at the
-  commands inside it: a macro named `PowerOn` is left out when the state shows the device on, but
+  commands inside it: a macro named `PowerToggle` is left out when the state shows the result, but
   a macro under another name in a power sequence is sent whatever the state says, a toggle inside
-  it included. When a command of a power macro cannot be sent, the job does not count its device
-  as powered.
+  it included. One exception: on a power on, a macro named `PowerOn` with a power toggle in it is left
+  out as a toggle is, since it would switch a device that is on off. When a command of a power macro
+  cannot be sent, the job does not count its device as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -2855,10 +2857,10 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | Power-on step | State `on` | State `off` | `unknown`, or no state source |
 |---|---|---|---|
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
-| discrete power on (`PowerOn`; class `power_on`) | left out (`skipped`) | sent | sent |
+| discrete power on (`PowerOn`; class `power_on`) | sent | sent | sent |
 
 A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
-after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. The `Delay` steps after a left-out command stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
+after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. A discrete power on is always sent: it does no harm, and who asks for Help may do so because the state is wrong. The `Delay` steps after a left-out command and the warm-up stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
   {
@@ -2885,6 +2887,7 @@ after the start sent a toggle, the state can still be the old one, and Help asks
   `devices` has one entry per device with a power-on step, in step order: the command of its
   first power-on step, `power` (`on`, `off`, `unknown`, or `null` for a device without a state
   source; `unknown` also for a state that does not count, 4.6b) and `action` (`sent`, `skipped`, `ask`) from the table above.
+  A discrete power on later in the same sequence goes out also after a `skipped` toggle.
   `toggleDevices` keeps its meaning: the devices with `action` `ask`.
   With `dry_run`, nothing is sent and `preview` holds the steps that would be sent (the plan
   object of 4.3); a dry run does not need the activity to be running.
