@@ -28,6 +28,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR / "tools", SCRIPT_DIR.parent / "tools"):
             sys.path.append(str(_hk_dir))
         break
 import ssh_hostkeys  # noqa: E402
+import ssh_session  # noqa: E402
 BIN_DIR = SCRIPT_DIR / "bin"
 RCS_LOCAL_FILE = SCRIPT_DIR / "rcS.local"
 THEMES_DIR = BIN_DIR / "themes"
@@ -128,8 +129,20 @@ def default_ssh_key() -> pathlib.Path | None:
     return keys[0] if keys else None
 
 
-def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True)
+# The remote's USB link can reset for a moment (#1114): an ssh or scp that fails on the link is tried
+# again for up to this many seconds (tools/ssh_session.py retry_link)
+LINK_WAIT = 60
+
+
+def run_cmd(cmd: list[str], retry: bool = True) -> subprocess.CompletedProcess[str]:
+    """cmd's result. retry: an ssh (exit status 255) or scp (any failure) that the link broke runs
+    again, so its remote command must be safe to repeat: the link may have dropped after it ran."""
+    def attempt() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    if not retry or cmd[0] not in ("ssh", "scp"):
+        return attempt()
+    return ssh_session.retry_link(attempt, LINK_WAIT, cmd[0],
+                                  failed=lambda r: r.returncode != 0 and (cmd[0] == "scp" or r.returncode == 255))
 
 
 def get_file_md5(path: pathlib.Path) -> str:
@@ -158,8 +171,10 @@ def deploy_file_if_changed(src: pathlib.Path, remote_path: str, target: str, scp
     if res.returncode != 0:
         print(f"[-] Failed uploading {src.name}: {res.stderr.strip()}")
         return FAILED
-    # Move it into place and read back what is installed under the final name
-    res = run_cmd(["ssh"] + ssh_opts + [target, f"chmod {perm} {tmp_path} && mv -f {tmp_path} {remote_path} && md5sum {remote_path}"])
+    # Move it into place and read back what is installed under the final name. Safe to repeat (run_cmd
+    # tries it again when the link drops): a .new already moved is not looked for again, the checksum
+    # tells whether the file is in place.
+    res = run_cmd(["ssh"] + ssh_opts + [target, f"{{ [ ! -e {tmp_path} ] || {{ chmod {perm} {tmp_path} && mv -f {tmp_path} {remote_path}; }}; }} && md5sum {remote_path}"])
     installed = res.stdout.split()[0].lower() if res.returncode == 0 and res.stdout.split() else ""
     if installed != local_md5:
         print(f"[-] Failed installing {src.name} as {remote_path} (MD5 after install: {installed or 'none'}): {res.stderr.strip()}")
@@ -653,7 +668,8 @@ def main() -> None:
         "else echo RESTARTING; rm -f /tmp/remote_stop /tmp/elite_stop 2>/dev/null || true; (/data/init.sh start >/dev/null 2>&1 &); fi"
     )
     print("[*] Restarting the remote runtime (watchdog-aware)...")
-    res = run_cmd(["ssh"] + ssh_opts + [target, stop_cmd + restart])
+    # not again: a second stop and start of a runtime that the first already restarted
+    res = run_cmd(["ssh"] + ssh_opts + [target, stop_cmd + restart], retry=False)
     out = res.stdout.strip()
     for line in out.splitlines():
         if line not in ("REBOOTING", "RESTARTING"):

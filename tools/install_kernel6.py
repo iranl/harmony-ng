@@ -242,12 +242,15 @@ BACKUP_STALL = 120
 
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+    # how long a login or a copy that fails on the link is tried again (s, tools/ssh_session.py
+    # retry_link): none for a Hub; a remote's USB link can reset for a moment (#1114)
+    LINK_WAIT = 0
 
     def __init__(self, host: str, key: str | None):
         self._host = host
         self.key = key
         # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     @property
     def host(self) -> str:
@@ -258,7 +261,7 @@ class Hub:
         """The device moved to another address: the next command logs in there"""
         self.close()
         self._host = host
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     def close(self) -> None:
         """Ends the session; the next command logs in again"""
@@ -292,18 +295,24 @@ class Hub:
     def reachable(self) -> bool:
         """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return self.session.run("true", timeout=20).returncode == 0
+            return self.session.run("true", timeout=20, login_wait=0).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        meter = progress.Meter(len(data))
-        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
-        meter.end()
+        def copy() -> subprocess.CompletedProcess:
+            # a whole new copy each time (cat > replaces the file): safe to repeat
+            meter = progress.Meter(len(data))
+            r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+            meter.end()
+            r.stderr = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
+            return r
+
+        r = ssh_session.retry_link(copy, self.LINK_WAIT, f"copying to {remote}")
         if r.returncode != 0:
-            raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
+            raise SystemExit(f"Error: copying to {remote}: {r.stderr.strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
