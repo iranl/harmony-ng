@@ -685,11 +685,13 @@ while the link is up, also one applied from a settings push, and when the Hub as
 What a switch is doing, for the switch screen. It never opens, holds or closes that screen: `RF_MSG_ACTIVITY_SYNC` and the remote's time limits do, whether or not these frames arrive.
 - `payload[0]`: `0x00` a wait between commands, `0x01` waiting (sent, its result is waited for, or it is sent again), `0x02` sent, `0x03` acknowledged, `0x04` verified, `0x05` skipped, `0x06` failed, `0x07` failed and the Hub waits for an answer, which the user gives in an app. A remote shows a value it does not know as sent.
 - `payload[1]`: which switch: the low byte of `rf_crc16()` over the target activity's ID (its first 10 characters, `"-1"` for a power off). The remote leaves out a step of a switch it does not show.
-- `payload[2]`: the step's number, from 1; numbers can jump
+- `payload[2]`: the step's number, from 1; numbers can jump, also over the branch of an `If` step (`docs/API.md` 4.6c) that does not run
 - `payload[3]`: the number of steps, both at most 255
 - `payload[4]`: why: `0x00` nothing to say, `0x01` already on, `0x02` already off, `0x03` already set (the input), `0x04` no answer, `0x05` not connected, `0x06` refused, `0x07` not confirmed (the device's state says otherwise). A code, so the remote shows it in its language.
 - `payload[5..12]`: Device ID, NUL-padded (first 8 bytes)
 - `payload[13..24]`: Command name, NUL-padded, cut to 12 bytes on a character
+
+An `If` step that waits for a state is `0x01` with the first device of its condition and no command; one that has decided is `0x00` without a device.
 
 The step goes by its name, not by its place in the list of `RF_MSG_STEP_LIST_CHUNK`: that list has the start steps of an activity alone, and a switch also stops devices, powers them and waits for them.
 
@@ -822,6 +824,7 @@ The remote shows its own estimate, as before, until the first of these frames co
   - `payload[3..11]`: Activity ID (9 bytes), `"-1"` for power off.
   - `payload[12..13]`: Step delay in ms (16-bit little-endian; 250 when the step has none, capped at 20000; the delay of a `Delay` step that follows is added, up to 60000, and a `Delay` before the first command is a step named `Delay`).
   - `payload[14..24]`: Step name (11 bytes).
+    An `If` step (`docs/API.md` 4.6c) is one entry: its name is the first device of its condition, cut to 11 bytes on a character (`If` when the remote's list does not have that device), its delay 250. The steps of its branches are not in the list: which branch runs is known only when the Hub gets there, and `RF_MSG_STEP_STATE` (`0x4A`) then names its steps.
   - `payload[21]`, only in a step named `Warmup`: 1 + the device's index in the device list.
 - Warmup: before the start sequence the Hub waits the longest `powerOnDelay` (1500 ms when a device has none) of the devices it powers on: devices of the new activity that the leaving activity does not use, that are not `isPowerAlwaysOn` and that the start sequence does not power on (`PowerOn`, `PowerToggle` or `Power`). Only the leaving activity is unknown at push time, so a start sequence begins with one `Warmup` step per such device (at most 4, longest first, capped at 60000 ms), and the remote keeps the longest one whose device the leaving activity does not use (`RF_MSG_ACT_DEVICES_CHUNK`). Only remotes that report `RF_CAP_SWITCH_START` get these steps; an older remote gets the list without them, its step numbers counted without them. They fill only the room the other steps leave of the remote's 64: an activity gets all its Warmup steps or none, the first activities first.
 

@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -160,7 +160,9 @@ use it to decide whether an install or update fits.
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
     `ask` and `failed` in the activity state and `POST /api/activity/step-answer`, 4.3a; `result`
-    and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9).
+    and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9),
+    `step_conditions` (`If` steps in an activity's sequences, 4.6c; a Hub without this flag drops such a
+    step with both its branches on save, import and load).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1501,7 +1503,9 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   refused with `400` naming the entry (`"inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a
   command of the device"`, `"inputs[1] \"tv\": the name is used twice (case ignored)"`, `"inputs:
   at most 32 entries (this list has 33)"`), and nothing is changed. `null`, `""` or `[]` removes
-  the list; left out, the stored list is kept. A command renamed later (`command-save` with
+  the list; left out, the stored list is kept. A list without a name that a condition of an activity
+  compares the input with (4.6c) is refused too, a renamed entry included (`"inputs: \"HDMI 1\" is used by
+  a condition, startSequence[1] of activity \"Watch TV\""`): change the condition first. A command renamed later (`command-save` with
   `oldName` or `commandId`, or a `device-save` whose `commands` list keeps the command's `id`)
   keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
   name: a save that swaps two names, or gives the old name to another command, leaves each entry
@@ -1620,7 +1624,7 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
 - **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not be
   written, or would still be 1,000,000 bytes or more (3.6); the device is kept.
 - **Response `409 Conflict`**: the device is in use; `users` lists what uses it: activities (with
-  `name` and the `fields` that name the device), devices whose Bluetooth trigger names it, and per
+  `name` and the `fields` that name the device, a condition or a branch of an `If` step included), devices whose Bluetooth trigger names it, and per
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
   bindings counted per section, with its name (`type` `activity`, `device_page` for another device's
   page, `no_activity` for the default page `-1`/`default`, `other`). A screen button counts as a key
@@ -2164,6 +2168,24 @@ Switches to or starts the target activity sequence.
   step that is left out after another one was sent is still waited. `switchedDurationMs`,
   `trueEndMs` and `relativeOffsetMs` stay those of the whole plan. The real switch looks again when the
   step is due.
+  With `If` steps (4.6c) the plan has both branches of each, flat: the `If` (`"stepType": "If"`, `type` `7`),
+  the steps of its `then`, those of its `else`. A step in a branch has `parent`, the number of its `If`
+  (the steps count from 1, `backgroundSteps` after `steps`), and `branch`, `then` or `else`. The `If`
+  has `takes`, the branch it would take now, with `condition` and `read` as in its frame (10.9), and
+  `decided` `false`: the choice is made when the step is reached, and an `"at": "start"` part reads the
+  state of now here. The steps of the other branch have `"notSent": "branch not taken"`; `switchedDurationMs`,
+  `trueEndMs` and `relativeOffsetMs` count the marked branch only:
+  ```json
+  {"description": "Starting: If", "type": 7, "stepType": "If", "delayMs": 0, "condition": "true",
+   "takes": "then", "decided": false,
+   "read": [{"deviceId": "2", "from": "state", "available": true, "power": "on", "input": null}]}
+  {"description": "Starting: InputHdmi1", "type": 2, "deviceId": "1", "command": "InputHdmi1",
+   "delayMs": 250, "parent": 1, "branch": "then"}
+  {"description": "Starting: InputHdmi2", "type": 2, "deviceId": "1", "command": "InputHdmi2",
+   "notSent": "branch not taken", "delayMs": 250, "parent": 1, "branch": "else"}
+  ```
+  An input menu walk (4.6a) that a start step before it can make unnecessary is listed as one step of
+  `type` `8` when the device is on that input now.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2171,6 +2193,10 @@ Switches to or starts the target activity sequence.
 - **Error `404`**: `{"ok": false, "error": "Activity not found"}` when no activity has that id.
   Nothing is sent, and nothing is queued for it either. The WebSocket and MQTT `start_activity`
   answer the same (10.4). A dry run does not check the id.
+- **Error `409`**: the activity has a step this Hub cannot run (4.6c), for example one that a newer Hub
+  stored: `{"ok": false, "error": "startSequence[3]: unknown step type \"Loop\""}`, as a save would refuse
+  it, also for a dry run. Nothing is sent. The other activities start, and a power off always works: it
+  leaves such a step out.
 - **Error `500`**: the transition could not be built:
   `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
   4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
@@ -2534,14 +2560,17 @@ Saves activity configuration with start and stop sequence steps.
     `order` after the highest one (99 at most), so it is listed last.
   - `order` left out (or empty) keeps the stored Display Order of an existing activity.
   - `deviceIds` (also `devices`): the devices of the activity, as a list or as text separated by
-    commas. When left out, the list is built from the devices named in the two sequences.
+    commas. When left out, the list is built from the devices the steps of the two sequences send
+    commands to, those in a branch of an `If` step included (4.6c).
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
     device command, with an optional `delay` after it, and an optional `hold`: how long the key is
     held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any
     command that starts with `HID:` or `BT:`), `Delay` (`delay` in ms; 1000 when left out) and
     `Switched` (the point from which the activity counts as switched, see 4.2 `busy`; the steps
-    after it are sent in the background). `delay` is 0 to 120000 ms (a larger value is lowered to
-    120000). A step without a command and without a delay is dropped. A `Command` step that names a
+    after it are sent in the background) and `If` (a condition with two branches of steps, 4.6c). `delay` is 0 to 120000 ms (a larger value is lowered to
+    120000). A step without a command and without a delay is dropped. A step of any other type is refused
+    (`400` `"startSequence[3]: unknown step type \"Loop\""`; `IRCommand` and `ActivitySwitched` are older
+    names of `Command` and `Switched`). A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
     bindings"): a step that gives a value the command does not take is refused (`400` "value out
     of range: startSequence[2] (device 23, command Input)", naming the step), as by a device's
@@ -2552,7 +2581,7 @@ Saves activity configuration with start and stop sequence steps.
     a Home Assistant slider or select, and only a number or a text of 1 to 31 bytes (anything else
     is refused as out of range).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
-    (`hold` optional).
+    (`hold` optional). This form has no `If` step.
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
     infrared key keeps repeating) and releases it when the hold is up: the key is down at least
     for the hold, and a little longer when another send waits its device gap at that moment (an
@@ -2794,6 +2823,73 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 The times are kept in RAM: after a Hub restart every state counts. The `device_state` event and
 `GET /api/device-state` (13.5) show every state as it comes.
 
+### 4.6c Conditions and branches
+An `If` step reads the state (13) of one or more devices when the switch reaches it, and runs one of two
+lists of steps. Capability `step_conditions` (1.2). It is for what 4.6b does not do by itself: a choice of
+the user, such as "leave the TV alone when it was on already before this activity started":
+```json
+{"type": "If",
+ "when": {"deviceId": "1", "is": "on", "at": "start"},
+ "on_unknown": "else",
+ "then": [],
+ "else": [{"type": "Command", "deviceId": "1", "command": "InputHdmi2"}]}
+```
+All four fields are required, and the step has no others.
+
+**`when`** is one condition, or one of `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}` with conditions
+in it. A condition:
+
+| Field | Value |
+|---|---|
+| `deviceId` | a device of the Hub |
+| `is` | `on`, `off`, `input` (on, and on the input `value`), `available` (its state source sees it) or `link_up` (its Bluetooth link is open: only a device with a Bluetooth host) |
+| `value` | with `input` only: the name of an entry of the device's `inputs` (3.2) |
+| `at` | `"start"`: the state when the switch began, before its first step. An activity turns its devices on before its own steps, so "was it on?" needs it. Left out: the state now |
+| `wait_ms` | 0 to 30000: how long the step waits for a state that is not known yet, such as the input of a TV that has just been switched. Not with `at` |
+| `assumed` | `true`: when the state is not known, take what the Hub believes from the commands it sent. For `on`, `off` and `input` |
+
+**`then` and `else`** are lists of steps like the sequence itself; one of them may be empty. They take no
+`Switched` step and no power command (`PowerOn`, `PowerOff`, `PowerToggle` and `Power`, a command of a
+power class (3.5), a wake key such as `Home` where its device's `powerOnSequence` uses it as such, or a device macro with
+one of these): the Hub
+powers the activity's devices itself, whichever branch runs, and "everything off" must not depend on a condition.
+
+**Unknown.** A condition is true, false or unknown. A state is known only when it counts by the rules of 4.6b:
+a device without a state source, one whose source is silent, and a state that can be older than the last
+command are unknown. `not` of unknown is unknown; `all` is false when one part is false, `any` is true when
+one part is true, whatever the others are. `available` is false, not unknown, when the source cannot see the
+device or is silent. **`on_unknown`** names the branch that runs then. It has no default, because only
+the user knows which one does no harm.
+
+**When it decides.** Once, when the switch reaches it, on either side of the `Switched` marker. With
+`wait_ms` it decides as soon as the result is known; the end of the wait is no failure. A start or a power off that
+takes over (4.3), and a cancel, end the wait as any other. `"at": "start"` keeps its state when another
+request takes over from a running switch, and after one that failed or was cancelled: two switches in a
+row still see the devices as the user left them. The steps after a
+`Switched` marker move by the time the branch that ran takes, and by the wait. The input that the Hub expects of a device
+(4.6a) follows the commands that went out, not those of the branch that did not run.
+
+**The devices.** A device that a branch sends commands to is a device of the activity like any other: it is
+turned on and off with it, whichever branch runs. One that only a condition names is not added to `deviceIds`. Neither can be deleted
+(3.3), and an `inputs` list keeps the names conditions use (3.2). A command that a branch uses can be renamed or deleted, as one of any step.
+
+**Refused** with `400`, naming the step (`"startSequence[1].else[0]: a power command cannot be in a branch"`):
+- a missing or unknown field, an unknown `is`, a condition without a device or, on a save, with one the Hub does not have; an input
+  the device does not have; `link_up` of a device without a Bluetooth host; `assumed` with `available` or `link_up`;
+- both branches empty, an empty `all` or `any`, a power command or a `Switched` step in a branch;
+- more than three `If` steps in each other, three levels in a condition (a condition itself is one) or eight
+  conditions in one `If`;
+- in a sequence with an `If`: more than 64 steps with the `If` steps and those of every branch, or more than 127 with each
+  device macro counted step by step;
+- an `If` in a device's `powerOnSequence` or `powerOffSequence` (3.2) and in a test sequence (4.8). An import (9.2)
+  leaves it out of a power sequence, as any step it does not know there.
+
+An import refuses a wrong step as a save does (`"'activities': Watch TV: startSequence[1]: ..."`); it does
+not check what the Hub's own devices decide: a condition on a device the Hub does not have is unknown, and a power
+command in a branch is left out (one log line). A stored file is never
+refused: an activity with a step the Hub cannot run stays as it is, is listed, and only its start answers
+`409` (4.3).
+
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
 Deletes an activity by ID.
@@ -2829,7 +2925,8 @@ Executes a test sequence immediately without modifying activity state.
   as long as the steps can take, as the app does (12 s plus, for each step, its delay, and for a
   command 10 s of gap and its hold). A test sends no step after 300 s: the steps left are not
   sent, and the one it started then still ends (its delay and gap).
-- **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`); nothing is run.
+- **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`), or an `If` step (4.6c: there is no
+  switch whose start it could look at); nothing is run.
 
 ### 4.9 Activity Progress Webhook
 #### `POST /api/activity-progress`
@@ -2889,6 +2986,9 @@ after the start sent a toggle, the state can still be the old one, and Help asks
 - **Error `409 Conflict`**: `Interlock busy` (an activity switch runs, or the steps of 4.4b do), or
   `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
+- Help puts the activity back as it is: an `If` step (4.6c) takes the branch it took when the activity
+  started, whatever the state says now, also in the `preview`. After a Hub restart, or when its condition was
+  edited since, it is decided again; an `"at": "start"` part is unknown then.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
 - A dry run whose plan cannot be listed answers `500` with the errors of a dry run in 4.3, never a
   reply without `preview`.
@@ -2941,6 +3041,11 @@ one fix with `POST /api/activity/help/fix`. Capability `activity_help_fix` (1.2)
     12.2) whose command the last command step of the device in the activity's `startSequence`
     names, and `command` that command. `observed` is the reported input (13.4), `null` when the
     state has none or cannot see the device.
+  - `branches`, only when an activity of the Hub has an `If` step (4.6c): one entry per `If` of this
+    activity's start sequence that runs, `{"step": 1, "deviceId": "2", "branch": "then", "decided": true}`.
+    `step`: its place in the sequence, from 1, with the steps of every branch counted; `deviceId`: the first
+    device of its condition; `branch`: the one it took, or, with `decided` `false` (the activity does not
+    run, or the Hub has restarted), the one it would take now. The expected `input` leaves out the steps of the other branch.
   - `needed`: `true` when the observed state differs from the expected one, `false` when it
     matches (or there is nothing to fix), `null` when the state cannot tell (`unknown`, or no state
     source). A fix whose `needed` is `false` is still offered, dimmed: the state can be wrong.
@@ -5873,6 +5978,26 @@ With the capability `fsm` a step's frame says more. All of these fields are opti
   steps run, and also after `Transition completed`, when `state` is `running`: a client that shows the
   progress of the switch leaves them out. They can carry `error`, but do not count in `failedSteps`.
 
+With `If` steps (4.6c, capability `step_conditions`) the numbers count both branches, depth first: the `If`, its
+`then` steps, its `else` steps. So a number is the same step in the dry run (4.3) and here, `total` counts them all, and the
+number jumps over the branch that does not run. (One exception: an input menu walk that is worked out again
+when its turn comes and needs more keys than planned moves the numbers after it.) An `If` step gives:
+- `waiting` when it waits for a state (`wait_ms`), without the fields below;
+- `"result": "decided"`, with `condition` (`true`, `false` or `unknown`, as text), `branch` (`then` or
+  `else`: the one that runs) and `read`, the states it was decided by: for each device `deviceId`, `from`
+  (`state`, or `estimate` for what the Hub believes, `"assumed": true`), `"at": "start"` when it is that one, `available` (left out
+  when nobody knows), `power` (`on`, `off`, `unknown`) and `input` (or `null`), or `link_up` alone. `read` is
+  empty when Help repeats a decision;
+- then one frame `"result": "not_taken"` for the other branch, when it has steps: `branch` is that one,
+  `step` its first number and `lastStep` its last. Its steps give no frame and no `device_command` event.
+```json
+{"type": "activity_progress", "activity": "30", "step": 1, "total": 6, "desc": "Starting: If", "result": "decided",
+ "condition": "true", "branch": "then", "elapsedMs": 0,
+ "read": [{"deviceId": "2", "from": "state", "at": "start", "available": true, "power": "on", "input": null}], "...": "..."}
+{"type": "activity_progress", "activity": "30", "step": 3, "total": 6, "desc": "Starting: InputHdmi2",
+ "result": "not_taken", "branch": "else", "lastStep": 3, "elapsedMs": 0, "...": "..."}
+```
+
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
 folders, read once a second):
@@ -6050,7 +6175,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "step_conditions"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -7729,6 +7854,7 @@ texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `que
 - A macro: each of its steps gives its own event, with the origin of whoever started the macro.
 - The dry run of a request (`dry_run` in 4.3, 4.4 and 4.11): it sends nothing and answers with
   the plan.
+- An `If` step (4.6c), which sends nothing, and the steps of its branch that does not run.
 - Codes sent without a device: `POST /api/ir-raw` (5.4), `POST /api/pronto-blast` (5.2), a
   Pronto or raw code in `POST /api/ir-send`, MQTT `harmony/ir/pronto` and `<base>/ir/raw`, a
   Pronto step of an activity, and a step whose command name is itself a code. They are not a

@@ -92,6 +92,7 @@ The number is the section of API.md.
 | 4.6 Save an activity | `test_activity_save_match.py`, `test_save_json_types.py`, `test_sanitize_activity_steps.c`; `complete`, `verify`, `on_fail`: `test_orch_contract.c`, `test_step_contract.py` | asserted | |
 | 4.6a Activity inputs | `test_input_switching.py`, `test_device_inputs_hub.py` | asserted | |
 | 4.6b What the device state leaves out, which state counts | `test_state_rule.c`, `test_device_state.c`, `test_orch_contract.c`, `test_orch_takeover.c`, `test_activity_sim_devices.py` | asserted | |
+| 4.6c Conditions and branches | `test_orch_if.c`, `test_activity_conditions.py`, `test_sanitize_activity_steps.c`, `test_device_state.c`; what else reads steps: `test_rf_push_steps.c`, `test_rf_step_state.c`, `test_hbus_config.c`, `test_ha_catalog.c`, `test_migrate_keep_transport.py`, `test_webui_binding_values.mjs` | asserted | |
 | 4.7 Delete an activity | `test_orchestrator_tail.py`, `test_activity_queue.py`, `test_device_delete_in_use.py` | asserted | |
 | 4.8 Test a sequence | `test_activity_test_sequence.py` | asserted | |
 | 4.9 Progress webhook | `test_ws_events.py`, `test_auth_hardening.py` | asserted | |
