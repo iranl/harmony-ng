@@ -19,6 +19,7 @@ import {
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
+import { deviceHost } from '../remote/bt-keys';
 import { flagOn } from './plugin-config';
 import type {
   CommandClass,
@@ -304,7 +305,8 @@ function slotOf(device: Device, command: DeviceCommand): string {
  */
 export function stateSource(device: Device): StateSource {
   const source = device.stateSource ?? 'assumed';
-  const lost = (source === 'bt_link' && !device.bdaddr) || (source === 'plugin' && !device.plugin);
+  const lost =
+    (source === 'bt_link' && !deviceHost(device)) || (source === 'plugin' && !device.plugin);
   return lost ? 'assumed' : source;
 }
 

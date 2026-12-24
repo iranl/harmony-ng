@@ -114,6 +114,9 @@ describe('stateConditions', () => {
     expect(of('PowerOn', { ...seen, stateSource: 'probe' })).toEqual(['on', 'off']);
     const linked: Device = { ...seen, stateSource: 'bt_link', bdaddr: '00:11:22:33:44:55' };
     expect(of('PowerOn', linked)).toEqual(['on', 'off', 'link_up']);
+    // An older file names the host in `btHost`.
+    const older: Device = { ...linked, bdaddr: undefined, btHost: linked.bdaddr };
+    expect(of('PowerOn', older)).toEqual(['on', 'off', 'link_up']);
     const all = ['on', 'off', 'input=HDMI 1', 'input=Game'];
     expect(of('PowerOn', seen)).toEqual(all);
     expect(of('PowerOn', { ...seen, stateSource: 'plugin', plugin: 'tv' })).toEqual(all);
