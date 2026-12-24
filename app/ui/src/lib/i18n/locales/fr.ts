@@ -1504,6 +1504,7 @@ const fr: Catalog = {
     users: 'Utilisateurs',
     hub_id: 'Identifiant du Hub',
     bt_host_profiles: 'Profils d’hôtes Bluetooth',
+    ha_icons: 'Icônes Home Assistant',
     btstack_keys: 'Clés de liaison Bluetooth',
   },
   rf: {
@@ -3614,6 +3615,25 @@ const fr: Catalog = {
     version: 'Version {version}',
     no_answer:
       'La télécommande n’a pas répondu. Prenez-la en main pour la réveiller, puis réessayez.',
+  },
+  ha_icons: {
+    title: 'Icônes Home Assistant (toutes les télécommandes)',
+    hint: 'Pour toutes les télécommandes : la ligne Home Assistant et les appareils de chaque type sans icône propre. Touchez une ligne pour choisir une icône du Hub.',
+    row: 'Ligne Home Assistant',
+    light: 'Lumières',
+    switch: 'Interrupteurs',
+    input_boolean: 'Booléens',
+    cover: 'Volets',
+    fan: 'Ventilateurs',
+    media_player: 'Lecteurs multimédias',
+    scene: 'Scènes et scripts',
+    standard: 'Icône standard',
+    reset: 'Par défaut',
+    use: 'Utiliser cette icône',
+    saved: 'Icône enregistrée. Une télécommande en veille la reçoit à son réveil.',
+    reset_done: 'Icône standard rétablie. Une télécommande en veille la reçoit à son réveil.',
+    save_failed: 'Impossible de changer l’icône : {error}',
+    load_failed: 'Le Hub n’a pas envoyé les icônes : {error}',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',

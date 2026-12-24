@@ -1516,6 +1516,7 @@ const de: Catalog = {
     users: 'Benutzer',
     hub_id: 'Hub-ID',
     bt_host_profiles: 'Bluetooth-Hostprofile',
+    ha_icons: 'Home-Assistant-Symbole',
     btstack_keys: 'Bluetooth-Verbindungsschlüssel',
   },
   rf: {
@@ -3642,6 +3643,26 @@ const de: Catalog = {
     version: 'Version {version}',
     no_answer:
       'Die Fernbedienung hat nicht geantwortet. Nimm sie in die Hand, um sie zu wecken, und versuche es erneut.',
+  },
+  ha_icons: {
+    title: 'Home-Assistant-Symbole (alle Fernbedienungen)',
+    hint: 'Für alle Fernbedienungen: die Home-Assistant-Zeile und die Geräte jeder Art ohne eigenes Symbol. Tippe auf eine Zeile, um ein Symbol des Hubs zu wählen.',
+    row: 'Home-Assistant-Zeile',
+    light: 'Lichter',
+    switch: 'Schalter',
+    input_boolean: 'Eingabe-Booleans',
+    cover: 'Rollläden',
+    fan: 'Ventilatoren',
+    media_player: 'Mediaplayer',
+    scene: 'Szenen und Skripte',
+    standard: 'Standardsymbol',
+    reset: 'Standard',
+    use: 'Dieses Symbol verwenden',
+    saved: 'Symbol gespeichert. Eine Fernbedienung im Ruhezustand erhält es beim Aufwachen.',
+    reset_done:
+      'Wieder das Standardsymbol. Eine Fernbedienung im Ruhezustand erhält es beim Aufwachen.',
+    save_failed: 'Symbol konnte nicht geändert werden: {error}',
+    load_failed: 'Der Hub hat die Symbole nicht gesendet: {error}',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

@@ -575,4 +575,9 @@
     color: var(--error);
     font-size: var(--size-caption);
   }
+
+  /* A sheet opened in this column lies over the page's bars. */
+  .side:has(:global([aria-modal='true'])) {
+    z-index: 3;
+  }
 </style>
