@@ -184,14 +184,14 @@ layout with the remote scaled to the height.
   end of the first row, each with a tooltip and an accessible name, 24 px or more away from the
   activities. Power off keeps the power container colour.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
-  a tooltip and an accessible name; with less room they are in the row's menu. The order is the
-  same in both, and Delete is last, on the power container (3.2), and asks first (10.2).
-- **Rows of Activities and Devices** look and behave the same. A `>` is always last on the right
-  and opens the activity's editor or the device's page, as the row does. On an expanded window
-  that is wider than high the row has its main action, then Move up and Move down, before the `>`.
-  Elsewhere (a phone, a tablet held upright) it has the main action and the `>` only; a "Reorder"
-  button beside the title then shows Move up and Move down, in place of an activity's Start. What
-  is done with the whole activity or device is on its own page.
+  a tooltip and an accessible name. This is for the rows of Activities and Devices, which look and
+  behave the same; the rows of the lists in Settings have their menu at every size.
+- **Rows of Activities and Devices.** A `>` is always last on the right and opens the activity's
+  editor or the device's page, as the row does. On an expanded window that is wider than high the
+  row has its main action, then Move up and Move down, before the `>`. Elsewhere (a phone, a tablet
+  held upright) it has the main action and the `>` only; a "Reorder" button beside the title then
+  shows Move up and Move down, in place of an activity's Start. What is done with the whole activity
+  or device is on its own page, where Delete is last and asks first (10.2).
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
 - The Hub name, connection state and language are not in a permanent header. Under the title of
