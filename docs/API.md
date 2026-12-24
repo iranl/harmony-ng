@@ -6996,7 +6996,8 @@ a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 `GET /api/ha-bridge/icons` (every role) and `POST /api/ha-bridge/icons` (admin): the icons the
-touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant:
+touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant (chosen in the web
+app under a remote's settings, for every remote):
 
 ```json
 {"icons": {"homeassistant": "home.png", "ha_light": "bulb_on.png", "ha_cover": null}}

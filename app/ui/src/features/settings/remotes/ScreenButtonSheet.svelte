@@ -11,7 +11,7 @@
   import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
   import { haValueSpec } from '../../devices/ha-value';
-  import { iconFileLabel } from '../../../lib/icons/icon-catalog';
+  import { storedIconName } from '../../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
     commandsOf,
@@ -190,7 +190,7 @@
   <div class="icon">
     <span>
       {t('screen_buttons.icon_name', {
-        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+        icon: form.icon ? storedIconName(form.icon) : t('screen_buttons.icon_none'),
       })}
     </span>
     <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>
@@ -221,7 +221,7 @@
   {/if}
   {#if !form.icon && selectedCommand?.icon}
     <p class="note">
-      {t('screen_buttons.uses_command_icon', { icon: iconFileLabel(selectedCommand.icon) })}
+      {t('screen_buttons.uses_command_icon', { icon: storedIconName(selectedCommand.icon) })}
     </p>
   {/if}
   {#if !onActivity && !remoteDeviceIcons}
