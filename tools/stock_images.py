@@ -223,13 +223,28 @@ def _rtime(data: bytes, size: int) -> bytes:
     return bytes(out[:size])
 
 
+def _crc(data: bytes) -> int:
+    """JFFS2's CRC32: the kernel's crc32(0, ...), without zlib's inversions."""
+    return zlib.crc32(data, 0xFFFFFFFF) ^ 0xFFFFFFFF
+
+
+# The stock data partition is erased in blocks of 64 KiB: a whole image is a multiple of that
+_J_ERASE = 0x10000
+
+
 class Jffs2:
     """A JFFS2 image in memory (either byte order): read(path), listdir(path), isfile(path).
-    The newest version of each name and of each byte wins, as the kernel reads it."""
+    The newest version of each name and of each byte wins, as the kernel reads it. A node whose
+    header, node, name or data CRC fails is skipped, as the kernel skips it: a node half written
+    when the power went leaves the older version in place."""
 
     def __init__(self, data: bytes):
+        if not data or len(data) % _J_ERASE:
+            raise ImageError(f"the JFFS2 image is cut: {len(data)} bytes is not a whole number of "
+                             f"{_J_ERASE // 1024} KiB erase blocks")
         self.dirents: dict[tuple[int, str], tuple[int, int, int]] = {}   # (pino, name) -> (version, ino, type)
         self.inodes: dict[int, list[tuple]] = {}
+        self.skipped = 0                  # nodes left out for a failed CRC
         endian = None
         pos = 0
         while pos + 12 <= len(data):
@@ -238,26 +253,41 @@ class Jffs2:
             if e is None:
                 pos += 4
                 continue
-            endian = endian or e
-            _, kind, total, _ = struct.unpack_from(e + "HHII", data, pos)
-            if total < 12 or pos + total > len(data):
+            _, kind, total, hdr_crc = struct.unpack_from(e + "HHII", data, pos)
+            if _crc(data[pos:pos + 8]) != hdr_crc or total < 12 or pos + total > len(data):
+                self.skipped += 1
                 pos += 4
                 continue
+            endian = endian or e
             if kind & _J_ACCURATE:
                 if kind == _J_DIRENT and total >= 40:
-                    pino, version, ino, _, nsize, dtype = struct.unpack_from(e + "IIIIBB", data, pos + 12)
-                    name = data[pos + 40:pos + 40 + nsize].decode("utf-8", "replace")
-                    old = self.dirents.get((pino, name))
-                    if old is None or version > old[0]:
-                        self.dirents[(pino, name)] = (version, ino, dtype)
+                    self._dirent(data, pos, e)
                 elif kind == _J_INODE and total >= 68:
-                    (ino, version, _, _, _, isize, _, _, _, offset, csize, dsize, compr
-                     ) = struct.unpack_from(e + "IIIHHIIIIIIIB", data, pos + 12)
-                    self.inodes.setdefault(ino, []).append(
-                        (version, offset, dsize, compr, isize, data[pos + 68:pos + 68 + csize]))
+                    self._inode(data, pos, e)
             pos += (total + 3) & ~3
         if endian is None:
             raise ImageError("not a JFFS2 image: no node found")
+
+    def _dirent(self, data: bytes, pos: int, e: str) -> None:
+        pino, version, ino, _, nsize, dtype, _, node_crc, name_crc = struct.unpack_from(
+            e + "IIIIBBHII", data, pos + 12)
+        raw = data[pos + 40:pos + 40 + nsize]
+        if _crc(data[pos:pos + 32]) != node_crc or len(raw) != nsize or _crc(raw) != name_crc:
+            self.skipped += 1
+            return
+        name = raw.decode("utf-8", "replace")
+        old = self.dirents.get((pino, name))
+        if old is None or version > old[0]:
+            self.dirents[(pino, name)] = (version, ino, dtype)
+
+    def _inode(self, data: bytes, pos: int, e: str) -> None:
+        (ino, version, _, _, _, isize, _, _, _, offset, csize, dsize, compr, _, _, data_crc, node_crc
+         ) = struct.unpack_from(e + "IIIHHIIIIIIIBBHII", data, pos + 12)
+        raw = data[pos + 68:pos + 68 + csize]
+        if _crc(data[pos:pos + 60]) != node_crc or len(raw) != csize or _crc(raw) != data_crc:
+            self.skipped += 1
+            return
+        self.inodes.setdefault(ino, []).append((version, offset, dsize, compr, isize, raw))
 
     def _children(self, ino: int) -> dict[str, tuple[int, int]]:
         return {name: (child, dtype) for (pino, name), (_, child, dtype) in self.dirents.items()
@@ -297,7 +327,10 @@ class Jffs2:
             elif compr == 2:
                 chunk = _rtime(raw, dsize)
             elif compr == 6:
-                chunk = zlib.decompress(raw)
+                try:
+                    chunk = zlib.decompress(raw)
+                except zlib.error as e:
+                    raise ImageError(f"{path}: a zlib node could not be read: {e}") from e
             else:
                 raise ImageError(f"{path}: JFFS2 compression {compr} is not supported (zlib, rtime are)")
             end = min(offset + dsize, size)
@@ -328,10 +361,22 @@ class StockSystem:
         return cls(data, root)
 
     def _hidden(self, path: str) -> bool:
+        """Whether data.bin hides the root's path: a whiteout of the path or of a folder on the way
+        to it (/.wh.lib hides /lib/firmware/x), or an opaque folder on the way (none of the root's
+        files below it show)."""
         if not self.data:
             return False
-        head, name = posixpath.split(posixpath.normpath("/" + path))
-        return self.data.isfile(posixpath.join(head, WHITEOUT + name))
+        parts = _parts(path)
+        for depth, name in enumerate(parts):
+            parent = "/" + "/".join(parts[:depth])
+            names = self.data.listdir(parent)
+            if WHITEOUT + name in names or self._opaque(parent, names):
+                return True
+        return False
+
+    @staticmethod
+    def _opaque(folder: str, names: list[str]) -> bool:
+        return WHITEOUT + ".wh..opq" in names or WHITEOUT + "__dir_opaque" in names
 
     def isfile(self, path: str) -> bool:
         if self.data and self.data.isfile(path):
@@ -339,9 +384,9 @@ class StockSystem:
         return bool(self.root and not self._hidden(path) and self.root.isfile(path))
 
     def listdir(self, path: str) -> list[str]:
-        names = set(self.data.listdir(path)) if self.data else set()
-        opaque = WHITEOUT + ".wh..opq" in names or WHITEOUT + "__dir_opaque" in names
-        if self.root and not opaque:
+        own = self.data.listdir(path) if self.data else []
+        names = set(own)
+        if self.root and not self._hidden(path) and not self._opaque(path, own):
             names |= {n for n in self.root.listdir(path) if WHITEOUT + n not in names}
         return sorted(n for n in names if not n.startswith(WHITEOUT))
 
@@ -349,5 +394,8 @@ class StockSystem:
         if self.data and self.data.isfile(path):
             return self.data.read(path)
         if self.root and not self._hidden(path):
-            return self.root.read(path)
+            try:
+                return self.root.read(path)
+            except (zlib.error, lzma.LZMAError, struct.error) as e:
+                raise ImageError(f"{path}: {e}") from e
         raise FileNotFoundError(path)
