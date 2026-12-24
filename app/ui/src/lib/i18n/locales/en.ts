@@ -3580,6 +3580,9 @@ const en = {
     theme: 'Theme',
     theme_system: 'System',
     theme_system_hint: 'Follows the device’s light or dark setting.',
+    theme_plugin_hint: 'A theme plugin of this Hub.',
+    theme_plugin_missing:
+      'This Hub does not list this theme now. It comes back when the Hub has it again.',
     about: 'About',
     version: 'Version',
     licences: 'Licences',

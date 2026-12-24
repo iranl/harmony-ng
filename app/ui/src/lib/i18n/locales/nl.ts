@@ -3675,6 +3675,9 @@ const nl: Catalog = {
     theme: 'Thema',
     theme_system: 'Systeem',
     theme_system_hint: 'Volgt de lichte of donkere instelling van het apparaat.',
+    theme_plugin_hint: 'Een themaplug-in van deze Hub.',
+    theme_plugin_missing:
+      'Deze Hub heeft dit thema nu niet. Het komt terug als de Hub het weer heeft.',
     about: 'Over',
     version: 'Versie',
     licences: 'Licenties',

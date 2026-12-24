@@ -3628,6 +3628,9 @@ const nb: Catalog = {
     theme: 'Tema',
     theme_system: 'System',
     theme_system_hint: 'Følger lys eller mørk innstilling på enheten.',
+    theme_plugin_hint: 'Et temaprogramtillegg på denne huben.',
+    theme_plugin_missing:
+      'Denne huben har ikke dette temaet nå. Det kommer tilbake når huben har det igjen.',
     about: 'Om',
     version: 'Versjon',
     licences: 'Lisenser',

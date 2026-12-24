@@ -3636,6 +3636,9 @@ const nn: Catalog = {
     theme: 'Tema',
     theme_system: 'System',
     theme_system_hint: 'Følgjer lys eller mørk innstilling på eininga.',
+    theme_plugin_hint: 'Eit temaprogramtillegg på denne huben.',
+    theme_plugin_missing:
+      'Denne huben har ikkje dette temaet no. Det kjem tilbake når huben har det igjen.',
     about: 'Om',
     version: 'Versjon',
     licences: 'Lisensar',
