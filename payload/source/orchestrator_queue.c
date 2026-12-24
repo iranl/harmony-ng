@@ -45,7 +45,12 @@ static void step_contract_take(orch_step_t *s, const struct activity_step *st) {
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix) {
     if (!steps || !count || !st || *count >= ORCH_MAX_STEPS) return;
     memset(&steps[*count], 0, sizeof(orch_step_t));
-    if (strcasecmp(st->type, "Switched") == 0 ||
+    steps[*count].level = st->level;
+    steps[*count].branch = st->branch;
+    if (st->cond) {
+        steps[*count].type = STEP_ACT_IF;
+        snprintf(steps[*count].description, sizeof(steps[*count].description), "%s: If", prefix);
+    } else if (strcasecmp(st->type, "Switched") == 0 ||
         strcasecmp(st->type, "ActivitySwitched") == 0 ||
         strcasecmp(st->command, "Switched") == 0) {
         steps[*count].type = STEP_ACT_SWITCHED;
@@ -422,7 +427,20 @@ static int append_inputs(const struct activity_item *act, const struct ir_invent
         const struct ir_device *dev = NULL;
         for (j = 0; j < ir->device_count; j++)
             if (!strcmp(ir->devices[j].id, id)) { dev = &ir->devices[j]; break; }
+        const size_t first = *count;
         rc = append_input(dev, id, act->input_targets[i].name, NULL, steps, max, count, elapsed);
+        int moved = 0; /* a step before it selects an input of the device: the walk can begin elsewhere */
+        for (size_t k = 0; k < first && !moved; k++) moved = steps[k].input_key && strcmp(steps[k].device_id, id) == 0;
+        if (rc || !dev || !moved || (*count > first && steps[first].always)) continue;
+        if (*count == first) {
+            if (*count >= max) return config_store_unlock(), -1;
+            orch_step_t *s = &steps[(*count)++];
+            memset(s, 0, sizeof(*s));
+            s->type = STEP_ACT_INPUT_STAYS;
+            snprintf(s->device_id, sizeof(s->device_id), "%s", id);
+            snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s", act->input_targets[i].name, dev->name);
+        }
+        steps[first].late_input = sr_input_key(act->input_targets[i].name);
     }
     config_store_unlock();
     return rc;
@@ -618,6 +636,8 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         o->macro_group = group;
         o->stop_idx = in->stop_idx;
         o->start_part = in->start_part;
+        o->level = in->level;
+        o->branch = in->branch;
         /* the state shows the result of the whole macro: after its last command */
         o->complete = in->complete == STEP_COMPLETE_VERIFIED ? STEP_COMPLETE_SENT : in->complete;
         o->on_fail = in->on_fail;
@@ -710,12 +730,22 @@ static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *b
     orch_bg_step_t *out = (orch_bg_step_t *)calloc(max ? max : 1, sizeof(orch_bg_step_t));
     orch_step_t ex[HW_MACRO_MAX_STEPS];
     if (!out) return count;
-    uint32_t shift[5] = {0};
+    uint32_t shift[STEP_IF_LEVELS + 1][5] = {{0}}; /* of the steps of a level, from where it began */
+    size_t open[STEP_IF_LEVELS + 1] = {0};         /* the If (in out) that the steps of the next level are in */
+    int in_branch[STEP_IF_LEVELS + 1] = {0};       /* and the branch they are in */
     size_t n = 0;
     for (size_t i = 0; i < count && n < max; i++) {
-        int a = bg[i].anchor_step == 1 ? 1 : 4;
+        int a = bg[i].anchor_step == 1 ? 1 : 4, lv = bg[i].step.level, br = bg[i].step.branch;
+        if (lv && in_branch[lv - 1] != br) { /* a branch begins where its If is */
+            in_branch[lv - 1] = br;
+            shift[lv][a] = shift[lv - 1][a];
+        }
+        if (bg[i].step.type == STEP_ACT_IF) {
+            open[lv] = n;
+            in_branch[lv] = STEP_BRANCH_NONE;
+        }
         size_t k = expand_step(inv, &bg[i].step, ex, max - n < HW_MACRO_MAX_STEPS ? max - n : HW_MACRO_MAX_STEPS);
-        uint32_t off = bg[i].relative_offset_ms + shift[a];
+        uint32_t off = bg[i].relative_offset_ms + shift[lv][a];
         uint32_t was = bg[i].step.delay_ms + bg[i].step.hold_ms, now = 0;
         for (size_t j = 0; j < k; j++) {
             out[n] = bg[i];
@@ -724,7 +754,9 @@ static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *b
             now += ex[j].delay_ms + ex[j].hold_ms;
             n++;
         }
-        if (now > was) shift[a] += now - was;
+        if (now <= was) continue;
+        shift[lv][a] += now - was;
+        if (lv) out[open[lv - 1]].step.branch_ms[br - 1] += now - was;
     }
     memcpy(bg, out, n * sizeof(orch_bg_step_t));
     free(out);
@@ -867,6 +899,7 @@ static int off_too_early(const orch_step_t *steps, size_t count, const orch_bg_s
     uint32_t t = 0;
     for (size_t i = 0; i < count && t < rest; i++) {
         if (is_power_off_of(&steps[i], dev_id)) return 1;
+        if (steps[i].level) continue; /* the shortest way through the If steps */
         t += steps[i].delay_ms + steps[i].hold_ms;
     }
     for (size_t b = 0; b < bg_count; b++) {
@@ -971,6 +1004,125 @@ static int retry_rule(const struct ir_inventory *inv, const orch_step_t *s) {
 static void set_retry_rule(const struct ir_inventory *inv, orch_step_t *s) {
     if (s->macro_group && s->complete == STEP_COMPLETE_VERIFIED) return; /* the macro's (expand_step()) */
     if (s->on_fail == STEP_ON_FAIL_RETRY) s->retry = (uint8_t)retry_rule(inv, s);
+}
+
+/* A command of a branch that switches the device's power. A save refuses it (orch_sequence_check()); one
+ * whose class or macro changed after that is left out: whether it goes out would depend on the condition, and
+ * the list of the devices that are on does not (design 4.1). */
+static int branch_power(const struct ir_inventory *inv, const char *dev_id, const char *command_id, const char *command,
+                        const char *transport, const char *plugin, int *macro_steps) {
+    if (macro_steps) *macro_steps = 0;
+    if (!dev_id[0] || (!command[0] && !command_id[0])) return 0;
+    int power = command[0] && (cmd_is_power(inv, dev_id, command, 1) || cmd_is_power(inv, dev_id, command, 0));
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    cJSON *cmd = hw_device_command_copy_ref(dev_id, 0, command_id[0] ? command_id : NULL, command[0] ? command : NULL,
+                                            transport[0] ? transport : NULL, plugin[0] ? plugin : NULL);
+    /* by its id it can have another name by now */
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
+    if (name && !power) power = cmd_is_power(inv, dev_id, name, 1) || cmd_is_power(inv, dev_id, name, 0);
+    int n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);
+    cJSON_Delete(cmd);
+    const struct ir_device *dev = inv_device(inv, dev_id);
+    for (int k = 0; k < n && !power; k++) {
+        const char *c = ms[k].command;
+        for (int j = 0; dev && !ms[k].is_delay && ms[k].command_id[0] && j < dev->command_count; j++)
+            if (strcmp(dev->commands[j].id, ms[k].command_id) == 0) c = dev->commands[j].name;
+        power = !ms[k].is_delay && (cmd_is_power(inv, dev_id, c, 1) || cmd_is_power(inv, dev_id, c, 0));
+    }
+    if (macro_steps && n > 0) *macro_steps = n;
+    return power;
+}
+
+/* One sequence of an activity as the builder reads it */
+typedef struct {
+    const struct activity_inventory *acts;
+    const struct ir_inventory *ir;              /* NULL: none */
+    const struct activity_item *leaving, *entering; /* whose devices are on before and after, NULL PowerOff */
+    const struct activity_step *steps;
+    int count, on;                              /* on: a start sequence, 0: a stop sequence */
+    int from;                                   /* the first step that is not done yet */
+    const uint8_t *branch;                      /* the branches the If steps before it took */
+} seq_build_t;
+
+/* The level of step k among the If steps that are still to be decided; -1: a branch that was not taken */
+static int seq_level(const seq_build_t *q, int k) {
+    int level = q->steps[k].level;
+    for (int p = q->steps[k].parent - 1, b = q->steps[k].branch; p >= 0; b = q->steps[p].branch, p = q->steps[p].parent - 1) {
+        if (p >= q->from) continue;
+        if (!q->branch || q->branch[p] != b) return -1;
+        level--;
+    }
+    return level;
+}
+
+/* Step k of the sequence as the step out of the plan, with prefix before its description. 0: it is left out.
+ * main: the plan so far. */
+static int seq_step(const seq_build_t *q, int k, const char *prefix, const orch_step_t *main, size_t main_count,
+                    orch_step_t *out) {
+    const struct activity_step *st = &q->steps[k];
+    const int level = seq_level(q, k), power_on = q->on && q->entering;
+    if (level < 0 || shared_device_power_step(q->ir, st, q->leaving, q->entering, q->on)) return 0;
+    if (power_on ? warm_power_on_step(q->ir, st, main, main_count) : cold_power_off_step(q->ir, st)) return 0;
+    if (st->level && branch_power(q->ir, st->device_id, st->command_id, st->command, st->transport, st->plugin, NULL)) {
+        printf("[!] Orch: %s of device %s left out: a power command cannot be in a branch\n", st->command, st->device_id);
+        return 0;
+    }
+    size_t n = 0;
+    append_orch_step(out, &n, st, prefix);
+    out->level = (uint8_t)level;
+    if (st->cond) {
+        out->cond = q->acts->conds[st->cond - 1];
+        out->if_nr = (uint8_t)(k + 1);
+        return 1;
+    }
+    mark_sequence_step(q->ir, out, power_on, q->leaving);
+    skip_rule(q->ir, out, power_on);
+    return 1;
+}
+
+/* The steps after a Switched marker (the first of them is first), at their times from it. A branch begins at
+ * its If step, and so do the steps after that one: how long the branch that runs takes (branch_ms) comes
+ * on top when it is known. */
+static void append_tail(const seq_build_t *q, int first, const char *prefix, int anchor, const orch_step_t *main,
+                        size_t main_count, orch_bg_step_t *bg, size_t *bg_count, size_t max_bg) {
+    uint32_t end = 0, branch_end[MAX_ACTIVITY_STEPS][2] = {{0}};
+    int place[MAX_ACTIVITY_STEPS]; /* of each step in bg, -1 none */
+    for (int k = first; k < q->count; k++) {
+        const struct activity_step *st = &q->steps[k];
+        const int parent = st->parent - 1;
+        uint32_t *at = parent >= first ? &branch_end[parent][st->branch - 1] : &end;
+        place[k] = -1;
+        if (strcasecmp(st->type, "Delay") == 0) {
+            *at += st->delay_ms ? (uint32_t)st->delay_ms : 50;
+        } else if (bg && *bg_count < max_bg) {
+            orch_bg_step_t *b = &bg[*bg_count];
+            memset(b, 0, sizeof(*b));
+            if (!seq_step(q, k, prefix, main, main_count, &b->step)) continue;
+            place[k] = (int)(*bg_count)++;
+            b->relative_offset_ms = *at;
+            b->anchor_step = anchor;
+            if (st->cond) branch_end[k][0] = branch_end[k][1] = *at;
+            *at += b->step.delay_ms + b->step.hold_ms;
+        }
+        if (parent >= first && place[parent] >= 0)
+            bg[place[parent]].step.branch_ms[st->branch - 1] = *at - bg[place[parent]].relative_offset_ms;
+    }
+}
+
+void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_t *bg, size_t bg_count,
+                     uint32_t *switched_at_ms, uint32_t *true_end_ms) {
+    uint32_t t = 0, stop_ms = 0, switched_ms = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (steps[i].type == STEP_ACT_STOP_SWITCHED) stop_ms = t;
+        if (steps[i].type == STEP_ACT_SWITCHED) switched_ms = t;
+        if (!steps[i].level && !steps[i].not_taken) t += steps[i].delay_ms + steps[i].hold_ms;
+    }
+    *switched_at_ms = *true_end_ms = switched_ms;
+    for (size_t b = 0; b < bg_count; b++) {
+        if (bg[b].step.level || bg[b].step.not_taken) continue;
+        uint32_t end = (bg[b].anchor_step == 1 ? stop_ms : switched_ms) + bg[b].relative_offset_ms + bg[b].step.delay_ms;
+        if (end > *true_end_ms) *true_end_ms = end;
+    }
 }
 
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -1088,15 +1240,16 @@ int orch_build_steps(const char *current_id, const char *target_id,
             }
         }
 
+        const seq_build_t q = {.acts = act_inv, .ir = has_ir ? ir_inv : NULL, .leaving = leaving_devs, .entering = entering_devs,
+                               .steps = leaving_act->stop_steps, .count = leaving_act->stop_count, .on = 0,
+                               .from = stop_done, .branch = s_takeover ? s_take.stop_branch : NULL};
         int stop_limit = (sw1_idx >= 0) ? sw1_idx : leaving_act->stop_count;
         for (int k = stop_done; k < stop_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k], leaving_devs, entering_devs, 0) ||
-                cold_power_off_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k])) continue;
-            append_orch_step(main_steps, &main_count, &leaving_act->stop_steps[k], "Stop");
-            main_steps[main_count - 1].stop_idx = (uint16_t)(k + 1);
-            mark_sequence_step(ir_inv, &main_steps[main_count - 1], 0, leaving_devs);
-            skip_rule(ir_inv, &main_steps[main_count - 1], 0);
-            t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
+            orch_step_t *st = &main_steps[main_count];
+            if (!seq_step(&q, k, "Stop", main_steps, main_count, st)) continue;
+            main_count++;
+            st->stop_idx = (uint16_t)(k + 1);
+            if (!st->level) t_sim += st->delay_ms + st->hold_ms;
         }
 
         if (sw1_idx >= 0) {
@@ -1108,28 +1261,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Stop activity switched");
                 main_count++;
             }
-            uint32_t cur_offset = 0;
-            for (int k = sw1_idx + 1; k < leaving_act->stop_count; k++) {
-                const struct activity_step *st = &leaving_act->stop_steps[k];
-                int is_dl = (strcasecmp(st->type, "Delay") == 0);
-                uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
-                if (is_dl) {
-                    cur_offset += dl;
-                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 0) ||
-                           cold_power_off_step(has_ir ? ir_inv : NULL, st)) {
-                    continue;
-                } else if (bg_steps && bg_count < max_bg) {
-                    orch_bg_step_t *b = &bg_steps[bg_count++];
-                    memset(b, 0, sizeof(*b));
-                    size_t dummy = 0;
-                    append_orch_step(&b->step, &dummy, st, "Stop tail");
-                    mark_sequence_step(ir_inv, &b->step, 0, leaving_devs);
-                    skip_rule(ir_inv, &b->step, 0);
-                    b->relative_offset_ms = cur_offset;
-                    b->anchor_step = 1;
-                    cur_offset += b->step.delay_ms + b->step.hold_ms;
-                }
-            }
+            append_tail(&q, sw1_idx + 1, "Stop tail", 1, main_steps, main_count, bg_steps, &bg_count, max_bg);
         }
     }
 
@@ -1169,7 +1301,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
                 int in_stop_seq = 0;
                 for (int s = stop_done; !back && leaving_act && s < leaving_act->stop_count; s++) {
-                    if (strcmp(leaving_act->stop_steps[s].device_id, dev_id) == 0 &&
+                    if (!leaving_act->stop_steps[s].level && strcmp(leaving_act->stop_steps[s].device_id, dev_id) == 0 &&
                         cmd_is_power(ir_inv, dev_id, leaving_act->stop_steps[s].command, 0)) {
                         in_stop_seq = 1;
                         break;
@@ -1233,7 +1365,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
                 int in_start_seq = 0;
                 for (int s = 0; s < entering_act->start_count; s++) {
-                    if (strcmp(entering_act->start_steps[s].device_id, dev_id) == 0 &&
+                    if (!entering_act->start_steps[s].level && strcmp(entering_act->start_steps[s].device_id, dev_id) == 0 &&
                         cmd_is_power(ir_inv, dev_id, entering_act->start_steps[s].command, 1)) {
                         in_start_seq = 1;
                         break;
@@ -1291,16 +1423,15 @@ int orch_build_steps(const char *current_id, const char *target_id,
             }
         }
 
+        const seq_build_t q = {.acts = act_inv, .ir = has_ir ? ir_inv : NULL, .leaving = leaving_devs, .entering = entering_devs,
+                               .steps = entering_act->start_steps, .count = entering_act->start_count, .on = 1};
         int start_limit = (sw4_idx >= 0) ? sw4_idx : entering_act->start_count;
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k], leaving_devs, entering_devs, 1) ||
-                (entering_devs ? warm_power_on_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k], main_steps, main_count)
-                               : cold_power_off_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k]))) continue;
-            append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
-            mark_sequence_step(ir_inv, &main_steps[main_count - 1], entering_devs != NULL, leaving_devs);
-            skip_rule(ir_inv, &main_steps[main_count - 1], entering_devs != NULL);
-            t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
+            orch_step_t *st = &main_steps[main_count];
+            if (!seq_step(&q, k, pfx, main_steps, main_count, st)) continue;
+            main_count++;
+            if (!st->level) t_sim += st->delay_ms + st->hold_ms;
         }
         for (size_t d = 0; d < deferred_bt_n && main_count < max_main; d++) {
             append_bt_disconnect(main_steps, &main_count, max_main, deferred_bt[d], &t_sim);
@@ -1309,6 +1440,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
         /* Explicit power commands in a start sequence must run before its input selection. */
         if (append_inputs(entering_devs, ir_inv, main_steps, max_main, &main_count, &t_sim)) {
             if (has_ir) free_ir_inventory(ir_inv);
+            free_activity_inventory(act_inv);
             free(act_inv);
             free(ir_inv);
             return -1;
@@ -1322,31 +1454,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
             main_count++;
         }
 
-        if (sw4_idx >= 0) {
-            uint32_t cur_offset = 0;
-            for (int k = sw4_idx + 1; k < entering_act->start_count; k++) {
-                const struct activity_step *st = &entering_act->start_steps[k];
-                int is_dl = (strcasecmp(st->type, "Delay") == 0);
-                uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
-                if (is_dl) {
-                    cur_offset += dl;
-                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 1) ||
-                           (entering_devs ? warm_power_on_step(has_ir ? ir_inv : NULL, st, main_steps, main_count)
-                                          : cold_power_off_step(has_ir ? ir_inv : NULL, st))) {
-                    continue;
-                } else if (bg_steps && bg_count < max_bg) {
-                    orch_bg_step_t *b = &bg_steps[bg_count++];
-                    memset(b, 0, sizeof(*b));
-                    size_t dummy = 0;
-                    append_orch_step(&b->step, &dummy, st, "Start tail");
-                    mark_sequence_step(ir_inv, &b->step, entering_devs != NULL, leaving_devs);
-                    skip_rule(ir_inv, &b->step, entering_devs != NULL);
-                    b->relative_offset_ms = cur_offset;
-                    b->anchor_step = 4;
-                    cur_offset += b->step.delay_ms + b->step.hold_ms;
-                }
-            }
-        }
+        if (sw4_idx >= 0)
+            append_tail(&q, sw4_idx + 1, "Start tail", 4, main_steps, main_count, bg_steps, &bg_count, max_bg);
     } else {
         t_sw4 = t_sim;
         if (main_count < max_with_marker) {
@@ -1368,36 +1477,118 @@ int orch_build_steps(const char *current_id, const char *target_id,
     if (bg_steps) bg_count = expand_bg_macros(has_ir ? ir_inv : NULL, bg_steps, bg_count, max_bg);
     for (size_t i = 0; i < main_count; i++) set_retry_rule(has_ir ? ir_inv : NULL, &main_steps[i]);
     for (size_t b = 0; bg_steps && b < bg_count; b++) set_retry_rule(has_ir ? ir_inv : NULL, &bg_steps[b].step);
-    t_sim = 0;
     for (size_t i = 0; i < main_count; i++) {
-        if (main_steps[i].type == STEP_ACT_STOP_SWITCHED) t_sw1 = t_sim;
-        if (main_steps[i].type == STEP_ACT_SWITCHED) t_sw4 = t_sim;
-        if (main_steps[i].type != STEP_ACT_STOP_SWITCHED && main_steps[i].type != STEP_ACT_SWITCHED)
+        if (main_steps[i].type != STEP_ACT_STOP_SWITCHED && main_steps[i].type != STEP_ACT_SWITCHED &&
+            main_steps[i].type != STEP_ACT_IF && main_steps[i].type != STEP_ACT_INPUT_STAYS)
             main_steps[i].plan_ms = (main_steps[i].delay_ms ? main_steps[i].delay_ms : 50) +
                                     (main_steps[i].hold_ms ? hw_hold_clamp_ms((long)main_steps[i].hold_ms) : 0);
-        t_sim += main_steps[i].delay_ms + main_steps[i].hold_ms;
     }
 
     if (has_ir) free_ir_inventory(ir_inv);
+    free_activity_inventory(act_inv);
     free(act_inv);
     free(ir_inv);
 
-    if (switched_at_ms) *switched_at_ms = t_sw4;
-    uint32_t calculated_end = t_sw4;
-    if (bg_steps) {
-        for (size_t b = 0; b < bg_count; b++) {
-            uint32_t base = (bg_steps[b].anchor_step == 1) ? t_sw1 : t_sw4;
-            uint32_t finish = base + bg_steps[b].relative_offset_ms + bg_steps[b].step.delay_ms;
-            if (finish > calculated_end) calculated_end = finish;
-        }
-    }
-    if (true_end_ms) *true_end_ms = calculated_end;
+    uint32_t switched = 0, end = 0;
+    orch_plan_times(main_steps, main_count, bg_steps, bg_steps ? bg_count : 0, &switched, &end);
+    if (switched_at_ms) *switched_at_ms = switched;
+    if (true_end_ms) *true_end_ms = end;
     for (size_t i = 0; i < main_count; i++) step_texts_whole(&main_steps[i]);
     for (size_t b = 0; bg_steps && b < bg_count; b++) step_texts_whole(&bg_steps[b].step);
 
     if (main_count_out) *main_count_out = main_count;
     if (bg_count_out) *bg_count_out = bg_count;
     return 0;
+}
+
+/* ---- the check of a save (orch_sequence_check()) ---------------------------------------------- */
+
+typedef struct {
+    const struct ir_inventory *inv;
+    const char *problem;
+    int steps; /* with the commands of every macro */
+    char *why;
+    size_t len;
+} if_check_t;
+
+static int check_leaf(const cJSON *leaf, void *user) {
+    if_check_t *k = (if_check_t *)user;
+    char id[32], host[32];
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(leaf, "value"));
+    int is = cond_is_of(leaf), has = 0, pos = 0;
+    unsigned revision = 0;
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    if (!inv_device(k->inv, id)) k->problem = "a condition names a device that does not exist";
+    else if (is == COND_IS_LINK && !hw_device_bt_host(id, host, sizeof(host)))
+        k->problem = "link_up needs a device with a Bluetooth host";
+    else if (is == COND_IS_INPUT) {
+        const cJSON *inputs = NULL, *e;
+        config_store_lock();
+        (void)config_input_profile(id, &revision, &pos, &inputs);
+        cJSON_ArrayForEach(e, inputs) {
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+            has = has || (name && value && strcmp(name, value) == 0);
+        }
+        config_store_unlock();
+        if (!has) k->problem = "a condition names an input the device does not have";
+    }
+    return k->problem != NULL;
+}
+
+/* step_list_fn */
+static int check_list(cJSON *steps, const char *name, void *user) {
+    if_check_t *k = (if_check_t *)user;
+    const int in_branch = strchr(name, '[') != NULL;
+    const cJSON *st;
+    int i = -1;
+    cJSON_ArrayForEach(st, steps) {
+        char id[32], text[4][64];
+        static const char *const fields[] = {"commandId", "command", "transport", "plugin"};
+        int macro = 0;
+        i++;
+        if (step_is_if(st)) {
+            k->steps++;
+            cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, check_leaf, k);
+        } else {
+            cond_device_id(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), id, sizeof(id));
+            for (int f = 0; f < 4; f++) {
+                const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, fields[f]));
+                snprintf(text[f], sizeof(text[f]), "%s", v ? v : "");
+            }
+            const struct ir_device *dev = inv_device(k->inv, id);
+            const struct ir_command *c = dev ? dev_command(dev, text[1]) : NULL;
+            int power = branch_power(k->inv, id, text[0], text[1], text[2], text[3], &macro) ||
+                        (c && strcmp(c->cls, "wake") == 0) || (dev && text[1][0] && is_wake_key(k->inv, dev, text[1]));
+            if (in_branch && power) k->problem = "a power command cannot be in a branch";
+            k->steps += macro ? macro : 1;
+        }
+        if (!k->problem) continue;
+        snprintf(k->why, k->len, "%s[%d]: %s", name, i, k->problem);
+        return -1;
+    }
+    return 0;
+}
+
+int orch_sequence_check(const cJSON *steps, const char *seq, char *why, size_t why_len) {
+    const cJSON *st;
+    int ifs = 0;
+    cJSON_ArrayForEach(st, steps) ifs += step_is_if(st);
+    if (!ifs) return 0;
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    if (!inv || load_ir_inventory(inv) != 0) {
+        free(inv);
+        snprintf(why, why_len, "%s: not checked, out of memory", seq);
+        return -1;
+    }
+    if_check_t k = {.inv = inv, .why = why, .len = why_len};
+    int rc = step_lists_each((cJSON *)steps, seq, check_list, &k);
+    free_ir_inventory(inv);
+    free(inv);
+    if (rc == 0 && k.steps >= ORCH_MAX_STEPS) {
+        snprintf(why, why_len, "%s: more than %d steps with those of every branch and macro", seq, ORCH_MAX_STEPS - 1);
+        rc = -1;
+    }
+    return rc;
 }
 
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the

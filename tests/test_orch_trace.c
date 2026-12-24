@@ -225,6 +225,7 @@ void state_watch_notify_config_changed(const char *file) { (void)file; }
 /* the state source of one device, set by a scenario ("tv=on") */
 static char s_state_dev[32], s_state_power[8];
 #define ORCH_STATE_STUB_QUIET
+#define ORCH_STUB_IFS 0
 #include "orch_state_stub.h"
 cJSON *device_state_entries(const char *device_id) {
     cJSON *arr = cJSON_CreateArray();

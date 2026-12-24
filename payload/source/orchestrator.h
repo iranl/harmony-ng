@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "hw_action.h"
 #include "cJSON.h"
+#include "step_condition.h"
 
 #define ORCH_MAX_STEPS 128
 #define ORCH_POWEROFF_ID "-1"
@@ -23,7 +24,10 @@ typedef enum {
     STEP_ACT_BTHID,
     STEP_ACT_SWITCHED,
     STEP_ACT_STOP_SWITCHED,
-    STEP_ACT_INPUT_UNAVAILABLE
+    STEP_ACT_INPUT_UNAVAILABLE,
+    STEP_ACT_IF,         /* decides which of its two branches runs (docs/API.md 4.6c); sends nothing */
+    STEP_ACT_INPUT_STAYS /* the place of an input walk that the plan has no command for: the device is on that
+                          * input, but a step before it can change that (late_input) */
 } step_action_type_t;
 
 /* Who asked for a device-power job (3.13), for its Home Assistant steps (12.1, 12.4): a job is a
@@ -45,7 +49,10 @@ typedef struct {
     char transport[16];
     char plugin[64];
     char value[33]; /* STEP_VALUE_MAX (step_value.h): the step's fixed value (12.4), "" none */
-    char pronto_hex[512];
+    union {
+        char pronto_hex[512]; /* STEP_ACT_IR_PRONTO */
+        step_cond_t cond;     /* STEP_ACT_IF */
+    };
     uint8_t ir_ports;
     uint8_t ir_repeats;
     uint32_t delay_ms;
@@ -98,6 +105,17 @@ typedef struct {
      * on (their power steps' warm_ms), at least the wait's own warm_ms */
     uint8_t warmup;
     uint32_t warm_ms;
+    /* An If step and its branches follow each other in the queue, depth first: the If, its then steps, its
+     * else steps, each one level deeper. A decision takes the branch that runs one level up, to its If,
+     * and leaves the other one out (not_taken): it gives no wait, no event and no frame of its own. */
+    uint8_t level;     /* in how many If steps not decided yet the step is */
+    uint8_t branch;    /* STEP_BRANCH_*: in which branch of the innermost one */
+    uint8_t not_taken;
+    uint8_t if_nr;     /* STEP_ACT_IF: its place in its sequence (struct activity_step), from 1 */
+    uint32_t branch_ms[2]; /* on a tail: how long its then and its else steps take, without those of If steps in them */
+    /* the first step of an input walk whose place a step before it can change: the input it goes to
+     * (sr_input_key()), for the machine to work the walk out again when it gets there */
+    uint32_t late_input;
 } orch_step_t;
 
 /* orch_step_t.skip: the step is left out when the device state shows its result */
@@ -200,6 +218,11 @@ typedef struct {
     int tail;             /* a step after a Switched marker: numbered after the main steps */
     const char *device;   /* the step's device id and command, "" none (activity_step_file.h) */
     const char *command;
+    /* an If step (docs/API.md 10.9), result "decided" or "not_taken"; NULL for any other step */
+    const char *branch;    /* the branch that runs, or for "not_taken" the one that does not */
+    const char *condition; /* "true", "false", "unknown" */
+    const cJSON *read;     /* the states it was decided by */
+    int last_step;         /* "not_taken": the last number of that branch's steps, 0 none */
 } orch_frame_t;
 
 #ifdef __cplusplus
@@ -253,8 +276,19 @@ orch_state_t orch_get_state(void);
  * queued; a dry run does not check it), -1 on error.
  */
 #define ORCH_ERR_UNKNOWN_ACTIVITY (-4)
+/* ... or ORCH_ERR_SEQUENCE when the Hub cannot run a step of the activity's sequences
+ * (config_activity_problem()): nothing is sent or queued. Never for a power off. */
+#define ORCH_ERR_SEQUENCE (-7)
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
+#define ORCH_SEQUENCE_WHY 192
+/* Why ORCH_ERR_SEQUENCE: "startSequence[3]: unknown step type \"Loop\"", "" when there is nothing */
+void orch_sequence_problem(const char *activity_id, char *why, size_t len);
+
+/* The branch an If step of an activity's start sequence took, for Help's list: nr is its place in the
+ * sequence (struct activity_step.parent), cond its condition. The branch the running activity took, or, when
+ * the Hub has not decided it since it started, the one that Help would take now (*kept 0). */
+int orch_branch_of(const char *activity_id, int nr, const step_cond_t *cond, int *kept);
 
 /* Copies the activity id that waits for the next step boundary into buf; returns 1 when there
  * is one, 0 when the queue is empty (buf is then ""). */

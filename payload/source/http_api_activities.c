@@ -8,6 +8,7 @@
 #include "step_value.h"
 #include "net_device.h"
 #include "orchestrator.h"
+#include "orchestrator_queue.h"
 #include "hw_action.h"
 #include "ha_command.h"
 #include "ws_server.h"
@@ -26,6 +27,42 @@
 
 /* The longest a Test Live request runs (POST /api/activity-test-sequence) */
 #define TEST_LIVE_MAX_MS 300000
+
+#define STEP_WHY_SIZE 256
+
+/* step_list_fn, on a sequence that is saved: a fixed value must be one the command takes (12.4), and what
+ * completes each step and what its failure does must fit it (4.6) */
+static int list_check(cJSON *steps, const char *name, void *user) {
+    char *why = (char *)user;
+    int rc = hw_steps_value_check(steps, NULL, name, 1, why, STEP_WHY_SIZE) != 0 ||
+             hw_steps_contract_check(steps, NULL, name, why, STEP_WHY_SIZE) != 0 ||
+             config_steps_verify_check(steps, NULL, NULL, name, why, STEP_WHY_SIZE) != 0;
+    /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
+    hw_steps_drop_unused_values(steps, NULL);
+    return rc ? -1 : 0;
+}
+
+/* What a save refuses in a sequence, its If steps and their branches included: 0, or -1 and why */
+static int sequence_check(cJSON *steps, const char *seq, char why[STEP_WHY_SIZE]) {
+    if (config_sequence_problem(steps, seq, why, STEP_WHY_SIZE) != 0 ||
+        step_lists_each(steps, seq, list_check, why) != 0) return -1;
+    return orch_sequence_check(steps, seq, why, STEP_WHY_SIZE);
+}
+
+/* step_list_fn: the devices its steps send commands to, each once. Not one that only a condition names: the
+ * activity would switch it on. */
+static int list_devices(cJSON *steps, const char *name, void *user) {
+    cJSON *ids = (cJSON *)user;
+    const cJSON *st, *ex;
+    (void)name;
+    cJSON_ArrayForEach(st, steps) {
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "deviceId"));
+        int exists = step_is_if(st) || !id || !id[0] || strcmp(id, "0") == 0;
+        cJSON_ArrayForEach(ex, ids) exists = exists || (ex->valuestring && strcmp(ex->valuestring, id) == 0);
+        if (!exists) cJSON_AddItemToArray(ids, cJSON_CreateString(id));
+    }
+    return 0;
+}
 
 static cJSON *build_activity_steps_cjson(const char *seq_text) {
     cJSON *arr = cJSON_CreateArray();
@@ -145,6 +182,13 @@ static cJSON *plan_parse(const char *buf, const char **err) {
     return pj;
 }
 
+/* An activity with a step the Hub cannot run is not started (docs/API.md 4.3) */
+static void send_sequence_problem(int client_fd, const char *act_id) {
+    char why[ORCH_SEQUENCE_WHY];
+    orch_sequence_problem(act_id, why, sizeof(why));
+    send_json_error(client_fd, 409, why);
+}
+
 /* Answers a dry run of the switch to act_id (ORCH_POWEROFF_ID: a power off) with its plan */
 static void send_switch_plan(int client_fd, const char *act_id, const char *busy_msg) {
     char *preview = (char *)malloc(PLAN_JSON_MAX);
@@ -159,6 +203,7 @@ static void send_switch_plan(int client_fd, const char *act_id, const char *busy
     free(preview);
     if (pj) send_cjson_resp(client_fd, 200, pj);
     else if (rc == 0) send_json_error(client_fd, 500, err);
+    else if (rc == ORCH_ERR_SEQUENCE) send_sequence_problem(client_fd, act_id);
     else send_json_error(client_fd, 409, busy_msg);
     cJSON_Delete(pj);
 }
@@ -906,6 +951,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 cJSON_Delete(suc);
             } else if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) {
                 send_json_error(client_fd, 404, "Activity not found");
+            } else if (rc == ORCH_ERR_SEQUENCE) {
+                send_sequence_problem(client_fd, act_id);
             } else {
                 send_json_error(client_fd, 500, "Could not build the transition");
             }
@@ -1189,39 +1236,16 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 }
             }
             if (!dev_ids_provided && cJSON_GetArraySize(dev_ids_arr) == 0) {
-                cJSON *arrs[2] = { enter_steps, leave_steps };
-                for (int ai_idx = 0; ai_idx < 2; ai_idx++) {
-                    const cJSON *st = NULL;
-                    cJSON_ArrayForEach(st, arrs[ai_idx]) {
-                        const cJSON *did = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-                        if (did && cJSON_IsString(did) && did->valuestring[0] && strcmp(did->valuestring, "0") != 0) {
-                            int exists = 0;
-                            const cJSON *ex = NULL;
-                            cJSON_ArrayForEach(ex, dev_ids_arr) {
-                                if (ex->valuestring && strcmp(ex->valuestring, did->valuestring) == 0) { exists = 1; break; }
-                            }
-                            if (!exists) cJSON_AddItemToArray(dev_ids_arr, cJSON_CreateString(did->valuestring));
-                        }
-                    }
-                }
+                (void)step_lists_each(enter_steps, "startSequence", list_devices, dev_ids_arr);
+                (void)step_lists_each(leave_steps, "stopSequence", list_devices, dev_ids_arr);
             }
 
             /* a step on a Home Assistant slider or select that gives a fixed value must give one
              * the command takes (12.4 "Fixed values in bindings"); a step without one saves (the
              * editors write none, nor does the text form) and sends nothing at its turn */
-            char vwhy[256];
-            const char *vprob = NULL;
-            if (hw_steps_value_check(enter_steps, NULL, "startSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_value_check(leave_steps, NULL, "stopSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
-                /* and what completes each step, and what its failure does (4.2) */
-                hw_steps_contract_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0 ||
-                config_steps_verify_check(enter_steps, NULL, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                config_steps_verify_check(leave_steps, NULL, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
-                vprob = vwhy;
-            /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
-            hw_steps_drop_unused_values(enter_steps, NULL);
-            hw_steps_drop_unused_values(leave_steps, NULL);
+            char vwhy[STEP_WHY_SIZE];
+            const char *vprob = sequence_check(enter_steps, "startSequence", vwhy) != 0 ||
+                                sequence_check(leave_steps, "stopSequence", vwhy) != 0 ? vwhy : NULL;
             if (vprob) {
                 cJSON_Delete(dev_ids_arr);
                 cJSON_Delete(enter_steps);
@@ -1418,7 +1442,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
              * current catalog's, not only one it could offer as a save takes it): nothing runs */
             char vwhy[256];
             const char *vprob = (step_arr && cJSON_IsArray(step_arr) &&
-                                 hw_steps_value_check(step_arr, NULL, "steps", 0, vwhy, sizeof(vwhy)) != 0)
+                                 (no_if_steps(step_arr, "steps", vwhy, sizeof(vwhy)) != 0 ||
+                                  hw_steps_value_check(step_arr, NULL, "steps", 0, vwhy, sizeof(vwhy)) != 0))
                                     ? vwhy : NULL;
             if (vprob) {
                 if (step_arr != p_steps) cJSON_Delete(step_arr);
