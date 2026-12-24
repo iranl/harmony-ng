@@ -43,6 +43,7 @@ const en = {
     route_error: 'This screen could not be loaded.',
   },
   screen: {
+    combine_devices: 'Combine devices',
     device_settings: 'Device settings',
     activity_editor: 'Edit activity',
     activity_new: 'New activity',
@@ -101,6 +102,7 @@ const en = {
     },
     switched_at: 'Switched at {sec} s ({ms} ms)',
     end_at: 'All sent at {sec} s ({ms} ms)',
+    waits: 'Steps that wait for confirmation can take longer than shown.',
     phase_exit: 'Exit {name}',
     phase_power_off: 'Power off {name}',
     phase_power_on: 'Power on {name}',
@@ -593,6 +595,14 @@ const en = {
     enter_address: 'Enter an address',
   },
   commands: {
+    bt_modifiers: 'Modifiers',
+    bt_chord: 'Sends {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt and Win go with a keyboard key: a letter, digit, F-key, arrow or named key.',
+    bt_modifiers_none:
+      'This code takes no modifiers: media keys, PS3 keys and keyboard codes without a key name go out as they are.',
+    bt_modifiers_ps3: 'The host is a PlayStation 3: it gets no Ctrl, Shift, Alt or Win.',
+    bt_modifiers_media: 'The host has no keyboard page: it gets no Ctrl, Shift, Alt or Win.',
     new_macro: 'New sequence',
     edit_macro: 'Edit sequence',
     remove: 'Delete',
@@ -1081,6 +1091,57 @@ const en = {
     preset_apply: {
       one: 'Bind {count} key',
       other: 'Bind {count} keys',
+    },
+  },
+  favorites_import: {
+    open: 'Import channels',
+    title: 'Import channels',
+    message:
+      'Paste a channel list or pick a file. Each channel becomes a favourite that sends its number: a sequence “Channel <number>” of the device, saved on the Hub at once. The favourites themselves go to the Hub with “Save to the Hub”.',
+    list: 'Channel list',
+    list_hint:
+      'One channel a line: number, name and optionally an icon id (comma, semicolon or tab between). M3U playlists with tvg-chno also work.',
+    file: 'Or read a file (CSV, text, M3U)',
+    device: 'Device that tunes',
+    enter: 'Send {command} after the number',
+    mode: 'Favourites',
+    append: {
+      one: 'Add after the {count} present favourite',
+      other: 'Add after the {count} present favourites',
+    },
+    replace: 'Replace the present favourites',
+    preview: 'Channels found',
+    summary: {
+      one: '{count} channel to import, {skipped} skipped.',
+      other: '{count} channels to import, {skipped} skipped.',
+    },
+    no_number: 'Line {line}: no channel number',
+    too_long: 'Line {line}: too many digits for one sequence',
+    duplicate: 'Line {line}: listed before',
+    over_limit: 'Line {line}: past the 48 favourites',
+    name_taken: 'Line {line}: the device has a command of this name that is no sequence',
+    replaces: 'replaces the sequence of this name',
+    device_page:
+      'The sequences also show on the remote’s page of the device, unless that page has a list of its own.',
+    no_device: 'No device has the digit commands 0 to 9: add them to the channel device first.',
+    nothing: 'No channel in the list can be imported.',
+    submit: 'Import',
+    submit_count: { one: 'Import {count} channel', other: 'Import {count} channels' },
+    saving: 'Saving sequences: {done} of {total}',
+    failed: 'The import stopped after {done} sequences: {error}',
+    match_icons: 'Match icons from the online catalog',
+    match_icons_hint:
+      'Downloads the Harmony-NG icon catalog once. A channel without an icon gets the TV logo of its name, saved on the Hub as a custom icon.',
+    catalog_loading: 'Loading the icon catalog…',
+    catalog_failed: 'The icon catalog could not be loaded: {error}',
+    country: 'Prefer logos of',
+    country_any: 'Any country',
+    icons_found: 'Icons found for {count} of {total} channels.',
+    icon_match: 'icon: {name}',
+    icons_saving: 'Adding icons: {done} of {total}',
+    icons_missed: {
+      one: '{count} matched icon could not be added: the Hub’s icon room may be full.',
+      other: '{count} matched icons could not be added: the Hub’s icon room may be full.',
     },
   },
   screen_buttons: {
@@ -1613,6 +1674,8 @@ const en = {
     night_end: 'Night ends',
     theme: 'Theme',
     theme_on_remote: 'Set on remote',
+    theme_package: 'A package: if the remote does not have it, install it under “Themes and apps”.',
+    theme_package_old: 'Not built in: this remote can use it only if an older update installed it.',
     theme_classic: 'Classic',
     theme_dark: 'Dark',
     theme_light: 'Light',
@@ -1911,6 +1974,10 @@ const en = {
     power_off_failed: 'Could not turn off: {error}',
     cancel_failed: 'Could not cancel: {error}',
     resend_failed: 'Could not send again: {error}',
+    restart: 'Restart',
+    restart_title: 'Restart {name}?',
+    restart_message: 'Its start sequence is sent again, without turning anything off first.',
+    restart_failed: 'Could not restart: {error}',
     sleep_timer: 'Sleep timer',
     sleep_left: {
       one: 'Off in {count} minute',
@@ -2355,6 +2422,51 @@ const en = {
     wait_after: 'Wait after (ms)',
     delay_ms: 'Wait (ms)',
     switched_note: 'The activity counts as started here; the steps after it run in the background.',
+    rules: 'When it is done, and if it fails',
+    done_when: 'The step is done',
+    done_sent: 'Once the command is sent',
+    done_acked: 'Once the device confirms it',
+    done_verified: 'Once the device’s state shows it',
+    done_acked_hint:
+      'The next step waits for the answer, 20 seconds at most. Without an answer the sequence goes on.',
+    done_acked_never: 'Nothing confirms this command: choose “Once the command is sent”.',
+    done_no_answer: 'Nothing confirms this command: the Hub only knows whether it could send it.',
+    done_verified_hint:
+      'The next step waits for it. If the state still shows something else when the time is over, the step has failed; if nobody knows the state, the sequence goes on.',
+    done_verified_never: 'The device’s state cannot show this: choose “Once the command is sent”.',
+    done_no_state:
+      'The Hub does not know this device’s state. To wait for it, set “Where its state comes from” in the device’s settings.',
+    done_no_state_ha: 'Home Assistant gives no state for this device, so no step can wait for it.',
+    state_shows: 'Its state shows',
+    state_input: 'Input {input}',
+    state_link: 'Bluetooth link open',
+    state_never: 'The device’s state never shows this after this command: choose another one.',
+    state_seconds: 'For at most (seconds)',
+    state_seconds_hint: 'A network check or Home Assistant can notice a change some seconds late.',
+    if_it_fails: 'If it fails',
+    fail_go_on: 'Go on with the next step',
+    fail_retry: 'Send it once more',
+    fail_abort: 'Stop there',
+    fail_ask: 'Ask me',
+    fail_retry_hint: 'Sent again after a second. If that fails too, the sequence goes on.',
+    fail_retry_state: 'Sent again only when the device’s state shows that it did not switch.',
+    fail_retry_early:
+      'This step also has to wait for more than 45 seconds: until then the state can be the old one.',
+    fail_retry_never:
+      'The Hub does not send this command twice, as that could do harm: the sequence goes on.',
+    fail_abort_hint: 'The steps left are not sent, and the Hub stays in the activity it was in.',
+    fail_abort_background:
+      'The background steps left are not sent, except those that turn a device on or off.',
+    fail_ask_hint:
+      'The app cannot ask yet: without an answer the sequence goes on, after a minute at most.',
+    fail_late:
+      'A refusal that comes after the step is not noticed, unless the step is done “Once the device confirms it”.',
+    rule_acked: 'Waits for confirmation',
+    rule_verified: 'Waits for the device’s state',
+    rule_verified_for: 'Waits for the state “{state}”',
+    rule_retry: 'Sent again if it fails',
+    rule_ask: 'Asks if it fails',
+    rule_abort: 'Stops if it fails',
     step_up: 'Move step {position} up',
     step_down: 'Move step {position} down',
     step_delete: 'Delete step {position}',
@@ -2373,6 +2485,10 @@ const en = {
     problem_step_command_unknown: '{sequence}, step {step}: {device} has no command {command}.',
     problem_step_device_outside:
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
+    problem_step_unconfirmed:
+      '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
+    problem_step_unverified:
+      '{sequence}, step {step}: the state of {device} cannot show what the step waits for. Choose something else.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',
@@ -3303,6 +3419,7 @@ const en = {
     saved: 'Mappings saved on the Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Make several devices into one',
     title: 'Tools',
     lab_subtitle: "Send some of a device's commands one after another",
     capture_subtitle: 'See the infrared codes the Hub receives',
@@ -3365,6 +3482,35 @@ const en = {
     copy: 'Copy',
     copied: 'Timings copied',
     copy_failed: 'Could not copy the timings',
+  },
+  combine: {
+    intro:
+      'Make two or more devices into one device that sends each command its own way: infrared, Bluetooth, network or plugin. Activities, remote keys, favorites and layouts move to it, and the old devices are deleted.',
+    backup_first:
+      'Download a full backup first: the old devices cannot be brought back without it.',
+    backup_done: 'Backup downloaded. Keep the file private: it holds passwords and keys.',
+    backup: 'Download a full backup',
+    devices: 'Devices to combine',
+    order_note:
+      'Tick 2 to {max} devices. The first one ticked leads: its delays and settings stay. Each device keeps its own power commands and inputs.',
+    name: 'Name of the new device',
+    name_long: 'The name is too long.',
+    refused: 'The Hub refused: {error}. Nothing was changed.',
+    preview: 'Preview',
+    combine: 'Combine',
+    preview_title: 'What will change',
+    new_device: '{commands} commands · {transports}',
+    moves: 'Activities: {activities} · Other devices: {devices} · Remote maps and layouts: {maps}',
+    renamed: '“{from}” becomes “{to}”',
+    confirm_title: { one: 'Combine {count} device?', other: 'Combine {count} devices?' },
+    confirm_message:
+      '{names} become one device and are deleted. Without the backup this cannot be undone.',
+    done: '{name} is ready.',
+    unknown:
+      'The Hub did not answer: {error}. It may have combined the devices: check the device list before you try again.',
+    input_renamed: 'Input “{from}” becomes “{to}”',
+    input_steps: 'Activities where an input becomes a start step: {count}',
+    power_steps: 'Activities that get power steps for the other devices: {count}',
   },
   usb: {
     title: 'USB storage',

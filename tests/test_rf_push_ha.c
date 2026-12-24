@@ -459,6 +459,7 @@ int main(void) {
           "HA value: the page changed since the push: refused");
     run_push();
     h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+    CHECK(h && h->p[1] == RF_HA_DEV_OWN_ORDER, "screen_buttons: the page keeps the order chosen on the Hub");
     CHECK(h && h->p[2] == 3 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
           fields_of(h) == RF_HA_FIELD_LEVEL,
           "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value 0");
@@ -535,6 +536,8 @@ int main(void) {
         CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && e && e->p[0] == 0 && e->p[2] == 0 &&
               ha_text(1, RF_HA_TEXT_GROUP, 0, 0, 0, txt, sizeof(txt)) == 1,
               "an empty page: one RF_MSG_HA_DEVICE with no kinds, the group still follows");
+        CHECK(e && f1 && f2 && e->p[1] == RF_HA_DEV_OWN_ORDER && f1->p[1] == 0 && f2->p[1] == 0,
+              "the order flag is the device's own: set on the empty list, not on the page without one");
         CHECK(f1 && f2 && f1->p[0] == 2 && f1->p[2] == 24 && f1->p[15] == 0 && f2->p[0] == 2 && f2->p[2] == 6 &&
               f2->p[15] == 24, "30 commands: two RF_MSG_HA_DEVICE, 24 from 0 and 6 from 24");
         CHECK(f1 && kind_at(f1, 1) == RF_HA_KIND_NOT_SENDABLE && kind_at(f1, 2) == RF_HA_KIND_BUTTON &&
@@ -545,6 +548,22 @@ int main(void) {
         CHECK(value_frame("5", 25, RF_HA_KIND_SLIDER, 300, "C25") == RF_HA_VALUE_SENT && strcmp(s_value, "0.3") == 0 &&
               value_frame("5", 1, RF_HA_KIND_SLIDER, 300, "C1") == RF_HA_VALUE_NO_COMMAND,
               "HA value: command 25 is sent, the one not exported refused");
+
+        /* a list of 30: the order flag is in both frames */
+        char *m = malloc(8192);
+        strcpy(m, "{\"activities\": {}, \"devices\": {\"5\": {\"screen_buttons\": [");
+        for (int i = 0; i < 30; i++)
+            sprintf(m + strlen(m), "%s{\"label\": \"C%d\", \"command\": \"C%d\"}", i ? "," : "", 29 - i, 29 - i);
+        strcat(m, "]}}}");
+        write_file("/data/harmony/remote_slot1_map.json", m);
+        free(m);
+        run_push();
+        int own_order = 0;
+        for (int i = 0; i < count_type(1, RF_MSG_HA_DEVICE); i++) {
+            const frame_t *fr = nth_type(1, RF_MSG_HA_DEVICE, i);
+            if (fr->p[1] == RF_HA_DEV_OWN_ORDER && (fr->p[15] == 0 ? fr->p[2] == 24 : fr->p[15] == 24 && fr->p[2] == 6)) own_order++;
+        }
+        CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && own_order == 2, "a list of 30: the order flag in both of its frames");
     }
 
     /* the 255 frame budget: 24 HomeAssistant devices, 4 commands with a 61-byte label (4 frames

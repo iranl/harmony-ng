@@ -30,8 +30,10 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_hold
 mkdir -p "$BUILD_DIR/orch_trace/data"
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -Wl,--wrap=sendto -Wl,--wrap=run_bt_saved_script -Wl,--wrap=rename -Wl,--wrap=unlink -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/test_orch_trace.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_trace" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_trace" "$SCRIPT_DIR/fixtures/orch_trace"
-# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel (orchestrator.c)
+# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel, restart, power off while off (orchestrator.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# A power off while off (#534): the discrete power offs it sends again (orchestrator_queue.c)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_off_resend" "$SCRIPT_DIR/test_orch_off_resend.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_orch_off_resend"
 # A transition that takes over from another one, from a waiting tail or from a device-power job: the plan is built from the devices that are on (orchestrator.c with the real orchestrator_queue.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_takeover" "$SCRIPT_DIR/test_orch_takeover.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_takeover"
 # The same with the discrete commands left out too when the state shows their result (orchestrator_queue.c)

@@ -1,12 +1,13 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { HubHttpClient } from '../../../lib/services/http';
-import type { RemoteSlotMap } from '../../../lib/services/types';
+import type { Device, RemoteSlotMap } from '../../../lib/services/types';
 import { customIconsFixture, iconNamesFixture } from '../../../test/fixtures/icons';
 import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
 import { pickCommand } from '../../../test/pick-command';
+import { channelSteps } from './favorites-import';
 import { withScreenButtons, type ScreenButton, type ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonList from './ScreenButtonList.svelte';
 
@@ -25,7 +26,7 @@ const iconHttp = {
   getBlob: vi.fn(),
 } as unknown as HubHttpClient;
 
-function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
+function setup(at: ScreenButtonsAt, buttons?: ScreenButton[], shown: Device[] = devices) {
   const state = $state<{ map: RemoteSlotMap }>({
     map: {
       activities: buttons
@@ -48,8 +49,8 @@ function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
         state.map = next;
       },
       at,
-      devices,
-      names: { activities: [movieActivity], devices },
+      devices: shown,
+      names: { activities: [movieActivity], devices: shown },
       deviceId: receiver.id,
       onmultipress,
       iconHttp,
@@ -397,6 +398,58 @@ describe('ScreenButtonList', () => {
     expect(stored()).toEqual([{ label: 'Sleep timer', action: 'sleep_timer', minutes: 30 }]);
     expect(state.map.activities[movieActivity.id]).toMatchObject({ favoritesEnabled: true });
     expect(screen.getByRole('switch', { name: 'Show the favourites grid' })).toBeChecked();
+  });
+
+  it('offers the channel import on the favourites only', async () => {
+    setup(movie);
+    expect(screen.queryByRole('button', { name: 'Import channels' })).toBeNull();
+  });
+
+  it('opens the channel import from the favourites', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    setup(favorites);
+    await userEvent.click(screen.getByRole('button', { name: 'Import channels' }));
+    // no fixture device has the digit commands
+    expect(within(sheet()).getByText(/No device has the digit commands/)).toBeInTheDocument();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts the imported channels into the favourites, from the number pad device', async () => {
+    const digits = Array.from({ length: 10 }, (_, d) => ({ name: `Number${d}`, id: `n${d}` }));
+    // the channel's sequence is there already: nothing is saved on the Hub
+    const box: Device = {
+      id: '70',
+      name: 'Cable Box',
+      type: 'IR',
+      commands: [
+        ...digits,
+        {
+          name: 'Channel 1',
+          id: 'c1',
+          transport: 'macro',
+          macroSteps: channelSteps('1', digits, null),
+        },
+      ],
+    };
+    const other: Device = { ...box, id: '71', name: 'Satellite', commands: digits };
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    const { state, stored } = setup(favorites, [mute], [...devices, other, box]);
+    state.map = {
+      ...state.map,
+      activities: {
+        [movieActivity.id]: { favorites: [mute], numpadDevice: box.id },
+      },
+    };
+    await userEvent.click(await screen.findByRole('button', { name: 'Import channels' }));
+    expect(within(sheet()).getByLabelText('Device that tunes')).toHaveTextContent('Cable Box');
+    await userEvent.type(within(sheet()).getByLabelText('Channel list'), '1,One');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Import 1 channel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(stored()).toEqual([
+      mute,
+      { label: 'One', deviceId: '70', command: 'Channel 1', commandId: 'c1', transport: 'macro' },
+    ]);
   });
 
   it('says under the favourites when the slot may have more than one push sends', async () => {

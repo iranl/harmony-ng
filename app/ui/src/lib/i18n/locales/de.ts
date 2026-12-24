@@ -32,6 +32,7 @@ const de: Catalog = {
     route_error: 'Dieser Bildschirm konnte nicht geladen werden.',
   },
   screen: {
+    combine_devices: 'Geräte kombinieren',
     device_settings: 'Geräteeinstellungen',
     activity_editor: 'Aktion bearbeiten',
     activity_new: 'Neue Aktion',
@@ -90,6 +91,7 @@ const de: Catalog = {
     },
     switched_at: 'Gewechselt nach {sec} s ({ms} ms)',
     end_at: 'Alles gesendet nach {sec} s ({ms} ms)',
+    waits: 'Schritte, die auf eine Bestätigung warten, können länger dauern als angezeigt.',
     phase_exit: '{name} verlassen',
     phase_power_off: '{name} ausschalten',
     phase_power_on: '{name} einschalten',
@@ -596,6 +598,16 @@ const de: Catalog = {
     enter_address: 'Adresse eingeben',
   },
   commands: {
+    bt_modifiers: 'Sondertasten',
+    bt_chord: 'Sendet {chord}',
+    bt_modifiers_hint:
+      'Strg, Umschalt, Alt und Win gehen mit einer Tastaturtaste: Buchstabe, Ziffer, F-Taste, Pfeil oder benannte Taste.',
+    bt_modifiers_none:
+      'Dieser Code nimmt keine Sondertasten: Medientasten, PS3-Tasten und Tastaturcodes ohne Tastennamen gehen unverändert hinaus.',
+    bt_modifiers_ps3:
+      'Der Host ist eine PlayStation 3: Er erhält kein Strg, Umschalt, Alt oder Win.',
+    bt_modifiers_media:
+      'Der Host hat keine Tastaturseite: Er erhält kein Strg, Umschalt, Alt oder Win.',
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
     remove: 'Löschen',
@@ -1106,6 +1118,58 @@ const de: Catalog = {
     preset_apply: {
       one: '{count} Taste belegen',
       other: '{count} Tasten belegen',
+    },
+  },
+  favorites_import: {
+    open: 'Sender importieren',
+    title: 'Sender importieren',
+    message:
+      'Füge eine Senderliste ein oder wähle eine Datei. Jeder Sender wird ein Favorit, der seine Nummer sendet: eine Sequenz „Channel <Nummer>“ des Geräts, sofort auf dem Hub gespeichert. Die Favoriten selbst kommen mit „Auf dem Hub speichern“ auf den Hub.',
+    list: 'Senderliste',
+    list_hint:
+      'Ein Sender pro Zeile: Nummer, Name und optional eine Symbol-ID (dazwischen Komma, Semikolon oder Tab). M3U-Playlists mit tvg-chno gehen auch.',
+    file: 'Oder eine Datei lesen (CSV, Text, M3U)',
+    device: 'Gerät, das umschaltet',
+    enter: 'Nach der Nummer {command} senden',
+    mode: 'Favoriten',
+    append: {
+      one: 'Nach dem {count} vorhandenen Favoriten anfügen',
+      other: 'Nach den {count} vorhandenen Favoriten anfügen',
+    },
+    replace: 'Vorhandene Favoriten ersetzen',
+    preview: 'Gefundene Sender',
+    summary: {
+      one: '{count} Sender zum Importieren, {skipped} übersprungen.',
+      other: '{count} Sender zum Importieren, {skipped} übersprungen.',
+    },
+    no_number: 'Zeile {line}: keine Sendernummer',
+    too_long: 'Zeile {line}: zu viele Ziffern für eine Sequenz',
+    duplicate: 'Zeile {line}: schon aufgeführt',
+    over_limit: 'Zeile {line}: über 48 Favoriten',
+    name_taken: 'Zeile {line}: Das Gerät hat einen Befehl dieses Namens, der keine Sequenz ist',
+    replaces: 'ersetzt die Sequenz dieses Namens',
+    device_page:
+      'Die Sequenzen erscheinen auch auf der Seite des Geräts auf der Fernbedienung, außer diese Seite hat eine eigene Liste.',
+    no_device: 'Kein Gerät hat die Ziffernbefehle 0 bis 9: füge sie zuerst dem Sendergerät hinzu.',
+    nothing: 'Kein Sender der Liste kann importiert werden.',
+    submit: 'Importieren',
+    submit_count: { one: '{count} Sender importieren', other: '{count} Sender importieren' },
+    saving: 'Sequenzen werden gespeichert: {done} von {total}',
+    failed: 'Der Import brach nach {done} Sequenzen ab: {error}',
+    match_icons: 'Symbole aus dem Online-Katalog zuordnen',
+    match_icons_hint:
+      'Lädt den Harmony-NG-Symbolkatalog einmal herunter. Ein Sender ohne Symbol bekommt das TV-Logo seines Namens, auf dem Hub als eigenes Symbol gespeichert.',
+    catalog_loading: 'Symbolkatalog wird geladen…',
+    catalog_failed: 'Der Symbolkatalog konnte nicht geladen werden: {error}',
+    country: 'Logos bevorzugen aus',
+    country_any: 'Jedes Land',
+    icons_found: 'Symbole für {count} von {total} Sendern gefunden.',
+    icon_match: 'Symbol: {name}',
+    icons_saving: 'Symbole werden hinzugefügt: {done} von {total}',
+    icons_missed: {
+      one: '{count} gefundenes Symbol konnte nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
+      other:
+        '{count} gefundene Symbole konnten nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
     },
   },
   screen_buttons: {
@@ -1666,6 +1730,10 @@ const de: Catalog = {
     night_end: 'Nacht endet',
     theme: 'Design',
     theme_on_remote: 'Auf der Fernbedienung festgelegt',
+    theme_package:
+      'Ein Paket: Fehlt es auf der Fernbedienung, unter „Designs und Apps“ installieren.',
+    theme_package_old:
+      'Nicht eingebaut: Diese Fernbedienung kann es nur nutzen, wenn ein älteres Update es installiert hat.',
     theme_classic: 'Klassisch',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
@@ -1972,6 +2040,10 @@ const de: Catalog = {
     power_off_failed: 'Ausschalten fehlgeschlagen: {error}',
     cancel_failed: 'Abbrechen fehlgeschlagen: {error}',
     resend_failed: 'Erneutes Senden fehlgeschlagen: {error}',
+    restart: 'Neu starten',
+    restart_title: '{name} neu starten?',
+    restart_message: 'Die Startsequenz wird erneut gesendet, ohne vorher etwas auszuschalten.',
+    restart_failed: 'Neustart nicht möglich: {error}',
     sleep_timer: 'Sleep-Timer',
     sleep_left: {
       one: 'Aus in {count} Minute',
@@ -2426,6 +2498,57 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    rules: 'Wann er fertig ist und was bei einem Fehler passiert',
+    done_when: 'Der Schritt ist fertig',
+    done_sent: 'Sobald der Befehl gesendet ist',
+    done_acked: 'Sobald das Gerät ihn bestätigt',
+    done_verified: 'Sobald der Zustand des Geräts es zeigt',
+    done_acked_hint:
+      'Der nächste Schritt wartet auf die Antwort, höchstens 20 Sekunden. Ohne Antwort geht die Sequenz weiter.',
+    done_acked_never: 'Nichts bestätigt diesen Befehl: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_answer: 'Nichts bestätigt diesen Befehl: Der Hub weiß nur, ob er ihn senden konnte.',
+    done_verified_hint:
+      'Der nächste Schritt wartet darauf. Zeigt der Zustand nach Ablauf der Zeit noch etwas anderes, ist der Schritt fehlgeschlagen; ist er unbekannt, geht die Sequenz weiter.',
+    done_verified_never:
+      'Der Zustand des Geräts kann das nicht zeigen: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_state:
+      'Der Hub kennt den Zustand dieses Geräts nicht. Um darauf zu warten, „Woher sein Zustand kommt“ in den Einstellungen des Geräts festlegen.',
+    done_no_state_ha:
+      'Home Assistant liefert für dieses Gerät keinen Zustand, daher kann kein Schritt darauf warten.',
+    state_shows: 'Sein Zustand zeigt',
+    state_input: 'Eingang {input}',
+    state_link: 'Bluetooth-Verbindung offen',
+    state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
+    state_seconds: 'Höchstens (Sekunden)',
+    state_seconds_hint:
+      'Eine Netzwerkprüfung oder Home Assistant kann eine Änderung einige Sekunden später bemerken.',
+    if_it_fails: 'Bei einem Fehler',
+    fail_go_on: 'Mit dem nächsten Schritt weitermachen',
+    fail_retry: 'Noch einmal senden',
+    fail_abort: 'Dort anhalten',
+    fail_ask: 'Mich fragen',
+    fail_retry_hint:
+      'Wird nach einer Sekunde erneut gesendet. Schlägt auch das fehl, geht die Sequenz weiter.',
+    fail_retry_state:
+      'Wird nur erneut gesendet, wenn der Zustand des Geräts zeigt, dass es nicht umgeschaltet hat.',
+    fail_retry_early:
+      'Dieser Schritt muss außerdem länger als 45 Sekunden warten: Bis dahin kann der Zustand noch der alte sein.',
+    fail_retry_never:
+      'Der Hub sendet diesen Befehl nicht zweimal, weil das schaden könnte: Die Sequenz geht weiter.',
+    fail_abort_hint:
+      'Die übrigen Schritte werden nicht gesendet, und der Hub bleibt in der bisherigen Aktion.',
+    fail_abort_background:
+      'Die übrigen Schritte im Hintergrund werden nicht gesendet, außer denen, die ein Gerät ein- oder ausschalten.',
+    fail_ask_hint:
+      'Die App kann noch nicht fragen: Ohne Antwort geht die Sequenz weiter, nach höchstens einer Minute.',
+    fail_late:
+      'Eine Ablehnung nach dem Ende des Schritts wird nicht bemerkt, außer der Schritt ist erst fertig, „Sobald das Gerät ihn bestätigt“.',
+    rule_acked: 'Wartet auf Bestätigung',
+    rule_verified: 'Wartet auf den Zustand des Geräts',
+    rule_verified_for: 'Wartet auf den Zustand „{state}“',
+    rule_retry: 'Bei Fehler erneut gesendet',
+    rule_ask: 'Fragt bei Fehler',
+    rule_abort: 'Hält bei Fehler an',
     step_up: 'Schritt {position} nach oben',
     step_down: 'Schritt {position} nach unten',
     step_delete: 'Schritt {position} löschen',
@@ -2446,6 +2569,10 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: {device} hat keinen Befehl {command}.',
     problem_step_device_outside:
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
+    problem_step_unconfirmed:
+      '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
+    problem_step_unverified:
+      '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',
@@ -3408,6 +3535,7 @@ const de: Catalog = {
     saved: 'Belegung auf dem Hub gespeichert.',
   },
   ir_tools: {
+    combine_subtitle: 'Mehrere Geräte zu einem machen',
     title: 'Werkzeuge',
     lab_subtitle: 'Einige Befehle eines Geräts nacheinander senden',
     capture_subtitle: 'Die Infrarotcodes sehen, die der Hub empfängt',
@@ -3472,6 +3600,37 @@ const de: Catalog = {
     copy: 'Kopieren',
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
+  },
+  combine: {
+    intro:
+      'Mache aus zwei oder mehr Geräten ein Gerät, das jeden Befehl auf seinem eigenen Weg sendet: Infrarot, Bluetooth, Netzwerk oder Plugin. Aktivitäten, Fernbedienungstasten, Favoriten und Layouts wechseln zu ihm, und die alten Geräte werden gelöscht.',
+    backup_first:
+      'Lade zuerst eine vollständige Sicherung herunter: Ohne sie lassen sich die alten Geräte nicht zurückholen.',
+    backup_done:
+      'Sicherung heruntergeladen. Halte die Datei privat: Sie enthält Passwörter und Schlüssel.',
+    backup: 'Vollständige Sicherung herunterladen',
+    devices: 'Zu kombinierende Geräte',
+    order_note:
+      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen und Einstellungen bleiben. Jedes Gerät behält seine Einschaltbefehle und Eingänge.',
+    name: 'Name des neuen Geräts',
+    name_long: 'Der Name ist zu lang.',
+    refused: 'Der Hub hat abgelehnt: {error}. Es wurde nichts geändert.',
+    preview: 'Vorschau',
+    combine: 'Kombinieren',
+    preview_title: 'Was sich ändert',
+    new_device: '{commands} Befehle · {transports}',
+    moves:
+      'Aktivitäten: {activities} · Andere Geräte: {devices} · Tastenbelegungen und Layouts: {maps}',
+    renamed: '„{from}“ wird zu „{to}“',
+    confirm_title: { one: '{count} Gerät kombinieren?', other: '{count} Geräte kombinieren?' },
+    confirm_message:
+      '{names} werden zu einem Gerät und gelöscht. Ohne die Sicherung lässt sich das nicht rückgängig machen.',
+    done: '{name} ist bereit.',
+    unknown:
+      'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
+    input_renamed: 'Eingang „{from}“ wird zu „{to}“',
+    input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
+    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
   },
   usb: {
     title: 'USB-Speicher',

@@ -15,6 +15,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ class FakeRemote:
         self.mv_fails = set(mv_fails)
         self.commands: list[str] = []
 
-    def run_cmd(self, cmd):
+    def run_cmd(self, cmd, retry=True):
         tool = cmd[0]
         if tool == "scp":
             src, dst = cmd[-2], cmd[-1].split(":", 1)[1]
@@ -62,13 +63,17 @@ class FakeRemote:
             return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
         if line == "uname -r":
             return subprocess.CompletedProcess(cmd, 0, self.release + "\n", "")
-        m = re.match(r"chmod \S+ (\S+)\.new.*mv -f \S+ (\S+)", line)
+        # the move into place: a .new that is there is moved, one already moved is not looked for again
+        m = re.search(r"chmod \S+ (\S+)\.new.*mv -f \S+ ([^\s;]+)", line)
         if m:
             final = m.group(2)
             tmp = final + ".new"
-            if pathlib.PurePosixPath(final).name in self.mv_fails or tmp not in self.files:
-                return subprocess.CompletedProcess(cmd, 1, "", "mv: No space left on device")
-            self.files[final] = self.files.pop(tmp)
+            if tmp in self.files:
+                if pathlib.PurePosixPath(final).name in self.mv_fails:
+                    return subprocess.CompletedProcess(cmd, 1, "", "mv: No space left on device")
+                self.files[final] = self.files.pop(tmp)
+            if final not in self.files:
+                return subprocess.CompletedProcess(cmd, 1, "", f"md5sum: {final}: No such file or directory")
             out = f"{hashlib.md5(self.files[final]).hexdigest()}  {final}\n" if "md5sum" in line else ""
             return subprocess.CompletedProcess(cmd, 0, out, "")
         if "init.sh stop" in line:
@@ -146,7 +151,7 @@ class DeployRemoteFailures(unittest.TestCase):
     def test_failed_finalization_preserves_hold_and_does_not_restart(self):
         remote = FakeRemote()
         original = remote.run_cmd
-        def fail_finalize(cmd):
+        def fail_finalize(cmd, retry=True):
             if "chmod 755 /data/remote_*" in cmd[-1]:
                 return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
             return original(cmd)
@@ -159,13 +164,32 @@ class DeployRemoteFailures(unittest.TestCase):
     def test_failed_hold_release_does_not_start_ui(self):
         remote = FakeRemote()
         original = remote.run_cmd
-        def fail_release(cmd):
+        def fail_release(cmd, retry=True):
             if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in cmd[-1]:
                 return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
             return original(cmd)
         remote.run_cmd = fail_release
         code, out = self.deploy(remote)
         self.assertNotEqual(code, 0, out)
+        self.assertFalse(remote.restarted)
+
+    def test_link_gone_stops_at_the_first_file(self):
+        """A file that still fails on the link after its wait ends the deploy: the others would each
+        wait in turn"""
+        remote = FakeRemote(scp_fails={"remote_ui", "remote_sync", "init.sh", "rcS.local"})
+        mod, original = self.mod, remote.run_cmd
+        tried = []
+
+        def gone(cmd, retry=True):
+            if cmd[0] == "scp":
+                tried.append(cmd)
+                mod.link_lost = True
+            return original(cmd, retry)
+        remote.run_cmd = gone
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(len(tried), 1)
+        self.assertIn("the link to the remote is gone", out)
         self.assertFalse(remote.restarted)
 
     def test_install_step_fails(self):
@@ -244,6 +268,127 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertFalse(self.mod.kernel_too_old("", "v4"))
 
 
+class LinkDrops(unittest.TestCase):
+    """run_cmd: an ssh or scp that the remote's USB link broke runs again (#1114)"""
+
+    def setUp(self):
+        self.mod = load_tool()
+
+    def run_with(self, cmd, results, **kw):
+        calls = []
+
+        def fake_run(c, **_):
+            calls.append(c)
+            return results.pop(0)
+
+        with mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(self.mod.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stderr(io.StringIO()):
+            return self.mod.run_cmd(cmd, **kw), calls
+
+    def test_ssh_login_on_a_dropped_link_runs_again(self):
+        timed_out = subprocess.CompletedProcess([], 255, "", "ssh: connect to host 192.168.2.1 port 22: Connection timed out")
+        res, calls = self.run_with(["ssh", "root@192.168.2.1", "uname -a"],
+                                   [timed_out, subprocess.CompletedProcess([], 0, "Linux\n", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+
+    def test_scp_lost_connection_runs_again(self):
+        lost = subprocess.CompletedProcess([], 1, "", "scp: lost connection")
+        res, calls = self.run_with(["scp", "a", "root@192.168.2.1:/data/a.new"],
+                                   [lost, subprocess.CompletedProcess([], 0, "", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+
+    def test_other_failures_once(self):
+        for cmd, failure in ((["ssh", "t", "md5sum x"], subprocess.CompletedProcess([], 1, "", "Connection refused")),
+                             (["ssh", "t", "x"], subprocess.CompletedProcess([], 255, "", "Permission denied (publickey).")),
+                             (["scp", "a", "t:b"], subprocess.CompletedProcess([], 1, "", "No space left on device"))):
+            with self.subTest(cmd=cmd):
+                res, calls = self.run_with(cmd, [failure])
+                self.assertEqual(len(calls), 1)
+
+    def test_restart_once(self):
+        timed_out = subprocess.CompletedProcess([], 255, "", "Connection timed out")
+        res, calls = self.run_with(["ssh", "t", "init.sh stop"], [timed_out], retry=False)
+        self.assertEqual((res.returncode, len(calls)), (255, 1))
+
+    def test_restart_tried_again_only_when_it_never_connected(self):
+        never = subprocess.CompletedProcess([], 255, "", "ssh: connect to host 192.168.2.1 port 22: Connection timed out")
+        res, calls = self.run_with(["ssh", "t", "init.sh stop"],
+                                   [never, subprocess.CompletedProcess([], 0, "RESTARTING\n", "")], retry="connect")
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+        for cut in ("client_loop: send disconnect: Broken pipe", ""):
+            with self.subTest(stderr=cut):
+                res, calls = self.run_with(["ssh", "t", "init.sh stop"],
+                                           [subprocess.CompletedProcess([], 255, "", cut)], retry="connect")
+                self.assertEqual((res.returncode, len(calls)), (255, 1))
+
+    def test_silent_drop_runs_again(self):
+        """At LogLevel=ERROR ssh says nothing when its keepalive ends a silent link: exit 255 alone"""
+        res, calls = self.run_with(["ssh", "t", "md5sum x"], [subprocess.CompletedProcess([], 255, "", ""),
+                                                             subprocess.CompletedProcess([], 0, "x\n", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+
+    def test_link_gone_later_steps_do_not_wait(self):
+        self.mod.LINK_WAIT = 0.05
+        silent = subprocess.CompletedProcess([], 255, "", "")
+        res, calls = self.run_with(["ssh", "t", "x"], [silent] * 50)
+        self.assertGreater(len(calls), 1)
+        self.assertTrue(self.mod.link_lost)
+        res, calls = self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "lost connection")])
+        self.assertEqual(len(calls), 1)
+
+    def test_link_back_waits_again(self):
+        """A step that may fail used up its wait, then the link came back: later drops wait again"""
+        self.mod.LINK_WAIT = 0.05
+        silent = subprocess.CompletedProcess([], 255, "", "")
+        self.run_with(["ssh", "t", "md5sum x"], [silent] * 50)
+        self.assertTrue(self.mod.link_lost)
+        res, calls = self.run_with(["ssh", "t", "x"], [subprocess.CompletedProcess([], 0, "", "")])
+        self.assertFalse(self.mod.link_lost)
+        self.mod.LINK_WAIT = 30
+        res, calls = self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "lost connection"),
+                                                         subprocess.CompletedProcess([], 0, "", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+        # a failure that is not the link also shows the link works
+        self.mod.LINK_WAIT = 0.05
+        self.run_with(["ssh", "t", "x"], [silent] * 50)
+        self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "No space left on device")])
+        self.assertFalse(self.mod.link_lost)
+
+    def test_first_probe_short_wait(self):
+        self.assertLess(self.mod.FIRST_LINK_WAIT, self.mod.LINK_WAIT)
+
+    def test_move_into_place_safe_to_repeat(self):
+        """The link drops after the move ran, and run_cmd runs it again: the real command, with the local
+        sh in a folder standing in for /data, must still find the file in place"""
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        src = d / "remote_ui"
+        src.write_bytes(b"ui")
+        final = d / "data_remote_ui"
+        runs = []
+        real_run = subprocess.run   # the patch below replaces it in the one subprocess module
+
+        def remote(cmd, **_):
+            if cmd[0] == "scp":
+                shutil.copy(cmd[-2], cmd[-1].split(":", 1)[1])
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            res = real_run(["sh", "-c", cmd[-1]], capture_output=True, text=True)
+            runs.append(res.returncode)
+            if len(runs) == 1:   # it ran, then the link dropped
+                return subprocess.CompletedProcess(cmd, 255, "", "client_loop: send disconnect: Broken pipe")
+            return res
+
+        with mock.patch.object(self.mod.subprocess, "run", side_effect=remote), \
+             mock.patch.object(self.mod.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            got = self.mod.deploy_file_if_changed(src, str(final), "t", [], [], {})
+        self.assertEqual(got, self.mod.INSTALLED)
+        self.assertEqual(runs, [0, 0])
+        self.assertEqual(final.read_bytes(), b"ui")
+        self.assertFalse(pathlib.Path(f"{final}.new").exists())
+
+
 class ReadyToGoTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -298,7 +443,54 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertIn("cat > /tmp/busybox", stage_cmd[-1])
         self.assertEqual(stage_data, self.bb_bytes)
         self.assertGreaterEqual(stage_timeout, 120)
-        self.assertEqual(len(run_calls), 1)
+        # the check only reads; the /tmp copy goes in its own step after the answer
+        self.assertEqual(len(run_calls), 2)
+        self.assertNotIn("rm -f", run_calls[0][0][-1])
+        self.assertEqual(run_calls[1][0][-1], "rm -f /tmp/busybox")
+
+    def test_check_cut_after_it_ran_is_repeated_with_the_copy_still_there(self):
+        """The link drops after the check ran, before its answer: the second run still finds /tmp/busybox"""
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd[-1])
+            if len(run_calls) == 1:
+                return subprocess.CompletedProcess(cmd, 255, b"", b"")
+            return subprocess.CompletedProcess(cmd, 0, self._df_output(), b"")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod.ssh_hostkeys, "run_with_input",
+                               return_value=subprocess.CompletedProcess([], 0, b"", b"")), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(self.mod.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            ok = self.mod.ready_to_go("root@192.168.2.1", [], [], {})
+        self.assertTrue(ok, out.getvalue())
+        self.assertEqual(run_calls[0], run_calls[1])
+        self.assertNotIn("rm -f", run_calls[0])
+        self.assertEqual(run_calls[2:], ["rm -f /tmp/busybox"])
+
+    def test_failed_cleanup_after_the_check_does_not_stop_the_deploy(self):
+        """The rm of /tmp/busybox gets no answer, or the link is down: one try, still ready to go"""
+        for fails in ("timeout", "link down"):
+            run_calls = []
+
+            def fake_run(cmd, **kwargs):
+                run_calls.append(cmd[-1])
+                if cmd[-1] == "rm -f /tmp/busybox":
+                    if fails == "timeout":
+                        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+                    return subprocess.CompletedProcess(cmd, 255, b"", b"")
+                return subprocess.CompletedProcess(cmd, 0, self._df_output(), b"")
+
+            out = io.StringIO()
+            with self.subTest(fails), \
+                 mock.patch.object(self.mod.ssh_hostkeys, "run_with_input",
+                                   return_value=subprocess.CompletedProcess([], 0, b"", b"")), \
+                 mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+                 contextlib.redirect_stdout(out):
+                self.assertTrue(self.mod.ready_to_go("root@192.168.2.1", [], [], {}), out.getvalue())
+                self.assertEqual(run_calls[1:], ["rm -f /tmp/busybox"])
 
     def test_staging_timeout_fresh_remote_no_bogus_errors(self):
         run_calls = []
@@ -327,7 +519,7 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
         probe_cmd = run_calls[1][0][-1]
         self.assertNotIn("/tmp/busybox tar", probe_cmd)
-        self.assertIn("rm -f /tmp/busybox", probe_cmd)
+        self.assertEqual(run_calls[2][0][-1], "rm -f /tmp/busybox")   # after the check's answer
 
     def test_staging_failure_with_existing_data_busybox(self):
         run_calls = []
@@ -360,7 +552,7 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
         probe_cmd = run_calls[1][0][-1]
         self.assertIn("/data/busybox df -k /data", probe_cmd)
-        self.assertIn("rm -f /tmp/busybox", probe_cmd)
+        self.assertEqual(run_calls[2][0][-1], "rm -f /tmp/busybox")   # after the check's answer
 
     def test_setup_remote_stage_busybox_cleans_up_on_timeout(self):
         setup_mod = load_setup_tool()
@@ -595,7 +787,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod.BIN_DIR = self.base
         calls = []
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, retry=True):
             line = cmd[-1]
             if line == "uname -a":
                 return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
@@ -633,7 +825,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod.BIN_DIR = self.base
         commands = []
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, retry=True):
             commands.append(cmd[-1])
             if cmd[-1] == "uname -a":
                 return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
@@ -659,7 +851,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod.SCRIPT_DIR = self.base
         calls = []
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, retry=True):
             return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
 
         def fake_run_with_input(cmd, data, timeout=120):
@@ -687,7 +879,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
         script.write_bytes(b"#!/bin/sh\necho ok\n")
         mod.SCRIPT_DIR = self.base
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, retry=True):
             return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
 
         out = io.StringIO()

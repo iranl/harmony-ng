@@ -1,7 +1,7 @@
 /* The remote's side of Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), on the real
  * remote_ui sources with rf_send_frame wrapped:
  * - VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], beside RF_CAP9_DEVICE_ICONS and
- *   RF_CAP9_HA_LIGHT_COLOR in payload[9];
+ *   RF_CAP9_HA_LIGHT_COLOR and RF_CAP9_HA_OWN_ORDER in payload[9];
  * - a push with RF_MSG_HA_DEVICE and RF_MSG_HA_TEXT (each ACKed and counted as a chunk): the kinds,
  *   the group, the area, a long label and the options joined from their parts, a part sent twice
  *   changing nothing; CONFIG_END clear empties it all; save and reload keep it;
@@ -163,6 +163,8 @@ static unsigned value_of(const rf_frame_t *f) {
     return f->payload[6] | (f->payload[7] << 8);
 }
 
+static uint8_t s_page_flags; /* push(): RF_MSG_HA_DEVICE payload[1] */
+
 static void push(void) {
     uint8_t p[25] = {0};
     p[0] = 0; p[1] = 9; p[2] = 40; /* clear, version 9, 40 chunks */
@@ -181,7 +183,7 @@ static void push(void) {
     cmd_chunk(1, 5, 7, "Mute");
     cmd_chunk(1, 6, 7, "Gone");
     memset(p, 0, sizeof(p));
-    p[0] = 1; p[2] = 7;
+    p[0] = 1; p[1] = s_page_flags; p[2] = 7;
     p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
     p[4] = RF_HA_KIND_SELECT;
     p[5] = RF_HA_KIND_SLIDER;                /* 4 Volume, 5 Mute (a button) */
@@ -532,6 +534,99 @@ static void test_light_color(void) {
     puts("PASS: white and colour: away, Confirm, kept over a restart");
 }
 
+/* A page with an order chosen on the Hub: Toggle, Brightness, Source, the scene, Volume, Mute, Gone */
+static void test_own_order(void) {
+    static const int ROWS[] = { 0, 1, -1, 2, 3, 4, -1, 5, 6 }; /* the command of each row, -1 a slider's lower half */
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push();
+    for (int reload = 0; reload < 2; reload++) {
+        render_page();
+        assert(remote_ha_own_order(1) && !remote_ha_own_order(0) && browser_item_count() == 9 && !browser_cmd(9));
+        for (int i = 0; i < 9; i++) {
+            const rf_dev_cmd_t *c = browser_cmd(i);
+            assert((c ? c->cmd_idx : -1) == ROWS[i] && browser_row_span(i) == (i == 1 || i == 5 ? 2 : 1));
+        }
+        assert(browser_list_y() == SETTINGS_LIST_Y); /* the room under Back is for a slider in the first row */
+        save_rf_config();
+        remote_ha_clear();
+        load_rf_config();
+    }
+    puts("PASS: an order chosen on the Hub is kept, with the sliders in their places, also over a restart");
+
+    static const int STEPS[] = { 1, 3, 4, 5, 7, 8, 0 };
+    render_page();
+    for (int i = 0; i < 7; i++) {
+        device_browser_move(1);
+        assert(g_browse_sel == STEPS[i]);
+    }
+    for (int i = 5; i >= 0; i--) {
+        device_browser_move(-1);
+        assert(g_browse_sel == STEPS[i]);
+    }
+    /* each row sends its own command: a slider from both halves of its card, a switch above it, a
+     * select below it, whose Back ends on its row */
+    g_rf_fd = 42;
+    g_ha_bridge = 1;
+    for (int row = 1; row <= 2; row++) {
+        render_page();
+        assert(drag(row, 100, 140) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 1);
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    }
+    render_page();
+    assert(drag(0, 100, 140) == -1);
+    s_sent_count = 0;
+    device_browser_activate_at(0, 100);
+    assert(count_of(RF_MSG_DEVICE_CMD_INDEX) == 1 && last_of(RF_MSG_DEVICE_CMD_INDEX)->payload[4] == 0);
+    device_browser_activate_at(3, 100);
+    assert(browser_options_cmd() == 2);
+    device_browser_back();
+    assert(browser_options_cmd() == -1 && g_browse_sel == 3);
+    puts("PASS: an order chosen on the Hub: the keys, a drag, a tap and a list's Back go by its rows");
+
+    s_page_flags = 0;
+    push(); /* the list was removed: the sliders come first again */
+    render_page();
+    assert(!remote_ha_own_order(1) && browser_cmd(0)->cmd_idx == 1 && browser_cmd(4)->cmd_idx == 0 &&
+           browser_list_y() > SETTINGS_LIST_Y);
+    puts("PASS: without an order of its own the page shows its sliders first");
+
+    /* a push that reorders the page shown: the selection stays on its command, not on its row */
+    device_browser_move(4 - g_browse_sel); /* Toggle */
+    cmd_flags(0, 0, RF_BTN_FLAG_CONFIRM);
+    render_device_browser_view();
+    s_sent_count = 0;
+    device_browser_activate(g_browse_sel);
+    assert(browser_cmd(g_browse_sel)->cmd_idx == 0 && s_sent_count == 0 && g_confirm_pending_btn_ctype == 0xFE);
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push(); /* row 4 is the scene now */
+    g_rf_fd = 42;
+    render_device_browser_view();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 0 && g_confirm_pending_btn_ctype == 0);
+    device_browser_move(1); /* Brightness, on row 1: the lower half of its card with the sliders first */
+    render_device_browser_view();
+    s_page_flags = 0;
+    push();
+    render_device_browser_view();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 1);
+    /* its command is gone: the first row */
+    device_browser_move(4);
+    render_device_browser_view();
+    for (int i = 0; i < g_rf_dev_cmd_count; i++)
+        if (&g_rf_dev_cmds[i] == browser_cmd(g_browse_sel)) snprintf(g_rf_dev_cmds[i].name, sizeof(g_rf_dev_cmds[i].name), "Other");
+    render_device_browser_view();
+    assert(g_browse_sel == 0);
+    /* a page opened after the push starts on its first row, whatever was there before */
+    g_current_view = VIEW_ACTIVITIES;
+    device_browser_settle();
+    s_page_flags = RF_HA_DEV_OWN_ORDER;
+    push();
+    render_page();
+    assert(g_browse_sel == 0 && browser_cmd(0)->cmd_idx == 0);
+    s_page_flags = 0;
+    push();
+    puts("PASS: a push that reorders the page keeps the selection on its command and ends a question");
+}
+
 int main(void) {
     g_tx_seq = 0x20; /* past the 4 bits a frame carries */
     g_key_hint_pending = false; /* the first start's key hint covers every page */
@@ -550,8 +645,9 @@ int main(void) {
     close(fds[0]);
     close(fds[1]);
     assert(out[5] == RF_MSG_VERSION_REPORT && (out[7 + 7] & (RF_CAP_HA_DEVICES >> 16)) &&
-           (out[7 + 9] & RF_CAP9_DEVICE_ICONS) && (out[7 + 9] & RF_CAP9_HA_LIGHT_COLOR)); /* the other bits are not this test's */
-    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS and _HA_LIGHT_COLOR in payload[9]");
+           (out[7 + 9] & RF_CAP9_DEVICE_ICONS) && (out[7 + 9] & RF_CAP9_HA_LIGHT_COLOR) &&
+           (out[7 + 9] & RF_CAP9_HA_OWN_ORDER)); /* the other bits are not this test's */
+    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS, _HA_LIGHT_COLOR and _HA_OWN_ORDER in payload[9]");
 
     g_rf_fd = -1;
     push();
@@ -1615,6 +1711,7 @@ int main(void) {
     puts("PASS: CONFIG_END clear empties the Home Assistant tables");
 
     test_light_color();
+    test_own_order();
 
     free(g_fb_mem);
     puts("PASS: test_remote_ha");

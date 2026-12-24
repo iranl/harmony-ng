@@ -83,8 +83,10 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
+| 3.11 Combine devices: the new device, renamed commands, every reference moved, a failed map write puts all back | `test_device_combine.c`, `test_device_combine_hub.py` | partly | refused while an activity runs; a map saved by an editor meanwhile |
 | 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
 | 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |
+| 4.3b Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
 | 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_takeover.c` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
 | 4.4b Power one device | `test_device_power.py`, `test_orch_trace.c`, `test_orch_takeover.c` | asserted | |

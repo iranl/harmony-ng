@@ -32,6 +32,7 @@ const it: Catalog = {
     route_error: 'Impossibile caricare questa schermata.',
   },
   screen: {
+    combine_devices: 'Combina dispositivi',
     device_settings: 'Impostazioni del dispositivo',
     activity_editor: 'Modifica attività',
     activity_new: 'Nuova attività',
@@ -90,6 +91,7 @@ const it: Catalog = {
     },
     switched_at: 'Cambiata a {sec} s ({ms} ms)',
     end_at: 'Tutto inviato a {sec} s ({ms} ms)',
+    waits: 'I passi che attendono una conferma possono durare più di quanto indicato.',
     phase_exit: 'Esci da {name}',
     phase_power_off: 'Spegni {name}',
     phase_power_on: 'Accendi {name}',
@@ -591,6 +593,14 @@ const it: Catalog = {
     enter_address: 'Inserisci un indirizzo',
   },
   commands: {
+    bt_modifiers: 'Modificatori',
+    bt_chord: 'Invia {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maiusc, Alt e Win vanno con un tasto della tastiera: lettera, cifra, tasto F, freccia o tasto con nome.',
+    bt_modifiers_none:
+      'Questo codice non accetta modificatori: tasti multimediali, tasti PS3 e codici tastiera senza nome del tasto partono così come sono.',
+    bt_modifiers_ps3: 'L’host è una PlayStation 3: non riceve Ctrl, Maiusc, Alt o Win.',
+    bt_modifiers_media: 'L’host non ha la pagina tastiera: non riceve Ctrl, Maiusc, Alt o Win.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     remove: 'Elimina',
@@ -1089,6 +1099,59 @@ const it: Catalog = {
     preset_apply: {
       one: 'Assegna {count} tasto',
       other: 'Assegna {count} tasti',
+    },
+  },
+  favorites_import: {
+    open: 'Importa canali',
+    title: 'Importa canali',
+    message:
+      'Incolla un elenco di canali o scegli un file. Ogni canale diventa un preferito che invia il suo numero: una sequenza “Channel <numero>” del dispositivo, salvata subito sull’Hub. I preferiti vanno sull’Hub con “Salva sull’Hub”.',
+    list: 'Elenco canali',
+    list_hint:
+      'Un canale per riga: numero, nome e facoltativamente un id icona (virgola, punto e virgola o tab in mezzo). Funzionano anche le playlist M3U con tvg-chno.',
+    file: 'Oppure leggi un file (CSV, testo, M3U)',
+    device: 'Dispositivo che sintonizza',
+    enter: 'Invia {command} dopo il numero',
+    mode: 'Preferiti',
+    append: {
+      one: 'Aggiungi dopo il {count} preferito presente',
+      other: 'Aggiungi dopo i {count} preferiti presenti',
+    },
+    replace: 'Sostituisci i preferiti presenti',
+    preview: 'Canali trovati',
+    summary: {
+      one: '{count} canale da importare, {skipped} saltati.',
+      other: '{count} canali da importare, {skipped} saltati.',
+    },
+    no_number: 'Riga {line}: nessun numero di canale',
+    too_long: 'Riga {line}: troppe cifre per una sequenza',
+    duplicate: 'Riga {line}: già elencato',
+    over_limit: 'Riga {line}: oltre i 48 preferiti',
+    name_taken: 'Riga {line}: il dispositivo ha un comando con questo nome che non è una sequenza',
+    replaces: 'sostituisce la sequenza con questo nome',
+    device_page:
+      'Le sequenze compaiono anche nella pagina del dispositivo sul telecomando, a meno che quella pagina non abbia un proprio elenco.',
+    no_device:
+      'Nessun dispositivo ha i comandi delle cifre da 0 a 9: aggiungili prima al dispositivo dei canali.',
+    nothing: 'Nessun canale dell’elenco può essere importato.',
+    submit: 'Importa',
+    submit_count: { one: 'Importa {count} canale', other: 'Importa {count} canali' },
+    saving: 'Salvataggio sequenze: {done} di {total}',
+    failed: 'L’importazione si è fermata dopo {done} sequenze: {error}',
+    match_icons: 'Abbina icone dal catalogo online',
+    match_icons_hint:
+      'Scarica una volta il catalogo icone di Harmony-NG. Un canale senza icona riceve il logo TV del suo nome, salvato sull’Hub come icona personalizzata.',
+    catalog_loading: 'Caricamento del catalogo icone…',
+    catalog_failed: 'Impossibile caricare il catalogo icone: {error}',
+    country: 'Preferisci i loghi di',
+    country_any: 'Qualsiasi paese',
+    icons_found: 'Icone trovate per {count} canali su {total}.',
+    icon_match: 'icona: {name}',
+    icons_saving: 'Aggiunta icone: {done} di {total}',
+    icons_missed: {
+      one: '{count} icona trovata non è stata aggiunta: lo spazio per le icone dell’Hub potrebbe essere pieno.',
+      other:
+        '{count} icone trovate non sono state aggiunte: lo spazio per le icone dell’Hub potrebbe essere pieno.',
     },
   },
   screen_buttons: {
@@ -1634,6 +1697,9 @@ const it: Catalog = {
     night_end: 'Fine della notte',
     theme: 'Tema',
     theme_on_remote: 'Impostato sul telecomando',
+    theme_package: 'Un pacchetto: se il telecomando non lo ha, installalo in “Temi e app”.',
+    theme_package_old:
+      'Non integrato: questo telecomando può usarlo solo se lo ha installato un aggiornamento precedente.',
     theme_classic: 'Classico',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
@@ -1937,6 +2003,10 @@ const it: Catalog = {
     power_off_failed: 'Impossibile spegnere: {error}',
     cancel_failed: 'Impossibile annullare: {error}',
     resend_failed: 'Impossibile inviare di nuovo: {error}',
+    restart: 'Riavvia',
+    restart_title: 'Riavviare {name}?',
+    restart_message: 'La sequenza di avvio viene inviata di nuovo, senza spegnere nulla prima.',
+    restart_failed: 'Impossibile riavviare: {error}',
     sleep_timer: 'Timer di spegnimento',
     sleep_left: {
       one: 'Spento tra {count} minuto',
@@ -2392,6 +2462,57 @@ const it: Catalog = {
     delay_ms: 'Attesa (ms)',
     switched_note:
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
+    rules: 'Quando è concluso e cosa fare se non riesce',
+    done_when: 'Il passo è concluso',
+    done_sent: 'Appena il comando è inviato',
+    done_acked: 'Quando il dispositivo lo conferma',
+    done_verified: 'Quando lo stato del dispositivo lo mostra',
+    done_acked_hint:
+      'Il passo successivo attende la risposta, al massimo 20 secondi. Senza risposta la sequenza continua.',
+    done_acked_never: 'Nulla conferma questo comando: scegli «Appena il comando è inviato».',
+    done_no_answer: 'Nulla conferma questo comando: l’Hub sa solo se è riuscito a inviarlo.',
+    done_verified_hint:
+      'Il passo successivo lo attende. Se allo scadere del tempo lo stato mostra ancora altro, il passo non è riuscito; se nessuno conosce lo stato, la sequenza continua.',
+    done_verified_never:
+      'Lo stato del dispositivo non può mostrarlo: scegli «Appena il comando è inviato».',
+    done_no_state:
+      'L’Hub non conosce lo stato di questo dispositivo. Per attenderlo, imposta «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    done_no_state_ha:
+      'Home Assistant non fornisce uno stato per questo dispositivo, quindi nessun passo può attenderlo.',
+    state_shows: 'Il suo stato mostra',
+    state_input: 'Ingresso {input}',
+    state_link: 'Collegamento Bluetooth aperto',
+    state_never:
+      'Lo stato del dispositivo non mostra mai questo dopo questo comando: scegli altro.',
+    state_seconds: 'Per al massimo (secondi)',
+    state_seconds_hint:
+      'Un controllo di rete o Home Assistant può notare un cambiamento con qualche secondo di ritardo.',
+    if_it_fails: 'Se non riesce',
+    fail_go_on: 'Continua con il passo successivo',
+    fail_retry: 'Invialo ancora una volta',
+    fail_abort: 'Fermati lì',
+    fail_ask: 'Chiedimi',
+    fail_retry_hint:
+      'Inviato di nuovo dopo un secondo. Se non riesce neanche così, la sequenza continua.',
+    fail_retry_state:
+      'Inviato di nuovo solo se lo stato del dispositivo mostra che non è cambiato.',
+    fail_retry_early:
+      'Questo passo deve inoltre attendere più di 45 secondi: fino ad allora lo stato può essere quello vecchio.',
+    fail_retry_never:
+      'L’Hub non invia questo comando due volte, perché potrebbe essere dannoso: la sequenza continua.',
+    fail_abort_hint: 'I passi rimasti non vengono inviati e l’Hub resta nell’attività in cui era.',
+    fail_abort_background:
+      'I passi rimasti in background non vengono inviati, tranne quelli che accendono o spengono un dispositivo.',
+    fail_ask_hint:
+      'L’app non può ancora chiedere: senza risposta la sequenza continua, dopo un minuto al massimo.',
+    fail_late:
+      'Un rifiuto che arriva dopo il passo non viene notato, a meno che il passo sia concluso «Quando il dispositivo lo conferma».',
+    rule_acked: 'Attende la conferma',
+    rule_verified: 'Attende lo stato del dispositivo',
+    rule_verified_for: 'Attende lo stato «{state}»',
+    rule_retry: 'Reinviato se non riesce',
+    rule_ask: 'Chiede se non riesce',
+    rule_abort: 'Si ferma se non riesce',
     step_up: 'Sposta su il passo {position}',
     step_down: 'Sposta giù il passo {position}',
     step_delete: 'Elimina il passo {position}',
@@ -2411,6 +2532,10 @@ const it: Catalog = {
     problem_step_command_unknown: '{sequence}, passo {step}: {device} non ha il comando {command}.',
     problem_step_device_outside:
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
+    problem_step_unconfirmed:
+      '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
+    problem_step_unverified:
+      '{sequence}, passo {step}: lo stato di {device} non può mostrare ciò che il passo attende. Scegli altro.',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',
@@ -3355,6 +3480,7 @@ const it: Catalog = {
     saved: 'Assegnazione salvata sull’Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Trasformare più dispositivi in uno',
     title: 'Strumenti',
     lab_subtitle: 'Inviare alcuni comandi di un dispositivo uno dopo l’altro',
     capture_subtitle: 'Vedere i codici infrarossi che l’Hub riceve',
@@ -3418,6 +3544,40 @@ const it: Catalog = {
     copy: 'Copia',
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
+  },
+  combine: {
+    intro:
+      'Trasforma due o più dispositivi in un unico dispositivo che invia ogni comando per la sua strada: infrarossi, Bluetooth, rete o plugin. Attività, tasti del telecomando, preferiti e layout passano a esso, e i vecchi dispositivi vengono eliminati.',
+    backup_first:
+      'Scarica prima un backup completo: senza, i vecchi dispositivi non si possono recuperare.',
+    backup_done: 'Backup scaricato. Tieni il file riservato: contiene password e chiavi.',
+    backup: 'Scarica un backup completo',
+    devices: 'Dispositivi da combinare',
+    order_note:
+      'Seleziona da 2 a {max} dispositivi. Il primo selezionato guida: restano i suoi ritardi e le sue impostazioni. Ogni dispositivo mantiene i propri comandi di accensione e ingressi.',
+    name: 'Nome del nuovo dispositivo',
+    name_long: 'Il nome è troppo lungo.',
+    refused: 'L’Hub ha rifiutato: {error}. Non è stato cambiato nulla.',
+    preview: 'Anteprima',
+    combine: 'Combina',
+    preview_title: 'Cosa cambierà',
+    new_device: '{commands} comandi · {transports}',
+    moves:
+      'Attività: {activities} · Altri dispositivi: {devices} · Mappe del telecomando e layout: {maps}',
+    renamed: '«{from}» diventa «{to}»',
+    confirm_title: {
+      one: 'Combinare {count} dispositivo?',
+      other: 'Combinare {count} dispositivi?',
+    },
+    confirm_message:
+      '{names} diventano un unico dispositivo e vengono eliminati. Senza il backup non si può annullare.',
+    done: '{name} è pronto.',
+    unknown:
+      'L’Hub non ha risposto: {error}. Potrebbe aver già combinato i dispositivi: controlla l’elenco dei dispositivi prima di riprovare.',
+    input_renamed: 'L’ingresso «{from}» diventa «{to}»',
+    input_steps: 'Attività in cui un ingresso diventa un passo di avvio: {count}',
+    power_steps:
+      'Attività che ricevono passi di accensione e spegnimento per gli altri dispositivi: {count}',
   },
   usb: {
     title: 'Archiviazione USB',

@@ -38,6 +38,12 @@
 /* Remote -> Hub */
 #define RF_MSG_BUTTON_PRESS        0x14  /* Physical button event */
 #define RF_MSG_ACTIVITY_REQUEST    0x15  /* Start/stop activity */
+/* RF_MSG_ACTIVITY_REQUEST payload[0..11]: the activity id ("-1" a stop); payload[12]: flags, 0 from
+ * older remotes (a switch or a stop; a stop while off does nothing). An older Hub reads only the
+ * id: a restart, or a re-send of the power offs, does nothing there (#534). */
+#define RF_ACT_REQ_FLAGS_OFF       12
+#define RF_ACT_REQ_RESTART         0x01  /* run the running activity's start sequence again: no stop, no switch */
+#define RF_ACT_REQ_RESEND_OFF      0x02  /* with "-1" while the Hub is off: send the discrete power offs again (confirmed) */
 #define RF_MSG_DEVICE_CMD_REQUEST  0x16  /* Send device command */
 #define RF_MSG_SYNC_REQUEST        0x17  /* Ask Hub for current state */
 #define RF_MSG_BATTERY_STATUS      0x18  /* Battery percent, charging state, voltage */
@@ -193,6 +199,8 @@ static inline int rf_ha_icon_index(const char *group) {
         if (strcmp(rf_ha_icon_id(i) + 3, group) == 0) return i;
     return -1;
 }
+/* RF_MSG_HA_DEVICE payload[1] */
+#define RF_HA_DEV_OWN_ORDER        0x01  /* the page has screen_buttons: drawn in that order */
 #define RF_HA_KIND_BUTTON          0
 #define RF_HA_KIND_SWITCH          1
 #define RF_HA_KIND_SLIDER          2
@@ -588,6 +596,8 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* 0x04 is asked for by #1089 */
 #define RF_CAP9_HA_LIGHT_COLOR     0x08  /* knows the state fields color_temp and hue (5.3): an update to it
                                             brings a push, an older remote kept them as 0 */
+#define RF_CAP9_HA_OWN_ORDER       0x10  /* keeps RF_HA_DEV_OWN_ORDER (5.3): an update to it brings a push,
+                                            an older remote did not store the flag */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

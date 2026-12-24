@@ -67,7 +67,7 @@ For advanced customisation of theme package colours, artwork and fonts, see the
 
 ## Colour themes
 
-These previews of the four built-in themes use the firmware's host renderer
+These previews of the four colour themes use the firmware's host renderer
 ([tools/remote_render](../tools/remote_render/README.md)) with the same sample activities, font size and status bar. Synced custom icons
 are excluded so each theme's own artwork is visible in both layouts.
 
@@ -83,6 +83,12 @@ Classic uses Harmony-NG's built-in dark palette and stock Logitech icons. Colour
 multicoloured and white line icons respectively. Colourful is the default on a
 fresh install. Light uses a pale palette and bold dark icons. All four use List
 as their default home layout.
+
+Classic and Colourful are built in. **Dark and Light are packages** in the remote plugin catalog:
+install them on the remote under Settings → Remotes → the remote → **Themes and apps**. A remote
+that has a copy from an older update keeps it, and the catalog package replaces that copy. A theme
+the remote does not have is not applied when it is chosen in the app: the remote keeps its theme.
+A new remote still on the stock kernel cannot install packages, so it has no Dark or Light.
 
 Harmony-NG also includes [Original](ORIGINAL_INTERFACE.md), which adds a fixed
 footer, flat rows and a telephone keypad in the style of the stock remote. Its

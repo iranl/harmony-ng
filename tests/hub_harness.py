@@ -56,7 +56,7 @@ HTTP_TIMEOUT_S = float(os.environ.get("HARMONY_TEST_HTTP_TIMEOUT", "10"))
 # tests/run_tests.sh builds through build_hub_daemon_test)
 HUB_DAEMON_SOURCES = [
     "hub_daemon.c", "http_server.c", "http_util.c", "http_auth.c", "http_api_auth.c", "http_oidc.c", "oidc_claims.c",
-    "http_api_activities.c", "http_api_devices.c", "http_api_commands.c",
+    "http_api_activities.c", "http_api_devices.c", "http_api_device_combine.c", "device_combine.c", "http_api_commands.c",
     "http_api_custom_icons.c", "icon_pack.c", "http_api_network.c", "hub_network_util.c", "wifi_config.c",
     "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "backup_secrets.c", "http_api_system.c",
     "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",

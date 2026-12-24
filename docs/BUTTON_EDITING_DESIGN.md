@@ -133,7 +133,9 @@ and Signature (computed). A colour is decoration: it never says a state, and the
 ### 2.5 Undo, save, leave
 
 - **Undo and Redo** cover every change since the last save, one step each, "Back to the default"
-  included.
+  included. Ctrl/Cmd+Z in the label or a section's title is the editor's too, and takes back all
+  that was typed there at once; only the command search keeps the browser's own. Redo is
+  Ctrl/Cmd+Shift+Z, or Ctrl+Y.
 - **Nothing reaches the Hub before Save.** Save writes the draft, then closes the editor on the
   remote as it now is. A refused save keeps the editor open with its changes and says why.
 - **Cancel, Back or another tab** with changes asks "Discard changes?", as every form of the app.

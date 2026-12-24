@@ -176,17 +176,21 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
 
 /**
  * Which of a device's commands a binding names: by its stable id, else by its name and transport,
- * else by its name (the first of that name); -1 when none matches.
+ * else by its name (the first of that name), else by either without letter case, as the Hub
+ * compares names (device_cmd_find.h); -1 when none matches.
  */
 export function commandIndex(
   commands: readonly DeviceCommand[],
   { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
 ): number {
+  const exact = (each: DeviceCommand) => each.name === command;
+  const folded = (each: DeviceCommand) => each.name.toLowerCase() === command?.toLowerCase();
   const tries = [
     (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
-    (each: DeviceCommand) =>
-      Boolean(transport) && each.name === command && each.transport === transport,
-    (each: DeviceCommand) => each.name === command,
+    ...[exact, folded].flatMap((named) => [
+      (each: DeviceCommand) => Boolean(transport) && named(each) && each.transport === transport,
+      named,
+    ]),
   ];
   for (const matches of tries) {
     const index = commands.findIndex(matches);

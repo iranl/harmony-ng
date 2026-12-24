@@ -32,6 +32,7 @@ const nb: Catalog = {
     route_error: 'Denne skjermen kunne ikke lastes inn.',
   },
   screen: {
+    combine_devices: 'Kombiner enheter',
     device_settings: 'Enhetsinnstillinger',
     activity_editor: 'Rediger aktivitet',
     activity_new: 'Ny aktivitet',
@@ -90,6 +91,7 @@ const nb: Catalog = {
     },
     switched_at: 'Byttet etter {sec} s ({ms} ms)',
     end_at: 'Alt sendt etter {sec} s ({ms} ms)',
+    waits: 'Trinn som venter på bekreftelse, kan ta lengre tid enn vist.',
     phase_exit: 'Avslutt {name}',
     phase_power_off: 'Slå av {name}',
     phase_power_on: 'Slå på {name}',
@@ -587,6 +589,14 @@ const nb: Catalog = {
     enter_address: 'Skriv inn en adresse',
   },
   commands: {
+    bt_modifiers: 'Modifikatortaster',
+    bt_chord: 'Sender {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt og Win brukes med en tastaturtast: bokstav, siffer, F-tast, pil eller navngitt tast.',
+    bt_modifiers_none:
+      'Denne koden tar ingen modifikatortaster: medietaster, PS3-taster og tastaturkoder uten tastenavn sendes som de er.',
+    bt_modifiers_ps3: 'Verten er en PlayStation 3: den får ikke Ctrl, Shift, Alt eller Win.',
+    bt_modifiers_media: 'Verten har ingen tastaturside: den får ikke Ctrl, Shift, Alt eller Win.',
     new_macro: 'Ny sekvens',
     edit_macro: 'Rediger sekvens',
     remove: 'Slett',
@@ -1086,6 +1096,58 @@ const nb: Catalog = {
     preset_apply: {
       one: 'Tilordne {count} tast',
       other: 'Tilordne {count} taster',
+    },
+  },
+  favorites_import: {
+    open: 'Importer kanaler',
+    title: 'Importer kanaler',
+    message:
+      'Lim inn en kanalliste eller velg en fil. Hver kanal blir en favoritt som sender nummeret sitt: en sekvens «Channel <nummer>» på enheten, lagret på huben med en gang. Selve favorittene kommer til huben med «Lagre på huben».',
+    list: 'Kanalliste',
+    list_hint:
+      'Én kanal per linje: nummer, navn og eventuelt en ikon-id (komma, semikolon eller tab mellom). M3U-spillelister med tvg-chno fungerer også.',
+    file: 'Eller les en fil (CSV, tekst, M3U)',
+    device: 'Enhet som bytter kanal',
+    enter: 'Send {command} etter nummeret',
+    mode: 'Favoritter',
+    append: {
+      one: 'Legg til etter den {count} eksisterende favoritten',
+      other: 'Legg til etter de {count} eksisterende favorittene',
+    },
+    replace: 'Erstatt de eksisterende favorittene',
+    preview: 'Kanaler funnet',
+    summary: {
+      one: '{count} kanal å importere, {skipped} hoppet over.',
+      other: '{count} kanaler å importere, {skipped} hoppet over.',
+    },
+    no_number: 'Linje {line}: ikke noe kanalnummer',
+    too_long: 'Linje {line}: for mange sifre for én sekvens',
+    duplicate: 'Linje {line}: allerede oppført',
+    over_limit: 'Linje {line}: forbi 48 favoritter',
+    name_taken: 'Linje {line}: enheten har en kommando med dette navnet som ikke er en sekvens',
+    replaces: 'erstatter sekvensen med dette navnet',
+    device_page:
+      'Sekvensene vises også på enhetens side på fjernkontrollen, med mindre den siden har en egen liste.',
+    no_device: 'Ingen enhet har sifferkommandoene 0 til 9: legg dem til kanalenheten først.',
+    nothing: 'Ingen kanal i listen kan importeres.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} kanal', other: 'Importer {count} kanaler' },
+    saving: 'Lagrer sekvenser: {done} av {total}',
+    failed: 'Importen stoppet etter {done} sekvenser: {error}',
+    match_icons: 'Finn ikoner i den nettbaserte katalogen',
+    match_icons_hint:
+      'Laster ned Harmony-NG-ikonkatalogen én gang. En kanal uten ikon får TV-logoen til navnet sitt, lagret på huben som eget ikon.',
+    catalog_loading: 'Laster ikonkatalogen…',
+    catalog_failed: 'Kunne ikke laste ikonkatalogen: {error}',
+    country: 'Foretrekk logoer fra',
+    country_any: 'Alle land',
+    icons_found: 'Fant ikoner for {count} av {total} kanaler.',
+    icon_match: 'ikon: {name}',
+    icons_saving: 'Legger til ikoner: {done} av {total}',
+    icons_missed: {
+      one: '{count} funnet ikon kunne ikke legges til: plassen til ikoner på huben kan være full.',
+      other:
+        '{count} funne ikoner kunne ikke legges til: plassen til ikoner på huben kan være full.',
     },
   },
   screen_buttons: {
@@ -1629,6 +1691,9 @@ const nb: Catalog = {
     night_end: 'Natten slutter',
     theme: 'Tema',
     theme_on_remote: 'Angitt på fjernkontrollen',
+    theme_package: 'En pakke: har ikke fjernkontrollen den, installer den under «Temaer og apper».',
+    theme_package_old:
+      'Ikke innebygd: denne fjernkontrollen kan bare bruke det hvis en eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1930,6 +1995,10 @@ const nb: Catalog = {
     power_off_failed: 'Kunne ikke slå av: {error}',
     cancel_failed: 'Kunne ikke avbryte: {error}',
     resend_failed: 'Kunne ikke sende på nytt: {error}',
+    restart: 'Start på nytt',
+    restart_title: 'Starte {name} på nytt?',
+    restart_message: 'Startsekvensen sendes på nytt, uten at noe slås av først.',
+    restart_failed: 'Kunne ikke starte på nytt: {error}',
     sleep_timer: 'Sovetimer',
     sleep_left: {
       one: 'Av om {count} minutt',
@@ -2379,6 +2448,54 @@ const nb: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten regnes som startet her; trinnene etter dette kjører i bakgrunnen.',
+    rules: 'Når det er ferdig, og hvis det mislykkes',
+    done_when: 'Trinnet er ferdig',
+    done_sent: 'Når kommandoen er sendt',
+    done_acked: 'Når enheten bekrefter den',
+    done_verified: 'Når enhetens tilstand viser det',
+    done_acked_hint:
+      'Neste trinn venter på svaret, høyst 20 sekunder. Uten svar fortsetter sekvensen.',
+    done_acked_never: 'Ingenting bekrefter denne kommandoen: velg «Når kommandoen er sendt».',
+    done_no_answer: 'Ingenting bekrefter denne kommandoen: huben vet bare om den kunne sende den.',
+    done_verified_hint:
+      'Neste trinn venter på den. Viser tilstanden fortsatt noe annet når tiden er ute, har trinnet mislyktes; er tilstanden ukjent, fortsetter sekvensen.',
+    done_verified_never: 'Enhetens tilstand kan ikke vise dette: velg «Når kommandoen er sendt».',
+    done_no_state:
+      'Huben kjenner ikke tilstanden til denne enheten. For å vente på den, angi «Hvor tilstanden kommer fra» i enhetens innstillinger.',
+    done_no_state_ha:
+      'Home Assistant gir ingen tilstand for denne enheten, så ingen trinn kan vente på den.',
+    state_shows: 'Tilstanden viser',
+    state_input: 'Inngang {input}',
+    state_link: 'Bluetooth-kobling åpen',
+    state_never: 'Enhetens tilstand viser aldri dette etter denne kommandoen: velg noe annet.',
+    state_seconds: 'I høyst (sekunder)',
+    state_seconds_hint:
+      'En nettverkssjekk eller Home Assistant kan merke en endring noen sekunder for sent.',
+    if_it_fails: 'Hvis det mislykkes',
+    fail_go_on: 'Fortsett med neste trinn',
+    fail_retry: 'Send den én gang til',
+    fail_abort: 'Stopp der',
+    fail_ask: 'Spør meg',
+    fail_retry_hint:
+      'Sendes på nytt etter ett sekund. Hvis det også mislykkes, fortsetter sekvensen.',
+    fail_retry_state: 'Sendes på nytt bare når enhetens tilstand viser at den ikke skiftet.',
+    fail_retry_early:
+      'Dette trinnet må også vente i mer enn 45 sekunder: inntil da kan tilstanden være den gamle.',
+    fail_retry_never:
+      'Huben sender ikke denne kommandoen to ganger, fordi det kan gjøre skade: sekvensen fortsetter.',
+    fail_abort_hint: 'Resten av trinnene sendes ikke, og huben blir i aktiviteten den var i.',
+    fail_abort_background:
+      'Resten av trinnene i bakgrunnen sendes ikke, unntatt de som slår en enhet på eller av.',
+    fail_ask_hint:
+      'Appen kan ikke spørre ennå: uten svar fortsetter sekvensen, etter høyst ett minutt.',
+    fail_late:
+      'Et avslag som kommer etter trinnet, blir ikke oppdaget, med mindre trinnet er ferdig «Når enheten bekrefter den».',
+    rule_acked: 'Venter på bekreftelse',
+    rule_verified: 'Venter på enhetens tilstand',
+    rule_verified_for: 'Venter på tilstanden «{state}»',
+    rule_retry: 'Sendes på nytt hvis det mislykkes',
+    rule_ask: 'Spør hvis det mislykkes',
+    rule_abort: 'Stopper hvis det mislykkes',
     step_up: 'Flytt trinn {position} opp',
     step_down: 'Flytt trinn {position} ned',
     step_delete: 'Slett trinn {position}',
@@ -2398,6 +2515,10 @@ const nb: Catalog = {
       '{sequence}, trinn {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, trinn {step}: {device} er ikke en av aktivitetens enheter, så huben slår den ikke på.',
+    problem_step_unconfirmed:
+      '{sequence}, trinn {step}: ingenting bekrefter {command}. Velg «Når kommandoen er sendt».',
+    problem_step_unverified:
+      '{sequence}, trinn {step}: tilstanden til {device} kan ikke vise det trinnet venter på. Velg noe annet.',
     problem_input_twice: '{sequence}, trinn {step}: {device} bytter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, trinn {step}: bare det første «Byttet»-punktet teller.',
     save_failed: 'Huben lagret ikke aktiviteten: {reason}',
@@ -3340,6 +3461,7 @@ const nb: Catalog = {
     saved: 'Tilordningene er lagret på huben.',
   },
   ir_tools: {
+    combine_subtitle: 'Gjør flere enheter om til én',
     title: 'Verktøy',
     lab_subtitle: 'Send noen av kommandoene til en enhet etter hverandre',
     capture_subtitle: 'Se de infrarøde kodene huben mottar',
@@ -3403,6 +3525,36 @@ const nb: Catalog = {
     copy: 'Kopier',
     copied: 'Tidsverdiene er kopiert',
     copy_failed: 'Kunne ikke kopiere tidsverdiene',
+  },
+  combine: {
+    intro:
+      'Gjør to eller flere enheter om til én enhet som sender hver kommando sin egen vei: infrarødt, Bluetooth, nettverk eller plugin. Aktiviteter, fjernkontrolltaster, favoritter og oppsett flyttes til den, og de gamle enhetene slettes.',
+    backup_first:
+      'Last ned en full sikkerhetskopi først: uten den kan ikke de gamle enhetene hentes tilbake.',
+    backup_done:
+      'Sikkerhetskopien er lastet ned. Hold filen privat: den inneholder passord og nøkler.',
+    backup: 'Last ned en full sikkerhetskopi',
+    devices: 'Enheter som skal kombineres',
+    order_note:
+      'Kryss av 2 til {max} enheter. Den første du krysser av, styrer: forsinkelsene og innstillingene dens beholdes. Hver enhet beholder sine egne strømkommandoer og innganger.',
+    name: 'Navn på den nye enheten',
+    name_long: 'Navnet er for langt.',
+    refused: 'Huben avviste: {error}. Ingenting ble endret.',
+    preview: 'Forhåndsvis',
+    combine: 'Kombiner',
+    preview_title: 'Dette endres',
+    new_device: '{commands} kommandoer · {transports}',
+    moves: 'Aktiviteter: {activities} · Andre enheter: {devices} · Tastoppsett og oppsett: {maps}',
+    renamed: '«{from}» blir «{to}»',
+    confirm_title: { one: 'Kombinere {count} enhet?', other: 'Kombinere {count} enheter?' },
+    confirm_message:
+      '{names} blir én enhet og slettes. Uten sikkerhetskopien kan dette ikke angres.',
+    done: '{name} er klar.',
+    unknown:
+      'Huben svarte ikke: {error}. Den kan allerede ha slått sammen enhetene: sjekk enhetslisten før du prøver igjen.',
+    input_renamed: 'Inngangen «{from}» blir «{to}»',
+    input_steps: 'Aktiviteter der en inngang blir et startsteg: {count}',
+    power_steps: 'Aktiviteter som får av/på-steg for de andre enhetene: {count}',
   },
   usb: {
     title: 'USB-lagring',

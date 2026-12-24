@@ -43,6 +43,7 @@
   import { draftFromActivity, saveRequest } from './draft';
   import { deviceNames, inOrder, reorder } from './list';
   import PowerOffRow from './PowerOffRow.svelte';
+  import { hasStepRules } from './step-rules';
   import TransitionSimulator from './TransitionSimulator.svelte';
 
   /**
@@ -59,7 +60,8 @@
     hub?: Pick<
       HubStore,
       'activityState' | 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'
-    >;
+    > &
+      Partial<Pick<HubStore, 'snapshot'>>;
     session?: Pick<SessionStore, 'role'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
@@ -363,7 +365,7 @@
       onedit={() => void router.navigate(`/activities/${POWER_OFF_ID}/edit`)}
     />
 
-    <TransitionSimulator {activities} {devices} />
+    <TransitionSimulator {activities} {devices} rules={hasStepRules(hub)} />
   </div>
 {/if}
 

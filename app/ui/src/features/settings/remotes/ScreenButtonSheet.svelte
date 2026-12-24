@@ -20,6 +20,7 @@
     summarizeBinding,
     type Names,
   } from './button-map';
+  import { commandTitle } from '../../devices/devices';
   import { effectiveHoldBehavior } from '../../devices/hold-behavior';
   import {
     MAX_LABEL_LENGTH,
@@ -125,7 +126,9 @@
       ? t('remotes.action_sleep_timer')
       : form.action === 'kept'
         ? ''
-        : (commands[Number(form.commandIndex)]?.name ?? ''),
+        : selectedDevice && selectedCommand
+          ? commandTitle(selectedDevice, selectedCommand, devices)
+          : '',
   );
 
   /** What value the picked command takes (docs/API.md 12.4): none for most commands. */

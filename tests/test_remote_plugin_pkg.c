@@ -93,6 +93,10 @@ int main(void) {
     CHECK(!rpkg_theme_reserved("aurora") && !rpkg_theme_reserved("original-tide"));
     CHECK(rpkg_theme_bundled_id("aurora") && rpkg_theme_bundled_id("original-tide"));
     CHECK(!rpkg_theme_bundled_id("original") && !rpkg_theme_bundled_id("neon"));
+    /* dark and light left the firmware: catalog plugins, replaced and removed like the bundled ones */
+    CHECK(!rpkg_theme_reserved("dark") && !rpkg_theme_reserved("light"));
+    CHECK(rpkg_theme_bundled_id("dark") && rpkg_theme_bundled_id("light"));
+    CHECK(!rpkg_theme_bundled_id("colourful"));
     {
         /* the firmware's copy parses (listed on the remote), a package with "bundled" is refused */
         rpkg_manifest_t bm;
@@ -128,7 +132,7 @@ int main(void) {
     CHECK(rpkg_parse_manifest("{\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"skin\",\"api\":1}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_TYPE);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":2,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_API);
-    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"dark\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_RESERVED);
+    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"colourful\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_RESERVED);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"Bad\",\"name\":\"N\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_BAD_ID);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"\",\"version\":\"1.0.0\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"neon\",\"name\":\"N\",\"version\":\"1.0.0\",\"theme_api\":9}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_API);
@@ -196,8 +200,11 @@ int main(void) {
         put_str("theme.json", tj);
         CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES);
     }
-    put_str("theme.json", "{\"assets\":\"dark\"}");
+    put_str("theme.json", "{\"assets\":\"original\"}");
     CHECK(check(&m, err, sizeof(err)) == 0);
+    /* dark and light are plugins now: they can be removed under the theme */
+    put_str("theme.json", "{\"assets\":\"dark\"}");
+    CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES);
     put_str("theme.json", "{}");
 
     /* JSON that does not parse */

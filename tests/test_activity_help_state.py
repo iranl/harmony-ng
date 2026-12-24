@@ -161,11 +161,11 @@ def main():
                   r.get("toggleDevices"))
             check(("3", "PowerToggle") not in cmds, "a toggle reported on: left out, no question", cmds)
             check(("4", "Power") in cmds, "a toggle reported off: sent, no question", cmds)
-            check(("6", "PowerOn") not in cmds and ("1", "PowerOn") in cmds,
-                  "a PowerOn reported on: left out; without a state: sent", cmds)
+            check(("6", "PowerOn") in cmds and ("1", "PowerOn") in cmds,
+                  "a PowerOn is sent, also to a device reported on: the state can be wrong", cmds)
             d = decisions(r)
             check(d.get("3") == ("on", "skipped") and d.get("4") == ("off", "sent") and
-                  d.get("5") == ("unknown", "ask") and d.get("6") == ("on", "skipped") and d.get("2") == (None, "ask"),
+                  d.get("5") == ("unknown", "ask") and d.get("6") == ("on", "sent") and d.get("2") == (None, "ask"),
                   "devices: skipped / sent / ask with the state", r.get("devices"))
 
             print("[-] a real Help")
@@ -175,8 +175,8 @@ def main():
             check(wait_quiet(hub, "30"), "the Help re-send ends")
             sent = orch_sends(open(log_path, errors="replace").read()[mark:])
             check("Power on Projector" in sent and "Power on Amp: PowerOnOff" not in sent and
-                  "Power on Player: PowerToggle" not in sent and "Power on Box" not in sent and "Power on Fan" not in sent,
-                  "of the toggles, the queue sent the projector's only", sent)
+                  "Power on Player: PowerToggle" not in sent and "Power on Box" in sent and "Power on Fan" not in sent,
+                  "of the toggles, the queue sent the projector's only; the box got its PowerOn", sent)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "2", "on": False})
             check(st == 200 and r.get("sent") is True, "'the amp is off': its toggle is sent", r)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "3", "on": False})

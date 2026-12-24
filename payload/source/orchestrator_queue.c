@@ -1443,6 +1443,22 @@ int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s
     return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
 }
 
+/* A power on that is a macro with a power toggle in it (PowerToggle, a wait, an input): not a discrete
+ * one, to a device that is on it is the toggle */
+static int macro_toggles(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    cJSON *cmd = hw_device_command_copy_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                            s->command_name[0] ? s->command_name : NULL,
+                                            s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL);
+    int n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS), found = 0;
+    cJSON_Delete(cmd);
+    for (int k = 0; k < n && !found; k++)
+        found = !ms[k].is_delay && ms[k].command[0] && cmd_is_power(inv, s->device_id, ms[k].command, 1) &&
+                cmd_is_power(inv, s->device_id, ms[k].command, 0);
+    return found;
+}
+
 /* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
 static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
                                   orch_step_t *steps, size_t max, size_t *count_out,
@@ -1471,16 +1487,17 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
         append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
         /* The skip table of docs/ACTIVITY_FSM_DESIGN.md 5.3: when the device state already shows
          * the result (device_state_view(): measured, and not from before the Hub's last command),
-         * a toggle is left out (it would switch the device the wrong way), and on a power on a
-         * PowerOn too (not needed). A PowerOff is always sent: "everything off" must work when the
-         * state lags the device. "unknown", or no state source, sends them, as an activity does. */
+         * a toggle is left out (it would switch the device the wrong way), and on a power on the
+         * warm-up. A PowerOn and a PowerOff are always sent: they do no harm, and the state can lag
+         * the device. "unknown", or no state source, leaves nothing out. */
         device_view_t v;
         device_state_view(dev->id, &v);
         int matches = use_state && v.power == (on ? 1 : 0);
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && (on ? step_is_power(ir_inv, &steps[i], 1) : step_is_power_toggle(ir_inv, &steps[i]))) {
+            if (matches && (step_is_power_toggle(ir_inv, &steps[i]) ||
+                            (on && step_is_power(ir_inv, &steps[i], 1) && macro_toggles(ir_inv, &steps[i])))) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 after_skip = 1;
                 continue;
@@ -1515,10 +1532,11 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             count = 0;
             info->power_steps = 0;
             if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
-        } else if (on && dev->power_on_delay > 0 && !matches) {
-            /* the device's warm-up, as an activity waits for it before its own steps; not when
-             * the state shows the device on already (its power commands are left out, and the
-             * steps left, an input for example, do not wait for it to come up) */
+        } else if (on && dev->power_on_delay > 0 && matches) {
+            /* the state shows the device on already: nothing waits for it to come up */
+            snprintf(info->reason, sizeof(info->reason), "already_on");
+        } else if (on && dev->power_on_delay > 0) {
+            /* the device's warm-up, as an activity waits for it before its own steps */
             memset(&steps[count], 0, sizeof(orch_step_t));
             steps[count].type = STEP_ACT_DELAY;
             steps[count].delay_ms = (uint32_t)dev->power_on_delay;
@@ -1571,4 +1589,97 @@ int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *de
     }
     free(steps);
     return kind;
+}
+
+/* How a step powers its device off: 0 not at all, 1 with a discrete power off, 2 with a toggle. A
+ * Home Assistant command by its class (12.2); else PowerOff is discrete, and PowerToggle, Power and
+ * a command that both power sequences of the device name are toggles (cmd_is_power()). */
+static int step_power_off_kind(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
+    char cls[16];
+    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                       s->command_name[0] ? s->command_name : NULL,
+                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
+                                       cls, sizeof(cls)))
+        return strcmp(cls, "power_toggle") == 0 ? 2 : strcmp(cls, "power_off") == 0 ? 1 : 0;
+    if (step_is_power_toggle(inv, s)) return 2;
+    return step_is_power(inv, s, 0) ? 1 : 0;
+}
+
+/* orch_build_off_resend with the inventories loaded */
+static int build_off_resend_inv(const struct activity_inventory *acts, const struct ir_inventory *ir,
+                                orch_step_t *steps, size_t max, size_t *count_out) {
+    size_t count = 0;
+    orch_step_t *dev_steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    if (!dev_steps) return -1;
+    /* every device once, in the order the activities list them */
+    for (int a = 0; a < acts->count; a++) {
+        const struct activity_item *act = &acts->items[a];
+        for (int d = 0; d < act->device_count; d++) {
+            const char *id = act->device_ids[d];
+            int seen = 0;
+            for (int pa = 0; pa <= a && !seen; pa++) {
+                int lim = pa == a ? d : acts->items[pa].device_count;
+                for (int pd = 0; pd < lim && !seen; pd++) seen = strcmp(acts->items[pa].device_ids[pd], id) == 0;
+            }
+            if (seen) continue;
+            const struct ir_device *dev = inv_device(ir, id);
+            if (!dev || dev->is_power_always_on) continue;
+            char bt_host[32];
+            if (hw_device_bt_host(dev->id, bt_host, sizeof(bt_host))) {
+                printf("[*] Orch: power off again leaves out %s: a Bluetooth device\n", dev->name);
+                continue;
+            }
+            orch_device_power_info_t info;
+            size_t n = 0;
+            if (build_device_power_inv(ir, id, 0, dev_steps, ORCH_MAX_STEPS, &n, &info, 0) != 0 || n == 0) continue;
+            /* only a power off made of discrete power-off commands (and waits): a toggle would
+             * switch a device that is off back on, and another command (a menu, a Bluetooth key)
+             * may wake it */
+            int ok = 1, cmds = 0;
+            for (size_t i = 0; i < n && ok; i++) {
+                if (dev_steps[i].type == STEP_ACT_DELAY) continue;
+                ok = step_power_off_kind(ir, &dev_steps[i]) == 1;
+                cmds++;
+            }
+            if (!ok || cmds == 0) {
+                printf("[*] Orch: power off again leaves out %s: its power off is not a discrete PowerOff\n", dev->name);
+                continue;
+            }
+            if (count + n > max) {
+                printf("[*] Orch: power off again: no room for %s\n", dev->name);
+                continue;
+            }
+            for (size_t i = 0; i < n; i++) {
+                steps[count] = dev_steps[i];
+                steps[count].power_cmd = 0;
+                count++;
+            }
+        }
+    }
+    free(dev_steps);
+    *count_out = count;
+    return 0;
+}
+
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    if (count_out) *count_out = 0;
+    if (!steps || !count_out) return -1;
+    struct activity_inventory *acts = (struct activity_inventory *)calloc(1, sizeof(*acts));
+    struct ir_inventory *ir = (struct ir_inventory *)calloc(1, sizeof(*ir));
+    if (!acts || !ir || load_activity_inventory(acts) != 0) {
+        free(acts);
+        free(ir);
+        return -1;
+    }
+    if (load_ir_inventory(ir) != 0) {
+        free(acts);
+        free(ir);
+        return -1;
+    }
+    int rc = build_off_resend_inv(acts, ir, steps, max, count_out);
+    free_ir_inventory(ir);
+    free(ir);
+    free(acts);
+    return rc;
 }
