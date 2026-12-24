@@ -206,10 +206,10 @@ contract.
 ## CI
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
-build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
-uploads the binary as an artifact. An `hng-core-v*` tag runs the same checks,
-then publishes a release of the library:
+build of `hng` on Linux, macOS (not for a draft pull request) and Windows when
+the workspace changes, checks the workspace against the declared MSRV (1.89)
+with `cargo check --locked`, and uploads the binary as an artifact. An
+`hng-core-v*` tag runs the same checks, then publishes a release of the library:
 [`docs/APP_RELEASES.md`](../docs/APP_RELEASES.md).
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the
