@@ -251,13 +251,12 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and three round buttons: on-screen buttons editor, Fix it, Power. Expanded
-   windows have no header: the activity bar above already names the running activity, switches
-   and turns off, so the screen starts at the state strip or the keys, and the on-screen buttons
-   editor and Fix it are next to More keys. The activity's name stays the page's heading for screen readers.
+   with a live dot, and two round buttons: Fix it, Power. Expanded windows have no header: the
+   activity bar above already names the running activity, switches and turns off, so the screen
+   starts at the state strip or the keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen readers.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
-   "HDMI 2", "Vol 35", "Playing". See section 9. Hidden while the on-screen buttons are edited.
+   "HDMI 2", "Vol 35", "Playing". See section 9.
    On compact windows the strip is one row that scrolls sideways, by keyboard too, faded at the
    end while there is more, and the D-pad gives back its height, so the keypad stays in view.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
@@ -273,8 +272,7 @@ Top to bottom:
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
 
-1. **Saved key:** the command saved for that key in the activity's layout, from the on-screen
-   buttons editor (the pencil). A key the legacy remote gave another command of its own kind
+1. **Saved key:** the command saved for that key in the activity's layout, from "Edit web remote". A key the legacy remote gave another command of its own kind
    (its VOL + given to the TV) counts too.
 2. **Buttons step:** what the paired Harmony remotes send for the key of the same name in this
    activity (section 7.4, editor step Buttons), read from their button maps as the Hub resolves
@@ -283,25 +281,20 @@ the first answer wins, key by key:
 3. **Guess:** a command named like the key, on the device whose type or name suggests it (a
    receiver for the volume, a TV for the channels).
 
-The remotes' maps are read once per remote screen. Until they answer, or when no remote is
-paired or the maps cannot be read, the keys keep the guess, with no error on screen.
+The remotes' maps are read once per remote screen. The keys show once these maps and the saved
+layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
+read, the keys keep the guess, with no error on screen.
 
-The **on-screen buttons editor** (the pencil, admins) lists the activity's More keys buttons,
-then the keypad's keys, each with what it sends and where that comes from ("changed here",
-"Buttons step", "found by name"). A key can be given another device and command, or its default
-back. A changed key is stored in its legacy slot of the layout, with a `keypadKey` field naming the
-key (the legacy remotes ignore it), so the legacy remotes show it in the same place. A button the
-legacy remote put in a key's slot that the default left empty stays a More keys button.
+**Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
+`BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
+panel is beside the remote from 1200 px, in a sheet below. The panel says what the key sends and
+where that comes from ("changed here", "Buttons step", "found by name").
 
-A key says what it sends. It may get a label of its own, as in the legacy slot editor. Without
-one, it keeps its name and icon while it sends one of its own commands (any device's `Menu` on
-Menu); given another command (a set-top box's `TVGuide` on Menu), it shows that command's name.
-The key's caption, its accessible name and the "what it sends" line say the same; the editor's
-row says "shows “…”". Reset to default gives the key its name and icon back. The label is the
-cell's `label`, which the legacy remotes show too: a key saved without one of its own keeps the
-legacy caption of its slot (`MENU`) for one of its own commands, and none for another command, so
-the legacy remote shows the command's name. The legacy caption of the slot is never taken as the
-admin's label.
+A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
+while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
+set-top box's `TVGuide` on Menu), it shows that command's name. The key's caption, its accessible
+name and the "what it sends" line say the same. Reset to default gives the key its name and icon
+back.
 
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
 Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
@@ -350,7 +343,7 @@ sent with that device's "It's off".
 - **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
   Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
-  choice, under a key changed in the on-screen buttons editor (section 7.3). Steps, which can
+  choice, under a key changed in "Edit web remote" (section 7.3). Steps, which can
   be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
   device, command, completion rule (sent, confirmed, verified, timed) and what to do on
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
@@ -591,6 +584,12 @@ version, and plugins are built for it, so the Hub comes first.
 - Every control is a real button, link or input with a name; icons alone have labels; state
   chips are read as text.
 - Sheets and dialogs trap focus and return it on close; Escape closes them.
+- When the control that has the focus goes with its screen (an activity starts, the Hub is lost, a
+  wizard moves on), the new heading takes the focus.
+- A label that several buttons of a page share is read with what it acts on: "Forget HomeNet",
+  "Less: Warm-up time (ms)".
+- A change nobody pointed at is announced once, politely: an activity that starts, runs or is off
+  (not each of its steps), the Hub that is back, a stepper's new value, what keeps Save off.
 - Lists and the keypad are fully usable by keyboard and by a screen reader; the keypad is one
   group with named keys.
 - Nothing depends on colour alone, hover alone, or a gesture with no button alternative.

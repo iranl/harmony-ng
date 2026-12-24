@@ -5,7 +5,7 @@
   import FormSheet from '../../lib/components/FormSheet.svelte';
   import IconPicker, { type IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
-  import { iconFileLabel } from '../../lib/icons/icon-catalog';
+  import { storedIconName } from '../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../lib/icons/item-icons';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import IrPortsField from './IrPortsField.svelte';
@@ -515,7 +515,7 @@
   <div class="action-row">
     <span>
       {t('screen_buttons.icon_name', {
-        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+        icon: form.icon ? storedIconName(form.icon) : t('screen_buttons.icon_none'),
       })}
     </span>
     <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>

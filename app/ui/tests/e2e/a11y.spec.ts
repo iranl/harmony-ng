@@ -75,10 +75,8 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         page,
       }) => {
         await a11yHub(page);
-        await page.goto('/#/remote');
-        await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
-        await page.getByRole('button', { name: 'Add a button' }).click();
-        await page.getByRole('button', { name: /^Command / }).click();
+        await page.goto('/#/remote/edit/1001');
+        await page.getByRole('button', { name: /^HDMI 1,/ }).click();
         const list = page.getByRole('listbox');
         await expect(list.getByRole('option', { selected: true })).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);

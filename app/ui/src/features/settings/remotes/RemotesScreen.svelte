@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import Announcer from '../../../lib/components/Announcer.svelte';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
@@ -283,7 +284,7 @@
 {/if}
 
 <!-- Always in the page, so that each new phase is announced. -->
-<p class="announce" aria-live="polite">{announcement}</p>
+<Announcer message={announcement} />
 
 <SectionLabel label={t('rf.receiver')} id="rf-receiver" />
 <ListGroup labelledby="rf-receiver">
@@ -375,15 +376,6 @@
 {/if}
 
 <style>
-  .announce {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .actions {
     display: flex;
     flex-wrap: wrap;

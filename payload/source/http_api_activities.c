@@ -1204,7 +1204,9 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 hw_steps_value_check(leave_steps, NULL, "stopSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 /* and what completes each step, and what its failure does (4.2) */
                 hw_steps_contract_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
+                hw_steps_contract_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(enter_steps, NULL, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
+                config_steps_verify_check(leave_steps, NULL, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
             hw_steps_drop_unused_values(enter_steps, NULL);

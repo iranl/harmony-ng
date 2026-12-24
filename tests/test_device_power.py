@@ -386,6 +386,18 @@ def main_checks():
                                                            "states": [{"device": "6", "available": avail, "power": pw}]})
             st, r = ha_report(True, "on")
             check(st == 200, "Home Assistant reports the projector on", r)
+            st, r = power(hub, "6", "on", dry=True)
+            check(descs(r) == ["Power on Projector"] and r.get("powerState") == "on" and r.get("reason") is None,
+                  "that can be from before the toggle that switched it off just now: it leaves nothing out (4.6b)", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
+            st, r = ha_report(True, "off")
+            check(st == 200, "then off", r)
+            st, r = power(hub, "6", "off", dry=True)
+            check(descs(r) == [] and r.get("powerState") == "off" and r.get("reason") == "already_off",
+                  "that is what the toggle led to: it counts at once", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
+            st, r = ha_report(True, "on")
+            check(st == 200, "Home Assistant reports the projector on: a change, so it counts", r)
             st, r = power(hub, "6", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
                   r.get("powerState") == "on", "reported on and asked on: the toggle named Power is left out", r)
@@ -814,12 +826,17 @@ def rules_checks():
             mark = log_len(log_path)
             st, r = power(hub, "20", "on")
             w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            time.sleep(0.3)  # asked at once, the rest can still be the whole 3000 ms
+            tb = time.time()
             st, r = hub.http_post("/api/activity", {"activity": "32"})
+            ta = time.time()
             check(wait_quiet(hub) and activity(hub).get("activity") == "32", "in 32")
             steps = orch_steps(log_since(log_path, mark))
+            warm = [int(x[len("Warmup delay "):-2]) for x in steps if x.startswith("Warmup delay ")]
+            lo, hi = (w0 + 3.0 - ta) * 1000 - 100, (w1 + 3.0 - tb) * 1000 + 100
             check(steps.count("Power on SlowTV") == 1 and "Starting: InputHdmi1" in steps and
-                  any(x.startswith("Warmup delay ") and x != "Warmup delay 3000ms" for x in steps),
-                  "no second power on from the device list, the rest of the warm-up, then the input", steps)
+                  len(warm) == 2 and warm[0] == 3000 and lo <= warm[1] <= hi,
+                  "no second power on from the device list, the rest of the warm-up, then the input", [steps, lo, hi])
             hub.http_post("/api/activity", {"activity": "-1"})
             wait_quiet(hub)
 
@@ -1615,8 +1632,9 @@ def ha_checks():
             check(st == 200 and r.get("state") == "started", "the fan's power on starts", r)
             check(wait_quiet(hub, headers=auth), "the job ends")
             check(sent(br.since(m0)) == [(fan, "t", "api")], "the fan's power on sends Flip, never the scene", br.since(m0))
-            # the bridge reports the fan off: a power off leaves the toggle out (it would switch the
-            # fan on); by name Flip was not a toggle and went out
+            # the bridge reports the fan off (after on, else it could be the state from before Flip): a power
+            # off leaves the toggle out (it would switch the fan on); by name Flip was not a toggle and went out
+            check(br.report(hub, fan, "on", auth), "the bridge reports the fan on")
             check(br.report(hub, fan, "off", auth), "the bridge reports the fan off")
             st, r = power(hub, fan, "off", headers=auth)
             check(st == 200 and r.get("powerState") == "off" and r.get("state") == "nothing_to_send" and

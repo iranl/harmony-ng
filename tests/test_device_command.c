@@ -1,7 +1,7 @@
 /* The device_command event (payload/source/device_command.c, docs/API.md 14.1) without a daemon:
  * the cuts on a character, the size, heldMs with many keys down, a press seen twice, the noted
  * result, an event a transport keeps, the calls without an event, and what the activity machine
- * hears of its steps. */
+ * hears of its steps, and the event of a verified step, which waits for the machine's word. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -192,11 +192,104 @@ static void test_step_listener(void) {
     dcmd_set_step_listener(NULL);
 }
 
+static unsigned g_undone;
+static void on_undone(unsigned seq) { g_undone = seq; }
+
+/* A verified step's command until the machine says what came of it */
+static dcmd_t *verified_step(unsigned token, const char *command) {
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_ACTIVITY);
+    ctx.step_token = token;
+    ctx.hold_event = 1;
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    dcmd_begin("3", "TV", command, NULL, HW_BTN_ACTION_TAP);
+    ha_ctx_pop(prev);
+    dcmd_set_seq(token + 100);
+    return dcmd_take();
+}
+
+static void test_verdict(void) {
+    g_nheard = 0;
+    dcmd_set_step_listener(on_step);
+    dcmd_set_undone_listener(on_undone);
+
+    /* the transport first: the machine hears it, the event waits */
+    int n = g_count;
+    dcmd_done(verified_step(1, "PowerOn"), DCMD_ACKED, NULL);
+    CHECK(g_count == n && g_nheard == 1 && strcmp(g_heard, "1 acked") == 0 && g_undone == 0);
+    dcmd_step_verdict(2, DCMD_VERIFIED, NULL); /* another step's */
+    CHECK(g_count == n);
+    dcmd_step_verdict(1, DCMD_VERIFIED, NULL);
+    CHECK(g_count == n + 1 && strcmp(text("result"), "verified") == 0 && strcmp(text("command"), "PowerOn") == 0 &&
+          !cJSON_HasObjectItem(g_ev, "reason"));
+    dcmd_step_verdict(1, DCMD_FAILED, "again");
+    CHECK(g_count == n + 1);
+
+    /* the machine first: a state that came before the acknowledgement */
+    dcmd_t *ev = verified_step(3, "PowerOn");
+    dcmd_step_verdict(3, DCMD_FAILED, "the device state says off");
+    CHECK(g_count == n + 1);
+    dcmd_done(ev, DCMD_SENT, NULL);
+    CHECK(g_count == n + 2 && strcmp(text("result"), "failed") == 0 &&
+          strcmp(text("reason"), "the device state says off") == 0);
+    CHECK(strcmp(g_heard, "3 sent") == 0); /* the machine hears the transport's word */
+
+    /* no verdict: what the transport says, whoever comes first */
+    dcmd_done(verified_step(4, "PowerOn"), DCMD_ACKED, NULL);
+    dcmd_step_verdict(4, NULL, NULL);
+    CHECK(g_count == n + 3 && strcmp(text("result"), "acked") == 0);
+    ev = verified_step(5, "PowerOn");
+    dcmd_step_verdict(5, NULL, NULL);
+    dcmd_done(ev, DCMD_SENT, NULL);
+    CHECK(g_count == n + 4 && strcmp(text("result"), "sent") == 0);
+
+    /* a command that never went out: its event says so at once, and its number is taken back */
+    ev = verified_step(6, "PowerOn");
+    dcmd_never_sent(ev);
+    dcmd_done(ev, DCMD_FAILED, "no host");
+    CHECK(g_count == n + 5 && strcmp(text("result"), "failed") == 0 && g_undone == 106);
+    dcmd_step_verdict(6, DCMD_VERIFIED, NULL);
+    CHECK(g_count == n + 5);
+    dcmd_done(verified_step(7, "PowerOn"), DCMD_SKIPPED, "no link");
+    CHECK(g_count == n + 6 && g_undone == 107);
+
+    /* any other failure: the device may have done it before it broke off. Also "sent" is no failure. */
+    dcmd_done(verified_step(8, "PowerOff"), DCMD_FAILED, "no HTTP response");
+    CHECK(g_count == n + 7 && strcmp(text("result"), "failed") == 0 && g_undone == 107);
+    ev = verified_step(9, "PowerOff");
+    dcmd_never_sent(ev);
+    dcmd_done(ev, DCMD_SENT, NULL);
+    dcmd_step_verdict(9, NULL, NULL);
+    CHECK(g_undone == 107);
+    /* the send itself refuses it: nothing went out */
+    dcmd_give(verified_step(10, "PowerOff"));
+    dcmd_end(DCMD_FAILED, "not sent");
+    CHECK(g_count == n + 9 && g_undone == 110);
+    dcmd_give(verified_step(11, "PowerOff"));
+    dcmd_end(DCMD_SENT, NULL);
+    dcmd_step_verdict(11, NULL, NULL);
+    CHECK(g_count == n + 10 && g_undone == 110);
+    n += 4;
+
+    /* room for 16: the next one does not wait; the room comes back */
+    for (unsigned i = 0; i < 17; i++) dcmd_done(verified_step(20 + i, "PowerOn"), DCMD_SENT, NULL);
+    CHECK(g_count == n + 7);
+    for (unsigned i = 0; i < 17; i++) dcmd_step_verdict(20 + i, DCMD_VERIFIED, NULL);
+    CHECK(g_count == n + 23);
+    dcmd_done(verified_step(40, "PowerOn"), DCMD_SENT, NULL);
+    CHECK(g_count == n + 23);
+    dcmd_step_verdict(40, NULL, NULL);
+    CHECK(g_count == n + 24);
+    dcmd_set_undone_listener(NULL);
+    dcmd_set_step_listener(NULL);
+}
+
 int main(void) {
     test_cuts();
     test_held();
     test_results();
     test_step_listener();
+    test_verdict();
     cJSON_Delete(g_ev);
     printf("[%s] device_command event\n", g_fail ? "FAIL" : "PASS");
     return g_fail;

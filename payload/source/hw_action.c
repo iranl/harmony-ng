@@ -1131,6 +1131,12 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
 
 __thread ha_send_ctx_t *g_ha_ctx;
 static hw_ha_hooks_t s_ha_hooks;
+static hw_state_hooks_t s_state_hooks;
+
+void hw_set_state_hooks(const hw_state_hooks_t *hooks) {
+    if (hooks) s_state_hooks = *hooks;
+    else memset(&s_state_hooks, 0, sizeof(s_state_hooks));
+}
 
 void hw_set_ha_hooks(const hw_ha_hooks_t *hooks) {
     if (hooks) s_ha_hooks = *hooks;
@@ -1173,6 +1179,8 @@ int hw_send_result_http(int rc, const char **text) {
 static int ha_unexported(const cJSON *item) {
     return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "exported"));
 }
+
+static void step_device_id(const cJSON *st, const char *own_device, char *out, size_t len);
 
 static const char *json_text(const cJSON *o, const char *k) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(o, k);
@@ -1331,6 +1339,74 @@ static const char *ha_refusal_why(int rc) {
 
 /* ---- The device_command event of a send (docs/API.md section 14, device_command.h) ------- */
 
+/* A command step of the device's power-on (on 1) or power-off sequence names command */
+static int in_power_sequence(const cJSON *dev, const char *dev_id, const char *command, int on) {
+    const cJSON *st;
+    cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(dev, on ? "powerOnSequence" : "powerOffSequence")) {
+        const char *type = json_text(st, "type");
+        char id[32];
+        step_device_id(st, NULL, id, sizeof(id));
+        if (strcasecmp(type, "Delay") != 0 && strcasecmp(type, "BTCommand") != 0 &&
+            (!id[0] || strcmp(id, dev_id) == 0) && strcasecmp(json_text(st, "command"), command) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* What the command does to its device's power or input: by its class, as cmd_is_power() of
+ * orchestrator_queue.c tells it, else what the step that sends it says (ha_send_ctx_t), which also
+ * knows which way its toggle goes and where a menu walk ends. *input: the name in the device's
+ * "inputs" it selects (sr_input_key()), 0 when it cannot be told */
+static sr_kind_t command_does(const cJSON *dev, const char *dev_id, const cJSON *cmd, const char *command,
+                              const ha_cmd_t *ha, uint32_t *input) {
+    const char *cls = ha_command_class_id(json_text(cmd, "class"));
+    char by_name[16];
+    int does = g_ha_ctx ? g_ha_ctx->does : SR_CMD_NONE;
+    *input = 0;
+    if (!cls && ha) cls = ha->cls;
+    if (!cls && in_power_sequence(dev, dev_id, command, 1) && in_power_sequence(dev, dev_id, command, 0)) cls = "power_toggle";
+    if (!cls) {
+        ha_command_class(NULL, command, by_name, sizeof(by_name));
+        cls = by_name;
+    }
+    if (strcmp(cls, "power_on") == 0) return SR_CMD_ON;
+    if (strcmp(cls, "power_off") == 0) return SR_CMD_OFF;
+    if (strcmp(cls, "power_toggle") == 0) return does == SR_CMD_ON || does == SR_CMD_OFF ? (sr_kind_t)does : SR_CMD_TOGGLE;
+    if (does == SR_CMD_INPUT && g_ha_ctx->does_input) {
+        *input = g_ha_ctx->does_input;
+        return SR_CMD_INPUT;
+    }
+    if (ha && strcmp(ha->kind, "select") == 0) {
+        if (strcmp(cls, "input") == 0) *input = sr_input_key(ha->str);
+    } else {
+        const cJSON *e;
+        cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+            if (strcasecmp(json_text(e, "command"), command) != 0) continue;
+            *input = sr_input_key(json_text(e, "name"));
+            break;
+        }
+    }
+    if (*input || strcmp(cls, "input") == 0) return SR_CMD_INPUT;
+    return (sr_kind_t)does;
+}
+
+static __thread unsigned t_noted_seq;
+
+/* The command goes out now: device_state.c counts it when it switches the power or the input */
+static void command_noted(const cJSON *dev, const cJSON *cmd, const char *command, const ha_cmd_t *ha) {
+    char dev_id[32];
+    uint32_t input = 0;
+    t_noted_seq = 0;
+    if (!s_state_hooks.sent) return;
+    device_id_text(dev, dev_id, sizeof(dev_id));
+    sr_kind_t kind = command_does(dev, dev_id, cmd, command, ha, &input);
+    if (kind == SR_CMD_NONE) return;
+    t_noted_seq = s_state_hooks.sent(dev_id, ha && strcmp(ha->device, dev_id) != 0 ? ha->device : NULL, kind, input,
+                                     g_ha_ctx ? g_ha_ctx->macro_seq : 0);
+    dcmd_set_seq(t_noted_seq);
+    if (g_ha_ctx) g_ha_ctx->cmd_seq = t_noted_seq;
+}
+
 /* Begins it with the saved command, or with the name given (command) when cmd is NULL */
 static void event_begin(const cJSON *dev, const cJSON *cmd, const char *command, int action) {
     char id[64];
@@ -1387,6 +1463,7 @@ static void bt_event_done(void *arg, const bt_ack_result_t *res) {
     }
     char why[96];
     snprintf(why, sizeof(why), "%s (%s)", bt_ack_reason_text(word), word);
+    if (strcmp(word, "no_host") == 0 || strcmp(word, "not_sent") == 0) dcmd_never_sent(ev);
     /* the key may still go out; a host whose link closed released its keys itself (6.9) */
     int sent = strcmp(word, "timeout") == 0 || strcmp(word, "too_many") == 0 ||
                (release && (no_link || strcmp(word, "link_closed") == 0));
@@ -1775,6 +1852,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_send_wait_ms = sent_ms > arrival_ms ? (uint32_t)(sent_ms - arrival_ms) : 0;
     }
 
+    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
+        command_noted(target_dev, target_cmd, command, is_ha ? &ha_cmd : NULL);
+    }
+
     if (is_ha) {
         /* handed to the bridge (ha_command.c): never waits here for the result */
         ret = s_ha_hooks.send ? s_ha_hooks.send(&ha_cmd, action) : HA_CMD_NO_BRIDGE;
@@ -1803,6 +1884,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
         int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (mret != 0 && s_state_hooks.undone) s_state_hooks.undone(t_noted_seq);
         if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
             hub_led_pulse_ack();
         }
@@ -2448,6 +2530,7 @@ static void *bt_own_key_event(const char *device, const char *command_id, const 
     if (cmd) {
         event_begin(dev, cmd, command, action);
         dcmd_set_transport("bt", NULL);
+        if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) command_noted(dev, cmd, command, NULL);
     }
     ha_ctx_pop(prev);
     release_device_list(&snap);
