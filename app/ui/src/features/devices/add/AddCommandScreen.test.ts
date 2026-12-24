@@ -930,6 +930,39 @@ describe('AddCommandScreen', () => {
       return shown;
     }
 
+    it('puts Ctrl, Shift, Alt and Win on the code typed, and saves the chord', async () => {
+      const { http } = await openCustom();
+      const code = screen.getByLabelText('HID code or script');
+      await userEvent.type(code, 'T');
+      expect(screen.getByRole('button', { name: 'Shift' })).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'Ctrl' }));
+      expect(code).toHaveValue('ctrl+shift+t');
+      expect(screen.getByText('Sends Ctrl+Shift+T')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Shift' }));
+      expect(code).toHaveValue('ctrl+t');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'New tab');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith(
+          '/api/command-save',
+          expect.objectContaining({ name: 'New tab', raw: 'ctrl+t' }),
+        ),
+      );
+    });
+
+    it('offers no modifiers to a PlayStation 3 host', async () => {
+      const ps3 = btStatusFixture.hosts.map((host) =>
+        host.addr === 'AA:BB:CC:DD:EE:FF' ? { ...host, profile: 'ps3' } : host,
+      );
+      renderScreen('2002', 'bt', undefined, undefined, {
+        btStatus: { ...btStatusFixture, hosts: ps3 } as BtStatusEvent,
+      });
+      await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('HID code or script'), 't');
+      expect(screen.getByRole('button', { name: 'Ctrl' })).toBeDisabled();
+      expect(screen.getByText(/The host is a PlayStation 3/)).toBeInTheDocument();
+    });
+
     it('keeps a custom command being typed across a visit to the standard keys', async () => {
       await openCustom();
       await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Subtitles');

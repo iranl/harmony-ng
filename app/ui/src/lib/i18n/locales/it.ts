@@ -592,6 +592,14 @@ const it: Catalog = {
     enter_address: 'Inserisci un indirizzo',
   },
   commands: {
+    bt_modifiers: 'Modificatori',
+    bt_chord: 'Invia {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maiusc, Alt e Win vanno con un tasto della tastiera: lettera, cifra, tasto F, freccia o tasto con nome.',
+    bt_modifiers_none:
+      'Questo codice non accetta modificatori: tasti multimediali, tasti PS3 e codici tastiera senza nome del tasto partono così come sono.',
+    bt_modifiers_ps3: 'L’host è una PlayStation 3: non riceve Ctrl, Maiusc, Alt o Win.',
+    bt_modifiers_media: 'L’host non ha la pagina tastiera: non riceve Ctrl, Maiusc, Alt o Win.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     remove: 'Elimina',
@@ -2402,6 +2410,22 @@ const it: Catalog = {
       'Il passo successivo attende la risposta, al massimo 20 secondi. Senza risposta la sequenza continua.',
     done_acked_never: 'Nulla conferma questo comando: scegli «Appena il comando è inviato».',
     done_no_answer: 'Nulla conferma questo comando: l’Hub sa solo se è riuscito a inviarlo.',
+    done_verified_hint:
+      'Il passo successivo lo attende. Se allo scadere del tempo lo stato mostra ancora altro, il passo non è riuscito; se nessuno conosce lo stato, la sequenza continua.',
+    done_verified_never:
+      'Lo stato del dispositivo non può mostrarlo: scegli «Appena il comando è inviato».',
+    done_no_state:
+      'L’Hub non conosce lo stato di questo dispositivo. Per attenderlo, imposta «Da dove viene il suo stato» nelle impostazioni del dispositivo.',
+    done_no_state_ha:
+      'Home Assistant non fornisce uno stato per questo dispositivo, quindi nessun passo può attenderlo.',
+    state_shows: 'Il suo stato mostra',
+    state_input: 'Ingresso {input}',
+    state_link: 'Collegamento Bluetooth aperto',
+    state_never:
+      'Lo stato del dispositivo non mostra mai questo dopo questo comando: scegli altro.',
+    state_seconds: 'Per al massimo (secondi)',
+    state_seconds_hint:
+      'Un controllo di rete o Home Assistant può notare un cambiamento con qualche secondo di ritardo.',
     if_it_fails: 'Se non riesce',
     fail_go_on: 'Continua con il passo successivo',
     fail_retry: 'Invialo ancora una volta',
@@ -2411,6 +2435,8 @@ const it: Catalog = {
       'Inviato di nuovo dopo un secondo. Se non riesce neanche così, la sequenza continua.',
     fail_retry_state:
       'Inviato di nuovo solo se lo stato del dispositivo mostra che non è cambiato.',
+    fail_retry_early:
+      'Questo passo deve inoltre attendere più di 45 secondi: fino ad allora lo stato può essere quello vecchio.',
     fail_retry_never:
       'L’Hub non invia questo comando due volte, perché potrebbe essere dannoso: la sequenza continua.',
     fail_abort_hint: 'I passi rimasti non vengono inviati e l’Hub resta nell’attività in cui era.',
@@ -2422,6 +2448,7 @@ const it: Catalog = {
       'Un rifiuto che arriva dopo il passo non viene notato, a meno che il passo sia concluso «Quando il dispositivo lo conferma».',
     rule_acked: 'Attende la conferma',
     rule_verified: 'Attende lo stato del dispositivo',
+    rule_verified_for: 'Attende lo stato «{state}»',
     rule_retry: 'Reinviato se non riesce',
     rule_ask: 'Chiede se non riesce',
     rule_abort: 'Si ferma se non riesce',
@@ -2446,6 +2473,8 @@ const it: Catalog = {
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
     problem_step_unconfirmed:
       '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
+    problem_step_unverified:
+      '{sequence}, passo {step}: lo stato di {device} non può mostrare ciò che il passo attende. Scegli altro.',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',

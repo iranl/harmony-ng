@@ -50,6 +50,8 @@
     switched?: boolean;
     /** The step comes after the Switched point, so it runs in the background. */
     background?: boolean;
+    /** The step's sequence turns devices off. */
+    turnsOff?: boolean;
     /** Offers when the step is done and what its failure does (capability `fsm`). */
     rules?: boolean;
     /** Whether the line with those choices is unfolded. */
@@ -67,6 +69,7 @@
     inventory,
     switched = true,
     background = false,
+    turnsOff = false,
     rules = false,
     unfolded = $bindable(false),
     onchange,
@@ -243,7 +246,15 @@
       />
       {#if rules && !commandMissing(step)}
         <div class="rules">
-          <StepRules {step} {device} {background} powerSteps={!switched} bind:unfolded {onchange} />
+          <StepRules
+            {step}
+            {device}
+            {background}
+            powerSteps={!switched}
+            {turnsOff}
+            bind:unfolded
+            {onchange}
+          />
         </div>
       {/if}
     {:else if kind === 'delay'}

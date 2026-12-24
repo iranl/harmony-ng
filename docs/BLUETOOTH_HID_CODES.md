@@ -105,6 +105,8 @@ Only when the code is neither a usable `HID:` code nor a key name does the Hub l
 
 A keyboard name can carry modifiers in front: `ctrl+`, `shift+`, `alt+` and `win+` (also written `gui+` or `cmd+`), for example `ctrl+c`.
 
+In the app, the code field of a Bluetooth command (Add command, Custom code, and editing a saved command) has Ctrl, Shift, Alt and Win toggles that write these prefixes and show the chord sent ("Sends Ctrl+Shift+T"). Turning one on for a keyboard `HID:07:<usage>` code the Hub has a name for replaces the code with that name (`HID:07:0017` with Ctrl becomes `ctrl+t`), because a `HID:` code is sent without modifiers. A consumer (media) key, a PS3 key, a script, or a keyboard usage without a name takes no modifiers. Neither does a command of an infrared device linked to a host: such a device sends Bluetooth only for a code that starts with `HID:`.
+
 ### Scripts
 A code that starts with `BT:SCRIPT:` is a script of one or more lines, one step a line:
 

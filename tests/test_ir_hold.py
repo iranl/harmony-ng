@@ -80,10 +80,10 @@ HELD = "10"   # the TV's codes at pressMinRepeats 1: a held key repeats from the
 STEP = "11"   # the same with repeatPerHold: a held key steps once per hold
 AMP_STEP = "91"   # the Amp's codes with repeatPerHold
 PRONTO_REPEAT_MS = (0x0157 + 0x0056 + 0x0016 + 0x0E6C) * 0x6D * 0.241246 / 1000.0
-# A code without a repeat sequence: the whole frame repeats, 9 ms header + 32 bits + end mark
-# + the encoder's 45 ms gap
+# A code without a repeat sequence: the whole frame repeats. GoVideoO1 32 Bit comes from the
+# archive table, which pads the frame to 108.0 ms from its start (ProtocolList.json)
 WHOLE_CODE = 0xE0E0E01F
-WHOLE_MS = (4500 + 4500 + sum(560 + (1690 if (WHOLE_CODE >> i) & 1 else 560) for i in range(32)) + 560 + 45000) / 1000.0
+WHOLE_MS = 108.0
 NEC_REPEAT_MS = (8990 + 2230 + 568 + 96077) / 1000.0
 NEC32_REPEAT_MS = (8993 + 2230 + 582 + 30643) / 1000.0
 # An RC5 code with a toggle bit (hw_action.c, toggle_take()); tests/test_ir_press_frames.py check 7

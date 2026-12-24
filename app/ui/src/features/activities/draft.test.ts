@@ -358,6 +358,20 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('finds a wait for a state that its device cannot show', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.startSequence = [
+      { ...commandStep('3', 'InputHdmi1'), complete: 'verified', verify: { condition: 'on' } },
+    ];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, seen, true)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
+    ]);
+  });
+
   it('lets the Power Off steps name any device', () => {
     const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
     powerOff.startSequence = [commandStep('3', 'PowerOff')];

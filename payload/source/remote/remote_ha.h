@@ -27,6 +27,8 @@ void remote_ha_bridge_frame(const uint8_t *payload);
 void remote_ha_state_frame(const uint8_t *payload);
 
 bool remote_ha_is_device(int dev);
+/* The device's page has an order chosen on the Hub (RF_HA_DEV_OWN_ORDER) */
+bool remote_ha_own_order(int dev);
 /* RF_HA_KIND_* of the device's command at the Hub's command index; a button on another device */
 uint8_t remote_ha_kind(int dev, int cmd_idx);
 /* The command's whole label when RF_MSG_DEVICE_CMD_CHUNK could not carry it, else NULL */

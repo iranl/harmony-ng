@@ -373,6 +373,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x08` (`RF_CAP9_HA_LIGHT_COLOR`): knows the state fields `color_temp` and `hue` of
     `RF_MSG_HA_DEVICE`. The Hub sends them to every remote with `RF_CAP_HA_DEVICES`; an older one
     keeps them as `0`, so the bit makes the Hub push again after its update (below).
+  - `0x10` (`RF_CAP9_HA_OWN_ORDER`): keeps the flag `RF_HA_DEV_OWN_ORDER` of `RF_MSG_HA_DEVICE`. The
+    Hub sends it to every remote with `RF_CAP_HA_DEVICES`; an older one does not store it, so this
+    bit makes the Hub push again too.
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -382,7 +385,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   to a remote whose number is at least the manifest's `api` (`theme_api` for a theme). Such a
   remote sends 12 bytes.
 
-The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS` of `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons, Home Assistant pages): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS`, `RF_CAP9_HA_LIGHT_COLOR` or `RF_CAP9_HA_OWN_ORDER` of `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
 #### `RF_MSG_DEVICE_CMD_ICONS` (`0x46`, Hub -> Remote, ACK'd)
 Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when a later entry with an icon or a flag does not follow it directly, after its seventh entry, or at the end of the page, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
@@ -905,7 +908,11 @@ Hub -> remote, in the config push, right after the device's last `RF_MSG_DEVICE_
 first index 24. A device with no `RF_MSG_DEVICE_CMD_CHUNK` (`screen_buttons` is `[]`) gets one
 frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) still follow it.
 - `payload[0]`: Device index, as in `RF_MSG_DEVICE_LIST_CHUNK`.
-- `payload[1]`: Flags, `0` for now (no remote may read other bits).
+- `payload[1]`: Flags. `0x01` (`RF_HA_DEV_OWN_ORDER`): the page has `screen_buttons` in the slot's
+  map, the same in every frame of the device. A remote then draws the commands in the order they
+  were sent. Without it `remote_ui` draws the page's sliders first, then the other commands. The
+  other bits are `0`, and no remote may read them. A remote from before the flag ignores it and
+  always draws the sliders first; a Hub from before it sends `0`.
 - `payload[2]`: Number of kinds in this frame `n`, 0 to 24.
 - `payload[3..14]`: The kinds, 4 bits per command in the order of `RF_MSG_DEVICE_CMD_CHUNK`: the
   command `first + i` in `payload[3 + i / 2]`, the low nibble for an even `i`. `0` `button`, `1`

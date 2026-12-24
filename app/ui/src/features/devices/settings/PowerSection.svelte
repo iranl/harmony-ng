@@ -16,6 +16,7 @@
     type DeviceForm,
     type PowerMode,
   } from './device-form';
+  import { filledInputs } from './device-inputs';
 
   /**
    * How the Hub powers the device when an activity starts or ends (docs/UI_INVENTORY.md 7.2.07,
@@ -36,12 +37,13 @@
 
   let { device, form = $bindable(), inventory = [], rules = false }: Props = $props();
 
-  // What a retry does depends on the steps and the state source as they are edited.
+  // What a step can wait for and what a retry does depend on the settings as a save sends them.
   const edited = $derived<Device>({
     ...device,
     powerOnSequence: form.powerOnSequence,
     powerOffSequence: form.powerOffSequence,
     stateSource: form.stateSource,
+    inputs: filledInputs(form.inputs),
   });
 
   let steps = $state<'on' | 'off'>('on');
@@ -139,6 +141,7 @@
               devices={[edited]}
               {inventory}
               switched={false}
+              turnsOff
               {rules}
             />
           {/if}

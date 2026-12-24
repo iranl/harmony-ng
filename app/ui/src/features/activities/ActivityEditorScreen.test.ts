@@ -554,6 +554,62 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(await screen.findByText(problem)).toBeInTheDocument();
   });
 
+  it('names a stored wait for a state the device cannot show in Review', async () => {
+    const verify = { condition: 'on' };
+    const wait = {
+      type: 'Command',
+      deviceId: '1',
+      command: 'InputCd',
+      complete: 'verified',
+      verify,
+    };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [wait] }]));
+    store.snapshot = snapshotWith('fsm');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(
+      await screen.findByText(/^Turn on, step 1: the state of Receiver cannot show/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    { id: '2', tab: 'Turn on', condition: 'on' },
+    { id: '2', tab: 'Turn off', condition: 'off' },
+    { id: '-1', tab: 'When everything turns off', condition: 'off' },
+    { id: '-1', tab: 'When leaving Power Off', condition: 'on' },
+  ])('waits for $condition first in “$tab”', async ({ id, tab, condition }) => {
+    const steps = [{ type: 'Command', deviceId: '5', command: 'PowerToggle' }];
+    const sequences = { startSequence: steps, stopSequence: steps };
+    const hub = fakeHub([
+      { ...music, ...sequences },
+      { ...music, id: '-1', name: 'PowerOff', ...sequences },
+    ]);
+    const get = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path) =>
+      path === '/api/inventory'
+        ? {
+            devices: inventory.devices.map((device) => ({
+              ...device,
+              stateSource: 'probe' as const,
+            })),
+          }
+        : get(path),
+    );
+    const { store } = open({ id }, hub);
+    store.snapshot = snapshotWith('fsm');
+    if (id === '2') {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    }
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    await userEvent.click(screen.getByText('When it is done, and if it fails'));
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'The step is done' }),
+      'verified',
+    );
+    expect(screen.getByRole('combobox', { name: 'Its state shows' })).toHaveValue(condition);
+  });
+
   it('tests the turn-off steps live as edited, without saving them', async () => {
     const { http, saves, snackbar } = open({ id: '2' });
     await screen.findByDisplayValue('Music');

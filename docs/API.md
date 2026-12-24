@@ -2358,7 +2358,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     `state` can be `started` with that step only), `no_power_commands` (no power sequence and no
     power command: no power step and no warm-up; a power off still closes a Bluetooth link),
     `already_on` or `already_off` (the device state already shows the result: its power
-    toggle, or its `PowerOn`, is left out, below; a power off still closes a Bluetooth link).
+    toggle, or on a power on only the warm-up, is left out, below, so `state` can be `started`; a
+    power off still closes a Bluetooth link).
   - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
     gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
     source.
@@ -2366,10 +2367,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
   device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
   `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
-  on its discrete `PowerOn` (class `power_on`) too, which is not needed (`reason` `already_on` or
-  `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
-  "everything off" must work even when the state lags the device (a TV switched on with its own
-  remote while the probe still says `off`). The `Delay` steps right after a left-out command
+  on the warm-up (`reason` `already_on` or `already_off`). A discrete `PowerOn` (class `power_on`) or
+  `PowerOff` is always sent, whatever the state says: it does no harm, and the state can lag the
+  device (a TV switched on with its own remote while the probe still says `off`). The `Delay` steps right after a left-out command
   in the power sequence go with it (the wait for the device to come up or go down); the next
   command keeps its place, and a power on that keeps other steps (an input) has no warm-up. Only
   a measured state counts: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off`
@@ -2445,7 +2445,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
       class as above, unless the switch powers the device off first; the start sequence of a
       configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
       when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
-      before the start sequence;
+      before the start sequence. Not so a device whose warm-up the job left out (`already_on`): its
+      state can be late, so the switch handles it as if there had been no job (4.6b);
     - a device powered off: its power off is not sent again (neither the switch's own power steps
       for it, nor the power steps of the stop sequence or of a configured PowerOff activity's
       start sequence); its Bluetooth link is still closed. An activity that uses it powers it on,
@@ -2503,10 +2504,11 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   the macro's steps, as in an activity (4.3): they are the job's steps (named
   `"Power on <device>: <command>"`), `durationMs`, `sending` and the `409` rules cover them, and
   the warm-up comes after the last one. The rule above looks at the macro's own name, not at the
-  commands inside it: a macro named `PowerOn` is left out when the state shows the device on, but
+  commands inside it: a macro named `PowerToggle` is left out when the state shows the result, but
   a macro under another name in a power sequence is sent whatever the state says, a toggle inside
-  it included. When a command of a power macro cannot be sent, the job does not count its device
-  as powered.
+  it included. One exception: on a power on, a macro named `PowerOn` with a power toggle in it is left
+  out as a toggle is, since it would switch a device that is on off. When a command of a power macro
+  cannot be sent, the job does not count its device as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -2872,10 +2874,10 @@ Re-sends the running activity's start sequence, as if starting from Power Off. I
 | Power-on step | State `on` | State `off` | `unknown`, or no state source |
 |---|---|---|---|
 | power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
-| discrete power on (`PowerOn`; class `power_on`) | left out (`skipped`) | sent | sent |
+| discrete power on (`PowerOn`; class `power_on`) | sent | sent | sent |
 
 A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device, and only one that counts (4.6b): within 45 s
-after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. The `Delay` steps after a left-out command stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
+after the start sent a toggle, the state can still be the old one, and Help asks. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. A discrete power on is always sent: it does no harm, and who asks for Help may do so because the state is wrong. The `Delay` steps after a left-out command and the warm-up stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
   {
@@ -2902,6 +2904,7 @@ after the start sent a toggle, the state can still be the old one, and Help asks
   `devices` has one entry per device with a power-on step, in step order: the command of its
   first power-on step, `power` (`on`, `off`, `unknown`, or `null` for a device without a state
   source; `unknown` also for a state that does not count, 4.6b) and `action` (`sent`, `skipped`, `ask`) from the table above.
+  A discrete power on later in the same sequence goes out also after a `skipped` toggle.
   `toggleDevices` keeps its meaning: the devices with `action` `ask`.
   With `dry_run`, nothing is sent and `preview` holds the steps that would be sent (the plan
   object of 4.3); a dry run does not need the activity to be running.
@@ -3261,7 +3264,7 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
   | empty start group, `G:<protocol>:()(code)():3` (most protocols; also Pronto with a repeat sequence only) | the frame max(N, 1) times | 1 | 1 | 3 |
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
   | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once (a Sony code: the next row) | 1 | 1 | 1 |
-  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3). A Sony code without a repeat sequence (`G:Sony <n> Bit:(code)()()`, a Pronto with a once sequence only): three frames whatever N | 3 | 3 | 3 |
+  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A code with a start and a repeat group (`G:Sony <n> Bit:(code)(code)()`) or a Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3). A Sony code without a repeat sequence (`G:Sony <n> Bit:(code)()()`, a Pronto with a once sequence only): three frames whatever N | 3 | 3 | 3 |
   | finish group, `G:Microsoft 36 Bit:()(code)(finish):3` (a code with a third, finish group) | as the rows above, then the finish frame once. With no start group the press is the repeat frame max(N, 1) times, then the finish: at N = 0 a stock Hub sends the finish alone | frame + finish | frame + finish | 3 frames + finish |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
@@ -4540,7 +4543,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   setting then stays (also through the remote's settings backup and a save of the remote settings)
   until a later start can give the keys, and no new config version is made. An older map with its
   activities at the top level gets an `"activities"` object first.
-- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. On the page of a `HomeAssistant` device they act the same, but a `slider` or a `select` shows its name and value without an icon (HARMONY_RF_PROTOCOL.md 5.3). When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. On the page of a `HomeAssistant` device they act the same, but a `slider` or a `select` shows its name and value without an icon (HARMONY_RF_PROTOCOL.md 5.3). The remote draws the entries in their order; a remote from before `RF_HA_DEV_OWN_ORDER` (5.3) draws a `HomeAssistant` device's sliders first, as every remote does when `screen_buttons` is absent. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it

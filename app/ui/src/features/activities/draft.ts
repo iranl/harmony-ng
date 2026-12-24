@@ -12,7 +12,7 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
-import { hasLostWait, withoutLostWait } from './step-rules';
+import { hasLostState, hasLostWait, withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -309,6 +309,7 @@ export type ProblemCode =
   | 'step_command_unknown'
   | 'step_device_outside'
   | 'step_unconfirmed'
+  | 'step_unverified'
   | 'input_twice'
   | 'switched_twice';
 
@@ -362,6 +363,8 @@ function checkSequence(
       });
     } else if (rules && hasLostWait(step, device)) {
       problems.push({ level: 'warning', code: 'step_unconfirmed', command, ...at });
+    } else if (rules && hasLostState(step, device)) {
+      problems.push({ level: 'warning', code: 'step_unverified', device: device.name, ...at });
     }
     // Power Off has no devices of its own: its steps may name any device.
     if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
