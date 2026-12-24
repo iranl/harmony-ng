@@ -25,10 +25,17 @@ static int s_shown = 0;  /* page the display shows */
 static uint64_t s_last_paced_us = 0;
 
 /* Animation frames are shown on every second refresh of the 72 Hz display, 36 per second:
-   wait for refreshes until 25 ms have passed since the last paced frame */
+   wait for refreshes until 25 ms have passed since the last paced frame. With page flipping, a
+   frame that took longer than that to draw is shown at once, without waiting for another
+   refresh: it was drawn into a hidden page. A copy goes into the page being shown, so it always
+   starts right after a refresh. */
 #define PACED_FRAME_MIN_US 25000
 
 static void wait_for_paced_refresh(void) {
+    if (s_pages >= 2 && s_last_paced_us && get_monotonic_us() - s_last_paced_us >= PACED_FRAME_MIN_US) {
+        s_last_paced_us = get_monotonic_us();
+        return;
+    }
     for (int i = 0; i < 3; i++) {
         uint32_t crtc = 0;
         if (ioctl(g_fb_fd, FBIO_WAITFORVSYNC, &crtc) != 0) {
@@ -93,6 +100,22 @@ bool fb_present(const uint16_t *frame, bool wait_vsync) {
     bool flipped = present_frame(frame, wait_vsync);
     backlight_frame_shown(); /* a wake's backlight stays dark until this first frame */
     return flipped;
+}
+
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h) {
+    if (g_fb_fd < 0 || !g_fb_mem || !frame) return;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > FB_WIDTH) w = FB_WIDTH - x;
+    if (y + h > FB_HEIGHT) h = FB_HEIGHT - y;
+    if (w <= 0 || h <= 0) return;
+    for (size_t off = 0; off + FB_SIZE <= g_fb_size && off < FB_SIZE * 3; off += FB_SIZE) {
+        /* page flipping: only the page shown; the next frame is copied whole into another */
+        if (s_pages >= 2 && off != (size_t)s_shown * FB_SIZE) continue;
+        uint16_t *page = (uint16_t *)((uint8_t *)g_fb_mem + off);
+        for (int r = y; r < y + h; r++)
+            memcpy(&page[r * FB_WIDTH + x], &frame[r * FB_WIDTH + x], (size_t)w * sizeof(uint16_t));
+    }
 }
 
 static FILE *s_timing_log = NULL;

@@ -92,3 +92,47 @@ describe('probeHub', () => {
     expect(await probeHub(new HubHttpClient({ baseUrl: 'http://x', fetch }))).toBeNull();
   });
 });
+
+describe('HubScan with Hubs found by the wrapped app', () => {
+  const den = { url: 'http://192.168.4.20:8089', host: '192.168.4.20', name: 'Den' };
+
+  it('lists what it finds, and asks no address itself', async () => {
+    const fetch = vi.fn();
+    const scan = new HubScan({
+      clientFor: (baseUrl) => new HubHttpClient({ baseUrl, fetch }),
+      find: async () => [den],
+    });
+
+    await scan.start(['192.168.4.2']);
+
+    expect(scan.found).toEqual([den]);
+    expect([scan.running, scan.started, scan.total]).toEqual([false, true, 0]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('lists nothing when the search fails, and nothing late after a cancel', async () => {
+    const failing = new HubScan({ find: async () => Promise.reject(new Error('no network')) });
+    await failing.start([]);
+    expect([failing.found, failing.running]).toEqual([[], false]);
+
+    let answer: (hubs: (typeof den)[]) => void = () => {};
+    const slow = new HubScan({ find: () => new Promise((resolve) => (answer = resolve)) });
+    const done = slow.start([]);
+    slow.cancel();
+    answer([den]);
+    await done;
+    expect([slow.found, slow.cancelled]).toEqual([[], true]);
+  });
+
+  it("takes the wrapped app's findHubs by default", async () => {
+    vi.stubGlobal('__HARMONY_NG_SHELL__', {
+      allowHub: async () => {},
+      findHubs: async () => [den],
+    });
+    const scan = new HubScan();
+    vi.unstubAllGlobals();
+
+    await scan.start([]);
+    expect(scan.found).toEqual([den]);
+  });
+});

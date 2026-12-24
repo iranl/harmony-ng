@@ -60,6 +60,8 @@ try:
 except ImportError:
     ssh_hostkeys = None
 import backup_location  # noqa: E402  (next to this file, as ssh_hostkeys)
+import backup_skip  # noqa: E402
+import progress  # noqa: E402
 
 # Decided by where this file is, once: tests move REPO_DIR to a temporary folder
 RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
@@ -1044,9 +1046,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     tar_cmd = f"{bb_bin} tar -cf - /cache /data 2>/dev/null"
     try:
         t0 = time.time()
-        with open(backup_path, "wb") as f_out:
-            proc = subprocess.Popen(["ssh"] + ssh_opts + [target, tar_cmd], stdout=f_out, stderr=subprocess.PIPE)
-            proc.wait(timeout=180)
+        with open(backup_path, "wb") as f_out:   # a tar of files: its size is known once it ends
+            progress.stream(["ssh"] + ssh_opts + [target, tar_cmd], f_out, progress.Meter(None), timeout=180)
 
         if not backup_path.is_file() or backup_path.stat().st_size < 1000:
             print("[-] Backup file was not created or is empty.")
@@ -1208,7 +1209,10 @@ def main() -> None:
     parser.add_argument("--hbus-port", type=int, default=DEFAULT_HBUS_PORT, help="HBus HTTP port (default: 8088)")
     parser.add_argument("--domain", default=DEFAULT_DOMAIN, help="Service domain (default: svcs.myharmony.com)")
     parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE, help="Upload chunk size (default: 1000)")
-    parser.add_argument("--no-backup", action="store_true", help="Skip automated stock partition backup")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Skip automated stock partition backup (asked first: it is the only way back to Logitech's "
+                             "firmware)")
+    backup_skip.add_options(parser, skip_file=False)
     parser.add_argument("--backup-only", action="store_true",
                         help="Only take the stock backup of /cache and /data of a Hub rooted earlier: when the "
                              "automatic one failed")
@@ -1238,6 +1242,8 @@ def main() -> None:
     if ssh_hostkeys and getattr(args, "reset_host_key", False) and not args.dry_run:
         ssh_hostkeys.reset_host(host)
 
+    if args.no_backup and not args.dry_run:
+        backup_skip.refuse_or_skip(backup_skip.HUB_STOCK_WHY, args.no_backup_without_rollback, args.backup_only)
     if args.backup_only:
         if args.dry_run:
             sys.exit("[-] Error: --backup-only contacts the Hub; it has no dry run.")

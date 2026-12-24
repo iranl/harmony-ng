@@ -52,6 +52,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from functools import cache
 
 KNOWN_HOSTS_ENV = "HARMONY_KNOWN_HOSTS"
@@ -536,8 +537,10 @@ def add_reset_option(parser: argparse.ArgumentParser, what: str = "the target", 
                              f"again, factory reset or replaced). Keys are kept in {known_hosts_file(host)}")
 
 
-def run_with_input(cmd: list[str], data: bytes, timeout: float = 120) -> subprocess.CompletedProcess[bytes]:
-    """Run cmd with bytes on stdin, enforcing timeout across the whole transfer.
+def run_with_input(cmd: list[str], data: bytes, timeout: float = 120,
+                   sent: Callable[[int], None] | None = None) -> subprocess.CompletedProcess[bytes]:
+    """Run cmd with bytes on stdin, enforcing timeout across the whole transfer. sent: told the
+    size of each piece of data as it is written (a progress count).
 
     On Windows Python 3.13 before CPython gh-87512, subprocess.run(..., input=data, timeout=...)
     writes data on the calling thread before checking timeout, so a stalled ssh child blocks
@@ -553,7 +556,10 @@ def run_with_input(cmd: list[str], data: bytes, timeout: float = 120) -> subproc
         try:
             view = memoryview(data)
             for off in range(0, len(view), 65536):
-                proc.stdin.write(view[off:off + 65536])
+                piece = view[off:off + 65536]
+                proc.stdin.write(piece)
+                if sent:
+                    sent(len(piece))
             proc.stdin.flush()
         except OSError:
             pass

@@ -1,6 +1,9 @@
 <script lang="ts">
+  import eyeSlashIcon from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
+  import mergeIcon from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
   import keyboardIcon from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
+  import menuIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
   import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
@@ -12,49 +15,55 @@
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
+  import Menu from '../../lib/components/Menu.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import TextField from '../../lib/components/TextField.svelte';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
-  import { deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
-  import { fillPattern } from '../../lib/router/match';
   import { getRouter } from '../../lib/router/router.svelte';
-  import { appInventory, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appInventory, appSession } from '../../lib/services/app-hub';
+  import { reorderDevices } from '../../lib/services/devices';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
+  import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
+  import DeviceRow from './DeviceRow.svelte';
   import SendStatus from './SendStatus.svelte';
-  import {
-    deviceSubtitle,
-    searchDevices,
-    shownDevices,
-    shownState,
-    transportBadge,
-  } from './devices';
+  import { hiddenDevices, movedDeviceOrder, searchDevices, shownDevices } from './devices';
   import InventoryGate from './InventoryGate.svelte';
 
   /**
    * The Devices tab (docs/UI_DESIGN.md 7.5): every device the Hub has, but those set to "Hide in
-   * Devices tab", and one search over the devices and their commands. A command found is sent
-   * from here, without opening its device. Admins add devices from the round "+". The device
-   * tools follow the list.
+   * Devices", which the last row opens, and one search over the shown devices and their commands.
+   * A command found is sent from here, without opening its device. Admins add devices from the
+   * round "+". The device tools follow the list.
    */
   interface Props {
+    http?: Pick<HubHttpClient, 'post'>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     sender?: Pick<CommandSender, 'send' | 'status'>;
     session?: Pick<SessionStore, 'role'>;
+    snackbar?: Pick<SnackbarService, 'show'>;
   }
 
   let {
+    http = appHubHttp,
     inventory = appInventory(),
     hub = getHub(),
     sender = new CommandSender(),
     session = appSession(),
+    snackbar = appSnackbar(),
   }: Props = $props();
 
   const router = getRouter();
@@ -66,6 +75,7 @@
   let query = $state('');
   const searching = $derived(query.trim() !== '');
   const shown = $derived(shownDevices(inventory.devices ?? []));
+  const hiddenCount = $derived(hiddenDevices(inventory.devices ?? []).length);
   const results = $derived(searchDevices(shown, query, inventory.devices ?? shown));
   const unreachable = $derived(hub.connection === 'unreachable');
   const devicesPaths = phosphorPaths(devicesIcon);
@@ -76,6 +86,33 @@
   const labPaths = phosphorPaths(flaskIcon);
   const keyboardPaths = phosphorPaths(keyboardIcon);
   const capturePaths = phosphorPaths(waveformIcon);
+  const mergePaths = phosphorPaths(mergeIcon);
+  const eyeSlashPaths = phosphorPaths(eyeSlashIcon);
+  const menuPaths = phosphorPaths(menuIcon);
+  let moving = $state(false);
+
+  /**
+   * Moves the shown device at `index` one shown place up (-1) or down (+1) and stores the full
+   * Hub order. The list is read again after either answer, so the rows show what the Hub holds.
+   */
+  async function move(index: number, delta: -1 | 1): Promise<void> {
+    if (moving || searching) return;
+    const order = movedDeviceOrder(inventory.devices ?? [], results.devices, index, delta);
+    if (!order) return;
+    const device = results.devices[index];
+    moving = true;
+    try {
+      await reorderDevices(http, order);
+    } catch (error) {
+      showFailure(
+        snackbar,
+        t('devices.move_failed', { name: device?.name ?? '', error: errorMessage(error) }),
+      );
+    } finally {
+      moving = false;
+      await inventory.load().catch(() => undefined);
+    }
+  }
 </script>
 
 <div class="screen">
@@ -104,6 +141,7 @@
           {/if}
         {/snippet}
       </EmptyState>
+      {@render hiddenGroup()}
     {:else}
       <TextField type="search" label={t('devices.search')} bind:value={query} />
 
@@ -115,9 +153,12 @@
             label={searching ? undefined : t('nav.devices')}
             labelledby={searching ? 'devices-label' : undefined}
           >
-            {#each results.devices as device (device.id)}
-              {@render deviceRow(device)}
+            {#each results.devices as device, index (device.id)}
+              <DeviceRow {device} {hub}>
+                {#snippet menu()}{@render moveMenu(device, index)}{/snippet}
+              </DeviceRow>
             {/each}
+            {#if hiddenCount > 0 && !searching}{@render hiddenRow()}{/if}
           </ListGroup>
         </section>
       {/if}
@@ -140,6 +181,7 @@
         <EmptyState message={t('devices.no_match', { query: query.trim() })}>
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
+        {@render hiddenGroup()}
       {/if}
       <SendStatus {sender} />
     {/if}
@@ -169,6 +211,12 @@
             '/devices/tools/capture',
             capturePaths,
           )}
+          {@render toolRow(
+            t('screen.combine_devices'),
+            t('ir_tools.combine_subtitle'),
+            '/devices/tools/combine',
+            mergePaths,
+          )}
         {/if}
       </ListGroup>
     </section>
@@ -185,20 +233,47 @@
   </ListRow>
 {/snippet}
 
-{#snippet deviceRow(device: Device)}
+<!-- Under a message that takes the place of the list. -->
+{#snippet hiddenGroup()}
+  {#if hiddenCount > 0}
+    <ListGroup label={t('nav.devices')}>{@render hiddenRow()}</ListGroup>
+  {/if}
+{/snippet}
+
+{#snippet hiddenRow()}
   <ListRow
-    title={device.name}
-    subtitle={deviceSubtitle(device, shownState(hub, device.id))}
-    badge={transportBadge(device)}
-    href={`#${fillPattern('/devices/:id', { id: device.id })}`}
+    title={t('devices.hidden_count', { count: hiddenCount })}
+    href="#/devices/hidden"
     chevron
   >
     {#snippet leading()}
       <IconTile>
-        {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+        {#snippet icon()}<Icon paths={eyeSlashPaths} />{/snippet}
       </IconTile>
     {/snippet}
   </ListRow>
+{/snippet}
+
+{#snippet moveMenu(device: Device, index: number)}
+  {#if canAdd && !searching}
+    <Menu
+      label={t('devices.more', { name: device.name })}
+      items={[
+        { id: 'up', label: t('devices.move_up'), disabled: index === 0 || moving },
+        {
+          id: 'down',
+          label: t('devices.move_down'),
+          disabled: index === results.devices.length - 1 || moving,
+        },
+      ]}
+      onselect={(id) => {
+        if (id === 'up') void move(index, -1);
+        else if (id === 'down') void move(index, 1);
+      }}
+    >
+      {#snippet trigger()}<Icon paths={menuPaths} size={20} />{/snippet}
+    </Menu>
+  {/if}
 {/snippet}
 
 <style>

@@ -143,3 +143,21 @@ A device command with `"transport": "macro"` and `"macroSteps": [...]` combines 
 - **`stopOnError`**: the sequence ends at this step when its command could not be sent or its plugin replied `"ok": false` within 2 s (docs/API.md 3.5). The wait does not block the main loop. A held step is released as soon as its press is refused. When its command is deleted from the device, the sequence is cut off at this step. An activity that started the sequence goes on: it only starts sequences and does not wait for them or see how they end.
 - **Duplicate filter**: a step is never dropped as a duplicate press (the 90 ms filter is for the pulses of a remote), so the same command twice in a row goes out twice.
 - **Guards**: Maximum `32` steps per macro; macro-in-macro recursion is forbidden at sanitization and runtime.
+
+## 7. Measuring Key Latency
+
+The Hub times every key of an RF remote from the read of its RF packet to the moment its command
+starts (the first infrared frame on the I2S bus, the line to `hub_btstack`, the HTTP or TCP
+request), always on: `GET /api/latency` (docs/API.md 1.13). The keys are grouped by path, `fast`
+(no `longPress` or `doublePress`: sent on key-down) or `disambiguated` (counted from the key-down,
+so the long-press threshold or the double-press window shows in `rf`), and by transport.
+
+1. `curl -X DELETE http://<HUB_IP>:8089/api/latency` (with `-H "Authorization: Bearer <TOKEN>"`
+   when authentication is on).
+2. Press the keys to measure, each a few times, with a pause between presses.
+3. `curl http://<HUB_IP>:8089/api/latency`: `rf` is `hub_rf`, `send` is `hub_daemon` up to the
+   start of the command, `total` both. `recent` lists the last keys of each group with their
+   phases.
+
+The radio link before `hub_rf` (the remote's own scan, its retries) and the time the code takes on
+air are not included; neither are keys sent in dry run.

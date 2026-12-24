@@ -2,6 +2,7 @@ import type { HubSnapshot } from '../../lib/services/types';
 import { activityStateFixture } from './activityState';
 import { btStatusFixture } from './btStatus';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from './deviceState';
+import { haBridgeStateFixture } from './haBridge';
 import { mqttStatusFixture } from './mqttStatus';
 import { rfStatusFixture } from './rfStatus';
 import { sleepTimerStateFixture } from './sleepTimer';
@@ -29,6 +30,8 @@ export const snapshotFixture = {
       'mqtt_v2',
       'rf_wake',
       'update_state',
+      'ha_bridge',
+      'backup_secrets',
     ],
     legacy_enabled: false,
     mdns_enabled: true,
@@ -43,6 +46,7 @@ export const snapshotFixture = {
   bt_status: btStatusFixture,
   rf_status: rfStatusFixture,
   mqtt_status: mqttStatusFixture,
+  ha_bridge: haBridgeStateFixture,
   sleep_timer: sleepTimerStateFixture,
   device_state: [deviceStateOnFixture, deviceStateUnknownFixture],
   config: {
@@ -51,6 +55,7 @@ export const snapshotFixture = {
       activities: 1762387000,
       settings: 1762380000,
       remote_map: 1762387000,
+      remote_layouts: 1762387000,
     },
   },
   seq: 42,
@@ -83,3 +88,12 @@ export const emptySnapshotFixture = {
   seq: 0,
   ts: 1762387200,
 } satisfies HubSnapshot;
+
+/** A snapshot of a Hub that also has these capabilities. */
+export const snapshotWith = (...capabilities: string[]): HubSnapshot => ({
+  ...snapshotFixture,
+  hub: {
+    ...snapshotFixture.hub,
+    capabilities: [...snapshotFixture.hub.capabilities, ...capabilities],
+  },
+});

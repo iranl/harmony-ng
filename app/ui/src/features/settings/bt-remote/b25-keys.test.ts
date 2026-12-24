@@ -1,37 +1,39 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { B25_KEYS, BT_KEYS, OTHER_KEYS } from './b25-keys';
+import { BT_KEYS } from './bt-layouts';
+import { CONSUMER_NAMES } from './consumer-keys';
 
-describe('B25_KEYS', () => {
-  it('has the 38 keys of the remote, each once', () => {
-    const ids = B25_KEYS.map((key) => key.id);
-    expect(ids).toHaveLength(38);
-    expect(new Set(ids).size).toBe(38);
+const source = readFileSync(
+  resolve(process.cwd(), '../../payload/source/hub_btstack/bt_remote.c'),
+  'utf8',
+);
+const table = source.match(/k_consumer_btns\[\]\s*=\s*\{([\s\S]*?)\n\};/)?.[1] ?? '';
+/** The table's entries as [usage, name], however they are spaced and whatever the case of the hex. */
+const entries = [...table.matchAll(/\{\s*0x([0-9A-Fa-f]+)\s*,\s*"([^"]+)"\s*\}/g)].map(
+  ([, usage, name]): [number, string] => [parseInt(usage, 16), name],
+);
+
+describe('Bluetooth key groups', () => {
+  it('reads every entry of the Consumer table', () => {
+    expect(entries.length).toBeGreaterThan(0);
+    // One written in a form the pattern misses fails here instead of being skipped.
+    expect(entries.length).toBe(table.match(/\{/g)?.length);
   });
 
-  it('has every key hub_btstack reports, on the picture or under it, each once', () => {
-    // Its tables turn the remote's reports into these names, which the map file keys. They name
-    // other remotes' keys too (the Homatics BIG's, the BuzzTV BT-350's): those are listed under
-    // the picture.
-    const source = readFileSync(
-      resolve(process.cwd(), '../../payload/source/hub_btstack/bt_remote.c'),
-      'utf8',
-    );
-    const reported = new Set(
-      [...source.matchAll(/case 0x[0-9A-F]+: return "([a-z0-9_]+)";/g)].map((match) => match[1]),
-    );
+  it('includes every key hub_btstack reports exactly once', () => {
+    const reported = new Set([
+      ...[...source.matchAll(/case 0x[0-9A-F]+: return "([a-z0-9_]+)";/g)].map((match) => match[1]),
+      ...entries.map(([, name]) => name),
+    ]);
     const ids = BT_KEYS.map((key) => key.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect([...reported].sort()).toEqual([...ids].sort());
-    expect(OTHER_KEYS.every((key) => key.nameKey)).toBe(true);
+    expect(BT_KEYS.every((key) => key.nameKey || key.text)).toBe(true);
   });
 
-  it('keeps every key inside the picture', () => {
-    for (const { id, box } of B25_KEYS) {
-      const [left, top, width, height] = box;
-      expect(left + width, id).toBeLessThanOrEqual(100);
-      expect(top + height, id).toBeLessThanOrEqual(100);
-    }
+  it('knows every Consumer usage hub_btstack has a name for, in its order', () => {
+    expect(CONSUMER_NAMES).toEqual(entries);
+    expect(source).toContain('"consumer_0x%04x"');
   });
 });

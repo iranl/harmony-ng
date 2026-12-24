@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -330,10 +331,21 @@ void rf_keymap_invalidate_map(uint8_t slot) {
     pthread_mutex_unlock(&g_map_lock);
 }
 
+/* The caller holds rf_devices_cache_lock(). hub_daemon saves the devices (a Home Assistant
+ * catalog, an edit) without telling hub_rf: a new file (saved by rename) reloads the list, as
+ * get_remote_map_unlocked() does for the maps. */
 cJSON *rf_get_devices_cache(void) {
+    static struct stat s_devs_st;
+    struct stat st;
+    if (g_rf_devices_cache && stat("/data/harmony/config/devices.json", &st) == 0 &&
+        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime || st.st_size != s_devs_st.st_size)) {
+        cJSON_Delete(g_rf_devices_cache);
+        g_rf_devices_cache = NULL;
+    }
     if (!g_rf_devices_cache) {
         FILE *fd = fopen("/data/harmony/config/devices.json", "r");
         if (fd) {
+            if (fstat(fileno(fd), &s_devs_st) != 0) memset(&s_devs_st, 0, sizeof(s_devs_st));
             fseek(fd, 0, SEEK_END);
             long sz = ftell(fd);
             fseek(fd, 0, SEEK_SET);
@@ -526,12 +538,15 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
                 if (sbtns && cJSON_IsArray(sbtns)) {
                     cJSON *item = cJSON_GetArrayItem(sbtns, btn_idx);
                     if (item && cJSON_IsObject(item)) {
+                        /* the device as the hold finds it (dispatch_screen_stage()): deviceId,
+                         * else targetDevice when there is none; only a string names one */
                         cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+                        if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
                         cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(item, "command");
                         cJSON *jcid = cJSON_GetObjectItemCaseSensitive(item, "commandId");
                         cJSON *jtr = cJSON_GetObjectItemCaseSensitive(item, "transport");
                         cJSON *jplug = cJSON_GetObjectItemCaseSensitive(item, "plugin");
-                        if (jdev && jdev->valuestring && jcmd && jcmd->valuestring) {
+                        if (cJSON_IsString(jdev) && jdev->valuestring && jcmd && jcmd->valuestring) {
                             strncpy(out_dev, jdev->valuestring, dev_sz - 1);
                             strncpy(out_cmd, jcmd->valuestring, cmd_sz - 1);
                             if (out_cmd_id && cmd_id_sz && jcid && cJSON_IsString(jcid) && jcid->valuestring) {
@@ -594,6 +609,19 @@ bool rf_label_matches_prefix(const char *label, const char *prefix) {
     }
     san[i] = '\0';
     return strncmp(san, prefix, 20) == 0;
+}
+
+bool rf_is_ha_device(const cJSON *dev) {
+    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    return cJSON_IsString(jt) && strcasecmp(jt->valuestring, "HomeAssistant") == 0 &&
+           cJSON_IsString(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(dev, "ha"), "key"));
+}
+
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix) {
+    const cJSON *jl = rf_is_ha_device(dev) ? cJSON_GetObjectItemCaseSensitive(cmd, "label") : NULL;
+    if (cJSON_IsString(jl) && jl->valuestring[0]) return rf_label_matches_prefix(jl->valuestring, prefix);
+    const cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItemCaseSensitive(cmd, "name");
+    return cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix);
 }
 
 static const char *sbtn_display_label(const cJSON *item) {
@@ -1020,9 +1048,12 @@ static void get_slot_disambig_timings(uint8_t slot, const cJSON *btn_cfg, uint32
     if (out_double_ms) *out_double_ms = dms;
 }
 
-static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
-                                            const char *act_id, unsigned long switches,
-                                            char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
+/* use_layer 0: the lookup as if no layer were on, and the slot's layer is left as it is (a key
+ * list of an activity that is not running, GET /api/activity-keys?activity=: layer_on_unlocked()
+ * would turn the running activity's layer off) */
+static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
+                                               const char *act_id, unsigned long switches, int use_layer,
+                                               char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
     if (out_numpad_dev && numpad_sz) out_numpad_dev[0] = '\0';
     if (out_layer_on) *out_layer_on = 0;
     cJSON *map = get_remote_map_unlocked(slot);
@@ -1033,7 +1064,7 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
         return (dobj && cJSON_IsObject(dobj)) ? cJSON_GetObjectItemCaseSensitive(dobj, button_name) : NULL;
     }
     cJSON *btn_cfg = NULL;
-    int layer_on = layer_on_unlocked(slot, act_id, switches);
+    int layer_on = use_layer ? layer_on_unlocked(slot, act_id, switches) : 0;
     if (out_layer_on) *out_layer_on = layer_on;
     if (layer_on) {
         cJSON *layers = cJSON_GetObjectItemCaseSensitive(map, "layers");
@@ -1049,7 +1080,10 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
     if (!btn_cfg && act_obj) btn_cfg = cJSON_GetObjectItemCaseSensitive(act_obj, button_name);
 
     if (!btn_cfg && is_numpad_key_name(button_name)) {
-        cJSON *nd_src = act_obj ? act_obj : fallback_activity_obj(acts, map);
+        /* the activity's number pad, or the fallback's when the activity has no entry, or one that
+         * holds only its navigation keys (rf_map_entry_nav_only()): such an entry binds nothing of
+         * its own, so a map keeps the number pad it had before the keys were added */
+        cJSON *nd_src = (act_obj && !rf_map_entry_nav_only(act_obj)) ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
         if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) &&
@@ -1062,6 +1096,13 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
         if (def_obj && cJSON_IsObject(def_obj)) btn_cfg = cJSON_GetObjectItemCaseSensitive(def_obj, button_name);
     }
     return btn_cfg;
+}
+
+static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
+                                            const char *act_id, unsigned long switches,
+                                            char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
+    return resolve_hard_btn_cfg_at_unlocked(slot, button_name, dev_id, act_id, switches, 1, out_numpad_dev, numpad_sz,
+                                            out_layer_on);
 }
 
 static void lookup_hard_key_disambig_info_at(uint8_t slot, const char *button_name, const char *dev_id,
@@ -1143,6 +1184,24 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     return 1;
 }
 
+/* The home control keys: the Elite's lights, plugs and rocker. -1 for any other key */
+static int home_key_index(const char *name) {
+    static const char *const names[] = { "Ha1", "Ha2", "Ha3", "Ha4", "RockerUp", "RockerDown" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return -1;
+}
+
+/* Whether the page of dev_id has an entry for this home control key. It runs as it is stored, like a
+ * key's outside the page: any device's command or another action, and nothing for one without. */
+static int home_key_on_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    if (home_key_index(button_name) < 0) return 0;
+    pthread_mutex_lock(&g_map_lock);
+    int has = cJSON_IsObject(resolve_hard_btn_cfg_unlocked(slot, button_name, dev_id, "-1", 0, NULL, 0, NULL));
+    pthread_mutex_unlock(&g_map_lock);
+    return has;
+}
+
 static void run_remote_button_stage_at(uint8_t slot, const char *button_name, const char *action_state,
                                        kd_stage_t stage, const char *dev_id, uint64_t ts_ms,
                                        int has_snap, const char *snap_act_id, unsigned long snap_switches,
@@ -1155,7 +1214,9 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     int is_tap = (strcmp(action_state, "tap") == 0);
     int first_press = (strcmp(action_state, "press") == 0 || is_tap);
 
-    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0])) held_drop(slot, button_name);
+    int own_entry = dev_id && dev_id[0] && home_key_on_page(slot, button_name, dev_id);
+    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0] && !own_entry))
+        held_drop(slot, button_name);
 
     int is_off = is_press && strcmp(button_name, "PowerOffActivity") == 0;
     if (is_off && stage == KD_STAGE_SHORT && (!first_press || (dev_id && dev_id[0]))) {
@@ -1172,7 +1233,7 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     }
 
     if (dev_id && dev_id[0]) {
-        if (stage == KD_STAGE_SHORT) {
+        if (stage == KD_STAGE_SHORT && !own_entry) {
             char matched_cmd_buf[64] = {0}, matched_cid_buf[32] = {0}, matched_tr_buf[16] = {0}, matched_plug_buf[64] = {0};
             char matched_value_buf[RF_VALUE_MAX] = {0};
             pthread_mutex_lock(&g_map_lock);
@@ -1198,7 +1259,8 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
             }
             return;
         }
-        /* longPress / doublePress while browsing a device: look up from devices.<dev_id>.<button> */
+        /* longPress / doublePress while browsing a device, and a home control key's own entry: look
+         * up from devices.<dev_id>.<button> */
     }
 
     if (!first_press) {
@@ -1378,6 +1440,17 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
 
 /* Key channel to hub_daemon (hub_key_channel.h). Tests point it at their own socket. */
 const char *g_rf_key_sock_path = HUB_KEY_SOCK;
+
+/* Set by the dispatch thread while it sends a key that binds a longPress or a doublePress
+ * (its "kd" on the key channel: the disambiguated path of GET /api/latency) */
+static __thread int s_key_disambig;
+/* The IR flags of the key frame the dispatch thread sends now (rf_event_t.ir_flags): "irSent"
+ * and "irToggle" on the key channel */
+static __thread uint8_t s_key_ir_flags;
+/* and the key-down it decides, when that is before the decision ("kts" on the key channel: the
+ * wait for the long or double press counts in the key's latency, "ts" stays the decision for
+ * hub_daemon's stale check) */
+static __thread uint64_t s_key_down_ms;
 static uint32_t s_key_seq = 0;
 static pthread_mutex_t s_key_seq_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1400,22 +1473,36 @@ static int key_channel_send(const char *msg, size_t len) {
     return 0;
 }
 
+/* screen_btn: the position of an on-screen button (its event's name is a command's, which may also
+ * be a key's), -1 for a physical key */
 static int send_key_event_ex(uint8_t slot, const char *button, const char *action,
                              const char *dev, const char *cmd, const char *cmd_id,
                              const char *tr, const char *plug, const char *value, uint64_t ts_ms,
-                             int btn_event, const char *press_type) {
+                             int btn_event, const char *press_type, int screen_btn) {
     pthread_mutex_lock(&s_key_seq_lock);
     uint32_t seq = ++s_key_seq;
     pthread_mutex_unlock(&s_key_seq_lock);
 
+    uint64_t dts_ms = get_monotonic_ms(); /* handed to the key channel (GET /api/latency) */
     cJSON *o = cJSON_CreateObject();
     if (!o) return -1;
     cJSON_AddNumberToObject(o, "seq", (double)seq);
     cJSON_AddNumberToObject(o, "ts", (double)ts_ms);
+    cJSON_AddNumberToObject(o, "dts", (double)dts_ms);
+    if (s_key_disambig) cJSON_AddNumberToObject(o, "kd", 1);
+    if (s_key_down_ms && s_key_down_ms < ts_ms && (strcmp(action, "press") == 0 || strcmp(action, "tap") == 0))
+        cJSON_AddNumberToObject(o, "kts", (double)s_key_down_ms);
     cJSON_AddNumberToObject(o, "slot", slot);
     cJSON_AddStringToObject(o, "button", button);
     cJSON_AddStringToObject(o, "action", action);
     if (btn_event) cJSON_AddBoolToObject(o, "buttonEvent", 1);
+    if (screen_btn >= 0) cJSON_AddNumberToObject(o, "screenButton", screen_btn);
+    /* the remote sent the IR code itself: hub_daemon sends on the Hub's own
+     * ports only, with the toggle bit the remote sent */
+    if (s_key_ir_flags & RF_FLAG_IR_SENT) {
+        cJSON_AddBoolToObject(o, "irSent", 1);
+        cJSON_AddNumberToObject(o, "irToggle", (s_key_ir_flags & RF_FLAG_IR_TOGGLE) ? 1 : 0);
+    }
     if (press_type && press_type[0]) cJSON_AddStringToObject(o, "pressType", press_type);
     if (dev && dev[0] && ((cmd && cmd[0]) || (cmd_id && cmd_id[0]))) {
         cJSON_AddStringToObject(o, "deviceId", dev);
@@ -1454,10 +1541,11 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     return -1;
 }
 
-static int send_key_event(uint8_t slot, const char *button, const char *action,
-                          const char *dev, const char *cmd, const char *cmd_id,
-                          const char *tr, const char *plug, const char *value, uint64_t ts_ms) {
-    return send_key_event_ex(slot, button, action, dev, cmd, cmd_id, tr, plug, value, ts_ms, 0, NULL);
+/* A command chosen on the remote's screen */
+static int send_screen_event(uint8_t slot, const char *action, const char *dev, const char *cmd,
+                             const char *cmd_id, const char *tr, const char *plug, const char *value,
+                             uint64_t ts_ms, int screen_btn) {
+    return send_key_event_ex(slot, cmd, action, dev, cmd, cmd_id, tr, plug, value, ts_ms, 0, NULL, screen_btn);
 }
 
 static const char *kd_out_action_str(kd_out_action_t a) {
@@ -1491,9 +1579,9 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
                                mapped_value, sizeof(mapped_value), NULL);
 
     if (send_key_event_ex(slot, button_name, action, mapped_dev, mapped_cmd, mapped_cid,
-                          mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type) == 0) return;
+                          mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type, -1) == 0) return;
 
-    char body[896];
+    char body[1024];
     char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96];
     json_esc(e_dev, sizeof(e_dev), mapped_dev);
     json_esc(e_cmd, sizeof(e_cmd), mapped_cmd);
@@ -1503,15 +1591,15 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
     json_esc(e_tr, sizeof(e_tr), mapped_tr);
     json_esc(e_plug, sizeof(e_plug), mapped_plug);
     if (mapped_dev[0] && (mapped_cmd[0] || mapped_cid[0])) {
-        /* origin and slot: a Home Assistant command says it came from this remote (12.4) */
+        /* origin, slot and button: the command came from this remote (12.4, 14.2) */
         snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d}",
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                  e_dev, e_cmd,
                  mapped_cid[0] ? ",\"commandId\":\"" : "", mapped_cid[0] ? e_cid : "", mapped_cid[0] ? "\"" : "",
                  mapped_tr[0] ? ",\"transport\":\"" : "", mapped_tr[0] ? e_tr : "", mapped_tr[0] ? "\"" : "",
                  mapped_plug[0] ? ",\"plugin\":\"" : "", mapped_plug[0] ? e_plug : "", mapped_plug[0] ? "\"" : "",
                  mapped_value[0] ? ",\"value\":" : "", mapped_value,
-                 e_act, slot);
+                 e_act, slot, e_btn);
         http_post_local(WEBUI_PORT, "/api/ir-send", body);
     }
 
@@ -1644,18 +1732,18 @@ emit_screen:
         snprintf(api->plug, sizeof(api->plug), "%s", plug_buf);
         snprintf(api->value, sizeof(api->value), "%s", value_buf);
     } else if (sends) {
-        if (send_key_event(slot, cmd_buf, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms) != 0) {
-            char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
+        if (send_screen_event(slot, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms, btn_idx) != 0) {
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
             snprintf(body, sizeof(body),
                      "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
-                     "\"origin\":\"remote\",\"slot\":%d}",
+                     "\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), dev_id_buf),
                      json_esc(e_cmd, sizeof(e_cmd), cmd_buf),
                      cmd_id_buf[0] ? ",\"commandId\":\"" : "", cmd_id_buf[0] ? json_esc(e_cid, sizeof(e_cid), cmd_id_buf) : "", cmd_id_buf[0] ? "\"" : "",
                      tr_buf[0] ? ",\"transport\":\"" : "", tr_buf[0] ? json_esc(e_tr, sizeof(e_tr), tr_buf) : "", tr_buf[0] ? "\"" : "",
                      plug_buf[0] ? ",\"plugin\":\"" : "", plug_buf[0] ? json_esc(e_plug, sizeof(e_plug), plug_buf) : "", plug_buf[0] ? "\"" : "",
                      value_buf[0] ? ",\"value\":" : "", value_buf,
-                     json_esc(e_act, sizeof(e_act), action), slot);
+                     json_esc(e_act, sizeof(e_act), action), slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         }
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {
@@ -1687,8 +1775,29 @@ emit_screen:
     }
 }
 
+static rf_long_press_cb_t s_long_press_cb;
+void rf_keymap_on_long_press(rf_long_press_cb_t cb) { s_long_press_cb = cb; }
+
+/* The start of a long press, not its holds and release. Not for KD_OUT_TAP either (the key was let go
+ * past the threshold before the tick saw it): the long action runs, but the pulse says "you can let
+ * go now", and the key is up already. */
+static void note_long_press(const kd_emit_t *em, const char *button) {
+    if (s_long_press_cb && em->stage == KD_STAGE_LONG && em->action == KD_OUT_PRESS)
+        s_long_press_cb(em->slot, button);
+}
+
+static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
+                                    unsigned long snap_switches);
+
 static void dispatch_stage_emit_snap(const kd_emit_t *em, int has_snap, const char *snap_act_id, unsigned long snap_switches) {
     if (!em) return;
+    s_key_down_ms = em->down_ts_ms;
+    dispatch_stage_emit_run(em, has_snap, snap_act_id, snap_switches);
+    s_key_down_ms = 0;
+}
+
+static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
+                                    unsigned long snap_switches) {
     const char *act_str = kd_out_action_str(em->action);
     if (em->ctx[0] == 'S' || em->ctx[0] == 'F') {
         int is_fav = (em->ctx[0] == 'F');
@@ -1702,6 +1811,7 @@ static void dispatch_stage_emit_snap(const kd_emit_t *em, int has_snap, const ch
             memcpy(act_or_dev, p, len);
             btn_idx = atoi(bar + 1);
         }
+        note_long_press(em, NULL);
         dispatch_screen_stage(em->slot, act_or_dev, btn_idx, is_fav, em->stage, act_str, em->ts_ms, NULL);
         return;
     }
@@ -1716,6 +1826,7 @@ static void dispatch_stage_emit_snap(const kd_emit_t *em, int has_snap, const ch
     } else {
         snprintf(btn_name, sizeof(btn_name), "%s", em->key);
     }
+    note_long_press(em, btn_name);
     int btn_event = (em->action == KD_OUT_TAP) ? 1 : 0;
     const char *press_type = (em->action == KD_OUT_TAP || em->stage != KD_STAGE_SHORT) ? kd_stage_str(em->stage) : NULL;
     dispatch_hard_stage(em->slot, btn_name, act_str, em->stage, dev_id, em->ts_ms,
@@ -1731,18 +1842,59 @@ void rf_keymap_tick_disambig(void) {
     pthread_mutex_lock(&s_kd_lock);
     int n = kd_tick(&s_kd_table, get_monotonic_ms(), emits, 16);
     pthread_mutex_unlock(&s_kd_lock);
+    s_key_disambig = 1; /* only a key with a longPress or a doublePress waits for the tick */
     for (int i = 0; i < n; i++) {
         dispatch_stage_emit(&emits[i]);
     }
+    s_key_disambig = 0;
+}
+
+/* Whether a home control key pressed on the page of dev_id acts as it does outside the page: the
+ * page has no entry for it and the device no command of its name. A key that asks for a confirm
+ * does not: on a device page the remote knows only that page's confirm keys (RF_MSG_CONFIRM_KEY
+ * "d:<id>"), so it did not ask. */
+static int home_key_leaves_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    char cmd[64], np[64], act[32] = "-1";
+    if (lookup_device_cache_cmd(dev_id, button_name, cmd, sizeof(cmd))) return 0;
+    unsigned long switches = get_activity_switches();
+    get_current_activity(act, sizeof(act));
+    pthread_mutex_lock(&g_map_lock);
+    cJSON *map = get_remote_map_unlocked(slot);
+    cJSON *devs = map ? cJSON_GetObjectItemCaseSensitive(map, "devices") : NULL;
+    cJSON *page = devs ? cJSON_GetObjectItemCaseSensitive(devs, dev_id) : NULL;
+    int leaves = !(page && cJSON_GetObjectItemCaseSensitive(page, button_name));
+    if (leaves) {
+        cJSON *b = resolve_hard_btn_cfg_unlocked(slot, button_name, NULL, act, switches, np, sizeof(np), NULL);
+        leaves = b && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "confirm"));
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return leaves;
+}
+
+/* The device a key is for: dev_id, the page the remote has open, or NULL for a home control key
+ * that acts as outside the page. A home control key's is decided at the press, for its hold and
+ * release too, whatever page is open by then. */
+static const char *key_page_device(uint8_t slot, const char *button_name, const char *dev_id, kd_ev_t ev) {
+    /* the dispatch thread's own */
+    static struct { bool known; char page[64]; } s_home_key[MAX_PAIRED_REMOTES + 1][6];
+    int k = home_key_index(button_name);
+    if (k < 0 || !layer_slot_ok(slot)) return dev_id;
+    if (ev == KD_EV_PRESS || !s_home_key[slot][k].known) {
+        int stays = dev_id && dev_id[0] && !home_key_leaves_page(slot, button_name, dev_id);
+        snprintf(s_home_key[slot][k].page, sizeof(s_home_key[slot][k].page), "%s", stays ? dev_id : "");
+    }
+    s_home_key[slot][k].known = ev != KD_EV_RELEASE;
+    return s_home_key[slot][k].page[0] ? s_home_key[slot][k].page : NULL;
 }
 
 /* Sends a key: the mapped device command and the button event, as one event on the key
  * channel. ts_ms is when hub_rf received the key (hub_daemon skips a stale press or hold). */
-static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
-                                      const char *dev_id, uint64_t ts_ms) {
+static void dispatch_remote_button_run(uint8_t slot, const char *button_name, const char *action_state,
+                                       const char *dev_id, uint64_t ts_ms) {
     const char *action = action_state ? action_state : "press";
     kd_ev_t ev = (strcmp(action, "press") == 0) ? KD_EV_PRESS
                : (strcmp(action, "hold") == 0) ? KD_EV_HOLD : KD_EV_RELEASE;
+    dev_id = key_page_device(slot, button_name, dev_id, ev);
     char kd_key[64];
     if (dev_id && dev_id[0]) snprintf(kd_key, sizeof(kd_key), "%.40s@%.20s", button_name, dev_id);
     else snprintf(kd_key, sizeof(kd_key), "%s", button_name);
@@ -1776,6 +1928,7 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
                                           &has_long, &has_double, &long_ms, &double_ms);
     }
 
+    s_key_disambig = has_long || has_double;
     if (!has_long && !has_double && !have_existing && ev != KD_EV_PRESS) {
         dispatch_hard_stage(slot, button_name, action, KD_STAGE_SHORT, dev_id, ts_ms,
                             has_snap, snap_act, snap_switches, 0, NULL);
@@ -1795,6 +1948,12 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
     for (int i = 0; i < n; i++) {
         dispatch_stage_emit_snap(&emits[i], has_snap, snap_act, snap_switches);
     }
+}
+
+static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
+                                      const char *dev_id, uint64_t ts_ms) {
+    dispatch_remote_button_run(slot, button_name, action_state, dev_id, ts_ms);
+    s_key_disambig = 0;
 }
 
 void dispatch_remote_button(uint8_t slot, const char *button_name, const char *action_state, const char *dev_id) {
@@ -1819,10 +1978,20 @@ typedef struct {
     char plug[64];
     char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
     char action[12]; /* RF_EV_DEVICE_CMD action: "tap", "press", "hold", "release" */
-    int btn_idx;
+    int btn_idx; /* the on-screen button; -1: not known (a tap, which gives no button event) */
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
+    uint8_t ir_flags; /* RF_FLAG_IR_SENT | RF_FLAG_IR_TOGGLE of the key frame (g_rf_key_ir_flags) */
 } rf_event_t;
+
+__thread uint64_t g_rf_key_rx_ms;
+__thread uint8_t g_rf_key_ir_flags;
+
+/* When the key being queued came in: the read of its RF packet on the receive thread
+ * (g_rf_key_rx_ms), else now */
+static uint64_t rf_key_rx_ms(void) {
+    return g_rf_key_rx_ms ? g_rf_key_rx_ms : get_monotonic_ms();
+}
 
 #define RF_QUEUE_SIZE 64
 static rf_event_t g_rf_queue[RF_QUEUE_SIZE];
@@ -1885,7 +2054,8 @@ void enqueue_remote_button(uint8_t slot, const char *name, const char *action, c
         g_rf_queue[g_rf_q_head].param2[sizeof(g_rf_queue[0].param2) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param3, dev_id ? dev_id : "", sizeof(g_rf_queue[0].param3) - 1);
         g_rf_queue[g_rf_q_head].param3[sizeof(g_rf_queue[0].param3) - 1] = '\0';
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1920,7 +2090,8 @@ void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_
         g_rf_queue[g_rf_q_head].plug[0] = '\0';
         g_rf_queue[g_rf_q_head].btn_idx = btn_idx;
         g_rf_queue[g_rf_q_head].is_fav = is_fav;
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1934,7 +2105,8 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
 }
 
 void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action) {
+                                      const char *tr, const char *plug, const char *value, const char *action,
+                                      int screen_btn) {
     if (!dev_id || !cmd) return;
     const char *act = (action && action[0]) ? action : "tap";
     pthread_mutex_lock(&g_rf_q_mutex);
@@ -1956,6 +2128,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         g_rf_queue[g_rf_q_head].slot = slot;
         snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
         snprintf(g_rf_queue[g_rf_q_head].action, sizeof(g_rf_queue[0].action), "%s", act);
+        g_rf_queue[g_rf_q_head].btn_idx = screen_btn;
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
@@ -1964,7 +2137,8 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         g_rf_queue[g_rf_q_head].param3[sizeof(g_rf_queue[0].param3) - 1] = '\0';
         snprintf(g_rf_queue[g_rf_q_head].tr, sizeof(g_rf_queue[0].tr), "%s", tr ? tr : "");
         snprintf(g_rf_queue[g_rf_q_head].plug, sizeof(g_rf_queue[0].plug), "%s", plug ? plug : "");
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
+        g_rf_queue[g_rf_q_head].ir_flags = g_rf_key_ir_flags;
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1976,7 +2150,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
 
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                     const char *tr, const char *plug, const char *value) {
-    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap");
+    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap", -1);
 }
 
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id) {
@@ -1987,7 +2161,7 @@ void enqueue_remote_device_cmd(const char *dev_id, const char *cmd) {
     enqueue_remote_device_cmd_id(dev_id, cmd, NULL);
 }
 
-void enqueue_remote_activity(const char *act_id) {
+static void enqueue_activity_kind(const char *act_id, const char *how) {
     if (!act_id) return;
     pthread_mutex_lock(&g_rf_q_mutex);
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
@@ -1996,7 +2170,9 @@ void enqueue_remote_activity(const char *act_id) {
         g_rf_queue[g_rf_q_head].slot = 1;
         strncpy(g_rf_queue[g_rf_q_head].param1, act_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
-        g_rf_queue[g_rf_q_head].param2[0] = '\0';
+        /* "" a switch or a stop, "restart" a restart of the running activity, "resend_off" a stop
+         * that sends the power offs again while off */
+        snprintf(g_rf_queue[g_rf_q_head].param2, sizeof(g_rf_queue[0].param2), "%s", how);
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2004,6 +2180,18 @@ void enqueue_remote_activity(const char *act_id) {
         printf("[-] Warning: RF dispatch queue overflow on activity!\n");
     }
     pthread_mutex_unlock(&g_rf_q_mutex);
+}
+
+void enqueue_remote_activity(const char *act_id) {
+    enqueue_activity_kind(act_id, "");
+}
+
+void enqueue_remote_activity_restart(const char *act_id) {
+    enqueue_activity_kind(act_id, "restart");
+}
+
+void enqueue_remote_power_off_resend(void) {
+    enqueue_activity_kind("-1", "resend_off");
 }
 
 static struct {
@@ -2240,6 +2428,7 @@ void *dispatch_worker(void *arg) {
     (void)arg;
     rf_queue_wake_init();
     while (g_running) {
+        s_key_ir_flags = 0; /* a long or double press decided here was never sent by the remote */
         check_companion_timeouts();
         rf_keymap_tick_disambig();
 
@@ -2267,6 +2456,7 @@ void *dispatch_worker(void *arg) {
             continue;
         }
 
+        s_key_ir_flags = ev.ir_flags;
         if (ev.kind == RF_EV_NONE) {
             continue;
         } else if (ev.kind == RF_EV_DEVICE_CMD) {
@@ -2275,20 +2465,22 @@ void *dispatch_worker(void *arg) {
              * it is late instead of sending it late. Without a key channel, the same as a live
              * POST /api/ir-send. */
             const char *dev_act = ev.action[0] ? ev.action : "tap";
-            if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
-                               ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
-            char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
+            if (send_screen_event(ev.slot, dev_act, ev.param1, ev.param2, ev.param3,
+                                  ev.tr, ev.plug, ev.value, ev.ts_ms, ev.btn_idx) == 0) continue;
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
                      json_esc(e_cmd, sizeof(e_cmd), ev.param2),
                      ev.param3[0] ? ",\"commandId\":\"" : "", ev.param3[0] ? json_esc(e_cid, sizeof(e_cid), ev.param3) : "", ev.param3[0] ? "\"" : "",
                      ev.tr[0] ? ",\"transport\":\"" : "", ev.tr[0] ? json_esc(e_tr, sizeof(e_tr), ev.tr) : "", ev.tr[0] ? "\"" : "",
                      ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "",
-                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot);
+                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
-            dispatch_activity_to_daemon(ev.param1);
+            if (strcmp(ev.param2, "restart") == 0) dispatch_activity_restart_to_daemon(ev.param1);
+            else if (strcmp(ev.param2, "resend_off") == 0) dispatch_power_off_resend_to_daemon();
+            else dispatch_activity_to_daemon(ev.param1);
         } else if (ev.kind == RF_EV_SCREEN_BTN) {
             if (strcmp(ev.param2, "tap") == 0) {
                 dispatch_screen_stage(ev.slot, ev.param1, ev.btn_idx, ev.is_fav, KD_STAGE_SHORT, "tap", ev.ts_ms, NULL);
@@ -2316,7 +2508,9 @@ void *dispatch_worker(void *arg) {
                 pthread_mutex_lock(&s_kd_lock);
                 int n = kd_on_event(&s_kd_table, ev.slot, kd_key, kev, has_long, has_double, long_ms, double_ms, ev.ts_ms, ctx, emits, 4);
                 pthread_mutex_unlock(&s_kd_lock);
+                s_key_disambig = has_long || has_double;
                 for (int i = 0; i < n; i++) dispatch_stage_emit(&emits[i]);
+                s_key_disambig = 0;
             }
         } else {
             dispatch_remote_button_at(ev.slot, ev.param1, ev.param2, ev.param3, ev.ts_ms);
@@ -2335,6 +2529,18 @@ void dispatch_activity_to_daemon(const char *act_id) {
         snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
         http_post_local(DAEMON_PORT, "/api/activity", body);
     }
+}
+
+void dispatch_power_off_resend_to_daemon(void) {
+    printf("[*] RF Dispatching Power Off again (while off) to Hub\n");
+    http_post_local(DAEMON_PORT, "/api/poweroff", "{\"resendOff\":true}");
+}
+
+void dispatch_activity_restart_to_daemon(const char *act_id) {
+    printf("[*] RF Dispatching Activity Restart: %s to Hub\n", act_id);
+    char body[160], e_act[128];
+    snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), act_id));
+    http_post_local(DAEMON_PORT, "/api/activity-restart", body);
 }
 
 void dispatch_device_command_to_webui(const char *payload) {
@@ -2766,6 +2972,109 @@ static int api_binding_runs(const cJSON *b, int running, const cJSON *map, int l
     return 0;
 }
 
+/* A device command in the fields of POST /api/activity-key's answer (rf_api_key_run()) */
+static void api_detail_command(cJSON *o, const char *dev, const char *cmd, const char *cmd_id, const char *tr,
+                               const char *plug, const char *value) {
+    cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_COMMAND));
+    cJSON_AddStringToObject(o, "deviceId", dev);
+    cJSON_AddStringToObject(o, "command", cmd);
+    if (cmd_id && cmd_id[0]) cJSON_AddStringToObject(o, "commandId", cmd_id);
+    if (tr && tr[0]) cJSON_AddStringToObject(o, "transport", tr);
+    if (plug && plug[0]) cJSON_AddStringToObject(o, "plugin", plug);
+    cJSON *v = (value && value[0]) ? cJSON_Parse(value) : NULL;
+    if (v) cJSON_AddItemToObject(o, "value", v);
+}
+
+static const char *api_str_of(const cJSON *b, const char *name, const char *alt) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(b, name);
+    if (!j && alt) j = cJSON_GetObjectItemCaseSensitive(b, alt);
+    return cJSON_IsString(j) ? j->valuestring : "";
+}
+
+/* What a binding's press runs, in the fields of POST /api/activity-key's answer (its kind and
+ * that kind's fields), NULL when it runs nothing (api_binding_runs()). Reads only: no layer
+ * turns and no key is held. A layer_toggle is kind "layer", with the layer it names and the
+ * command its press would send now ("on" with that layer off, "off" with it on). */
+static cJSON *api_binding_detail(const cJSON *b, int running, const cJSON *map, int layer_on,
+                                 const char *layer_name) {
+    if (!api_binding_runs(b, running, map, layer_on, layer_name)) return NULL;
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    const char *a = api_str_of(b, "action", "type");
+    const char *dev = api_str_of(b, "deviceId", "targetDevice");
+    char value[RF_VALUE_MAX];
+    if (!a[0] || strcmp(a, "device_cmd") == 0 || strcmp(a, "command") == 0) {
+        binding_value(b, value, sizeof(value));
+        api_detail_command(o, dev, api_str_of(b, "command", NULL), api_str_of(b, "commandId", NULL),
+                           api_str_of(b, "transport", NULL), api_str_of(b, "plugin", NULL), value);
+    } else if (strcmp(a, "activity_start") == 0 || strcmp(a, "change_activity") == 0) {
+        const char *target = api_str_of(b, "activityId", "targetActivity");
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_START));
+        cJSON_AddStringToObject(o, "activity", target[0] ? target : dev);
+    } else if (strcmp(a, "activity_stop") == 0 || strcmp(a, "poweroff") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    } else if (strcmp(a, "help") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_HELP));
+    } else if (strcmp(a, "layer_toggle") == 0) {
+        const char *target = api_str_of(b, "layer", NULL);
+        if (!layer_name_ok(target)) target = "";
+        int this_on = target[0] ? (layer_on && strcmp(layer_name, target) == 0) : layer_on;
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_LAYER));
+        if (target[0]) cJSON_AddStringToObject(o, "layer", target);
+        const cJSON *send = cJSON_GetObjectItemCaseSensitive(b, this_on ? "off" : "on");
+        const char *sdev = cJSON_IsObject(send) ? api_str_of(send, "deviceId", NULL) : "";
+        const char *scmd = cJSON_IsObject(send) ? api_str_of(send, "command", NULL) : "";
+        if (sdev[0] && scmd[0]) {
+            cJSON_AddStringToObject(o, "deviceId", sdev);
+            cJSON_AddStringToObject(o, "command", scmd);
+            binding_value(send, value, sizeof(value));
+            cJSON *v = value[0] ? cJSON_Parse(value) : NULL;
+            if (v) cJSON_AddItemToObject(o, "value", v);
+        }
+    } else if (strcmp(a, "sleep_timer") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_SLEEP_TIMER));
+        cJSON_AddNumberToObject(o, "minutes", rf_sleep_binding_minutes(b));
+    }
+    return o;
+}
+
+/* A listed key's binding as rf_keymap_api_keys_ex() found it (b, or np the numpadDevice), in the
+ * fields of POST /api/activity-key's answer, with "longPress" and "doublePress" when the
+ * binding has them and they run something; NULL when its press runs nothing. g_map_lock held. */
+static cJSON *api_key_detail(const char *name, const cJSON *b, const char *np, cJSON *map, int running,
+                             int layer_on, const char *layer_name) {
+    int is_off = strcmp(name, "PowerOffActivity") == 0;
+    cJSON *d = NULL;
+    if (b && is_off && !binding_has_explicit_short(b) &&
+        (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ||
+         cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "doublePress")))) {
+        d = running ? cJSON_CreateObject() : NULL; /* bound to a long or double press only: its press ends the activity */
+        if (d) cJSON_AddStringToObject(d, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    } else if (b) {
+        d = api_binding_detail(b, running, map, layer_on, layer_name);
+    } else if (np && np[0]) {
+        char c[64], ci[32], tr[16], pl[64], v[RF_VALUE_MAX];
+        if (lookup_device_fallback_cmd_ref(map, np, name, c, sizeof(c), ci, sizeof(ci), tr, sizeof(tr), pl, sizeof(pl),
+                                           v, sizeof(v))) {
+            if ((d = cJSON_CreateObject())) api_detail_command(d, np, c, ci, tr, pl, v);
+        } else if (lookup_device_cache_cmd(np, name, c, sizeof(c))) {
+            if ((d = cJSON_CreateObject())) api_detail_command(d, np, c, NULL, NULL, NULL, NULL);
+        }
+    } else if (is_off && running) {
+        d = cJSON_CreateObject(); /* Off with no binding ends the activity */
+        if (d) cJSON_AddStringToObject(d, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    }
+    if (d && b) {
+        static const char *const k_stages[] = { "longPress", "doublePress" };
+        for (size_t i = 0; i < 2; i++) {
+            const cJSON *sb = cJSON_GetObjectItemCaseSensitive(b, k_stages[i]);
+            cJSON *sd = cJSON_IsObject(sb) ? api_binding_detail(sb, running, map, layer_on, layer_name) : NULL;
+            if (sd) cJSON_AddItemToObject(d, k_stages[i], sd);
+        }
+    }
+    return d;
+}
+
 static void api_add_names(cJSON *names, const cJSON *obj) {
     const cJSON *c = NULL;
     cJSON_ArrayForEach(c, obj) {
@@ -2779,11 +3088,31 @@ static void api_add_names(cJSON *names, const cJSON *obj) {
     }
 }
 
-static int api_name_cmp(const void *a, const void *b) {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
+typedef struct {
+    const char *name;
+    cJSON *detail;
+} api_bound_key_t;
+
+static int api_bound_cmp(const void *a, const void *b) {
+    return strcmp(((const api_bound_key_t *)a)->name, ((const api_bound_key_t *)b)->name);
 }
 
 cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
+    return rf_keymap_api_keys_ex(slot, NULL, 0, reason);
+}
+
+static cJSON *api_keys_impl(uint8_t slot, const char *activity, int detail, int no_layer, rf_api_reason_t *reason);
+
+cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason) {
+    return api_keys_impl(slot, activity, detail, 0, reason);
+}
+
+cJSON *rf_keymap_bindings_no_layer(uint8_t slot, const char *activity) {
+    rf_api_reason_t reason;
+    return api_keys_impl(slot, activity, 1, 1, &reason);
+}
+
+static cJSON *api_keys_impl(uint8_t slot, const char *activity, int detail, int no_layer, rf_api_reason_t *reason) {
     rf_api_reason_t dummy;
     if (!reason) reason = &dummy;
     *reason = RF_API_OK;
@@ -2791,6 +3120,14 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
     unsigned long switches = get_activity_switches();
     char act[32] = "-1";
     get_current_activity(act, sizeof(act));
+    /* another activity than the running one: its keys as they would be once it runs, with no
+     * layer on (a layer is on only in the activity it was turned on in), and the slot's layer
+     * left as it is */
+    int use_layer = !no_layer;
+    if (activity && activity[0] && strcmp(activity, act) != 0) {
+        snprintf(act, sizeof(act), "%s", activity);
+        use_layer = 0;
+    }
     static const char *const k_numpad[] = { "Number0", "Number1", "Number2", "Number3", "Number4", "Number5",
                                             "Number6", "Number7", "Number8", "Number9", "NumberPlus",
                                             "NumberEnter" };
@@ -2812,7 +3149,7 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
         return NULL;
     }
     /* the names any of the entries the lookup reads binds; each one is then looked up as a key */
-    int layer_on = api_running(act) ? layer_on_unlocked(slot, act, switches) : 0;
+    int layer_on = (use_layer && api_running(act)) ? layer_on_unlocked(slot, act, switches) : 0;
     char layer_name[24] = "";
     if (layer_on) {
         snprintf(layer_name, sizeof(layer_name), "%s", s_layer_name[slot]);
@@ -2844,14 +3181,14 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
     }
 
     int ncand = cJSON_GetArraySize(cands);
-    const char **bound = ncand ? calloc((size_t)ncand, sizeof(*bound)) : NULL;
+    api_bound_key_t *bound = ncand ? calloc((size_t)ncand, sizeof(*bound)) : NULL;
     int nbound = 0;
     cJSON *n = NULL;
     cJSON_ArrayForEach(n, cands) {
         if (!bound) break;
         const char *name = n->valuestring;
         char np[64] = "";
-        cJSON *b = resolve_hard_btn_cfg_unlocked(slot, name, NULL, act, switches, np, sizeof(np), NULL);
+        cJSON *b = resolve_hard_btn_cfg_at_unlocked(slot, name, NULL, act, switches, use_layer, np, sizeof(np), NULL);
         int runs = 0;
         if (b && strcmp(name, "PowerOffActivity") == 0 && !binding_has_explicit_short(b) &&
             (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ||
@@ -2867,14 +3204,22 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
         } else if (strcmp(name, "PowerOffActivity") == 0) {
             runs = api_running(act); /* Off with no binding ends the activity */
         }
-        if (runs) bound[nbound++] = name;
+        if (!runs) continue;
+        bound[nbound].name = name;
+        if (detail) bound[nbound].detail = api_key_detail(name, b, np, map, api_running(act), layer_on, layer_name);
+        nbound++;
     }
-    if (bound) qsort(bound, (size_t)nbound, sizeof(*bound), api_name_cmp);
+    if (bound) qsort(bound, (size_t)nbound, sizeof(*bound), api_bound_cmp);
     cJSON_AddStringToObject(root, "activity", act);
     if (layer_on) cJSON_AddStringToObject(root, "layer", layer_name[0] ? layer_name : act);
     else cJSON_AddNullToObject(root, "layer");
     cJSON *keys = cJSON_AddArrayToObject(root, "keys");
-    for (int i = 0; keys && i < nbound; i++) cJSON_AddItemToArray(keys, cJSON_CreateString(bound[i]));
+    for (int i = 0; keys && i < nbound; i++) cJSON_AddItemToArray(keys, cJSON_CreateString(bound[i].name));
+    cJSON *bindings = detail ? cJSON_AddObjectToObject(root, "bindings") : NULL;
+    for (int i = 0; i < nbound; i++) {
+        if (bindings && bound[i].detail) cJSON_AddItemToObject(bindings, bound[i].name, bound[i].detail);
+        else cJSON_Delete(bound[i].detail);
+    }
     pthread_mutex_unlock(&g_map_lock);
     free(bound);
     cJSON_Delete(cands);

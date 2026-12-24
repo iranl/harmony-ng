@@ -41,6 +41,8 @@ interface TransportBlock {
   id?: string;
   config?: Record<string, unknown>;
   default_commands?: boolean;
+  /** The Bluetooth host's advertised identity: vendor_id, product_id (docs/API.md 3.2) and name. */
+  settings?: Record<string, unknown>;
 }
 
 /** One setup field of a template. */
@@ -288,6 +290,21 @@ export function uniqueDeviceName(name: string, taken: readonly string[]): string
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/** A template's Bluetooth vendor or product id as the Hub stores it (0 to 0xFFFF): a number, a
+ * "0x000D" hex string or decimal digits. Undefined when the template's value cannot be used. */
+function btSettingId(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 && value <= 0xffff ? value : undefined;
+  }
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  const hex = /^0x([0-9a-f]{1,4})$/i.exec(trimmed);
+  if (hex) return parseInt(hex[1], 16);
+  if (!/^[0-9]{1,5}$/.test(trimmed)) return undefined;
+  const decimal = parseInt(trimmed, 10);
+  return decimal <= 0xffff ? decimal : undefined;
+}
+
 /**
  * The Combined device for the ticked transports, in the template's order. Commands are taken
  * transport by transport in that order; of two with one name (case ignored: the Hub keeps one
@@ -330,6 +347,18 @@ export function buildDeviceFromTemplate(
   if (order.includes('mqtt')) {
     device.mqttTopic = mqttButtonTopic(device.name);
     device.mqttPulseMs = 1000;
+  }
+  if (order.includes('bt')) {
+    const bt = template.transports.bt ?? {};
+    if (isRecord(bt.settings)) {
+      const settings = fillPlaceholders(bt.settings, values) as Record<string, unknown>;
+      const vendorId = btSettingId(settings.vendor_id);
+      if (vendorId !== undefined) device.btVendorId = vendorId;
+      const productId = btSettingId(settings.product_id);
+      if (productId !== undefined) device.btProductId = productId;
+      const name = text(settings.name).trim();
+      if (name) device.btName = name;
+    }
   }
   const names = new Set<string>();
   const commands: DeviceCommand[] = [];

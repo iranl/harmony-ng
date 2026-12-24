@@ -22,6 +22,10 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+# build/deploy_hub.py --no-icons: no question about icons.tar.gz and no download of Logitech's remote firmware
+python3 "$SCRIPT_DIR/test_deploy_hub_no_icons.py"
+# build/deploy_hub.py: a cut upload or switch leaves all old or all new programs (fake Hub, issue #917)
+python3 "$SCRIPT_DIR/test_deploy_hub_switch.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
@@ -38,6 +42,9 @@ python3 "$SCRIPT_DIR/test_host_tools_ssh.py"
 python3 "$SCRIPT_DIR/test_deploy_remote_failures.py"
 # remote/deploy_remote.py: theme archives are built locally with USTAR and streamed to BusyBox
 python3 "$SCRIPT_DIR/test_deploy_remote_archives.py"
+# Remote plugins: tools/remote_plugin.py pack and put, deploy_remote.py's theme command (bundled
+# themes refreshed, removed or replaced ones kept), the bundled themes' manifests
+python3 "$SCRIPT_DIR/test_remote_plugin_tools.py"
 # USB root boot scripts of tools/root_hub_usb.py and remote/setup_remote.py (refuse the other device class)
 python3 "$SCRIPT_DIR/test_root_boot_scripts.py"
 
@@ -47,8 +54,16 @@ python3 "$SCRIPT_DIR/test_backup_hub_check.py"
 # tools/uboot_mm_load.py (serial RAM load)
 python3 "$SCRIPT_DIR/test_install_kernel6.py"
 python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
+# tools/ssh_session.py: one login for the commands of a run; tools/install_kernel6.py: a backup's volumes
+# in one stream; tools/link_speed.py: the USB link's speed; tools/backup_skip.py: skipping a backup (#805 s. 8)
+python3 "$SCRIPT_DIR/test_ssh_session.py"
+python3 "$SCRIPT_DIR/test_backup_stream.py"
+python3 "$SCRIPT_DIR/test_link_speed.py"
+python3 "$SCRIPT_DIR/test_backup_skip.py"
 # tools/uncut.py: the part of a tool a stop must not cut (a kernel write)
 python3 "$SCRIPT_DIR/test_uncut.py"
+# tools/progress.py: the counts of a long transfer or wait, which install_core.py sends as progress events
+python3 "$SCRIPT_DIR/test_progress.py"
 python3 "$SCRIPT_DIR/test_uboot_loady_boot.py"
 # build/deploy_hub.py: stock-kernel refusal, the Hub's 6.18 system against the local images
 python3 "$SCRIPT_DIR/test_deploy_hub_kernel_check.py"
@@ -56,6 +71,8 @@ python3 "$SCRIPT_DIR/test_publish_ota_platform.py"
 python3 "$SCRIPT_DIR/test_uboot_mm_load.py"
 # tools/factory_reset.py stops and exits non-zero when a step fails (fake ssh)
 python3 "$SCRIPT_DIR/test_factory_reset_tool.py"
+# tools/factory_reset.py: every ssh login of a Hub reset (also the one that sends the script) carries the host key options
+python3 "$SCRIPT_DIR/test_factory_reset_hostkey.py"
 # tools/restore_stock.py against a fake Hub root (no network)
 python3 "$SCRIPT_DIR/test_restore_stock.py"
 # tools/backup_location.py: backups/ of a checkout or release bundle as before, else
@@ -82,10 +99,14 @@ python3 "$SCRIPT_DIR/test_hub_discovery.py"
 python3 "$SCRIPT_DIR/test_install_hub.py"
 # tools/install_remote.py: the same against a fake remote
 python3 "$SCRIPT_DIR/test_install_remote.py"
+# tools/diagnose.py: the installer's diagnostics against fake devices
+python3 "$SCRIPT_DIR/test_diagnose.py"
 # tools/setup_remote_driver.ps1: a static address on the remote's adapter alone (fake Windows cmdlets, needs pwsh)
 python3 "$SCRIPT_DIR/test_setup_remote_driver.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links
 python3 "$SCRIPT_DIR/test_release_bundle_docs.py"
+# docs/RELEASE_TESTS.md and its issue form list the same checks
+python3 "$SCRIPT_DIR/test_release_checklist.py"
 
 # Test groups of the host tools kept in their own files (tests/suite.d/*host-tools*.sh)
 for suite_part in "$SCRIPT_DIR"/suite.d/*host-tools*.sh; do

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ota, remoteConfig, rfStatus, fakeHub } from './support/rf-hub.ts';
+import { elite, empty, ota, remoteConfig, rfStatus, fakeHub } from './support/rf-hub.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 /** Settings, Remotes against a Hub with sign-in off (docs/API.md 7). */
@@ -22,29 +22,50 @@ test('pairs, updates and unpairs the remotes of the Hub', async ({ page }) => {
   hub.push(rfStatus());
   await expect(page.getByText('Closed')).toBeVisible();
 
-  // The update: confirmed, followed on the card and in the banner over every screen.
-  await slot1.getByRole('button', { name: 'Update' }).click();
+  // The update runs from the Updates screen, after the Hub's: the card links to it. It is
+  // confirmed there, followed there, on the card and in the banner over every screen.
+  await slot1.getByRole('link', { name: /Update available: 4\.0\.0/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/updates$/);
+  const row = page.getByRole('listitem').filter({ hasText: 'Harmony Elite · slot 1' });
+  await row.getByRole('button', { name: 'Update', exact: true }).click();
   await page.getByRole('button', { name: 'Start the update' }).click();
   const sending = (sent: number) =>
     rfStatus({
       ota: { ...ota, in_progress: true, slot: 1, status: 1, sent_chunks: sent, total_chunks: 100 },
     });
   hub.push(sending(40));
-  await expect(slot1.getByText(/Sending the update: 40%/)).toBeVisible();
+  await expect(row.getByText(/Sending the update: 40%/)).toBeVisible();
   await expect(
     page.getByText('Updating the remote in slot 1: 40%. Keep it near the Hub.'),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
   await page.getByRole('button', { name: 'Back' }).click();
   hub.push(sending(80));
-  await expect(
-    page.getByText('Updating the remote in slot 1: 80%. Keep it near the Hub.'),
-  ).toBeVisible();
-  hub.push(rfStatus({ ota: { ...ota, slot: 1, status: 2 } }));
+  await expect(slot1.getByText(/Sending the update: 80%/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
+  // The remote installs, restarts, then reports its new version: the update is done.
+  hub.push(rfStatus({ ota: { ...ota, slot: 1, status: 2, sent_chunks: 97, total_chunks: 100 } }));
+  await expect(slot1.getByText(/Wait about a minute/)).toBeVisible();
+  hub.push(
+    rfStatus({
+      ota: { ...ota, slot: 1, status: 2, sent_chunks: 97, total_chunks: 100 },
+      slots: [
+        { ...elite, sw_version: '4.0.1', ota_available: false },
+        empty(2),
+        empty(3),
+        empty(4),
+        empty(5),
+        empty(6),
+      ],
+    }),
+  );
+  await expect(slot1.getByText(/^Up to date in 4\.0\.1 · /)).toBeVisible();
   await expect(page.getByText(/Updating the remote in slot 1/)).toHaveCount(0);
+  // In the app, without a reload: the Updates screen keeps the result too.
+  await page.evaluate(() => (location.hash = '#/settings/updates'));
+  await expect(row).toContainText(/Up to date in 4\.0\.1 · /);
 
   // Unpair all asks first.
-  await page.getByRole('link', { name: /Remotes/ }).click();
+  await page.evaluate(() => (location.hash = '#/settings/remotes'));
   await page.getByRole('button', { name: 'Unpair all' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Unpair all' }).click();
 
@@ -70,14 +91,14 @@ test('saves the settings of a remote, headless only after two confirmations', as
     'aria-checked',
     'true',
   );
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
 
   await expect(
     page.getByText('Saved. A remote that is asleep gets the settings when it wakes.'),
   ).toBeVisible();
   // The page shows what the Hub stored, read again after the save.
   await expect(page.getByRole('button', { name: /Theme/ })).toContainText('Dark');
-  await expect(page.getByRole('button', { name: 'Save and send' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
   expect(hub.posts).toEqual([
     {
       path: '/api/rf/remote-config?slot=1',
@@ -125,15 +146,17 @@ test('keeps Push from a remote page with unsaved changes until they are saved', 
   hub.push(rfStatus({ sync_pending: true, sync_pending_slot: 1 }));
   const push = page.getByRole('button', { name: 'Push to remote' });
   const hint = page.getByText('Save the changes on this page first.');
-  await expect(push).toBeVisible();
+  // The banner's and the page's own.
+  await expect(push).toHaveCount(2);
 
   await page.getByRole('button', { name: /Theme/ }).click();
   await page.getByRole('radio', { name: 'Dark' }).click();
-  await expect(push).toBeHidden();
+  await expect(push).toHaveCount(1);
+  await expect(push).toBeDisabled();
   await expect(hint).toBeVisible();
 
-  await page.getByRole('button', { name: 'Save and send' }).click();
-  await expect(push).toBeVisible();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(push).toHaveCount(2);
   await expect(hint).toBeHidden();
 });
 
@@ -145,7 +168,7 @@ test('keeps the snackbar above the Save bar of a remote, at the end of the page'
   await page.goto('/#/settings/remotes/1');
   await page.getByRole('button', { name: /Theme/ }).click();
   await page.getByRole('radio', { name: 'Dark' }).click();
-  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
   await scrollToEnd(page);
 
   await expectSnackbarAbove(
@@ -160,7 +183,7 @@ test('keeps the Save bar of a remote above the bottom navigation of a medium win
   await page.setViewportSize({ width: 700, height: 520 });
   await fakeHub(page);
   await page.goto('/#/settings/remotes/1');
-  const save = page.getByRole('button', { name: 'Save and send' });
+  const save = page.getByRole('button', { name: 'Save to the Hub' });
   await expect(save).toBeVisible();
 
   const { y, height } = (await save.boundingBox())!;

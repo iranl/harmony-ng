@@ -139,6 +139,26 @@ void fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
     }
 }
 
+void fb_glass_card(int x, int y, int w, int h, uint16_t tint) {
+    static const int inset[] = {7, 5, 3, 2, 2, 1, 1};
+    if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
+        x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
+    for (int r = 0; r < h; ++r) {
+        int py = y + r;
+        if (py < g_clip_y0 || py >= g_clip_y1) continue;
+        int edge = r < h - r - 1 ? r : h - r - 1;
+        int pad = edge < 7 ? inset[edge] : 0;
+        int start = x + pad, end = x + w - pad;
+        if (start < 0) start = 0;
+        if (end > FB_WIDTH) end = FB_WIDTH;
+        uint16_t *line = g_backbuffer + py * FB_WIDTH;
+        for (int col = start; col < end; ++col) {
+            uint16_t pixel = fb_mix(line[col], tint, 19);
+            line[col] = r == 0 ? fb_mix(pixel, 0xffff, 4) : pixel;
+        }
+    }
+}
+
 void fb_draw_rect(int x, int y, int w, int h, uint16_t color) {
     fb_fill_rect(x, y, w, 1, color);
     fb_fill_rect(x, y + h - 1, w, 1, color);
@@ -516,7 +536,8 @@ static int sample_at(int i, int src, int dst) {
     return pos < 0 ? 0 : pos > last ? last : pos;
 }
 
-static void resize_row(unsigned char *out, const unsigned char *src, int w, int h,
+/* src is w x h pixels inside rows of stride pixels: a cropped image keeps its source's stride */
+static void resize_row(unsigned char *out, const unsigned char *src, int stride, int w, int h,
                        const int *xs, int width, int sy, bool recolor) {
     int y = sy >> 8, fy = sy & 255;
     int below = y + 1 < h ? y + 1 : y;
@@ -526,7 +547,7 @@ static void resize_row(unsigned char *out, const unsigned char *src, int w, int 
         uint32_t r = 0, g = 0, b = 0, a = 0;
         for (int j = 0; j < 4; j++) {
             int row = j & 2 ? below : y, col = j & 1 ? right : x;
-            const unsigned char *p = src + (row * w + col) * 4;
+            const unsigned char *p = src + (row * stride + col) * 4;
             if (!p[3]) continue;
             uint32_t weight = (j & 1 ? fx : 256-fx) * (j & 2 ? fy : 256-fy) * p[3];
             uint32_t pr = p[0], pg = p[1], pb = p[2];
@@ -554,7 +575,7 @@ static unsigned char *scale_rgba(const unsigned char *src, int stride, int w, in
         int xs[FB_WIDTH];
         for (int i = 0; i < tw; i++) xs[i] = sample_at(i, w, tw);
         for (int y = 0; y < th; y++)
-            resize_row(out + y*tw*4, src, w, h, xs, tw, sample_at(y, h, th), recolor);
+            resize_row(out + y*tw*4, src, stride, w, h, xs, tw, sample_at(y, h, th), recolor);
         return out;
     }
     bool shrink = tw < w || th < h;
@@ -637,12 +658,40 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
                       bool recolor, icon_style_t style, bool silhouette) {
     if (!silhouette && style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
         icon_light(dst_x, dst_y, w, h, icon_tint(data, w, h), style);
-    for (int y = 0; y < h; y++) {
+    /* Clip once: the rows and columns on screen */
+    int y0 = g_clip_y0 - dst_y > 0 ? g_clip_y0 - dst_y : 0;
+    int y1 = g_clip_y1 - dst_y < h ? g_clip_y1 - dst_y : h;
+    int x0 = -dst_x > 0 ? -dst_x : 0;
+    int x1 = FB_WIDTH - dst_x < w ? FB_WIDTH - dst_x : w;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!recolor && !silhouette) {
+        /* The common case (tile artwork, colour icons): the same blend as below, without the
+           per-pixel checks */
+        for (int y = y0; y < y1; y++) {
+            const unsigned char *pixel = &data[(y * w + x0) * 4];
+            uint16_t *dst = &g_backbuffer[(dst_y + y) * FB_WIDTH + dst_x + x0];
+            for (int x = x0; x < x1; x++, pixel += 4, dst++) {
+                uint32_t a = pixel[3];
+                if (a == 0) continue;
+                uint32_t r = pixel[0], g = pixel[1], b = pixel[2];
+                if (a == 255) {
+                    *dst = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+                    continue;
+                }
+                uint16_t bg = *dst;
+                uint32_t ia = 255 - a;
+                uint32_t out_r = (uint8_t)((r * a + (((bg >> 11) & 0x1F) << 3) * ia) >> 8);
+                uint32_t out_g = (uint8_t)((g * a + (((bg >> 5) & 0x3F) << 2) * ia) >> 8);
+                uint32_t out_b = (uint8_t)((b * a + ((bg & 0x1F) << 3) * ia) >> 8);
+                *dst = ((out_r >> 3) << 11) | ((out_g >> 2) << 5) | (out_b >> 3);
+            }
+        }
+        return;
+    }
+    for (int y = y0; y < y1; y++) {
         int py = dst_y + y;
-        if (py < g_clip_y0 || py >= g_clip_y1) continue;
-        for (int x = 0; x < w; x++) {
+        for (int x = x0; x < x1; x++) {
             int px = dst_x + x;
-            if (px < 0 || px >= FB_WIDTH) continue;
             const unsigned char *pixel = &data[(y * w + x) * 4];
             uint32_t a = pixel[3];
             if (a == 0) continue;
@@ -811,7 +860,7 @@ void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source
         icon_light(cx-size/2, cy-size/2, size, size, icon_tint(rgba, source_size, source_size), ICON_HERO);
     for (int x = 0; x < size; x++) xs[x] = sample_at(x, source_size, size);
     for (int y = 0; y < size; y++) {
-        resize_row(row, rgba, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
+        resize_row(row, rgba, source_size, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
         blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN, false);
     }
 }
@@ -862,6 +911,35 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
         scaled[n * 4] = ((colour >> 11) & 31) * 255 / 31;
         scaled[n * 4 + 1] = ((colour >> 5) & 63) * 255 / 63;
         scaled[n * 4 + 2] = (colour & 31) * 255 / 31;
+    }
+    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN, false);
+    if (!png_cache_add(key, tw, th, scaled)) free(scaled);
+    return true;
+}
+
+bool blit_png_file_faded(int x, int y, int tw, int th, const char *path) {
+    if (!path || !path[0] || tw <= 0 || th <= 0) return false;
+    char themed[160], key[192], fs_path[256];
+    path = theme_stock_path(path, themed, sizeof(themed));
+    snprintf(key, sizeof(key), "%s@%dx%d!faded", path, tw, th);
+    cached_png_t *cached = png_cache_find(key);
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN, false); return true; }
+    int w = 0, h = 0, comp = 0;
+    cached_png_t *original = png_cache_find(path);
+    unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
+    if (!raw) return false;
+    if (original) { w = original->w; h = original->h; }
+    else g_png_decodes++;
+    unsigned char *scaled = scale_rgba(raw, w, w, h, tw, th, false);
+    g_png_scales++;
+    if (!original && !png_cache_add(path, w, h, raw)) stbi_image_free(raw);
+    if (!scaled) return false;
+    /* grey, and a little more than a third as opaque: the same art, switched off */
+    for (int n = 0; n < tw * th; n++) {
+        unsigned char *px = scaled + n * 4;
+        unsigned grey = (px[0] * 77u + px[1] * 150u + px[2] * 29u) >> 8;
+        px[0] = px[1] = px[2] = (unsigned char)grey;
+        px[3] = (unsigned char)(px[3] * 2u / 5u);
     }
     blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN, false);
     if (!png_cache_add(key, tw, th, scaled)) free(scaled);

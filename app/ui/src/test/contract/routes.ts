@@ -5,7 +5,7 @@ import { getBtStatus } from '../../lib/services/bluetooth';
 import { getBtRemoteMap, getBtRemoteStatus } from '../../lib/services/bt-remote';
 import { getButtonMap } from '../../lib/services/button-maps';
 import { getInventory } from '../../lib/services/devices';
-import { getHaBridge } from '../../lib/services/ha-bridge';
+import { getHaBridge, getHaIcons } from '../../lib/services/ha-bridge';
 import type { HubHttpClient } from '../../lib/services/http';
 import { getHubSettings } from '../../lib/services/hubSettings';
 import { getCustomIcons, getIconNames } from '../../lib/services/icons';
@@ -29,11 +29,12 @@ import { isRecord } from '../../lib/util/guards';
 import { activitiesFixture } from '../fixtures/activities';
 import { activityProgressFixture } from '../fixtures/activityProgress';
 import { activityStateFixture } from '../fixtures/activityState';
-import { bundleFixture } from '../fixtures/backup';
+import { safeBundleFixture } from '../fixtures/backup';
 import { btStatusFixture } from '../fixtures/btStatus';
 import { buttonFixture } from '../fixtures/button';
 import { configChangedFixture } from '../fixtures/configChanged';
 import { deviceStateEventFixture } from '../fixtures/deviceState';
+import { haBridgeConnectedFixture } from '../fixtures/haBridge';
 import { hubStatusFixture } from '../fixtures/hubStatus';
 import { customIconsFixture, iconNamesFixture } from '../fixtures/icons';
 import { inventoryFixture } from '../fixtures/inventory';
@@ -185,6 +186,11 @@ export const CONTRACT_ROUTES: readonly ContractRoute[] = [
   },
   { route: 'GET /api/ha-bridge', call: getHaBridge, type: resultOf('ha-bridge', 'getHaBridge') },
   {
+    route: 'GET /api/ha-bridge/icons',
+    call: getHaIcons,
+    type: resultOf('ha-bridge', 'getHaIcons'),
+  },
+  {
     route: 'GET /api/kernel-packages',
     call: getKernelPackages,
     type: resultOf('kernelPackages', 'getKernelPackages'),
@@ -238,7 +244,7 @@ export const CONTRACT_ROUTES: readonly ContractRoute[] = [
     route: 'GET /export/bundle',
     call: (http) => exportBackup(http, 'bundle'),
     type: resultOf('backup', 'exportBackup'),
-    fixture: bundleFixture(),
+    fixture: safeBundleFixture(),
   },
 ];
 
@@ -266,6 +272,7 @@ export const EVENT_FIXTURES = {
   bt_status: btStatusFixture,
   rf_status: rfStatusFixture,
   mqtt_status: mqttStatusFixture,
+  ha_bridge: haBridgeConnectedFixture,
   ir_received: irReceivedFixture,
   ir_capture: irCaptureFixture,
   device_state: deviceStateEventFixture,

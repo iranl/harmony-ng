@@ -66,12 +66,18 @@ class FolderRemote(FakeRemote):
             (self.dir / "kernel-written").touch()
         return super().run(cmd, check, timeout)
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
         source = self.dir / "volume"
         source.write_bytes(self.files[remote])
         with open(local, "wb") as f:   # as Hub.pull runs ssh
             subprocess.run([sys.executable, "-c", SLOW_CAT, str(source), str(self.dir / "beat-ssh"), str(BEAT)],
                            stdout=f, check=True, timeout=900)
+
+    def pull_volumes(self, parts, stop=lambda: False, bb=""):
+        """As Hub.pull_volumes, each volume by a slow child process"""
+        for dev, _, local in parts:
+            self.pull(dev, local)
+        return []
 
 
 def bundle(folder: pathlib.Path) -> pathlib.Path:

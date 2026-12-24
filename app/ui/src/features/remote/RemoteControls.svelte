@@ -1,5 +1,7 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
+  import Button from '../../lib/components/Button.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -9,7 +11,7 @@
   import {
     getRemoteLayouts,
     type LayoutButton,
-    type RemoteLayout,
+    type RemoteLayouts,
   } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
@@ -19,12 +21,12 @@
   import BtInput from './BtInput.svelte';
   import Keypad from './Keypad.svelte';
   import { bindKeys, type KeyBindings } from './keys';
-  import { onScreenKeys, withSavedKeys } from './layout';
   import MoreKeys from './MoreKeys.svelte';
+  import { webLayout, webRemote } from './web-layout';
 
   /**
-   * The remote engine (docs/UI_DESIGN.md 7.3): the modes its devices allow, the keypad and the
-   * status line, More keys in a sheet or beside the keypad on a wide window. A running activity's
+   * The remote engine (docs/UI_DESIGN.md 7.3): the modes its devices allow, the keypad with its
+   * block and its grid, the status line, and More keys in a sheet. A running activity's
    * remote shows it for the activity's devices, a device page (7.5) for the device alone.
    */
   interface Props {
@@ -32,11 +34,11 @@
     devices: readonly Device[];
     /** The devices a saved on-screen button may send to. */
     buttonDevices: readonly Device[];
-    /** The saved layout's key (`layoutKey`): its buttons are the on-screen ones. */
+    /** The saved layout's key (`layoutKey`). */
     layoutKey: string;
     http: Pick<HubHttpClient, 'get'>;
     sender: CommandSender;
-    /** More keys beside the keypad, from 1100 px (section 6.1). */
+    /** The grid beside the block (section 6.1). */
     wide: { readonly current: boolean };
     /**
      * A key of the keypad that a default layout left in its slot: not an on-screen button. Given
@@ -45,8 +47,12 @@
     keypadCell?: (button: LayoutButton, slot: number) => boolean;
     /** The keys before the saved layout's: the devices' guess when left out. */
     bindings?: KeyBindings;
+    /** False while `bindings` can still change: a key they gain would move the others. */
+    bound?: boolean;
     /** The number pad's device until another is picked, by id. */
     numberDevice?: string | null;
+    /** Buttons next to More keys. */
+    moreActions?: Snippet;
   }
 
   let {
@@ -58,7 +64,9 @@
     wide,
     keypadCell,
     bindings: given,
+    bound = true,
     numberDevice,
+    moreActions,
   }: Props = $props();
 
   const uid = $props.id();
@@ -74,26 +82,31 @@
     touchpad: 'remote.mode_touchpad',
   } as const;
 
-  let layout = $state<RemoteLayout | undefined>();
+  let layouts = $state.raw<RemoteLayouts['layouts']>();
   let layoutError = $state<string | null>(null);
+  /** Whether the read was answered: no key shows before, as the layout could move it. */
+  let read = $state(false);
   const controlLayout = initRemoteLayout();
   const split = $derived(controlLayout.preference === 'split');
-  // A key saved in the layout comes before the given ones (docs/UI_DESIGN.md 7.3).
-  const bindings = $derived(
-    withSavedKeys(given ?? bindKeys(devices), layout?.grid, buttonDevices, keypadCell),
-  );
-  const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings, { split, keypadCell }));
+  const source = $derived({
+    bindings: given ?? bindKeys(devices),
+    devices: buttonDevices,
+    keypadCell,
+  });
+  const remote = $derived(webRemote(webLayout(layouts, layoutKey, source), source));
 
   /**
-   * The saved buttons. The remote is mounted again for another activity or device, so one read
-   * serves it; until it answers, and if it fails, More keys has the default ones.
+   * The saved layouts. The remote is mounted again for another activity or device, so one read
+   * serves it; if it fails, the remote has its default layout.
    */
   async function loadLayout(): Promise<void> {
     layoutError = null;
     try {
-      layout = (await getRemoteLayouts(http)).layouts?.[layoutKey];
+      layouts = (await getRemoteLayouts(http)).layouts;
     } catch (error) {
       layoutError = errorMessage(error);
+    } finally {
+      read = true;
     }
   }
   void loadLayout();
@@ -115,61 +128,49 @@
 
 <div
   class="body"
-  class:wide={wide.current && mode === 'buttons'}
   role={modes.length > 1 ? 'tabpanel' : undefined}
   id={`${uid}-mode-${mode}`}
   aria-labelledby={modes.length > 1 ? segmentTabId(`${uid}-mode`, mode) : undefined}
 >
   {#if mode === 'buttons'}
-    <div class="keypad-column">
-      <Keypad
-        {split}
-        {bindings}
-        {sender}
-        onmore={wide.current ? undefined : () => (moreOpen = true)}
-        onpreview={(text) => (preview = text)}
+    {#if layoutError}
+      <Banner
+        tone="warning"
+        message={t('remote.layout_failed', { error: layoutError })}
+        action={{ label: t('actions.retry'), onclick: () => void loadLayout() }}
       />
-      <SendStatus {sender} {preview} />
-    </div>
-    {#if wide.current}
-      <aside class="panel" aria-labelledby={`${uid}-more`}>
-        <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
-        {@render more()}
-      </aside>
+    {/if}
+    {#if read && bound}
+      <Keypad {remote} {split} wide={wide.current} {sender} onpreview={(text) => (preview = text)}>
+        {#snippet status()}<SendStatus {sender} {preview} />{/snippet}
+        {#snippet actions()}
+          <div class="actions">
+            <Button
+              variant="tonal"
+              size="small"
+              aria-haspopup="dialog"
+              onclick={() => (moreOpen = true)}
+            >
+              {t('remote.more_keys')}
+            </Button>
+            {@render moreActions?.()}
+          </div>
+        {/snippet}
+      </Keypad>
     {/if}
   {:else if btDevice}
     <BtInput {mode} device={btDevice} {sender} />
   {/if}
 </div>
 
-{#if !wide.current}
-  <Sheet
-    open={moreOpen}
-    title={t('remote.more_keys')}
-    closeLabel={t('actions.close')}
-    onclose={() => (moreOpen = false)}
-  >
-    {@render more()}
-  </Sheet>
-{/if}
-
-{#snippet more()}
-  {#if layoutError}
-    <Banner
-      tone="warning"
-      message={t('remote.layout_failed', { error: layoutError })}
-      action={{ label: t('actions.retry'), onclick: () => void loadLayout() }}
-    />
-  {/if}
-  <MoreKeys
-    {bindings}
-    {onScreen}
-    {devices}
-    {numberDevice}
-    {sender}
-    onpreview={(text) => (preview = text)}
-  />
-{/snippet}
+<Sheet
+  open={moreOpen}
+  title={t('remote.more_keys')}
+  closeLabel={t('actions.close')}
+  onclose={() => (moreOpen = false)}
+>
+  <MoreKeys {devices} {numberDevice} {sender} onpreview={(text) => (preview = text)} />
+</Sheet>
 
 <style>
   .body {
@@ -178,38 +179,14 @@
     gap: var(--space-5);
   }
 
-  .body.wide {
-    flex-direction: row;
-    align-items: flex-start;
-  }
-
-  .keypad-column {
+  .actions {
     display: flex;
-    flex: 1 1 0;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 
-  .keypad-column > :global(.status) {
+  .body :global(.status) {
     text-align: center;
-  }
-
-  .panel {
-    display: flex;
-    flex: 1 1 0;
-    flex-direction: column;
-    gap: var(--space-4);
-    max-width: 440px;
-    min-width: 0;
-    padding: var(--space-4);
-    border-radius: var(--radius-card);
-    background: var(--card);
-  }
-
-  .panel h2 {
-    margin: 0;
-    font-size: var(--size-sheet-title);
-    font-weight: 500;
   }
 </style>

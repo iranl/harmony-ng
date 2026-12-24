@@ -33,7 +33,7 @@ int g_log_level = 3;
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
-int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) {
+int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace;
     (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key;
     return 0;
 }
@@ -42,6 +42,7 @@ int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
     if (answer) *answer = NULL;
     return 200;
 }
+int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* one HomeAssistant device, no gaps between its commands */
 static cJSON *s_devs = NULL;
@@ -230,6 +231,21 @@ static void p8_sent_step_keeps_record(void) {
           "P8 a sequence step that went out leaves the record of another sender's tap");
 }
 
+/* P9: two equal steps of an activity's sequence, one right after the other: both go out (the
+ * machine runs on its own thread and is on time, the filter would take the second for a pulse) */
+static void p9_equal_steps(void) {
+    next_case();
+    s_sends = 0;
+    ha_send_ctx_t c;
+    ha_ctx_init(&c, HA_ORIGIN_ACTIVITY);
+    c.seq_step = 1;
+    ha_send_ctx_t *prev = ha_ctx_push(&c);
+    int a = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    int b = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    ha_ctx_pop(prev);
+    CHECK(a == 0 && b == 0 && s_sends == 2, "P9 two equal steps of a sequence both go out");
+}
+
 int main(void) {
     hw_ha_hooks_t hooks = {.send = mock_send, .connected = mock_connected, .auth_enabled = NULL};
     hw_set_ha_hooks(&hooks);
@@ -241,6 +257,7 @@ int main(void) {
     p6_refused_hold_keeps_record();
     p7_refused_step_keeps_record();
     p8_sent_step_keeps_record();
+    p9_equal_steps();
     CHECK(s_list_held == 0, "every device list acquired was released");
     if (s_devs) cJSON_Delete(s_devs);
     if (s_fail) {

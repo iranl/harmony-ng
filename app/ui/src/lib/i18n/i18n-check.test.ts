@@ -101,7 +101,7 @@ export default catalog;`,
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('i18n: OK');
-  });
+  }, 60_000); // it reads every catalogue and source file: seconds on a loaded machine
 
   function writeMachineList(root: string, lists: Record<string, string[]>) {
     writeFileSync(

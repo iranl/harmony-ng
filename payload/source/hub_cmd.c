@@ -105,6 +105,15 @@ static cJSON *reply_base(const cJSON *req, const char *type, const char *action)
     return r;
 }
 
+/* The context of a request's device commands: its route, the broker login of an MQTT one, and its
+ * text "id" (14.2) */
+static void cmd_ctx_init(ha_send_ctx_t *ctx, const cJSON *req, int origin) {
+    int mqtt = origin == HUB_CMD_ORIGIN_MQTT;
+    ha_ctx_init(ctx, mqtt ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+    ctx->mqtt_login = mqtt && hub_mqtt_broker_has_login();
+    ctx->request_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "id"));
+}
+
 static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const char *err) {
     cJSON *r = reply_base(req, "ack", action);
     if (!r) return NULL;
@@ -125,11 +134,44 @@ static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const 
     return r;
 }
 
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms);
+
 /* Request to hub_rf on the loopback; returns the HTTP status or -1 (hub_rf not running) */
 int hub_rf_request(const char *method, const char *path, const char *body) {
+    return hub_rf_request_ms(method, path, body, 600);
+}
+
+/* A command bound to "RF remote" (IR_PORT_REMOTE), sent from a screen remote: hub_rf finds the
+ * code in the IR config it pushed and asks the remote (POST /api/rf/ir-play, rf_ir_push.h). Up to
+ * about 1.5 s when the remote has to be woken first. hw_set_remote_ir_handler(). */
+int hub_cmd_remote_ir_send(int slot, const char *device_id, const char *command, const char *command_id, int action,
+                           int toggle) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return -1;
+    if (slot > 0) cJSON_AddNumberToObject(o, "slot", slot);
+    cJSON_AddStringToObject(o, "deviceId", device_id ? device_id : "");
+    if (command && command[0]) cJSON_AddStringToObject(o, "command", command);
+    if (command_id && command_id[0]) cJSON_AddStringToObject(o, "commandId", command_id);
+    cJSON_AddStringToObject(o, "action", action == HW_BTN_ACTION_PRESS ? "press"
+                                         : action == HW_BTN_ACTION_RELEASE ? "release" : "tap");
+    if (toggle >= 0) cJSON_AddNumberToObject(o, "toggle", toggle ? 1 : 0);
+    char *body = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!body || strlen(body) > 400) {
+        free(body);
+        return -1;
+    }
+    int st = hub_rf_request_ms("POST", "/api/rf/ir-play", body, 2500);
+    free(body);
+    if (st != 200)
+        printf("[!] IR from a remote: %s/%s not sent (hub_rf HTTP %d)\n", device_id ? device_id : "", command ? command : "", st);
+    return st == 200 ? 0 : -1;
+}
+
+static int hub_rf_request_ms(const char *method, const char *path, const char *body, int timeout_ms) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
-    struct timeval tv = { .tv_sec = 0, .tv_usec = 600000 };
+    struct timeval tv = { .tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000 };
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     struct sockaddr_in sin;
@@ -497,10 +539,17 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out) {
         return -1;
     }
     for (;;) {
+        if (got >= cap - 1) {
+            /* a key list with its bindings (GET /api/activity-keys?detail=1) can pass 32 KB; one
+             * larger than 256 KB is cut and does not parse */
+            char *bigger = cap < 262144 ? (char *)realloc(resp, cap * 2) : NULL;
+            if (!bigger) break;
+            resp = bigger;
+            cap *= 2;
+        }
         ssize_t r = recv(s, resp + got, cap - 1 - got, 0);
         if (r <= 0) break;
         got += (size_t)r;
-        if (got >= cap - 1) break; /* a list larger than this is cut and does not parse */
     }
     close(s);
     resp[got] = '\0';
@@ -715,8 +764,9 @@ int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON *
     return code;
 }
 
-/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1, activity optional) */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out) {
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1); activity optional,
+ * detail for the key list only */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out) {
     *out = NULL;
     const char *text = NULL;
     const char *reason = NULL;
@@ -730,7 +780,8 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out)
         int st = -1;
         if (body) {
             cJSON_AddNumberToObject(body, "slot", slot);
-            if (favorites && activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (!favorites && detail) cJSON_AddBoolToObject(body, "detail", 1);
             st = hub_rf_call(favorites ? "/api/rf/favorite-list" : "/api/rf/key-list", body, &res);
             cJSON_Delete(body);
         }
@@ -791,6 +842,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (strcmp(action, "send_command") == 0 || strcmp(action, "ir_send") == 0 ||
             strcmp(action, "cancel_commands") == 0) rest_path = "/api/ir-send";
         else if (strcmp(action, "start_activity") == 0) rest_path = "/api/activity";
+        else if (strcmp(action, "restart_activity") == 0) rest_path = "/api/activity-restart";
         else if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) rest_path = "/api/poweroff";
         else if (strcmp(action, "cancel_activity") == 0 || strcmp(action, "reset_interlock") == 0) rest_path = "/api/activity-cancel";
         else if (strcmp(action, "bt_key") == 0) rest_path = "/api/bt-key";
@@ -811,6 +863,8 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
+        else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
+        else if (strcmp(action, "activity_step_answer") == 0) rest_path = "/api/activity/step-answer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -818,6 +872,9 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
         if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
+        if (strcmp(action, "activity_help_list") == 0 && !http_auth_is_user_role_permitted("GET", "/api/activity/help")) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
     }
@@ -847,6 +904,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        orch_problem_json(&os.problem, r);
         return r;
     }
     if (strcmp(action, "get_snapshot") == 0) {
@@ -929,8 +987,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
 
         /* a Home Assistant command learns its origin and the broker login from the context */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
         /* a hold beat of a Home Assistant command is never queued behind a running job (12.4:
          * nothing is queued that could keep stepping after the release): queued, it went out
@@ -1058,13 +1115,15 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         }
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
+        if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");
         return r;
     }
     if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) {
-        int rc = orch_power_off(0, NULL, 0);
+        /* resendOff true: while off, the discrete power offs again (4.4, #534) */
+        int rc = orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "stopping");
@@ -1272,17 +1331,60 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_Delete(rest);
         return r;
     }
+    if (strcmp(action, "restart_activity") == 0) {
+        /* POST /api/activity-restart (4.3b): the running activity's start sequence again, no
+         * switch. Its Home Assistant steps go out as an activity's (origin activity, 12.4). */
+        cJSON *rest = NULL;
+        int code = activity_restart_request(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
     if (strcmp(action, "activity_help") == 0 || strcmp(action, "activity_help_answer") == 0) {
         cJSON *rest = NULL;
         /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
          * needs the broker login like any device command (12.1) */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_step_answer") == 0) {
+        /* POST /api/activity/step-answer (4.3a) */
+        cJSON *rest = NULL;
+        int code = activity_step_answer(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_list") == 0) {
+        /* GET /api/activity/help (4.11): the reply's fields on success */
+        cJSON *rest = NULL;
+        int code = activity_help_list(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_fix") == 0) {
+        /* POST /api/activity/help/fix (4.11): Home Assistant steps with this route's origin and
+         * refusals, as device_power's */
+        cJSON *rest = NULL;
+        ha_send_ctx_t hctx;
+        cmd_ctx_init(&hctx, req, origin);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = activity_help_fix(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
         cJSON_Delete(rest);
         return r;
     }
@@ -1294,8 +1396,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
          * mqtt) and are refused where a direct command from here would be: over MQTT they need
          * the broker login (12.1, 12.4) */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
-        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        cmd_ctx_init(&hctx, req, origin);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = device_power_request(req, &rest);
         ha_ctx_pop(hprev);

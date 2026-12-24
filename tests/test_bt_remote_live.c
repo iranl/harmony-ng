@@ -10,10 +10,15 @@
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT here that keeps every request body. */
 #define TEST_DIR "/tmp/hng_bt_remote_live_test"
 #define DAEMON_PORT 9689
+#define ACTIVITY_TARGET_FILE TEST_DIR "/activity_target"
+#define ACTIVITY_NOW_FILE TEST_DIR "/current_activity"
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
+#include "../payload/source/hub_btstack/bt_paths.c"
+#include "../payload/source/hub_btstack/bt_instance.c"
+#include "../payload/source/bt_adapters.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #if __has_include("../payload/source/hub_btstack/bt_hid_queue.c")
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
@@ -155,8 +160,8 @@ int main(void) {
     pthread_t th;
     pthread_create(&th, NULL, listener, NULL);
 
-    dispatch_button_event("up", 1);
-    dispatch_button_event("up", 0);
+    dispatch_button_event(&s_inputs[0], "up", 1);
+    dispatch_button_event(&s_inputs[0], "up", 0);
     wait_requests(4);
 
     const char *press = find_body("/api/ir-send", 0);
@@ -168,8 +173,9 @@ int main(void) {
           "the release carries \"live\": true: %s", release ? release : "(none)");
     CHECK(find_body("/api/button-press", 0) != NULL, "the button event still goes to /api/button-press");
     CHECK(press && strstr(press, "\"origin\":\"bt_remote\""), "the press names its origin bt_remote");
+    CHECK(press && strstr(press, "\"button\":"), "and its key: %s", press ? press : "(none)");
 
-    dispatch_button_event("down", 1);
+    dispatch_button_event(&s_inputs[0], "down", 1);
     wait_requests(6);
     const char *quoted = find_body("/api/ir-send", 2);
     cJSON *jq = quoted ? cJSON_Parse(quoted) : NULL;
@@ -179,7 +185,7 @@ int main(void) {
     cJSON_Delete(jq);
 
     /* a binding's fixed value of a Home Assistant select (12.4) goes with the command */
-    dispatch_button_event("left", 1);
+    dispatch_button_event(&s_inputs[0], "left", 1);
     wait_requests(8);
     const char *valued = find_body("/api/ir-send", 3);
     cJSON *jvb = valued ? cJSON_Parse(valued) : NULL;
@@ -187,6 +193,118 @@ int main(void) {
     CHECK(cJSON_IsString(jv) && strcmp(jv->valuestring, "HDMI 2") == 0,
           "the binding's value goes with the command: %s", valued ? valued : "(none)");
     cJSON_Delete(jvb);
+
+    /* Scoped Classic HID bindings (classic:<btn>), fallback to shared map, activity start/stop,
+     * unassigned key, and classic:* passthrough (keyCode "PS3:<code>", press/hold/release). */
+    reset_requests();
+    cJSON *map = get_cached_map();
+    cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    cJSON *base = cJSON_GetObjectItemCaseSensitive(acts, "-1");
+    cJSON_AddItemToObject(base, "classic:up",
+        cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Up\",\"commandId\":\"up2\",\"plugin\":\"player\",\"transport\":\"ip\"}"));
+    cJSON_AddItemToObject(base, "classic:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
+    cJSON_AddItemToObject(base, "classic:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
+    cJSON *act4 = cJSON_AddObjectToObject(acts, "4");
+    cJSON_AddItemToObject(act4, "classic:up", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Up4\"}"));
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("4\n", f); fclose(f); }
+    dispatch_bd_button_event("up", 1);
+    wait_requests(1);
+    dispatch_bd_button_event("up", 0);
+    wait_requests(2);
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("-1\n", f); fclose(f); }
+    dispatch_bd_button_event("up", 1);
+    wait_requests(3);
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:up");
+    dispatch_bd_button_event("up", 0);
+    wait_requests(4);
+    dispatch_button_event(&s_inputs[0], "up", 1);
+    wait_requests(6);
+    dispatch_bd_button_event("home", 1);
+    dispatch_bd_button_event("home", 0);
+    dispatch_bd_button_event("stop", 1);
+    wait_requests(9);
+    const char *bd4 = find_body("/api/ir-send", 0);
+    CHECK(bd4 && strstr(bd4, "\"deviceId\":\"9\"") && strstr(bd4, "\"command\":\"Up4\""),
+          "a specific Sony activity overrides its default: %s", bd4 ? bd4 : "(none)");
+    const char *bd = find_body("/api/ir-send", 2);
+    CHECK(bd && strstr(bd, "\"deviceId\":\"8\"") && strstr(bd, "\"commandId\":\"up2\"") &&
+          strstr(bd, "\"plugin\":\"player\"") && strstr(bd, "\"transport\":\"ip\""),
+          "PS3 sends the selected network device and command selectors: %s", bd ? bd : "(none)");
+    const char *bd_rel = find_body("/api/ir-send", 3);
+    CHECK(bd_rel && strstr(bd_rel, "\"release\"") && strstr(bd_rel, "\"deviceId\":\"8\""),
+          "PS3 releases its original device after a map change: %s", bd_rel ? bd_rel : "(none)");
+    const char *ble_up = find_body("/api/ir-send", 4);
+    CHECK(ble_up && strstr(ble_up, "\"63\""),
+          "the BLE remote still controls its own device: %s", ble_up ? ble_up : "(none)");
+    CHECK(find_body("/api/activity-start", 0) && strstr(find_body("/api/activity-start", 0), "\"4\"") &&
+          !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
+          "Sony buttons start and stop activities only on press");
+    dispatch_bd_button_event("right", 1);
+    usleep(100 * 1000);
+    CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
+
+    /* classic:* passthrough: a key with no binding of its own goes to the output device by its code */
+    {
+        char path[512], text[8192];
+        const char *tail = strstr(__FILE__, "tests/test_bt_remote_live.c");
+        snprintf(path, sizeof(path), "%.*stests/fixtures/ps3-bd-remote/manifest.json", tail ? (int)(tail - __FILE__) : 0, __FILE__);
+        FILE *mf = fopen(path, "r");
+        size_t got = mf ? fread(text, 1, sizeof(text) - 1, mf) : 0;
+        if (mf) fclose(mf);
+        text[got] = '\0';
+        cJSON *m = cJSON_Parse(text);
+        remote_input_t p;
+        CHECK(m && remote_input_parse(m, &p), "ps3-bd-remote profile parses");
+        cJSON_Delete(m);
+        FILE *pf = fopen(CLASSIC_INPUT_PATH, "wb");
+        CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish the input profile");
+        if (pf) fclose(pf);
+        CHECK(bt_classic_input_button_code("left") == 0x57 && bt_classic_input_button_code("nokey") == -1,
+              "the input plugin gives each button name its code");
+    }
+    reset_requests();
+    cJSON_AddItemToObject(base, "classic:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
+    dispatch_bd_button_event("left", 1);
+    wait_requests(1);
+    dispatch_bd_button_event("left", 2);
+    wait_requests(2);
+    dispatch_bd_button_event("left", 0);
+    wait_requests(3);
+    dispatch_bd_button_event("home", 1);
+    dispatch_bd_button_event("nokey", 1);
+    wait_requests(4);
+    const char *pp = find_body("/api/ir-send", 0), *ph = find_body("/api/ir-send", 1),
+               *pr = find_body("/api/ir-send", 2);
+    CHECK(pp && strstr(pp, "\"deviceId\":\"9\"") && strstr(pp, "\"keyCode\":\"PS3:57\"") &&
+          strstr(pp, "\"action\":\"press\"") && !strstr(pp, "\"command\""),
+          "passthrough sends the key's own code to the PS3 device: %s", pp ? pp : "(none)");
+    CHECK(ph && strstr(ph, "\"action\":\"hold\"") && strstr(ph, "PS3:57") &&
+          pr && strstr(pr, "\"action\":\"release\"") && strstr(pr, "PS3:57"),
+          "passthrough holds and releases the same key");
+    CHECK(find_body("/api/activity-start", 0) && !find_body("/api/ir-send", 3),
+          "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
+    /* an input whose codes are not the BD Remote's: its key keeps the shared map's binding */
+    {
+        remote_input_t p = s_profile;
+        p.ps3_codes = 0;
+        FILE *pf = fopen(CLASSIC_INPUT_PATH ".new", "wb");
+        CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish an input with other codes");
+        if (pf) fclose(pf);
+        rename(CLASSIC_INPUT_PATH ".new", CLASSIC_INPUT_PATH);
+    }
+    reset_requests();
+    dispatch_bd_button_event("left", 1);
+    dispatch_bd_button_event("left", 0);
+    usleep(200 * 1000);
+    for (int i = 0; i < 4; i++) {
+        const char *b = find_body("/api/ir-send", i);
+        CHECK(!b || !strstr(b, "PS3:"), "other codes are never passed through as PS3: codes: %s", b ? b : "(none)");
+    }
+    unlink(CLASSIC_INPUT_PATH);
+    bt_remote_invalidate_map();
+    reset_requests();
 
     /* two connected hosts; the device's is the target: sent from here, by the code */
     static const uint8_t box[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x01 }, tv[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x02 };
@@ -202,22 +320,22 @@ int main(void) {
         { "b_name", 0x01, 0x36, 0 }, { "b_hid", 0x02, 0x23, 0x02 }, { "b_stock", 0x02, 0xCD, 0x00 } };
     for (int i = 0; i < 3; i++) {
         s_reports[0] = s_reports[1] = 0;
-        dispatch_button_event(keys[i].btn, 1);
+        dispatch_button_event(&s_inputs[0], keys[i].btn, 1);
         const uint8_t *r = s_last_report[0];
         int hit = s_reports[0] == 1 && r[1] == keys[i].kind &&
                   (keys[i].kind == 0x01 ? r[4] == keys[i].lo : (r[2] == keys[i].lo && r[3] == keys[i].hi));
         CHECK(hit, "%s: its code goes to the device's host from here", keys[i].btn);
-        dispatch_button_event(keys[i].btn, 0);
+        dispatch_button_event(&s_inputs[0], keys[i].btn, 0);
     }
     usleep(300 * 1000);
-    CHECK(find_body("/api/ir-send", 4) == NULL, "none of them went to hub_daemon too");
+    CHECK(find_body("/api/ir-send", 0) == NULL, "none of them went to hub_daemon too");
 
     /* "Auto" target: the first connected host is the current one. A press and its release, as a
      * remote sends them: a release goes with its press, and one with no press sends nothing. */
     g_active_host_idx = -1;
     s_reports[0] = s_reports[1] = 0;
-    dispatch_button_event("b_hid", 1);
-    dispatch_button_event("b_hid", 0);
+    dispatch_button_event(&s_inputs[0], "b_hid", 1);
+    dispatch_button_event(&s_inputs[0], "b_hid", 0);
     CHECK(s_reports[0] > 0 && s_reports[1] == 0, "without a target the connected host of the device gets its key from here");
 
     /* the device is on the second connected host: its key must not go to the first */
@@ -225,8 +343,8 @@ int main(void) {
     memcpy(g_hosts[1].addr, box, 6);
     reset_requests();
     s_reports[0] = s_reports[1] = 0;
-    dispatch_button_event("b_hid", 1);
-    dispatch_button_event("b_hid", 0);
+    dispatch_button_event(&s_inputs[0], "b_hid", 1);
+    dispatch_button_event(&s_inputs[0], "b_hid", 0);
     const char *second = wait_body("/api/ir-send");
     CHECK(second && strstr(second, "Go to Home") && s_reports[0] + s_reports[1] == 0,
           "without a target the key of a device on the second host goes to hub_daemon: %s", second ? second : "(none)");
@@ -237,14 +355,14 @@ int main(void) {
     g_active_host_idx = 0;
     reset_requests();
     s_reports[0] = s_reports[1] = 0;
-    dispatch_button_event("b_script", 1);
+    dispatch_button_event(&s_inputs[0], "b_script", 1);
     const char *script = wait_body("/api/ir-send");
     CHECK(script && strstr(script, "Mute") && s_reports[0] + s_reports[1] == 0, "a script goes to hub_daemon: %s", script ? script : "(none)");
 
     /* the other host is the target: hub_daemon sends the key, to the device's host */
     g_active_host_idx = 1;
     reset_requests();
-    dispatch_button_event("b_hid", 1);
+    dispatch_button_event(&s_inputs[0], "b_hid", 1);
     const char *other = wait_body("/api/ir-send");
     CHECK(other && strstr(other, "Go to Home") && s_reports[0] + s_reports[1] == 0, "a key of another host than the target goes to hub_daemon: %s", other ? other : "(none)");
 

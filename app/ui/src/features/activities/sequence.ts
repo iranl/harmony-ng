@@ -3,9 +3,9 @@ import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/
 
 /**
  * The steps of a turn-on or turn-off sequence (docs/API.md 4.6), as the Hub reads and stores
- * them. Only this module knows the step format: the completion rules of
- * docs/ACTIVITY_FSM_DESIGN.md section 4 (lot 09) extend it here. A step keeps every field it
- * came with, those this module does not know included, so a save changes only what was edited.
+ * them. Only this module knows the step format, and step-rules.ts its completion and failure rules.
+ * A step keeps every field it came with, those the app does not know included, so a save changes
+ * only what was edited.
  */
 
 export type StepKind = 'command' | 'delay' | 'switched';
@@ -123,8 +123,9 @@ export const RAW_BT = /^(HID|BT):/;
 
 /**
  * The step with another command. The command id, transport, plugin and fixed value pointed at
- * the old command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
- * Bluetooth step given a device command becomes a device command step.
+ * the old command, so they go, and so does what the device state had to show after it; everything
+ * else (delay, hold, fields of later formats) stays. A raw Bluetooth step given a device command
+ * becomes a device command step.
  */
 export function withCommand(step: ActivityStep, deviceId: string, command: string): ActivityStep {
   const type = RAW_BT.test(command)
@@ -137,7 +138,12 @@ export function withCommand(step: ActivityStep, deviceId: string, command: strin
   delete next.transport;
   delete next.plugin;
   // The fixed value of a Home Assistant slider or select was the old command's (docs/API.md 12.4).
-  if (!same(step.command, command) || step.deviceId !== deviceId) delete next.value;
+  if (!same(step.command, command) || step.deviceId !== deviceId) {
+    delete next.value;
+    // The Hub refuses a condition the new command cannot reach ("input=HDMI 1", docs/API.md 4.6).
+    if (next.complete === 'verified') delete next.complete;
+    delete next.verify;
+  }
   // A raw Bluetooth code has no hold (docs/API.md 4.6).
   if (type === 'BTCommand') delete next.hold;
   return next;

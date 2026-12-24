@@ -82,9 +82,9 @@ describe('NetworkScreen', () => {
     expect(
       screen.getAllByText('This is the network or broadcast address of the subnet.').length,
     ).toBeGreaterThan(0);
-    // The first of each pair of buttons is the Ethernet section's.
-    for (const name of ['Save', 'Save and apply', 'Save and restart']) {
-      expect(screen.getAllByRole('button', { name })[0]).toBeDisabled();
+    for (const save of ['Save', 'Save and apply', 'Save and restart']) {
+      const name = `${save} Ethernet and IP address`;
+      expect(screen.getByRole('button', { name })).toBeDisabled();
     }
   });
 
@@ -94,7 +94,9 @@ describe('NetworkScreen', () => {
     await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
     await userEvent.type(screen.getByRole('textbox', { name: 'Gateway' }), '192.0.2.1');
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save and apply' })[0]);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save and apply Ethernet and IP address' }),
+    );
 
     const dialog = screen.getByRole('dialog', { name: 'Apply the IP settings now?' });
     expect(within(dialog).getByRole('link', { name: 'http://192.0.2.50:8089' })).toBeVisible();
@@ -118,11 +120,79 @@ describe('NetworkScreen', () => {
     expect(appSnackbar().current?.message).toBe('Saved and applied.');
   });
 
+  it('says that a new fixed address is tried, then that the Hub gave it up', async () => {
+    const { http, state } = fakeHub();
+    http.post.mockImplementation(async (_path, body) => {
+      Object.assign(state.status.config!, body as object);
+      return { ok: true, trial_seconds: 120 };
+    });
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save and apply Ethernet and IP address' }),
+    );
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save and apply' }),
+    );
+    expect(
+      await screen.findByText(/^The Hub tries this address\..* within 2 minutes,/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Fixed address/ })).toBeChecked();
+
+    Object.assign(state.status, {
+      config: structuredClone(networkStatusFixture.config),
+      eth_trial: { state: 'reverted', ip: '192.0.2.50', reason: 'no_answer' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    const message =
+      'The Hub went back to its previous IP settings: nothing reached it at 192.0.2.50.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/^The Hub tries this address\./)).toBeNull();
+    // The form shows what the Hub stores again.
+    expect(screen.getByRole('radio', { name: /Automatic/ })).toBeChecked();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it.each([
+    [120, '2 minutes'],
+    [60, '1 minute'],
+  ])('says a plain save has the address tried at the next start: %i s', async (seconds, time) => {
+    const { http } = fakeHub();
+    http.post.mockResolvedValue({ ok: true, trial_seconds: seconds });
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ethernet and IP address' }));
+    expect(
+      await screen.findByText(
+        `The Hub tries this address from its next start. If nothing reaches it there within ${time}, it goes back to its previous settings.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'http://192.0.2.50:8089' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['in_use', 'another device uses 192.0.2.50.'],
+    ['interrupted', 'it restarted while it tried 192.0.2.50.'],
+  ] as const)('says why the Hub gave an address up: %s', async (reason, text) => {
+    const status: NetworkStatus = structuredClone(networkStatusFixture);
+    status.eth_trial = { state: 'reverted', ip: '192.0.2.50', reason };
+    renderScreen(fakeHub(status).http);
+    expect(
+      await screen.findByText(`The Hub went back to its previous IP settings: ${text}`),
+    ).toBeInTheDocument();
+  });
+
   it('restarts the Hub itself after an Ethernet save, which never does', async () => {
     const { http } = fakeHub();
     renderScreen(http);
     await userEvent.click(await screen.findByRole('switch', { name: 'Wi-Fi setup over USB' }));
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save and restart' })[0]);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save and restart Ethernet and IP address' }),
+    );
     await userEvent.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save and restart' }),
     );
@@ -148,7 +218,7 @@ describe('NetworkScreen', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'USB Wi-Fi adapter' }));
     // Not saved yet: the text still follows what the Hub stores.
     expect(screen.queryByText('On, but no adapter was found at the last start.')).toBeNull();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ethernet and IP address' }));
     await waitFor(() =>
       expect(http.post.mock.calls[0]?.[1]).toMatchObject({ usb_wifi_adapter: true }),
     );
@@ -171,7 +241,7 @@ describe('NetworkScreen', () => {
     const { http } = fakeHub();
     renderScreen(http);
     await userEvent.click(await screen.findByRole('switch', { name: 'Hidden network' }));
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save and restart' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save and restart Wi-Fi' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Save and restart the Hub?' });
     expect(http.post).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and restart' }));
@@ -201,7 +271,7 @@ describe('NetworkScreen', () => {
     const ssid = screen.getByRole('textbox', { name: 'Network name (SSID)' });
     expect(ssid).toHaveValue('Guest');
     expect(screen.getByRole('switch', { name: 'Open network, no password' })).toBeChecked();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save and apply' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save and apply Wi-Fi' }));
     const dialog = screen.getByRole('dialog', { name: 'Switch to Guest?' });
     expect(within(dialog).getByRole('link', { name: MDNS })).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and apply' }));
@@ -226,7 +296,7 @@ describe('NetworkScreen', () => {
     const router = renderScreen(http);
     await userEvent.click(await screen.findByRole('switch', { name: 'Wi-Fi setup over USB' }));
     const answer = holdNextCall(http.post);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ethernet and IP address' }));
     await router.navigate('/settings');
     expect(router.leavePending).toBe(false);
     expect(router.path).toBe('/');
@@ -240,7 +310,7 @@ describe('NetworkScreen', () => {
     const router = renderScreen(http);
     await userEvent.click(await screen.findByRole('switch', { name: 'Hidden network' }));
     const answer = holdNextCall(http.post);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Wi-Fi' }));
     await router.navigate('/settings');
     expect(router.leavePending).toBe(false);
 
@@ -253,7 +323,7 @@ describe('NetworkScreen', () => {
     const { http } = fakeHub();
     renderScreen(http);
     await userEvent.click(await screen.findByRole('switch', { name: 'Hidden network' }));
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Wi-Fi' }));
     expect(http.post).toHaveBeenCalledWith(
       '/api/wifi-save',
       {
@@ -362,9 +432,9 @@ describe('NetworkScreen', () => {
       'Germany (DE)',
     );
     expect(screen.getByText(/The new country goes with the network/)).toBeVisible();
-    expect(screen.getAllByRole('button', { name: 'Save' })[1]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save Wi-Fi' })).toBeDisabled();
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save and apply' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save and apply Wi-Fi' }));
     await userEvent.click(
       within(screen.getByRole('dialog', { name: 'Switch to Guest?' })).getByRole('button', {
         name: 'Save and apply',
@@ -435,7 +505,7 @@ describe('NetworkScreen', () => {
   it('forgets a fallback network after asking, then shows the list the Hub keeps', async () => {
     const { http } = fakeHub();
     renderScreen(http);
-    await userEvent.click(await screen.findByRole('button', { name: 'Forget' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Forget OldNet' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Forget OldNet?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Forget' }));
     expect(http.post).toHaveBeenCalledWith('/api/wifi-forget', { ssid: 'OldNet' });
@@ -467,7 +537,7 @@ describe('NetworkScreen', () => {
       if (path === '/api/network-status') throw new HubError('network', 'down');
       return answer(path, ...(rest as []));
     });
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Ethernet and IP address' }));
 
     await waitFor(() =>
       expect(http.post).toHaveBeenCalledWith('/api/ethernet-save', expect.anything()),

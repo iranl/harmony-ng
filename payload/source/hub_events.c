@@ -22,6 +22,8 @@ static const char *const k_type_names[HUB_EV_COUNT] = {
     "sleep_timer",
     "ha_bridge",
     "device_state",
+    "device_command",
+    "ir_learned",
 };
 
 typedef struct {
@@ -110,6 +112,7 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) {
 void hub_events_dispatch(void) {
     for (;;) {
         queued_event_t ev;
+        // cppcheck-suppress uninitvar ; ev is copied whole from g_ring below
         hub_event_sink_fn fns[HUB_EVENTS_MAX_SINKS];
         void *users[HUB_EVENTS_MAX_SINKS];
         int nsinks;
@@ -177,6 +180,13 @@ void hub_events_dispatch(void) {
         cJSON_Delete(g_last[ev.type]);
         g_last[ev.type] = out.payload;
     }
+}
+
+unsigned hub_events_waiting(void) {
+    pthread_mutex_lock(&g_lock);
+    unsigned n = g_count;
+    pthread_mutex_unlock(&g_lock);
+    return n;
 }
 
 const char *hub_event_type_name(hub_event_type_t type) {

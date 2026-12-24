@@ -87,7 +87,9 @@ class PluginResponder:
                     "states": [{
                         "device": dev_id, "available": True, "power": "on",
                         "input": "HDMI 2", "volume": 0.45, "muted": False,
-                        "playing": "playing", "app": "YouTube"
+                        "playing": "playing", "app": "YouTube",
+                        "title": "Demo", "artist": "Channel", "album": "Mix",
+                        "elapsed": 18, "duration": 240
                     }]
                 }).encode("utf-8"), self.hub_sock)
                 if req_id:
@@ -193,6 +195,17 @@ def main():
             ids = sock.wait_ids(4)
             check(len(ids) == 4 and len(set(ids)) == 4, "command datagrams carry unique request ids", str(ids))
 
+            # A "PS3:<code>" command of a plugin with a process is the plugin's, not a Bluetooth key
+            st, res = hub.http_post("/ir/new-device", {
+                "name": "Bidir PS3", "type": "plugin:" + PID, "plugin": PID,
+                "config": json.dumps({"host": "192.168.1.91"}),
+                "commands": json.dumps([{"name": "OkCmd", "keyCode": "PS3:54"}]),
+            })
+            ps3_id = str(res.get("deviceId") or res.get("id")) if isinstance(res, dict) else ""
+            st, res = hub.http_post("/api/ir-send", {"deviceId": ps3_id, "command": "OkCmd", "wait": True})
+            check(st == 200 and res.get("reply", {}).get("ok") is True,
+                  "a process plugin's PS3: command goes to the plugin", str((st, res)))
+
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})
             check(st == 200 and res.get("ok") is True, "SendState acknowledged", str((st, res)))
@@ -203,7 +216,10 @@ def main():
             check(st == 200 and len(devs) == 1 and entry.get("source") == "plugin" and
                   entry.get("available") is True and entry.get("power") == "on" and
                   entry.get("input") == "HDMI 2" and entry.get("app") == "YouTube" and
-                  entry.get("volume") == 0.45,
+                  entry.get("volume") == 0.45 and entry.get("title") == "Demo" and
+                  entry.get("artist") == "Channel" and entry.get("album") == "Mix" and
+                  entry.get("elapsed") == 18 and isinstance(entry.get("elapsedAt"), int) and
+                  entry.get("duration") == 240,
                   "GET /api/device-state reflects plugin state report", str(ds))
 
             # "wait" is one field for plugin and Bluetooth replies (API.md 5.1, 6.9): a plugin

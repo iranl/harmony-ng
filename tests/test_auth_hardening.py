@@ -260,6 +260,9 @@ def test_operator_and_accounts():
 
         st, r = call("POST", "/api/users", {"username": "admin", "role": "user"}, A)
         check(st == 400, "4  the last admin cannot be demoted", "%s %s" % (st, r))
+        for path, method in (("/api/users", "DELETE"), ("/api/users/delete", "POST")):
+            st, r = call(method, path, {"username": "admin"}, A)
+            check(st == 400, "4  the last admin cannot be deleted (%s %s)" % (method, path), "%s %s" % (st, r))
         names = [(u["username"], u.get("role")) for u in users_file(hub)["users"]]
         check(names.count(("admin", "admin")) == 1 and len(names) == 2, "4  no extra admin account added", str(names))
         st, _ = call("POST", "/api/auth/token", {"username": "admin", "password": "admin"})
@@ -289,7 +292,7 @@ def test_operator_and_accounts():
             st, _ = call("POST", "/api/users", {"username": bad_name, "password": "pw123456", "role": "user"}, A)
             check(st == 400, "5.1 %s name refused" % bad_label, str(st))
 
-        st, r = call("GET", "/export/bundle", headers=A)
+        st, r = call("GET", "/export/bundle?secrets=1", headers=A)
         check(st == 200 and isinstance(r, dict) and "users" in r, "5.2 backup bundle carries the accounts",
               str(r.keys() if isinstance(r, dict) else r)[:120])
 

@@ -168,7 +168,30 @@ fn http_requires_the_token_and_checks_host_and_origin() {
     assert_eq!(list.status, 200, "{}", list.body);
     assert_eq!(
         list.message()["result"]["tools"].as_array().unwrap().len(),
-        18
+        19
+    );
+    let resources = post(
+        port,
+        &headers,
+        &json!({"jsonrpc":"2.0","id":21,"method":"resources/list"}),
+    );
+    assert_eq!(resources.status, 200, "{}", resources.body);
+    assert_eq!(
+        resources.message()["result"]["resources"][0]["uri"],
+        "harmony://hubs"
+    );
+    let prompts = post(
+        port,
+        &headers,
+        &json!({"jsonrpc":"2.0","id":22,"method":"prompts/list"}),
+    );
+    assert_eq!(prompts.status, 200, "{}", prompts.body);
+    assert_eq!(
+        prompts.message()["result"]["prompts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
     );
     let call = post(
         port,

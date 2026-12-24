@@ -76,6 +76,7 @@ typedef struct {
     kd_stage_t stage;
     kd_out_action_t action;
     uint64_t ts_ms;
+    uint64_t down_ts_ms; /* the key-down this emit decides (its press, or its second press) */
     char ctx[128];
 } kd_emit_t;
 
@@ -110,6 +111,7 @@ static inline void kd_push_emit(kd_emit_t *out, int *n_out, int max_out,
     m->stage = stage;
     m->action = action;
     m->ts_ms = ts_ms;
+    m->down_ts_ms = e->down_ts_ms;
     snprintf(m->ctx, sizeof(m->ctx), "%s", e->ctx);
 }
 

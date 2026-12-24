@@ -12,7 +12,7 @@
   import { appHubs, selectAppHub } from '../../../lib/services/app-hub';
   import { HubScan, type FoundHub } from '../../../lib/services/hub-scan.svelte';
   import type { HubsStore } from '../../../lib/services/hubs.svelte';
-  import { nativeShell } from '../../../lib/services/platform';
+  import { canSearchHubs } from '../../../lib/services/platform';
   import type { HubFormDeps } from './saved-hub-form';
   import HubSheet from './HubSheet.svelte';
   import ScanSection from './ScanSection.svelte';
@@ -31,7 +31,7 @@
   let { hubs = appHubs(), select = selectAppHub, scan = new HubScan() }: Props = $props();
 
   const hubPaths = phosphorPaths(hubIcon);
-  const scans = nativeShell() === null;
+  const scans = canSearchHubs();
   let sheetOpen = $state(false);
   let found = $state<{ name: string; address: string } | undefined>(undefined);
 

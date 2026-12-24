@@ -32,6 +32,7 @@ const de: Catalog = {
     route_error: 'Dieser Bildschirm konnte nicht geladen werden.',
   },
   screen: {
+    combine_devices: 'Geräte kombinieren',
     device_settings: 'Geräteeinstellungen',
     activity_editor: 'Aktion bearbeiten',
     activity_new: 'Neue Aktion',
@@ -43,9 +44,14 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    hidden_devices: 'Ausgeblendete Geräte',
     ir_lab: 'IR-Labor',
     capture_monitor: 'Empfangsmonitor',
     bt_keyboard: 'Bluetooth-Tastatur',
+  },
+  stepper: {
+    less: 'Weniger: {label}',
+    more: 'Mehr: {label}',
   },
   actions: {
     save: 'Speichern',
@@ -85,6 +91,7 @@ const de: Catalog = {
     },
     switched_at: 'Gewechselt nach {sec} s ({ms} ms)',
     end_at: 'Alles gesendet nach {sec} s ({ms} ms)',
+    waits: 'Schritte, die auf eine Bestätigung warten, können länger dauern als angezeigt.',
     phase_exit: '{name} verlassen',
     phase_power_off: '{name} ausschalten',
     phase_power_on: '{name} einschalten',
@@ -121,10 +128,14 @@ const de: Catalog = {
     views: 'Geräteansichten',
     none: 'Auf diesem Hub gibt es noch keine Geräte.',
     all_hidden:
-      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „Im Tab Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+      'Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie „In Geräte ausblenden“ in den Geräteeinstellungen, um eines anzuzeigen.',
+    hidden_count: 'Ausgeblendete Geräte ({count})',
+    none_hidden: 'Kein Gerät ist im Tab Geräte ausgeblendet.',
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
+    over_remote_limit:
+      '{device} hat {count} Befehle. Die Seite des Geräts auf einer Fernbedienung mit Touchscreen zeigt nur die ersten {max}, solange Sie die Tasten nicht selbst auswählen. Die übrigen funktionieren weiter in dieser App und über die Tasten und Bildschirmtasten, denen Sie sie zuweisen.',
     not_found: 'Dieses Gerät ist nicht auf dem Hub.',
     load_failed: 'Die Geräte konnten nicht vom Hub gelesen werden: {error}',
     refresh_failed:
@@ -148,6 +159,8 @@ const de: Catalog = {
     state_on: 'An',
     state_off: 'Aus',
     state_unknown: 'Zustand unbekannt',
+    state_open: 'Offen',
+    state_closed: 'Geschlossen',
     state_volume: 'Lautst. {volume}',
     state_muted: 'Stumm',
     state_playing: 'Wiedergabe',
@@ -164,6 +177,11 @@ const de: Catalog = {
       one: '{shown} von {count} Befehl',
       other: '{shown} von {count} Befehlen',
     },
+    hidden_on_remote: 'Auf der Fernbedienung ausgeblendet',
+    more: 'Mehr zu {name}',
+    move_up: 'Nach oben',
+    move_down: 'Nach unten',
+    move_failed: '{name} konnte nicht verschoben werden: {error}',
   },
   ha_value: {
     level: 'Wert (%)',
@@ -362,9 +380,29 @@ const de: Catalog = {
       other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
     },
     unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+    or: 'oder',
+    sso_default: 'Single Sign-on',
+    sso: {
+      state:
+        'Die Anmeldung hat zu lange gedauert oder wurde auf einer anderen Seite begonnen. Bitte noch einmal versuchen.',
+      denied: 'Die Anmeldung wurde beim Identity Provider abgebrochen.',
+      provider:
+        'Der Identity Provider war nicht erreichbar oder hat die Anmeldung abgelehnt. Einzelheiten stehen im Log des Hubs.',
+      id_token:
+        'Die Antwort des Identity Providers hat die Prüfung nicht bestanden. Einzelheiten stehen im Log des Hubs.',
+      clock:
+        'Die Uhr des Hubs ist noch nicht gestellt. Bitte in einer Minute noch einmal versuchen.',
+      no_role: 'Dein Konto hat auf diesem Hub keine Rolle.',
+      disabled: 'Single Sign-on ist ausgeschaltet oder wurde während der Anmeldung geändert.',
+      auth_off: 'Single Sign-on braucht eingeschaltete Authentifizierung.',
+      locked: 'Zu viele fehlgeschlagene Anmeldungen. Bitte gleich noch einmal versuchen.',
+      handoff: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte erneut anmelden.',
+      internal: 'Die Anmeldung ist auf dem Hub fehlgeschlagen. Bitte noch einmal versuchen.',
+    },
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aktualisierungen',
     remotes: 'Fernbedienungen',
     bluetooth: 'Bluetooth',
     integrations: 'Integrationen',
@@ -429,6 +467,29 @@ const de: Catalog = {
     name_taken: 'Ein Konto mit diesem Namen gibt es schon.',
     password_required: 'Geben Sie ein Passwort ein.',
     password_too_long: 'Das Passwort ist zu lang: höchstens 128 Byte.',
+    sso: 'Single Sign-on (OpenID Connect)',
+    sso_help:
+      'Anmeldung mit einem Konto deines Identity Providers (Keycloak, Authentik, ...). Die Anmeldung mit Passwort bleibt möglich.',
+    sso_needs_sign_in:
+      'Schalte zuerst die Authentifizierung ein: Single Sign-on wird nur angeboten, solange sie an ist.',
+    sso_provider: 'Identity Provider',
+    sso_offered: 'Angeboten als „{label}“',
+    sso_not_offered: 'Nicht angeboten',
+    sso_load_failed: 'Die Einstellungen für Single Sign-on konnten nicht geladen werden.',
+    sso_enabled: 'Anmeldung mit OpenID Connect anbieten',
+    sso_issuer: 'Issuer-URL',
+    sso_client_id: 'Client-ID',
+    sso_client_secret: 'Client-Secret (nur bei vertraulichen Clients)',
+    sso_secret_kept: 'Gespeichert: leer lassen, um es zu behalten',
+    sso_redirect_uri: 'Redirect-URI (beim Provider dieselbe)',
+    sso_redirect_hint: 'Für diese Adresse: {uri}',
+    sso_label: 'Text der Schaltfläche',
+    sso_role_claim: 'Claim mit den Rollen',
+    sso_admin_values: 'Werte für Admin (durch Komma getrennt)',
+    sso_user_values: 'Werte für Bediener (durch Komma getrennt)',
+    sso_username_claim: 'Claim mit dem Benutzernamen',
+    sso_scopes: 'Zusätzliche Scopes',
+    sso_saved: 'Einstellungen für Single Sign-on gespeichert',
   },
   tokens: {
     title: 'Zugriffstoken',
@@ -518,6 +579,7 @@ const de: Catalog = {
     title: 'In diesem Netzwerk',
     start: 'Netzwerk durchsuchen',
     again: 'Erneut suchen',
+    searching: 'Netzwerk wird durchsucht…',
     progress_label: 'Fortschritt der Suche',
     progress: {
       one: '{checked} von {total} Adressen geprüft · {count} Hub gefunden',
@@ -536,6 +598,16 @@ const de: Catalog = {
     enter_address: 'Adresse eingeben',
   },
   commands: {
+    bt_modifiers: 'Sondertasten',
+    bt_chord: 'Sendet {chord}',
+    bt_modifiers_hint:
+      'Strg, Umschalt, Alt und Win gehen mit einer Tastaturtaste: Buchstabe, Ziffer, F-Taste, Pfeil oder benannte Taste.',
+    bt_modifiers_none:
+      'Dieser Code nimmt keine Sondertasten: Medientasten, PS3-Tasten und Tastaturcodes ohne Tastennamen gehen unverändert hinaus.',
+    bt_modifiers_ps3:
+      'Der Host ist eine PlayStation 3: Er erhält kein Strg, Umschalt, Alt oder Win.',
+    bt_modifiers_media:
+      'Der Host hat keine Tastaturseite: Er erhält kein Strg, Umschalt, Alt oder Win.',
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
     remove: 'Löschen',
@@ -581,6 +653,10 @@ const de: Catalog = {
     repeats_more: 'Mehr Wiederholungen',
     repeats_hint:
       'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    repeats_once_hint:
+      'Dieser Code hat keinen Wiederholungsteil: Ein Druck sendet ihn einmal, unabhängig von den Wiederholungen.',
+    let_repeat_hint: 'Manche Geräte ignorieren einen nur einmal gesendeten Code.',
+    let_repeat: 'Wiederholen lassen',
     port_label: 'Sendeanschluss',
     test: 'Testen',
     code_sent: 'Code gesendet.',
@@ -653,6 +729,9 @@ const de: Catalog = {
     net_port: 'Port',
     net_port_hint: 'Leer: 80, oder 443 mit TLS.',
     net_timeout: 'Zeitlimit (ms)',
+    net_close_delay: 'Warten vor dem Schließen (ms)',
+    net_close_delay_hint:
+      'Für ein Gerät, das einen Befehl ignoriert, wenn die Verbindung direkt danach geschlossen wird. 0: sofort schließen.',
     net_tls: 'TLS verwenden',
     net_tls_check: 'Zertifikatsprüfung',
     net_check_verify: 'Vertrauenswürdige Zertifizierungsstelle',
@@ -683,6 +762,7 @@ const de: Catalog = {
     net_host_required: 'Geben Sie einen Host ein.',
     net_port_range: 'Ein Port liegt zwischen 1 und 65535.',
     net_timeout_range: 'Von 500 bis 15000 ms.',
+    net_close_delay_range: 'Von 0 bis 1000 ms.',
     net_bad_header: 'Jede Zeile ist „Name: Wert“.',
     net_too_many_headers: 'Höchstens 8 Header.',
     net_header_hub: 'Host, Connection, Content-Length und Transfer-Encoding setzt der Hub selbst.',
@@ -718,6 +798,10 @@ const de: Catalog = {
       one: '{count} Befehl hinzugefügt.',
       other: '{count} Befehle hinzugefügt.',
     },
+    remote_learned: 'Auf einer Fernbedienung gelernt',
+    remote_learned_item: 'Fernbedienung {slot}, {time}',
+    remote_learned_use: 'Verwenden',
+    remote_learned_refresh: 'Aktualisieren',
     learn_hint:
       'Halten Sie die Fernbedienung 5 bis 8 cm vor den Hub, tippen Sie auf Lernen und dann einmal auf die Taste.',
     learn_start: 'Lernen',
@@ -750,6 +834,18 @@ const de: Catalog = {
     paste_unreadable:
       'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
     paste_sent_as: 'Gesendet als',
+    paste_what: 'Was einfügen',
+    paste_one: 'Ein Code',
+    paste_list: 'Eine Liste von Befehlen',
+    paste_list_text: 'Befehle, einer pro Zeile',
+    paste_list_hint:
+      'In jeder Zeile ein Name, dann sein Code: Pronto-Hex, NEC- oder Samsung-Hex (0x20DF10EF), ein Rohcode, ein G:-Keycode, Zeiten oder Broadlink-Base64. Zeilen einer irdb-CSV-Datei gehen auch.',
+    paste_list_preview: 'Vorschau',
+    paste_list_commands: 'Befehle der eingefügten Liste',
+    paste_line: 'Zeile {line}',
+    paste_why_no_code: 'Kein für die App lesbarer Code in dieser Zeile.',
+    paste_why_no_name: 'Kein Name vor dem Code.',
+    paste_why_name_used: 'Name weiter oben in der Liste schon verwendet.',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
@@ -770,7 +866,18 @@ const de: Catalog = {
       one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
       other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
     },
-    import_unsupported: 'Nicht unterstützt',
+    import_skipped: 'Übersprungen',
+    import_readable: '{count} dieser {total} Befehle können importiert werden.',
+    import_why_protocol:
+      'Unbekanntes Protokoll: Die App kann daraus keinen Code für den Hub machen.',
+    import_why_malformed: 'Fehlerhafter Code: Er ist abgeschnitten oder ungültig.',
+    import_why_long: 'Zu lang: Der Hub sendet höchstens 2048 Zeiten und 9,5 Sekunden.',
+    import_why_same: 'Gleicher Code wie {command}, schon in dieser Liste.',
+    import_why_name_taken:
+      'Das Gerät hat unter diesem Namen einen anderen Code: Zum Ersetzen ankreuzen.',
+    import_why_has_code: 'Das Gerät hat diesen Code schon, als {command}.',
+    import_why_full:
+      'Über der Grenze: Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts.',
     community_tab: 'Community-Datenbanken',
     community_notice:
       'Durchsucht Infrarot-Datenbanken der Community im Internet (GitHub, über jsDelivr): Flipper-IRDB, probonopd/irdb, LIRC-Fernbedienungen und SmartIR.',
@@ -789,7 +896,6 @@ const de: Catalog = {
     community_other_files: 'Andere Dateien',
     community_commands: 'Befehle von {file}',
     community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
-    community_readable: 'Der Hub kann {count} dieser {total} Befehle senden.',
     community_kind_keycode: 'Harmony-Keycode',
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
@@ -814,6 +920,7 @@ const de: Catalog = {
       'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
+    edit: 'Fernbedienungen bearbeiten',
     rename_layer: 'Umbenennen',
     rename_layer_title: 'Ebene {name} umbenennen',
     layer_name: 'Name der Ebene',
@@ -853,7 +960,6 @@ const de: Catalog = {
     action_help: 'Aktionshilfe',
     action_sleep_timer: 'Schlaf-Timer',
     action_layer_toggle: 'Tastenebene umschalten',
-    target_device: 'Zielgerät',
     target_command: 'Befehl',
     target_activity: 'Zielaktion',
     target_layer: 'Zielebene',
@@ -874,7 +980,6 @@ const de: Catalog = {
     clear_map_title: 'Belegung von Slot {slot} löschen?',
     clear_map_message:
       'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
-    slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
     no_buttons: 'Keine Tasten zugewiesen.',
@@ -921,6 +1026,17 @@ const de: Catalog = {
     preview_label:
       'Der Bildschirm der Fernbedienung, wie sie ihn mit dieser Tastenbelegung zeichnet',
     preview_unavailable: 'Die Bildschirmvorschau konnte nicht vom Hub geladen werden.',
+    device_order: 'Geräteliste auf dieser Fernbedienung',
+    device_order_help:
+      'Die Reihenfolge der Geräte auf dieser Fernbedienung. Wird ein Gerät verschoben, erhält diese Fernbedienung eine eigene Reihenfolge; die Web-App und die anderen Fernbedienungen behalten die Reihenfolge des Tabs Geräte.',
+    device_order_reset: 'Reihenfolge des Tabs Geräte verwenden',
+    device_order_none: 'An diese Fernbedienung wird kein Gerät gesendet.',
+    activity_devices: 'Geräte auf der Aktivitätskarte',
+    activity_devices_help:
+      'Die Reihenfolge der Geräte dieser Aktivität auf der Aktivitätskarte der Fernbedienung. Die Reihenfolge, in der sie eingeschaltet werden, bleibt die der Aktivität.',
+    activity_devices_reset: 'Reihenfolge der Aktivität verwenden',
+    activity_devices_none:
+      'Diese Aktivität verwendet kein Gerät, das auf der Fernbedienung angezeigt wird.',
     view_bar: 'Angezeigter Bildschirm',
     view_activities: 'Aktivitäten',
     view_buttons: 'Tasten',
@@ -929,6 +1045,12 @@ const de: Catalog = {
     numpad_hint: 'Eine Seite des Aktivitätsbildschirms: auf der Fernbedienung nach links wischen.',
     numpad_on: 'Zahlenblock in dieser Aktivität',
     numpad_off_remote: 'In den Einstellungen der Fernbedienung für alle Aktivitäten aus.',
+    start_page: 'Öffnet mit',
+    start_page_hint:
+      'Die Seite, mit der die Aktivität beginnt. Die Wischgesten behalten ihre Reihenfolge (Befehle, Zahlenblock, Favoriten); eine ausgeschaltete oder leere Seite öffnet die Befehle.',
+    start_page_commands: 'Befehle',
+    start_page_numpad: 'Zahlenblock',
+    start_page_favorites: 'Favoriten',
     numpad_device: 'Zifferntasten gehen an',
     numpad_device_hint:
       'Eine hier belegte Taste hat Vorrang; die anderen senden den gleichnamigen Befehl des Geräts.',
@@ -946,13 +1068,34 @@ const de: Catalog = {
     source_fixed: 'Fest',
     source_none: 'Nicht belegt',
     source_reserved: 'Für die Navigation reserviert',
+    nav_keys: 'Navigationstasten',
+    nav_keys_hint:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange diese Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_keys_hint_off:
+      'Die Tasten, mit denen Sie sich durch den Bildschirm bewegen, solange keine Aktivität läuft. Eine hier festgelegte Taste steuert den Bildschirm und wird nicht an den Hub gesendet.',
+    nav_role_up: 'Nach oben',
+    nav_role_down: 'Nach unten',
+    nav_role_left: 'Links (vorherige Seite)',
+    nav_role_right: 'Rechts (nächste Seite)',
+    nav_role_select: 'Auswählen',
+    nav_role_back: 'Zurück',
+    nav_key_none: 'Keine',
+    nav_key_needed: 'Bei ausgeschaltetem Touchscreen nötig',
+    nav_keys_defaults: 'Standardtasten verwenden',
+    nav_keys_defaults_all: 'Standardtasten verwenden',
+    nav_keys_off: 'Aus',
+    nav_keys_required:
+      'Der Touchscreen ist aus: Aus und jede Aktivität brauchen alle sechs Navigationstasten. Fehlt bei: {contexts}',
+    nav_keys_problem: 'Legen Sie zuerst alle sechs Navigationstasten fest',
     hint_default:
       'Aus der Belegung für Aus / Leerlauf, die jede Aktivität erbt. Legen Sie eine Belegung fest, um sie hier zu ersetzen.',
     hint_name: 'Nichts ist belegt: Der Hub sendet den gleichnamigen Befehl des Geräts.',
     hint_fixed: 'Der Hub beendet mit dieser Taste immer die Aktivität.',
     hint_layer: 'Nicht in dieser Ebene: Die Belegung der Aktivität gilt.',
+    hint_device:
+      'Auf der Seite dieses Geräts ist nichts belegt: Die Taste tut, was sie außerhalb davon tut, hier gezeigt für {activity}. Legen Sie eine Belegung fest, um sie auf dieser Seite zu ersetzen.',
     hint_reserved:
-      'Die physische Navigation der Fernbedienung nutzt diese Taste (in ihren Einstellungen aktiviert): Sie kann nicht belegt werden.',
+      'Eine Navigationstaste dieser Aktivität: Sie steuert den Bildschirm und wird nicht an den Hub gesendet.',
     turns_off: 'Beendet die Aktivität',
     hint_fixed_presses:
       'Ein Drücken beendet immer die Aktivität; langes oder doppeltes Drücken tut, was diese Belegung vorgibt.',
@@ -964,7 +1107,7 @@ const de: Catalog = {
       'Gespeichertes Skript: {script}. Der Hub führt keine Skripte über Fernbedienungstasten aus: Wählen Sie eine andere Aktion.',
     preset_navigation: 'Navigation und Lautstärke von einem Gerät',
     preset_navigation_detail:
-      'Pfeile, OK, Zurück, Lautstärke, Kanal und Wiedergabe übernehmen die gleichnamigen Befehle des Geräts.',
+      'Pfeile, OK, Zurück, Lautstärke, Kanal, Wiedergabe und die Farbtasten übernehmen die gleichnamigen Befehle des Geräts.',
     preset_numbers: 'Zifferntasten von einem Gerät',
     preset_numbers_detail:
       '0 bis 9, Bindestrich und Enter übernehmen die Zifferbefehle des Geräts.',
@@ -975,6 +1118,58 @@ const de: Catalog = {
     preset_apply: {
       one: '{count} Taste belegen',
       other: '{count} Tasten belegen',
+    },
+  },
+  favorites_import: {
+    open: 'Sender importieren',
+    title: 'Sender importieren',
+    message:
+      'Füge eine Senderliste ein oder wähle eine Datei. Jeder Sender wird ein Favorit, der seine Nummer sendet: eine Sequenz „Channel <Nummer>“ des Geräts, sofort auf dem Hub gespeichert. Die Favoriten selbst kommen mit „Auf dem Hub speichern“ auf den Hub.',
+    list: 'Senderliste',
+    list_hint:
+      'Ein Sender pro Zeile: Nummer, Name und optional eine Symbol-ID (dazwischen Komma, Semikolon oder Tab). M3U-Playlists mit tvg-chno gehen auch.',
+    file: 'Oder eine Datei lesen (CSV, Text, M3U)',
+    device: 'Gerät, das umschaltet',
+    enter: 'Nach der Nummer {command} senden',
+    mode: 'Favoriten',
+    append: {
+      one: 'Nach dem {count} vorhandenen Favoriten anfügen',
+      other: 'Nach den {count} vorhandenen Favoriten anfügen',
+    },
+    replace: 'Vorhandene Favoriten ersetzen',
+    preview: 'Gefundene Sender',
+    summary: {
+      one: '{count} Sender zum Importieren, {skipped} übersprungen.',
+      other: '{count} Sender zum Importieren, {skipped} übersprungen.',
+    },
+    no_number: 'Zeile {line}: keine Sendernummer',
+    too_long: 'Zeile {line}: zu viele Ziffern für eine Sequenz',
+    duplicate: 'Zeile {line}: schon aufgeführt',
+    over_limit: 'Zeile {line}: über 48 Favoriten',
+    name_taken: 'Zeile {line}: Das Gerät hat einen Befehl dieses Namens, der keine Sequenz ist',
+    replaces: 'ersetzt die Sequenz dieses Namens',
+    device_page:
+      'Die Sequenzen erscheinen auch auf der Seite des Geräts auf der Fernbedienung, außer diese Seite hat eine eigene Liste.',
+    no_device: 'Kein Gerät hat die Ziffernbefehle 0 bis 9: füge sie zuerst dem Sendergerät hinzu.',
+    nothing: 'Kein Sender der Liste kann importiert werden.',
+    submit: 'Importieren',
+    submit_count: { one: '{count} Sender importieren', other: '{count} Sender importieren' },
+    saving: 'Sequenzen werden gespeichert: {done} von {total}',
+    failed: 'Der Import brach nach {done} Sequenzen ab: {error}',
+    match_icons: 'Symbole aus dem Online-Katalog zuordnen',
+    match_icons_hint:
+      'Lädt den Harmony-NG-Symbolkatalog einmal herunter. Ein Sender ohne Symbol bekommt das TV-Logo seines Namens, auf dem Hub als eigenes Symbol gespeichert.',
+    catalog_loading: 'Symbolkatalog wird geladen…',
+    catalog_failed: 'Der Symbolkatalog konnte nicht geladen werden: {error}',
+    country: 'Logos bevorzugen aus',
+    country_any: 'Jedes Land',
+    icons_found: 'Symbole für {count} von {total} Sendern gefunden.',
+    icon_match: 'Symbol: {name}',
+    icons_saving: 'Symbole werden hinzugefügt: {done} von {total}',
+    icons_missed: {
+      one: '{count} gefundenes Symbol konnte nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
+      other:
+        '{count} gefundene Symbole konnten nicht hinzugefügt werden: der Platz für Symbole auf dem Hub ist vielleicht voll.',
     },
   },
   screen_buttons: {
@@ -1018,6 +1213,9 @@ const de: Catalog = {
     icon_choose: 'Symbol wählen',
     icon_hide: 'Symbole ausblenden',
     icon_remove: 'Kein Symbol',
+    uses_command_icon: 'Verwendet das Befehls-Symbol: {icon}',
+    device_icons_update_remote:
+      'Symbole, Nur Symbol und Bestätigen auf Geräteseiten brauchen ein Update der Fernbedienung: bis dahin sendet sie den Befehl beim ersten Tippen.',
     icon_only: 'Nur Symbol',
     icon_name: 'Symbol: {icon}',
     more: 'Mehr für {name}',
@@ -1110,38 +1308,46 @@ const de: Catalog = {
       'Diese Seite ist Administratoren vorbehalten: Melden Sie sich mit einem Administratorkonto an, um sie zu öffnen.',
   },
   remote_edit: {
-    open: 'Bildschirmtasten bearbeiten',
-    title: 'Bildschirmtasten',
-    done: 'Fertig',
-    help: 'Die Tasten von „Weitere Tasten“, in dieser Reihenfolge. Tasten, die das Tastenfeld schon hat, behalten ihren Platz für die älteren Fernbedienungen.',
-    dropped: {
-      one: '{count} Taste wurde entfernt: Ihr Gerät oder Befehl ist nicht mehr auf dem Hub. Speichere, um das Layout sauber zu halten.',
-      other:
-        '{count} Tasten wurden entfernt: Ihr Gerät oder Befehl ist nicht mehr auf dem Hub. Speichere, um das Layout sauber zu halten.',
-    },
-    none: 'Noch keine Bildschirmtasten.',
-    none_default:
-      'Keine Taste: „Weitere Tasten“ zeigt die Standardtasten, {keys}, bis eine hinzugefügt wird.',
-    edit: 'Bearbeiten',
-    move_up: 'Nach oben',
-    move_down: 'Nach unten',
+    title: 'Web-Fernbedienung bearbeiten',
+    help: 'Wähle eine Taste, einen leeren Platz oder einen Abschnittstitel, um ihn zu ändern. Die Tasten senden hier nichts.',
+    undo: 'Rückgängig',
+    redo: 'Wiederholen',
+    saved: 'Web-Fernbedienung gespeichert',
+    save_failed: 'Die Web-Fernbedienung konnte nicht gespeichert werden: {error}',
+    too_large:
+      'Nicht gespeichert: Die Fernbedienungen aller Aktivitäten passen nicht mehr in die 256 KB des Hubs. Entferne einige Tasten.',
+    changed_elsewhere:
+      'Diese Tasten wurden anderswo geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
+    reload: 'Neu laden',
+    replace_title: 'Die anderswo gemachte Änderung ersetzen?',
+    replace_message:
+      'Diese Tasten wurden während der Bearbeitung in einem anderen Fenster oder einer anderen App gespeichert. Beim Speichern treten deine an ihre Stelle.',
+    replace: 'Ersetzen',
+    none_selected: 'Nichts ausgewählt',
+    block: 'Pfeile und Lautstärke',
+    show_block: 'In dieser Aktivität anzeigen',
+    empty_slot: 'Leerer Platz',
+    place: '{name}, {section}, Platz {place}',
+    unplaced: 'Nicht angezeigte Tasten',
+    section: 'Abschnitt',
+    section_title: 'Abschnittstitel',
+    untitled_section: 'Abschnitt ohne Titel',
+    add_section: 'Abschnitt hinzufügen',
+    remove_section: 'Abschnitt samt Tasten entfernen',
+    add_row: 'Zeile hinzufügen',
+    move_earlier: 'Nach vorn',
+    move_later: 'Nach hinten',
+    try_it: 'Ausprobieren',
     remove: 'Entfernen',
-    more: 'Mehr für {name}',
-    add: 'Taste hinzufügen',
     reset: 'Zurück zum Standard',
-    full: 'Das Layout hat keinen freien Platz mehr: Es enthält 40 Tasten, die des Tastenfelds eingeschlossen.',
-    save: 'Auf dem Hub speichern',
-    restore: 'Das des Hubs zurückholen',
-    saved: 'Bildschirmtasten gespeichert',
-    save_failed: 'Bildschirmtasten konnten nicht gespeichert werden: {error}',
-    unsaved: 'Die Bildschirmtasten sind noch nicht gespeichert.',
-    new_title: 'Neue Taste',
-    edit_title: 'Taste bearbeiten',
-    no_command: 'Wähle einen Befehl für die Taste.',
-    scope_devices: 'Geräte dieser Aktivität',
-    other_devices: 'Andere Geräte',
-    on_keypad:
-      'Das Tastenfeld hat diese Taste schon: Die Taste behält ihren Platz für die älteren Fernbedienungen, aber „Weitere Tasten“ zeigt sie nicht.',
+    key_reset: 'Auf Standard zurücksetzen',
+    key_saved: 'hier geändert',
+    key_buttons_step: 'Schritt Tasten',
+    key_found: 'über den Namen gefunden',
+    key_none: 'Kein Befehl',
+    key_gone: 'Sendet nichts: Gerät oder Befehl ist nicht mehr auf dem Hub.',
+    key_label_hint:
+      'Leer zeigt die Taste ihren Namen und ihr Symbol, solange sie einen ihrer eigenen Befehle sendet, sonst den Namen des Befehls.',
     variant: 'Stil',
     variant_dark: 'Dunkel',
     variant_primary: 'Cyan-Akzent',
@@ -1153,18 +1359,6 @@ const de: Catalog = {
     hold_auto_single: 'Wie der Befehl (ein Druck)',
     hold_on: 'Immer wiederholen',
     hold_off: 'Nie wiederholen',
-    keypad_keys: 'Tasten des Tastenfelds',
-    keypad_help:
-      'Jede Taste sendet den hier geänderten Befehl, sonst die Wahl des Schritts Tasten der Aktivität für die Fernbedienungen, sonst einen Befehl, der über seinen Namen gefunden wurde.',
-    key_saved: 'hier geändert',
-    key_buttons_step: 'Schritt Tasten',
-    key_found: 'über den Namen gefunden',
-    key_none: 'Kein Befehl',
-    key_reset: 'Auf Standard zurücksetzen',
-    key_title: 'Taste: {key}',
-    key_shows: 'zeigt „{label}“',
-    key_label_hint:
-      'Leer zeigt die Taste ihren Namen und ihr Symbol, solange sie einen ihrer eigenen Befehle sendet, sonst den Namen des Befehls.',
   },
   unsaved: {
     title: 'Änderungen verwerfen?',
@@ -1265,7 +1459,7 @@ const de: Catalog = {
     supports: 'Unterstützt {type}',
     unverified: 'Aus einem Community-Repository ohne Signatur',
     install: 'Installieren',
-    update_to: 'Auf v{version} aktualisieren',
+    update_in_updates: 'Auf v{version} aktualisieren unter Aktualisierungen',
     installed_badge: 'Installiert',
     needs_version: 'Benötigt Harmony-NG {version}',
     fit_needs_space: 'Mehr Speicher nötig',
@@ -1303,6 +1497,25 @@ const de: Catalog = {
     bundle_hint:
       'Alles, einschließlich der Hub-ID. Enthält Passwörter und Schlüssel: Geben Sie sie nicht weiter.',
     secret_hint: 'Enthält Passwörter: Geben Sie sie nicht weiter.',
+    bundle_hint_no_secrets:
+      'Alles außer den Passwörtern und Schlüsseln, einschließlich der Hub-ID.',
+    secrets: 'Passwörter und Schlüssel einschließen',
+    secrets_hint:
+      'Aus: Eine Wiederherstellung auf diesem Hub behält seine eigenen, auf einem anderen Hub geben Sie sie erneut ein.',
+    secrets_warning:
+      'Die Dateien enthalten dann das WLAN-Passwort, die Passwort-Hashes der Konten, das MQTT-Passwort, die Passwörter und Token von Geräten und Plugins sowie die Bluetooth-Schlüssel. Wer eine Datei hat, kann sie verwenden: Geben Sie sie nie weiter.',
+    secrets_old_firmware:
+      'Die Firmware dieses Hubs kann die Passwörter und Schlüssel nicht weglassen: Die Downloads enthalten sie. Geben Sie sie nie weiter.',
+    secrets_typed:
+      'Ein Schlüssel, den Sie in die Adresse, den Text oder die Daten eines HTTP- oder TCP-Befehls eingegeben haben, bleibt in der Datei: Prüfen Sie sie, bevor Sie sie weitergeben.',
+    left_out:
+      'Nicht in der Datei: Passwörter oder Schlüssel von {parts}. Der Hub behält seine eigenen, soweit vorhanden.',
+    left_out_old_firmware:
+      'Diese Datei enthält keine Passwörter oder Schlüssel für {parts}, und die Firmware dieses Hubs würde die von MQTT und von Geräten löschen. Aktualisieren Sie zuerst den Hub.',
+    secrets_kept: 'Der Hub hat seine eigenen Passwörter und Schlüssel behalten: {parts}',
+    secrets_missing: 'Geben Sie diese Passwörter erneut ein oder koppeln Sie erneut: {parts}',
+    secrets_removed:
+      'Diese Passwörter oder Schlüssel wurden entfernt, die Datei enthält sie nicht: {parts}',
     download_failed: 'Download fehlgeschlagen: {error}',
     restore: 'Wiederherstellen',
     type: 'Sicherungstyp',
@@ -1367,6 +1580,7 @@ const de: Catalog = {
     users: 'Benutzer',
     hub_id: 'Hub-ID',
     bt_host_profiles: 'Bluetooth-Hostprofile',
+    ha_icons: 'Home-Assistant-Symbole',
     btstack_keys: 'Bluetooth-Verbindungsschlüssel',
   },
   rf: {
@@ -1443,10 +1657,9 @@ const de: Catalog = {
     unpaired: 'Slot {slot} ist frei.',
     failed: 'Die Aktion ist fehlgeschlagen: {error}',
     locked: 'Gesperrt, solange die Fernbedienung in Slot {slot} aktualisiert wird.',
-    update: 'Aktualisieren',
-    update_available: 'Eine Aktualisierung ist verfügbar.',
     update_kernel6:
       'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit install_remote_kernel6.py umstellen. Läuft sie bereits mit Linux 6.18, einmal mit deploy_remote.py installieren. Danach kommen Aktualisierungen per RF.',
+    update_available_version: 'Aktualisierung verfügbar: {version}',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:
@@ -1458,7 +1671,8 @@ const de: Catalog = {
     update_progress: 'Aktualisierung von Slot {slot}',
     ota_preparing: 'Aktualisierung wird geladen und geprüft…',
     ota_sending: 'Aktualisierung wird gesendet: {percent} % ({sent} von {total} KB)',
-    ota_installing: 'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu.',
+    ota_installing:
+      'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu. Etwa eine Minute warten.',
     ota_failed: 'Die Aktualisierung ist fehlgeschlagen: {error}',
     ota_stopped:
       'Die Aktualisierung hat vor dem Ende aufgehört. Erneut aktualisieren, um sie fortzusetzen.',
@@ -1485,7 +1699,6 @@ const de: Catalog = {
     double_press_longer: 'Längeres Doppeldruck-Fenster',
     load_failed: 'Die Einstellungen dieser Fernbedienung konnten nicht gelesen werden.',
     no_remote: 'Keine Fernbedienung in Slot {slot}.',
-    no_settings: 'Diese Fernbedienung hat keinen Bildschirm und daher keine Einstellungen.',
     activities: 'Aktivitäten',
     language: 'Sprache',
     confirm_activity: 'Aktivitätswechsel bestätigen',
@@ -1517,6 +1730,10 @@ const de: Catalog = {
     night_end: 'Nacht endet',
     theme: 'Design',
     theme_on_remote: 'Auf der Fernbedienung festgelegt',
+    theme_package:
+      'Ein Paket: Fehlt es auf der Fernbedienung, unter „Designs und Apps“ installieren.',
+    theme_package_old:
+      'Nicht eingebaut: Diese Fernbedienung kann es nur nutzen, wenn ein älteres Update es installiert hat.',
     theme_classic: 'Klassisch',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
@@ -1529,7 +1746,7 @@ const de: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Raster',
     layout_carousel: 'Karussell',
-    layout_locked: 'Eine Liste, solange die physischen Tasten navigieren',
+    layout_locked: 'Eine Liste, solange die Tastenbelegung Navigationstasten hat',
     font_size: 'Textgröße',
     font_normal: 'Normal',
     font_large: 'Groß',
@@ -1543,16 +1760,12 @@ const de: Catalog = {
     sensitivity_low: 'Niedrig',
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Hoch',
-    physical_nav: 'Navigation mit physischen Tasten',
-    physical_nav_detail:
-      'Dimmer +/− bewegt, die obere Lampentaste wählt aus, die untere Steckdosentaste öffnet den nächsten Tab, die anderen zwei gehen zurück; das Steuerkreuz steuert weiter die Aktivität; der Startbildschirm ist eine Liste',
     power: 'Energie',
     gyro: 'Aufwecken bei Bewegung',
     gyro_detail: 'Aus spart Akku',
     system: 'System',
     debug: 'Energie-Debug-Protokoll',
     debug_detail: 'Wird auf der Fernbedienung in /tmp/power_debug.log geschrieben',
-    save: 'Speichern und senden',
     saved:
       'Gespeichert. Eine Fernbedienung im Ruhezustand erhält die Einstellungen beim Aufwachen.',
     save_failed: 'Die Einstellungen wurden nicht gespeichert: {error}',
@@ -1652,7 +1865,6 @@ const de: Catalog = {
     keypad_hint:
       'Pfeiltasten bewegen, Eingabe ist OK, Rücktaste ist Zurück; Medientasten spielen, pausieren und spulen.',
     volume_overline: 'Laut',
-    channel_overline: 'Kanal',
     modes: 'Fernbedienungsmodus',
     mode_buttons: 'Tasten',
     mode_keyboard: 'Tastatur',
@@ -1828,6 +2040,10 @@ const de: Catalog = {
     power_off_failed: 'Ausschalten fehlgeschlagen: {error}',
     cancel_failed: 'Abbrechen fehlgeschlagen: {error}',
     resend_failed: 'Erneutes Senden fehlgeschlagen: {error}',
+    restart: 'Neu starten',
+    restart_title: '{name} neu starten?',
+    restart_message: 'Die Startsequenz wird erneut gesendet, ohne vorher etwas auszuschalten.',
+    restart_failed: 'Neustart nicht möglich: {error}',
     sleep_timer: 'Sleep-Timer',
     sleep_left: {
       one: 'Aus in {count} Minute',
@@ -1843,6 +2059,21 @@ const de: Catalog = {
     },
     sleep_cancel: 'Timer abbrechen',
     sleep_failed: 'Sleep-Timer konnte nicht gesetzt werden: {error}',
+  },
+  fix_it: {
+    title: 'Stimmt etwas nicht?',
+    resend: 'Alles Nötige erneut senden',
+    off: 'Es ist aus',
+    switch_input: 'Zu {input} wechseln',
+    already_on: 'Bereits an',
+    now_on: 'Jetzt auf {input}',
+    already_selected: 'Bereits ausgewählt',
+    none: 'In dieser Aktivität gibt es nichts einzeln zu beheben.',
+    sent: 'An {device} gesendet.',
+    nothing_to_send: 'Nichts an {device} zu senden.',
+    busy: 'Der Hub sendet noch Befehle. Versuchen Sie es gleich noch einmal.',
+    not_running: 'Diese Aktivität läuft nicht mehr.',
+    failed: 'Der Hub hat es nicht ausgeführt: {error}',
   },
   activities: {
     list: 'Alle Aktionen',
@@ -1871,13 +2102,18 @@ const de: Catalog = {
     turn_off_name: '{name} ausschalten',
     more: 'Mehr zu {name}',
     edit: 'Bearbeiten',
+    edit_name: '{name} bearbeiten',
     buttons: 'Tasten',
-    buttons_remote: 'Tasten von {name} auf welcher Fernbedienung?',
+    buttons_name: 'Tasten von {name}',
     change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
+    duplicate_name: '{name} duplizieren',
     move_up: 'Nach oben',
+    move_up_name: '{name} nach oben verschieben',
     move_down: 'Nach unten',
+    move_down_name: '{name} nach unten verschieben',
     delete_title: '{name} löschen?',
+    delete_name: '{name} löschen',
     delete_message: 'Ihre Schritte werden mitgelöscht; ihre Geräte bleiben.',
     deleted: '{name} gelöscht',
     icon_saved: 'Symbol von {name} geändert',
@@ -1966,8 +2202,6 @@ const de: Catalog = {
     repeat_per_hold: 'Einmal pro Halten schalten',
     repeat_per_hold_detail:
       'Eine gehaltene Taste sendet den Befehl bei jedem Takt der Fernbedienung erneut, mit einer Pause dazwischen, statt eines durchgehenden Signals. Für Lautstärke, die beim Halten zu schnell steigt.',
-    less: 'Weniger',
-    more: 'Mehr',
     state: 'Zustand',
     state_source: 'Woher sein Zustand kommt',
     state_assumed: 'Keine: Der Hub leitet ihn aus dem Gesendeten ab',
@@ -2010,6 +2244,9 @@ const de: Catalog = {
     port_3: 'Hub und Sender 1',
     port_5: 'Hub und Sender 2',
     port_6: 'Sender 1 und 2',
+    output_remote: 'RF-Fernbedienung',
+    output_remote_hint:
+      'Die gedrückte Fernbedienung sendet den IR-Code mit ihrem eigenen Sender. Richte sie auf das Gerät. Senden Hub und Fernbedienung an dasselbe Gerät, können sie sich stören.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',
@@ -2030,6 +2267,16 @@ const de: Catalog = {
     bt_auto_reconnect: 'Selbst neu verbinden',
     bt_auto_reconnect_detail:
       'Der Hub verbindet sich wieder mit dem Host, wenn ein Befehl ihn weckt.',
+    bt_identity: 'Angezeigte Identität',
+    bt_identity_help:
+      'Was der Hub dem Host zeigt, wenn er sich als Tastatur verbindet: sein Bluetooth-Name sowie Hersteller- und Produkt-ID seines SDP-Device-ID-Eintrags. Lassen Sie ein Feld leer für die Voreinstellung des Hubs. Ändern Sie sie, bevor Sie einen Host mit dem Gerät koppeln oder verbinden.',
+    bt_name: 'Bluetooth-Name',
+    bt_name_hint: 'Voreinstellung: Harmony Keyboard',
+    bt_vendor_id: 'Hersteller-ID',
+    bt_product_id: 'Produkt-ID',
+    bt_id_hint: 'Hexadezimal, 0x0000 bis 0xFFFF',
+    bt_name_invalid: 'Der Bluetooth-Name muss 1 bis 63 Zeichen lang sein, ohne Steuerzeichen.',
+    bt_id_invalid: 'Eine Hersteller- oder Produkt-ID hat 1 bis 4 Hexadezimalziffern, etwa 0x000D.',
     bt_trigger: 'Neu verbinden nach',
     bt_trigger_hint:
       'Der Befehl, der den Host weckt, etwa PowerOn der smarten Steckdose, an der er hängt.',
@@ -2147,15 +2394,15 @@ const de: Catalog = {
     power_off_help:
       'Schritte, die der Hub ausführt, wenn alles ausgeschaltet wird und wenn eine Aktivität aus Power Off startet.',
     next: 'Weiter: {step}',
+    next_short: 'Weiter',
     save: 'Aktion speichern',
+    save_changes: 'Änderungen speichern',
     name: 'Name',
     name_required: 'Gib der Aktion einen Namen.',
     order: 'Anzeigereihenfolge',
     order_hint: 'Kleinere Zahlen kommen zuerst, auch auf den Fernbedienungen.',
     more_icons: 'Weitere Symbole',
     icon: 'Symbol',
-    less: 'Weniger',
-    more: 'Mehr',
     power_order: 'Einschaltreihenfolge',
     no_devices: 'Noch keine Geräte: füge sie unten hinzu.',
     add_devices: 'Geräte hinzufügen',
@@ -2251,6 +2498,57 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    rules: 'Wann er fertig ist und was bei einem Fehler passiert',
+    done_when: 'Der Schritt ist fertig',
+    done_sent: 'Sobald der Befehl gesendet ist',
+    done_acked: 'Sobald das Gerät ihn bestätigt',
+    done_verified: 'Sobald der Zustand des Geräts es zeigt',
+    done_acked_hint:
+      'Der nächste Schritt wartet auf die Antwort, höchstens 20 Sekunden. Ohne Antwort geht die Sequenz weiter.',
+    done_acked_never: 'Nichts bestätigt diesen Befehl: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_answer: 'Nichts bestätigt diesen Befehl: Der Hub weiß nur, ob er ihn senden konnte.',
+    done_verified_hint:
+      'Der nächste Schritt wartet darauf. Zeigt der Zustand nach Ablauf der Zeit noch etwas anderes, ist der Schritt fehlgeschlagen; ist er unbekannt, geht die Sequenz weiter.',
+    done_verified_never:
+      'Der Zustand des Geräts kann das nicht zeigen: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_state:
+      'Der Hub kennt den Zustand dieses Geräts nicht. Um darauf zu warten, „Woher sein Zustand kommt“ in den Einstellungen des Geräts festlegen.',
+    done_no_state_ha:
+      'Home Assistant liefert für dieses Gerät keinen Zustand, daher kann kein Schritt darauf warten.',
+    state_shows: 'Sein Zustand zeigt',
+    state_input: 'Eingang {input}',
+    state_link: 'Bluetooth-Verbindung offen',
+    state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
+    state_seconds: 'Höchstens (Sekunden)',
+    state_seconds_hint:
+      'Eine Netzwerkprüfung oder Home Assistant kann eine Änderung einige Sekunden später bemerken.',
+    if_it_fails: 'Bei einem Fehler',
+    fail_go_on: 'Mit dem nächsten Schritt weitermachen',
+    fail_retry: 'Noch einmal senden',
+    fail_abort: 'Dort anhalten',
+    fail_ask: 'Mich fragen',
+    fail_retry_hint:
+      'Wird nach einer Sekunde erneut gesendet. Schlägt auch das fehl, geht die Sequenz weiter.',
+    fail_retry_state:
+      'Wird nur erneut gesendet, wenn der Zustand des Geräts zeigt, dass es nicht umgeschaltet hat.',
+    fail_retry_early:
+      'Dieser Schritt muss außerdem länger als 45 Sekunden warten: Bis dahin kann der Zustand noch der alte sein.',
+    fail_retry_never:
+      'Der Hub sendet diesen Befehl nicht zweimal, weil das schaden könnte: Die Sequenz geht weiter.',
+    fail_abort_hint:
+      'Die übrigen Schritte werden nicht gesendet, und der Hub bleibt in der bisherigen Aktion.',
+    fail_abort_background:
+      'Die übrigen Schritte im Hintergrund werden nicht gesendet, außer denen, die ein Gerät ein- oder ausschalten.',
+    fail_ask_hint:
+      'Die App kann noch nicht fragen: Ohne Antwort geht die Sequenz weiter, nach höchstens einer Minute.',
+    fail_late:
+      'Eine Ablehnung nach dem Ende des Schritts wird nicht bemerkt, außer der Schritt ist erst fertig, „Sobald das Gerät ihn bestätigt“.',
+    rule_acked: 'Wartet auf Bestätigung',
+    rule_verified: 'Wartet auf den Zustand des Geräts',
+    rule_verified_for: 'Wartet auf den Zustand „{state}“',
+    rule_retry: 'Bei Fehler erneut gesendet',
+    rule_ask: 'Fragt bei Fehler',
+    rule_abort: 'Hält bei Fehler an',
     step_up: 'Schritt {position} nach oben',
     step_down: 'Schritt {position} nach unten',
     step_delete: 'Schritt {position} löschen',
@@ -2271,6 +2569,10 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: {device} hat keinen Befehl {command}.',
     problem_step_device_outside:
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
+    problem_step_unconfirmed:
+      '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
+    problem_step_unverified:
+      '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',
@@ -2328,7 +2630,6 @@ const de: Catalog = {
   },
   update: {
     title: 'Software-Update',
-    installed: 'Installierte Version',
     dev_installed: 'Entwicklungs-Build: {build}, Commit {commit}',
     build_pr: 'Pull-Request #{pr}',
     build_branch: 'Branch {branch}',
@@ -2350,6 +2651,9 @@ const de: Catalog = {
     check: 'Prüfen',
     found: 'Version {version} ist verfügbar.',
     check_failed: 'Der Hub konnte nicht nach Updates suchen: {error}',
+    auto_check: 'Täglich nach Updates suchen',
+    auto_check_hint:
+      'Einmal am Tag und einige Minuten nach dem Start liest der Hub eine kleine öffentliche Datei von seiner Update-Quelle, um zu sehen, ob eine neue Version erschienen ist. Er sendet nichts über sich und installiert nichts von selbst.',
     token: 'GitHub-Token',
     token_hint:
       'Nur für eine private Update-Quelle: Wird mit Prüfen und Installieren gesendet, nie gespeichert.',
@@ -2397,9 +2701,93 @@ const de: Catalog = {
     repair_failed:
       'Das System ist immer noch nicht geschrieben: Installieren Sie das Update erneut.',
     failed: 'Das Update ist fehlgeschlagen: {error}',
+    rolled_back: 'Version {version} hat nicht funktioniert: zurück zu {to}.',
+    rolled_back_hub_daemon: 'Die Hub-Software ist nicht gestartet oder hat nicht mehr geantwortet.',
+    rolled_back_hub_rf:
+      'Der Teil, der mit den Harmony-Fernbedienungen spricht, hat nicht funktioniert.',
+    rolled_back_hub_btstack: 'Bluetooth hat nicht funktioniert.',
+    rolled_back_restarts: 'Ein Teil der Hub-Software ist immer wieder neu gestartet.',
+    rolled_back_starts:
+      'Der Hub wurde dreimal gestartet, bevor die neue Version lange genug funktioniert hatte.',
+    rolled_back_files: 'Nicht alle Dateien der neuen Version konnten installiert werden.',
+    rolled_back_unknown: 'Die neue Version hat nicht richtig funktioniert.',
+    rolled_back_lost:
+      'Der Hub ist von selbst zurückgekehrt. Einstellungen, Konten und Passwörter, die nach dem Update geändert wurden, sind wieder wie davor. Koppeln Sie Bluetooth-Geräte und Fernbedienungen, die Sie seitdem gekoppelt haben, erneut.',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
+    restart_timed_out:
+      'Der Hub ist noch nicht zurück. Warten Sie noch etwa zehn Minuten, da er von selbst zur vorherigen Version zurückkehren kann, und starten Sie ihn erst dann neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
+  },
+  updates: {
+    done_at: 'Aktuell mit {version} · {time}',
+    from_updates: 'Wird unter Aktualisierungen installiert, nach dem Hub.',
+    current: 'Aktuell',
+    installed: '{version} installiert',
+    save_source: 'Quelle speichern',
+    status_count: {
+      one: '{count} Aktualisierung verfügbar',
+      other: '{count} Aktualisierungen verfügbar',
+    },
+    status_current: 'Alles aktuell',
+    status_current_hub: 'Hub und Fernbedienungen aktuell',
+    remote_name: '{name} · Platz {slot}',
+    installing: 'Wird installiert…',
+    waiting: 'Wartet',
+    after_hub: 'nach dem Hub',
+    skipped_battery: 'Akku unter 40 %: zuerst laden',
+    skipped_usb: 'Braucht zuerst eine Aktualisierung über USB',
+    skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
+    skipped_bundle: 'Nur mit dem Release-Paket installierbar',
+    skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    skipped_rolled_back: 'Hat beim letzten Mal nicht funktioniert',
+    rebuild: 'Für diesen Hub neu bauen',
+    available: 'Aktualisierung verfügbar',
+    update: 'Aktualisieren',
+    rebuild_action: 'Neu bauen',
+    remote_asleep:
+      'Die Fernbedienung hat nicht geantwortet: Sie schläft oder ist außer Reichweite. Eine Taste drücken, sie in die Nähe des Hubs bringen und es erneut versuchen.',
+    remote_battery:
+      'Die Fernbedienung hat die Aktualisierung abgelehnt: Ihr Akku liegt unter 40 %. Laden und erneut versuchen.',
+    remote_stopped:
+      'Die Übertragung wurde vor dem Ende unterbrochen. Erneut versuchen, um sie fortzusetzen.',
+    remote_lost:
+      'Die Fernbedienung hat sich nicht mit ihrer neuen Version zurückgemeldet: prüfen und erneut versuchen.',
+    part_hub: 'der Hub',
+    part_remotes: {
+      one: '{count} Fernbedienung',
+      other: '{count} Fernbedienungen',
+    },
+    part_plugins: {
+      one: '{count} Plugin',
+      other: '{count} Plugins',
+    },
+    summary: 'Zu installieren: {list}, in dieser Reihenfolge.',
+    running: 'Aktualisierung der Reihe nach',
+    step: 'Schritt {index} von {count}.',
+    can_leave: 'Dieser Bildschirm kann verlassen werden: es geht weiter.',
+    stop_after: 'Nach diesem Schritt anhalten',
+    stopped: 'Angehalten bei {name}',
+    in_order: 'Alles der Reihe nach aktualisieren',
+    nothing: 'Alles ist aktuell.',
+    nothing_new: 'Kein anderes Update zu installieren.',
+    carry_on: 'Fortsetzen',
+    update_all: 'Alles aktualisieren',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Fernbedienungen',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Fernbedienungen werden aktualisiert, sobald der Hub aktuell ist: Sie erhalten die Firmware der Version des Hubs.',
+    plugins_wait:
+      'Plugins werden aktualisiert, sobald der Hub aktuell ist: Sie sind für die Version des Hubs gebaut.',
+    remotes_current: 'Alle Fernbedienungen sind aktuell.',
+    plugins_current: 'Alle Plugins sind aktuell.',
+    more: 'Mehr',
+    confirm_all_title: 'Alles aktualisieren?',
+    confirm_all_hub:
+      'Der Hub startet zuerst seine Dienste neu: Fernbedienungen und Aktivitäten stehen einige Minuten still, dann lädt die App neu und macht weiter.',
+    confirm_all_remotes: 'Die Fernbedienungen mit mehr als 40 % Akku in der Nähe des Hubs halten.',
+    see: 'Aktualisierungen ansehen',
   },
   versions: {
     title: 'Versionen',
@@ -2510,7 +2898,7 @@ const de: Catalog = {
     start: 'Zurückkehren',
     warn_title: 'Zur Originalfirmware zurückkehren?',
     warn_message:
-      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup.',
+      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup, mit den Passwörtern, falls Sie sie brauchen.',
     continue: 'Weiter',
     confirm_title: 'Geben Sie {word} ein, um zurückzukehren',
     confirm_message:
@@ -2608,6 +2996,22 @@ const de: Catalog = {
     way_back_router: 'Seine Adresse steht in der Geräteliste Ihres Routers.',
     notice_applied:
       'Die IP-Einstellungen sind angewendet. Wenn diese Seite nicht mehr antwortet, öffnen Sie den Hub unter seiner neuen Adresse.',
+    notice_trial: {
+      one: 'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    notice_trial_next_start: {
+      one: 'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minute erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+      other:
+        'Der Hub probiert diese Adresse ab seinem nächsten Start aus. Wird er dort nicht innerhalb von {count} Minuten erreicht, kehrt er zu den vorherigen Einstellungen zurück.',
+    },
+    reverted_no_answer:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Unter {ip} wurde er nicht erreicht.',
+    reverted_in_use:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Ein anderes Gerät verwendet {ip}.',
+    reverted_interrupted:
+      'Der Hub ist zu den vorherigen IP-Einstellungen zurückgekehrt: Er wurde beim Ausprobieren von {ip} neu gestartet.',
     notice_restarting:
       'Der Hub startet mit den neuen Einstellungen neu: in etwa einer Minute zurück.',
     notice_joined:
@@ -2774,6 +3178,35 @@ const de: Catalog = {
     rediscover_sent: 'Der Hub wurde gebeten, seine Entitäten erneut zu veröffentlichen.',
     rediscover_failed: 'Nicht gesendet: {error}',
   },
+  ha_bridge: {
+    title: 'Home-Assistant-Bridge',
+    state: 'Bridge',
+    connected: 'Verbunden',
+    disconnected: 'Nicht verbunden',
+    connected_since: 'Verbunden seit {time}',
+    left_at: 'Getrennt am {time}',
+    instance: 'Instanz',
+    none_linked: 'Keine verknüpft',
+    link_hint:
+      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Zugriffstoken mit der Rolle Administrator und füge die Integration Harmony-NG in Home Assistant hinzu.',
+    copy_id: 'Instanz-ID kopieren',
+    devices: 'Geräte',
+    devices_count: {
+      one: '{count} Gerät',
+      other: '{count} Geräte',
+    },
+    not_exported: {
+      one: '{count} nicht mehr exportiert',
+      other: '{count} nicht mehr exportiert',
+    },
+    load_failed: 'Der Hub hat den Bridge-Status nicht gesendet: {error}',
+    forget: 'Instanz vergessen',
+    forget_title: 'Home-Assistant-Instanz vergessen?',
+    forget_message:
+      'Die gespeicherte Instanz wird vergessen und die Bridge getrennt. Nicht verwendete Geräte werden entfernt; die anderen bleiben als nicht mehr exportiert erhalten, bis ihre Verweise weg sind.',
+    forgotten: 'Instanz vergessen: {removed} entfernt, {kept} behalten.',
+    forget_failed: 'Nicht vergessen: {error}',
+  },
   logitech: {
     title: 'Logitech-kompatibler Modus',
     label: 'Als Logitech-Hub antworten',
@@ -2820,6 +3253,7 @@ const de: Catalog = {
     free: '{size} frei',
     this_hub: 'Dieser Hub',
     theme_signature: 'Signature',
+    theme_signature_glass: 'Signature Glass',
     theme_system: 'Systemdesign',
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
@@ -2843,7 +3277,6 @@ const de: Catalog = {
     link_pairing: 'Kopplung',
     link_disconnected: 'Nicht verbunden',
     ble_remote: 'Bluetooth-Fernbedienung',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Aktualisieren',
     disconnect_all: 'Alle trennen',
     disconnected_all: 'Alle Hosts getrennt.',
@@ -2928,6 +3361,10 @@ const de: Catalog = {
     log_remote_disconnected: 'Bluetooth-Fernbedienung getrennt',
   },
   b25: {
+    typing: 'Ziel der BLE-Tastatur',
+    typing_off: 'Aus',
+    typing_hint:
+      'Kopple hier eine BLE-Tastatur statt einer Fernbedienung. Mit einem Ziel wechselt die Tastatur von Tastenbelegungen zur Texteingabe. Nur Aktivitäten mit Ziel erhalten Eingaben.',
     status: 'Fernbedienung',
     not_paired: 'Nicht gekoppelt',
     link_connected: 'Verbunden',
@@ -2996,7 +3433,6 @@ const de: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Eine Ebene, die an einer der beiden Fernbedienungen oder in einer App eingeschaltet wird, ist für beide an, und jede behält darin ihre eigenen Tasten.',
-    picture: 'Tasten der Homatics B25',
     legend_mapped: 'Belegt',
     legend_inherited: 'Von „keine Aktivität“',
     legend_unmapped: 'Nicht belegt',
@@ -3014,6 +3450,7 @@ const de: Catalog = {
     key_green: 'Grün',
     key_yellow: 'Gelb',
     key_blue: 'Blau',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Merkliste',
     key_assistant: 'Assistent',
     key_settings: 'Einstellungen',
@@ -3047,8 +3484,9 @@ const de: Catalog = {
     key_vod: 'VOD',
     key_series: 'TV-Serien',
     key_pvr: 'PVR',
+    colours: 'Farben',
+    apps: 'Apps',
     other_keys: 'Weitere Tasten',
-    other_keys_hint: 'Tasten anderer Fernbedienungen, etwa der BuzzTV BT-350 und der Homatics BIG.',
     action_device: '{command} auf {device}',
     action_start: '{activity} starten',
     action_other: 'Andere Aktion ({action})',
@@ -3090,6 +3528,7 @@ const de: Catalog = {
     saved: 'Belegung auf dem Hub gespeichert.',
   },
   ir_tools: {
+    combine_subtitle: 'Mehrere Geräte zu einem machen',
     title: 'Werkzeuge',
     lab_subtitle: 'Einige Befehle eines Geräts nacheinander senden',
     capture_subtitle: 'Die Infrarotcodes sehen, die der Hub empfängt',
@@ -3154,6 +3593,37 @@ const de: Catalog = {
     copy: 'Kopieren',
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
+  },
+  combine: {
+    intro:
+      'Mache aus zwei oder mehr Geräten ein Gerät, das jeden Befehl auf seinem eigenen Weg sendet: Infrarot, Bluetooth, Netzwerk oder Plugin. Aktivitäten, Fernbedienungstasten, Favoriten und Layouts wechseln zu ihm, und die alten Geräte werden gelöscht.',
+    backup_first:
+      'Lade zuerst eine vollständige Sicherung herunter: Ohne sie lassen sich die alten Geräte nicht zurückholen.',
+    backup_done:
+      'Sicherung heruntergeladen. Halte die Datei privat: Sie enthält Passwörter und Schlüssel.',
+    backup: 'Vollständige Sicherung herunterladen',
+    devices: 'Zu kombinierende Geräte',
+    order_note:
+      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen und Einstellungen bleiben. Jedes Gerät behält seine Einschaltbefehle und Eingänge.',
+    name: 'Name des neuen Geräts',
+    name_long: 'Der Name ist zu lang.',
+    refused: 'Der Hub hat abgelehnt: {error}. Es wurde nichts geändert.',
+    preview: 'Vorschau',
+    combine: 'Kombinieren',
+    preview_title: 'Was sich ändert',
+    new_device: '{commands} Befehle · {transports}',
+    moves:
+      'Aktivitäten: {activities} · Andere Geräte: {devices} · Tastenbelegungen und Layouts: {maps}',
+    renamed: '„{from}“ wird zu „{to}“',
+    confirm_title: { one: '{count} Gerät kombinieren?', other: '{count} Geräte kombinieren?' },
+    confirm_message:
+      '{names} werden zu einem Gerät und gelöscht. Ohne die Sicherung lässt sich das nicht rückgängig machen.',
+    done: '{name} ist bereit.',
+    unknown:
+      'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
+    input_renamed: 'Eingang „{from}“ wird zu „{to}“',
+    input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
+    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
   },
   usb: {
     title: 'USB-Speicher',
@@ -3288,6 +3758,70 @@ const de: Catalog = {
       'Durch Browser-CORS blockiert. Als Admin anmelden, um über den Hub zu laden.',
     upload_error: 'Symbol konnte nicht gespeichert werden: {error}',
     add_icon: 'Eigenes Symbol hinzufügen',
+  },
+  remote_plugins: {
+    title: 'Designs und Apps',
+    row_detail: 'Designs und Apps auf dieser Fernbedienung installieren',
+    unsupported:
+      'Designs und Apps brauchen eine Fernbedienung mit dem Linux-6.18-System und aktueller Firmware.',
+    tab_themes: 'Designs',
+    tab_apps: 'Apps',
+    installed: 'Auf dieser Fernbedienung',
+    none_installed: 'Noch nichts installiert',
+    marketplace: 'Marktplatz',
+    load_catalog: 'Marktplatz durchsuchen',
+    catalog_failed: 'Der Marktplatz konnte nicht geladen werden: {error}',
+    catalog_empty: 'Im Marktplatz gibt es davon noch nichts',
+    unverified: 'Nicht geprüfte Quelle',
+    space: '{free} MB frei auf der Fernbedienung für Plugins',
+    no_room: 'Nicht genug Platz auf der Fernbedienung',
+    install: 'Installieren',
+    sending: 'Wird an die Fernbedienung gesendet… {percent} %',
+    checking: 'Die Fernbedienung prüft das Paket…',
+    installed_ok: '{name} installiert',
+    install_failed: 'Installation fehlgeschlagen: {error}',
+    upload: 'Aus einer Datei installieren',
+    upload_hint:
+      'Ein .tar.gz-Paket von höchstens 1 MB, erstellt mit dem SDK für Fernbedienungs-Plugins.',
+    use_now: 'Jetzt verwenden',
+    use_day: 'Tagsüber verwenden',
+    use_night: 'Nachts verwenden',
+    in_use: 'In Verwendung',
+    day: 'Tagsüber',
+    night: 'Nachts',
+    remove: 'Entfernen',
+    remove_confirm: '{name} von dieser Fernbedienung entfernen?',
+    launch: 'Auf der Fernbedienung öffnen',
+    stop: 'Beenden',
+    running: 'Läuft',
+    permissions_title: '{name} darf Folgendes verwenden:',
+    permissions_sensitive:
+      'Einige davon reichen über die Fernbedienung hinaus: nur für Apps erlauben, denen du vertraust.',
+    accept: 'Erlauben und installieren',
+    apps_need_auth: 'Schalte die Anmeldung am Hub ein, bevor du Apps installierst.',
+    version: 'Version {version}',
+    no_answer:
+      'Die Fernbedienung hat nicht geantwortet. Nimm sie in die Hand, um sie zu wecken, und versuche es erneut.',
+  },
+  ha_icons: {
+    title: 'Home-Assistant-Symbole (alle Fernbedienungen)',
+    hint: 'Für alle Fernbedienungen: die Home-Assistant-Zeile und die Geräte jeder Art ohne eigenes Symbol. Tippe auf eine Zeile, um ein Symbol des Hubs zu wählen.',
+    row: 'Home-Assistant-Zeile',
+    light: 'Lichter',
+    switch: 'Schalter',
+    input_boolean: 'Eingabe-Booleans',
+    cover: 'Rollläden',
+    fan: 'Ventilatoren',
+    media_player: 'Mediaplayer',
+    scene: 'Szenen und Skripte',
+    standard: 'Standardsymbol',
+    reset: 'Standard',
+    use: 'Dieses Symbol verwenden',
+    saved: 'Symbol gespeichert. Eine Fernbedienung im Ruhezustand erhält es beim Aufwachen.',
+    reset_done:
+      'Wieder das Standardsymbol. Eine Fernbedienung im Ruhezustand erhält es beim Aufwachen.',
+    save_failed: 'Symbol konnte nicht geändert werden: {error}',
+    load_failed: 'Der Hub hat die Symbole nicht gesendet: {error}',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

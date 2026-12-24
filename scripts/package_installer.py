@@ -358,8 +358,8 @@ LATE_IMPORTS = "import ssl, ctypes, hashlib, tarfile, zipfile, urllib.request, x
 
 # The scripts the check starts, each the first of its places that exists: the remote installer is in
 # remote/tools/ of a release, in tools/ when a pull request packs the repository (installer-app.yml)
-STARTED = (("tools/install_hub.py",), ("remote/tools/install_remote.py", "tools/install_remote.py"),
-           ("remote/deploy_remote.py",))
+STARTED = (("tools/install_hub.py",), ("tools/diagnose.py",),
+           ("remote/tools/install_remote.py", "tools/install_remote.py"), ("remote/deploy_remote.py",))
 
 # The backups folder of a Hub tool and of a remote tool, as each computes it from where it is
 BACKUP_PROBE = "import sys; sys.path.insert(0, sys.argv[1]); print(__import__(sys.argv[2]).backup_folder())"

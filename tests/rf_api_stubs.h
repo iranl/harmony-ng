@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "rf_plugin_stubs.h"
 
 bool is_ota_busy(void) { return false; }
 bool is_slot_direct_mode(int slot) { (void)slot; return false; }
@@ -56,6 +57,9 @@ void rf_sync_cache_invalidate(void) {}
 void rf_config_version_bump(void) { g_config_version++; }
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }
 void *config_push_worker(void *arg) { (void)arg; return NULL; }
+int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
+int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
+void rf_ha_icons_changed(void) {}
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void rf_keymap_invalidate_devices_cache(void) {}
 void rf_keymap_invalidate_activities_cache(void) {}
@@ -99,6 +103,11 @@ void *rf_keymap_api_favorites(uint8_t slot, const char *activity, int *reason) {
 }
 void *rf_keymap_api_keys(uint8_t slot, int *reason) {
     (void)slot;
+    *reason = 3;
+    return NULL;
+}
+void *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, int *reason) {
+    (void)slot; (void)activity; (void)detail;
     *reason = 3;
     return NULL;
 }

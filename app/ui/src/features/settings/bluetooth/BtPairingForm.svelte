@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import RadioGroup from '../../../lib/components/RadioGroup.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
@@ -34,8 +35,9 @@
 
   let { devices = [], pairing, disabled, labelledby, device, onstart, onstop }: Props = $props();
 
-  // The name the stock firmware and the legacy UI give the Hub (docs/API.md 6.2).
-  let name = $state('Harmony Keyboard');
+  // The name the stock firmware and the legacy UI give the Hub (docs/API.md 6.2); a device with a
+  // Bluetooth name of its own (btName, docs/API.md 3.2) offers it as the pairing name.
+  let name = $state(untrack(() => device?.btName?.trim() || 'Harmony Keyboard'));
   let chosen = $state('');
   const deviceId = $derived(device?.id ?? chosen);
   let profile = $state<BtProfile>('keyboard');

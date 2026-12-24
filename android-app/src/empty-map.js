@@ -1,7 +1,7 @@
 // Keep in sync with screen_only_act_keys in http_api_remotes.c. The Hub
 // strips these activity keys and the entire devices section for screenless targets.
 const screenOnly = new Set([
-  'screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly',
+  'screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly', 'numpadFirst', 'startPage',
   'SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap', 'icon'
 ]);
 

@@ -74,6 +74,12 @@ int ir_i2s_tx_drain(ir_i2s_tx_t *tx);
 void ir_i2s_tx_end(ir_i2s_tx_t *tx);
 
 /**
+ * CLOCK_MONOTONIC ms when the last stream this thread queued started (the I2S start ioctl
+ * returned), 0 before the first: the moment a key's first frame goes on air (GET /api/latency).
+ */
+uint64_t ir_i2s_last_start_ms(void);
+
+/**
  * Marks a held key from its first frame to its last (on 1, then 0): the capture mode treats
  * the whole time as one send. Calls nest with the marks of the frames themselves.
  */

@@ -5,6 +5,7 @@
   import ListRow from '@ui/lib/components/ListRow.svelte';
   import ScreenTitle from '@ui/lib/components/ScreenTitle.svelte';
   import SectionLabel from '@ui/lib/components/SectionLabel.svelte';
+  import SwitchRow from '@ui/lib/components/SwitchRow.svelte';
   import { t } from '@ui/lib/i18n/index.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
@@ -37,7 +38,7 @@
   {#if install.hubOnUsb}
     <ListRow title={ti('remote.unplug_hub')} />
   {/if}
-  <ListRow title={ti('remote.plug_remote')} />
+  <ListRow title={ti('remote.plug_remote')} subtitle={ti('remote.plug_direct')} />
 </ListGroup>
 
 <SectionLabel id={stepsId} label={ti('remote.steps')} />
@@ -46,12 +47,24 @@
     <ListRow title={stepLabel(step, 'remote')} subtitle={ti(`remote.${step}_hint`)} />
   {/each}
 </ListGroup>
+<SwitchRow
+  label={ti('backup.skip')}
+  description={ti('backup.skip_hint_remote')}
+  bind:checked={install.skipBackup}
+/>
 <p class="intro">{ti('remote.next_remote')}</p>
 <p class="intro">{ti('remote.no_answer')}</p>
 
 <div class="actions">
   <Button variant="text" onclick={() => void install.openRemoteGuide()}>
     {ti('remote.guide')}
+  </Button>
+  <Button
+    variant="text"
+    disabled={!install.canStart}
+    onclick={() => void install.showDiagnostics()}
+  >
+    {ti('diagnose.open')}
   </Button>
   <Button variant="outlined" onclick={() => install.showStart()}>{t('actions.back')}</Button>
   <Button

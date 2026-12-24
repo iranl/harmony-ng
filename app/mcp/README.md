@@ -4,6 +4,25 @@ A standalone, pure-Rust [Model Context Protocol (MCP)](https://modelcontextproto
 
 Let Claude Desktop, Antigravity, Cursor, Codex CLI, or your home-automation agent inspect every room, diagnose health/logs/remotes, run day-to-day controls, and (when explicitly enabled) author activities, devices, button maps, and plugins — **100% locally**, with strict allowlist policies, mDNS identity confirmation, secret redaction, `dry_run` previews, and JSONL audit logging.
 
+## Quick start (`hng-mcp init`)
+
+Run the built-in setup wizard to discover Hubs on mDNS, generate a validated `hng-mcp.json`, and print ready-to-paste client snippets:
+
+```sh
+hng-mcp init --preset daily --output hng-mcp.json --http
+```
+
+Available presets:
+- `read-only` — diagnostics and live context only (no mutating tools exposed)
+- `daily` — adds `daily_controls: true` + `--enable-controls` + `--audit-log`
+- `admin` — adds `daily_controls: true`, `admin: true`, `--enable-controls`, `--enable-admin`, and `--audit-log`
+
+Add Hubs manually when multicast is unavailable:
+
+```sh
+hng-mcp init --no-discover --hub living=192.168.1.50:20140101120000-000001 --preset daily --output hng-mcp.json
+```
+
 See [`hng-mcp.example.json`](hng-mcp.example.json) for a multi-Hub example showing read-only, granular per-device allowlists, `daily_controls`, and `admin`.
 
 ## CLI flags
@@ -11,6 +30,8 @@ See [`hng-mcp.example.json`](hng-mcp.example.json) for a multi-Hub example showi
 ```text
 hng-mcp [--config PATH] [--enable-controls] [--enable-admin] [--audit-log PATH]
         [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
+hng-mcp init [--output PATH] [--preset read-only|daily|admin] [--hub ALIAS=IP:UNIT_ID]...
+             [--token-env VAR] [--no-discover] [--http] [--force] [--help]
 hng-mcp --discover
 hng-mcp --version
 ```
@@ -21,9 +42,9 @@ hng-mcp --version
 - `--http [ADDR]` — serves MCP Streamable HTTP at `http://ADDR/mcp` (default `127.0.0.1:8790`).
 - `--allow-lan` — allows binding a private LAN address; requires `HNG_MCP_HTTP_TOKEN` (32+ printable ASCII chars). **Security warning:** combining `--http --allow-lan --enable-admin` exposes destructive deletes and remote-config writes to anyone on the LAN who has `HNG_MCP_HTTP_TOKEN`. Use loopback-only HTTP or stdio unless LAN access is strictly required.
 
-## Tools (45 total across 3 tiers)
+## Tools (46 total across 3 tiers)
 
-### Tier 1 — Read & Diagnostics (18 tools, always available)
+### Tier 1 — Read & Diagnostics (19 tools, always available)
 | Tool | Description |
 | --- | --- |
 | `harmony_hubs` | Enrolled Hub aliases and effective three-tier permissions (no network traffic). |
@@ -44,6 +65,7 @@ hng-mcp --version
 | `harmony_bt_remote_mapping` | Sanitized B25 Bluetooth remote key mappings (omits `bdaddr`). |
 | `harmony_virtual_remote_layout` | WebUI / Companion virtual remote keypad layout JSON. |
 | `harmony_backup_summary` | Redacted config size, flash storage, and device/activity/plugin counts (never exports secrets). |
+| `harmony_events` | Live sanitized WebSocket (`/ws`) push event capture & ring-buffer viewer (`wait_ms=0` for buffer only). |
 
 ### Tier 2 — Day-to-Day Controls (14 tools, require `--enable-controls` + per-Hub grant)
 Every Tier 2 tool supports `dry_run: true` to validate and preview without executing.
@@ -83,6 +105,29 @@ Every Tier 3 tool supports `dry_run: true`.
 | `harmony_save_bt_remote_mapping` | Save B25 Bluetooth remote key mappings (`< 256 KB`; `bdaddr` changes rejected). |
 | `harmony_save_virtual_remote_layout` | Save WebUI / Companion virtual remote keypad layout JSON (`< 256 KB`). |
 | `harmony_commands_batch` | Atomically batch-import commands into a device (`<= 64 KB`, secret keys rejected). |
+
+## MCP Resources & Templates
+
+- `harmony://hubs`
+- `harmony://hub/{alias}/status`
+- `harmony://hub/{alias}/activities`
+- `harmony://hub/{alias}/devices`
+- `harmony://hub/{alias}/devices/{device_id}/commands`
+- `harmony://hub/{alias}/remotes`
+- `harmony://hub/{alias}/remotes/{slot}/mapping`
+- `harmony://hub/{alias}/health`
+- `harmony://hub/{alias}/plugins`
+- `harmony://hub/{alias}/backup-summary`
+- `harmony://hub/{alias}/events`
+
+## MCP Prompts
+
+- `whats-playing` (optional `hub`)
+- `diagnose-hub` (`hub`)
+- `troubleshoot-activity` (`hub`, optional `activity`)
+- `review-button-map` (`hub`, optional `slot`)
+- `plan-activity` (`hub`, `goal`)
+- `daily-control-guide` (optional `hub`)
 
 ## Client setup examples
 

@@ -147,21 +147,39 @@ fn release_verify_reports_an_unreadable_bundle_and_invalid_arguments() {
 }
 
 #[test]
-fn hub_status_returns_the_not_implemented_exit_code() {
+fn hub_status_without_usb_is_not_implemented_yet() {
     hng()
-        .args(["hub", "status", "--usb"])
+        .args(["hub", "status"])
         .assert()
         .code(3)
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("not implemented yet: hub status"));
 }
 
+/// The test machines have no Hub on USB; with one plugged in, the command
+/// reads it and succeeds instead.
+#[test]
+fn hub_status_over_usb_without_a_hub_says_none_was_found() {
+    let output = hng()
+        .args(["--json", "hub", "status", "--usb"])
+        .output()
+        .expect("run hng");
+    if output.status.code() == Some(0) {
+        let value: Value = serde_json::from_slice(&output.stdout).expect("status is JSON");
+        assert!(value["model"].is_string());
+        return;
+    }
+
+    assert_eq!(output.status.code(), Some(6), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "no_hub");
+    assert_eq!(value["exit_code"], 6);
+}
+
 #[test]
 fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
-    let assert = hng()
-        .args(["hub", "status", "--json", "--ip", "192.168.1.10"])
-        .assert()
-        .code(3);
+    let assert = hng().args(["hub", "status", "--json"]).assert().code(3);
     let output = assert.get_output();
 
     assert!(output.stdout.is_empty());
@@ -169,7 +187,25 @@ fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
     let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
     assert_eq!(value["kind"], "not_implemented");
     assert_eq!(value["exit_code"], 3);
-    assert_eq!(value["message"], "hub status at 192.168.1.10");
+    assert!(value["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("hub status without an address"));
+}
+
+// No test reaches a real network address: `--ip` is tested with addresses
+// that fail the check, before any connection.
+#[test]
+fn hub_status_refuses_a_url_or_a_port_as_the_address() {
+    for address in ["http://192.168.1.10", "192.168.1.10:8089", "two words"] {
+        let output = hng()
+            .args(["--json", "hub", "status", "--ip", address])
+            .output()
+            .expect("run hng");
+        assert_eq!(output.status.code(), Some(2), "{address}: {output:?}");
+        let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+        assert_eq!(value["kind"], "invalid_arguments");
+    }
 }
 
 #[test]
@@ -346,7 +382,7 @@ mod output_failures {
             .open("/dev/full")
             .expect("open /dev/full");
         let output = hng()
-            .args(["--json", "hub", "status", "--usb"])
+            .args(["--json", "hub", "status"])
             .stderr(Stdio::from(sink))
             .output()
             .expect("run hng");

@@ -8,17 +8,23 @@
     selectedId,
     ariaLabel,
     mark,
+    header,
   }: {
     items: readonly NavigationItem[];
     selectedId: string;
     ariaLabel: string;
     mark?: Snippet;
+    /** Between the mark and the items. */
+    header?: Snippet;
   } = $props();
 </script>
 
 <nav class="nav-rail" aria-label={ariaLabel}>
   {#if mark}
     <div class="nav-rail__mark" aria-hidden="true">{@render mark()}</div>
+  {/if}
+  {#if header}
+    <div class="nav-rail__header">{@render header()}</div>
   {/if}
   <div class="nav-rail__items">
     {#each items as item (item.id)}
@@ -66,6 +72,13 @@
   .nav-rail__mark :global(svg) {
     width: 100%;
     height: 100%;
+  }
+
+  .nav-rail__header {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin: calc(-1 * var(--space-4)) 0 var(--space-4);
   }
 
   .nav-rail__items {

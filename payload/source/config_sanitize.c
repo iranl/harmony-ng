@@ -1,14 +1,18 @@
 #define _GNU_SOURCE
 #include "config_sanitize.h"
 #include "step_value.h"
+#include "step_contract.h"
+#include "ha_command.h"
 #include "config_store.h"
 #include "cJSON.h"
 #include "hw_action.h"
 #include "bt_common.h"
+#include "bt_identity_fields.h"
 #include "json_number.h"
 #include "plugin_mgr.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_icon.h"
 #include "net_device.h"
 #include "ble_adv_payload.h"
 #include "ir_encoder.h"
@@ -829,6 +833,13 @@ static void sanitize_net_device(const cJSON *src, cJSON *cdev, int kind) {
     if (to < NET_TIMEOUT_MIN_MS) to = NET_TIMEOUT_MIN_MS;
     cJSON_AddNumberToObject(cdev, "netTimeoutMs", to);
 
+    if (kind == NET_KIND_TCP) {
+        /* absent means 0 (close at once): only a delay is stored */
+        const cJSON *jcd = cJSON_GetObjectItemCaseSensitive(src, "tcpCloseDelayMs");
+        int cd = cJSON_IsNumber(jcd) ? json_number_int(jcd, 0, NET_CLOSE_DELAY_MAX_MS, 0) : 0;
+        if (cd > 0) cJSON_AddNumberToObject(cdev, "tcpCloseDelayMs", cd);
+        return;
+    }
     if (kind != NET_KIND_HTTP) return;
 
     sanitize_net_headers(src, cdev);
@@ -981,7 +992,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
         "powerOnSequence", "powerOffSequence", NULL
     };
     static const char *const cmd_keys[] = {
-        "name", "label", "transport", "kind", "options", "class", "stateField", "ha", NULL
+        "name", "label", "transport", "kind", "options", "class", "stateField", "range", "ha", NULL
     };
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);
@@ -1405,7 +1416,8 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");
             /* 0x7f: every output (on a Pro jacks 3 to 6 too, issue #827); 1 to 7 keep their outputs */
             int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 0x7f;
-            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0x7f) ? cp_val : 0x7f);
+            /* bit 7 (0x80): "RF remote", the screen remote's own emitter (IR_PORT_REMOTE) */
+            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0xff) ? cp_val : 0x7f);
         }
 
         /* Timings */
@@ -1530,6 +1542,25 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             if (j_btc && cJSON_IsString(j_btc) && j_btc->valuestring) {
                 cJSON_AddStringToObject(cdev, "btTriggerCommandName", j_btc->valuestring);
             }
+
+            /* Identity advertised to this host (bt_identity.c): the default Logitech ids and
+             * "Harmony Keyboard" when missing; a value that cannot be used is left out with a
+             * note, so the default applies instead */
+            const cJSON *j_bvid = cJSON_GetObjectItemCaseSensitive(src_d, "btVendorId");
+            uint16_t bvid = 0;
+            int bvid_rc = hub_bt_identity_json_id(j_bvid, &bvid);
+            if (bvid_rc > 0) cJSON_AddNumberToObject(cdev, "btVendorId", bvid);
+            else if (bvid_rc < 0) fprintf(stderr, "[!] Config: device %s: btVendorId is not a number 0 to 65535 or a 0x... string, left out\n", id_str);
+            const cJSON *j_bpid = cJSON_GetObjectItemCaseSensitive(src_d, "btProductId");
+            uint16_t bpid = 0;
+            int bpid_rc = hub_bt_identity_json_id(j_bpid, &bpid);
+            if (bpid_rc > 0) cJSON_AddNumberToObject(cdev, "btProductId", bpid);
+            else if (bpid_rc < 0) fprintf(stderr, "[!] Config: device %s: btProductId is not a number 0 to 65535 or a 0x... string, left out\n", id_str);
+            const cJSON *j_bname = cJSON_GetObjectItemCaseSensitive(src_d, "btName");
+            char bname[HUB_BT_IDENTITY_NAME_MAX] = "";
+            int bname_rc = hub_bt_identity_json_name(j_bname, bname, sizeof(bname));
+            if (bname_rc > 0) cJSON_AddStringToObject(cdev, "btName", bname);
+            else if (bname_rc < 0) fprintf(stderr, "[!] Config: device %s: btName is not 1 to 63 printable characters, left out\n", id_str);
         }
 
         /* MQTT */
@@ -1662,6 +1693,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     changed = 1;
                 }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
+                /* what the activity machine may do with it (design section 6), over its name's class */
+                const char *cls = ha_command_class_id(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "class")));
+                if (cls) cJSON_AddStringToObject(ccmd, "class", cls);
 
                 if (device_command_is_macro(c)) {
                     cJSON_AddStringToObject(ccmd, "keyCode", "");
@@ -1672,6 +1706,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
                         cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
                     }
+                    cmd_icon_copy(ccmd, c);
                     const cJSON *ms = cJSON_GetObjectItemCaseSensitive(c, "macroSteps");
                     if (cJSON_IsArray(ms)) cJSON_AddItemToObject(ccmd, "macroSteps", cJSON_Duplicate(ms, 1));
                     cJSON_AddItemToArray(clean_cmds, ccmd);
@@ -1688,6 +1723,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                         if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
                             cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
                         }
+                        cmd_icon_copy(ccmd, c);
                         cJSON_AddItemToArray(clean_cmds, ccmd);
                         continue;
                     }
@@ -1738,10 +1774,10 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                 }
 
                 if (ir_alt || cmd_ir) {
-                    /* a command's own port mask 1..0x7f (Emitter Port); none: the device's controlPort */
+                    /* a command's own port mask 1..0xff (Emitter Port, 0x80: RF remote); none: the device's controlPort */
                     cJSON *cp_item = cJSON_GetObjectItemCaseSensitive(c, "port");
-                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x80, 0) : 0;
-                    if (port_val >= 1 && port_val <= 0x7f) cJSON_AddNumberToObject(ccmd, "port", port_val);
+                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x100, 0) : 0;
+                    if (port_val >= 1 && port_val <= 0xff) cJSON_AddNumberToObject(ccmd, "port", port_val); /* 0x80: RF remote */
 
                     cJSON *crep = cJSON_GetObjectItemCaseSensitive(c, "repeats");
                     int rep_val = (crep && cJSON_IsNumber(crep)) ? json_number_int(crep, -1, 256, 3) : 3;
@@ -1759,6 +1795,7 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     }
                 }
                 cmd_range_copy(ccmd, c);
+                cmd_icon_copy(ccmd, c);
                 if (cmd_net && !(cmacro && cJSON_IsTrue(cmacro))) sanitize_net_command(c, ccmd, cmd_net, cmd_name);
 
                 cJSON_AddItemToArray(clean_cmds, ccmd);
@@ -1833,7 +1870,8 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
 }
 
 /* Sanitize activity step arrays (PowerOn/PowerOff sequences, startSequence, stopSequence):
- * 1. Validate fields against canonical schema (type, command, deviceId, delay, order)
+ * 1. Validate fields against canonical schema (type, command, deviceId, delay, order), and keep the
+ *    step contract (complete, on_fail, verify: step_contract.h) for the save's check
  * 2. Prune invalid steps without command or delay
  * 3. Normalize step types to 'Command', 'Delay', 'Switched', 'BTCommand'
  */
@@ -1885,6 +1923,7 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "Switched");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", 0);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
             continue;
         }
@@ -1896,6 +1935,7 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", delay_val > 0 ? delay_val : 1000);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
             continue;
         }
@@ -1941,6 +1981,7 @@ void sanitize_activity_steps(cJSON *steps) {
                             strlen(step_val->valuestring) <= STEP_VALUE_MAX - 2);
                 cJSON_AddItemToObject(clean_step, "value", fits ? cJSON_Duplicate(step_val, 1) : cJSON_CreateFalse());
             }
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
         }
     }

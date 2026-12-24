@@ -30,7 +30,11 @@ void rf_query_device_info(void);
 void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
+/* Zeroes the radio's stored Hub pipes (0x20, 0x30) and asks for pipe 0x20 back; while the
+ * answer still names a Hub, rf_note_pipe20_reply() clears again, twice at most */
 void cc2544_clear_bonding(void);
+/* RF receive thread: a pipe 0x20 reply (11 FF 83 B5 20 ...), Hub address at addr */
+void rf_note_pipe20_reply(const uint8_t addr[4]);
 /* The radio reports the Hub this remote was last unpaired from, and nothing paired it since */
 bool rf_hub_addr_is_stale(const uint8_t addr[4]);
 /* A pairing was accepted or a Hub frame came in: no address is stale any more. Not on a link
@@ -43,12 +47,26 @@ void send_version_report_rf(void);
 /* The remote's factory unit id (mfg partition), read once at start; empty when unreadable */
 extern char g_remote_unit_id[32];
 extern uint8_t g_remote_skin_id;   /* "skin" record of the mfg partition, 0 when missing */
+/* Settings and key hints name the two capacitive keys under the screen as printed: Activities and
+ * Devices on the Elite family (the stock UI's "hops" layout, docs/HARMONY_RF_PROTOCOL.md), also
+ * when the skin is unreadable; a star and a house on the others. The star and house are documented
+ * for the Ultimate (2013, docs/FIRST_INSTALL_REMOTE.md) and a Touch owner calls it the home button
+ * (#463); for the Ultimate One and Ultimate Home they follow the stock UI's "juniper" layout. The
+ * Pro 2400 is counted with the Elite by its hardware family, not checked on one. */
+static inline bool remote_keys_activities_devices(void) {
+    return g_remote_skin_id == 0 || g_remote_skin_id == RF_SKIN_ELITE || g_remote_skin_id == RF_SKIN_950 ||
+           g_remote_skin_id == RF_SKIN_PRO_2400;
+}
 /* RF_MSG_UNIT_ID with g_remote_unit_id; sent after every version report */
 void send_unit_id_rf(void);
 void send_remote_config_backup_rf(void);
 void rf_send_activity_start(const char *act_id);
+/* RF_MSG_ACTIVITY_REQUEST with its flags byte (RF_ACT_REQ_RESTART: restart the running activity, RF_ACT_REQ_RESEND_OFF: power offs again while off, #534) */
+void rf_send_activity_request(const char *act_id, uint8_t flags);
 void rf_send_help_request(const char *act_id);
 void rf_send_help_answer(const char *dev_id, bool on);
+/* RF_MSG_FIX_REQUEST: op RF_FIX_*, dev_id "" for the list; nr names the request */
+void rf_send_fix_request(uint8_t op, const char *act_id, const char *dev_id, uint8_t nr);
 /* Sleep Timer: minutes 1..240 start it, 0 cancels it, RF_SLEEP_QUERY asks for the state */
 void rf_send_sleep_request(const char *act_id, uint16_t minutes);
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label);

@@ -3,7 +3,9 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include "remote_plugin.h"
 #include "mono_cond.h"
+#include "remote_ir.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -234,28 +236,85 @@ void rf_forget_unpaired_hub(void) {
     memset(s_unpaired_hub_addr, 0, sizeof(s_unpaired_hub_addr));
 }
 
+static void rf_write_logged(const uint8_t *pkt, size_t len, const char *what) {
+    if (write(g_rf_fd, pkt, len) < 0)
+        printf("[-] RF clear: %s write failed: %s\n", what, strerror(errno));
+}
+
+/* Clears still to check: set by cc2544_clear_bonding(), counted down by rf_note_pipe20_reply() */
+static int s_clear_checks;
+/* The Hub the clear takes out (0: not known); only that address in a reply means it did not take */
+static uint8_t s_clear_hub[4];
+
+/* The CC2544 has no unpair command (its 80 B2 takes only 01, start pairing). The pipes are NV
+ * records written in test mode (80 D0 01): 82 B5 20 / 82 B5 30 with zeros, then 80 D0 00 reloads
+ * them. The radio answers each write (10 FF 82 B5 2n 00 00). A write that did not reach it left
+ * the old Hub in place: the next pairing failed with 10 FF 8F 80 B2 04 for 30 s, and the old
+ * link came back after it. So pipe 0x20 is read back after each clear. */
+static void cc2544_clear_once(void) {
+    static const uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
+    static const uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
+    static const uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
+    static const uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
+    static const uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+
+    pthread_mutex_lock(&g_rf_write_mutex);
+    rf_write_logged(enter_test, sizeof(enter_test), "test mode on");
+    usleep(50000);
+    rf_write_logged(clr_pipe20, sizeof(clr_pipe20), "pipe 0x20");
+    usleep(50000);
+    rf_write_logged(clr_pipe30, sizeof(clr_pipe30), "pipe 0x30");
+    usleep(50000);
+    rf_write_logged(exit_test, sizeof(exit_test), "test mode off");
+    usleep(50000);
+    rf_write_logged(q_hub, sizeof(q_hub), "pipe 0x20 read");
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
-    pthread_mutex_lock(&g_rf_write_mutex);
+    memcpy(s_clear_hub, g_paired_hub_addr, sizeof(s_clear_hub));
+    __atomic_store_n(&s_clear_checks, 3, __ATOMIC_SEQ_CST);
+    cc2544_clear_once();
+}
 
-    uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
-    if (write(g_rf_fd, enter_test, sizeof(enter_test)) < 0) {}
-    usleep(50000);
+static void *clear_again_worker(void *arg) {
+    (void)arg;
+    cc2544_clear_once();
+    return NULL;
+}
 
-    uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
-    if (write(g_rf_fd, clr_pipe20, sizeof(clr_pipe20)) < 0) {}
-    usleep(50000);
-
-    uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
-    if (write(g_rf_fd, clr_pipe30, sizeof(clr_pipe30)) < 0) {}
-    usleep(50000);
-
-    uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
-    if (write(g_rf_fd, exit_test, sizeof(exit_test)) < 0) {}
-    usleep(50000);
-
-    pthread_mutex_unlock(&g_rf_write_mutex);
+void rf_note_pipe20_reply(const uint8_t addr[4]) {
+    int left = __atomic_load_n(&s_clear_checks, __ATOMIC_SEQ_CST);
+    if (left <= 0) return;
+    if (!(addr[0] | addr[1] | addr[2] | addr[3])) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        printf("[+] CC2544 stored pipes cleared (read back)\n");
+        return;
+    }
+    /* a pairing since, or another Hub: a new pairing, nothing to clear */
+    if (g_pairing_state == 1 || g_pairing_state == 2 || memcmp(addr, s_clear_hub, 4) != 0) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        return;
+    }
+    left = __atomic_sub_fetch(&s_clear_checks, 1, __ATOMIC_SEQ_CST);
+    if (left <= 0 || g_rf_fd < 0) {
+        printf("[-] CC2544 still holds Hub %02X%02X%02X%02X after 3 clears\n", addr[0], addr[1], addr[2], addr[3]);
+        return;
+    }
+    printf("[*] CC2544 still holds Hub %02X%02X%02X%02X after a clear: clearing again\n", addr[0], addr[1], addr[2], addr[3]);
+    /* not on the receive thread, which calls this: the clear takes 200 ms */
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    if (pthread_create(&th, &attr, clear_again_worker, NULL) != 0) {
+        printf("[-] CC2544 clear not repeated: no thread\n");
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+    }
+    pthread_attr_destroy(&attr);
 }
 
 void rf_perform_unpair_cleanup(bool notify_hub) {
@@ -316,14 +375,23 @@ static int s_key_ack_init = 0;
 static bool s_key_ack_waiting = false;
 static uint8_t s_key_ack_seq = 0;
 static bool s_key_ack_got = false;
+/* The retry of a key frame is not waited for: its acknowledgement only ends the send indicator */
+static bool s_key_ack_retry = false;
 
 void remote_rf_note_key_ack(uint8_t seq) {
+    bool retry_acked = false;
     pthread_mutex_lock(&s_key_ack_lock);
     if (s_key_ack_waiting && seq == s_key_ack_seq) {
         s_key_ack_got = true;
         pthread_cond_signal(&s_key_ack_cv);
+        if (s_key_ack_retry) {
+            retry_acked = true;
+            s_key_ack_retry = false;
+            s_key_ack_waiting = false;
+        }
     }
     pthread_mutex_unlock(&s_key_ack_lock);
+    if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
 void rf_send_button_event(uint16_t key_code, int value) {
@@ -354,33 +422,50 @@ void rf_send_button_event(uint16_t key_code, int value) {
     static pthread_mutex_t s_key_lock = PTHREAD_MUTEX_INITIALIZER;
 
     static uint8_t s_key_counter = 0;
+    /* a key the IR config binds goes out from the remote's emitter now; the frame tells the Hub
+     * (RF_FLAG_IR_SENT), which then sends only its own outputs of the command */
+    uint8_t ir_flags = remote_ir_key(key_code, value);
     bool want_ack = g_key_ack_enabled && g_rf_link_connected && (value == 1 || value == 0);
     pthread_mutex_lock(&s_key_lock);
     s_key_counter = rf_key_counter_next(s_key_counter);
     uint8_t counter = s_key_counter;
     payload[RF_KEY_COUNTER_OFF] = counter;
     uint8_t seq = ++g_tx_seq;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, want_ack ? RF_FLAG_ACK_REQ : 0, payload, sizeof(payload));
+    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, (uint8_t)((want_ack ? RF_FLAG_ACK_REQ : 0) | ir_flags),
+                   payload, sizeof(payload));
     if (want_ack) {
         pthread_mutex_lock(&s_key_ack_lock);
         if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
         s_key_ack_seq = seq;
         s_key_ack_got = false;
+        s_key_ack_retry = false;
         s_key_ack_waiting = true;
         pthread_mutex_unlock(&s_key_ack_lock);
     }
+    /* The bars light now; the UI loop draws them, the frame doesn't wait for that */
+    link_tx_sent(value, want_ack, get_monotonic_ms());
     rf_send_frame(&f);
     if (want_ack) {
         pthread_mutex_lock(&s_key_ack_lock);
-        struct timespec dl = mono_deadline(45);
+        struct timespec dl = mono_deadline(LINK_TX_ACK_MS);
         while (!s_key_ack_got) {
             if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
         }
         bool got = s_key_ack_got;
-        s_key_ack_waiting = false;
+        /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
+           A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
+           resets it; harmless, as only an ACK with this frame's seq matches. */
+        s_key_ack_waiting = !got;
+        s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);
-        if (!got) {
+        if (got) {
+            link_tx_acked(get_monotonic_ms());
+        } else {
             rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+            /* the retry's wait starts once it is out: rf_send_frame() can wait for the write lock
+               (a sync or OTA chunk). An ACK that came during the send already ended the wait, and
+               this does nothing then. */
+            link_tx_ack_retry(get_monotonic_ms());
         }
     }
     pthread_mutex_unlock(&s_key_lock);
@@ -390,17 +475,23 @@ void rf_send_button_event(uint16_t key_code, int value) {
            counter);
 }
 
-void rf_send_activity_start(const char *act_id) {
+void rf_send_activity_request(const char *act_id, uint8_t flags) {
     if (g_rf_fd < 0) return;
 
     rf_frame_t f;
     uint8_t payload[25] = {0};
     strncpy((char *)payload, act_id, 12);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, 12);
+    payload[RF_ACT_REQ_FLAGS_OFF] = flags;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_ACTIVITY_REQUEST, ++g_tx_seq, 0, payload, RF_ACT_REQ_FLAGS_OFF + 1);
 
     rf_send_frame(&f);
 
-    printf("[*] RF TX ACTIVITY_REQUEST: %s\n", act_id);
+    printf("[*] RF TX ACTIVITY_REQUEST: %s%s\n", act_id,
+           (flags & RF_ACT_REQ_RESTART) ? " (restart)" : (flags & RF_ACT_REQ_RESEND_OFF) ? " (resend off)" : "");
+}
+
+void rf_send_activity_start(const char *act_id) {
+    rf_send_activity_request(act_id, 0);
 }
 
 void rf_send_help_request(const char *act_id) {
@@ -424,6 +515,19 @@ void rf_send_help_answer(const char *dev_id, bool on) {
     printf("[*] RF TX HELP_ANSWER: %s is %s\n", dev_id, on ? "on" : "off");
 }
 
+void rf_send_fix_request(uint8_t op, const char *act_id, const char *dev_id, uint8_t nr) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = op;
+    strncpy((char *)&payload[1], act_id, 12);
+    strncpy((char *)&payload[13], dev_id, 8);
+    payload[21] = nr;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_FIX_REQUEST, ++g_tx_seq, 0, payload, 22);
+    rf_send_frame(&f);
+    printf("[*] RF TX FIX_REQUEST: op=%u act=%s dev=%s nr=%u\n", op, act_id, dev_id, nr);
+}
+
 void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -445,7 +549,15 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     payload[10] = btn_idx;
     strncpy((char *)&payload[11], label, 12);
     payload[23] = cmd_flags;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, 0x01, payload, sizeof(payload));
+    int ir_value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
+                   (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
+    uint8_t ir_flags = remote_ir_screen_button(act_id, btn_idx, (cmd_flags & RF_CMD_FLAG_FAVORITE) != 0, ir_value);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, (uint8_t)(0x01 | ir_flags), payload,
+                   sizeof(payload));
+    /* Flag 0x01 here only says that payload[23] holds the command flags: the Hub sends no ACK */
+    int value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
+                (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
+    link_tx_sent(value, false, get_monotonic_ms());
     rf_send_frame(&f);
     printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
            (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);
@@ -608,7 +720,8 @@ void send_remote_config_backup_rf(void) {
     payload[19] = (uint8_t)(g_language & 0xFF);
     payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
-    payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
+    payload[22] = (uint8_t)(g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY
+                            : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
                             (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
@@ -698,10 +811,19 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
+    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, Home Assistant devices, the
+     * long-press pulse, and IR sending and learning (remote_ir.h, set at run time); payload[9]:
+     * RF_CAP9_*; payload[10]: the remote plugin (app) API, payload[11]: the theme package API (0 on
+     * the stock kernel).
+     * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER;
+    payload[10] = remote_plugin_api_version();
+    payload[11] = remote_theme_api_version();
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
-           payload[6]);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,
+           g_config_version, payload[6], payload[9]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

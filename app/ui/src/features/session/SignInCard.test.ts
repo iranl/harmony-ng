@@ -54,4 +54,34 @@ describe('SignInCard', () => {
 
     expect(signIn).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a button per single sign-on provider', async () => {
+    const providers = vi.fn(async () => [
+      { id: 'oidc', label: 'Keycloak', login_url: '/api/auth/oidc/login' },
+    ]);
+    render(SignInCard, { session: { signIn: vi.fn(), providers, ssoFailure: null } });
+
+    const link = await screen.findByRole('link', { name: 'Keycloak' });
+
+    expect(link).toHaveAttribute('href', '/api/auth/oidc/login');
+    expect(screen.getByText('or')).toBeInTheDocument();
+  });
+
+  it('shows no single sign-on without providers', async () => {
+    const providers = vi.fn(async () => []);
+    render(SignInCard, { session: { signIn: vi.fn(), providers, ssoFailure: null } });
+
+    await Promise.resolve();
+
+    expect(providers).toHaveBeenCalled();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('shows the reason a single sign-on came back refused', () => {
+    render(SignInCard, {
+      session: { signIn: vi.fn(), ssoFailure: { reason: 'sso', code: 'no_role' } },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account has no role on this Hub.');
+  });
 });

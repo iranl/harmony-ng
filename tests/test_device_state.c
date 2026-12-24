@@ -452,6 +452,22 @@ static void test_probe(void) {
     ds_probe_result_locked(g, 1, 261000);
     ds_probe_result_locked(g, 0, 271000);
     CHECK(e->power == DS_P_ON, "failures not in a row never give off");
+    /* what the machine compares with its last power command: a round counts from its start */
+    device_view_t v;
+    CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 261000 && v.known_source && !v.link,
+          "on since the last success, not the failure after it");
+    g_round_ms = 279500;
+    ds_probe_result_locked(g, 0, 281500);
+    CHECK((device_state_view("3", &v), v.power) == 0 && v.read_ms == 271000,
+          "off since the first of the two failed rounds");
+    g_round_ms = 289500;
+    ds_probe_result_locked(g, 0, 291500);
+    CHECK((device_state_view("3", &v), v.power) == 0 && v.read_ms == 279500, "then since the round before the last one");
+    g_round_ms = 299500;
+    ds_probe_result_locked(g, 1, 301500);
+    CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 299500, "on since the start of its round");
+    g_round_ms = 0;
+    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source, "a device without a state source: not known");
     ds_resolve_result_locked(g, -1, 0, 280000, 580000);
     CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
     clear_log();
@@ -530,8 +546,12 @@ static void test_entries_and_events(void) {
     o = one("5", 300000, WALL);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
-          "ha entry: the five display fields as null; since in Hub clock seconds");
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "color_temp")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
+          "ha entry: the display fields as null; since in Hub clock seconds");
     cJSON_Delete(o);
     unsigned g = ent("3")->gen;
     ds_probe_result_locked(g, 1, 300500);
@@ -934,6 +954,27 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_light_colour(void) {
+    printf("[-] 13.4 a light's white and colour\n");
+    reset_reporter();
+    load(DEVS4, 5990000);
+    take(5990000, WALL);
+#define LIGHT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, LIGHT(", \"color_temp\": 0.25"), 6000000) == 200 && strcmp(field_str("2", "color_temp"), "0.25") == 0 &&
+          strcmp(field_str("2", "hue"), "null") == 0, "a light in white: its hue is null");
+    const char *ev = take(6000000, WALL);
+    CHECK(strstr(ev, "\"color_temp\":0.25") && strstr(ev, "\"hue\":null"), "both are in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, LIGHT(", \"color_temp\": 0.25"), 6002000) == 200 && !ent("2")->dirty, "the same white: no event");
+    CHECK(rep(300, 3, LIGHT(", \"color_temp\": 0.5"), 6004000) == 200 && ent("2")->dirty, "another white: an event");
+    take(6004000, WALL);
+    CHECK(rep(300, 4, LIGHT(", \"color_temp\": null, \"hue\": 1"), 6006000) == 200 && ent("2")->dirty &&
+          strcmp(field_str("2", "color_temp"), "null") == 0 && strcmp(field_str("2", "hue"), "1") == 0, "in colour: its white is null");
+    take(6006000, WALL);
+    CHECK(rep(300, 5, LIGHT(", \"hue\": 0.3"), 6008000) == 200 && ent("2")->dirty && ent("2")->since_ms == since,
+          "another colour: an event, since stays");
+}
+
 static void test_report_stale_before_tick(void) {
     printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
     reset_reporter();
@@ -1139,6 +1180,8 @@ static void test_report_rejections(void) {
         { "\"available\": true, \"power\": \"on\", \"volume\": -0.01", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"volume\": \"0.5\"", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"color_temp\": 2700", "color_temp must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"hue\": -0.1", "hue must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
         { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
         { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
@@ -1294,6 +1337,209 @@ static void test_input_dropped(void) {
     reset_reporter();
 }
 
+static void test_report_media(void) {
+    printf("[-] 13.4 media metadata fields (device_state_media)\n");
+    reset_reporter();
+    long long now = 97000000;
+    load(DEVS4, now);
+    take(now, WALL);
+    now += 1000;
+    char ok127[128], bad128[129];
+    memset(ok127, 't', 127); ok127[127] = '\0';
+    memset(bad128, 't', 128); bad128[128] = '\0';
+    char st[1024];
+    snprintf(st, sizeof(st),
+             "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+             " \"title\": \"%s\", \"artist\": \"Caf\\u00e9 Artist\", \"album\": \"Live\","
+             " \"elapsed\": 42, \"duration\": 2147483647}]", ok127);
+    int c = rep(500, 1, st, now);
+    CHECK(c == 200 && strcmp(s_ans, "{\"ok\":true,\"accepted\":1,\"rejected\":[]}") == 0,
+          "valid media fields including 127-byte title and INT32_MAX duration (%s)", s_ans);
+    ds_entry_t *e = ent("1");
+    CHECK(e && e->media && (e->rep.set & (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION)) ==
+          (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION) &&
+          strlen(e->media->title) == 127 && strcmp(e->media->artist, "Caf\xc3\xa9 Artist") == 0 &&
+          strcmp(e->media->album, "Live") == 0 && e->rep.elapsed == 42 && e->rep.duration == 2147483647,
+          "all five media fields stored");
+    cJSON *o = one("1", now, WALL);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsed")) == 42 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsedAt")) == (double)WALL * 1000.0 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "duration")) == 2147483647,
+          "entry_json emits elapsed, elapsedAt and duration");
+    cJSON_Delete(o);
+    o = one("1", now, 0);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "elapsedAt")), "elapsedAt is null when Hub clock unset");
+    cJSON_Delete(o);
+    const char *ev = take(now, WALL);
+    CHECK(strstr(ev, "\"duration\":2147483647") && strstr(ev, "\"album\":\"Live\"") &&
+          strstr(ev, "\"elapsedAt\":"),
+          "event prints duration as plain integer digits and elapsedAt (%s)", ev);
+    long long since0 = e->since_ms;
+
+    /* changing each media field emits an event without moving since (rule 8) */
+    now += 2000;
+    CHECK(rep(500, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Caf\\u00e9 Artist\", \"album\": \"Live\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "title change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Live\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "artist change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 42, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "album change marks dirty without moving since");
+    take(now, WALL);
+
+    now += 2000;
+    CHECK(rep(500, 5, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 99, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "elapsed jump > 2 s marks dirty without moving since");
+    take(now, WALL);
+
+    /* smooth elapsed progression while playing emits NO event, updates GET and elapsedAt */
+    now += 1000;
+    CHECK(rep(500, 6, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          !e->dirty && e->rep.elapsed == 100, "smooth elapsed +1s leaves entry clean");
+    CHECK(strcmp(take(now, WALL + 1), "") == 0, "smooth elapsed emits no event");
+    o = one("1", now, WALL + 1);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsed")) == 100 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "elapsedAt")) == (double)(WALL + 1) * 1000.0,
+          "GET sees updated elapsed and elapsedAt");
+    cJSON_Delete(o);
+
+    /* reload keeps media ownership intact */
+    load(DEVS4, now);
+    e = ent("1");
+    CHECK(e && e->media && strcmp(e->media->title, "Song 2") == 0 && e->rep.elapsed == 100,
+          "reload preserves media pointer and elapsed");
+
+    /* stall correction (> 2 s drift from extrapolated playing position) emits event */
+    now += 5000;
+    CHECK(rep(500, 7, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty, "stall > 2 s behind extrapolated position marks dirty");
+    take(now, WALL + 6);
+
+    /* paused steady elapsed sends no event */
+    now += 2000;
+    CHECK(rep(500, 8, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"paused\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          e->dirty, "playing -> paused marks dirty");
+    take(now, WALL + 8);
+    now += 5000;
+    CHECK(rep(500, 9, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"paused\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 100, \"duration\": 2147483647}]", now) == 200 &&
+          !e->dirty, "paused steady elapsed leaves entry clean");
+
+    now += 2000;
+    CHECK(rep(500, 10, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"playing\": \"playing\","
+                      " \"title\": \"Song 2\", \"artist\": \"Other\", \"album\": \"Album 2\","
+                      " \"elapsed\": 99, \"duration\": 120}]", now) == 200 &&
+          e->dirty && e->since_ms == since0, "duration change marks dirty without moving since");
+    take(now, WALL + 15);
+
+    /* -0.0 elapsed, elapsed with duration null, and elapsed > duration are allowed */
+    now += 2000;
+    CHECK(rep(500, 11, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\","
+                      " \"elapsed\": -0.0, \"duration\": null}]", now) == 200 &&
+          e->rep.elapsed == 0 && !(e->rep.set & DS_F_DURATION) && !(e->rep.set & DS_F_TITLE) && !e->media,
+          "elapsed -0.0 -> 0, null duration allowed, omitted title cleared and media freed");
+    now += 2000;
+    CHECK(rep(500, 12, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\","
+                      " \"elapsed\": 121, \"duration\": 120}]", now) == 200 &&
+          e->rep.elapsed == 121 && e->rep.duration == 120,
+          "elapsed > duration allowed");
+    /* rule 3 clears media fields */
+    ds_tick_locked(now + DS_REPORT_STALE_MS);
+    CHECK(is_unknown("1") && !(e->rep.set & (DS_F_TITLE | DS_F_ARTIST | DS_F_ALBUM | DS_F_ELAPSED | DS_F_DURATION)) &&
+          !e->media && e->elapsed_ms == 0,
+          "90 s expiry clears all media fields, frees media and clears elapsed_ms");
+    o = one("1", now + DS_REPORT_STALE_MS, WALL + 20);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "elapsedAt")), "elapsedAt null after expiry");
+    cJSON_Delete(o);
+
+    /* rejections */
+    now += DS_REPORT_STALE_MS + 1000;
+    static const char *const bad_media[][2] = {
+        { "\"title\": \"Caf\xc3\"", "title must be UTF-8 text without control characters" },
+        { "\"artist\": \"\xc2\x85\"", "artist must be UTF-8 text without control characters" },
+        { "\"album\": \"a\\u0001b\"", "album must be UTF-8 text without control characters" },
+        { "\"title\": 5", "title must be a string of at most 127 bytes, or null" },
+        { "\"artist\": true", "artist must be a string of at most 127 bytes, or null" },
+        { "\"album\": []", "album must be a string of at most 127 bytes, or null" },
+        { "\"elapsed\": -1", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": 12.5", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": 2147483648", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"elapsed\": \"10\"", "elapsed must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": -1", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": 1.5", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": 2147483648", "duration must be an integer from 0 to 2147483647, or null" },
+        { "\"duration\": \"120\"", "duration must be an integer from 0 to 2147483647, or null" },
+    };
+    long long seq = 1;
+    for (size_t i = 0; i < sizeof(bad_media) / sizeof(bad_media[0]); i++) {
+        char buf[512];
+        snprintf(buf, sizeof(buf), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", %s}]", bad_media[i][0]);
+        c = rep(501, seq++, buf, now);
+        char want[200];
+        snprintf(want, sizeof(want), "\"rejected\":[{\"device\":\"1\",\"error\":\"%s\"}]", bad_media[i][1]);
+        CHECK(c == 200 && strstr(s_ans, want) && strstr(s_ans, "\"accepted\":0"),
+              "media reject %u (%s)", (unsigned)i, s_ans);
+        now += 1000;
+    }
+    char len_buf[512];
+    static const char *const len_fields[] = { "title", "artist", "album" };
+    for (int i = 0; i < 3; i++) {
+        snprintf(len_buf, sizeof(len_buf),
+                 "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"%s\": \"%s\"}]",
+                 len_fields[i], bad128);
+        c = rep(501, seq++, len_buf, now);
+        char want[200];
+        snprintf(want, sizeof(want), "\"error\":\"%s must be a string of at most 127 bytes, or null\"", len_fields[i]);
+        CHECK(c == 200 && strstr(s_ans, want), "128-byte %s rejected (%s)", len_fields[i], s_ans);
+        now += 1000;
+    }
+
+    /* probe entry never exposes media fields */
+    o = one("3", now, WALL);
+    CHECK(!cJSON_GetObjectItem(o, "title") && !cJSON_GetObjectItem(o, "artist") &&
+          !cJSON_GetObjectItem(o, "album") && !cJSON_GetObjectItem(o, "elapsed") &&
+          !cJSON_GetObjectItem(o, "duration"), "probe entry omits media fields");
+    cJSON_Delete(o);
+
+    /* plugin state datagram accepts media fields too */
+    cJSON *ans = NULL;
+    cJSON *pr = cJSON_Parse("{\"reporter\":\"roku\",\"session\":1,\"seq\":1,"
+                            "\"states\":[{\"device\":\"6\",\"available\":true,\"power\":\"on\","
+                            "\"playing\":\"playing\",\"title\":\"Ep 1\",\"artist\":\"Cast\","
+                            "\"album\":\"Season 1\",\"elapsed\":15,\"duration\":1800}]}");
+    CHECK(ds_report(pr, DEVICE_STATE_SENDER_PLUGIN, now, &ans) == 200 &&
+          cJSON_GetObjectItemCaseSensitive(ans, "accepted")->valueint == 1,
+          "plugin report accepts media fields");
+    cJSON_Delete(ans);
+    cJSON_Delete(pr);
+    CHECK(strcmp(field_str("6", "title"), "Ep 1") == 0 && strcmp(field_str("6", "artist"), "Cast") == 0 &&
+          strcmp(field_str("6", "album"), "Season 1") == 0 && strcmp(field_str("6", "elapsed"), "15") == 0 &&
+          strcmp(field_str("6", "duration"), "1800") == 0, "plugin media fields read back");
+    /* removing devices frees any heap media allocations */
+    load("{\"devices\":[]}", now + 1000);
+    reset_reporter();
+}
+
 static void test_plugin_reports(void) {
     printf("[-] 13.4 / 1.5 plugin state reports\n");
     long long now = 90000000;
@@ -1351,6 +1597,166 @@ static void test_plugin_reports(void) {
           "plugin device expires to unknown after 90 s");
 }
 
+static int s_changed;
+static void on_changed(void) { s_changed++; }
+static int view_is(const char *id, int power, const char *input) {
+    device_view_t v;
+    device_state_view(id, &v);
+    return v.power == power && strcmp(v.input, input) == 0;
+}
+
+/* The state as the activity machine reads it (docs/ACTIVITY_FSM_DESIGN.md 5.3): the rule itself is
+ * tested in test_state_rule.c, here that every way a value and a command come in feeds it */
+static void test_view(void) {
+    printf("[-] what the activity machine may use\n");
+    long long t = mono_ms();
+    device_view_t v;
+    reset_reporter();
+    load("{\"devices\": [{\"id\": \"20\", \"name\": \"TV\", \"stateSource\": \"ha\", \"inputs\": [{\"name\": \"HDMI 1\"}, {\"name\": \"HDMI 2\"}]},"
+         "{\"id\": \"21\", \"stateSource\": \"bt_link\", \"bdaddr\": \"00:11:22:33:44:55\"},"
+         "{\"id\": \"22\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"23\", \"stateSource\": \"ha\"}]}", t);
+    device_state_set_change_listener(on_changed);
+    s_changed = 0;
+    CHECK(rep(9100, 1, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
+                       "{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", t - 5000) == 200 && s_changed == 1,
+          "a report: the listener runs once");
+    CHECK(view_is("20", 1, "HDMI 1") && view_is("23", 1, ""), "its values are used");
+    unsigned seq = device_state_command("20", NULL, SR_CMD_INPUT, sr_input_key("HDMI 2"), 0);
+    CHECK(seq && view_is("20", 1, ""), "after an input command the input from before it is unknown");
+    device_state_view("20", &v);
+    CHECK(v.shown_power == 1 && strcmp(v.shown_input, "HDMI 1") == 0, "what the source shows stays readable");
+    cJSON *o = one("20", t, WALL);
+    CHECK(strcmp(cJSON_GetObjectItem(o, "input")->valuestring, "HDMI 1") == 0 &&
+          strcmp(cJSON_GetObjectItem(o, "power")->valuestring, "on") == 0, "the entry of the API and the events too");
+    cJSON_Delete(o);
+    s_changed = 0;
+    device_state_command_failed(seq);
+    CHECK(view_is("20", 1, "HDMI 1") && s_changed == 1, "the command did not go out: it counts again, the listener runs");
+    device_state_command("20", "23", SR_CMD_OFF, 0, 0);
+    CHECK(view_is("20", -1, "") && view_is("23", -1, ""),
+          "a power command of a Combined device through its HomeAssistant device: both are unknown");
+    long long cmd = ent("20")->rule.power.ms;
+    rep(9100, 2, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
+                 "{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 2000);
+    device_state_view("20", &v);
+    CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + STATE_RULE_ASIDE_MS,
+          "a report after it that contradicts it is set aside for its time");
+    CHECK(view_is("23", 0, ""), "one that agrees counts");
+    rep(9100, 3, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"},{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 3000);
+    rep(9100, 4, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 4000);
+    CHECK(view_is("20", 1, "HDMI 1"), "an off nobody read, then an on: it counts");
+    device_state_command("20", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("20")->rule.power.ms;
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(s_root, t);
+    pthread_mutex_unlock(&g_lock);
+    rep(9100, 5, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 5000);
+    CHECK(view_is("20", -1, ""), "a save of devices.json forgets no command");
+    device_state_set_change_listener(NULL);
+
+    /* a device without a state source of its own, a toggle: neither what the Hub thinks it did nor what
+     * another device says is its state */
+    rep(9100, 6, "[{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 6000);
+    device_state_command("98", "23", SR_CMD_TOGGLE, 0, 0);
+    device_state_command("98", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("98", NULL, SR_CMD_TOGGLE, 0, 0);
+    rep(9100, 7, "[{\"device\": \"23\", \"available\": true, \"power\": \"on\"}]", cmd + 8000);
+    device_state_view("98", &v);
+    CHECK(view_is("23", 1, "") && v.power == -1 && v.shown_power == -1 && !v.known_source && !v.until_ms && !v.on_ms,
+          "a toggle device without a state source of its own has no state");
+
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("22")->rule.power.ms;
+    unsigned g = ent("22")->gen;
+    ds_resolve_result_locked(g, 0, htonl(0xC000020A), cmd, cmd + 300000);
+    s_changed = 0;
+    device_state_set_change_listener(on_changed);
+    ds_probe_result_locked(g, 1, cmd + 1000);
+    CHECK(view_is("22", -1, "") && s_changed == 1, "a probe that still answers after a power off: set aside");
+    ds_probe_result_locked(g, 0, cmd + 11000);
+    ds_probe_result_locked(g, 0, cmd + 21000);
+    CHECK(view_is("22", 0, ""), "two failures: off");
+    ds_probe_result_locked(g, 1, cmd + 31000);
+    CHECK(view_is("22", 1, ""), "and on again");
+    device_state_command("22", NULL, SR_CMD_OFF, 0, 0);
+    cmd = ent("22")->rule.power.ms;
+    cJSON_SetNumberValue(cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(s_root, "devices"), 2),
+                                                                 "stateProbe"), "port"), 8010);
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(s_root, cmd);
+    pthread_mutex_unlock(&g_lock);
+    g = ent("22")->gen;
+    ds_resolve_result_locked(g, 0, htonl(0xC000020A), cmd, cmd + 300000);
+    ds_probe_result_locked(g, 1, cmd + 1000);
+    CHECK(ent("22")->power == DS_P_ON && view_is("22", -1, ""), "a new probe target: the command to the device still counts");
+
+    bt("00:11:22:33:44:55", 1, NULL, t - 60000, 1, t);
+    CHECK(view_is("21", 1, ""), "a Bluetooth link up: on");
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
+    CHECK(view_is("21", 1, ""), "live: a wake key changes nothing");
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
+    CHECK(view_is("21", -1, ""), "still up after Sleep: set aside");
+    s_changed = 0;
+    bt("00:11:22:33:44:55", 0, "hub", t, 1, t);
+    CHECK(view_is("21", 0, "") && s_changed == 1, "closed by the Hub after a power off: off");
+    device_state_view("21", &v);
+    CHECK(v.shown_power == -1 && v.link, "which its source does not know");
+    bt("00:11:22:33:44:55", 1, NULL, t, 1, t);
+    device_state_command("21", NULL, SR_CMD_ON, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == 0 && v.power_ms == ent("21")->rule.power.ms && v.power_ms && !v.power_late,
+          "a power on to a device that is on did not switch it on");
+    bt("00:11:22:33:44:55", 0, "host", t + 1000, 1, t + 1000);
+    s_changed = 0;
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(t + 10900);
+    int early = s_changed;
+    ds_tick_locked(t + 11000);
+    pthread_mutex_unlock(&g_lock);
+    device_state_view("21", &v);
+    CHECK(!early && s_changed == 1 && v.shown_power == 0,
+          "closed by the host: off when the 10 s are over, and whoever waits for it is told then");
+    device_state_command("21", NULL, SR_CMD_OFF, 0, 0);
+    device_state_view("21", &v);
+    CHECK(v.on_ms == 0, "none after a power off");
+
+    /* the keys of a macro: a state between them is not older than the macro */
+    rep(9100, 16, "[{\"device\": \"20\", \"available\": true, \"power\": \"off\"}]", cmd + 200000);
+    unsigned first = device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    rep(9100, 17, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 202000);
+    CHECK(first && device_state_command("20", NULL, SR_CMD_ON, 0, first) == 0 && view_is("20", 1, ""),
+          "a second power on of the same macro has no number and outdates nothing");
+    device_state_set_change_listener(NULL);
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_command("99", NULL, SR_CMD_INPUT, 7, 0) == 0 &&
+          device_state_command("20", NULL, SR_CMD_NONE, 0, 0) == 0,
+          "a device without a state source, a command that switches nothing: no number");
+
+    /* the last power on of any device */
+    CHECK(device_state_last_on_ms() == ent("20")->rule.power.last_ms, "the last power on, the last key of a macro");
+    g_last_on.ms = 5;
+    CHECK(device_state_command("99", NULL, SR_CMD_OFF, 0, 0) == 0 && device_state_last_on_ms() == 5, "a power off is none");
+    rep(9100, 18, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\"}]", cmd + 300000);
+    device_state_command("20", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "nor a toggle of a device that is on");
+    seq = device_state_command("99", NULL, SR_CMD_TOGGLE, 0, 0);
+    CHECK(seq && device_state_last_on_ms() > 5, "a toggle of a device without a state source may be one");
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() == 5, "not when it did not go out");
+    seq = device_state_command("99", NULL, SR_CMD_ON, 0, 0);
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    g_last_on.ms_was = 5;
+    device_state_command_failed(seq);
+    CHECK(device_state_last_on_ms() > 5, "a later one is not forgotten then");
+    rep(9100, 19, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", cmd + 400000);
+    g_last_on.ms = 5;
+    device_state_command("20", NULL, SR_CMD_ON, 0, 0);
+    CHECK(device_state_last_on_ms() == 5, "a power on to a device that is on is none");
+    device_state_command("20", NULL, SR_CMD_INPUT, 7, 0);
+    device_state_view("20", &v);
+    CHECK(v.input_ms == ent("20")->rule.input.ms && v.input_ms && v.power_ms, "when the last commands went out");
+}
+
 int main(void) {
     test_constants();
     test_table();
@@ -1372,13 +1778,16 @@ int main(void) {
     test_report_rejections();
     test_report_reload_race();
     test_reader_during_rebuild();
+    test_report_light_colour();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();
     test_report_order_and_bounds();
     test_plugin_reports();
+    test_report_media();
     test_input_follow_list();
     test_input_dropped();
+    test_view();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

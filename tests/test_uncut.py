@@ -7,12 +7,44 @@ import io
 import os
 import pathlib
 import signal
+import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import uncut  # noqa: E402
+
+from wait_helpers import wait_for  # noqa: E402
+
+
+def slow_to_end(proc: subprocess.Popen, installer):
+    """For a stop with a limit shorter than the tool's uncut part: the waits on proc in that part are the
+    real ones and never say that it ended, the first one after it always runs out (a tool that takes some
+    time to end), and the next one lasts until proc has ended. So the limit must start again at the end of
+    the part, and a loaded machine does not make the tool miss it. A tool that is killed (Windows) keeps
+    the real waits, and only a few of them after the part (KILL_WAIT, counted whatever the load)."""
+    real_wait, waits_after = proc.wait, 0
+
+    def wait(timeout=None):
+        nonlocal waits_after
+        if timeout is None:   # it was killed
+            return real_wait(timeout)
+        if installer.tool_uncut:
+            waits_after = 0
+            code = real_wait(timeout)
+            if not wait_for(lambda: not installer.tool_uncut):
+                return code   # it ended without the line that ends the part
+            raise subprocess.TimeoutExpired(proc.args, timeout)   # ended in this very wait: the limit counts first
+        waits_after += 1
+        if installer.windows:
+            assert waits_after <= 6, "a tool stopped on Windows is killed within KILL_WAIT of the part's end"
+            return real_wait(timeout)
+        if waits_after == 1:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        return real_wait(30)
+    return mock.patch.object(proc, "wait", wait)
 
 
 def section(body) -> tuple[list[str], BaseException | None]:

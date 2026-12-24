@@ -1,8 +1,9 @@
 /**
  * Translation helper for the new web UI.
  *
- * English is bundled so there is always a fallback. The seven other catalogues are separate
- * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
+ * Each catalogue is a separate dynamic import: only the selected language is fetched, and Vite
+ * emits one chunk per language. English is the fallback: the start-up language when another one
+ * cannot be loaded, and the text the build gives a key a translation lacks (catalog-pack.ts).
  *
  * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so
  * `t()`, `getLocale()` and the formatters stay reactive when read from a component.
@@ -10,7 +11,7 @@
 import { appStorage } from '../services/storage';
 import { isRecord } from '../util/guards';
 import { isPluralMessage } from './catalog-pack';
-import en, { type Catalog, type Message, type MessageKey, type PluralMessage } from './locales/en';
+import type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
@@ -40,16 +41,15 @@ export const LOCALES: readonly LocaleInfo[] = [
 /** Key within the app storage prefix. */
 export const LOCALE_STORAGE_KEY = 'locale';
 
-type OtherLocale = Exclude<Locale, 'en'>;
-
 /**
  * What showing a language does to the saved choice: `pick` saves it, `browser` clears it so the
  * app follows the browser language, `startup` leaves the storage as it is.
  */
 type Origin = 'pick' | 'browser' | 'startup';
 
-/** One lazy loader per non-English catalogue; Vite turns each into its own chunk. */
-const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
+/** One lazy loader per catalogue; Vite turns each into its own chunk. */
+const loaders: Record<Locale, () => Promise<{ default: Catalog }>> = {
+  en: () => import('./locales/en'),
   de: () => import('./locales/de'),
   es: () => import('./locales/es'),
   fr: () => import('./locales/fr'),
@@ -72,9 +72,10 @@ let browserLanguageChanges = $state(0);
 /** The latest `setLocale()` request while it is loading, 0 when none is. */
 let pickRequest = 0;
 // The catalogue is always replaced whole, never changed in place: no deep proxy is needed.
-let catalog = $state.raw<Catalog>(en);
+// Null until the first language is loaded, which main.ts waits for before it mounts the app.
+let catalog = $state.raw<Catalog | null>(null);
 /** The selected language's catalogue, kept while a test shows another one. */
-let selectedCatalog: Catalog = en;
+let selectedCatalog: Catalog | null = null;
 
 /** Monotonic id of the language requests, in the order they were made. */
 let localeRequest = 0;
@@ -108,7 +109,7 @@ export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((entry) => entry.code === value);
 }
 
-function resolve(source: Catalog, key: string): Message | undefined {
+function resolve(source: Catalog | null, key: string): Message | undefined {
   let node: unknown = source;
   for (const part of key.split('.')) {
     if (!isRecord(node)) return undefined;
@@ -137,14 +138,10 @@ export function intlLocales(code: Locale = locale): Locale[] {
   return code === 'nn' ? ['nn', 'nb'] : [code];
 }
 
-/**
- * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
- * which is English for a fallback text.
- */
+/** Picks the plural form with the current language's rules. */
 function selectPlural(
   message: PluralMessage,
   params: Readonly<Record<string, string | number>>,
-  rulesLocale: Locale,
 ): string {
   const count = params.count;
   if (typeof count !== 'number') {
@@ -153,7 +150,7 @@ function selectPlural(
     }
     return interpolate(message.other, params);
   }
-  const category = new Intl.PluralRules(intlLocales(rulesLocale)).select(count);
+  const category = new Intl.PluralRules(intlLocales()).select(count);
   return interpolate(message[category] ?? message.other, params);
 }
 
@@ -163,31 +160,20 @@ function selectPlural(
  * A plural message picks its form from `params.count` with `Intl.PluralRules`. A numeric `count`
  * is written in the language's format; every other value is inserted as given, so format a
  * quantity with {@link formatNumber} first and pass ports, years, ids or codes as they are.
- * A key missing from the selected catalogue falls back to English (with a dev warning), and a
- * key known nowhere returns itself so the screen shows what is wrong instead of staying blank.
+ * A key a translation lacks has English's text since the build, and an unknown key returns itself
+ * (with a dev warning) so the screen shows what is wrong instead of staying blank.
  */
 export function t(key: MessageKey, params: Readonly<Record<string, string | number>> = {}): string {
   const message = resolve(catalog, key);
   if (message === undefined) {
-    const fallback = resolve(en, key);
-    if (fallback === undefined) {
-      if (isDevelopment) console.warn(`[i18n] Unknown translation key "${key}".`);
-      return key;
-    }
-    if (isDevelopment) {
-      console.warn(`[i18n] Missing key "${key}" in "${locale}"; using English.`);
-    }
-    return typeof fallback === 'string'
-      ? interpolate(fallback, params)
-      : selectPlural(fallback, params, 'en');
+    if (isDevelopment) console.warn(`[i18n] Unknown translation key "${key}".`);
+    return key;
   }
-  return typeof message === 'string'
-    ? interpolate(message, params)
-    : selectPlural(message, params, locale);
+  return typeof message === 'string' ? interpolate(message, params) : selectPlural(message, params);
 }
 
 async function loadCatalog(next: Locale): Promise<Catalog> {
-  return next === 'en' ? en : (await loaders[next]()).default;
+  return (await loaders[next]()).default;
 }
 
 function show(next: Locale, nextCatalog: Catalog, origin: Origin): void {
@@ -326,8 +312,9 @@ function watchBrowserLanguage(): void {
  * promise may then already have resolved with the language shown before). From then on, while
  * no language is saved, a change of the browser language is followed.
  *
- * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
- * Callers at start-up should catch it and go on.
+ * When that language cannot be loaded, the UI starts in English.
+ *
+ * @throws when English cannot be loaded either: there is no text to show.
  */
 export async function initLocale(): Promise<Locale> {
   watchBrowserLanguage();
@@ -339,8 +326,15 @@ export async function initLocale(): Promise<Locale> {
   startupRequest = request;
   unappliedAfterStartup = 0;
   parkedStartup = null;
-  const applied = await applyLocale(next, request, 'startup');
-  return applied ? next : getLocale();
+  try {
+    await applyLocale(next, request, 'startup');
+  } catch (error) {
+    if (next === DEFAULT_LOCALE) throw error;
+    const english = await loadCatalog(DEFAULT_LOCALE);
+    // Not over a language a later request showed meanwhile.
+    if (catalog === null) show(DEFAULT_LOCALE, english, 'startup');
+  }
+  return getLocale();
 }
 
 /** Number in the current language, e.g. `1 234` in French and `1,234` in English. */

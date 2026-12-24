@@ -57,8 +57,7 @@ class RebootWaitsForSwitch(base.UpdateApply):
         self.write(bb, ACT_BUSYBOX, 0o755)
         # the new busybox of the package must keep answering too (it replaces this one)
         self.new_files["bin/busybox"] = ACT_BUSYBOX
-        restart = f"#!/bin/sh\ncat {self.act}/calls > {self.root}/tmp/restarted 2>/dev/null || echo 0 > {self.root}/tmp/restarted\n"
-        self.new_files["scripts/init.sh"] = restart
+        self.new_files["scripts/init.sh"] = self.records_restart(f"cat {self.act}/calls 2>/dev/null || echo 0")
         # time passes only in the fake sleep and in a slow query: a fake /proc/uptime
         self.uptime = self.root / "uptime"
         self.uptime.write_text("100.00 50.00\n")
@@ -91,11 +90,7 @@ class RebootWaitsForSwitch(base.UpdateApply):
                                 timeout=60, env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("applied successfully", r.stdout)
-        for _ in range(50):  # init.sh restart runs in the background
-            if (self.root / "tmp" / "restarted").exists():
-                break
-            base.subprocess.run(["sleep", "0.1"])
-        return r, int((self.root / "tmp" / "restarted").read_text().strip() or 0)
+        return r, int(self.restarted())
 
     def test_reboot_after_the_switch(self):
         r, calls_at_reboot = self.run_with([BUSY, BUSY, SENDING, QUEUED, IDLE])

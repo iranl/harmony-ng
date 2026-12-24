@@ -1,3 +1,5 @@
+#include "remote_ir.h"
+#include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
 #include "remote_power.h"
@@ -7,6 +9,7 @@
 #include "remote_rf_sync.h"
 #include "remote_rf_ota.h"
 #include "remote_ui.h"
+#include "remote_ha.h"
 #include "remote_input.h"
 #include "remote_present.h"
 #include "remote_transition.h"
@@ -16,6 +19,9 @@
 #include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "remote_plugin.h"
+#include "remote_plugin_app.h"
+#include "remote_app_proto.h"
 #include "ota_source.h"
 
 #include <stdio.h>
@@ -196,6 +202,18 @@ static bool key_swallowed(int code) {
     return code >= 0 && code < KEY_CNT && (s_swallowed_keys[code / 8] & (1u << (code % 8)));
 }
 
+/* An external trigger file in /tmp (deploy and test tools over SSH, as root). /tmp is open to
+ * every uid, and the apps of remote plugins run under their own: only a plain file root made
+ * counts. Any other is removed and ignored (trigger_rf_unpair wipes the pairing). */
+static bool root_trigger(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return false;
+    unlink(path);
+    if (S_ISREG(st.st_mode) && st.st_uid == 0) return true;
+    printf("[!] %s not made by root (uid %u): ignored\n", path, (unsigned)st.st_uid);
+    return false;
+}
+
 static void key_set_swallowed(int code, bool on) {
     if (code < 0 || code >= KEY_CNT) return;
     if (on) s_swallowed_keys[code / 8] |= (uint8_t)(1u << (code % 8));
@@ -208,21 +226,48 @@ static void key_set_swallowed(int code, bool on) {
 static int s_touch_max_x = 0;
 static int s_touch_max_y = 0;
 
-/* The rocker (78 up, 74 down) held while it drives the screen: the main loop moves the
- * selection again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
- * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled. */
+/* The key held that moves the selection up or down (the Up and Down navigation roles): the main
+ * loop moves it again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
+ * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled.
+ * s_nav_hold_code is the key's own code, s_nav_hold_step the step it repeats. */
 static int s_nav_hold_code = 0;
+static int s_nav_hold_step = 0;
 static uint64_t s_nav_hold_next_ms = 0;
 
-static void nav_key_event(int code, int value) {
-    if (code == 78 || code == 74) {
+/* The step handle_navigation_key() takes for a navigation role: the codes of the old Physical
+ * Button Nav keys, whose actions the roles are (Left the previous tab, Right the next, Back the
+ * Back key's) */
+static int nav_role_step(int role) {
+    switch (role) {
+        case RF_NAV_ROLE_UP:     return 78;
+        case RF_NAV_ROLE_DOWN:   return 74;
+        case RF_NAV_ROLE_LEFT:   return 149;
+        case RF_NAV_ROLE_RIGHT:  return 203;
+        case RF_NAV_ROLE_SELECT: return 148;
+        case RF_NAV_ROLE_BACK:   return 158;
+        default:                 return 0;
+    }
+}
+
+/* The code the overlays (menu, Help, Sleep Timer) take for a navigation role: the D-pad's for
+ * Left and Right (they move between columns there), the step code for the others */
+static int nav_role_overlay_code(int role) {
+    if (role == RF_NAV_ROLE_LEFT) return 105;  /* KEY_LEFT */
+    if (role == RF_NAV_ROLE_RIGHT) return 106; /* KEY_RIGHT */
+    return nav_role_step(role);
+}
+
+static void nav_key_event(int code, int role, int value) {
+    int step = nav_role_step(role);
+    if (step == 78 || step == 74) {
         if (value == 2) return;
         if (value == 1) {
             s_nav_hold_code = code;
+            s_nav_hold_step = step;
             s_nav_hold_next_ms = get_monotonic_ms() + KEY_HOLD_INTERVAL_MS;
         }
     }
-    handle_navigation_key(code, value);
+    handle_navigation_key(step, value);
 }
 
 static void touch_probe_range(int fd) {
@@ -263,6 +308,9 @@ static void touch_released(void) {
     /* An evdev read burst can include movement and lift. Present the
      * newest pending position while the finger still owns the page. */
     if (s_page_drag && g_screen_dirty) render_screen();
+    /* A tap quicker than the press delay: show the press now, while the finger still counts as
+     * down, so the release ink after the action shows which row or key acted */
+    if (!s_page_drag && !s_touch_swallowed && ui_press_show_for_tap()) render_screen();
     g_touch_is_down = false;
     g_touch_need_down_latch = false;
     ui_press_cancel();
@@ -275,11 +323,19 @@ static void touch_released(void) {
         reset_idle_timer();
         return;
     }
+    if (remote_plugin_app_touch(HNG_TOUCH_UP, g_touch_cur_x, g_touch_cur_y)) {
+        reset_idle_timer();
+        return;
+    }
     if (screen_btn_touch_up()) {
         reset_idle_timer();
         return;
     }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
+        reset_idle_timer();
+        return;
+    }
+    if (ha_slider_touch_up(g_touch_cur_x)) {
         reset_idle_timer();
         return;
     }
@@ -424,6 +480,7 @@ int main(int argc, char **argv) {
         if (flock(lock_fd, LOCK_EX | LOCK_NB) < 0) {
             if (errno == EWOULDBLOCK || errno == EAGAIN) {
                 fprintf(stderr, "[-] FATAL: Another remote_ui instance is already running! Exiting.\n");
+                // cppcheck-suppress resourceLeak ; the process ends here
                 return 1;
             }
             fprintf(stderr, "[-] Warning: flock failed: %s (ignoring non-contention error)\n", strerror(errno));
@@ -482,6 +539,7 @@ int main(int argc, char **argv) {
 
     /* After the clock is set, so the records carry the real time, and after a first battery
      * reading, so the BOOT and CONFIG records carry a measured voltage and not the defaults */
+    restore_remote_battery();
     read_remote_battery();
     flightlog_set_context(remote_flightlog_context);
     flightlog_init(HARMONY_REMOTE_VERSION);
@@ -647,6 +705,7 @@ int main(int argc, char **argv) {
     pthread_t th_power, th_repeat;
     start_thread(&th_power, power_manager, "power manager"); /* without it: no blank, no suspend */
     start_thread(&th_repeat, key_repeat_thread, "key repeat"); /* without it: held keys do not repeat */
+    remote_ir_init(); /* the IR config the Hub sent before, and the IR worker */
 
     if (!is_remote_paired() && g_current_view != VIEW_PAIRING) {
         g_current_view = VIEW_NOT_PAIRED;
@@ -669,6 +728,18 @@ int main(int argc, char **argv) {
             FD_SET(g_touch_fd, &rfds);
             if (g_touch_fd > max_fd) max_fd = g_touch_fd;
         }
+        /* The app of a remote plugin sent a frame or a message */
+        int app_fd = remote_plugin_app_fd();
+        if (app_fd >= 0) {
+            FD_SET(app_fd, &rfds);
+            if (app_fd > max_fd) max_fd = app_fd;
+        }
+        /* Another thread lit or ended the send indicator (remote_link.h) */
+        int tx_wake_fd = link_tx_wake_fd();
+        if (tx_wake_fd >= 0) {
+            FD_SET(tx_wake_fd, &rfds);
+            if (tx_wake_fd > max_fd) max_fd = tx_wake_fd;
+        }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
         bool allow_gyro_wake = remote_gyro_wake_allowed();
@@ -681,7 +752,7 @@ int main(int argc, char **argv) {
         bool in_deep = false;
         if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
-            tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
+            tv.tv_usec = 0; /* draw now; fb_present() paces transitions and scroll frames */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;
@@ -696,6 +767,12 @@ int main(int argc, char **argv) {
                     if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
                 }
             }
+            /* wake when the send indicator goes out or turns back from red */
+            int tx_ms = link_tx_next_ms(get_monotonic_ms());
+            if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
+            /* and when a still finger's press highlight is due */
+            int press_ms = ui_press_wait_ms(get_monotonic_ms());
+            if (press_ms >= 0 && press_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(press_ms * 1000);
         } else {
             in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
@@ -708,7 +785,9 @@ int main(int argc, char **argv) {
         }
 
         uint64_t now_ms = get_monotonic_ms();
+        ui_press_tick(now_ms);
         remote_wdt_ping();
+        if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
          * so requiring it left the remote one sync attempt to find the Hub */
         bool has_paired_hub = is_remote_paired();
@@ -731,6 +810,7 @@ int main(int argc, char **argv) {
 
         if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
         pair_combo_check(now_ms);
+        remote_ha_tick(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
@@ -745,7 +825,7 @@ int main(int argc, char **argv) {
                 s_nav_hold_code = 0; /* the release can come while the screen is dark or the menu open */
             } else if (!g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating) {
                 /* the gates a key event passes: an overlay pauses the steps */
-                handle_navigation_key(s_nav_hold_code, 2);
+                handle_navigation_key(s_nav_hold_step, 2);
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
             } else {
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
@@ -819,6 +899,9 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        remote_blob_tick(now_ms);
+        remote_ir_tick(now_ms);
+        ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
         {
             static bool s_hold_pill_drawn = false;
@@ -832,6 +915,7 @@ int main(int argc, char **argv) {
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
+            g_confirm_restart = false;
             g_screen_dirty = true;
         }
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
@@ -882,6 +966,8 @@ int main(int argc, char **argv) {
             if (g_has_hub_config) {
                 init_act_triggers();
                 load_rf_config();
+                /* the sync emptied the Home Assistant states: the Hub sends them again after a report */
+                send_version_report_rf();
             }
             g_screen_dirty = true;
         }
@@ -947,6 +1033,7 @@ int main(int argc, char **argv) {
         } else {
             ota_draw_valid = false;
         }
+        remote_plugin_tick(); /* a quiet plugin blob, the running app */
 
         /* Redraw once when the charging page times out */
         if (g_charging_page_until_ms != 0 && !ui_charging_page_active()) {
@@ -986,6 +1073,7 @@ int main(int argc, char **argv) {
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
+        ui_send_indicator_tick(get_monotonic_ms());
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         } else if (g_screen_on && sel == 0) {
@@ -999,19 +1087,16 @@ int main(int argc, char **argv) {
             last_log_check_ms = now_ms;
             remote_log_rotate(REMOTE_UI_LOG, REMOTE_UI_LOG_MAX);
         }
-        if (access("/tmp/trigger_rf_pair", F_OK) == 0) {
-            unlink("/tmp/trigger_rf_pair");
+        if (root_trigger("/tmp/trigger_rf_pair")) {
             printf("[*] External trigger: starting RF pairing...\n");
             rf_start_pairing();
             g_screen_dirty = true;
         }
-        if (access("/tmp/trigger_wake", F_OK) == 0) {
-            unlink("/tmp/trigger_wake");
+        if (root_trigger("/tmp/trigger_wake")) {
             printf("[*] External trigger: waking the screen\n");
             reset_idle_timer();
         }
-        if (access("/tmp/trigger_rf_unpair", F_OK) == 0) {
-            unlink("/tmp/trigger_rf_unpair");
+        if (root_trigger("/tmp/trigger_rf_unpair")) {
             printf("[*] External trigger: unpairing Remote & wiping bonding...\n");
             rf_unpair();
             g_screen_dirty = true;
@@ -1063,14 +1148,43 @@ int main(int argc, char **argv) {
                         continue;
                     }
                     if (ev.value == 1) ui_link_panel_dismiss(); /* the key still acts */
-                    /* The open menu takes the D-pad, OK and Back; releases pass through */
-                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
-                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
-                    /* The Sleep Timer screen too */
-                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
+                    /* A key with a navigation role (below) is that role's step for the overlays too:
+                     * with Select on Play, Play is OK in the open menu, not a key for the page behind */
+                    int nav_role = nav_role_of_key(rf_code);
+                    int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    bool ok_key = ov_code == 148 || ov_code == 352 || ov_code == 28;
+                    /* The open menu takes the D-pad, OK and Back; releases pass through. Left and
+                     * Right as navigation keys do nothing there, not a step of the page behind */
+                    if (g_menu_open && ev.value != 0 &&
+                        (ui_menu_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
+                        continue;
+                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
+                    if (!g_menu_open && ui_help_active() && ev.value != 0) {
+                        /* held or not, one press of OK sends one fix or answer */
+                        if (ev.value == 2 && ok_key) continue;
+                        if (ui_help_handle_key(ov_code)) continue;
+                    }
+                    /* The Sleep Timer screen too */
+                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
+                    /* The Apps picker too; an app in front takes the keys its manifest lists (its
+                       own codes, before the navigation roles below), and Back leaves it
+                       (remote_plugin_app.c); the rest goes on as always */
+                    if (!g_menu_open && ui_apps_active() && ev.value != 0 &&
+                        (ui_apps_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
+                        continue;
+                    if (remote_plugin_app_key(ev.code, ev.value)) continue;
+
+                    /* OK (KEY_PROG1, the D-pad OK, Enter), or the activity's Select navigation key,
+                       sends a device-page entry waiting for its confirm before the key can reach
+                       the Hub, whatever the navigation keys and touch; the rest of that press
+                       (repeat, release) goes nowhere. A key with another role does that role. */
+                    if (ok_key && ev.value == 1 && device_browser_ok_confirm()) {
+                        key_set_swallowed(ev.code, true);
+                        render_screen();
+                        continue;
+                    }
 
                     /* The capacitive Activities (364) and Devices (102) keys have no RF code: when
                        they arrive here and not on the touch device, they drive the screen on every
@@ -1080,22 +1194,15 @@ int main(int argc, char **argv) {
                         continue;
                     }
 
-                    /* With physical navigation enabled, the bottom keys drive the screen on all views (KEY_BACK passes through to RF) */
-                    if (g_physical_nav_enabled) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
-                    }
-
-                    /* Without touch, and in Settings and Pairing, the bottom keys and Back drive the screen */
-                    if (!g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 158 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
+                    /* A key with a navigation role here drives the screen and never reaches the Hub: the
+                     * running activity's navigation keys (none running: the no-activity keys), and
+                     * without touch, and in Settings and Pairing, the old keys for the roles left
+                     * without one (nav_role_of_key()). With an app in front, a key it does not take
+                     * goes to the Hub as always, role or not; only the Back role leaves the app
+                     * (docs/REMOTE_PLUGINS.md, Keys) */
+                    if (nav_role >= 0 && (nav_role == RF_NAV_ROLE_BACK || !remote_plugin_app_foreground())) {
+                        nav_key_event(ev.code, nav_role, ev.value);
+                        continue;
                     }
 
                     if (rf_code != 0) {
@@ -1142,6 +1249,7 @@ int main(int argc, char **argv) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
                         ui_press_cancel();
+                        ha_slider_touch_cancel();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1205,10 +1313,14 @@ int main(int argc, char **argv) {
                             home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             screen_btn_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            ha_slider_touch_down(g_touch_down_x, g_touch_down_y);
                         }
                     } else if (g_touch_is_down && gestures_touch_active()) {
                         /* a swipe goes to the Hub while the finger moves, not when it lifts */
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
+                    } else if (g_touch_is_down && !s_page_drag &&
+                               ha_slider_touch_move(g_touch_cur_x, g_touch_cur_y)) {
+                        /* a Home Assistant slider follows the finger; the page stays */
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
                         if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||

@@ -29,13 +29,22 @@ _Static_assert(RF_VALUE_MAX >= 2 * HA_OPTION_MAX + 3, "RF_VALUE_MAX must hold an
  * text, NULL: none) */
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
                                     const char *tr, const char *plug, const char *value);
-/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") */
+/* Same as enqueue_remote_device_cmd_slot() with an explicit action ("tap", "press", "hold", "release") and
+ * the command's position on the remote's device page (the button event's screenButton), -1: not known */
 void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action);
+                                      const char *tr, const char *plug, const char *value, const char *action, int screen_btn);
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
+/* A remote asked to restart the running activity act_id (RF_ACT_REQ_RESTART, #534) */
+void enqueue_remote_activity_restart(const char *act_id);
+/* A remote asked, after its confirm, to send the power offs again while off (RF_ACT_REQ_RESEND_OFF) */
+void enqueue_remote_power_off_resend(void);
 void *dispatch_worker(void *arg);
+/* Set by rx_worker() (rf_spi.c) while it handles a packet: CLOCK_MONOTONIC ms right after the
+ * read from /dev/rfspi, the time a key queued from that packet came in ("ts" on the key channel,
+ * GET /api/latency); 0 on other threads, which take the time of the enqueue */
+extern __thread uint64_t g_rf_key_rx_ms;
 void handle_companion_packet(const uint8_t *pkt, size_t len);
 const char *map_button_code(uint8_t k0, uint8_t k1);
 const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_code);
@@ -54,6 +63,12 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                                         char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
                                         char *out_value, size_t value_sz);
 bool rf_label_matches_prefix(const char *label, const char *prefix);
+/* A HomeAssistant device of the bridge (docs/API.md 12.3): type HomeAssistant with ha.key. One
+ * without ha.key is a plain device and is sent as any other. */
+bool rf_is_ha_device(const cJSON *dev);
+/* Whether an entry of dev's "commands" is the one a remote named: by what the push sent for it,
+ * the label of a HomeAssistant device's command (12.2; its name when it has none), else the name */
+bool rf_device_cmd_matches_prefix(const cJSON *dev, const cJSON *cmd, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */
 bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx);
@@ -62,6 +77,10 @@ int is_slot_direct_mode(uint8_t slot);
 cJSON *get_remote_direct_map(int slot);
 
 void dispatch_activity_to_daemon(const char *act_id);
+/* POST /api/activity-restart for act_id (docs/API.md 4.3b) */
+void dispatch_activity_restart_to_daemon(const char *act_id);
+/* POST /api/poweroff {"resendOff": true} (docs/API.md 4.4) */
+void dispatch_power_off_resend_to_daemon(void);
 void dispatch_device_command_to_webui(const char *payload);
 void get_current_activity(char *out, size_t outlen);
 /* The target of the running switch (/tmp/activity_target); 0 when none is written */
@@ -143,6 +162,12 @@ typedef enum {
     RF_API_UNKNOWN_FAVORITE  /* the running activity has no favorite with that label */
 } rf_api_reason_t;
 
+/* Called when the long press of a key or an on-screen button of slot fires while it is held,
+ * once per long press and before its action runs (from the dispatch thread). button: the key's name,
+ * NULL for an on-screen button. Set it before dispatch_worker starts; NULL (the default) for none. */
+typedef void (*rf_long_press_cb_t)(uint8_t slot, const char *button);
+void rf_keymap_on_long_press(rf_long_press_cb_t cb);
+
 /* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
 const char *rf_api_reason_str(rf_api_reason_t r);
 /* "command", "activity_start", "activity_stop", "help", "sleep_timer", "layer", "none" */
@@ -163,6 +188,17 @@ cJSON *rf_keymap_api_favorites(uint8_t slot, const char *activity, rf_api_reason
 /* {"activity", "layer", "keys": [names]}: the keys whose press does something now, after the
  * layer that is on and the fallback entries; NULL with *reason set */
 cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
+/* The same for activity (NULL or the running one: as rf_keymap_api_keys(); another one: its keys
+ * as they would be once it runs, with no layer on, and the slot's layer left as it is). detail:
+ * also "bindings": {name: what its press runs, in the fields of POST /api/activity-key's answer,
+ * with "longPress" and "doublePress" when the binding has them} (docs/API.md 4.12) */
+cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason);
+/* rf_keymap_api_keys_ex() with detail for activity as it is with no layer on, also when it runs
+ * (the bindings a remote may send by itself, rf_ir_push.c); NULL when the slot has no map */
+cJSON *rf_keymap_bindings_no_layer(uint8_t slot, const char *activity);
+/* Set on the receive thread while it queues a key frame: its RF_FLAG_IR_SENT and
+ * RF_FLAG_IR_TOGGLE bits, which the key channel then carries as "irSent" and "irToggle" */
+extern __thread uint8_t g_rf_key_ir_flags;
 
 #ifdef __cplusplus
 }

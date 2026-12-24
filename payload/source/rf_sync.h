@@ -44,9 +44,16 @@ void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot);
 uint8_t rf_check_update_flags(uint8_t slot);
 void rf_notify_update_available(uint8_t target_slot);
 void rf_send_hub_time_sync_slot_if_due(uint8_t slot);
+/* A long press of slot fired: tell its remote (RF_MSG_KEY_FEEDBACK) when it understands the message.
+ * button: the key's name, NULL for an on-screen button. */
+void rf_send_long_press_feedback(uint8_t slot, const char *button);
 void rf_sync_cache_invalidate(void);
 /* A new config version: every remote that reports another one asks for the push */
 void rf_config_version_bump(void);
+/* At hub_rf's start: the old Physical Button Nav switch of the remote settings becomes navigation
+ * keys in the remote maps (rf_migrate_physical_nav()); a slot that changed raises the config
+ * version so the remotes get the keys. Returns how many slots changed. */
+int rf_nav_migrate_at_start(void);
 int rf_push_custom_icon(int target_slot, const char *type_str, const char *id_str);
 int rf_push_custom_icon_file(int target_slot, const char *file_path, const char *id_str);
 void *activity_sync_worker(void *arg);

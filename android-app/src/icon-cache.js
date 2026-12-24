@@ -5,6 +5,7 @@
  * instant in-memory Blob URLs, and automatic Hub/OTA sync.
  */
 
+import { hubFetch } from './hub_http.js';
 import { t, tf } from './i18n.js';
 import { otaSource } from './update_source.js';
 
@@ -161,7 +162,7 @@ export async function cacheIconFromUrl(filename, url) {
   const clean = filename.split('/').pop().trim();
   if (cachedBlobUrls.has(clean)) return cachedBlobUrls.get(clean);
   try {
-    const res = await fetch(url);
+    const res = await hubFetch(url, { responseType: 'arraybuffer' });
     if (!res.ok) return '';
     const blob = await res.blob();
     return await storeIconBlob(clean, blob);
@@ -285,7 +286,7 @@ export async function syncIconsFromHub(baseUrl, client, onProgress = null) {
   try {
     if (onProgress) onProgress({ status: 'connecting', percent: 5, message: t('icons_progress_connecting') });
     /* login token: with authentication on, a bare fetch got 401 and fell back to one request per icon */
-    const res = await fetch(archiveUrl, { headers: client && typeof client.getHeaders === 'function' ? client.getHeaders() : {} });
+    const res = await hubFetch(archiveUrl, { responseType: 'arraybuffer', headers: client && typeof client.getHeaders === 'function' ? client.getHeaders() : {} });
     if (res.ok) {
       if (onProgress) onProgress({ status: 'downloading', percent: 30, message: t('icons_progress_downloading_bundle') });
       const buf = await res.arrayBuffer();

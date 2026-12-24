@@ -7,6 +7,8 @@ python3 "$SCRIPT_DIR/test_mqtt_v2.py"
 python3 "$SCRIPT_DIR/test_rf_key_channel.py"
 # A held infrared key repeats until its release (real sends through the mock transmitter, timed)
 python3 "$SCRIPT_DIR/test_ir_hold.py"
+# GET /api/latency: a key's times from the key channel to the first frame on the mock bus
+python3 "$SCRIPT_DIR/test_key_latency_api.py"
 # An infrared press sends start + the device's pressMinRepeats repeat parts, as a stock Hub does
 python3 "$SCRIPT_DIR/test_ir_press_frames.py"
 # The held-key player sleeps while idle

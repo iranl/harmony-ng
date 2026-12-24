@@ -167,7 +167,16 @@ fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
         Command::Hub { command } => match command {
-            HubCommand::Status { usb, ip } => Err(hub_status_not_implemented(*usb, ip.as_deref())),
+            HubCommand::Status { usb, ip } => {
+                if *usb {
+                    return print_result(&hub::status::over_usb()?, cli.json);
+                }
+                if let Some(ip) = ip {
+                    let host = hng_core::net::Host::parse(ip)?;
+                    return print_result(&hub::status::over_network(&host)?, cli.json);
+                }
+                Err(hub_status_not_implemented())
+            }
             HubCommand::Discover { wait } => {
                 print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json)
             }
@@ -197,15 +206,11 @@ fn run(cli: &Cli) -> Result<(), Error> {
     }
 }
 
-fn hub_status_not_implemented(usb: bool, ip: Option<&str>) -> Error {
-    let target = match (usb, ip) {
-        (true, _) => "over USB".to_owned(),
-        (false, Some(address)) => format!("at {address}"),
-        (false, None) => "over USB or the network".to_owned(),
-    };
-
+fn hub_status_not_implemented() -> Error {
     Error::NotImplemented {
-        feature: format!("hub status {target}"),
+        feature: "hub status without an address: finding Hubs on the network (give --usb or \
+                  --ip <addr>)"
+            .to_owned(),
     }
 }
 

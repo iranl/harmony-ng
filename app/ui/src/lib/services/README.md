@@ -78,6 +78,9 @@ store. Feature-specific logic stays in `src/features/`.
   token of the account's role, never the password; `endLogin()` deletes it (or logs a session out)
   on sign-out and when the Hub is removed (`removeAppHub()`). A saved Hub's `SessionStore` signs in
   this way (`SessionHub.tokenIdKey`); the page's Hub keeps a 24 h session.
+- `hub-images.ts` — `hubImages`: the images of a Hub that does not serve the page, read through its
+  client as `data:` addresses, four at a time, the last ones kept. `HubImage.svelte` shows them while
+  they are on screen, and a plain `<img>` on the Hub's own page: use it for any image of the Hub.
 - `hub-scan.svelte.ts` — `HubScan`: asks `/health` on port 8089 at every address of the local
   /24 subnets, a few at a time, with progress and cancel; it only lists what it finds.
 - `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen
@@ -103,15 +106,20 @@ store. Feature-specific logic stays in `src/features/`.
   the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
   (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
   legacy `android-app/src/device_templates.js`.
-- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
-  (docs/API.md 12.6).
+- `ha-bridge.ts` — `getHaBridge()` and `forgetHaBridge()`: the Home Assistant bridge status and
+  forgetting its stored instance (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
 - `remote-layouts.ts` — `getRemoteLayouts()` (`GET /api/ui-remote-layout`, docs/API.md 7): the
-  remote layouts the legacy web and Android remotes saved, by `layoutKey('activity', id)`; the
-  Remote tab shows an activity's saved buttons in More keys.
+  remote layouts by `layoutKey('activity', id)` for the legacy web and Android remotes and by
+  `webLayoutKey()` of it for the web remote, and `changeRemoteLayouts()`, which saves some of them.
+- `stored-layouts.svelte.ts` — `followStoredLayouts()`: those layouts as an editor of some of them
+  holds them. It reads the file again when `config_changed` names `remote_layouts`, tells a change
+  to a layout being `edited` from the editor's own save and from the other layouts, shows the
+  others at once, and turns `changedElsewhere` true for that one. Its `save()` sends nothing over
+  a layout saved elsewhere until told to `replace` it, also on a Hub that does not name the file.
 - `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
   the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
   installs with the browser download fallback, pairing, and the rules the screens show
@@ -144,8 +152,10 @@ store. Feature-specific logic stays in `src/features/`.
 - `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
   `nativeShell()`: what a wrapped app provides as `window.__HARMONY_NG_SHELL__`, set before this app
   starts. Its `allowHub(url)` is called with the address typed in the Hub form before the first
-  request there, for an app that reaches only the Hubs the user chose. The network scan is then
-  left out. Null in a browser, where nothing changes.
+  request there, for an app that reaches only the Hubs the user chose. The subnet scan is then
+  left out: `HubScan` lists the Hubs of its `findHubs(signal)` instead, if it has one, and
+  `canSearchHubs()` says whether there is a search at all. Null in a browser, where nothing
+  changes.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

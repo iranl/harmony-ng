@@ -404,6 +404,208 @@ int main(void) {
     g_confirm_key_count = 0;
     init_act_triggers();
 
+    /* An activity that opens on its number pad (startPage "numpad" in the remote map, the Hub
+     * sends RF_ACT_START_NUMPAD): a switch to it, the Hub reporting it, or a tap on it in the
+     * activity list lands on the pad; a left-to-right swipe still reaches the commands, and a
+     * later report of the same activity leaves them up. Without the bits nothing changes. */
+    int saved_rf_acts = g_rf_activity_count;
+    g_rf_activity_count = 2;
+    snprintf(g_rf_activities[0].id, sizeof(g_rf_activities[0].id), "%s", "40001");
+    g_rf_activities[0].ui_flags = 0;
+    snprintf(g_rf_activities[1].id, sizeof(g_rf_activities[1].id), "%s", "40002");
+    g_rf_activities[1].ui_flags = 0;
+    {
+        /* the flag as the Hub sends it in a config push */
+        uint8_t ap[25] = {0};
+        memcpy(ap, "40002", 5);
+        ap[12] = RF_ACT_START_NUMPAD;
+        rf_frame_t rf;
+        rf_build_frame(&rf, 1, RF_MSG_ACT_FLAGS, 200, RF_FLAG_ACK_REQ, ap, 13);
+        handle_hub_frame_remote(&rf);
+        g_is_syncing_config = false; /* the frame opened the sync screen: the push is over */
+    }
+    CHECK(g_rf_activities[1].ui_flags == RF_ACT_START_NUMPAD && g_rf_activities[0].ui_flags == 0,
+          "RF_MSG_ACT_FLAGS sets the start page of its activity");
+    drain(kf, 16);
+    g_physical_nav_enabled = false;
+    g_is_switching_activity = false;
+
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    CHECK(activity_start_page() == RF_ACT_START_COMMANDS, "an activity without the bits opens on its commands");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "a switch to an activity without the flag ends on its commands");
+
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40002");
+    CHECK(activity_start_page() == RF_ACT_START_NUMPAD, "the start page of the running activity is read");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_NUMPAD && numpad_is_for("40002"), "a switch to a flagged activity ends on its pad");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "a left-to-right swipe on that pad reaches the commands");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_DEVICES, "a later report of the same activity keeps the commands");
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_NUMPAD, "a right-to-left swipe from the commands opens the pad again");
+
+    /* The Hub switching from another activity's screen (a catch-up or a live report) */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    remote_follow_hub_activity("40001");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_NUMPAD && numpad_is_for("40002"), "the Hub reporting a flagged activity lands on its pad");
+    remote_follow_hub_activity("-1");
+    CHECK(g_current_view == VIEW_ACTIVITIES, "a stop still goes home");
+
+    /* A switch the progress bar ended before the Hub reported it: the pad would act in the old
+       activity, so the commands */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40002");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "a switch not yet reported by the Hub ends on the commands");
+
+    /* The pad turned off (the activity's numpadDisabled or the remote's Number Pad setting) */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    g_rf_activities[1].ui_flags = RF_ACT_START_NUMPAD | RF_ACT_FLAG_NUMPAD_DISABLED;
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "with the activity's pad off: its commands");
+    g_rf_activities[1].ui_flags = RF_ACT_START_NUMPAD;
+    g_numpad_enabled = false;
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "with Number Pad off on the remote: its commands");
+    g_numpad_enabled = true;
+
+    /* An activity that opens on its favourites (startPage "favorites", RF_ACT_START_FAVORITES):
+     * the same, while the grid is on and has favourites; else its commands */
+    g_rf_activities[1].ui_flags = RF_ACT_START_FAVORITES;
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "favourites first, the grid off: its commands");
+    g_rf_activities[1].ui_flags = RF_ACT_START_FAVORITES | RF_ACT_FLAG_FAVORITES_ENABLED;
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "favourites first, the grid on but empty: its commands");
+    int saved_btns = g_rf_button_count;
+    bool saved_cfg = g_has_hub_config;
+    g_has_hub_config = true;
+    {
+        rf_button_t *b = &g_rf_buttons[g_rf_button_count++];
+        memset(b, 0, sizeof(*b));
+        snprintf(b->context_id, sizeof(b->context_id), "%s", "40002");
+        snprintf(b->label, sizeof(b->label), "%s", "News");
+        b->context_type = RF_CTYPE_FAVORITE;
+        b->action_type = 0x01;
+    }
+    CHECK(activity_start_page() == RF_ACT_START_FAVORITES, "the favourites start page is read");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_FAVORITES && favorites_is_for("40002"), "a switch to it ends on its favourites");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_NUMPAD, "a left-to-right swipe on them goes back to the pad, the order kept");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "and on to the commands");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_DEVICES, "a later report of the same activity keeps the commands");
+    g_current_view = VIEW_ACTIVITIES;
+    remote_follow_hub_activity("-1");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_FAVORITES, "the Hub reporting it lands on its favourites");
+    g_rf_activities[1].ui_flags = RF_ACT_START_PAGE_MASK | RF_ACT_FLAG_FAVORITES_ENABLED;
+    g_current_view = VIEW_ACTIVITIES;
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "an unknown start page (both bits): its commands");
+    g_rf_activities[1].ui_flags = RF_ACT_START_NUMPAD | RF_ACT_FLAG_FAVORITES_ENABLED;
+
+    /* OK on the running activity in the activity list opens its first page too (a long press on
+     * its tile, then a tap, restarts it, below) */
+    int saved_list = g_activity_count;
+    g_activity_count = 2;
+    snprintf(g_activities[0].id, sizeof(g_activities[0].id), "%s", "40001");
+    snprintf(g_activities[1].id, sizeof(g_activities[1].id), "%s", "40002");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_switch_with_confirm(1);
+    CHECK(g_current_view == VIEW_NUMPAD && !g_is_switching_activity, "a tap on the running flagged activity opens its pad");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_switch_with_confirm(0);
+    CHECK(g_current_view == VIEW_DEVICES, "a tap on a running activity without the flag opens its commands");
+    /* A right-to-left swipe on home still goes to the commands, the next page */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    g_current_view = VIEW_ACTIVITIES;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "a right-to-left swipe on home opens the commands, as before");
+    g_rf_activities[1].ui_flags = RF_ACT_START_FAVORITES | RF_ACT_FLAG_FAVORITES_ENABLED;
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_switch_with_confirm(1);
+    CHECK(g_current_view == VIEW_FAVORITES, "a tap on the running activity opens its favourites");
+
+    /* A tap on the running activity's tile opens it, as before; a long press asks to restart it
+     * (#534), confirmed by a tap on the same tile: no switch screen, its first page after it */
+    g_current_view = VIEW_ACTIVITIES;
+    ui_clear_activity_confirm();
+    request_activity_tap(1, false);
+    CHECK(g_confirm_pending_idx == -1 && !activity_confirm_is_restart() && g_current_view == VIEW_FAVORITES,
+          "a tap on the running tile opens it, no restart asked");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_tap(1, true);
+    CHECK(g_confirm_pending_idx == 1 && activity_confirm_is_restart() &&
+              strcmp(activity_confirm_prompt(), "Tap again to restart") == 0 && g_current_view == VIEW_ACTIVITIES,
+          "a long press on the running tile arms its restart, the row asks for a tap");
+    ui_clear_activity_confirm();
+    CHECK(!activity_confirm_is_restart(), "cleared: no restart pending");
+    request_activity_tap(1, true);
+    request_activity_tap(1, false);
+    CHECK(g_confirm_pending_idx == -1 && !g_is_switching_activity && g_current_view == VIEW_FAVORITES &&
+              strcmp(g_notice_msg, "Restarting activity") == 0,
+          "the tap after the long press restarts it: its first page, a notice, no switch screen");
+    /* A switch confirm stays a switch when its activity starts from elsewhere meanwhile */
+    {
+        bool saved_confirm = g_confirm_activity;
+        g_confirm_activity = true;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+        g_current_view = VIEW_ACTIVITIES;
+        ui_clear_activity_confirm();
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == 1 && !activity_confirm_is_restart(),
+              "a tap on another activity asks to confirm the switch");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002"); /* started by the app */
+        CHECK(!activity_confirm_is_restart() && strcmp(activity_confirm_prompt(), "Tap again to confirm") == 0,
+              "it starts elsewhere: the row still asks to confirm, not to restart");
+        g_notice_msg[0] = '\0';
+        request_activity_tap(1, false);
+        CHECK(g_confirm_pending_idx == -1 && strcmp(g_notice_msg, "Restarting activity") != 0,
+              "the second tap opens it, no restart");
+        ui_clear_activity_confirm();
+        g_confirm_activity = saved_confirm;
+    }
+
+    /* Off while no activity runs (#534): a second press asks the Hub to send the power offs again */
+    {
+        activity_trigger_btn_t off;
+        memset(&off, 0, sizeof(off));
+        off.atype = 0x03;
+        off.rf_key_code = 0x01EC;
+        snprintf(off.button_name, sizeof(off.button_name), "%s", "PowerOff");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
+        g_current_view = VIEW_ACTIVITIES;
+        g_confirm_pending_rf_code = 0;
+        remote_key_trigger_press(&off, 0x01EC);
+        CHECK(g_confirm_pending_rf_code == 0x01EC && strcmp(g_notice_msg, "Press again to resend Off") == 0 &&
+                  !g_is_switching_activity,
+              "Off while off: the first press asks for a second one");
+        remote_key_trigger_press(&off, 0x01EC);
+        CHECK(g_confirm_pending_rf_code == 0 && strcmp(g_notice_msg, "Sending power off again") == 0 &&
+                  !g_is_switching_activity && strcmp(g_active_activity_id, "-1") == 0,
+              "the second press sends the power off again: no switch screen, still off");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    }
+    g_rf_button_count = saved_btns;
+    g_has_hub_config = saved_cfg;
+    g_activity_count = saved_list;
+    g_rf_activity_count = saved_rf_acts;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+
     /* The page dots in the status bar: shown on all primary pages (commands, number pad,
      * optional favorites, devices, settings), hidden when Help or Sleep covers the page */
     int cur = -1;

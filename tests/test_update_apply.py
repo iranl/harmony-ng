@@ -4,10 +4,11 @@
 The script's /data, /cache, /etc and /tmp paths are moved into a temporary root. wget, tar and the
 signature check are fakes that serve a local package; cp fails on one chosen file, or past a byte
 budget for /data, to stand in for a full flash. Checks that a failed copy leaves every installed
-file whole (old or new, never cut) and VERSION old, with no leftover and no restart, so a later run
-installs everything; that a /data with room for one changed file but not for all of them still
-installs; that a web UI copy failure does not record the new version; and that the modular
-fallback installs only when every binary the release lists was downloaded.
+program the old one and VERSION old, with no leftover and no restart, so a later run installs
+everything; that a /data without room for every changed file beside the installed ones is refused;
+that a web UI copy failure does not record the new version; and that the modular fallback
+installs only when every binary the release lists was downloaded. tests/test_update_switch.py cuts
+the update at each point.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
+FINISH = SCRIPT.with_name("finish_install.sh")
 
 # A whole Ed25519 public key line (the Hub's key check wants the full 68-character blob)
 ED_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAiiACbtw7zFBaJ9uICKf3GGoYrHCkZPnK1d7B0o4saR owner"
@@ -53,9 +55,11 @@ esac
 exit 1
 """
 
-# hub_util stand-in: "ota-verify manifest sig" prints the version, with files it accepts them
+# hub_util stand-in: "ota-verify manifest sig" prints the version, with files (name=path) it
+# accepts them, but the one named $UPD_ALTERED
 FAKE_HUB_UTIL = """#!/bin/sh
 [ "$1" = "ota-verify" ] || exit 1
+for f; do [ -n "$UPD_ALTERED" ] && [ "${f%%=*}" = "$UPD_ALTERED" ] && exit 1; done
 if [ $# -eq 3 ]; then
   sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' "$2"
 fi
@@ -153,10 +157,8 @@ class UpdateApply(unittest.TestCase):
         self.df_dev = ""  # FAKE_DF: the device name it prints ("" = /dev/mtdblock4, 5)
         for d in ("tmp", "data/harmony/bin", "cache/bin", "cache/www/assets", "etc/init.d", "serve/bin/mips", "fakebin", "usr/sbin"):
             (self.root / d).mkdir(parents=True)
-        text = SCRIPT.read_text()
-        text = re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
         self.script = self.root / "update.sh"
-        self.script.write_text(text)
+        self.script.write_text(self.sandboxed(SCRIPT.read_text()))
 
         fb = self.root / "fakebin"
         for name, body in (("cp", FAKE_CP), ("sleep", NOOP), ("killall", NOOP), ("reboot", NOOP), ("mount", NOOP), ("sync", NOOP),
@@ -173,6 +175,8 @@ class UpdateApply(unittest.TestCase):
             self.write(self.data / "bin" / b, f"old {b}\n" * 5000, 0o755)
         for s in SCRIPTS:
             self.write(self.data / s, f"#!/bin/sh\n# old {s}\n", 0o755)
+        finish = self.sandboxed(FINISH.read_text())
+        self.write(self.data / "finish_install.sh", finish, 0o755)
         self.write(self.root / "etc/init.d/rcS.local", "#!/bin/sh\n# old rcS.local\n", 0o755)
         self.write(self.data / "cacert.pem", "old ca\n")
         self.write(self.root / "cache/icons.tar.gz", "old icons\n")
@@ -199,7 +203,8 @@ class UpdateApply(unittest.TestCase):
             "icons.tar.gz": "new icons\n",
             "www/index.html.gz": "new index\n",
             "www/assets/index-new.js.gz": "new js\n",
-            "scripts/safe_reboot.sh": self.restart_script(),
+            "scripts/safe_reboot.sh": self.restart_script() + "# new\n",
+            "scripts/finish_install.sh": finish + "# new\n",
         }
         for b in BINS[1:]:
             self.new_files[f"bin/{b}"] = f"new {b}\n" * 6000
@@ -210,8 +215,17 @@ class UpdateApply(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def sandboxed(self, text: str) -> str:
+        """A Hub script with its paths moved into the temporary root"""
+        return re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
+
     def restart_script(self, tag: str = "") -> str:
-        return f"#!/bin/sh\necho \"{tag}$0 $*\" > {self.root}/tmp/restarted\n"
+        return self.records_restart(f'echo "{tag}$0 $*"')
+
+    def records_restart(self, command: str) -> str:
+        """A script whose restart leaves the output of command in tmp/restarted, complete as soon as it exists"""
+        done = f"{self.root}/tmp/restarted"
+        return f"#!/bin/sh\n{{ {command}; }} > {done}.part\nmv {done}.part {done}\n"
 
     def restarted(self) -> str:
         """What ended the update (it runs in the background), or '' when nothing did"""
@@ -326,6 +340,20 @@ class UpdateApply(unittest.TestCase):
         self.assertTrue((self.root / "usr" / "sbin" / "scp").is_symlink())
         self.assertEqual(self.leftovers(), [])
 
+    def test_file_that_does_not_match_the_manifest_installs_nothing(self):
+        for altered, serve, message in (
+                ("hub_ota.tar.gz", self.serve_bundle, "hub_ota.tar.gz does not match the signed manifest"),
+                ("bin/mips/hub_rf", lambda: self.serve_modular(BINS, BINS), "not matching the signed manifest")):
+            with self.subTest(altered=altered):
+                (self.root / "serve" / "hub_ota.tar.gz").unlink(missing_ok=True)
+                serve()
+                before = self.installed()
+                r = self.run_apply(extra_env={"UPD_ALTERED": altered})
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(message, r.stdout)
+                self.assertEqual(self.installed(), before)
+                self.assertFalse((self.root / "tmp" / "restarted").exists(), "the services were restarted")
+
     def test_link_dropbear_deduplicates_when_hashes_match(self):
         data_dropbear = self.root / "data" / "dropbearmulti"
         usr_dropbear = self.root / "usr" / "sbin" / "dropbearmulti"
@@ -402,28 +430,34 @@ class UpdateApply(unittest.TestCase):
     def data_used(self) -> int:
         return sum(p.stat().st_size for p in (self.root / "data").rglob("*") if p.is_file())
 
-    def whole_file_pairs(self) -> dict:
-        """installed path -> (old content, new content)"""
-        pairs = {self.data / "bin" / b: f"bin/{b}" for b in BINS}
-        pairs.update({self.data / s: f"scripts/{s}" for s in SCRIPTS})
-        pairs[self.root / "cache/bin/busybox"] = "bin/busybox"
-        return {p: (p.read_text(), self.new_files[k]) for p, k in pairs.items()}
+    # every file of the package that a program or script of the Hub is (not the icons, the web UI)
+    def targets(self) -> dict[str, pathlib.Path]:
+        """package path -> installed path, for the files that go to /data"""
+        out = {f"bin/{b}": self.data / "bin" / b for b in BINS}
+        out.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh", "finish_install.sh"]})
+        out["config/cacert.pem"] = self.data / "cacert.pem"
+        return out
 
-    def test_failed_copy_leaves_whole_files_and_old_version(self):
-        for failing in ("hub_btstack", "dropbearmulti", "update.sh", "busybox"):
+    def new_bytes(self) -> int:
+        """what the package's changed files take beside the installed ones on /data"""
+        return sum(len(self.new_files[k]) for k, p in self.targets().items()
+                   if not p.exists() or p.read_text() != self.new_files[k])
+
+    def test_failed_copy_leaves_the_old_programs_and_version(self):
+        """A copy that fails at any file: every program and script is still the old one (issue #917:
+        the ones before it were new), and the same update runs again once there is room"""
+        for failing in [p.name for p in self.targets().values()] + ["busybox", "icons.tar.gz"]:
             with self.subTest(failing=failing):
                 # each case from the old installation
                 self.tearDown()
                 self.setUp()
                 self.serve_bundle()
-                pairs = self.whole_file_pairs()
+                before = self.installed()
                 r = self.run_apply(fail_cp=failing)
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertNotIn("applied successfully", r.stdout)
-                self.assertIn("run the update again", r.stdout)
-                self.assertEqual(self.version(), OLD_VER)
-                for path, (old, new) in pairs.items():
-                    self.assertIn(path.read_text(), (old, new), f"{path.name} cut")
+                self.assertIn("installed programs were not changed", r.stdout)
+                self.assertEqual(self.installed(), before)
                 self.assertEqual(self.leftovers(), [])
                 self.assertFalse((self.root / "tmp" / "restarted").exists())
                 # Space freed: the same update can be run again and installs everything
@@ -432,23 +466,18 @@ class UpdateApply(unittest.TestCase):
                 self.assert_new_installed()
                 self.assertEqual(self.version(), NEW_VER)
 
-    def test_room_for_one_file_not_all(self):
-        """/data has room for one changed file next to the old one, not for all of them"""
+    def test_room_for_some_files_changes_nothing(self):
+        """/data with room for the first new files beside the old ones, not for all of them, and a
+        df that cannot tell (nothing checked first): the old programs stay"""
         self.serve_bundle()
-        # /data files of the package and their installed copies
-        targets = {f"bin/{b}": self.data / "bin" / b for b in BINS}
-        targets.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh"]})
-        targets["config/cacert.pem"] = self.data / "cacert.pem"
-        growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
-        largest = max(len(self.new_files[k]) for k in targets)
-        # room for the largest new file next to the old ones, after the release is in place
-        budget = self.data_used() + growth + largest + 4096
-        all_at_once = self.data_used() + sum(len(self.new_files[k]) for k in targets)
-        self.assertGreater(all_at_once, budget, "budget must not fit every new file next to the old ones")
-        r = self.run_apply(data_budget=budget)
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + self.new_bytes() * 3 // 4)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("Could not write", r.stdout)
+        self.assertEqual(self.installed(), before)
+        r = self.run_apply(data_budget=self.data_used() + self.new_bytes() + 4096)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assert_new_installed()
-        self.assertEqual(self.version(), NEW_VER)
         self.assertEqual(self.leftovers(), [])
 
     # /cache (mtdblock5, 5120 KB) of a Hub on v3.1.0 measured on 2026-11-28: the packed icon
@@ -572,6 +601,135 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual(names, ["/data/harmony/plugins/samsung-tv", "/data/loggly"])
         self.assertNotIn("/data/resources", line.replace(str(self.root), ""))
 
+    # A plugin program that waits in RAM during the update (plugins_to_ram), and the Hub light
+
+    def plugin_setup(self, kb: int = 400) -> bytes:
+        """One plugin with a kb KB program and its state; the Hub light and meminfo as files"""
+        self.stock_layout()
+        prog = bytes((i * 37 + 11) % 251 for i in range(kb * 1024))
+        self.write(self.data / "plugins/big/manifest.json", '{"id": "big"}\n')
+        (self.data / "plugins/big/bin").mkdir(parents=True)
+        (self.data / "plugins/big/bin/run").write_bytes(prog)
+        self.write(self.data / "plugin-data/big/kv", "fabric keys\n")
+        self.write(self.data / "config/settings.json", '{"hub_name": "Hub", "led_mode": "red"}\n')
+        self.write(self.root / "sys_led", "4\n")
+        self.write(self.root / "proc_meminfo", "MemTotal: 61440 kB\nMemAvailable: 40000 kB\n")
+        text = self.script.read_text().replace("/sys/class/input/input0/led", f"{self.root}/sys_led")
+        self.script.write_text(text.replace("/proc/meminfo", f"{self.root}/proc_meminfo"))
+        self.serve_bundle()
+        return prog
+
+    def need_kb(self) -> int:
+        """The KB the update needs on /data (a refused run, which changes nothing)"""
+        r = self.run_apply(data_budget=self.data_used() + 8 * 1024, cache_budget=64 * 1024 * 1024)
+        return int(re.search(r"needs about ([0-9]+) KB on /data", r.stdout).group(1))
+
+    def test_plugin_waits_in_ram_when_that_makes_the_update_fit(self):
+        """/data 200 KB short and a 400 KB plugin program: the program waits in RAM, the update
+        installs, and the program comes back whole; its state never moves"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog, "the probe changed nothing")
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("[-]", r.stdout)
+        self.assertIn("the program of plugin big waits in RAM", r.stdout)
+        self.assertIn("[+] Plugin big is back on flash.", r.stdout)
+        self.assert_new_installed()
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.data / "plugin-data/big/kv").read_text(), "fabric keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+        self.assertFalse((self.root / "tmp/ota_plugins").exists())
+        # put back with the services stopped, then restarted
+        for _ in range(50):
+            if self.restarted().endswith("restart"):
+                break
+            subprocess.run(["sleep", "0.1"])
+        self.assertEqual(self.restarted(), f"new {self.data}/init.sh restart")
+        # blinking until the restarted hub_daemon sets the light again
+        self.assertEqual((self.root / "sys_led").read_text().strip(), "10")
+
+    def test_bridge_flash_shortfall_with_matter_sized_program(self):
+        """Reproduce a 4.0.5 Hub after rootfs staging. Only the room estimate is fixed."""
+        prog = self.plugin_setup(kb=2120)
+        text = self.script.read_text()
+        self.assertIn("room_need_kb() {", text)
+        self.script.write_text(text.replace(
+            "room_need_kb() {", 'room_need_kb() {\n  if [ "$2" = data ]; then echo 1944; return 0; fi', 1))
+        result = self.run_apply(data_budget=self.data_used() + 1288 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("the program of plugin big waits in RAM", result.stdout)
+        self.assert_new_installed()
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.data / "plugin-data/big/kv").read_text(), "fabric keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+
+    def test_plugin_stays_when_ram_is_short(self):
+        """Too little RAM to hold the program: nothing moves, the refusal names the plugin, and the
+        light goes back to the led_mode colour (red)"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        self.write(self.root / "proc_meminfo", "MemTotal: 30720 kB\nMemAvailable: 6000 kB\n")
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("waits in RAM", r.stdout)
+        self.assertIn("largest you can remove: " + str(self.data / "plugins/big"), r.stdout)
+        self.assertEqual(self.installed(), before)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.root / "sys_led").read_text().strip(), "1")
+
+    def test_plugin_not_moved_when_it_would_not_fit_anyway(self):
+        """/data short by more than the plugin frees: refused with nothing moved"""
+        prog = self.plugin_setup(kb=100)
+        need = self.need_kb()
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("waits in RAM", r.stdout)
+        self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /data")
+        self.assertEqual(self.installed(), before)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+
+    def test_plugin_left_in_ram_by_a_killed_run_comes_back(self):
+        """A run killed while a program waited in RAM: the next run puts it back first; a program
+        whose RAM copy a restart took is reported, its state kept"""
+        prog = self.plugin_setup()
+        (self.root / "tmp/ota_plugins").mkdir(parents=True)
+        (self.data / "plugins/big").rename(self.root / "tmp/ota_plugins/big")
+        self.write(self.data / "plugin-data/gone/kv", "other keys\n")
+        self.write(self.data / "ota_plugins_moved", "big 0\ngone 1\n")
+        r = self.run_apply(cache_budget=64 * 1024 * 1024, data_budget=self.data_used() + 16 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertIn("Plugin gone was not put back", r.stdout)
+        self.assertEqual((self.data / "plugin-data/gone/kv").read_text(), "other keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+
+    def test_running_plugin_stops_for_ram_move_and_ignores_vanished_proc(self):
+        """A running plugin is stopped before moving to RAM and started after restore; a vanished
+        /proc/<pid>/environ entry produces no shell redirection error on stderr"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        (self.root / "proc/10").mkdir(parents=True)
+        (self.root / "proc/10/environ").symlink_to(self.root / "proc/10/vanished")
+        (self.root / "proc/42").mkdir(parents=True)
+        (self.root / "proc/42/environ").write_bytes(b"PATH=/bin\0HARMONY_PLUGIN_ID=big\0")
+        text = self.script.read_text().replace("/proc/[0-9]*/environ", f"{self.root}/proc/[0-9]*/environ")
+        text = text.replace(
+            "plugin_action() {",
+            f'plugin_action() {{\n  echo "$1 $2" >> "{self.root}/tmp/plugin_actions"\n'
+            f'  [ "$2" = stop ] && rm -f "{self.root}/proc/42/environ"\n  return 0\n}}\n_orig_plugin_action() {{',
+            1,
+        )
+        self.script.write_text(text)
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stderr, "")
+        self.assertEqual((self.root / "tmp/plugin_actions").read_text().splitlines(), ["big stop", "big start"])
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
         message names /data"""
@@ -595,6 +753,7 @@ class UpdateApply(unittest.TestCase):
         for s in SCRIPTS:
             self.write(self.data / s, self.new_files[f"scripts/{s}"], 0o755)
         self.write(self.data / "safe_reboot.sh", self.new_files["scripts/safe_reboot.sh"], 0o755)
+        self.write(self.data / "finish_install.sh", self.new_files["scripts/finish_install.sh"], 0o755)
         self.write(self.root / "etc/init.d/rcS.local", self.new_files["scripts/rcS.local"], 0o755)
         self.write(self.data / "cacert.pem", self.new_files["config/cacert.pem"])
         self.serve_bundle()
@@ -720,20 +879,12 @@ done
         self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
         self.assertEqual(self.version(), NEW_VER)
 
-    def test_room_check_follows_the_peak(self):
-        """The check asks for the highest point of the one-at-a-time install (plus 64 KB), not
-        for every new file at once: /data with room for the largest new file beside the others
-        and the margin passes; 60 KB less is refused before anything is written"""
+    def test_room_check_counts_every_new_file(self):
+        """The check asks for every new file beside the installed ones (plus 64 KB): 60 KB less is
+        refused before anything is written"""
         self.stock_layout()
         self.serve_bundle()
-        targets = {f"bin/{b}": self.data / "bin" / b for b in BINS}
-        targets.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh"]})
-        targets["config/cacert.pem"] = self.data / "cacert.pem"
-        growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
-        largest = max(len(self.new_files[k]) for k in targets)
-        fits = self.data_used() + growth + largest + 68 * 1024 + self.RESERVE
-        all_at_once = self.data_used() + sum(len(self.new_files[k]) for k in targets)
-        self.assertGreater(all_at_once, fits - self.RESERVE)
+        fits = self.data_used() + self.new_bytes() + 68 * 1024 + self.RESERVE
         before = self.installed()
         r = self.run_apply(data_budget=fits - 60 * 1024, cache_budget=64 * 1024 * 1024)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -765,12 +916,7 @@ done
         for a in self.APPLETS:
             (self.data / "bin" / a).symlink_to(self.data / "bin/hub_util")
         self.serve_bundle()
-        targets = {f"bin/{b}": self.data / "bin" / b for b in BINS}
-        targets.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh"]})
-        targets["config/cacert.pem"] = self.data / "cacert.pem"
-        growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
-        largest = max(len(self.new_files[k]) for k in targets)
-        fits = self.data_used() + growth + largest + 68 * 1024 + self.RESERVE
+        fits = self.data_used() + self.new_bytes() + 68 * 1024 + self.RESERVE
         self.assertGreater(3 * len(self.new_files["bin/hub_util"]), 68 * 1024 * 4)
         r = self.run_apply(data_budget=fits, cache_budget=64 * 1024 * 1024)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -822,8 +968,10 @@ done
 
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
+        before = {p: p.read_text() for p in self.targets().values()}
         r = self.run_apply(fail_cp="www")
         self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertEqual({p: p.read_text() for p in before}, before, "the old programs stay")
         self.assertEqual(self.version(), OLD_VER)
         self.assertFalse((self.root / "tmp" / "restarted").exists())
         self.assertEqual(self.leftovers(), [])
@@ -1141,33 +1289,6 @@ done
         self.write(self.root / "serve" / "manifest.json", f'{{"version": "{NEW_VER}", "files": {{}}}}\n')
         r = self.run_repair()
         self.assertFalse((self.data / "bin" / "hub_fetch").exists())
-
-class RunningProgramRoom(unittest.TestCase):
-    """Issue #824: replacing a running program (hub_daemon, hub_btstack) frees none of its old
-    blocks during the install, so the room check counts its new copy in full"""
-
-    def test_file_running_sees_a_running_program(self):
-        fn = re.search(r"^file_running\(\) \{.*?^\}\n", SCRIPT.read_text(), re.S | re.M).group(0)
-        with tempfile.TemporaryDirectory() as tmp:
-            prog = pathlib.Path(tmp) / "hub_btstack"
-            prog.write_bytes(pathlib.Path("/bin/sleep").resolve().read_bytes())
-            prog.chmod(0o755)
-            other = pathlib.Path(tmp) / "hub_rf"
-            other.write_bytes(b"x")
-            proc = subprocess.Popen([str(prog), "30"])
-            try:
-                script = fn + f'file_running "{prog}" && echo running; file_running "{other}" || echo idle\n'
-                out = subprocess.run(["sh", "-c", script], capture_output=True, text=True).stdout.split()
-            finally:
-                proc.kill()
-                proc.wait()
-        self.assertEqual(out, ["running", "idle"])
-
-    def test_room_check_counts_a_running_program_in_full(self):
-        text = SCRIPT.read_text()
-        walk = text[text.index("install_room_kb() {"):]
-        self.assertIn('file_running "$2" && _o=0', walk[:walk.index("\n}\n")])
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

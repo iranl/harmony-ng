@@ -9,8 +9,10 @@ import {
   noneAction,
   resolveBinding,
   sameNameCommand,
+  startPageOf,
   withActivityKey,
   withBinding,
+  withStartPage,
 } from './binding-source';
 import { NOTHING, type MapContext } from './button-map';
 
@@ -138,6 +140,81 @@ describe('binding-source', () => {
     expect(resolveBinding(keys, onTv, 'Guide', devices).source).toBe('none');
   });
 
+  it("gives a home control key a device's page leaves alone what it does in the activity", () => {
+    const lamp = { action: 'device_cmd', deviceId: '2', command: 'volumeup' };
+    const onTv = (activityId: string): MapContext => ({
+      ...inActivity(activityId),
+      scope: 'device',
+      deviceId: '1',
+    });
+    const at = (page: unknown, key: string, own: unknown = lamp, activityId = '10') =>
+      resolveBinding(
+        map(
+          { '-1': { Ha2: tv, RockerUp: tv }, '10': { [key]: own } },
+          { devices: { '1': page } as RemoteSlotMap['devices'] },
+        ),
+        onTv(activityId),
+        key,
+        devices,
+      );
+    for (const key of ['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']) {
+      expect(at({}, key)).toEqual({ source: 'default', binding: lamp });
+    }
+    // The activity's entry, then the fallback's, as outside the page.
+    const keys = map({ '-1': { Ha2: tv }, '10': { Ha1: lamp } });
+    expect(resolveBinding(keys, onTv('10'), 'Ha2', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+    expect(resolveBinding(keys, onTv('-1'), 'Ha2', devices).source).toBe('default');
+    expect(resolveBinding(keys, onTv('-1'), 'Ha1', devices).source).toBe('none');
+    // Any entry of the page comes first: a long press alone, an empty one, a null.
+    expect(at({ Ha1: { longPress: tv } }, 'Ha1')).toEqual({
+      source: 'here',
+      binding: { longPress: tv },
+    });
+    for (const quiet of [{}, NOTHING]) {
+      expect(at({ Ha1: quiet }, 'Ha1')).toEqual({ source: 'here', binding: quiet });
+    }
+    expect(at({ Ha1: null }, 'Ha1')).toEqual({ source: 'none', binding: null });
+    // Then the device's command of the key's name.
+    const named = [{ id: '1', name: 'TV', commands: ['ha1'] }] as Device[];
+    expect(resolveBinding(keys, onTv('10'), 'Ha1', named).source).toBe('name');
+    // The remote asks for no confirm there, so the Hub sends nothing.
+    expect(at({}, 'Ha1', { ...lamp, confirm: true })).toEqual({ source: 'none', binding: null });
+    // Every other key stays the page's.
+    expect(at({}, 'Guide').source).toBe('none');
+  });
+
+  it("stores nothing with None on a home control key of a device's page", () => {
+    const onTv: MapContext = { ...inActivity('10'), scope: 'device', deviceId: '1' };
+    const none = (keys: RemoteSlotMap, key: string, onPage = true) =>
+      noneAction(
+        key,
+        resolveBinding(keys, onTv, key, devices),
+        inheritedBinding(keys, onTv, key, devices),
+        { offIsKey: false, inLayer: false, onPage },
+      );
+    const keys = map(
+      { '10': { Ha1: tv, Ha2: { longPress: tv } } },
+      { devices: { '1': { Ha1: amp } } },
+    );
+    // What the page's own binding hides, and gives back when it is removed.
+    expect(inheritedBinding(keys, onTv, 'Ha1', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+    expect(none(keys, 'Ha1')).toBe('nothing');
+    // Another activity can give the key a press that this one does not.
+    expect(none(keys, 'Ha2')).toBe('nothing');
+    expect(none(keys, 'RockerUp')).toBe('nothing');
+    const quiet = withBinding(keys, onTv, 'Ha1', NOTHING);
+    expect(quiet.devices).toEqual({ '1': { Ha1: NOTHING } });
+    expect(isBound(resolveBinding(quiet, onTv, 'Ha1', devices).binding)).toBe(false);
+    expect(inheritedBinding(keys, onTv, 'Guide', devices)).toBeNull();
+    expect(none(keys, 'Guide')).toBeNull();
+  });
+
   it("sends a device's Mute for VolumeMute and its Return for Back, as hub_rf's aliases", () => {
     const onDevice = (commands: string[]) => ({ id: '3', name: 'Box', commands }) as Device;
     expect(sameNameCommand(onDevice(['Mute', 'Return']), 'VolumeMute')).toBe('Mute');
@@ -172,6 +249,22 @@ describe('binding-source', () => {
     expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');
   });
 
+  it("takes the fallback's number pad only for an entry with nothing but navigation keys", () => {
+    const pad = { numpadDevice: '1' };
+    // Navigation keys alone bind nothing: the fallback's pad still sends the digits.
+    const navOnly = map({ '-1': pad, '10': { navKeys: { select: 'Select' } } });
+    expect(resolveBinding(navOnly, inActivity('10'), 'Number5', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: '5' },
+    });
+    // An entry that binds a key of its own has no pad unless it names one, as before.
+    const own = map({ '-1': pad, '10': { VolumeUp: amp, navKeys: { select: 'Select' } } });
+    expect(resolveBinding(own, inActivity('10'), 'Number5', devices).source).toBe('none');
+    // An empty entry is not "only navigation keys": it ends the number pad, as hub_rf does.
+    const empty = map({ '-1': pad, '10': {} });
+    expect(resolveBinding(empty, inActivity('10'), 'Number5', devices).source).toBe('none');
+  });
+
   it('keeps the fallback where it was when an edit would move it', () => {
     // The only activity is the fallback: filling a second one writes it out as -1 first.
     const only = map({ '10': { Back: tv, screen_buttons: [] } });
@@ -202,6 +295,36 @@ describe('binding-source', () => {
     const fallback = map({ '-1': { Back: tv }, '10': { Menu: amp } });
     expect(withActivityKey(fallback, '10', 'Menu', null).activities).toEqual({
       '-1': { Back: tv },
+    });
+  });
+
+  it('reads and sets the page an activity opens on', () => {
+    expect(startPageOf(map({ '10': { Back: tv } }), '10')).toBe('commands');
+    expect(startPageOf(map({}), '10')).toBe('commands');
+    expect(startPageOf(map({ '10': { startPage: 'favorites' } }), '10')).toBe('favorites');
+    expect(startPageOf(map({ '10': { startPage: 'gestures' } }), '10')).toBe('commands');
+    // A map saved before startPage: numpadFirst; startPage wins when both are there.
+    expect(startPageOf(map({ '10': { numpadFirst: true } }), '10')).toBe('numpad');
+    expect(startPageOf(map({ '10': { numpadFirst: true, startPage: 'favorites' } }), '10')).toBe(
+      'favorites',
+    );
+    const old = map({ '-1': {}, '10': { Back: tv, numpadFirst: true } });
+    expect(withStartPage(old, '10', 'favorites').activities['10']).toEqual({
+      Back: tv,
+      startPage: 'favorites',
+    });
+    expect(withStartPage(old, '10', 'commands').activities['10']).toEqual({ Back: tv });
+    expect(withStartPage(map({ '-1': {} }), '10', 'numpad').activities).toEqual({
+      '-1': {},
+      '10': { startPage: 'numpad' },
+    });
+  });
+
+  it('keeps the page an activity opens on out of the fallback made explicit', () => {
+    const only = map({ '10': { Back: tv, startPage: 'numpad', numpadFirst: true } });
+    expect(withActivityKey(only, '-1', 'Menu', amp).activities['-1']).toEqual({
+      Back: tv,
+      Menu: amp,
     });
   });
 

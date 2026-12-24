@@ -5,7 +5,7 @@ import type { ConfigFileName } from '../../lib/services/types';
 
 export type ConfigHub = Pick<
   HubStore,
-  'configChanged' | 'configRevisions' | 'staleFiles' | 'markFresh' | 'rfStatus'
+  'configChanged' | 'configRevisions' | 'staleFiles' | 'markFresh' | 'rfStatus' | 'snapshot'
 >;
 
 /** The part of the Hub's store a screen that edits config files follows, as a test drives it. */
@@ -19,6 +19,7 @@ export function configHub(): ConfigHub & { push(...files: ConfigFileName[]): voi
       hub.staleFiles = hub.staleFiles.filter((file) => !files.includes(file));
     }),
     rfStatus: null,
+    snapshot: null,
   });
   /** A `config_changed` naming `files` (docs/API.md 10.10), counted as `HubStore` counts it. */
   function push(...files: ConfigFileName[]): void {

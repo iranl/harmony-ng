@@ -4,6 +4,7 @@
 #include "net_device.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "ha_command.h"
 #include "http_api_commands.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -12,6 +13,7 @@
 #include "plugin_mgr.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_icon.h"
 #include "cJSON.h"
 #include "json_number.h"
 
@@ -52,7 +54,7 @@ static void cmd_set_ir_fields(cJSON *cmd, const cJSON *j_rep, const cJSON *j_por
     int port = cmd_int_field(j_port);
     if (port == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
-    } else if (port >= 1 && port <= 0x7f) {
+    } else if (port >= 1 && port <= 0xff) { /* bit 0x80: "RF remote" (IR_PORT_REMOTE) */
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
         cJSON_AddNumberToObject(cmd, "port", port);
     }
@@ -186,7 +188,15 @@ static cJSON *find_cmd_by_id(cJSON *cmds, const char *cmd_id) {
     return NULL;
 }
 
+/* The request's "commandClass" (while its key is held) and "class" (what the activity machine may do
+ * with it): stored, or removed with auto, null or "" */
 static void cmd_set_command_class(cJSON *cmd, const cJSON *req) {
+    const cJSON *jm = req ? cJSON_GetObjectItemCaseSensitive(req, "class") : NULL;
+    if (jm) {
+        const char *id = ha_command_class_id(cJSON_GetStringValue(jm));
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "class");
+        if (id) cJSON_AddStringToObject(cmd, "class", id);
+    }
     const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
     if (!jc) return;
     if (cJSON_IsNull(jc)) {
@@ -203,11 +213,16 @@ static void cmd_set_command_class(cJSON *cmd, const cJSON *req) {
     }
 }
 
-static int cmd_class_request_ok(const cJSON *req) {
-    const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
-    if (!jc || cJSON_IsNull(jc)) return 1;
-    if (!cJSON_IsString(jc)) return 0;
-    return command_class_from_name(jc->valuestring) >= 0;
+/* The refusal of a request's "commandClass" or "class", NULL when both are fine */
+static const char *cmd_class_problem(const cJSON *req) {
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(req, "commandClass");
+    if (jc && !cJSON_IsNull(jc) && (!cJSON_IsString(jc) || command_class_from_name(jc->valuestring) < 0))
+        return "commandClass must be auto, repeatable or fire_once";
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(req, "class");
+    if (jm && !cJSON_IsNull(jm) &&
+        (!cJSON_IsString(jm) || (jm->valuestring[0] && !ha_command_class_id(jm->valuestring))))
+        return "class must be power_on, power_off, power_toggle, input, wake, toggle, step or action, or null to remove it";
+    return NULL;
 }
 
 static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const char *name, int tr, const char *pid) {
@@ -261,9 +276,16 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             close(client_fd);
             return 1;
         }
-        if (p && !cmd_class_request_ok(p)) {
+        const char *cls_why = p ? cmd_class_problem(p) : NULL;
+        if (cls_why) {
             cJSON_Delete(p);
-            send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+            send_json_error(client_fd, 400, cls_why);
+            close(client_fd);
+            return 1;
+        }
+        if (p && !cmd_icon_request_ok(p)) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "icon must be a valid icon name (1-63 chars: letters, digits, _, -, .), or null / \"\" to remove it");
             close(client_fd);
             return 1;
         }
@@ -531,6 +553,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "range");
                                         cmd_set_transport(cmd_match, DEV_TR_MACRO);
                                         cmd_set_command_class(cmd_match, p);
+                                        cmd_set_icon(cmd_match, p);
                                     } else {
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "macroSteps");
                                         if (raw_data[0]) {
@@ -546,6 +569,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         }
                                         cmd_range_copy(cmd_match, p);
                                         cmd_set_command_class(cmd_match, p);
+                                        cmd_set_icon(cmd_match, p);
                                         cmd_set_transport(cmd_match, cmd_tr);
                                         cmd_set_plugin(cmd_match, cmd_tr, target_pid);
                                         if (dev_is_plugin) cmd_ir_alt_copy(cmd_match, p);
@@ -572,6 +596,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         clean_macro_steps = NULL;
                                         cmd_set_transport(new_cmd, DEV_TR_MACRO);
                                         cmd_set_command_class(new_cmd, p);
+                                        cmd_set_icon(new_cmd, p);
                                     } else {
                                         cJSON_AddStringToObject(new_cmd, "keyCode", raw_data);
                                         cJSON_AddStringToObject(new_cmd, "raw", raw_data);
@@ -580,6 +605,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         }
                                         cmd_range_copy(new_cmd, p);
                                         cmd_set_command_class(new_cmd, p);
+                                        cmd_set_icon(new_cmd, p);
                                         if (dev_is_plugin) cmd_ir_alt_copy(new_cmd, p);
                                         /* a new plugin command without "range" (or infrared alternative):
                                          * the manifest's (the legacy UI's single preset Add sends none) */
@@ -663,9 +689,16 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                 close(client_fd);
                 return 1;
             }
-            if (cJSON_IsObject(rc_in) && !cmd_class_request_ok(rc_in)) {
+            const char *cls_why = cJSON_IsObject(rc_in) ? cmd_class_problem(rc_in) : NULL;
+            if (cls_why) {
                 cJSON_Delete(p);
-                send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+                send_json_error(client_fd, 400, cls_why);
+                close(client_fd);
+                return 1;
+            }
+            if (cJSON_IsObject(rc_in) && !cmd_icon_request_ok(rc_in)) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, "icon must be a valid icon name (1-63 chars: letters, digits, _, -, .), or null / \"\" to remove it");
                 close(client_fd);
                 return 1;
             }
@@ -813,6 +846,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         }
                                         cmd_range_copy(cmd_match, cmd_in);
                                         cmd_set_command_class(cmd_match, cmd_in);
+                                        cmd_set_icon(cmd_match, cmd_in);
                                         cmd_set_transport(cmd_match, cmd_tr);
                                         cmd_set_plugin(cmd_match, cmd_tr, target_pid);
                                         if (cmd_tr == DEV_TR_HTTP || cmd_tr == DEV_TR_TCP) copy_net_cmd_fields(cmd_in, cmd_match);
@@ -827,6 +861,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cJSON_AddStringToObject(new_cmd, "raw", raw_data);
                                         cmd_range_copy(new_cmd, cmd_in);
                                         cmd_set_command_class(new_cmd, cmd_in);
+                                        cmd_set_icon(new_cmd, cmd_in);
                                         cmd_set_transport(new_cmd, cmd_tr);
                                         cmd_set_plugin(new_cmd, cmd_tr, target_pid);
                                         if (cmd_tr == DEV_TR_HTTP || cmd_tr == DEV_TR_TCP) copy_net_cmd_fields(cmd_in, new_cmd);

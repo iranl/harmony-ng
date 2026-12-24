@@ -12,6 +12,7 @@
   import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
   import { formatList, t } from '../../../lib/i18n/index.svelte';
   import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../../lib/router/routes';
   import { getActivities, POWER_OFF_ID } from '../../../lib/services/activities';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { appHubHttp, appInventory, appSession } from '../../../lib/services/app-hub';
@@ -41,7 +42,9 @@
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { BT_REMOTE, LivePress } from '../remotes/live-press.svelte';
-  import { BT_KEYS, keyName, type BtKey } from './b25-keys';
+  import { BT_KEYS } from './bt-layouts';
+  import { keyName, type BtKey } from './b25-keys';
+  import { consumerKey, isConsumerId, mappedConsumerKeys, reportedName } from './consumer-keys';
   import {
     autoMap,
     bindingActivity,
@@ -50,12 +53,15 @@
     bindingOf,
     DEFAULT_CONTEXT,
     keyState,
+    resolvedActivities,
     withBinding,
     withLayerSlot,
     withoutAddress,
     withoutBindings,
     type MapSection,
   } from './b25-map';
+  import { deviceTransports } from '../../../lib/services/devices';
+  import { canReceiveTyping, hasAddress, sameAddress } from '../bluetooth/bt-model';
   import { pinnedAddress } from './b25-status';
   import B25KeySheet from './B25KeySheet.svelte';
   import B25PairingSection from './B25PairingSection.svelte';
@@ -67,27 +73,26 @@
     withRenamedLayer,
   } from '../remotes/button-map';
   import KeyLayerPicker from '../remotes/KeyLayerPicker.svelte';
+  import RemoteTabs, { BT_TAB } from '../remotes/RemoteTabs.svelte';
   import { keyName as rfKeyName } from '../remotes/remote-drawings';
   import { remoteName as rfRemoteName, slotLabel } from '../remotes/slot-summary';
   import { layerSources, type LayerSource } from './layer-sources';
   import LayerApiSheet from './LayerApiSheet.svelte';
-  import B25Picture from './B25Picture.svelte';
-  import BtOtherKeys from './BtOtherKeys.svelte';
+  import BtKeyLayout from './BtKeyLayout.svelte';
 
   /**
-   * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
-   * pairing, and the map of its 38 keys, and of the keys other remotes have, for each activity and
-   * key layer, edited here and saved as a whole. A key pressed on the remote lights and, when no
-   * key's sheet is open, opens its own.
+   * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): status, pairing and
+   * the map of all supported keys for each activity and key layer, edited here and saved as a whole.
+   * A key pressed on the remote lights and opens its sheet if none is open.
    */
   /** The layer picker's values for the activity's keys (Default) and for its own layer. */
   const OFF = '';
   const DEFAULT_LAYER = '*';
 
-  interface Props {
+  interface Props extends Partial<ScreenProps> {
     http?: BtRemoteHttp;
-    /** The Hub's last button event (docs/API.md 10.13). */
-    hub?: Partial<Pick<HubStore, 'lastButton'>>;
+    /** The Hub's last button event (docs/API.md 10.13) and its other remotes. */
+    hub?: Partial<Pick<HubStore, 'lastButton' | 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The scan and the pairing are only seen by reading the status again. */
@@ -99,6 +104,7 @@
   }
 
   let {
+    params,
     http = appHubHttp,
     hub = getHub(),
     inventory = appInventory(),
@@ -118,7 +124,7 @@
   /** The map of the RF remote whose layers this one shares: its layers and the keys turning them on. */
   let slotMap = $state.raw<RemoteSlotMap | null>(null);
   let loadError = $state<string | null>(null);
-  let activityId = $state(DEFAULT_CONTEXT);
+  let activityId = $state(untrack(() => params?.['activity'] ?? DEFAULT_CONTEXT));
   /**
    * The key layer shown: OFF, the activity's keys (its Default layer, shown first whenever an
    * activity is chosen), DEFAULT_LAYER, the activity's own layer in the map, or a named one.
@@ -130,6 +136,8 @@
   /** The calls that turn the layer shown on from an app, open in a sheet. */
   let apiOpen = $state(false);
   let picked = $state<BtKey | null>(null);
+  /** The keys the Hub has no name for: those the map has, and those pressed since the page opened. */
+  let consumerIds = $state.raw<string[]>([]);
   let note = $state<string | null>(null);
   let saving = $state(false);
   let confirmClear = $state(false);
@@ -140,6 +148,28 @@
   const devices = $derived(inventory.devices ?? []);
   const dirty = $derived(saved !== null && JSON.stringify(draft) !== JSON.stringify(saved));
   const pinned = $derived(pinnedAddress(status, saved));
+  const typingTargets = $derived(
+    sameAddress(draft.keyboard?.source, pinned) ? draft.keyboard?.targets : undefined,
+  );
+  const typingDevices = $derived.by(() => {
+    const ids = activities.find((activity) => activity.id === activityId)?.deviceIds ?? [];
+    return devices.filter((device) => {
+      if (!ids.includes(device.id) || !hasAddress(device.bdaddr)) return false;
+      const host = status?.hosts?.find((each) => sameAddress(device.bdaddr, each.addr));
+      return deviceTransports(device).includes('bluetooth') && canReceiveTyping(host);
+    });
+  });
+
+  function setTypingTarget(id: string): void {
+    const targets = { ...typingTargets };
+    if (id) targets[activityId] = id;
+    else delete targets[activityId];
+    const next = { ...draft };
+    if (Object.keys(targets).length) next.keyboard = { source: pinned, targets };
+    else delete next.keyboard;
+    draft = next;
+  }
+
   const layerNames = $derived(Object.keys(draft.layers ?? {}));
   /**
    * Layers stay out of sight until they are asked for or the map has some, and with no activity
@@ -152,7 +182,7 @@
   const section = $derived<MapSection>(inLayer ? 'layers' : 'activities');
   /** The layer's key in the map: the activity's own layer is named after the activity. */
   const layer = $derived(layerPick === DEFAULT_LAYER ? activityId : layerPick);
-  /** The activity or the layer whose keys the picture shows. */
+  /** The activity or the layer whose keys the grid shows. */
   const context = $derived(inLayer ? layer : activityId);
   /** The Harmony remotes paired with the Hub, whose key layers this remote can share. */
   const harmonyRemotes = $derived(rf?.running ? rfSlots(rf).filter(isRemote) : []);
@@ -176,7 +206,7 @@
         ),
   );
   const namedLayers = $derived([...layerNames.filter(isValidLayerName), ...sharedNames]);
-  const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote_model'));
+  const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote'));
 
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
@@ -213,6 +243,17 @@
         return t('b25.action_other', { action: String(binding?.action ?? binding?.type) });
     }
   }
+
+  const consumerKeys = $derived(
+    consumerIds.map(consumerKey).filter((key): key is BtKey => key !== null),
+  );
+
+  /** Such a key keeps its place while the page is open, also once it is cleared. */
+  function showConsumerKeys(ids: string[]): void {
+    consumerIds = [...new Set([...consumerIds, ...ids])].sort();
+  }
+
+  const findKey = (id: string | null) => [...BT_KEYS, ...consumerKeys].find((key) => key.id === id);
 
   /** A key unmapped in an activity is described by the default it falls back to. */
   function describe(key: BtKey) {
@@ -251,9 +292,9 @@
     harmonyRemotes.map((slot) => ({ value: String(slot.slot), label: slotLabel(slot) })),
   );
 
-  /** A key by its name, on the picture or under it; one the Hub does not name by its map name. */
+  /** A key by its name, in the grid; one the Hub does not name by its map name. */
   const btKeyName = (id: string) => {
-    const key = BT_KEYS.find((each) => each.id === id);
+    const key = BT_KEYS.find((each) => each.id === id) ?? consumerKey(id);
     return key ? keyName(key) : id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ');
   };
 
@@ -292,7 +333,7 @@
     const name = layerPick === DEFAULT_LAYER ? '' : layerPick;
     const lines: { text: string; api?: boolean }[] = [];
     // This remote's keys first: those that turn the layer on, or how to set one.
-    const here = layerSources(draft.activities, name, activityId);
+    const here = layerSources(resolvedActivities(draft), name, activityId);
     lines.push({
       text: here.length ? sourceLine(here, btKeyName, null) : t('b25.layer_on_key_none'),
     });
@@ -332,8 +373,14 @@
   $effect(() => {
     const event = hub.lastButton ?? null;
     untrack(() => {
-      const id = live.take(event, BT_REMOTE, keyIds);
-      const key = BT_KEYS.find((each) => each.id === id);
+      // Keep the wire name for LivePress so the release matches even on an older Hub.
+      const button = event?.button;
+      const generic = typeof button === 'string' && isConsumerId(button);
+      const id = live.take(event, BT_REMOTE, generic ? [button] : keyIds);
+      if (!id) return;
+      const name = reportedName(id);
+      if (generic && name === id) showConsumerKeys([id]);
+      const key = findKey(name);
       if (!key) return;
       const { action } = describe(key);
       lastPressed = action ? `${keyName(key)}: ${action}` : keyName(key);
@@ -367,7 +414,10 @@
     try {
       const [map, list] = await Promise.all([getBtRemoteMap(http), getActivities(http)]);
       saved = draft = map;
+      showConsumerKeys(mappedConsumerKeys(map));
       activities = list.activities.filter((activity) => activity.id !== POWER_OFF_ID);
+      // The address may name an activity the Hub no longer has.
+      if (!activities.some(({ id }) => id === activityId)) activityId = DEFAULT_CONTEXT;
     } catch (error) {
       loadError = errorMessage(error);
     }
@@ -470,6 +520,7 @@
       }
       await saveBtRemoteMap(http, { ...next, remote: current.remote ?? draft.remote });
       saved = draft = await getBtRemoteMap(http);
+      showConsumerKeys(mappedConsumerKeys(saved));
       snackbar.show(t('b25.saved'));
     } catch (error) {
       fail(error);
@@ -487,6 +538,7 @@
   onDestroy(() => clearInterval(timer));
 </script>
 
+<RemoteTabs selected={BT_TAB} {activityId} status={hub.rfStatus ?? rf} btStatus={null} />
 <BtServiceBanner {http} {snackbar} running={status?.running} />
 
 <div class="layout">
@@ -523,6 +575,19 @@
           layerPick = OFF;
         }}
       />
+      {#if activityId !== DEFAULT_CONTEXT}
+        <SelectField
+          label={t('b25.typing')}
+          hint={t('b25.typing_hint')}
+          disabled={!pinned}
+          options={[
+            { value: OFF, label: t('b25.typing_off') },
+            ...typingDevices.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          value={typingTargets?.[activityId] ?? OFF}
+          onchange={setTypingTarget}
+        />
+      {/if}
       {#if showLayers}
         <KeyLayerPicker
           bind:layer={layerPick}
@@ -587,7 +652,7 @@
     </div>
   </div>
 
-  <div class="picture">
+  <div class="grid">
     <p class="live" aria-live="polite">
       {#if lastPressed}
         {t('remote_map.live_last', { key: lastPressed })}
@@ -595,15 +660,11 @@
         {t('remote_map.live_hint')}
       {/if}
     </p>
-    <B25Picture
+    <BtKeyLayout
+      extra={consumerKeys}
       {describe}
       {inLayer}
-      pressed={live.pressed}
-      onpick={(key) => (picked = context ? key : null)}
-    />
-    <BtOtherKeys
-      {describe}
-      pressed={live.pressed}
+      pressed={live.pressed && reportedName(live.pressed)}
       onpick={(key) => (picked = context ? key : null)}
     />
   </div>
@@ -680,7 +741,7 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'context' 'picture' 'auto';
+    grid-template-areas: 'pairing' 'context' 'grid' 'auto';
     gap: var(--space-6);
   }
 
@@ -696,14 +757,14 @@
     grid-area: auto;
   }
 
-  .picture {
-    grid-area: picture;
+  .grid {
+    grid-area: grid;
   }
 
-  /* The picture beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
+  /* The grid beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing picture' 'context picture' 'auto picture';
+      grid-template-areas: 'pairing grid' 'context grid' 'auto grid';
       grid-template-columns: minmax(0, 1fr) 320px;
       grid-template-rows: auto auto 1fr;
     }

@@ -3506,6 +3506,16 @@
                 <label for="remoteActNumpadDevice" style="font-size:11px;display:block;margin-bottom:3px;" data-i18n="numpad_controls_device_lbl">Controls Device:</label>
                 <select id="remoteActNumpadDevice" class="form-control" style="font-size:12px;padding:4px 6px;"></select>
               </div>
+              <!-- The page the activity opens on (startPage): its commands, this pad or its favourites -->
+              <div id="remoteActStartPageRow" style="margin-bottom:8px;">
+                <label for="remoteActStartPage" style="font-size:11px;display:block;margin-bottom:3px;" data-i18n="start_page_lbl">Opens on:</label>
+                <select id="remoteActStartPage" class="form-control" style="font-size:12px;padding:4px 6px;" aria-describedby="remoteActStartPageHint">
+                  <option value="commands" data-i18n="start_page_commands_opt">Commands</option>
+                  <option value="numpad" data-i18n="start_page_numpad_opt">Number pad</option>
+                  <option value="favorites" data-i18n="start_page_favorites_opt">Favorites</option>
+                </select>
+                <div class="remote-numpad-hint" id="remoteActStartPageHint" style="margin-top:3px;" data-i18n="start_page_hint">A number pad or favorites that are off or empty open the commands.</div>
+              </div>
               <div class="remote-numpad-hint" id="remoteNumpadDisabledHint" style="display:none;color:var(--warning);" data-i18n="numpad_disabled_hint">Number pad is disabled for this activity or remote.</div>
               <div class="remote-numpad-hint" data-i18n="numpad_hint">On the remote, swipe left on the activity screen to open it.</div>
               <div class="remote-numpad-grid" translate="no">

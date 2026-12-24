@@ -3,6 +3,7 @@ import { inventoryFixture } from '../../test/fixtures/inventory';
 import { HubError, type HubHttpClient } from './http';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
+  commandIndex,
   commandOf,
   createDevice,
   deleteDevice,
@@ -14,6 +15,7 @@ import {
   storedName,
   deviceNameTooLong,
   powerCommands,
+  reorderDevices,
   saveDevice,
   sendDeviceCommand,
   sendIrCode,
@@ -181,6 +183,24 @@ describe('commandOf', () => {
   });
 });
 
+describe('commandIndex', () => {
+  const commands = [
+    { id: 'a', name: 'Play' },
+    { id: 'b', name: 'play', transport: 'ir' },
+    { id: 'c', name: 'play', transport: 'http' },
+  ];
+
+  it('finds a command by its id, then its exact name, then its name in another case', () => {
+    expect(commandIndex(commands, { command: 'Play', commandId: 'c' })).toBe(2);
+    expect(commandIndex(commands, { command: 'play' })).toBe(1);
+    expect(commandIndex(commands, { command: 'play', transport: 'http' })).toBe(2);
+    expect(commandIndex(commands, { command: 'PLAY' })).toBe(0);
+    expect(commandIndex(commands, { command: 'PLAY', transport: 'http' })).toBe(2);
+    expect(commandIndex(commands, { command: 'Stop' })).toBe(-1);
+    expect(commandIndex(commands, {})).toBe(-1);
+  });
+});
+
 describe('deviceTransports', () => {
   it.each<[string, Partial<Device>, string[]]>([
     ['an infrared TV', { type: 'Television', controlPort: 7 }, ['ir']],
@@ -284,6 +304,24 @@ describe('deleteDevice', () => {
     const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
 
     await expect(deleteDevice(http, '7')).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('reorderDevices', () => {
+  it('posts the complete order of every device id', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: true }));
+
+    await reorderDevices(http, ['2002', '2001', '2003', '2004', '2005']);
+
+    expect(http.post).toHaveBeenCalledWith('/api/devices-reorder', {
+      order: ['2002', '2001', '2003', '2004', '2005'],
+    });
+  });
+
+  it('fails on an answer that says it did not store the order', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
+
+    await expect(reorderDevices(http, ['2002', '2001'])).rejects.toBeInstanceOf(HubError);
   });
 });
 

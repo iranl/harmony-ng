@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "cJSON.h"
+#include "key_trace.h"
 
 /* Commands of HTTP and TCP devices (net_device.h). They run one at a time on a worker thread,
  * so a slow or dead device never holds the key path (hw_action.c's send lock) or the HTTP
@@ -13,9 +14,14 @@
  * device or command cannot be sent (no host or port), -3 when the queue is full. live_key: a key
  * pressed on a remote now; only such a send is dropped when it is late or its device just timed
  * out (an activity step, an API or MQTT send always goes out, in order), and a live key that
- * finds the queue full takes the place of the oldest live key over 1 s old. */
+ * finds the queue full takes the place of the oldest live key over 1 s old. trace (NULL: none):
+ * the key's trace, taken by the queued job (its rx_ms cleared) and handed to the hook of
+ * net_action_set_key_start_hook() when the request starts. */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name,
-                    const char *command, int live_key);
+                    const char *command, int live_key, key_trace_t *trace);
+
+/* The hook that gets a traced key when its request starts (GET /api/latency); NULL: none */
+void net_action_set_key_start_hook(key_trace_hook_t hook);
 
 /* POST /api/device-net-test: runs cmd (NULL: connect and TLS handshake only) and waits.
  * want: NET_KIND_* of the connection on a combined device (0: from cmd's transport).

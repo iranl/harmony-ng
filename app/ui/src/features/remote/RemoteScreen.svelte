@@ -17,6 +17,7 @@
     type ActivityControl,
   } from '../../lib/services/activity-control.svelte';
   import { appHubHttp, appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { servedByHub } from '../../lib/services/platform';
@@ -24,6 +25,7 @@
   import type { Activity } from '../../lib/services/types';
   import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
+  import EditRemotes from './EditRemotes.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
@@ -31,9 +33,11 @@
 
   interface Props {
     control?: ActivityControl;
+    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+      Partial<Pick<HubStore, 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
-     * Creating an activity, editing its on-screen buttons and fixing a failed start are for
+     * Creating an activity, editing its remote and fixing a failed start are for
      * admins (docs/API.md 11.5). The role can arrive after the screen opens.
      */
     session?: Pick<SessionStore, 'role'>;
@@ -45,6 +49,7 @@
 
   let {
     control = getActivityControl(),
+    hub = getHub(),
     inventory = appInventory(),
     session = appSession(),
     noHub = !servedByHub() && appHubs().activeId === null,
@@ -101,6 +106,7 @@
           activity={running}
           inventory={inventory.devices ?? []}
           {devicesLine}
+          {hub}
           notice={failure}
           {http}
           canEdit={isAdmin}
@@ -180,6 +186,7 @@
         </ul>
       </section>
     {/if}
+    {#if isAdmin}<EditRemotes status={hub.rfStatus} />{/if}
   </div>
 {/if}
 
@@ -319,13 +326,18 @@
     font-size: var(--size-subtitle);
   }
 
-  /* The Remote route is wide for the running remote; its lists keep to 720 px. */
+  /* The Remote route is wide for the running remote; its grids are on an expanded window only. */
   .state {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    max-width: 720px;
+    max-width: var(--page);
     margin-inline: auto;
+  }
+  @media (min-width: 840px) and (min-height: 480px) {
+    .state {
+      max-width: none;
+    }
   }
 
   .note {

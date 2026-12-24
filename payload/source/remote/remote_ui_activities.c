@@ -20,24 +20,52 @@ bool remote_view_follows_hub(void) {
            g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
 }
 
+/* The activity whose first page the remote opened last: a later report of it (the first sync
+ * after a restart) leaves the user on the commands when they went back there from the first page */
+static char s_first_page_act[sizeof(g_active_activity_id)];
+
+/* The first page of the running activity act_id: the page the remote map asks for (startPage,
+ * RF_ACT_START_* of RF_MSG_ACT_FLAGS), its number pad or its favourites, when that page is shown
+ * (the pad on, favourites on and not empty), else its commands. The swipes between the pages stay
+ * as they are: a left-to-right swipe from the pad or the favourites goes back towards the commands.
+ * Only for the activity the remote holds as running: the page's keys act in that one (a switch the
+ * progress bar ended before the Hub reported it lands on the commands). */
+static void open_activity_first_page(const char *act_id) {
+    snprintf(s_first_page_act, sizeof(s_first_page_act), "%s", act_id ? act_id : "");
+    if (act_id && strcmp(act_id, g_active_activity_id) == 0) {
+        uint8_t page = activity_start_page();
+        if (page == RF_ACT_START_NUMPAD && numpad_open()) return;
+        if (page == RF_ACT_START_FAVORITES && favorites_open()) return;
+    }
+    g_current_view = VIEW_DEVICES;
+}
+
 /* The number pad, favorites grid and gesture screen stay up while their activity runs: a wake or
  * a query reply that reports the same activity must not close them. A switch to another activity
- * ends on that activity's screen, as a switch from any other view does. */
-static void show_activity_screen(const char *act_id) {
+ * ends on that activity's first page, as a switch from any other view does; switched: a switch
+ * just ended, which always opens the first page. */
+static void show_activity_screen(const char *act_id, bool switched) {
     bool running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
     if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id) && activity_numpad_enabled()) return;
     if (running && g_current_view == VIEW_FAVORITES && favorites_is_for(act_id) && activity_favorites_enabled()) return;
     if (running && g_current_view == VIEW_GESTURES && gestures_is_for(act_id)) return;
-    g_current_view = running ? VIEW_DEVICES : VIEW_ACTIVITIES;
+    if (running && !switched && g_current_view == VIEW_DEVICES && strcmp(act_id, s_first_page_act) == 0) return;
+    if (running) {
+        open_activity_first_page(act_id);
+    } else {
+        s_first_page_act[0] = '\0';
+        g_current_view = VIEW_ACTIVITIES;
+    }
 }
 
 void remote_show_switch_target(void) {
+    ui_steps_ended();
     if (s_switch_from_hub && !remote_view_follows_hub()) return;
-    show_activity_screen(g_switching_target_id);
+    show_activity_screen(g_switching_target_id, true);
 }
 
 void remote_follow_hub_activity(const char *act_id) {
-    if (remote_view_follows_hub()) show_activity_screen(act_id);
+    if (remote_view_follows_hub()) show_activity_screen(act_id, false);
 }
 
 void trigger_activity_switch(const char *id, const char *name) {
@@ -50,6 +78,7 @@ void trigger_activity_switch(const char *id, const char *name) {
     }
     s_switch_from_hub = false;
     g_switch_hub_started = false;
+    ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
     strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
@@ -71,6 +100,7 @@ void trigger_activity_switch(const char *id, const char *name) {
 void trigger_activity_switch_external(const char *id, const char *name) {
     s_switch_from_hub = true;
     g_switch_hub_started = false;
+    ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
     strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
@@ -87,10 +117,84 @@ void trigger_activity_switch_external(const char *id, const char *name) {
     g_screen_dirty = true;
 }
 
+/* Off while no activity runs (#534), confirmed: the stop goes to the Hub with RF_ACT_REQ_RESEND_OFF,
+ * and the Hub sends the discrete power offs again (no switch: the remote stays on its page, no
+ * progress bar of its own; an older Hub does nothing) */
+void trigger_power_off_resend(void) {
+    if (!g_rf_link_connected) {
+        printf("[!] Cannot send power off again: Hub RF connection lost\n");
+        rf_send_sync_query();
+        g_screen_dirty = true;
+        render_screen();
+        return;
+    }
+    printf("[*] Off while off: asking the Hub to send the power offs again\n");
+    rf_send_activity_request("-1", RF_ACT_REQ_RESEND_OFF);
+    show_notice(tr(STR_SENDING_POWER_OFF_AGAIN), 2500);
+    render_screen();
+}
+
+/* Restart the running activity (#534): the Hub runs its start sequence again, without its stop
+ * and without a switch (RF_ACT_REQ_RESTART; an older Hub does nothing). Ends on its first page. */
+void trigger_activity_restart(const char *id, const char *name) {
+    if (!id || !id[0] || strcmp(id, "-1") == 0) return;
+    if (!g_rf_link_connected) {
+        printf("[!] Cannot restart activity '%s': Hub RF connection lost\n", name ? name : "");
+        rf_send_sync_query();
+        g_screen_dirty = true;
+        render_screen();
+        return;
+    }
+    printf("[*] Restarting activity '%s' (%s)\n", name ? name : "", id);
+    rf_send_activity_request(id, RF_ACT_REQ_RESTART);
+    if (strcmp(id, g_active_activity_id) == 0) open_activity_first_page(id);
+    show_notice(tr(STR_RESTARTING_ACTIVITY), 2500);
+    render_screen();
+}
+
+bool activity_confirm_is_restart(void) {
+    /* Only a long press asks for a restart: a switch confirm whose activity starts meanwhile
+     * (from the app, an automation, another remote) stays a switch */
+    return g_confirm_restart && g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
+           remote_activity_running() &&
+           strcmp(g_activities[g_confirm_pending_idx].id, g_active_activity_id) == 0;
+}
+
+void request_activity_tap(int act_idx, bool long_press) {
+    if (act_idx < 0 || act_idx >= g_activity_count) return;
+    activity_item_t *sel = &g_activities[act_idx];
+    if (strcmp(g_active_activity_id, sel->id) != 0 || !remote_activity_running()) {
+        request_activity_switch_with_confirm(act_idx);
+        return;
+    }
+    /* The running activity's tile: a tap opens it, as before; a long press (TILE_LONG_PRESS_MS)
+     * asks to restart it, and a tap (or OK) on the same tile within 4 s confirms */
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms && activity_confirm_is_restart()) {
+        g_confirm_pending_idx = -1;
+        g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
+        show_notice(NULL, 0);
+        trigger_activity_restart(sel->id, sel->name);
+        return;
+    }
+    if (!long_press) {
+        request_activity_switch_with_confirm(act_idx); /* opens its first page */
+        return;
+    }
+    g_confirm_pending_idx = act_idx;
+    g_confirm_pending_deadline_ms = now + 4000;
+    g_confirm_restart = true;
+    g_confirm_by_key = false;
+    show_notice(NULL, 0); /* the row shows the prompt (activity_confirm_prompt()) */
+    render_screen();
+}
+
 void ui_clear_activity_confirm(void) {
     if (g_confirm_pending_idx < 0) return;
     g_confirm_pending_idx = -1;
     g_confirm_pending_deadline_ms = 0;
+    g_confirm_restart = false;
     /* Confirm owns the notice line while active, so clear it here */
     show_notice(NULL, 0);
 }
@@ -109,7 +213,8 @@ void request_activity_switch_with_confirm(int act_idx) {
     activity_item_t *sel = &g_activities[act_idx];
 
     if (strcmp(g_active_activity_id, sel->id) == 0 && ui_open_running_activity()) {
-        /* Already running: open its screen, as after a switch */
+        /* Already running: open its first page, as after a switch */
+        open_activity_first_page(sel->id);
         render_screen();
         return;
     }
@@ -123,16 +228,29 @@ void request_activity_switch_with_confirm(int act_idx) {
     if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms) {
         g_confirm_pending_idx = -1;
         g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
         trigger_activity_switch(sel->id, sel->name);
     } else {
         g_confirm_pending_idx = act_idx;
         g_confirm_pending_deadline_ms = now + 4000;
+        g_confirm_restart = false;
+        g_confirm_by_key = g_nav_key_input;
         /* Touch users confirm on the same row. A floating notice here used
          * to obscure the last two tap targets, including the selected one. */
-        if (ui_key_focus()) show_notice(tr(STR_PRESS_OK_TO_CONFIRM), 3000);
+        if (g_confirm_by_key) show_notice(activity_confirm_prompt(), 3000);
         else show_notice(NULL, 0);
         render_screen();
     }
+}
+
+const char *activity_confirm_prompt(void) {
+    static char buf[64];
+    uint16_t sel = g_confirm_by_key ? nav_role_key(RF_NAV_ROLE_SELECT) : 0;
+    if (activity_confirm_is_restart()) return tr(g_confirm_by_key ? STR_PRESS_AGAIN_TO_RESTART : STR_TAP_AGAIN_TO_RESTART);
+    if (!g_confirm_by_key) return tr(STR_TAP_AGAIN_TO_CONFIRM);
+    if (!sel) return tr(STR_PRESS_AGAIN_TO_CONFIRM);
+    snprintf(buf, sizeof(buf), tr(STR_PRESS_KEY_TO_CONFIRM), nav_key_label(sel));
+    return buf;
 }
 
 int activity_list_count(void) {
@@ -140,7 +258,7 @@ int activity_list_count(void) {
 }
 
 int home_layout(void) {
-    if (g_physical_nav_enabled) return HOME_LAYOUT_LIST;
+    if (nav_keys_lock_list()) return HOME_LAYOUT_LIST;
     if (g_home_layout != HOME_LAYOUT_THEME) return g_home_layout;
     return g_theme.layout == THEME_LAYOUT_GRID ? HOME_LAYOUT_GRID
          : g_theme.layout == THEME_LAYOUT_CAROUSEL ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_LIST;
@@ -305,7 +423,7 @@ static void render_grid_tile_content(int idx, int x, int y, int w, int h, bool c
         }
     }
     snprintf(label, sizeof(label), "%s", full_label);
-    const char *second_line = confirm ? tr(STR_CONFIRM_PRESS_OK) : NULL;
+    const char *second_line = confirm ? activity_confirm_prompt() : NULL;
     if (!confirm && fb_text_width_aa(label, &g_font_main) > w - 8) {
         for (char *space = strrchr(label, ' '); space && space != label; space = strrchr(label, ' ')) {
             *space = '\0';
@@ -385,10 +503,10 @@ static void render_grid_tile(int idx, int x, int y, int w, int h, const font_aa_
     bool confirm = g_confirm_pending_idx == idx;
     if (g_theme.textured_grid &&
         render_textured_grid_activity(idx, x, y, w, h, active,
-                                      idx == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled),
+                                      idx == g_selected_activity && ui_key_focus(),
                                       confirm)) return;
     const char *name = g_activities[idx].name;
-    const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+    const char *status = confirm ? activity_confirm_prompt()
                                 : active ? tr(STR_ACTIVE) : NULL;
     uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
     if (confirm) ui_confirm_key(x, y, w, h);
@@ -424,7 +542,7 @@ static void render_activity_page(int page_start, int y_off) {
             bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
             bool confirm = g_confirm_pending_idx == idx;
             const char *name = g_activities[idx].name;
-            const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+            const char *status = confirm ? activity_confirm_prompt()
                                         : active ? tr(STR_ACTIVE) : NULL;
             uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
             bool more = i + 1 < page_size && idx + 1 < total;
@@ -490,7 +608,7 @@ static void render_carousel_page(int idx, int x_off) {
     bool active = strcmp(g_activities[idx].id, g_active_activity_id) == 0;
     bool confirm = g_confirm_pending_idx == idx;
     draw_activity_card(act, x_off, home_page_bottom(),
-                       confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM) : active ? tr(STR_ACTIVE) : NULL,
+                       confirm ? activity_confirm_prompt() : active ? tr(STR_ACTIVE) : NULL,
                        confirm ? RGB_YELLOW : RGB_GREEN);
 }
 
@@ -525,12 +643,15 @@ void render_activities_screen(void) {
             bool active=!strcmp(g_activities[i].id,g_active_activity_id);
             bool confirm = g_confirm_pending_idx == i || (active && power_tile_pending(get_monotonic_ms()));
             if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
+            else if (g_theme.glass_rows)
+                fb_glass_card(6, y + 3, FB_WIDTH - 12, STOCK_ROW_PITCH - 6, active ? RGB_CARD_SEL : RGB_CARD);
             else if (!g_theme.flat_rows)
                 fb_fill_rect(4, y + 2, FB_WIDTH - 8, STOCK_ROW_PITCH - 4,
                              i == g_selected_activity ? RGB_CARD_SEL : RGB_CARD);
-            if (i == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled))
+            if (i == g_selected_activity && ui_key_focus())
                 fb_fill_rect(0, y, 4, STOCK_ROW_PITCH - 1, RGB_WHITE);
-            if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
+            if (active && g_theme.glass_rows) fb_glass_card(12, y + 15, 44, 42, g_theme.pal.icon_well_sel);
+            else if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
             if (active) {
                 if (!blit_png_file_tinted(19, y + 20, 32, 32, "/opt/luadraws/appscommon/asset/home/power_icon.png", g_theme.pal.accent)) {
                     /* Keep the off target recognizable even without stock assets. */
@@ -548,7 +669,7 @@ void render_activities_screen(void) {
                 fb_draw_rect(19, y + 25, 28, 18, RGB_WHITE);
                 fb_fill_rect(28, y + 45, 10, 2, RGB_WHITE);
             }
-            stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
+            stock_label(65,y,g_theme.glass_rows ? 154 : 166,STOCK_ROW_PITCH,confirm?activity_confirm_prompt():g_activities[i].name,RGB_WHITE);
             if (g_theme.flat_rows) fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,RGB_DIVIDER);
         }
         fb_clip_reset(); return;
@@ -601,6 +722,7 @@ void render_switching_view(void) {
                                       name, icon, sizeof(icon));
     bool drawn = icon[0] && ui_activity_mark(FB_WIDTH/2, SWITCH_ICON_Y, SWITCH_ICON_SIZE, icon);
     ui_label(12, drawn ? SWITCH_LABEL_Y : 78, 216, SWITCH_LABEL_H, name, ui_display_font(), RGB_WHITE, true);
+    if (ui_steps_render()) return; /* the Hub says where it is; without that, an estimate: */
 
     rf_act_step_t steps[32];
     uint32_t total = 0;

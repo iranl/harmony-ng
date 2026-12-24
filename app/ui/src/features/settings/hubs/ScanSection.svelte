@@ -44,26 +44,33 @@
   onDestroy(() => scan.cancel());
 
   const savedUrls = $derived(new Set(saved.map((hub) => hub.url)));
-  const done = $derived(scan.total > 0 && !scan.running);
+  const done = $derived(scan.started && !scan.running);
 </script>
 
 <SectionLabel label={t('scan.title')} id="scan-label" />
 {#if scan.running}
   <div class="progress">
     <div class="bar">
-      <Progress
-        label={t('scan.progress_label')}
-        variant="stepped"
-        value={scan.checked}
-        max={scan.total}
-      />
+      {#if scan.total}
+        <Progress
+          label={t('scan.progress_label')}
+          variant="stepped"
+          value={scan.checked}
+          max={scan.total}
+        />
+      {:else}
+        <!-- The wrapped app finds the Hubs: no address count to show. -->
+        <Progress label={t('scan.progress_label')} />
+      {/if}
     </div>
     <p class="status" role="status">
-      {t('scan.progress', {
-        checked: formatNumber(scan.checked),
-        total: formatNumber(scan.total),
-        count: scan.found.length,
-      })}
+      {scan.total
+        ? t('scan.progress', {
+            checked: formatNumber(scan.checked),
+            total: formatNumber(scan.total),
+            count: scan.found.length,
+          })
+        : t('scan.searching')}
     </p>
     <Button variant="outlined" onclick={() => scan.cancel()}>{t('actions.cancel')}</Button>
   </div>

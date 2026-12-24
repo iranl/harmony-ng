@@ -151,6 +151,11 @@ def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     wallpaper = os.path.join(src_dir, "wallpaper.png")
     if os.path.isfile(wallpaper):
         shutil.copy(wallpaper, out)
+    # A bundled theme's manifest.json ("bundled": true) makes it a plugin theme on the remote:
+    # a package of the same id updates it, and it can be removed (docs/REMOTE_PLUGINS.md 2)
+    manifest_json = os.path.join(src_dir, "manifest.json")
+    if os.path.isfile(manifest_json):
+        shutil.copy(manifest_json, out)
     builder.used = set()
     parent = sources.get("palette_of")
     if parent is None:

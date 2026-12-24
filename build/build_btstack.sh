@@ -145,6 +145,7 @@ payload/source/cJSON.c
 payload/source/hub_btstack/hci_transport_linux.c
 payload/source/hub_btstack/bt_state.c
 payload/source/hub_btstack/bt_pairing.c
+payload/source/hub_btstack/bt_identity.c
 payload/source/hub_btstack/bt_status_json.c
 payload/source/hub_btstack/bt_hid.c
 payload/source/hub_btstack/bt_cmd.c
@@ -160,7 +161,11 @@ payload/source/hub_btstack/bt_wake_send.c
 payload/source/hub_btstack/bt_pin.c
 payload/source/hub_btstack/bt_pin_hci.c
 payload/source/hub_btstack/bt_ps3.c
+payload/source/hub_btstack/bt_classic_input.c
 payload/source/hub_btstack/bt_pages.c
+payload/source/hub_btstack/bt_paths.c
+payload/source/hub_btstack/bt_instance.c
+payload/source/bt_adapters.c
 "
 
 # Compile and link

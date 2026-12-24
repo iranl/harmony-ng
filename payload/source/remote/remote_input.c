@@ -1,4 +1,5 @@
 #include "remote_input.h"
+#include "remote_plugin_app.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -149,6 +150,24 @@ static bool confirm_rf_key_if_needed(uint16_t rf_code, bool activity) {
     return false;
 }
 
+/* Off while no activity runs: the first press arms, a second press of the same key (or OK) within
+ * 4 s confirms, whatever the key's own confirm rule */
+static bool confirm_off_resend(uint16_t rf_code) {
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_pending_rf_code == (int)rf_code && now < g_confirm_pending_rf_deadline_ms) {
+        g_confirm_pending_rf_code = 0;
+        g_confirm_pending_rf_deadline_ms = 0;
+        show_notice(NULL, 0);
+        return true;
+    }
+    g_confirm_pending_rf_code = (int)rf_code;
+    g_confirm_pending_rf_deadline_ms = now + 4000;
+    s_suppressed_up_code = rf_code;
+    show_notice(tr(STR_PRESS_AGAIN_TO_RESEND_OFF), 4000);
+    render_screen();
+    return false;
+}
+
 void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code) {
     if (trig->atype == 0x04) {
         ui_help_start();
@@ -162,7 +181,13 @@ void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_co
     }
     const char *target_id = trig->atype == 0x03 ? "-1" : trig->target_act_id;
     if (strcmp(g_active_activity_id, target_id) == 0) {
-        show_notice(strcmp(target_id, "-1") == 0 ? "Already Powered Off" : "Activity already active", 2000);
+        if (strcmp(target_id, "-1") == 0) {
+            /* Off while off (#534): a second press within 4 s asks the Hub to send the power
+             * offs again (a missed infrared power off can be retried) */
+            if (confirm_off_resend(rf_code)) trigger_power_off_resend();
+            return;
+        }
+        show_notice("Activity already active", 2000);
         g_screen_dirty = true;
         return;
     }
@@ -265,6 +290,16 @@ bool remote_key_held(void) {
     return now - s_held_since_ms <= KEY_HELD_AWAKE_MAX_MS;
 }
 
+/* Whether the press of key that began at since_ms still holds it. A second press of the same key is
+ * another press: with the code alone, fast presses of Volume Up looked like one held key. */
+static bool same_press_held(uint16_t key, uint64_t since_ms, bool tick) {
+    pthread_mutex_lock(&g_repeat_mutex);
+    bool same = g_held_rf_code == key && s_held_rf_since_ms == since_ms;
+    if (same && tick) s_held_rf_ticks++;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    return same;
+}
+
 void *key_repeat_thread(void *arg) {
     (void)arg;
     while (g_running) {
@@ -277,39 +312,27 @@ void *key_repeat_thread(void *arg) {
             break;
         }
         uint16_t key = g_held_rf_code;
+        uint64_t since = s_held_rf_since_ms;
         pthread_mutex_unlock(&g_repeat_mutex);
 
         /* The hold is the Hub's sign that the key is still down: sent KEY_HOLD_INTERVAL_MS
          * after the press and then at that rate, as the stock remote does. The Hub repeats a
          * held infrared command by itself and only needs these to go on; they were sent after
-         * 450 ms and then every 150 ms, when each one was one more send of the command. */
-        usleep(KEY_HOLD_INTERVAL_MS * 1000);
+         * 450 ms and then every 150 ms, when each one was one more send of the command.
+         * Counted from this press: the thread may still have slept through the one before it. */
+        uint64_t slept = get_monotonic_ms() - since;
+        if (slept < KEY_HOLD_INTERVAL_MS) usleep((useconds_t)(KEY_HOLD_INTERVAL_MS - slept) * 1000);
 
         uint64_t held_since = get_monotonic_ms();
-        while (g_running) {
-            pthread_mutex_lock(&g_repeat_mutex);
-            if (g_held_rf_code != key) {
-                pthread_mutex_unlock(&g_repeat_mutex);
-                break;
-            }
-            pthread_mutex_unlock(&g_repeat_mutex);
-
+        while (g_running && same_press_held(key, since, false)) {
             if (get_monotonic_ms() - held_since > KEY_REPEAT_MAX_MS) {
                 printf("[!] Key 0x%04X held for %d s: no more hold frames until it is released\n",
                        key, KEY_REPEAT_MAX_MS / 1000);
                 /* wait for the release (or another key) without sending */
-                while (g_running) {
-                    pthread_mutex_lock(&g_repeat_mutex);
-                    bool same = g_held_rf_code == key;
-                    pthread_mutex_unlock(&g_repeat_mutex);
-                    if (!same) break;
-                    usleep(KEY_HOLD_INTERVAL_MS * 1000);
-                }
+                while (g_running && same_press_held(key, since, false)) usleep(KEY_HOLD_INTERVAL_MS * 1000);
                 break;
             }
-            pthread_mutex_lock(&g_repeat_mutex);
-            if (g_held_rf_code == key) s_held_rf_ticks++;
-            pthread_mutex_unlock(&g_repeat_mutex);
+            if (!same_press_held(key, since, true)) break;
             g_screen_dirty = true;
             rf_send_button_event(key, 2);
             usleep(KEY_HOLD_INTERVAL_MS * 1000);
@@ -352,7 +375,8 @@ int find_touchscreen_fd(void) {
 
 /* The Vibration setting gives a pulse where a press has no feel of its own: an on-screen button
  * that sends a command (an activity, a device or activity command) and the two capacitive keys
- * below the display. Menus, swipes and the hard keys give none.
+ * below the display. Menus, swipes and the hard keys give none, except when a long press fires:
+ * the Hub recognises it and says so (RF_MSG_KEY_FEEDBACK, remote_rf_sync.c).
  *
  * The DRV2605 driver takes a command byte: 3 drives the motor for the next two bytes in ms
  * (little endian, real-time playback at full scale), which the driver stops with a timer, so
@@ -383,7 +407,8 @@ static void tile_off(bool from_ok) {
         !remote_activity_running() || (from_ok && !pending)) return;
     if (!pending && rf_activity_key_requires_confirm(linux_to_harmony_rf_key(116))) {
         power_tile_arm(now + 4000);
-        show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 4000);
+        g_confirm_by_key = false; /* only a tap arms it */
+        show_notice(tr(STR_TAP_AGAIN_TO_CONFIRM), 4000);
         render_screen();
         return;
     }
@@ -425,6 +450,10 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_apps_active()) {
+        if (is_tap) ui_apps_handle_tap(x, y);
+        return;
+    }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
@@ -447,7 +476,7 @@ void handle_screen_touch_tap(int x, int y) {
         if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x < l.link_x + l.link_w + 4 ||
+        } else if (x < l.link_x + l.link_w + (l.badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4) || /* the send light too */
                    (l.badge_x >= 0 && y >= HDR_BADGE_Y && x < l.badge_x + l.badge_w + 3)) {
             g_link_panel_open = true;
             render_screen();
@@ -489,7 +518,7 @@ void handle_screen_touch_tap(int x, int y) {
             } else if (g_current_view == VIEW_FAVORITES) {
                 open_device_browser();
                 changed = true;
-            } else if ((g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) ||
+            } else if ((g_current_view == VIEW_DEVICE_BROWSER && !device_browser_in_sub()) ||
                        g_current_view == VIEW_NOT_PAIRED) {
                 g_current_view = VIEW_SETTINGS;
                 g_settings_subview = SETTINGS_VIEW_CATEGORIES;
@@ -523,7 +552,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else if (activity_list_count() > 0) g_selected_activity = activity_list_count() - 1;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;
@@ -540,7 +569,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else g_selected_activity = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -584,7 +613,7 @@ void handle_screen_touch_tap(int x, int y) {
     /* A finger rolling off the gear or first command must not go Back. */
     if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
         ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
-         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+         (g_current_view == VIEW_DEVICE_BROWSER && device_browser_in_sub()))) {
         if (g_touch_down_y < UI_CONTENT_Y || g_touch_down_y >= SETTINGS_LIST_Y) return;
         if (ui_go_back())
             render_screen();
@@ -608,17 +637,20 @@ void handle_screen_touch_tap(int x, int y) {
             if (g_theme.footer_navigation && !strcmp(g_active_activity_id, g_activities[idx].id) &&
                 stock_power_hit(idx, x, y) && stock_power_hit(idx, g_touch_down_x, g_touch_down_y)) {
                 g_confirm_pending_idx = -1;
+                g_confirm_restart = false;
                 tile_off(false);
                 return;
             }
             if (g_confirm_pending_rf_code == CONFIRM_TILE_OFF) tile_clear();
-            request_activity_switch_with_confirm(idx);
+            /* held: the tap ends at release, so the press length is known here */
+            bool long_press = g_touch_down_ms > 0 && get_monotonic_ms() - g_touch_down_ms >= TILE_LONG_PRESS_MS;
+            request_activity_tap(idx, long_press);
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
         int row = list_item_at(x, y);
         if (row >= 0) {
-            device_browser_activate(row);
+            device_browser_activate_at(row, x);
             render_screen();
         }
         return;
@@ -684,11 +716,15 @@ void handle_screen_touch_tap(int x, int y) {
     }
 }
 
+static void nav_step(int code);
+
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
-    if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
+    if (value == 1) { /* the Activities and Devices keys leave Help, the Sleep Timer and an app */
         ui_help_close();
         ui_sleep_close();
+        ui_apps_close();
+        remote_plugin_app_leave();
     }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;
@@ -717,6 +753,7 @@ void handle_navigation_key(int code, int value) {
             printf("[*] Confirm cancelled by back/nav key (code=%d)\n", code);
             g_confirm_pending_idx = -1;
             g_confirm_pending_deadline_ms = 0;
+            g_confirm_restart = false;
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
             g_confirm_pending_btn_ctype = 0;
@@ -766,11 +803,19 @@ void handle_navigation_key(int code, int value) {
 
     if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) return;
 
-    if (!g_physical_nav_enabled && g_touch_enabled && g_current_view != VIEW_SETTINGS && g_current_view != VIEW_PAIRING) {
+    if (!nav_keys_active() && g_touch_enabled && g_current_view != VIEW_SETTINGS && g_current_view != VIEW_PAIRING) {
         return;
     }
 
     ui_local_key_used();
+    g_nav_key_input = true;
+    nav_step(code);
+    g_nav_key_input = false;
+}
+
+/* One step of the screen's key navigation (the old Physical Button Nav codes: 78 up, 74 down,
+ * 149 and 202 the previous tab, 203 the next, 148 select, 158 back) */
+static void nav_step(int code) {
     switch (code) {
         case 78:  /* KEY_KPPLUS (RockerUp) */
             if (g_current_view == VIEW_DEVICES) {
@@ -794,7 +839,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -828,7 +873,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;
@@ -864,7 +909,7 @@ void handle_navigation_key(int code, int value) {
                 break;
             }
             if (g_current_view == VIEW_DEVICE_BROWSER) {
-                if (g_browse_dev >= 0) {
+                if (device_browser_in_sub()) {
                     device_browser_back();
                 } else if (!favorites_open() && !numpad_open()) {
                     if (remote_activity_running()) {
@@ -976,6 +1021,10 @@ void handle_navigation_key(int code, int value) {
                 if (matched_trig) {
                     const char *target_id = matched_trig->target_act_id;
                     if (matched_trig->atype == 0x03) target_id = "-1";
+                    if (strcmp(target_id, "-1") == 0 && strcmp(g_active_activity_id, "-1") == 0) {
+                        trigger_power_off_resend(); /* Off while off (#534) */
+                        break;
+                    }
                     const char *target_name = "PowerOff";
                     if (strcmp(target_id, "-1") != 0) {
                         for (int a = 0; a < g_activity_count; a++) {
@@ -1000,10 +1049,13 @@ void handle_navigation_key(int code, int value) {
             if (g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
                 get_monotonic_ms() < g_confirm_pending_deadline_ms) {
                 int idx = g_confirm_pending_idx;
+                bool restart = activity_confirm_is_restart();
                 g_confirm_pending_idx = -1;
                 g_confirm_pending_deadline_ms = 0;
+                g_confirm_restart = false;
                 show_notice(NULL, 0);
-                trigger_activity_switch(g_activities[idx].id, g_activities[idx].name);
+                if (restart) trigger_activity_restart(g_activities[idx].id, g_activities[idx].name);
+                else trigger_activity_switch(g_activities[idx].id, g_activities[idx].name);
                 render_screen();
                 break;
             }

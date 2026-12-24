@@ -7,9 +7,11 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { choiceOf, pickedFields } from '../../devices/command-choice';
+  import CommandField from '../../devices/CommandField.svelte';
   import HaValueField from '../../devices/HaValueField.svelte';
   import { haValueSpec } from '../../devices/ha-value';
-  import { iconFileLabel } from '../../../lib/icons/icon-catalog';
+  import { storedIconName } from '../../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
     commandsOf,
@@ -18,7 +20,7 @@
     summarizeBinding,
     type Names,
   } from './button-map';
-  import { commandChoices, deviceOptions } from './command-options';
+  import { commandTitle } from '../../devices/devices';
   import { effectiveHoldBehavior } from '../../devices/hold-behavior';
   import {
     MAX_LABEL_LENGTH,
@@ -50,6 +52,8 @@
     onmultipress?: () => void;
     /** Where the icon picker reads the Hub's icons; the app's client by default. */
     iconHttp?: IconPickerHttp;
+    /** Whether the selected remote reports device_icons support (false shows an update note). */
+    remoteDeviceIcons?: boolean;
   }
 
   let {
@@ -63,6 +67,7 @@
     onclose,
     onmultipress,
     iconHttp,
+    remoteDeviceIcons = true,
   }: Props = $props();
 
   const devices = $derived(names.devices);
@@ -121,7 +126,9 @@
       ? t('remotes.action_sleep_timer')
       : form.action === 'kept'
         ? ''
-        : (commands[Number(form.commandIndex)]?.name ?? ''),
+        : selectedDevice && selectedCommand
+          ? commandTitle(selectedDevice, selectedCommand, devices)
+          : '',
   );
 
   /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
@@ -140,6 +147,7 @@
       devices,
       t('remotes.action_sleep_timer'),
       at.scope === 'device' ? at.deviceId : undefined,
+      Boolean(selectedCommand?.icon),
     );
     missing = built === null;
     if (built) onsave(built);
@@ -174,29 +182,18 @@
       bind:value={form.sleepMinutes}
     />
   {:else if form.action === 'command'}
-    {#if onActivity}
-      <SelectField
-        label={t('remotes.target_device')}
-        bind:value={form.deviceId}
-        options={deviceOptions(devices)}
-        onchange={(device) => {
-          form.commandIndex = commandsOf(deviceById(devices, device))[0] ? '0' : '';
-          form.value = '';
-        }}
-      />
-    {/if}
-    <SelectField
-      label={t('remotes.target_command')}
-      bind:value={form.commandIndex}
-      options={commandChoices(commands)}
-      onchange={() => (form.value = '')}
+    <CommandField
+      devices={onActivity ? devices : devices.filter(({ id }) => String(id) === form.deviceId)}
+      inventory={devices}
+      current={choiceOf(form)}
+      onpick={(match) => Object.assign(form, pickedFields(match))}
     />
     <HaValueField spec={valueSpec} bind:value={form.value} />
   {/if}
   <div class="icon">
     <span>
       {t('screen_buttons.icon_name', {
-        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+        icon: form.icon ? storedIconName(form.icon) : t('screen_buttons.icon_none'),
       })}
     </span>
     <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>
@@ -225,24 +222,30 @@
       />
     </div>
   {/if}
-  {#if onActivity}
-    {#if !favourite}
-      <SelectField
-        label={t('screen_buttons.width')}
-        bind:value={form.width}
-        options={[
-          { value: '100', label: t('screen_buttons.width_full') },
-          { value: '50', label: t('screen_buttons.width_half') },
-          { value: '33', label: t('screen_buttons.width_third') },
-        ]}
-      />
-    {/if}
-    <!-- The remote leaves the label out only for a button that has an icon to show. -->
-    {#if form.icon}
-      <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
-    {/if}
-    <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
+  {#if !form.icon && selectedCommand?.icon}
+    <p class="note">
+      {t('screen_buttons.uses_command_icon', { icon: storedIconName(selectedCommand.icon) })}
+    </p>
   {/if}
+  {#if !onActivity && !remoteDeviceIcons}
+    <p class="note">{t('screen_buttons.device_icons_update_remote')}</p>
+  {/if}
+  {#if onActivity && !favourite}
+    <SelectField
+      label={t('screen_buttons.width')}
+      bind:value={form.width}
+      options={[
+        { value: '100', label: t('screen_buttons.width_full') },
+        { value: '50', label: t('screen_buttons.width_half') },
+        { value: '33', label: t('screen_buttons.width_third') },
+      ]}
+    />
+  {/if}
+  <!-- The remote leaves the label out only for a button that has an icon to show. -->
+  {#if form.icon || selectedCommand?.icon}
+    <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
+  {/if}
+  <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {#if form.action === 'command' && selectedCommand && holdInfo}
     <div class="hold-summary">
       <div class="hold-summary-text">

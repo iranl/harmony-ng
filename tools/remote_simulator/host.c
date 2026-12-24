@@ -24,7 +24,7 @@ static uint16_t panel[FB_WIDTH * FB_HEIGHT];
 static unsigned ms, serial, last_progress, repeat_at;
 static unsigned latency=800;
 static bool flip, fail_pan, swallow, drop;
-static int nav_hold;
+static int nav_hold, nav_hold_step;
 static uint64_t nav_hold_next;
 static bool swallowed[KEY_MAX + 1];
 char g_timezone_str[64] = "UTC0";
@@ -96,6 +96,10 @@ bool fb_present(const uint16_t *frame, bool wait) {
     serial++;
     return flip;
 }
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h) {
+    for (int r = y; r < y + h; r++) memcpy(&panel[r * FB_WIDTH + x], &frame[r * FB_WIDTH + x], (size_t)w * 2);
+    serial++;
+}
 API uint16_t *pixels(void) { return panel; }
 void fb_set_blank(bool blank) { g_screen_on = !blank; }
 bool frame_timing_enabled(void) { return false; }
@@ -130,6 +134,9 @@ ssize_t sim_rf_write(int fd,const void *buf,size_t count) {
 }
 void rf_send_help_request(const char *id) { emit("unsupported",id,0,"help",0); }
 void rf_send_help_answer(const char *id,bool on) {}
+uint8_t g_host_fix_nr; /* render_state.c puts it into the answers it plays */
+/* No list of fixes: Help goes on to rf_send_help_request() by itself, as with an older Hub */
+void rf_send_fix_request(uint8_t op,const char *id,const char *dev,uint8_t nr) { g_host_fix_nr = nr; }
 void rf_send_sleep_request(const char *id,uint16_t minutes) { emit("unsupported",id,0,"sleep",minutes); }
 void rf_send_pair_input(const uint8_t *p,int len) {}
 void rf_send_bt_pair_request(uint8_t op,uint8_t profile,const char *id,const char *pin) {}
@@ -213,16 +220,20 @@ API int hit(int x,int y) {
     return list_item_at(x,y);
 }
 static bool input_locked(void) { return g_is_switching_activity || g_is_syncing_config || g_is_ota_updating; }
-/* The bottom keys. A held rocker steps the selection again in tick(). */
-static bool nav_key(int code) {
-    return code==78 || code==74 || code==149 || code==203 || code==148 || code==202;
+/* The step of a navigation role, as remote_main.c nav_role_step(). A held Up or Down steps the
+ * selection again in tick(). */
+static int nav_role_step(int role) {
+    static const int steps[RF_NAV_ROLE_COUNT]={78,74,149,203,148,158};
+    return role>=0 && role<RF_NAV_ROLE_COUNT ? steps[role] : 0;
 }
-static void nav_key_event(int code,int down) {
-    if(down && (code==78 || code==74)) {
+static void nav_key_event(int code,int role,int down) {
+    int step=nav_role_step(role);
+    if(down && (step==78 || step==74)) {
         nav_hold=code;
+        nav_hold_step=step;
         nav_hold_next=get_monotonic_ms()+KEY_HOLD_INTERVAL_MS;
     }
-    handle_navigation_key(code,down);
+    handle_navigation_key(step,down);
 }
 /* The key rules of the main loop in remote_main.c, in its order. That file is not compiled
  * here: it opens the devices. */
@@ -242,13 +253,12 @@ static void hard_key(int code,int down) {
     if(g_menu_open && down && ui_menu_handle_key(code)) return;
     if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
     if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
-    if((g_physical_nav_enabled && nav_key(code)) ||
-       ((!g_touch_enabled || g_current_view==VIEW_SETTINGS || g_current_view==VIEW_PAIRING) &&
-        (nav_key(code) || code==158))) {
-        nav_key_event(code,down);
+    uint16_t rf=linux_to_harmony_rf_key(code);
+    int role=nav_role_of_key(rf);
+    if(role>=0) {
+        nav_key_event(code,role,down);
         return;
     }
-    uint16_t rf=linux_to_harmony_rf_key(code);
     if(!rf) return;
     if(down) remote_key_down(rf);
     else if(!remote_key_trigger(rf)) remote_key_up(rf);
@@ -354,7 +364,7 @@ API void tick(unsigned t,int refresh) {
     if(nav_hold && now>=nav_hold_next) {
         if(!g_screen_on || g_menu_open || ui_help_active() || ui_sleep_active()) nav_hold=0;
         else {
-            if(!input_locked()) handle_navigation_key(nav_hold,2);
+            if(!input_locked()) handle_navigation_key(nav_hold_step,2);
             nav_hold_next=now+NAV_HOLD_REPEAT_MS;
         }
     }
@@ -443,7 +453,12 @@ static int probe_pixel(int x, int y, const header_layout_t *hl, const rf_activit
             snprintf(label, lcap, "Menu"); return (RG_HEADER << 16) | 0;
         }
 #ifdef SIM_HDR_BADGE
-        if (x < hl->link_x + hl->link_w + 4 ||
+#ifdef SEND_DOT_RESERVE /* the send light right of the bars opens the panel too */
+        int link_end = hl->link_x + hl->link_w + (hl->badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4);
+#else
+        int link_end = hl->link_x + hl->link_w + 4;
+#endif
+        if (x < link_end ||
             (hl->badge_x >= 0 && y >= HDR_BADGE_Y && x < hl->badge_x + hl->badge_w + 3)) {
             *kind_out = "header"; *idx_out = 1; *disp_out = "open_link";
             snprintf(label, lcap, "RF Link"); return (RG_HEADER << 16) | 1;

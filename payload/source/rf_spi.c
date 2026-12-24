@@ -292,6 +292,26 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         pkt[1] = rf_pipe_to_slot(pkt[1]);
     }
 
+    /* The CC2544's own report for a pipe it just took out (20 <pipe> 40 00 .. 00, right after an
+     * unpair) names the slot but comes from no remote (#935) */
+    bool empty_report = false;
+    if (pkt[0] == 0x20 && pkt[2] == 0x40) {
+        empty_report = true;
+        for (size_t i = 3; i < len; i++) if (pkt[i]) { empty_report = false; break; }
+    }
+    if (empty_report) {
+        if (g_debug_logging) printf("[*] RF empty report for slot %d: not a remote\n", pkt[1] & 0x0F);
+        return;
+    }
+    /* A frame for a released slot outside a pairing window: the pipe holds no remote */
+    if ((pkt[0] == 0x20 && pkt[2] != 0x42) || pkt[0] == 0x12) {
+        uint8_t fslot = pkt[0] == 0x20 ? (pkt[1] & 0x0F) : pkt[1];
+        if (fslot >= 1 && fslot <= MAX_PAIRED_REMOTES && !rf_slot_takes_frames(fslot)) {
+            if (g_debug_logging) printf("[*] RF frame for released slot %d dropped\n", fslot);
+            return;
+        }
+    }
+
     uint8_t active_slot = 0;
     if (pkt[0] == 0x20 && pkt[2] != 0x42 && (pkt[1] & 0x0F) > 0 && (pkt[1] & 0x0F) <= MAX_PAIRED_REMOTES) {
         active_slot = pkt[1] & 0x0F;
@@ -533,6 +553,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     bool has_addr = (pkt[5] != 0 || pkt[6] != 0 || pkt[7] != 0 || pkt[8] != 0);
                     if (has_addr) {
                         if (release_moved_remote(pnum, (uint8_t)(sidx + 1), &pkt[5])) return;
+                        rf_slot_unrelease((uint8_t)(sidx + 1)); /* the pipe holds a remote */
                         memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
                         g_paired_remotes[sidx].active = true;
                         g_has_paired_device = true;
@@ -595,7 +616,9 @@ void *rx_worker(void *arg) {
         ssize_t n = read(g_rf_fd, buf, sizeof(buf));
         if (n > 0) {
             read_errors = 0;
+            g_rf_key_rx_ms = get_monotonic_ms(); /* a key's arrival, as close to the read as it gets */
             handle_rf_packet(buf, (size_t)n);
+            g_rf_key_rx_ms = 0;
         } else if (n < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN) { usleep(100000); continue; }
@@ -617,10 +640,17 @@ void *rx_worker(void *arg) {
     return NULL;
 }
 
+/* The radio's device: the Hub's CC2544 driver, or on another Linux system a USB radio that
+ * gives the same frames, such as a /dev/hidrawN node (RF_SPI_DEV) */
+const char *rf_spi_dev(void) {
+    const char *dev = getenv("RF_SPI_DEV");
+    return (dev && dev[0]) ? dev : RFSPI_DEV;
+}
+
 int rf_spi_open(void) {
-    g_rf_fd = open(RFSPI_DEV, O_RDWR);
+    g_rf_fd = open(rf_spi_dev(), O_RDWR);
     if (g_rf_fd < 0) {
-        perror("open /dev/rfspi");
+        perror(rf_spi_dev());
         return -1;
     }
     fcntl(g_rf_fd, F_SETFD, FD_CLOEXEC); /* one user of /dev/rfspi: no helper may keep it */

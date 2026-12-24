@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Command-channel actions with REST equivalents (spec 5.3): update_check, update_apply,
-activity_help, activity_help_answer, over MQTT <base>/cmd and <base>/cmd/response and over the
+activity_help, activity_help_answer, activity_step_answer, over MQTT <base>/cmd and <base>/cmd/response and over the
 WebSocket. Same fields, codes and errors as GET /api/update-status, POST /api/update-apply,
-POST /api/activity/help and POST /api/activity/help/answer.
+POST /api/activity/help, POST /api/activity/help/answer and POST /api/activity/step-answer.
 
 update_check runs on a thread (it blocks for seconds on the Hub): with HARMONY_TEST_UPDATE_CHECK_MS
 the test build simulates a slow check; a ping sent meanwhile is answered first and a second check
@@ -136,6 +136,25 @@ def main():
             check(r is not None and r.get("ok") is True and r.get("sent") is True, "answer No: the toggle is sent", str(r))
             r = ask(cmd, {"id": "q3", "action": "activity_help_answer", "device": "2", "on": False})
             check(r is not None and r.get("code") == 404, "one answer per device", str(r))
+
+            print("[-] activity_step_answer")
+            st, rr = hub.http_post("/api/activity-save", {
+                "id": "77", "name": "Asks", "type": "Custom", "devices": [{"id": "1"}],
+                "startSequence": [{"type": "Command", "deviceId": "1", "command": "NoSuchCommand", "on_fail": "ask"}]})
+            check(st == 200, "an activity whose first step fails and asks", str(rr)[:200])
+            r = ask(cmd, {"id": "a0", "action": "activity_step_answer", "answer": "skip", "step": 1})
+            check(r is not None and r.get("ok") is False and r.get("code") == 409, "no step waits: 409", str(r))
+            ask(cmd, {"id": "a1", "action": "start_activity", "activity": "77"})
+            m = cmd.wait_for(BASE + "/activity_state", 15, lambda p: (jload(p) or {}).get("ask"))
+            q = (jload(m[1]) or {}).get("ask", {}) if m else {}
+            check(q.get("activity") == "77" and q.get("command") == "NoSuchCommand", "the state topic carries the question", str(m))
+            r = ask(cmd, {"id": "a2", "action": "activity_step_answer", "answer": "maybe"})
+            check(r is not None and r.get("ok") is False and r.get("code") == 400 and r.get("error"), "a wrong answer: 400", str(r))
+            r = ask(cmd, {"id": "a3", "action": "activity_step_answer", "answer": "skip", "activity": "77", "step": q.get("step")})
+            check(r is not None and r.get("ok") is True and r.get("action") == "activity_step_answer", "skip: taken", str(r))
+            m = cmd.wait_for(BASE + "/activity_state", 15, lambda p: (jload(p) or {}).get("state") == 2 and
+                             (jload(p) or {}).get("activity") == "77")
+            check(m is not None and "ask" not in jload(m[1]), "the start goes on without the step", str(m))
 
             print("[-] the REST endpoints keep their shape")
             st, rr = hub.http_post("/api/activity/help", {"dry_run": True})

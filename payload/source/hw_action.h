@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "key_trace.h"
+#include "state_rule.h"
 #include <unistd.h>
 
 #ifndef DEBUG_LOG_CONFIG
@@ -29,12 +31,17 @@ extern __thread int g_macro_step;
  * key goes down and stays down whatever the command's class, which is for a key kept pressed. */
 extern __thread int g_timed_hold;
 
-/* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
- * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
- * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
- * hub_btstack adds its own times and writes one line per key to /tmp/key_trace.log. */
-extern __thread unsigned long long g_key_trace_rx_ms;
-extern __thread unsigned long long g_key_trace_daemon_ms;
+/* Key trace (key_trace.h) of the key from a remote this thread is sending: when hub_rf received
+ * it, handed it over and when hub_daemon took it from the key channel; rx_ms 0 = not a key from
+ * a remote. The send that starts first hands it to the hook of hw_set_key_start_hook() (GET
+ * /api/latency) and clears it, so a key is counted once. With debug logging on the times also go
+ * to hub_btstack in a "TS" line before a Bluetooth command; hub_btstack adds its own times and
+ * writes one line per key to /tmp/key_trace.log. */
+extern __thread key_trace_t g_key_trace;
+
+/* The hook that gets each traced key when its command starts (key_latency_record in
+ * hub_daemon); NULL: none */
+void hw_set_key_start_hook(key_trace_hook_t hook);
 
 static inline int is_debug_log_enabled(void) {
     return (access(DEBUG_LOG_CONFIG, F_OK) == 0 || access(BT_DEBUG_FLAG, F_OK) == 0);
@@ -50,6 +57,14 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_JACK6     (1 << 6)
 /* Every output of the Hub: on a standard Hub the same three as 7 */
 #define IR_PORT_ALL       0x7f
+/* The screen remote's own emitter ("RF remote"): a saved command
+ * with this bit goes out from a remote over RF (rf_ir_push.h), never from the Hub's outputs.
+ * Bit 7, the one bit left above the Hub's seven outputs (bits 3 to 6 are the Pro's jacks).
+ * Stock's "remote only" was controlPort 0, which Harmony-NG keeps for "no blasters". Codes sent
+ * as they are (Pronto, raw, a keycode given directly) take only IR_PORT_ALL: the remote holds
+ * saved commands only. */
+#define IR_PORT_REMOTE    (1 << 7) /* 128 */
+#define IR_PORT_VALID     (IR_PORT_ALL | IR_PORT_REMOTE) /* 255: the bits a controlPort or port may have */
 
 #ifdef __cplusplus
 extern "C" {
@@ -118,6 +133,10 @@ int hw_ir_cancel(uint8_t ports);
  * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
+/* 1 when code is one POST /api/ir-send's "pronto" (or "code") sends: Pronto hex, or a Harmony
+ * code (G:..., a learned F<carrier>P...S...) the encoder understands; 0 otherwise (400 there, not
+ * a failed send). Encodes only, sends nothing. */
+int hw_ir_code_encodes(const char *code);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0
@@ -192,6 +211,11 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
  * and the senders without a value (HW_VALUE_NONE: remote keys, activity steps, send_command
  * without "value") with HW_ERR_VALUE_MISSING. Other command types ignore the value. */
 int hw_device_command_send_value(const char *target, int match_mode, const char *command, int action, int value);
+/* The device's command whose keyCode is keycode (any case, "PS3:54"), as its name and id ("" when
+ * it has none): 1 found, 0 no such device or command. For a key passed through by its code (a BD
+ * remote's key to a PlayStation 3 device, docs/API.md 6.2c). */
+int hw_device_command_for_keycode(const char *target, const char *keycode,
+                                  char *name, size_t name_len, char *id, size_t id_len);
 int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,
@@ -200,6 +224,14 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value);
+/* A press or tap that is not sent on purpose (a remote's key that came too late): its
+ * device_command event only, "skipped" with this reason (docs/API.md 14.3) */
+void hw_device_command_skipped_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, const char *reason);
+/* The device_command events of the keys hub_btstack sends to a host itself (bt_ack.h) */
+void hw_bt_events_init(void);
 #define HW_VALUE_NONE INT_MIN
 /* outside the errno range: the infrared senders return -errno codes (-7 is -E2BIG) */
 #define HW_ERR_VALUE_RANGE (-1007)
@@ -217,6 +249,10 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
  * BT_SCRIPT_MAX_ACTIVE run (503); a line of it is no step (409) */
 #define HW_ERR_BT_SCRIPT_BUSY (-1033)
 #define HW_ERR_BT_SCRIPT_BAD (-1034)
+/* A command bound to "RF remote" only (IR_PORT_REMOTE): no screen remote that can send IR holds
+ * it, or the one asked did not answer (asleep, out of range) */
+#define HW_ERR_REMOTE_IR (-1035)
+#define HW_ERR_REMOTE_IR_TEXT "Remote not reachable: no remote sent the IR command"
 /* only with g_macro_step, 0 for any other caller: no host paired, no broker connected */
 #define HW_ERR_BT_NO_HOST (-1031)
 #define HW_ERR_MQTT_OFF (-1032)
@@ -259,6 +295,16 @@ typedef struct {
     int (*auth_enabled)(void);                    /* NULL: not checked */
 } hw_ha_hooks_t;
 void hw_set_ha_hooks(const hw_ha_hooks_t *hooks);
+
+/* The commands that switch a device's power or its input, whoever sent them, for the rule on old
+ * device states (state_rule.h). hub_daemon installs device_state.c's functions; without them nothing
+ * is noted. sent runs right before the send, undone when a macro could not begin (any other command's
+ * refusal: dcmd_set_undone_listener()). */
+typedef struct {
+    unsigned (*sent)(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro);
+    void (*undone)(unsigned seq);
+} hw_state_hooks_t;
+void hw_set_state_hooks(const hw_state_hooks_t *hooks);
 /* The refusal a send of this command would get from the gates of 12.1 and 12.4 (by name, not
  * exported, authentication off, port 8088, MQTT without a login, a value required, no bridge),
  * with the calling thread's context; 0 for a command that is not a Home Assistant one, or one
@@ -290,6 +336,11 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
  * steps about to run (Test Live). */
 int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
                          size_t why_len);
+/* The step contract of a sequence about to be saved ("complete", "verify", "on_fail",
+ * step_contract.h): 0, or -1 with the first refusal in why ("seq[2]: ..."). Also refused: acked for a
+ * command whose transport never confirms anything (infrared, TCP, MQTT); one that is not found is
+ * accepted. What the device of a verified step can show: config_steps_verify_check(). */
+int hw_steps_contract_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
 /* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
  * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
  * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
@@ -336,6 +387,10 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
  * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
 int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                 const char *transport, const char *plugin_id);
+/* 1 when nothing ever says whether the command arrived: it goes out over infrared, TCP or MQTT. 0
+ * for any other transport, for a macro and for a command that is not found. */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
@@ -374,6 +429,20 @@ void hw_set_macro_handler(hw_macro_handler_t handler);
  * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
 typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
 void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
+
+/* IR from a screen remote's own emitter ("RF remote", IR_PORT_REMOTE): hub_daemon sets a handler
+ * that asks hub_rf (POST /api/rf/ir-play). slot 0: hub_rf picks the remote; action
+ * HW_BTN_ACTION_*; toggle -1: the remote's own. Returns 0 when the remote took it. Unset (the
+ * tests): every such send fails with HW_ERR_REMOTE_IR. */
+typedef int (*hw_remote_ir_handler_t)(int slot, const char *device_id, const char *command, const char *command_id,
+                                      int action, int toggle);
+void hw_set_remote_ir_handler(hw_remote_ir_handler_t handler);
+/* The key being sent came from this remote slot (0: not a remote's key); the remote sent its IR
+ * code itself (g_key_ir_sent, RF_FLAG_IR_SENT) with toggle bit g_key_ir_toggle (-1: none given).
+ * Set by the key channel around the send (http_api_remotes.c). */
+extern __thread int g_key_slot;
+extern __thread int g_key_ir_sent;
+extern __thread int g_key_ir_toggle;
 
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).

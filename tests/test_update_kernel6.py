@@ -611,14 +611,15 @@ exit 1
 
 
 # One flash budget for <root>/data and <root>/cache (the 6.18 layout has one data partition):
-# cp fails (half a file written) past <root>/budget bytes, df reports what is left
+# cp fails (half a file written) past <root>/budget bytes, df reports what is left. <root>/held
+# holds what running programs keep on flash after being replaced (BUDGET_MV)
 BUDGET_CP = """#!/bin/sh
 for last; do :; done
 for src; do break; done
 case "$last" in
   @ROOT@/data/*|@ROOT@/cache/*)
     if [ -f "$src" ]; then
-      used=$(find @ROOT@/data @ROOT@/cache -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+      used=$(find @ROOT@/data @ROOT@/cache @ROOT@/held -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
       if [ $((used + $(wc -c < "$src"))) -gt $(cat @ROOT@/budget) ]; then
         head -c $(( $(wc -c < "$src") / 2 )) "$src" > "$last"
         echo "cp: write error: No space left on device" >&2; exit 1
@@ -628,8 +629,18 @@ esac
 exec /bin/cp "$@"
 """
 BUDGET_DF = """#!/bin/sh
-used=$(find @ROOT@/data @ROOT@/cache -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+used=$(find @ROOT@/data @ROOT@/cache @ROOT@/held -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
 echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 $(( ($(cat @ROOT@/budget) - used) / 1024 ))"
+"""
+# mv over a file that a process executes (<root>/proc/<pid>/exe): the
+# process keeps the old file's blocks until it exits, so they stay counted (<root>/held)
+BUDGET_MV = """#!/bin/sh
+for last; do :; done
+held=@ROOT@/held/$(echo "$last" | tr / _)
+for exe in @ROOT@/proc/[0-9]*/exe; do
+  [ "$(readlink "$exe")" = "$last" ] && [ -f "$last" ] && [ ! -e "$held" ] && /bin/cp "$last" "$held"
+done
+exec /bin/mv "$@"
 """
 
 
@@ -776,8 +787,9 @@ class DoApplyKernel6(unittest.TestCase):
         file; None: the package has none, as the official ones); installed_icons: what
         /cache/icons.tar.gz holds before (default: the test's small old one)"""
         r = self.root
-        self.u.write(r / "fakebin/cp", BUDGET_CP.replace("@ROOT@", str(r)), 0o755)
-        self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)), 0o755)
+        (r / "held").mkdir(exist_ok=True)
+        for name, fake in (("cp", BUDGET_CP), ("df", BUDGET_DF), ("mv", BUDGET_MV)):
+            self.u.write(r / "fakebin" / name, fake.replace("@ROOT@", str(r)), 0o755)
         if icons is None:
             self.u.new_files.pop("icons.tar.gz", None)
         else:
@@ -806,9 +818,9 @@ class DoApplyKernel6(unittest.TestCase):
 
     def test_retry_after_a_failed_kernel_write_is_not_refused(self):
         """The retry is the only way out while the kernel partition is incomplete: its files are
-        installed already (same MD5), so the room check must not ask for them again. 1700 KB:
+        installed already (same MD5), so the room check must not ask for them again. 1900 KB:
         run 1 passes the check and fails the kernel write; before, the retry was refused here"""
-        self.budget(1700 + 256)
+        self.budget(1900 + 256)
         (self.root / "flash_fail").write_text("")
         a = self.apply()
         (self.root / "flash_fail").unlink()
@@ -858,7 +870,7 @@ class DoApplyKernel6(unittest.TestCase):
     def test_icon_archive_goes_when_root_and_package_then_fit(self):
         """The root image and the package fit only without the archive: one decision, with both
         counted (install_room_check), then the image is copied (kernel6_store) and installed"""
-        icons = self.icon_budget(1000)
+        icons = self.icon_budget(1200)
         a = self.apply()
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertIn("fits only if the icon archive goes", a.stdout)
@@ -892,15 +904,57 @@ class DoApplyKernel6(unittest.TestCase):
         (www / "index.html.gz").write_bytes(gzip.compress(b'<script src="./assets/index-NOW12345.js">'))
         (www / "assets/index-NOW12345.js.gz").write_bytes(gzip.compress(b"app"))
         (www / "assets/index-OLD12345.js.gz").write_bytes(os.urandom(700 * 1024))
-        self.budget(1800 - 700 + 150)
+        self.budget(2050 - 700)
         a = self.apply()
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertIn("Removed web UI files no page loads", a.stdout)
         self.assertFalse((www / "assets/index-OLD12345.js.gz").exists())
         self.assertEqual(self.u.version(), tua.NEW_VER)
 
+    def issue_917(self, icons: bool):
+        """Issue #917 (4.0.0 to 4.0.1 on a 64 MB Hub): hub_daemon, hub_rf and hub_btstack run
+        during the install, with their compressed sizes on that Hub (540, 157 and 196 KB), and
+        the root image is staged before the room check. 950 KB are left beside it, enough for the
+        check that subtracted the old size of a running program (860 KB with the reserve), not
+        for the install: 893 KB stay held by the old copies, then the SSH server needs 105 KB.
+        icons: a 2 MB icon archive is installed (not in the package, as the official ones)"""
+        r = self.root
+        for i, (name, kb) in enumerate((("hub_daemon", 540), ("hub_rf", 157), ("hub_btstack", 196))):
+            (self.u.data / "bin" / name).write_bytes(b"o" * kb * 1024)
+            self.u.new_files[f"bin/{name}"] = b"n" * kb * 1024
+            (r / f"proc/{101 + i}").mkdir(parents=True)
+            (r / f"proc/{101 + i}/exe").symlink_to(self.u.data / "bin" / name)
+        self.budget(950 + 1024, icons=None, installed_icons=os.urandom(2048 * 1024) if icons else None)
+
+    def test_issue_917_icon_archive_goes_before_anything_is_written(self):
+        """The room check counts the running programs' new copies in full (1318 KB with the
+        reserve): the icon archive goes, then the update installs. Before #839 the check passed,
+        the install stopped part way and left new and old programs side by side"""
+        self.issue_917(icons=True)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotIn("Could not write", a.stdout)
+        self.assertIn("the icon archive (", a.stdout)
+        self.assertFalse((self.root / "cache/icons.tar.gz").exists())
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        for name in ("hub_daemon", "hub_rf", "hub_btstack"):
+            self.assertEqual((self.u.data / "bin" / name).read_bytes(), self.u.new_files[f"bin/{name}"], name)
+        self.assertEqual((self.u.data / "bin/dropbearmulti").read_text(), self.u.new_files["bin/dropbearmulti"])
+
+    def test_issue_917_without_icon_archive_changes_nothing(self):
+        """The same Hub without the icon archive: refused before anything is written"""
+        self.issue_917(icons=False)
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("Nothing was changed", a.stdout)
+        self.assertNotIn("Could not write", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
     def test_package_and_root_that_fit_are_installed(self):
-        self.budget(1800)
+        self.budget(2050)
         a = self.apply()
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertEqual(self.u.version(), tua.NEW_VER)
@@ -910,7 +964,7 @@ class DoApplyKernel6(unittest.TestCase):
         """df names the flash with more than 20 characters: BusyBox wraps the name onto a line of
         its own unless -P is given. Before, kernel6_fetch read an empty free figure and refused
         ("/cache has  KB free") with room to spare"""
-        self.budget(1800)
+        self.budget(2050)
         r = self.root
         dev = "/dev/mapper/harmony-flash-volume"
         self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)).replace(
@@ -1146,7 +1200,7 @@ class RoomMeasurement(unittest.TestCase):
                 setup_fn(root)
             funcs = "".join(function_text(n) for n in (
                 "file_md5", "flash_bytes", "www_room_bytes", "install_room_kb", "room_need_kb",
-                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept", "file_running"))
+                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = funcs + """
 df() { echo header; echo 'flash 1000 935 65'; }
@@ -1155,6 +1209,7 @@ flash_reserve_kb() { echo 1; }
 room_hint() { :; }
 kpkg_hint() { :; }
 gzip() { return 1; }
+plugins_to_ram() { return 1; }
 """ + fault + '\ninstall_room_check pkg\n'
             r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
             if expect_rc is None:
@@ -1171,8 +1226,9 @@ gzip() { return 1; }
 
     def test_installed_file_measurement_failed(self):
         def setup(root):
-            (root / "data/harmony").mkdir(parents=True)
-            (root / "data/harmony/test.sh").write_bytes(b"FAIL_INSTALLED")
+            # the one file whose installed size counts: it is replaced at once
+            (root / "cache/icons.tar.gz").write_bytes(b"FAIL_INSTALLED")
+            (root / "pkg/icons.tar.gz").write_bytes(b"new icons")
         out, kept = self.check_room(
             'wc() { _d=$(cat); case "$_d" in *FAIL_INSTALLED*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }',
             setup_fn=setup)
@@ -1288,14 +1344,15 @@ wc() {{ _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | 
 class InstallRoomKb(unittest.TestCase):
     """install_room_kb() alone on a crafted package, with the KB it must answer worked out by hand
     (sizes in KB; growth G and highest point P walked in install_bundle's order):
-      scripts: init.sh 10 -> 12 (P 12, G 2); rcS.local new to /data/harmony (P 12, G 6);
+      (a new file stays beside the installed one: it adds its whole size, issue #917)
+      scripts: init.sh 10 -> 12 (P 12, G 12); rcS.local new to /data/harmony (P 16, G 16);
                update.sh the same (skipped); rcS.local to /etc/init.d the same (skipped);
       config/cacert.pem the same (skipped);
-      bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32);
+      bin: hub_util 60 -> 66 (P 82, G 82); hub_daemon 500 -> 520 (P 602, G 602);
       lib: libbearssl the same (skipped);
-      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 32 + 1600 = 1632);
-      www: 300 -> 310 (G 42) / C 300 -> 2300 (G 2032, above P);
-    answer = P + 64: A 596, B 1696, C 2096.
+      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 602 + 1600 = 2202);
+      www: 300 -> 310 (P 612, G 612) / C 300 -> 2300 (P 2602);
+    answer = P + 64: A 676, B 2266, C 2666.
     D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, nothing to write: 0), not
        /data/harmony/bin.
     E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
@@ -1307,7 +1364,7 @@ class InstallRoomKb(unittest.TestCase):
         text = SCRIPT.read_text()
         bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
         funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
-                                                  "icons_dest", "www_room_bytes", "link_kept", "flash_bytes", "file_running",
+                                                  "icons_dest", "www_room_bytes", "link_kept", "flash_bytes",
                                                   "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
         (r / "f.sh").write_text(body + '\ninstall_room_kb "$1" && echo "$_irk_kb"\n')
@@ -1368,13 +1425,13 @@ class InstallRoomKb(unittest.TestCase):
         self.assertEqual(self.run_fn(), 364, "a file that does not compress counts whole")
 
     def test_a_icons_unchanged(self):
-        self.assertEqual(self.scenario(False, 310), 596)
+        self.assertEqual(self.scenario(False, 310), 676)
 
     def test_b_icons_changed_applet_links_stay(self):
-        self.assertEqual(self.scenario(True, 310), 1696)
+        self.assertEqual(self.scenario(True, 310), 2266)
 
     def test_c_web_ui_growth_above_the_highest_point(self):
-        self.assertEqual(self.scenario(False, 2300), 2096)
+        self.assertEqual(self.scenario(False, 2300), 2666)
 
 
 if __name__ == "__main__":

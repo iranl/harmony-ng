@@ -195,7 +195,7 @@
   <ListRow title={t('bt.keyboard_link')} value={t(`bt.link_${link}`)} />
   <ListRow
     title={t('bt.ble_remote')}
-    subtitle={hasAddress(remoteAddr) ? remoteAddr : t('bt.ble_remote_model')}
+    subtitle={hasAddress(remoteAddr) ? remoteAddr : undefined}
     value={t(remote?.connected ? 'bt.link_connected' : 'bt.link_disconnected')}
     href="#/settings/remotes/b25"
     chevron

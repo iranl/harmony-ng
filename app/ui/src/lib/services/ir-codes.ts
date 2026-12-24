@@ -5,7 +5,9 @@
  */
 
 /** The most timings a raw code holds (payload/source/ir_encoder.h, `IR_RAW_MAX_TIMINGS`). */
-const RAW_MAX_TIMINGS = 2048;
+export const RAW_MAX_TIMINGS = 2048;
+/** The longest code the Hub sends, in microseconds (ir_encoder.c, `IR_MAX_SEQUENCE_US`). */
+const SEQUENCE_MAX_US = 9_500_000;
 /** The gap put after a code that ends with a mark, in microseconds. */
 export const END_GAP_US = 100_000;
 
@@ -62,6 +64,66 @@ function rawTimings(raw: string): { carrier: number; timings: number[] } {
   const carrier = parseInt(/^F([0-9A-F]+)/i.exec(raw)?.[1] ?? '', 16);
   const timings = (raw.match(/[PS][0-9A-F]+/gi) ?? []).map((part) => parseInt(part.slice(1), 16));
   return { carrier, timings };
+}
+
+/**
+ * Whether the Hub refuses a raw or Pronto code for its length: too many timings, or a part (a
+ * Pronto code's first or repeated one) that lasts too long. Never for a keycode.
+ */
+export function isTooLong(code: string): boolean {
+  const over = (timings: readonly number[]) =>
+    timings.reduce((sum, each) => sum + each, 0) > SEQUENCE_MAX_US;
+  if (/^F/i.test(code)) {
+    const { timings } = rawTimings(code);
+    return timings.length > RAW_MAX_TIMINGS || over(timings);
+  }
+  if (!/^0000 /.test(code)) return false;
+  const [, unit, once, repeat, ...cycles] = code.split(' ').map((word) => parseInt(word, 16));
+  const timings = cycles.map((each) => each * (unit || 109) * 0.241246);
+  return over(timings.slice(0, once * 2)) || over(timings.slice(once * 2, (once + repeat) * 2));
+}
+
+/**
+ * Whether a frame is Sony SIRC: a header of about 2.4 ms and 0.6 ms, then 12, 15 or 20 bits, so
+ * 13, 16 or 21 marks in all. Counted in the frame, since files split the bits differently
+ * (`bits 11` and a `ptrail`, or `post_data_bits`).
+ */
+export function isSony(frame: readonly number[]): boolean {
+  const [mark = 0, space = 0] = frame;
+  const marks = Math.ceil(frame.length / 2);
+  return (
+    Math.abs(mark - 2400) <= 300 && Math.abs(space - 600) <= 200 && [13, 16, 21].includes(marks)
+  );
+}
+
+/**
+ * Whether a press sends an infrared code once whatever the device's repeats, as it has no repeat
+ * part (docs/API.md 5.1, "Frames of a press"): a learned code, a keycode with its start group
+ * alone, or a Pronto code with a once sequence alone. The Hub sends a Sony one three times.
+ */
+export function sentOnce(code: string): boolean {
+  if (/^F/i.test(code)) return true;
+  if (code.startsWith('G:')) {
+    return /^G:(?![^:]*Sony)[^:]*:\([^)]+\)(?:\(\))+(?::|$)/.test(code);
+  }
+  return (
+    /^0000 [0-9a-f]{4} (?!0000)[0-9a-f]{4} 0000 /i.test(code) &&
+    !isSony(rawTimings(rawFromPronto(code)).timings)
+  );
+}
+
+/** The shortest space that ends a frame, in microseconds (docs/API.md 5.2a). */
+const FRAME_GAP_US = 20_000;
+
+/**
+ * A Pronto code that is sent once with its once sequence as its repeat sequence, so a press sends
+ * the device's repeats; '' for any other code, and for one without a gap at its end, whose frames
+ * would run into one another.
+ */
+export function repeatingPronto(code: string): string {
+  const gap = rawTimings(rawFromPronto(code)).timings.at(-1) ?? 0;
+  if (!sentOnce(code) || gap < FRAME_GAP_US) return '';
+  return code.replace(/^(\S+ \S+) (\S+) (\S+)/, '$1 $3 $2');
 }
 
 /** Raw codes sent one after the other as one code, at the first one's carrier. */

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   cancelActivity,
   deleteActivity,
+  fixActivityDevice,
   getActivities,
+  getActivityHelp,
   isPowerOffEntry,
   powerOff,
   resendActivity,
@@ -29,14 +31,20 @@ describe('activity routes', () => {
     await powerOff(client);
     await cancelActivity(client);
     await resendActivity(client, '1001');
+    await getActivityHelp(client, '1001');
+    await fixActivityDevice(client, '2001', 'input');
     await setSleepTimer(client, 30, '1001');
 
-    expect(http.get.mock.calls).toEqual([['/api/activities']]);
+    expect(http.get.mock.calls).toEqual([
+      ['/api/activities'],
+      ['/api/activity/help?activity=1001'],
+    ]);
     expect(http.post.mock.calls).toEqual([
       ['/api/activity-start', { activity: '1001' }],
       ['/api/activity-stop', {}],
       ['/api/activity-cancel', {}],
       ['/api/activity/help', { activity: '1001' }],
+      ['/api/activity/help/fix', { device: '2001', fix: 'input' }],
       ['/api/sleep-timer', { minutes: 30, activity: '1001' }],
     ]);
   });

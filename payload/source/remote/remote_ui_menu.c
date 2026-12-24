@@ -5,23 +5,25 @@
 #include "remote_ui_scroll.h"
 #include "remote_fb.h"
 #include "remote_config.h"
+#include "remote_plugin_app.h"
 
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES, MENU_APPS } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
 #define MENU_W     178
 #define MENU_ROW_H 44
-#define MENU_MAX   6
+#define MENU_MAX   7
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
     if (remote_activity_running()) out[n++] = MENU_HELP;
     if (g_theme.footer_navigation) out[n++] = MENU_DEVICES;
     out[n++] = MENU_SETTINGS;
+    if (remote_plugin_app_count() > 0) out[n++] = MENU_APPS; /* apps of remote plugins */
     if (g_theme.footer_navigation) {
         out[n++] = MENU_EDIT;
         out[n++] = MENU_SLEEP;
@@ -60,6 +62,7 @@ static void menu_activate(int idx) {
     switch (items[idx]) {
         case MENU_DEVICES: open_device_browser(); break;
         case MENU_SLEEP: ui_sleep_open(); break;
+        case MENU_APPS: ui_apps_open(); break;
         case MENU_FAVORITES: favorites_open(); break;
         case MENU_EDIT:
             show_notice(tr(STR_EDIT_WEBUI_NOTICE),3000);break;
@@ -81,22 +84,28 @@ void render_menu(void) {
     if (g_theme.footer_navigation) {
         static const remote_str_id_t labels[] = {
             [MENU_HELP] = STR_HELP, [MENU_DEVICES] = STR_DEVICES, [MENU_SETTINGS] = STR_SETTINGS,
-            [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
+            [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES,
+            [MENU_APPS] = STR_APPS
         };
-        fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
+        if (g_theme.glass_rows && g_has_wallpaper)
+            memcpy(g_backbuffer, g_bg_wallpaper, sizeof(g_backbuffer));
+        else fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, g_theme.glass_rows ? RGB_BG : 0x1b53);
+        fb_fill_rect(0, 0, FB_WIDTH, 36, g_theme.glass_rows ? g_theme.pal.header : 0x120c);
         fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
         fb_draw_text_aa(213,8,"X",RGB_WHITE,&g_font_title);
         int off=list_scroll_offset(); fb_clip_rows(38,320);
         for(int i=0;i<n;i++) {
             int y=38+i*54-off;
             if(y+54<=38 || y>=320)continue;
+            if (g_theme.glass_rows)
+                fb_glass_card(6, y + 3, FB_WIDTH - 12, 48, i == g_menu_sel ? RGB_CARD_SEL : RGB_CARD);
             if (i == g_menu_sel)
                 fb_fill_rect(0, y, 4, 53, RGB_WHITE);
             char fit[128];
             fb_draw_text_aa(14, y + (54 - g_font_title.height) / 2,
                             fb_fit_text_aa(fit, sizeof(fit), tr(labels[items[i]]), &g_font_title, FB_WIDTH - 28),
                             RGB_WHITE, &g_font_title);
-            fb_fill_rect(8,y+53,224,1,0x5497);
+            if (!g_theme.glass_rows) fb_fill_rect(8,y+53,224,1,0x5497);
         }
         fb_clip_reset();return;
     }
@@ -118,11 +127,16 @@ void render_menu(void) {
                 icon = "/opt/luadraws/appscommon/asset/footer/settings.png";
                 label = tr(STR_SETTINGS);
                 break;
+            case MENU_APPS:
+                label = tr(STR_APPS);
+                break;
             default: break;
         }
         if (!blit_png_file(MENU_X + 10, y + 11, 22, 22, icon)) {
             if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 21, y + 22, RGB_WHITE);
-            else fb_draw_text_aa(MENU_X + 15, y + 8, "?", RGB_WHITE, &g_font_title);
+            else if (items[i] == MENU_APPS) { /* four tiles */
+                for (int t = 0; t < 4; t++) fb_fill_rect(MENU_X + 12 + (t % 2) * 10, y + 13 + (t / 2) * 10, 8, 8, RGB_WHITE);
+            } else fb_draw_text_aa(MENU_X + 15, y + 8, "?", RGB_WHITE, &g_font_title);
         }
         ui_label(MENU_X + 42, y, MENU_W - 51, MENU_ROW_H, label, &g_font_title, RGB_WHITE, false);
     }

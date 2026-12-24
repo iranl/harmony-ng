@@ -37,10 +37,11 @@ export interface AppRoute {
    */
   readonly adminOnly?: boolean;
   /**
-   * The screen may be wider than the 720 px of lists and forms: the remote shows More keys beside
-   * its keypad from 1100 px (docs/UI_DESIGN.md 6.1); it keeps its own lists narrow.
+   * The screen may be wider than a form: `true` in every window (the keypad and the keys beside
+   * it), `expanded` in an expanded one only (lists and grids). `--page` and `--page-wide` of
+   * tokens.css are the widths.
    */
-  readonly wide?: boolean;
+  readonly wide?: boolean | 'expanded';
   readonly load: RouteLoader;
 }
 
@@ -61,6 +62,12 @@ const loadDeviceScreen: RouteLoader = () => import('../../features/devices/Devic
 const loadDeviceWizard: RouteLoader = () =>
   import('../../features/devices/new/DeviceWizardScreen.svelte');
 
+// A remote's buttons and settings are one page, kept mounted between its addresses.
+const loadRemotesPage: RouteLoader = () =>
+  import('../../features/settings/remotes/RemoteButtonsScreen.svelte');
+const loadBtRemote: RouteLoader = () =>
+  import('../../features/settings/bt-remote/BtRemoteScreen.svelte');
+
 const tabRoutes: readonly AppRoute[] = [
   {
     name: 'remote',
@@ -71,10 +78,21 @@ const tabRoutes: readonly AppRoute[] = [
     load: () => import('../../features/remote/RemoteScreen.svelte'),
   },
   {
+    name: 'remote-edit',
+    pattern: '/remote/edit/:id',
+    tab: 'remote',
+    titleKey: 'remote_edit.title',
+    parent: '/remote',
+    adminOnly: true,
+    wide: true,
+    load: () => import('../../features/remote/WebRemoteEditor.svelte'),
+  },
+  {
     name: 'activities',
     pattern: '/activities',
     tab: 'activities',
     titleKey: 'nav.activities',
+    wide: 'expanded',
     load: () => import('../../features/activities/ActivitiesScreen.svelte'),
   },
   {
@@ -82,6 +100,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/devices',
     tab: 'devices',
     titleKey: 'nav.devices',
+    wide: 'expanded',
     load: () => import('../../features/devices/DevicesScreen.svelte'),
   },
   {
@@ -89,6 +108,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/settings',
     tab: 'settings',
     titleKey: 'nav.settings',
+    wide: 'expanded',
     load: () => import('../../features/settings/SettingsScreen.svelte'),
   },
 ];
@@ -179,12 +199,35 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/devices/tools/CaptureMonitorScreen.svelte'),
   },
   {
+    // Combining devices rewrites the configuration: admin only (docs/API.md 3.11).
+    name: 'combine-devices',
+    pattern: '/devices/tools/combine',
+    tab: 'devices',
+    titleKey: 'screen.combine_devices',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: () => import('../../features/devices/tools/CombineDevicesScreen.svelte'),
+  },
+  {
+    // Before the device's route, whose `:id` would take `hidden`.
+    name: 'hidden-devices',
+    pattern: '/devices/hidden',
+    tab: 'devices',
+    titleKey: 'screen.hidden_devices',
+    subPage: true,
+    parent: '/devices',
+    wide: 'expanded',
+    load: () => import('../../features/devices/HiddenDevicesScreen.svelte'),
+  },
+  {
     name: 'device',
     pattern: '/devices/:id',
     tab: 'devices',
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
+    wide: 'expanded',
     load: loadDeviceScreen,
   },
   {
@@ -205,6 +248,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
+    wide: 'expanded',
     load: loadDeviceScreen,
   },
   {
@@ -275,6 +319,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings',
     adminOnly: true,
+    wide: 'expanded',
     load: () => import('../../features/settings/plugins/PluginsScreen.svelte'),
   },
   {
@@ -306,6 +351,17 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/settings',
     adminOnly: true,
     load: () => import('../../features/settings/hub/HubScreen.svelte'),
+  },
+  {
+    name: 'settings-updates',
+    pattern: '/settings/updates',
+    tab: 'settings',
+    titleKey: 'settings.updates',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    wide: 'expanded',
+    load: () => import('../../features/settings/updates/UpdatesScreen.svelte'),
   },
   {
     name: 'settings-network',
@@ -366,38 +422,64 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/bt-remote/BtRemoteScreen.svelte'),
+    load: loadBtRemote,
   },
   {
-    name: 'remote-settings',
-    pattern: '/settings/remotes/:slot',
+    // From another remote's tab: the activity stays.
+    name: 'bt-remote-activity',
+    pattern: '/settings/remotes/b25/buttons/:activity',
     tab: 'settings',
-    titleKey: 'screen.remote_settings',
+    titleKey: 'screen.bt_remote',
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
+    load: loadBtRemote,
+  },
+  {
+    // The remotes' page at the remote's settings.
+    name: 'remote-settings',
+    pattern: '/settings/remotes/:slot',
+    tab: 'settings',
+    titleKey: 'remotes.edit',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    wide: 'expanded',
+    load: loadRemotesPage,
+  },
+  {
+    // Themes and apps of a Linux 6.18 screen remote (docs/REMOTE_PLUGINS.md).
+    name: 'remote-plugins',
+    pattern: '/settings/remotes/:slot/plugins',
+    tab: 'settings',
+    titleKey: 'remote_plugins.title',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotePluginsScreen.svelte'),
   },
   {
     name: 'remote-buttons',
     pattern: '/settings/remotes/:slot/buttons',
     tab: 'settings',
-    titleKey: 'screen.remote_buttons',
+    titleKey: 'remotes.edit',
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
+    wide: 'expanded',
+    load: loadRemotesPage,
   },
   {
     // An activity's menu opens the map on that activity (docs/UI_DESIGN.md 7.4, "Buttons").
     name: 'remote-buttons-activity',
     pattern: '/settings/remotes/:slot/buttons/:activity',
     tab: 'settings',
-    titleKey: 'screen.remote_buttons',
+    titleKey: 'remotes.edit',
     subPage: true,
     parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
+    wide: 'expanded',
+    load: loadRemotesPage,
   },
 ];
 

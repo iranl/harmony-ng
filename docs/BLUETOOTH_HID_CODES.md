@@ -18,6 +18,8 @@ A tap sends the key down and up. A key held on a remote goes down at the press a
 ## 1. Consumer & Media Controls (Usage Page `0x0C`)
 Used for standard streaming box navigation, Android TV / NVIDIA Shield / Apple TV / Fire TV media controls, and audio volume.
 
+Buttons of a BLE remote or keyboard paired in the Bluetooth remote slot: a Consumer usage the Hub has no name for is forwarded as `consumer_0x00ab` (usage `0x00AB`, four lower-case hex digits). It can be mapped under **Key mapping** like any other button, and Home Assistant or a plugin receives that name. The usages below, and those named by `parse_button()` in `bt_remote.c`, keep their names.
+
 | Button / Function | HID Code | Description |
 |:---|:---|:---|
 | **Home** | `HID:0C:0223` | AC Home (Android TV / Shield / Fire TV / Apple TV Home) |
@@ -102,6 +104,8 @@ Only when the code is neither a usable `HID:` code nor a key name does the Hub l
 | `0x` and a hexadecimal number, for example `0x0221` | that Consumer usage |
 
 A keyboard name can carry modifiers in front: `ctrl+`, `shift+`, `alt+` and `win+` (also written `gui+` or `cmd+`), for example `ctrl+c`.
+
+In the app, the code field of a Bluetooth command (Add command, Custom code, and editing a saved command) has Ctrl, Shift, Alt and Win toggles that write these prefixes and show the chord sent ("Sends Ctrl+Shift+T"). Turning one on for a keyboard `HID:07:<usage>` code the Hub has a name for replaces the code with that name (`HID:07:0017` with Ctrl becomes `ctrl+t`), because a `HID:` code is sent without modifiers. A consumer (media) key, a PS3 key, a script, or a keyboard usage without a name takes no modifiers. Neither does a command of an infrared device linked to a host: such a device sends Bluetooth only for a code that starts with `HID:`.
 
 ### Scripts
 A code that starts with `BT:SCRIPT:` is a script of one or more lines, one step a line:

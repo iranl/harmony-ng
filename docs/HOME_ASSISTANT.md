@@ -70,7 +70,7 @@ in API.md, section 1.11.
 **The MQTT transport is gone.** Up to its release 0.1.12 the integration could also reach the Hub
 through the broker. Release 0.1.13 removed that transport, as decided in discussion #351: one path
 to build and test, and the bridge (roadmap 4.3, [API.md
-12](API.md#12-home-assistant-bridge-proposed-roadmap-43)), which the Hub announces with the
+12](API.md#12-home-assistant-bridge-roadmap-43)), which the Hub announces with the
 `ha_bridge` capability, needs the WebSocket. Entries set up on
 MQTT moved to the API automatically, with the same entities. The Hub's own MQTT (section 2) is not
 affected.
@@ -87,7 +87,10 @@ sends each command back to Home Assistant, which runs it as a service call. From
 - A light, switch, input boolean, fan, cover (blind, shutter) or media player becomes one Hub
   device, with the commands it supports: on, off and toggle, steps such as Brightness + or
   Volume +, a level for brightness, fan speed, cover position or volume, and a media player's
-  sources as one Input command.
+  sources as one Input command. A light also gets a White level (warm to cold) and a Color level
+  (all hues, at full saturation), each when it has them; on a light with only colours, such as an
+  RGB strip, Home Assistant mixes the white from them. Both need a Hub and an integration that
+  know them (the Hub announces the `ha_light_color` capability); an older Hub gets neither.
 - The scenes, scripts and buttons of a Home Assistant area become one Hub device together, named
   "Actions" and the area ("Actions Living room"), or "Actions" for those without an area.
 - Names and areas follow Home Assistant. A Hub device takes the name set on the entity alone: a
@@ -97,7 +100,7 @@ sends each command back to Home Assistant, which runs it as a service call. From
   key bindings survive a rename. (Integration 1.0.0; older releases send the full name always, and
   "Scenes" for "Actions".)
 - Exported entities report their state (1.2): the web app shows whether they are on, their input
-  and volume.
+  and volume, and how far a cover is open.
 
 **What it needs.**
 1. Sign-in on (web app: Settings, Users and access, "Require sign-in") and an access token of role
@@ -117,25 +120,27 @@ no Harmony-NG device or entity in Home Assistant. To stop exporting one, remove 
 **Limits.**
 - One Home Assistant instance per Hub. To move a Hub to another instance, the Hub forgets the
   current one first: `POST /api/ha-bridge/forget` with an admin token
-  ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)); a Forget button in the web
-  app comes in a later release.
+  ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)), or, in the app, Forget
+  instance on the Home Assistant bridge card under Settings, Integrations (admin).
 - Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. What does not fit
   is left out and named in the preview, and the rest is exported (older releases refuse the whole
   export).
-- The remotes' device lists do not show Home Assistant devices yet; keys and screen buttons bound
-  to them work.
+- A touchscreen remote lists them in its Device Browser, under **Home Assistant**
+  ([REMOTE.md](REMOTE.md)), once its software and the Hub's are both of a release that has it. An
+  older remote does not list them; keys and screen buttons bound to them work there too.
 - Port 8088 (section 3) cannot send to them, nor can the Hub's MQTT (section 2) unless the Hub logs
   in to the broker with a user name and password. An activity sends its Home Assistant steps
   whoever started it.
 
-The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-proposed-roadmap-43).
+The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-roadmap-43).
 
 ### 1.2 Device state from Home Assistant
 
 **What it is.** Home Assistant tells the Hub whether its devices are on, which input they are on,
-and for media players the volume, mute, playing state and app. The web app shows it on the devices,
-and the activity engine will use power and input to skip steps already done. From Harmony-NG 4.0.0
-(capability `device_state_reports`).
+for media players the volume, mute, playing state and app, and how far a cover is open. The web app
+shows it on the devices (a cover's position only on an exported cover, 1.1), and the activity engine
+will use power and input to skip steps already done. From Harmony-NG 4.0.0 (capability
+`device_state_reports`).
 
 **Configure.**
 - Exported entities (1.1) report their own state: nothing to set.

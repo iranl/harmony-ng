@@ -15,6 +15,7 @@ extern bool g_has_wallpaper;
 void fb_clip_rows(int y0, int y1);
 void fb_clip_reset(void);
 void fb_fill_rect(int x, int y, int w, int h, uint16_t color);
+void fb_glass_card(int x, int y, int w, int h, uint16_t tint);
 void fb_draw_rect(int x, int y, int w, int h, uint16_t color);
 /* Small RGB565 drawing primitives. All respect the same row clip as text and icons. */
 /* amount in 32nds. The two packed fields can be mixed together on ARM. */
@@ -53,6 +54,8 @@ bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char 
 bool blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline);
 /* Tint monochrome category art while preserving alpha; coloured artwork is unchanged. */
 bool blit_png_file_tinted(int x, int y, int w, int h, const char *path, uint16_t colour);
+/* The icon greyed and faded: a device that is switched off (a Home Assistant light) */
+bool blit_png_file_faded(int x, int y, int w, int h, const char *path);
 void load_wallpaper_asset(void);
 void fb_invalidate_png_cache(const char *substr);
 /* PNG decodes and scalings since the last call, for the frame timing log */

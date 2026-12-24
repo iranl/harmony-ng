@@ -129,6 +129,12 @@ static cJSON *make_devices(int with_marker) {
             cJSON_AddNumberToObject(cmd, "repeats", 3);
             cJSON_AddItemToArray(cmds, cmd);
         }
+        if (with_marker) {
+            cJSON *cmd = cJSON_CreateObject();
+            cJSON_AddStringToObject(cmd, "name", "PluginKey");
+            cJSON_AddStringToObject(cmd, "keyCode", "PLUGIN:demo:Key");
+            cJSON_AddItemToArray(cmds, cmd);
+        }
         cJSON_AddItemToArray(devs, dev);
     }
     return root;
@@ -189,8 +195,10 @@ int main(void) {
     printf("    cJSON allocations per call: send %ld, release %ld, device_exists %ld, command_exists %ld, bt_host %ld\n",
            per_send, per_release, per_exists, per_cmd_exists, per_bt_host);
     CHECK(s_blasts >= N, "the key presses reached the (stubbed) blaster");
-    CHECK(per_send < 10, "a key press does not copy the device list");
-    CHECK(per_release < 10, "a key release does not copy the device list");
+    /* a send allocates its device_command event (docs/API.md 14), about 25 small blocks whatever
+     * the size of the list */
+    CHECK(per_send < 40 && per_send < copy_allocs / 50, "a key press does not copy the device list");
+    CHECK(per_release < 40 && per_release < copy_allocs / 50, "a key release does not copy the device list");
     CHECK(per_exists < 10 && per_cmd_exists < 10 && per_bt_host < 10, "the queue's device lookups do not copy the list");
 
     /* A save while a reader holds the list: the reader keeps the old one, the next gets the new */
@@ -206,6 +214,11 @@ int main(void) {
     const cJSON *ndev1 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(now, "devices"), 0);
     CHECK(now != held && strcmp(cJSON_GetObjectItemCaseSensitive(ndev1, "name")->valuestring, "Saved TV") == 0,
           "the next reader gets the saved list");
+    CHECK(hw_device_command_unconfirmed_ref("1", 1, "", "Command01", "", "") == 1, "nothing confirms an infrared command");
+    CHECK(hw_device_command_unconfirmed_ref("1", 1, "", "PluginKey", "", "") == 0, "a plugin can confirm its command");
+    CHECK(hw_device_command_unconfirmed_ref("1", 1, "", "NoSuch", "", "") == 0 &&
+              hw_device_command_unconfirmed_ref("9", 1, "", "Command01", "", "") == 0 &&
+              hw_device_command_unconfirmed_ref("1", 1, "", "", "", "") == 0, "no such command or device: 0");
     config_store_release(&snap);
     config_store_release(&snap2);
     CHECK(snap == NULL && snap2 == NULL && config_store_snapshots_held() == 0, "handles cleared, counts back to 0");

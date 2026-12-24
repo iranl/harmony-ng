@@ -184,6 +184,15 @@ export class Router {
   }
 
   /**
+   * Does something that takes the user away from what the screen shows, such as another Hub. While a
+   * form has unsaved changes it asks first; "Discard" does it then.
+   */
+  leave(action: () => void): void {
+    if (this.mustAsk()) this.holdLeave(action);
+    else action();
+  }
+
+  /**
    * Goes back to where the user came from. With no in-app history (a deep link opened in a
    * fresh tab or after a reload) it replaces the current entry with `fallback`.
    */
@@ -226,6 +235,11 @@ export class Router {
   /** True while the current screen saves its changes (a leave guard says so). */
   get saving(): boolean {
     return this.leaveGuards.some((guard) => guard.saving());
+  }
+
+  /** True once the user took a way out while the screen saves: it is taken when the save ends. */
+  get leaveHeld(): boolean {
+    return this.heldLeave !== null;
   }
 
   /** True while the current screen has unsaved changes that a push to the remotes would carry. */

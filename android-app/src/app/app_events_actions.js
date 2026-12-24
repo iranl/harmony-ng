@@ -419,6 +419,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       else this.remoteMapData.activities[actId].numpadDisabled = true;
       this.updateRemoteButtonStates();
     });
+    document.getElementById('remoteActStartPage')?.addEventListener('change', (e) => this.setRemoteStartPage(e.target.value));
     document.getElementById('remoteActNumpadDevice')?.addEventListener('change', (e) => {
       const actId = this.remoteSelectedActivityId || '-1';
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};

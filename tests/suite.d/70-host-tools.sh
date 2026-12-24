@@ -8,7 +8,11 @@ python3 "$SCRIPT_DIR/test_hub_tools_target.py"
 python3 "$SCRIPT_DIR/test_remote_tools_options.py"
 # remote/bootstrap_serial.py against a fake serial console (stock shell without base64)
 python3 "$SCRIPT_DIR/test_bootstrap_serial.py"
+# tools/stock_images.py, stock_bt_import.py, stock_config_import.py: stock images, link keys, stock setup
+python3 "$SCRIPT_DIR/test_stock_bt_import.py"
+python3 "$SCRIPT_DIR/test_stock_config_import.py"
 # tools/usb_state.py picks the remote's network adapter by its USB ids (not a phone or a dongle)
+python3 "$SCRIPT_DIR/test_usb_state.py"
 python3 "$SCRIPT_DIR/test_usb_state_adapter.py"
 # tools/unbrick_recovery/serve_dropbear.py serves only the Hub (loopback, port 9220)
 python3 "$SCRIPT_DIR/test_serve_dropbear.py"
@@ -23,5 +27,7 @@ python3 "$SCRIPT_DIR/test_build_theme_cache.py"
 sh "$SCRIPT_DIR/test_prebuilt_hashes.sh"
 # build/build_webui.py, build_apk.py, deploy_hub.py: one web UI packaging step, results checked
 python3 "$SCRIPT_DIR/test_webui_sync.py"
+# tools/capture_remote_fb.py --video: frame stream, dropped repeats, constant rate, ffmpeg command
+python3 "$SCRIPT_DIR/test_capture_remote_fb_video.py"
 # tools/remote_render: --select kept inside the activity list (UBSan), unreadable input files
 sh "$SCRIPT_DIR/test_remote_render_select.sh"

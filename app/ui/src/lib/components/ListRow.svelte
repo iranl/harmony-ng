@@ -12,8 +12,11 @@
     /** A plain value shown before the chevron, part of the row's action. */
     value?: string;
     leading?: Snippet;
-    /** A control of its own (a switch, a button): it stays outside the row's action. */
-    trailing?: Snippet;
+    /**
+     * A control of its own (a switch, a button): it stays outside the row's action. It is given the
+     * id of the row's title, the `context` of a Button whose label does not name the row.
+     */
+    trailing?: Snippet<[titleId: string]>;
     /**
      * A navigation chevron, inside the row's action. With a `trailing` control it follows that
      * control instead and is decoration only: a click on it does nothing.
@@ -41,6 +44,8 @@
     onclick,
   }: Props = $props();
 
+  const titleId = $props.id();
+
   // Svelte drops the white space between the pills of a list: this one keeps them apart in the
   // row's accessible name ("Locked IR", not "LockedIR"). A flex box does not draw it.
   const SPACE = ' ';
@@ -64,23 +69,25 @@
     <span class="leading">{@render leading()}</span>
   {/if}
 
-  <span class="text">
-    <span class="title">{title}</span>
-    {#if subtitle}
-      <span class="subtitle">{subtitle}</span>
+  <span class="main">
+    <span class="text">
+      <span class="title" id={trailing && titleId}>{title}</span>
+      {#if subtitle}
+        <span class="subtitle">{subtitle}</span>
+      {/if}
+    </span>
+
+    {#if badge || badges.length > 0}
+      <span class="badges">
+        {#if badge}
+          <Badge label={badge} />
+        {/if}
+        {#each badges as pill, index (index)}
+          {SPACE}<Badge {...pill} />
+        {/each}
+      </span>
     {/if}
   </span>
-
-  {#if badge || badges.length > 0}
-    <span class="badges">
-      {#if badge}
-        <Badge label={badge} />
-      {/if}
-      {#each badges as pill, index (index)}
-        {SPACE}<Badge {...pill} />
-      {/each}
-    </span>
-  {/if}
 
   {#if value}
     <span class="value">{value}</span>
@@ -122,7 +129,7 @@
 
   {#if trailing}
     <span class="trailing">
-      {@render trailing()}
+      {@render trailing(titleId)}
       {#if chevron}
         <span class="chevron" aria-hidden="true"></span>
       {/if}
@@ -219,9 +226,19 @@
     display: inline-flex;
   }
 
-  .text {
+  /* The text and its pills: pills that leave the text too little room go under it. */
+  .main {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+  }
+
+  .text {
+    display: flex;
+    flex: 1 1 8rem;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
@@ -230,7 +247,6 @@
   .badges {
     display: inline-flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: var(--space-1);
   }
 

@@ -32,6 +32,10 @@ const NAVIGATION: Record<string, string[]> = {
   Menu: ['menu', 'topmenu', 'homemenu'],
   Info: ['info', 'display', 'guide'],
   Guide: ['guide', 'epg'],
+  Red: ['red', 'colorred', 'buttonred'],
+  Green: ['green', 'colorgreen', 'buttongreen'],
+  Yellow: ['yellow', 'coloryellow', 'buttonyellow'],
+  Blue: ['blue', 'colorblue', 'buttonblue'],
 };
 
 /**

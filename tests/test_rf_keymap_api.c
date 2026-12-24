@@ -557,6 +557,122 @@ int main(void) {
            "key list: own, fallback, numpad and Off keys; no empty, long-only or unknown-digit key; sorted");
     cJSON_Delete(keys);
 
+    /* 9b. The key list with detail: each listed key's binding, in the fields of the key's answer
+       (POST /api/activity-key), with longPress and doublePress; only the listed keys */
+    const char *detail_map =
+        "{\"activities\":{"
+        "\"10\":{\"VolumeUp\":{\"deviceId\":\"1\",\"command\":\"VolUp\",\"commandId\":\"c1\",\"transport\":\"ip\","
+                              "\"plugin\":\"p1\",\"value\":5,"
+                              "\"longPress\":{\"action\":\"sleep_timer\",\"minutes\":15},"
+                              "\"doublePress\":{\"action\":\"sleep_timer\"}},"
+                "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"},"
+                "\"Blue\":{\"action\":\"poweroff\"},"
+                "\"Info\":{\"type\":\"help\"},"
+                "\"Yellow\":{\"action\":\"sleep_timer\",\"minutes\":30},"
+                "\"Guide\":{\"action\":\"layer_toggle\",\"layer\":\"movies\","
+                           "\"on\":{\"deviceId\":\"3\",\"command\":\"Green\"},\"off\":{\"deviceId\":\"3\",\"command\":\"Blue\"}},"
+                "\"Menu\":{\"action\":\"layer_toggle\"},"
+                "\"PowerOffActivity\":{\"longPress\":" BTN("5", "LongOff") "},"
+                "\"Mute\":{\"longPress\":" BTN("5", "L") "},"
+                "\"numpadDevice\":\"42\"},"
+        "\"20\":{\"VolumeUp\":" BTN("2", "Vol20") ",\"Back\":" BTN("2", "Back20") "},"
+        "\"-1\":{\"ChannelUp\":" BTN("2", "ChUp") "}"
+        "},\"layers\":{\"movies\":{\"Back\":" BTN("3", "Stop") "}}}";
+    write_file(s_devs_path, "{\"devices\":[{\"id\":\"42\",\"commands\":[{\"name\":\"5\"}]}]}");
+    rf_keymap_invalidate_devices_cache();
+    set_map(detail_map, "10\n");
+    keys = rf_keymap_api_keys_ex(1, NULL, 1, &why);
+    cJSON *bnd = keys ? cJSON_GetObjectItemCaseSensitive(keys, "bindings") : NULL;
+    char *ktxt = keys ? cJSON_PrintUnformatted(keys) : NULL;
+    printf("    (detail: %s)\n", ktxt ? ktxt : "NULL");
+    free(ktxt);
+    #define BK(k) cJSON_GetObjectItemCaseSensitive(bnd, k)
+    #define BS(o, f) (cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o, f)) ? cJSON_GetObjectItemCaseSensitive(o, f)->valuestring : "")
+    #define BN(o, f) (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(o, f)) ? cJSON_GetObjectItemCaseSensitive(o, f)->valueint : -99)
+    expect(keys && cJSON_IsObject(bnd) && cJSON_GetArraySize(bnd) == cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(keys, "keys")),
+           "detail: one binding for each listed key");
+    cJSON *bv = BK("VolumeUp");
+    expect(strcmp(BS(bv, "kind"), "command") == 0 && strcmp(BS(bv, "deviceId"), "1") == 0 &&
+           strcmp(BS(bv, "command"), "VolUp") == 0 && strcmp(BS(bv, "commandId"), "c1") == 0 &&
+           strcmp(BS(bv, "transport"), "ip") == 0 && strcmp(BS(bv, "plugin"), "p1") == 0 && BN(bv, "value") == 5,
+           "detail: a command with commandId, transport, plugin and value");
+    cJSON *lp = cJSON_GetObjectItemCaseSensitive(bv, "longPress");
+    expect(strcmp(BS(lp, "kind"), "sleep_timer") == 0 && BN(lp, "minutes") == 15 &&
+           !cJSON_GetObjectItemCaseSensitive(bv, "doublePress"),
+           "detail: its longPress nested; a doublePress that runs nothing (sleep_timer without minutes) left out");
+    expect(strcmp(BS(BK("Red"), "kind"), "activity_start") == 0 && strcmp(BS(BK("Red"), "activity"), "20") == 0,
+           "detail: activity_start and its activity");
+    expect(strcmp(BS(BK("Blue"), "kind"), "activity_stop") == 0, "detail: poweroff is activity_stop");
+    expect(strcmp(BS(BK("Info"), "kind"), "help") == 0, "detail: help");
+    expect(strcmp(BS(BK("Yellow"), "kind"), "sleep_timer") == 0 && BN(BK("Yellow"), "minutes") == 30,
+           "detail: sleep_timer and its minutes");
+    expect(strcmp(BS(BK("Guide"), "kind"), "layer") == 0 && strcmp(BS(BK("Guide"), "layer"), "movies") == 0 &&
+           strcmp(BS(BK("Guide"), "deviceId"), "3") == 0 && strcmp(BS(BK("Guide"), "command"), "Green") == 0,
+           "detail: a layer_toggle is layer, with its layer and the on command (layer off)");
+    expect(strcmp(BS(BK("Menu"), "kind"), "layer") == 0 && !cJSON_GetObjectItemCaseSensitive(BK("Menu"), "command") &&
+           !cJSON_GetObjectItemCaseSensitive(BK("Menu"), "layer"),
+           "detail: a layer_toggle with no layer and no command: kind layer only");
+    cJSON *off = BK("PowerOffActivity");
+    expect(strcmp(BS(off, "kind"), "activity_stop") == 0 &&
+           strcmp(BS(cJSON_GetObjectItemCaseSensitive(off, "longPress"), "command"), "LongOff") == 0,
+           "detail: Off bound to a long press only: activity_stop, and the longPress");
+    expect(!BK("Mute") && strcmp(BS(BK("ChannelUp"), "command"), "ChUp") == 0,
+           "detail: a key with a long press only is not listed; a \"-1\" key is");
+    expect(strcmp(BS(BK("Number5"), "kind"), "command") == 0 && strcmp(BS(BK("Number5"), "deviceId"), "42") == 0 &&
+           strcmp(BS(BK("Number5"), "command"), "5") == 0 && !BK("Number7"),
+           "detail: a number key through numpadDevice");
+    s_posts = 0;
+    expect(rf_keymap_layer_active(1, lact, sizeof(lact), lname, sizeof(lname)) == 0 && s_posts == 0,
+           "detail turns no layer and asks for nothing");
+    cJSON_Delete(keys);
+    keys = rf_keymap_api_keys_ex(1, NULL, 0, &why);
+    expect(keys && !cJSON_GetObjectItemCaseSensitive(keys, "bindings"), "without detail: no bindings");
+    cJSON_Delete(keys);
+
+    /* the layer on: the layer's keys, and the layer key's binding names the off command */
+    check_key("Guide turns the movies layer on", 1, "Guide", RF_API_OK, "3", "Green");
+    keys = rf_keymap_api_keys_ex(1, NULL, 1, &why);
+    bnd = keys ? cJSON_GetObjectItemCaseSensitive(keys, "bindings") : NULL;
+    expect(strcmp(BS(BK("Back"), "command"), "Stop") == 0 && strcmp(BS(BK("Guide"), "command"), "Blue") == 0 &&
+           strcmp(BS(keys, "layer"), "movies") == 0,
+           "detail with the layer on: the layer's Back, and Guide's off command");
+    cJSON_Delete(keys);
+
+    /* another activity (activity=20): its keys as they would be once it runs, no layer, and the
+       running activity's layer stays on */
+    keys = rf_keymap_api_keys_ex(1, "20", 1, &why);
+    bnd = keys ? cJSON_GetObjectItemCaseSensitive(keys, "bindings") : NULL;
+    expect(keys && strcmp(BS(keys, "activity"), "20") == 0 &&
+           cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(keys, "layer")) &&
+           strcmp(BS(BK("VolumeUp"), "command"), "Vol20") == 0 && strcmp(BS(BK("Back"), "command"), "Back20") == 0 &&
+           strcmp(BS(BK("ChannelUp"), "command"), "ChUp") == 0 && !BK("Red") &&
+           strcmp(BS(BK("PowerOffActivity"), "kind"), "activity_stop") == 0,
+           "activity=20: its own keys, the \"-1\" ones and Off, layer null");
+    cJSON_Delete(keys);
+    expect(rf_keymap_layer_active(1, lact, sizeof(lact), lname, sizeof(lname)) == 1 && strcmp(lname, "movies") == 0,
+           "and the running activity's layer is still on");
+    keys = rf_keymap_api_keys_ex(1, "10", 0, &why);
+    expect(keys && strcmp(BS(keys, "layer"), "movies") == 0 && keys_have(keys, "Back"),
+           "activity= the running one: as without it (the layer on)");
+    cJSON_Delete(keys);
+    rf_keymap_layer_set(1, 0, NULL);
+    set_map(detail_map, "-1\n");
+    keys = rf_keymap_api_keys_ex(1, "20", 1, &why);
+    bnd = keys ? cJSON_GetObjectItemCaseSensitive(keys, "bindings") : NULL;
+    expect(keys && strcmp(BS(keys, "activity"), "20") == 0 && strcmp(BS(BK("VolumeUp"), "command"), "Vol20") == 0 &&
+           BK("PowerOffActivity"),
+           "nothing running, activity=20: the keys it would have");
+    cJSON_Delete(keys);
+    keys = rf_keymap_api_keys_ex(1, NULL, 1, &why);
+    bnd = keys ? cJSON_GetObjectItemCaseSensitive(keys, "bindings") : NULL;
+    expect(keys && strcmp(BS(keys, "activity"), "-1") == 0 && strcmp(BS(BK("ChannelUp"), "command"), "ChUp") == 0 &&
+           !BK("PowerOffActivity") && !BK("VolumeUp"),
+           "nothing running: the \"-1\" keys only, no Off");
+    cJSON_Delete(keys);
+    #undef BK
+    #undef BS
+    #undef BN
+
     /* 10. A slot with no remote paired reloads its map when the file changes; a paired one keeps
        the pushed map until the next push */
     write_file(s_act_path, "10\n");

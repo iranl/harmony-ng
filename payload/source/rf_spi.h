@@ -7,6 +7,7 @@
 extern "C" {
 #endif
 
+const char *rf_spi_dev(void);
 int rf_spi_open(void);
 void rf_spi_close(void);
 int rf_write_cmd(const uint8_t *cmd, size_t len);

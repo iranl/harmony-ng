@@ -67,6 +67,8 @@ interface FakeHub {
   posts: { path: string; body: unknown }[];
   /** Pushes a `bt_status` event and makes it the answer of `GET /api/bt-status`. */
   push(status: Json): void;
+  /** Pushes a key press of the Bluetooth remote, as hub_btstack posts it (docs/API.md 10.13). */
+  press(button: string): void;
   remote: Json;
   map: Json;
 }
@@ -83,6 +85,11 @@ async function fakeHub(page: Page): Promise<FakeHub> {
       hub.status = next;
       seq += 1;
       socket!.send(JSON.stringify({ type: 'bt_status', seq, ts: seq, ...next }));
+    },
+    press(button) {
+      seq += 1;
+      const event = { type: 'button', button, action: 'press', source: 'bt_remote' };
+      socket!.send(JSON.stringify({ ...event, seq, ts: seq }));
     },
   };
   // The Bluetooth remote as hub_btstack moves it: a scan that finds one remote, then its pairing,
@@ -216,6 +223,29 @@ test('pairs a host with a PIN, links a device to it and forgets it', async ({ pa
   ]);
 });
 
+test('saves a BLE keyboard target only for the selected activity', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const source = '11:22:33:44:55:66';
+  hub.remote = { ...hub.remote, name: 'BLE Keyboard', bdaddr: source };
+  await page.goto('/#/settings/remotes/b25');
+  const activity = page.getByLabel('Activity', { exact: true });
+  const target = page.getByLabel('BLE keyboard target');
+  await expect(target).toHaveCount(0);
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('');
+  await expect(target.locator('option')).toHaveCount(2);
+  await target.selectOption('3001');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.map.keyboard).toEqual({ source, targets: { '4001': '3001' } });
+  await page.reload();
+  await activity.selectOption('4001');
+  await expect(target).toHaveValue('3001');
+  await target.selectOption('');
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect.poll(() => hub.map.keyboard).toBeUndefined();
+});
+
 test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings/bluetooth');
@@ -234,7 +264,7 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   await page.getByLabel('Activity', { exact: true }).selectOption('4001');
   await page.getByLabel('Device', { exact: true }).last().selectOption('3001');
   await page.getByRole('button', { name: 'Auto-map' }).click();
-  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
   await expect(
     keys.getByRole('button', { name: 'Up: DirectionUp on Streaming box' }),
   ).toBeVisible();
@@ -275,6 +305,33 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   ]);
 });
 
+test('maps a key the Hub has no name for once it is pressed, and lists it again', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/remotes/b25');
+  const others = page.getByRole('group', { name: 'Other keys' });
+  await expect(others.getByRole('button', { name: /^Profile/ })).toBeVisible();
+  await expect(others.getByRole('button', { name: /^Consumer/ })).toHaveCount(0);
+
+  hub.press('consumer_0x00ab');
+  const sheet = page.getByRole('dialog', { name: 'Key: Consumer 0x00AB' });
+  await sheet.getByLabel('Action').selectOption('device_cmd');
+  await sheet.getByLabel('Device').selectOption('3001');
+  await sheet.getByLabel('Command').selectOption('Home');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.map.activities).toEqual({
+    '-1': { consumer_0x00ab: { action: 'device_cmd', deviceId: '3001', command: 'Home' } },
+  });
+
+  await page.reload();
+  await expect(
+    others.getByRole('button', { name: 'Consumer 0x00AB: Home on Streaming box' }),
+  ).toBeVisible();
+});
+
 test('gives the Bluetooth remote a key layer and a key that turns it on', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings/remotes/b25');
@@ -286,7 +343,7 @@ test('gives the Bluetooth remote a key layer and a key that turns it on', async 
   const layer = page.getByLabel('Key layer', { exact: true });
   await expect(layer).toHaveValue('');
   await layer.selectOption({ label: 'Activity layer' });
-  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
   await keys.getByRole('button', { name: 'Up: as in the activity', exact: true }).click();
   let sheet = page.getByRole('dialog', { name: 'Key: Up' });
   await sheet.getByLabel('Action').selectOption('device_cmd');

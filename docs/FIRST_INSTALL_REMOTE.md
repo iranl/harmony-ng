@@ -37,7 +37,7 @@ cd harmony-ng
 
 # Bootlin ARM toolchain (the one the release build uses), unpacked into build/toolchains/
 mkdir -p build/toolchains
-curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz
+# download armv5-eabi--uclibc--stable-2026.08-1.tar.xz from https://toolchains.bootlin.com/ (armv5-eabi, uclibc, stable 2026.08-1)
 tar -xJf armv5-eabi--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 
 # Compile ARM userspace binaries
@@ -63,7 +63,7 @@ python tools/install_remote.py
 | Step | Tool | Section |
 | :--- | :--- | :--- |
 | Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
-| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator), and a static address when the adapter has only a 169.254.x.x one; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator; on Windows on ARM Windows' own RNDIS driver, or the Device Manager steps), and a static address when the adapter has only a 169.254.x.x one or none; Linux and macOS: the command that sets it; a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
 | Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
 | Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
 | Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
@@ -78,11 +78,14 @@ restart (`--force` writes and restarts it all the same). For another remote, plu
 run it again. Options: `--key <file>`, `--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote
 already on 6.18 keeps its system), `--force`,
 `--verbose`. On Windows, when the remote's USB network has no driver, it offers to install it
-(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). A remote set up with an older
+(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). On Windows on ARM (ARM64) the
+bundled driver does not apply: the script binds Windows' own RNDIS driver (Remote NDIS Compatible
+Device) instead, and when it cannot, the install stops with the Device Manager steps that do it by hand
+([RNDIS](RNDIS_AND_NETWORK_SETUP.md#option-b-manual-device-manager-driver-selection)). A remote set up with an older
 release (before the DHCP fix of #745) may give the computer no address once plugged in again, and
 then does not answer: restart it with the USB cable plugged in, then run it again. A remote on its
 original kernel gives no address either: when the remote's network adapter has only a self-assigned one
-(169.254.x.x), the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
+(169.254.x.x), or none at all, the tool sets a free `192.168.2.x/24` on that adapter alone (Windows asks for
 administrator rights); on Linux and macOS it stops and names the command that does. When the remote
 answers a ping but not SSH, restart it with the USB cable plugged in: the original kernel starts SSH
 over USB only then. The sections below
@@ -101,6 +104,12 @@ remote is paired with the Hub (with how to pair it when not); **Another remote**
 cable screen for the next one. **Cancel** stops the install and every tool it runs at once, the
 backup included, except while the Linux 6.18 system is written: the window then says so, asks
 first, and stops once that part has ended (within a few minutes, the restart included). The
+**Skip the backup** button stops a running backup, also when the USB link is slow (the window says so and
+what to try: a port of the computer itself, not a hub, dock or monitor); unless a complete backup of this
+remote is on the computer, the installer asks first, as there is then no way back, and the last screen
+says so. The switch on the cable screen skips the backup from the start, with the same question.
+**Diagnostics** checks the remote and the way to it without installing anything ([the installer
+app](FIRST_INSTALL_HUB.md#the-installer-app)). The
 prerequisites above (the network
 adapter, the Linux udev rule, the SSH client) apply as they are.
 
@@ -178,7 +187,20 @@ To make another backup of a rooted remote at any time:
 python remote/setup_remote.py --backup
 ```
 
-Pass `--no-backup` to skip the automatic backup during setup.
+Pass `--no-backup` to skip the automatic backup during setup. No backup on the computer can be told
+to be this remote's, so the tool asks first, also with `--yes` (`Go on without a backup? [y/N]`;
+`--no-backup-without-rollback` answers it for a script): without it there is no way back to these
+files. The backup is read into `remote_backup_<timestamp>.tar.partial` and named once checked, so a
+stopped or cut backup leaves no file that looks like one. While it runs, `--skip-file <path>` lets
+another program skip it: creating that file stops the transfer, deletes what was read and asks the
+same question (the installer app's Skip button).
+
+Before the backup, the tool checks the speed of the USB link (1 MB each way, at most 10 s). Below
+250 KB/s it says so: plug the cable into a port of the computer itself, not a hub, dock or monitor,
+or try another data cable. On a monitor's USB hub the backup ran at about 21 KB/s (12 minutes for
+17 MB), straight into the computer at about 1 MB/s (18 s). `python tools/link_speed.py` measures the
+link on its own (`--cipher-test` compares the SSH ciphers the remote offers, for measuring on real
+hardware: the tools keep ssh's own choice).
 
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.
@@ -330,9 +352,19 @@ Install or update, with the remote on USB (192.168.2.1):
 python tools/install_remote_kernel6.py
 ```
 
-On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
-roughly 20 minutes over USB; named `remote-<date>.partial` until every volume is there, so a stopped
-backup never looks complete), then copies the files and writes the kernel. On 6.18 it updates
+On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB),
+then copies the files and writes the kernel. The backup is one SSH stream for all the volumes; it
+takes 10 to 40 minutes, as the remote's own processor sets the pace (raw volume reads and the
+encryption of the stream, 40 to 70 KB/s measured on a busy Elite), and its progress lines count
+the bytes read of the total. It is named `remote-<date>.partial` until every volume is read and checked,
+and deleted when it fails, is stopped or skipped, so a stopped backup never looks complete. The
+backup is the only copy of the remote's original `kernel2`, which the switch replaces: when a
+complete backup of this remote is on the computer already (a `remote-<date>/` folder whose `mfg`
+image is this remote's factory data and not blank, whose kernel is the remote's stock kernel, with
+every volume at the size the remote gives, and the MD5s of its `device.json` when it has one), the switch keeps that one and takes no new backup
+(`--backup` takes one all the same). Without one, `--no-backup`, or a skip while the backup runs
+(`--skip-file`), asks first, also with `--yes`; `--no-backup-without-rollback` answers it for a
+script, and the end says that no backup exists. On 6.18 it updates
 the kernel and root file system; when the remote runs these already (the `kernel` volume holds this
 kernel, whose release runs, and the root file system that booted is this image) it says
 `the 6.18 system is current` and neither writes the kernel nor restarts (`--force` does both all
@@ -343,9 +375,9 @@ USB for disconnected on 6.18, stopping USB networking and SSH. It waits until th
 back on 6.18. Run `python remote/deploy_remote.py` again to install the compatible UI and
 release that hold (from a release bundle: `python deploy_remote.py`). A failed deployment
 keeps the hold; a separately configured `kernel6/no-ui` marker is preserved. If the kernel write
-fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
-complete; a rerun's backup takes the stock kernel kept on the remote, as the cut `kernel` volume
-cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
+fails, keep the remote plugged in and run it again (the backup of that run is found and kept; a
+rerun's new backup takes the stock kernel kept on the remote, as the cut `kernel` volume cannot be
+read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
 there, or `rollback_remote_kernel6.py` to write the stock kernel back to `kernel` and stay on stock.
 
 On 6.18, everything written to `/` goes to the overlay's writable layer,

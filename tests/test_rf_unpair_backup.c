@@ -142,11 +142,13 @@ int main(void) {
     m = get_remote_map_unlocked(4);
     CHECK(m && cJSON_GetObjectItem(cJSON_GetObjectItem(m, "activities"), "8"), "unpaired slot 4 kept the old map");
 
-    /* 1. The remote in slot 1 unpairs itself */
+    /* 1. The remote in slot 1 unpairs itself. A remote in every slot again: as the pipe table
+     * shows after a pairing, which takes a slot released above back (#935) */
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
         g_paired_remotes[i].slot = (uint8_t)(i + 1);
         g_paired_remotes[i].active = true;
         g_paired_remotes[i].rf_addr[0] = 0x11;
+        rf_slot_unrelease((uint8_t)(i + 1));
     }
     g_has_paired_device = true;
     snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "2.4.0");
@@ -169,7 +171,9 @@ int main(void) {
           "slot 1 kept unit id '%s' and battery %u%%", g_remote_versions[0].remote_id, g_remote_batteries[0].percent);
     CHECK(g_paired_remotes[1].active, "control: slot 2 must stay paired");
 
-    /* 2. The settings API stored noScreen and powerDebug; the remote's backup follows the push */
+    /* 2. The settings API stored noScreen and powerDebug; the remote's backup follows the push.
+     * A remote is paired into slot 1 again first: the released slot takes no frames before (#935) */
+    rf_slot_unrelease(1);
     FILE *cf = fopen("/data/harmony/remote_slot1_config.json", "w");
     if (cf) {
         fputs("{\"slot\":1,\"brightness\":3,\"timeout\":20,\"noScreen\":true,\"no_screen\":1,"

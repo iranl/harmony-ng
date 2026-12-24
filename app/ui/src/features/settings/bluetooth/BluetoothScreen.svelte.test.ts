@@ -73,7 +73,7 @@ describe('BluetoothScreen', () => {
       remote: { connected: false, addr: '' },
     });
     expect(row('Keyboard link')).toBe('Keyboard link Pairing');
-    expect(row('Bluetooth remote')).toBe('Bluetooth remote Homatics B25 Not connected');
+    expect(row('Bluetooth remote')).toBe('Bluetooth remote Not connected');
   });
 
   it('reads the state again on Refresh, and says when that fails', async () => {

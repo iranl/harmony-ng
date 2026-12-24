@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 interface Device {
   id: string;
@@ -145,7 +145,9 @@ for (const layout of layouts) {
       const hub = await fakeHub(page);
       await page.goto('/#/devices/2001');
 
-      await page.getByRole('button', { name: 'Device settings' }).click();
+      // The wheel in the top bar, or the named link under the tabs of an expanded window.
+      const role = layout.name === 'expanded' ? 'link' : 'button';
+      await page.getByRole(role, { name: 'Device settings' }).click();
       await expect(page).toHaveURL(/#\/devices\/2001\/settings$/);
       await expect(page.getByRole('heading', { name: 'Device settings' })).toBeVisible();
       const save = page.getByRole('button', { name: 'Save' });
@@ -196,6 +198,23 @@ for (const layout of layouts) {
         ],
       ]);
       await expect(row.getByRole('textbox', { name: 'Input name' })).toHaveValue('HDMI 1');
+    });
+
+    test('the problem takes the width the Save bar leaves', async ({ page }) => {
+      await fakeHub(page);
+      await page.goto('/#/devices/2001/settings');
+      const name = page.getByRole('textbox', { name: 'Name' });
+      const bar = page.locator('.save-bar');
+      const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+      await name.fill('');
+      const [outer, problem, actions] = [
+        await box(bar),
+        await box(bar.locator('.problem')),
+        await box(bar.locator('.actions')),
+      ];
+      expect(problem.x).toBeCloseTo(outer.x, 0);
+      expect(problem.x + problem.width + 16).toBeCloseTo(actions.x, 0);
     });
 
     test('asks before leaving with unsaved changes', async ({ page }) => {

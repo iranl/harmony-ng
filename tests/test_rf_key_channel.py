@@ -157,6 +157,13 @@ def test_channel_order_and_stale(tmp):
         check("#2 VolumeUp hold skipped" in text and "#3 VolumeUp press skipped" in text,
               "the stale hold and the stale press are logged as skipped")
         check("#4 VolumeUp release skipped" not in text, "the stale release is not skipped")
+        # An on-screen button's event says so (#715): its name is a command's, here also a key's
+        send_dgram(sock_path, dict(base, seq=5, ts=now_ms(), action="press", screenButton=2))
+        send_dgram(sock_path, dict(base, seq=6, ts=now_ms(), action="release", screenButton=2))
+        send_dgram(sock_path, dict(base, seq=7, ts=now_ms(), action="press"))
+        send_dgram(sock_path, dict(base, seq=8, ts=now_ms(), action="release"))
+        marks = [m.get("screenButton") for m in ws.drain(1.0) if m.get("type") == "button"]
+        check(marks == [2, 2, None, None], "screenButton on an on-screen button's events only", str(marks))
         ws.close()
 
 

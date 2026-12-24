@@ -14,6 +14,7 @@
     RemoteSlotMap,
   } from '../../../lib/services/types';
   import { OFF_ID } from './binding-source';
+  import { activitiesInSlotOrder, devicesInSlotOrder } from './device-order';
   import { readRemoteSettings } from './remote-config';
 
   /**
@@ -56,7 +57,7 @@
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state<RemoteRenderer | null>(null);
   let unavailable = $state(false);
-  /** The devices as the Hub pushes them to the remote: devices.json's order and commands. */
+  /** The devices as the Hub has them: devices.json's order and commands. */
   let pushed = $state<readonly Device[] | null>(null);
   let loadedTheme = $state('classic');
   let loading = $state(false);
@@ -85,8 +86,14 @@
   $effect(() => {
     if (!renderer || !canvas) return;
     const { preview, module } = renderer;
-    const list = pushed ?? devices;
-    preview.writeRemoteConfig(module, { activities, devices: list, remoteMap });
+    // In this remote's order, and each activity's devices in its card's order, as the Hub pushes
+    // them (docs/API.md 7.6 "deviceOrder"), from the page's unsaved map.
+    const list = devicesInSlotOrder(remoteMap, pushed ?? devices);
+    preview.writeRemoteConfig(module, {
+      activities: activitiesInSlotOrder(remoteMap, activities),
+      devices: list,
+      remoteMap,
+    });
     // The device list opens on the edited device; the remote pushes 16 of them.
     const index = deviceId ? list.slice(0, 16).findIndex((d) => String(d.id) === deviceId) : -1;
     const now = new Date();

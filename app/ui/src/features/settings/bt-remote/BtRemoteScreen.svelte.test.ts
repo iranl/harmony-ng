@@ -45,7 +45,12 @@ interface Hub {
 /** A Hub whose `hub_rf` has no remote paired. */
 const noRf = { running: false, slots: [] } as unknown as RfStatus;
 
-function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
+function setup(
+  start: Partial<Hub> = {},
+  fail?: string,
+  failPost?: string,
+  params: Record<string, string> = {},
+) {
   const hub: Hub = { status: paired, map: storedMap, rf: noRf, ...start };
   const http = mockHubHttp(
     async (path: string) => {
@@ -67,6 +72,7 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
   const snackbar = { show: vi.fn(() => 0) };
   const events = $state({ lastButton: null as ButtonEvent | null });
   const props = {
+    params,
     http,
     hub: events,
     inventory: { devices, follow: () => {} },
@@ -92,13 +98,32 @@ const btPress = (button: string, source = 'bt_remote'): ButtonEvent => ({
 });
 
 const key = (name: string | RegExp) =>
-  within(screen.getByRole('group', { name: 'Keys of the Homatics B25' })).getByRole('button', {
+  within(screen.getByRole('group', { name: 'Remote keys' })).getByRole('button', {
     name,
   });
 const otherKey = (name: string | RegExp) =>
   within(screen.getByRole('group', { name: 'Other keys' })).getByRole('button', { name });
 
 describe('BtRemoteScreen', () => {
+  it('opens on the activity of the address, and hands it to the tab of another remote', async () => {
+    const { router } = setup({ rf: rfStatusFixture as RfStatus }, undefined, undefined, {
+      activity: '1001',
+    });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Ultimate' }));
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/1/buttons/1001', {
+      replace: true,
+      keepFocus: false,
+    });
+    await waitFor(() => expect(screen.getByLabelText('Activity')).toHaveValue('1001'));
+  });
+
+  it('opens on no activity when the Hub no longer has the address’s, without tabs when alone', async () => {
+    setup({}, undefined, undefined, { activity: 'gone' });
+    await waitFor(() => expect(screen.getByLabelText('Activity')).toHaveValue('-1'));
+    expect(screen.queryByRole('tablist', { name: 'Remotes' })).toBeNull();
+  });
+
   it('shows the paired remote, its link and its state', async () => {
     setup();
     const status = screen.getByRole('list', { name: 'Remote' });
@@ -194,10 +219,15 @@ describe('BtRemoteScreen', () => {
     expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
   });
 
-  it('draws the 38 keys, each saying what it does in the activity chosen', async () => {
+  it('groups all supported keys, each saying what it does in the activity chosen', async () => {
     setup();
-    const keys = within(await screen.findByRole('group', { name: 'Keys of the Homatics B25' }));
-    expect(keys.getAllByRole('button')).toHaveLength(38);
+    const keys = within(await screen.findByRole('group', { name: 'Remote keys' }));
+    expect(keys.getAllByRole('button')).toHaveLength(55);
+    expect(
+      within(keys.getByRole('group', { name: 'Navigation' })).getByRole('button', {
+        name: /^Settings:/,
+      }),
+    ).toBeVisible();
     await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
     expect(key('Volume up: not mapped')).toBeInTheDocument();
 
@@ -206,10 +236,10 @@ describe('BtRemoteScreen', () => {
     expect(key('Volume up: Other action (passthrough_bt)')).toBeInTheDocument();
   });
 
-  it('lists the keys other remotes have under the picture, and maps one', async () => {
+  it('maps Favourites from Other keys', async () => {
     const { hub } = setup();
     const others = within(await screen.findByRole('group', { name: 'Other keys' }));
-    expect(others.getAllByRole('button')).toHaveLength(17);
+    expect(others.getByRole('button', { name: /^Profile:/ })).toBeVisible();
     await waitFor(() => expect(otherKey('Favourites: not mapped')).toBeInTheDocument());
 
     await userEvent.click(otherKey(/^Favourites/));
@@ -245,6 +275,93 @@ describe('BtRemoteScreen', () => {
     await waitFor(() => expect(key(/^Power/)).toHaveClass('pressed'));
     expect(screen.getByRole('dialog', { name: 'Key: Favourites' })).toBeInTheDocument();
     expect(screen.getByText('Last pressed on the remote: Power: Turn off')).toBeTruthy();
+  });
+
+  it('shows a key the Hub has no name for when it is pressed, and maps it', async () => {
+    const { events, hub } = setup();
+    await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /^Consumer/ })).toBeNull();
+
+    // An app's event is no key of the remote, and a name of another form is no key either: the Hub
+    // writes and looks up four lower-case digits.
+    events.lastButton = btPress('consumer_0x00ab', 'api');
+    await Promise.resolve();
+    for (const name of ['consumer_0xAB', 'consumer_0x00AB']) {
+      events.lastButton = btPress(name);
+      await Promise.resolve();
+    }
+    expect(screen.queryByRole('button', { name: /^Consumer/ })).toBeNull();
+
+    events.lastButton = btPress('consumer_0x00ab');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Key: Consumer 0x00AB' }));
+    expect(otherKey('Consumer 0x00AB: not mapped')).toHaveClass('pressed');
+    expect(screen.getByText('Last pressed on the remote: Consumer 0x00AB')).toBeTruthy();
+    await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+    expect(otherKey('Consumer 0x00AB: Turn off')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() =>
+      expect(hub.map.activities?.['-1']?.consumer_0x00ab).toEqual({ action: 'activity_stop' }),
+    );
+  });
+
+  it('lists the keys without a name that the map has, in any activity or layer, once', async () => {
+    const stop = { action: 'activity_stop' };
+    setup({
+      map: {
+        activities: {
+          '-1': { consumer_0x01fd: stop, consumer_0x00AB: stop },
+          '1001': { consumer_0x01fd: stop },
+        },
+        layers: { menu: { consumer_0x002d: stop } },
+      },
+    });
+    await waitFor(() => expect(otherKey('Consumer 0x01FD: Turn off')).toBeInTheDocument());
+    const names = screen
+      .getAllByRole('button', { name: /^Consumer/ })
+      .map((each) => each.getAttribute('aria-label'));
+    expect(names).toEqual(['Consumer 0x002D: not mapped', 'Consumer 0x01FD: Turn off']);
+
+    // A cleared key keeps its place, so it can be mapped again.
+    await userEvent.click(otherKey(/^Consumer 0x01FD/));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    expect(otherKey('Consumer 0x01FD: not mapped')).toBeInTheDocument();
+  });
+
+  it('keeps the keys without a name listed when another is pressed, and after a save', async () => {
+    const { events, hub, snackbar } = setup({
+      map: { activities: { '-1': { consumer_0x01fd: { action: 'activity_stop' } } } },
+    });
+    await waitFor(() => expect(otherKey('Consumer 0x01FD: Turn off')).toBeInTheDocument());
+
+    events.lastButton = btPress('consumer_0x00ab');
+    await waitFor(() => expect(otherKey('Consumer 0x00AB: not mapped')).toHaveClass('pressed'));
+    expect(otherKey('Consumer 0x01FD: Turn off')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(otherKey(/^Consumer 0x01FD/));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() => expect(snackbar.show).toHaveBeenCalled());
+    expect(hub.map.activities?.['-1']).toEqual({});
+    expect(otherKey('Consumer 0x01FD: not mapped')).toBeInTheDocument();
+    expect(otherKey('Consumer 0x00AB: not mapped')).toBeInTheDocument();
+  });
+
+  it('shows a key saved under its generic name once, under the name it has now', async () => {
+    const { hub, events } = setup({
+      map: { activities: { '-1': { consumer_0x00e9: { action: 'activity_stop' } } } },
+    });
+    await waitFor(() => expect(key('Volume up: Turn off')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /^Consumer/ })).toBeNull();
+
+    events.lastButton = btPress('consumer_0x00e9');
+    await waitFor(() => expect(key(/^Volume up/)).toHaveClass('pressed'));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    expect(key('Volume up: not mapped')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() => expect(hub.map.activities?.['-1']).toEqual({}));
   });
 
   it('waits for the save before leaving, without asking', async () => {
@@ -450,6 +567,26 @@ describe('BtRemoteScreen', () => {
       activities: { '1001': { Guide: toggle(), Red: toggle('tv') } },
       layers: { '1001': { DirectionUp: press('Up') }, tv: { Menu: press('Menu') } },
     };
+
+    it('lists a named key and its generic toggle once', async () => {
+      setup({ map: { activities: { '1001': { consumer_0x00e9: toggle(), vol_up: toggle() } } } });
+      await openLayers();
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(turnedOnBy()).toEqual(['Volume up on this remote']);
+    });
+
+    it('omits a generic toggle overridden by a named command', async () => {
+      setup({
+        map: {
+          activities: {
+            '1001': { vol_up: press('Up'), consumer_0x00e9: toggle(), settings: toggle() },
+          },
+        },
+      });
+      await openLayers();
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(turnedOnBy()).toEqual(['Settings on this remote']);
+    });
 
     it('shows no layers to a map without them until they are asked for', async () => {
       setup();

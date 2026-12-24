@@ -410,4 +410,26 @@ describe('simulateTransition', () => {
     expect(deferred(plan)).toEqual([['stop', '2003', 'PowerToggle', 250, 0, 200]]);
     expect(totals(plan)).toEqual([1, 0, 450]);
   });
+
+  it('knows the device’s own power steps, where a toggle in a sequence is sent again', () => {
+    const wake = { type: 'Command', deviceId: '9', command: 'Wake', on_fail: 'retry' };
+    const macroSteps = [{ type: 'command' as const, command: 'PowerToggle' }];
+    const box: Device = {
+      id: '9',
+      name: 'Box',
+      type: 'IR',
+      stateSource: 'probe',
+      commands: ['PowerToggle', { name: 'Wake', transport: 'macro', macroSteps }],
+      powerOnSequence: [wake],
+    };
+    const play = activity({ devices: ['9'], startSequence: [wake] });
+    const plan = simulateTransition('1004', '1100', [empty, play], [box]);
+    const rules = (plan?.timeline ?? []).flatMap((entry) =>
+      entry.kind === 'command' ? [[entry.phase, entry.rules]] : [],
+    );
+    expect(rules).toEqual([
+      ['power-on', ['retry']],
+      ['enter', undefined],
+    ]);
+  });
 });

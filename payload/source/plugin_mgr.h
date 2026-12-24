@@ -56,6 +56,13 @@ extern "C" {
    hub_daemon, starts enabled plugins */
 int plugin_mgr_init(void);
 
+/* The remote plugin whose decoder the Classic HID input channel uses: 1 and its id, 0 when none */
+int plugin_mgr_classic_input(char *id, size_t cap);
+
+/* Data-only output plugin state: 0 if not an output plugin, 1 if enabled and running, -1 if stopped or disabled.
+   For the key path: no manifest is read. */
+int plugin_mgr_output_plugin_state(const char *plugin_id);
+
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);
 
@@ -132,6 +139,10 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 /* 0 when the entry's "platform" (manifest, marketplace entry or release block; none: "v4") is this
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
+
+/* 1 when the marketplace lists the entry here: a platform this box runs, or another one of the same
+ * kind (v4 and v4-time64; linux-*), shown as not installable. An entry for another kind of box: 0 */
+int plugin_mgr_platform_listed(const cJSON *entry);
 
 /* Verify an official repository.json payload against its Ed25519 signature text (128 hex chars
    or 64 raw bytes). Returns 1 when valid, 0 when invalid. */

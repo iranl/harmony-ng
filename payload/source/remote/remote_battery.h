@@ -30,9 +30,10 @@
  *     REMOTE_BATT_DROP_STEP_MS, which follows a real discharge but not a load sag;
  *   - while charging it rises with the corrected reading and never falls (the charge only goes
  *     up on the cradle);
- *   - the first reading sets it; a change of the charging state keeps the last value (the
- *     reading right after it is taken under the load or the charge current) until a rested or
- *     charging reading moves it.
+ *   - the first reading sets it, unless remote_ui restarted without a reboot: then the filter goes
+ *     on from the percentage of the run before (remote_battery_state_load());
+ *   - a change of the charging state keeps the last value (the reading right after it is taken
+ *     under the load or the charge current) until a rested or charging reading moves it.
  *
  * The charging state itself is debounced: lifting the remote off the cradle or setting it down
  * flips it several times within seconds, so a change counts only after it held for
@@ -72,6 +73,19 @@ bool remote_battery_charging(remote_batt_filter_t *f, bool raw, uint64_t now_ms,
  * the percentage to report. */
 uint8_t remote_battery_filter_step(remote_batt_filter_t *f, int avg_mv, bool charging,
                                   bool chg_transition, bool rested, uint64_t now_ms);
+
+/* The percentage and the charging offset over a restart of remote_ui (an update on battery, Restart
+ * remote, the supervisor after a crash). The first reading of the new run is taken under load, and
+ * taken as it is it dropped the percentage by up to 30 points. The file is in /tmp, which is RAM: no
+ * flash writes, and it is gone after a reboot. now_ms is CLOCK_MONOTONIC, which goes on over the
+ * restart (get_boot_ms() starts again without the suspends). load() returns false and changes
+ * nothing when the file is missing, damaged, or older than REMOTE_BATT_STATE_MAX_AGE_MS: the
+ * battery may have been charged or used meanwhile. */
+#define REMOTE_BATT_STATE_FILE "/tmp/remote_battery_state"
+#define REMOTE_BATT_STATE_SAVE_MS 60000ULL     /* saved on every change, and this often without one */
+#define REMOTE_BATT_STATE_MAX_AGE_MS 600000ULL /* longer than the supervisor's longest pause (300 s) */
+bool remote_battery_state_save(const remote_batt_filter_t *f, const char *path, uint64_t now_ms);
+bool remote_battery_state_load(remote_batt_filter_t *f, const char *path, uint64_t now_ms);
 
 /* When the remote sends RF_MSG_BATTERY_STATUS: every 5 minutes, at once on a charging change,
  * with the screen on for a change of 2 points or more (at most once a minute), and at once when

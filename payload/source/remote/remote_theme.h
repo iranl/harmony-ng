@@ -70,8 +70,10 @@ typedef struct {
     struct { char id[32], label[48]; } grid_labels[16];
     /* Navigation geometry stays stable across automatic colour changes. */
     bool footer_navigation;
+    bool footer_help;
     bool telephone_keypad;
     bool flat_rows;
+    bool glass_rows;
     /* Percent of the header colour Original's footer is drawn with over the wallpaper
        (theme.json "footer_opacity", 0-100): 100 is solid; below it the wallpaper shows through */
     uint8_t footer_opacity;

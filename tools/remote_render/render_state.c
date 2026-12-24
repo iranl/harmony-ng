@@ -4,12 +4,15 @@
 #include "remote_config.h"
 #include "remote_link.h"
 #include "remote_ui.h"
+#include "remote_rf.h"
 #include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
+#include "remote_ha.h"
 
 #define KEYWORD_COUNT 17
 
 extern time_t g_host_wall_time;
+extern uint8_t g_host_fix_nr; /* host_platform.c */
 
 static const char *activity_keyword(int i) {
     if (strcmp(g_activities[i].id, "-1") == 0) return "power";
@@ -38,6 +41,58 @@ static void keyword_icon_path(const char *icons, const char *keyword, char *out,
 static int clamp_activity(int sel) {
     if (g_activity_count <= 0 || sel < 0) return 0;
     return sel >= g_activity_count ? g_activity_count - 1 : sel;
+}
+
+/* The list of single fixes, as the Hub sends it for the first devices: --select picks the row (0 is
+ * "Everything"); help-list-sent: that fix has just been sent, help-list-silent: the Hub does not say */
+static void render_help_list(const render_options_t *o) {
+    static const struct { uint8_t flags; const char *text, *on_input; } k[] = {
+        { RF_FIXF_NEEDED, "", "" },
+        { RF_FIXF_INPUT | RF_FIXF_NEEDED, "HDMI 2", "HDMI 1" },
+        { RF_FIXF_NOT_NEEDED, "", "" },
+        { RF_FIXF_INPUT | RF_FIXF_NOT_NEEDED, "Game", "" },
+        { 0, "", "" },
+        { RF_FIXF_INPUT, "TV", "" },
+    };
+    const int n = sizeof(k) / sizeof(k[0]);
+    for (int i = 0; i < n; i++) {
+        rf_frame_t f = {0};
+        f.payload[1] = g_host_fix_nr;
+        f.payload[2] = (uint8_t)i;
+        if (k[i].on_input[0]) {
+            f.payload[0] = RF_FIXST_INPUT;
+            memcpy(&f.payload[3], k[i].on_input, strlen(k[i].on_input));
+            ui_help_on_fix_status(&f);
+            memset(&f.payload[3], 0, 22);
+        }
+        f.payload[0] = RF_FIXST_ENTRY;
+        f.payload[3] = (uint8_t)n;
+        f.payload[4] = k[i].flags;
+        if (i / 2 < g_rf_device_count) memcpy(&f.payload[5], g_rf_devices[i / 2].id, strnlen(g_rf_devices[i / 2].id, 8));
+        memcpy(&f.payload[13], k[i].text, strlen(k[i].text));
+        ui_help_on_fix_status(&f);
+    }
+    for (int i = 0; i < o->select; i++) ui_help_handle_key(108);
+    if (strcmp(o->view, "help-list") != 0) {
+        ui_help_handle_key(28);
+        rf_frame_t f = {0};
+        f.payload[0] = strcmp(o->view, "help-list-silent") == 0 ? RF_FIXST_NO_ANSWER : RF_FIXST_SENT;
+        f.payload[1] = g_host_fix_nr;
+        ui_help_on_fix_status(&f);
+    }
+}
+
+/* The step a switch is at, as the Hub sends it */
+static void render_step(uint8_t state, uint8_t why, uint8_t step, const char *command) {
+    rf_frame_t f = {0};
+    f.payload[0] = state;
+    f.payload[1] = rf_step_tag(g_switching_target_id);
+    f.payload[2] = step;
+    f.payload[3] = 6;
+    f.payload[4] = why;
+    if (g_rf_device_count) memcpy(&f.payload[5], g_rf_devices[0].id, strnlen(g_rf_devices[0].id, 8));
+    memcpy(&f.payload[13], command, strlen(command));
+    ui_steps_on_frame(&f);
 }
 
 static void set_view(const render_options_t *o) {
@@ -76,8 +131,18 @@ static void set_view(const render_options_t *o) {
         g_current_view = VIEW_DEVICE_BROWSER;
         g_browse_dev = -1;
         g_browse_sel = o->select;
-    } else if (strcmp(v, "device") == 0) {
+    } else if (strcmp(v, "ha-groups") == 0 || strcmp(v, "ha-areas") == 0 || strcmp(v, "ha-group") == 0) {
+        /* the Home Assistant row's groups, by domain or (ha-areas) by area; --select picks the
+           group of ha-group */
         g_current_view = VIEW_DEVICE_BROWSER;
+        g_ha_group_by_area = strcmp(v, "ha-areas") == 0;
+        g_browse_dev = -1;
+        g_browse_ha = strcmp(v, "ha-group") == 0 ? 2 : 1;
+        g_browse_ha_group = g_browse_ha == 2 ? o->select : 0;
+        g_browse_sel = g_browse_ha == 2 ? 0 : o->select;
+    } else if (strcmp(v, "device") == 0 || strcmp(v, "ha-slider") == 0 || strcmp(v, "ha-options") == 0 ||
+               strcmp(v, "ha-device") == 0) {
+        open_device_browser(); /* no options left open by the last render */
         g_browse_dev = o->select;
         g_browse_sel = 0;
     } else if (strcmp(v, "settings") == 0) {
@@ -89,11 +154,23 @@ static void set_view(const render_options_t *o) {
     } else if (strcmp(v, "not-paired") == 0) {
         g_current_view = VIEW_NOT_PAIRED;
     } else if (strncmp(v, "help-", 5) == 0) {
-        /* Help over the activity screen, driven by the frames the Hub sends */
+        /* Help over the activity screen, driven by the frames the Hub sends: the list of single
+         * fixes, help-no-list: it did not load; else the whole Help, picked there */
         g_current_view = VIEW_DEVICES;
         ui_help_close();
         ui_help_start();
         rf_frame_t f = {0};
+        if (strncmp(v, "help-list", 9) == 0) {
+            render_help_list(o);
+            return;
+        }
+        if (strcmp(v, "help-loading") == 0) return;
+        f.payload[0] = RF_FIXST_FAILED;
+        f.payload[1] = g_host_fix_nr;
+        ui_help_on_fix_status(&f);
+        if (strcmp(v, "help-no-list") == 0) return;
+        ui_help_handle_key(28);
+        memset(&f, 0, sizeof(f));
         f.payload[0] = RF_HELP_STARTED;
         ui_help_on_status(&f);
         if (strcmp(v, "help-wait") != 0) {
@@ -120,7 +197,7 @@ static void set_view(const render_options_t *o) {
         f.payload[1] = strcmp(v, "sleep-on") == 0 ? 28 : 0;
         ui_sleep_on_status(&f);
         if (o->select >= 0 && o->select <= 8) ui_sleep_preview(strcmp(v, "sleep-on") == 0, f.payload[1], o->select);
-    } else if (strcmp(v, "switching") == 0 || strcmp(v, "power-off") == 0) {
+    } else if (strncmp(v, "switching", 9) == 0 || strcmp(v, "power-off") == 0) {
         bool off = !strcmp(v, "power-off") || !g_activity_count;
         int i = clamp_activity(o->select);
         g_is_switching_activity = true;
@@ -128,6 +205,13 @@ static void set_view(const render_options_t *o) {
         snprintf(g_switching_target_name, sizeof(g_switching_target_name), "%s", off ? "PowerOff" : g_activities[i].name);
         g_switching_start_ms = get_monotonic_ms() - 1300;
         g_switching_total_ms = 3500;
+        ui_steps_reset();
+        if (strcmp(v, "switching-failed") == 0) render_step(RF_STEP_FAILED, RF_STEP_WHY_NO_ANSWER, 2, "PowerToggle");
+        if (strcmp(v, "switching-step") == 0 || strcmp(v, "switching-failed") == 0) {
+            render_step(RF_STEP_SKIPPED, RF_STEP_WHY_ALREADY_ON, 3, "InputHdmi1");
+        } else if (strcmp(v, "switching-ask") == 0) {
+            render_step(RF_STEP_ASK, RF_STEP_WHY_NO_ANSWER, 3, "InputHdmi1");
+        }
     } else if (strcmp(v, "ota") == 0) {
         g_is_ota_updating = true;
         g_ota_total_bytes = 1024 * 1024;
@@ -147,6 +231,7 @@ static void set_view(const render_options_t *o) {
 
 void render_load(const render_options_t *o) {
     g_language = remote_lang_from_code(o->language);
+    g_remote_skin_id = (uint8_t)o->skin;
     g_settings_subview = o->settings_page;
     g_fs_root = o->root ? o->root : "";
     /* The status bar shows localtime(); mktime() makes it the requested time in any time zone
@@ -202,6 +287,59 @@ void render_load(const render_options_t *o) {
     home_scroll_set_offset(o->scroll);
     if (o->has_list_top) list_scroll_to(o->list_top);
     else list_scroll_set_drag(o->scroll);
+    if (o->view && (strcmp(o->view, "ha-group") == 0 || strcmp(o->view, "ha-slider") == 0 ||
+                    strcmp(o->view, "ha-options") == 0 || strcmp(o->view, "ha-device") == 0)) {
+        /* the Home Assistant devices' states as RF_MSG_HA_STATE gives them: every third one off,
+           the others on at a level that grows with the index */
+        int k = 0;
+        for (int i = 0; i < g_rf_device_count; i++) {
+            if (!remote_ha_is_device(i)) continue;
+            uint8_t p[25] = {0};
+            memcpy(p, g_rf_devices[i].id, strnlen(g_rf_devices[i].id, 4));
+            p[4] = 1;
+            p[5] = k % 3 == 1 ? 0 : 1;
+            unsigned level = p[5] ? 70 + 310 * (unsigned)k : 0xFFFF;
+            p[6] = (uint8_t)(level & 0xFF);
+            p[7] = (uint8_t)(level >> 8);
+            p[8] = 350 & 0xFF; /* volume */
+            p[9] = 350 >> 8;
+            p[11] = 1; /* the second option of the input select */
+            /* a light at 2700 K of 2000 to 6535, every second one at a violet instead */
+            p[12] = p[13] = p[14] = p[15] = 0xFF;
+            if (p[5]) {
+                unsigned at = k / 3 % 2 ? 760 : 155;
+                p[at == 760 ? 14 : 12] = (uint8_t)(at & 0xFF);
+                p[at == 760 ? 15 : 13] = (uint8_t)(at >> 8);
+            }
+            p[16] = 2000 & 0xFF; p[17] = 2000 >> 8;
+            p[18] = 6535 & 0xFF; p[19] = 6535 >> 8;
+            remote_ha_state_frame(p);
+            k++;
+        }
+    }
+    if (o->view && strcmp(o->view, "ha-options") == 0) {
+        /* the options of a Home Assistant device's first select */
+        for (int i = 0; i < browser_item_count(); i++) {
+            const rf_dev_cmd_t *c = browser_cmd(i);
+            if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SELECT) continue;
+            device_browser_activate_at(i, FB_WIDTH / 2);
+            if (o->has_list_top) list_scroll_to(o->list_top);
+            else list_scroll_set_drag(o->scroll);
+            break;
+        }
+    }
+    if (o->view && strcmp(o->view, "ha-slider") == 0) {
+        /* a Home Assistant device's first row, its slider, held by a finger at 60 % of the track */
+        int y = UI_CONTENT_Y;
+        while (y < FB_HEIGHT && list_item_at(FB_WIDTH / 2, y) != 0) y++;
+        int from = FB_WIDTH / 2, x = HA_TRACK_X + HA_TRACK_W * 6 / 10;
+        /* a drag moves the value by its distance from the one shown */
+        const rf_dev_cmd_t *c = browser_cmd(0);
+        int shown = c ? remote_ha_value(g_browse_dev, c->cmd_idx) : -1;
+        if (shown >= 0) x = from + HA_TRACK_W * (600 - shown) / RF_HA_SLIDER_SCALE;
+        ha_slider_touch_down(from, y + 4);
+        ha_slider_touch_move(x, y + 6);
+    }
 }
 
 void render_keyword_sheet(const char *title, const char *icons) {

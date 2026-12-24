@@ -313,7 +313,43 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
+4. **Bluetooth keyboards and BLE remotes as inputs**:
+   - The Hub has one BLE input slot, the Bluetooth remote slot. Put the BLE remote or keyboard in pairing mode, open **Settings → Bluetooth → Bluetooth remote**, choose **Scan for remotes**, pick the device and pair it. Its buttons are mapped per activity under **Key mapping**.
+   - Consumer Control usages (page `0x0C`) that the Hub has no name for are kept as `consumer_0x00ab` (four lower-case hex digits). Map one to a command like any other button, or receive it from Home Assistant or a plugin. Known usages keep their usual names (`home`, `back`, `select`, `play_pause`, `vol_up`, ...).
+   - A BLE keyboard paired in this slot sends key reports; only the keys the Hub maps are acted on (text forwarding to a Bluetooth host is not part of this input mode). A keyboard that needs a passkey, Classic Bluetooth input and USB receivers are not supported in this slot.
+   - The reverse direction, the Hub typing into a Bluetooth host, is under **Device settings → Bluetooth → Advertised identity**: a host may receive its own Bluetooth name and SDP Device ID (vendor and product id). A host usually keeps what it read while pairing, so pair it again after changing them.
+
 ---
+
+### Type with a BLE keyboard
+
+The Hub has one BLE input slot. A keyboard uses the same slot as the Bluetooth remote.
+Keep your remote mappings and layers saved while using the keyboard.
+
+1. In **Settings → Bluetooth**, pair the Hub as a keyboard with each receiving host.
+   Enable the keyboard page, link each host to a Bluetooth device and include that
+   device in the activity that uses it. A paired host can be selected while
+   disconnected. Connect it before typing.
+2. Open **Bluetooth remote**, put the BLE keyboard into pairing mode, choose
+   **Scan for remotes**, select the keyboard and pair it.
+3. Under **Key mapping**, choose an activity, then its **BLE keyboard target**.
+   Repeat for each activity and choose **Save mappings**. The choices survive restart.
+   Choosing **Off** for every target and saving restores normal button mapping.
+4. Start an activity, focus a search field and type. The host controls layout and
+   key repeat. Release all keys after changing activity or reconnecting. If the
+   keyboard disconnected during a hold, tap and release Shift before typing again.
+
+Use a BLE HID keyboard with a stable address and a standard eight-byte report
+(modifiers, reserved byte, six key slots, HIDS report ID 0 or 1). The bonded
+notification path expects the eight bytes without an ID. Composite devices with
+other eight-byte notifications, custom layouts, NKRO, media keys, keyboards requiring
+passkey entry, Classic Bluetooth input and USB receivers are outside this mode.
+Typing bypasses mapped buttons, key layers and button events for this input.
+Only a running activity with a selected, connected keyboard host receives typing.
+While a key is held, the Hub ignores other keyboard commands for that host.
+The optional Bluetooth packet dump omits ACL data in both directions, including
+when forwarding is off, so it cannot capture typing during a settings change.
+A busy controller can drop a keystroke. The Hub never queues typing for reconnect.
 
 ## Repository Structure
 
@@ -322,6 +358,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
+│   ├── remotes/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
 │   └── mcp/                # hng-mcp: local MCP server for AI agents
 ├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
@@ -361,6 +398,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── APP_RELEASES.md     # Releases of the web app and of hng-core, for the apps built on them
 │   ├── UI_DESIGN.md        # Design of the app (web app built; Android and desktop shells open)
 │   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
+│   ├── TEST_COVERAGE.md    # Test coverage map: features, the tests that prove them, gaps
 │   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
@@ -415,11 +453,11 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 Building requires Linux (or WSL2) and the Bootlin toolchains below, extracted into `build/toolchains/`. The build scripts take only the folder of the version they are set to (`TOOLCHAIN_VER`, default `2026.08-1`; `2017.05` extracts to the unversioned `mips32--uclibc--stable`) and stop when it is missing: no other folder and no glibc compiler is used instead. CI and the release use exactly these files and check them:
 
-| Toolchain | URL | SHA-256 |
+| Toolchain | File ([toolchains.bootlin.com](https://toolchains.bootlin.com/): architecture, uclibc, stable) | SHA-256 |
 |---|---|---|
-| Hub, MIPS32 big-endian | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
-| Remote, ARMv5 EABI | `https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
-| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
+| Hub, MIPS32 big-endian | `mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
+| Remote, ARMv5 EABI | `armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
+| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
 
 Both are Bootlin 2026.08-1 with gcc 15.3.0, Linux 5.10.269 headers, and uClibc-ng 1.0.59 (with 64-bit `time_t`). Hub binaries link dynamically against the Linux 6.18 rootfs's shared `uClibc-ng 1.0.59`, and so do the remote's root file system (BusyBox, dropbear: `LINK=shared build/build_busybox.sh arm`, `build/build_minimal_dropbear.sh arm`, then `build/build_rootfs6_remote.sh`) and the shared-library `remote_ui` of the RF update; the static `remote_ui` stays for remotes without that library (with `hub_util` linked statically so pre-reboot OTA works on older `1.0.24` rootfs images). For static tools targeting stock Linux 2.6.31 Hubs (`TOOLCHAIN_VER=2017.05`), the legacy Bootlin 2017.05 MIPS toolchain of the table is used. `build/compile_all.sh` writes the platform of what it built (`build/output/platform`, `v4-time64` for uClibc-ng 1.0.59) from the toolchain's C library; the publish scripts put it in the signed manifest, where every Hub of the other platform refuses it. The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
 
@@ -476,6 +514,8 @@ bash tests/run_mock_suite.sh  # firmware tests
 ./tests/run_host_tools.sh     # host tools tests
 ```
 
+For changes to C code, CI also runs the C tests under sanitizers and a static analysis; [`tests/suite.d/README.md`](tests/suite.d/README.md#sanitizers-and-static-analysis) says how to run them locally.
+
 CI runs both test suites on Python 3.13 against mock hardware; neither needs a Hub or a remote.
 
 The web app and the legacy web UI come in eight languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
@@ -487,7 +527,7 @@ The web app and the legacy web UI come in eight languages; see [`docs/TRANSLATIO
 The official Logitech Elite remote firmware contains about 1,350 official UI icons (activity icons, command glyphs, power toggles, device branding). You can extract all stock icons directly from the official firmware bundle (`.hfw2` SquashFS filesystem) without needing a remote connected over USB or transferring files over SSH.
 
 ### Automated Extraction During Hub Deployment
-When running `python build/deploy_hub.py <HUB_IP>`, the installer checks for `build/icons.tar.gz`. If missing, it automatically prompts to download official Elite firmware (`remote_111_4.15.330.hfw2`), extract the icons, package them into `build/icons.tar.gz`, and stage them to `/cache/icons.tar.gz` on the Hub.
+When running `python build/deploy_hub.py <HUB_IP>`, the installer checks for `build/icons.tar.gz`. If missing, it automatically prompts to download official Elite firmware (`remote_111_4.15.330.hfw2`), extract the icons, package them into `build/icons.tar.gz`, and stage them to `/cache/icons.tar.gz` on the Hub. Add `--no-icons` to skip the question and the build (for a script, which has no one to answer it).
 
 ### Standalone Extraction Using Python
 You can also extract icons or build the Hub's icon archive manually at any time on any platform (Windows, macOS, Linux). 7-Zip must be installed (`7z` or `7zz` on the PATH: 7-Zip on Windows, p7zip on Linux, `brew install sevenzip` on macOS); the tool stops with an error without it:
@@ -529,6 +569,7 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **Home Assistant Integration Guide**: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)
 - **Hubitat Guide**: [`docs/HUBITAT.md`](docs/HUBITAT.md)
 - **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
+- **Release tests on hardware (checklist and report form for testers)**: [`docs/RELEASE_TESTS.md`](docs/RELEASE_TESTS.md)
 - **Releases of the web app and of `hng-core`, for apps built on them**: [`docs/APP_RELEASES.md`](docs/APP_RELEASES.md)
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
@@ -566,12 +607,13 @@ Harmony-NG is created by [@iranl](https://github.com/iranl) and maintained under
 This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for complete terms.
 
 ### Attribution & Acknowledgments
-This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
+This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken. Both repositories are licensed under the [BSD Zero Clause License](https://github.com/Ripthulhu/harmony-hub-control/blob/main/LICENSE) (0BSD): `harmony-hub-control` © 2026 Ripthulhu and Mathijs Roosen, `harmony-hub-root` © 2026 Ripthulhu.
 
 - **Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control): the app's design ([`docs/UI_DESIGN.md`](docs/UI_DESIGN.md)) follows the Melodious design system by Matthew Gibbons (MIT License).
 - The Harmony-NG icon and logo are by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components
+- **Ripthulhu's harmony-hub-control and harmony-hub-root**: BSD Zero Clause License (0BSD).
 - **BlueKitchen BTstack**: Dual-licensed; free for non-commercial open-source use.
 - **cJSON**: MIT License (Dave Gamble and contributors).
 - **stb libraries**: MIT / Public Domain (Sean Barrett).

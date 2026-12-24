@@ -2,21 +2,31 @@ import type { StatusTone } from '../../lib/components/StatusDot.svelte';
 import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
 import {
   combinedTransport,
+  commandIndex,
   commandOf,
   deviceTransports,
   type DeviceTransport,
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
-import { codePlugin, sentOverBluetooth } from './command-codes';
+import {
+  codePlugin,
+  commandCode,
+  LINK_NAMES,
+  sentOverBluetooth,
+  unansweredCode,
+} from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
+import { deviceHost } from '../remote/bt-keys';
 import { flagOn } from './plugin-config';
 import type {
   CommandClass,
   Device,
   DeviceCommand,
   DeviceStateEntry,
+  StateSource,
 } from '../../lib/services/types';
 
 const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
@@ -234,6 +244,21 @@ export function commandTransport(device: Device, command: DeviceCommand): Device
 }
 
 /**
+ * Which network protocol (`http` or `tcp`) a command uses, or `null` when it is not a network
+ * command. On a Combined device, follows `command.transport`, else the device's first listed
+ * transport (docs/API.md 3.10).
+ */
+export function commandNetTransport(device: Device, command: DeviceCommand): NetTransport | null {
+  if (commandTransport(device, command) !== 'network') return null;
+  if (device.type === 'Combined') {
+    if (command.transport === 'http' || command.transport === 'tcp') return command.transport;
+    const first = (device.transports ?? []).find((name) => combinedTransport(name));
+    return first === 'tcp' ? 'tcp' : 'http';
+  }
+  return device.type === 'TCP' ? 'tcp' : 'http';
+}
+
+/**
  * Whether the Hub picks the sender of the device's commands by their code (an infrared device
  * that is not Combined): a command changes kind with its code. A combined device stores each
  * command's transport instead.
@@ -272,6 +297,43 @@ function slotOf(device: Device, command: DeviceCommand): string {
   const own = command.transport;
   if (typeof own === 'string' && combinedTransport(own)) return listed.includes(own) ? own : '';
   return listed[0] ?? 'ir';
+}
+
+/**
+ * How the Hub knows the device's state (docs/API.md 13.1): `assumed` too when the device lost the
+ * Bluetooth host or the plugin its source needs (config_sanitize.c, `device_state_source`).
+ */
+export function stateSource(device: Device): StateSource {
+  const source = device.stateSource ?? 'assumed';
+  const lost =
+    (source === 'bt_link' && !deviceHost(device)) || (source === 'plugin' && !device.plugin);
+  return lost ? 'assumed' : source;
+}
+
+/**
+ * Whether something can confirm that a command went out, so that an activity's step may wait for it
+ * (docs/API.md 4.6; hw_action.c, `command_can_ack`): the Bluetooth host's link, an HTTP answer,
+ * Home Assistant or a plugin; for a sequence, when one of its commands can. The Hub also takes a
+ * wait that never gets an answer, which this leaves out: a link command, a plugin's infrared code.
+ */
+export function canConfirm(device: Device, command: DeviceCommand): boolean {
+  if (isMacro(command)) {
+    const commands = device.commands.map(commandOf);
+    return (command.macroSteps ?? []).some((step) => {
+      const target = commands[commandIndex(commands, step)];
+      return target !== undefined && !isMacro(target) && canConfirm(device, target);
+    });
+  }
+  const code = commandCode(command);
+  if (unansweredCode(code) || irAlternative(device, command)?.on) return false;
+  if (codePlugin(code)) return true;
+  const transport =
+    device.type === 'Combined'
+      ? combinedTransport(slotOf(device, command))
+      : commandTransport(device, command);
+  if (transport === 'network') return commandNetTransport(device, command) === 'http';
+  if (transport === 'bluetooth') return !LINK_NAMES.includes(command.name.toLowerCase());
+  return transport === 'plugin' || transport === 'ha';
 }
 
 /**
@@ -445,9 +507,52 @@ export function deviceCommands(device: Device): CommandMatch[] {
   return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));
 }
 
-/** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
+/**
+ * A remote's page of a device lists its first 255 commands (rf_config_push.c), or the buttons
+ * chosen for it, 255 too. The Hub itself keeps more, and sends them by name.
+ */
+export const REMOTE_COMMANDS_MAX = 255;
+
+/** Whether a remote's page of the device leaves commands out; one hidden on the remote has no page. */
+export function overRemoteLimit(device: Device): boolean {
+  return device.commands.length > REMOTE_COMMANDS_MAX && device.hideOnRemote !== true;
+}
+
+/** The Devices tab leaves out the devices set to "Hide in Devices" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+/** The devices `shownDevices` leaves out: those of the "Hidden devices" page. */
+export function hiddenDevices(devices: readonly Device[]): Device[] {
+  return devices.filter((device) => device.hideInDevicesTab === true);
+}
+
+/**
+ * The full Hub order with the shown device at `index` moved one shown place up (-1) or down
+ * (+1), as the ids `/api/devices-reorder` takes. The moved device is put beside its shown
+ * neighbour in the full order — before it when moving up, after it when moving down — so a
+ * hidden device between the two never leaves the move invisible. Null when there is no shown
+ * neighbour that way, or the shown device is not in the full order.
+ */
+export function movedDeviceOrder(
+  all: readonly Device[],
+  shown: readonly Device[],
+  index: number,
+  delta: -1 | 1,
+): string[] | null {
+  const moved = shown[index];
+  const neighbour = shown[index + delta];
+  if (!moved || !neighbour) return null;
+  const order = all.map((device) => device.id);
+  const from = order.indexOf(moved.id);
+  const at = order.indexOf(neighbour.id);
+  if (from < 0 || at < 0) return null;
+  order.splice(from, 1);
+  // Removing the moved device shifts its neighbour by one when it sat above it.
+  const target = (from < at ? at - 1 : at) + (delta === 1 ? 1 : 0);
+  order.splice(target, 0, moved.id);
+  return order;
 }
 
 /**
@@ -482,11 +587,35 @@ export function shownState(
 }
 
 /**
- * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
- * unknown" when the source cannot see the device, "Off" only when a source says off.
+ * How far open a cover is, 0 to 1, or null. A cover has no power state: its source reports
+ * `power` unknown and its position in `level` (docs/API.md 13.4).
  */
-export function powerState(state: DeviceStateEntry | undefined): PowerState | null {
+function coverPosition(
+  state: DeviceStateEntry | undefined,
+  device: Pick<Device, 'group'> | undefined,
+): number | null {
+  if (device?.group !== 'cover' || state?.available !== true || state.power !== 'unknown')
+    return null;
+  const { level } = state;
+  return typeof level === 'number' && level >= 0 && level <= 1 ? level : null;
+}
+
+/**
+ * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
+ * unknown" when the source cannot see the device, "Off" only when a source says off. A cover
+ * (`device`) that reports its position is "Open" or "Closed" instead.
+ */
+export function powerState(
+  state: DeviceStateEntry | undefined,
+  device?: Pick<Device, 'group'>,
+): PowerState | null {
   if (state === undefined) return null;
+  const position = coverPosition(state, device);
+  if (position !== null) {
+    return position > 0
+      ? { label: t('devices.state_open'), tone: 'live' }
+      : { label: t('devices.state_closed'), tone: 'inactive' };
+  }
   if (!state.available || state.power === 'unknown') {
     return { label: t('devices.state_unknown'), tone: 'attention' };
   }
@@ -503,9 +632,19 @@ const PLAYING: Readonly<Record<NonNullable<DeviceStateEntry['playing']>, Message
 
 /**
  * What the source reports of a device that is on: its input in lists, then on the device page
- * the volume, mute, playback and app (`full`).
+ * the volume, mute, playback and app (`full`). Of a cover (`device`) partly open, how far.
  */
-export function stateDetails(state: DeviceStateEntry | undefined, full = false): string[] {
+export function stateDetails(
+  state: DeviceStateEntry | undefined,
+  full = false,
+  device?: Pick<Device, 'group'>,
+): string[] {
+  const position = coverPosition(state, device);
+  if (position !== null && position > 0 && position < 1) {
+    // Never 0% or 100%: those are "Closed" and "Open".
+    const percent = Math.min(99, Math.max(1, Math.round(position * 100)));
+    return [formatNumber(percent / 100, { style: 'percent' })];
+  }
   if (state?.available !== true || state.power !== 'on') return [];
   const details = state.input ? [state.input] : [];
   if (!full) return details;
@@ -526,8 +665,8 @@ export function stateDetails(state: DeviceStateEntry | undefined, full = false):
 export function deviceSubtitle(device: Device, state: DeviceStateEntry | undefined): string {
   const model = [device.manufacturer, device.model].filter(Boolean).join(' ');
   return [
-    powerState(state)?.label,
-    ...stateDetails(state),
+    powerState(state, device)?.label,
+    ...stateDetails(state, false, device),
     model,
     t('counts.commands', { count: device.commands.length }),
   ]

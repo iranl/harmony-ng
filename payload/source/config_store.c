@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "config_store.h"
 #include "step_value.h"
+#include "step_contract.h"
 #include "ota_source.h"
 #include "atomic_file.h"
 #include "bt_migrate.h"
@@ -14,6 +15,8 @@
 #include "json_number.h"
 #include "net_device.h"
 #include "ha_command.h"
+#include "remote_slots.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +40,7 @@ static size_t g_devices_bytes = 0; /* devices.json as last read or written (conf
 static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
-#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
+#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, a sync only for remotes that take them */
 
 /* The id is local to this Hub. Device ids can be reused after deletion, so forget a
  * position when the device disappears, its menu changes, or a backup is restored.
@@ -309,6 +312,7 @@ void config_store_unlock(void) {
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
+    else if (changed & CFG_CHANGED_DEVICES_HA) notify_rf_push_config_ha();
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) {
         state_watch_notify_config_changed("devices");
         void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
@@ -543,6 +547,61 @@ void notify_rf_push_config(void) {
     write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
 }
 
+/* The remote the pending notice is for, 0 for all of them */
+static int pending_sync_slot(void) {
+    char buf[512];
+    FILE *f = fopen("/data/harmony/rf_sync_pending_details.json", "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *j = cJSON_Parse(buf);
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "slot");
+    int slot = cJSON_IsNumber(js) ? js->valueint : 0;
+    cJSON_Delete(j);
+    return slot;
+}
+
+/* Whether a paired remote takes HomeAssistant devices, from the capabilities hub_rf keeps in
+ * remote_slot<N>_version.json (an unpair sets them to 0) */
+static int a_remote_takes_ha_devices(void) {
+    for (int slot = 1; slot <= REMOTE_SLOT_MAX; slot++) {
+        char name[40], buf[2048];
+        snprintf(name, sizeof(name), "remote_slot%d_version.json", slot);
+        FILE *f = fopen(config_store_path(name), "r");
+        if (!f) continue;
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        cJSON *j = cJSON_Parse(buf);
+        const cJSON *caps = cJSON_GetObjectItemCaseSensitive(j, "caps");
+        int takes = cJSON_IsNumber(caps) && caps->valuedouble >= 0 && caps->valuedouble <= 0xFFFFFFFFu &&
+                    ((uint32_t)caps->valuedouble & RF_CAP_HA_DEVICES);
+        cJSON_Delete(j);
+        if (takes) return 1;
+    }
+    return 0;
+}
+
+/* Only HomeAssistant devices changed: a sync pending only for the remotes that take them
+ * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice for every
+ * remote that is pending already covers this change and is kept. One for a single remote does not:
+ * it goes once that remote has its settings. There is one notice only, and that remote may take no
+ * Home Assistant devices, so both changes together become a notice for every remote; with no
+ * remote that takes them, there is nothing to add to it. */
+void notify_rf_push_config_ha(void) {
+    if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
+        if (pending_sync_slot() > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
+        return;
+    }
+    write_file_atomic("/data/harmony/rf_sync_pending_details.json",
+                      "{\"slot\":0,\"ha_only\":true,"
+                      "\"diff\":\"Home Assistant devices updated. Push settings to sync remotes.\"}\n");
+    char ts[32];
+    snprintf(ts, sizeof(ts), "%ld\n", (long)time(NULL));
+    write_file_atomic("/data/harmony/rf_sync_pending.flag", ts);
+}
+
 void config_store_invalidate_cache(void) {
     pthread_mutex_lock(&g_cfg_lock);
     memset(positions, 0, sizeof(positions));
@@ -585,6 +644,9 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
+        steps[cnt].complete = step_complete_load(item);
+        steps[cnt].on_fail = step_on_fail_load(item);
+        steps[cnt].verify = step_verify_load(item, &steps[cnt].verify_input, &steps[cnt].verify_ms);
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -742,6 +804,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                             const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
                             ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
                                              sizeof(cmd->cls));
+                            cmd->cls_set = cJSON_IsString(ccls) && ha_command_class_id(ccls->valuestring) != NULL;
                             cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
                                 cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
@@ -800,6 +863,9 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
+        st->complete = step_complete_load(item);
+        st->on_fail = step_on_fail_load(item);
+        st->verify = step_verify_load(item, &st->verify_input, &st->verify_ms);
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
@@ -986,6 +1052,7 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
+    settings->auto_update_check = 1;
     settings->custom_icon_max_bytes = 0;
     settings->custom_icon_max_count = 0;
     settings->custom_icon_max_total_bytes = 0;
@@ -1037,6 +1104,11 @@ int config_store_get_settings(struct hub_settings *settings) {
         if (cJSON_IsBool(item)) settings->legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
         else if (cJSON_IsNumber(item)) settings->legacy_enabled = item->valueint ? 1 : 0;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "auto_update_check");
+    if (item) {
+        if (cJSON_IsBool(item)) settings->auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
+        else if (cJSON_IsNumber(item)) settings->auto_update_check = item->valueint ? 1 : 0;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "update_repo");
     if (item && cJSON_IsString(item) && ota_source_url_ok(item->valuestring)) {
         snprintf(settings->update_repo, sizeof(settings->update_repo), "%s", item->valuestring);
@@ -1076,6 +1148,7 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
+    cJSON_AddBoolToObject(root, "auto_update_check", settings->auto_update_check ? 1 : 0);
     if (settings->custom_icon_max_bytes > 0) {
         cJSON_AddNumberToObject(root, "custom_icon_max_bytes", settings->custom_icon_max_bytes);
     }
@@ -1113,3 +1186,74 @@ int config_store_save_mqtt_json(cJSON *mqtt_json) {
     return rc;
 }
 
+/* ---- "verify" of a sequence about to be saved --------------------------------------------- */
+
+static const char *step_text(const cJSON *o, const char *k) {
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k));
+    return s ? s : "";
+}
+
+/* The device as a save leaves it, for its state source and its inputs: each field from own (the
+ * save's), else from dev (the stored one). References: valid as long as both */
+static cJSON *device_after_save(const cJSON *dev, const cJSON *own) {
+    static const char *const fields[] = {"type", "stateSource", "stateProbe", "bdaddr", "btHost", "plugin",
+                                         "netHost", "netPort", "inputs", "ha", "commands"};
+    cJSON *out = cJSON_CreateObject();
+    for (size_t i = 0; out && i < sizeof(fields) / sizeof(fields[0]); i++) {
+        cJSON *f = cJSON_GetObjectItemCaseSensitive(own, fields[i]);
+        if (!f) f = cJSON_GetObjectItemCaseSensitive(dev, fields[i]);
+        if (f) cJSON_AddItemReferenceToObject(out, fields[i], f);
+    }
+    return out;
+}
+
+/* Why the device's state can never show the condition of a verified step, NULL when it can */
+static const char *verify_problem(const cJSON *dev, const cJSON *step) {
+    const char *input = "";
+    int cond = step_verify_of(cJSON_GetObjectItemCaseSensitive(step, "verify"), &input);
+    int src = device_state_source(dev, NULL, NULL, 0);
+    if (src == STATE_SRC_ASSUMED) return "complete cannot be verified: the device has no state source";
+    if (cond == STEP_VERIFY_LINK && src != STATE_SRC_BT_LINK)
+        return "verify.condition link_up needs a device whose state source is bt_link";
+    if (cond != STEP_VERIFY_INPUT) return NULL;
+    if (src != STATE_SRC_PLUGIN && src != STATE_SRC_HA)
+        return "verify.condition input needs a state source that reports the input (plugin, ha)";
+    const char *name = device_inputs_find(dev, input);
+    if (!name || strcmp(name, input) != 0) return "verify.condition names an input the device does not have";
+    /* an input the step's own command does not select would never show */
+    const cJSON *e;
+    int other = 0;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        if (strcasecmp(step_text(e, "command"), step_text(step, "command")) != 0) continue;
+        if (strcmp(step_text(e, "name"), input) == 0) return NULL;
+        other = 1;
+    }
+    return other ? "verify.condition names another input than the command selects" : NULL;
+}
+
+int config_steps_verify_check(const cJSON *steps, const char *own_device, const cJSON *own, const char *seq, char *why,
+                              size_t why_len) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *st;
+    int i = -1, rc = 0;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        if (!cJSON_IsObject(st) || step_complete_of(st) != STEP_COMPLETE_VERIFIED) continue;
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+        char id[32] = "";
+        if (own_device) snprintf(id, sizeof(id), "%s", own_device);
+        else if (cJSON_IsNumber(j)) json_number_text(j, id, sizeof(id));
+        else snprintf(id, sizeof(id), "%s", step_text(st, "deviceId"));
+        const cJSON *dev = root && id[0] ? find_device_node(root, id) : NULL;
+        cJSON *after = dev || own ? device_after_save(dev, own) : NULL;
+        const char *problem = after ? verify_problem(after, st) : NULL;
+        cJSON_Delete(after);
+        if (!problem) continue;
+        snprintf(why, why_len, "%s[%d]: %s", seq, i, problem);
+        rc = -1;
+        break;
+    }
+    config_store_release(&snap);
+    return rc;
+}

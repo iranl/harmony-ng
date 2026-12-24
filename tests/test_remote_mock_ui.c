@@ -94,6 +94,13 @@ static void text_fit(void) {
     puts("[+] Remote labels: intact models, punctuation, dots, RTL and small buffers");
 }
 
+/* An older Hub leaves the request for the list of single fixes without an answer: Help goes on to
+   re-sending everything (the list: test_remote_steps.c) */
+static void hub_has_no_fixes(void) {
+    uint64_t now = get_monotonic_ms();
+    for (int i = 1; i <= 3; i++) ui_help_tick(now + (uint64_t)i * 700);
+}
+
 int main(void) {
     printf("[*] Running Headless Remote UI Engine Mock Test...\n");
 
@@ -482,6 +489,7 @@ int main(void) {
     ui_menu_open();
     ui_menu_handle_key(28);
     assert(ui_help_active());
+    hub_has_no_fixes();
     memset(p, 0, sizeof(p));
     p[0] = RF_HELP_STARTED;
     rf_build_frame(&rf, 1, RF_MSG_HELP_STATUS, 1, RF_FLAG_ACK_REQ, p, 25);
@@ -508,6 +516,7 @@ int main(void) {
     assert(!ui_help_active());
 
     ui_help_start();
+    hub_has_no_fixes();
     p[0] = RF_HELP_BUSY;
     rf_build_frame(&rf, 1, RF_MSG_HELP_STATUS, 5, RF_FLAG_ACK_REQ, p, 25);
     handle_hub_frame_remote(&rf);
@@ -1390,6 +1399,28 @@ int main(void) {
         (void)rc;
     }
 
+    /* Glass rows tint only the clipped portion of a scrolling card. */
+    {
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/glass", 0755);
+        FILE *manifest = fopen("/data/themes/glass/theme.json", "w");
+        assert(manifest);
+        fputs("{\"rows\":\"glass\"}", manifest);
+        fclose(manifest);
+        apply_theme("glass");
+        assert(g_theme.glass_rows && !g_theme.flat_rows);
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(40, 50);
+        fb_glass_card(-4, 35, 48, 30, 0xffff);
+        fb_clip_reset();
+        assert(g_backbuffer[39 * FB_WIDTH] == 0);
+        assert(g_backbuffer[45 * FB_WIDTH] == fb_mix(0, 0xffff, 19));
+        assert(g_backbuffer[45 * FB_WIDTH + 44] == 0);
+        assert(g_backbuffer[50 * FB_WIDTH] == 0);
+        apply_theme("classic");
+        assert(!g_theme.glass_rows);
+    }
+
     /* Original interface: the same geometry drives rendering, hit testing and scrolling.
        No RF command is needed to navigate an already active activity. */
     {
@@ -1399,9 +1430,9 @@ int main(void) {
         const char *options[] = {
             "{\"navigation\":true,\"rows\":[],\"keypad\":\"unknown\"}",
             "{\"rows\":\"flat\"}",
-            "{\"keypad\":\"telephone\"}",
-            "{\"navigation\":\"footer\"}",
-            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\"}"
+            "{\"keypad\":\"telephone\",\"footer_center\":\"help\"}",
+            "{\"navigation\":\"footer\",\"footer_center\":\"unknown\"}",
+            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\",\"footer_center\":\"help\"}"
         };
         for (int i = 0; i < 5; ++i) {
             apply_theme("classic");
@@ -1410,6 +1441,7 @@ int main(void) {
             fputs(options[i], manifest);
             fclose(manifest);
             apply_theme("example");
+            assert(g_theme.footer_help == (i == 4));
             assert(g_theme.flat_rows == (i == 1 || i == 4));
             assert(g_theme.telephone_keypad == (i == 2 || i == 4));
             assert(g_theme.footer_navigation == (i >= 3));
@@ -1441,6 +1473,7 @@ int main(void) {
         assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
         assert(g_theme.layout == THEME_LAYOUT_LIST);
         assert(g_theme.footer_navigation && g_theme.telephone_keypad);
+        assert(g_theme.footer_help);
         assert(g_theme.textured_grid); /* the scheduled theme's tiles, with the manual footer */
         g_theme_auto = false;
         apply_theme("scheduled");
@@ -1458,6 +1491,27 @@ int main(void) {
         }
         snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
         g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
+        assert(!gestures_available() && !gestures_open());
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_move(120, 160));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        gestures_touch_woke();
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        assert(gestures_touch_down(120, 306));
+        strcpy(g_active_activity_id, "102");
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        strcpy(g_active_activity_id, "-1");
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && !ui_help_active());
+        strcpy(g_active_activity_id, "101");
+        assert(gestures_touch_down(120, 306));
+        assert(gestures_touch_up(120, 306) && ui_help_active());
+        ui_help_close();
+        g_current_view = VIEW_ACTIVITIES;
+        g_theme.footer_help = false;
+        assert(gestures_available());
+        printf("[+] Footer Help tap, swipe cancellation, wake and activity guards passed\n");
         assert(home_layout()==HOME_LAYOUT_LIST);
         g_rf_link_connected = false;
         render_header();
@@ -1797,7 +1851,7 @@ int main(void) {
         assert(g_current_view == VIEW_ACTIVITIES && list_scroll_offset() == 0);
         g_settings_subview = SETTINGS_VIEW_TOUCH;
         g_home_key_activities = true;
-        execute_settings_action(5);
+        execute_settings_action(4);
         assert(!home_opens_activities() && g_home_key_activities);
         g_theme.footer_navigation = false;
         g_original_home_activities = true;
@@ -1808,7 +1862,7 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         tap(180, FB_HEIGHT + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER);
-        execute_settings_action(5);
+        execute_settings_action(4);
         assert(home_opens_activities());
         g_activity_count = 0;
         g_current_view = VIEW_ACTIVITIES;
@@ -1869,7 +1923,7 @@ int main(void) {
     load_settings_conf();
     assert(g_home_key_activities);
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    execute_settings_action(5);
+    execute_settings_action(4);
     assert(!g_home_key_activities);
     g_home_key_activities = true;
     load_settings_conf(); /* The row itself must have saved the explicit zero. */

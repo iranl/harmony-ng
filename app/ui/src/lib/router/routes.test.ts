@@ -2,7 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { galleryEnabled, notFoundRoute, redirects, resolvePath, routes } from './routes';
+import {
+  galleryEnabled,
+  notFoundRoute,
+  redirects,
+  resolvePath,
+  routes,
+  type AppRoute,
+} from './routes';
 
 function routeNamed(name: string) {
   const route = routes.find((candidate) => candidate.name === name);
@@ -32,13 +39,17 @@ describe('route table', () => {
       'activity-editor',
       'activity-new',
       'bt-remote',
+      'bt-remote-activity',
       'capture-monitor',
+      'combine-devices',
       'device-command-add',
       'device-new',
       'device-new-plugin',
       'device-settings',
       'remote-buttons',
       'remote-buttons-activity',
+      'remote-edit',
+      'remote-plugins',
       'remote-settings',
       'settings-backup',
       'settings-bluetooth',
@@ -50,18 +61,33 @@ describe('route table', () => {
       'settings-remotes',
       'settings-section',
       'settings-system',
+      'settings-updates',
     ]);
   });
 
-  it('widens the activity Remote and the device control panel', () => {
-    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual([
-      'remote',
-      'device-controls',
+  it('widens the keys in every window, the lists and grids in an expanded one', () => {
+    const names = (wide: AppRoute['wide']) =>
+      routes.filter((route) => route.wide === wide).map((route) => route.name);
+    expect(names(true)).toEqual(['remote', 'remote-edit', 'device-controls']);
+    expect(names('expanded')).toEqual([
+      'activities',
+      'devices',
+      'settings',
+      'hidden-devices',
+      'device',
+      'device-commands',
+      'settings-plugins',
+      'settings-updates',
+      'remote-settings',
+      'remote-buttons',
+      'remote-buttons-activity',
     ]);
   });
 
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
-    for (const route of routes.filter((candidate) => candidate.adminOnly)) {
+    // The web remote's editor keeps the tabs, in the place of its remote.
+    const pages = routes.filter(({ adminOnly, name }) => adminOnly && name !== 'remote-edit');
+    for (const route of pages) {
       expect(route.subPage, route.name).toBe(true);
     }
   });
@@ -73,6 +99,7 @@ describe('route table', () => {
       ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
       ['/devices/new', 'device-new', {}],
       ['/devices/new/plugin/demo-tv', 'device-new-plugin', { plugin: 'demo-tv' }],
+      ['/devices/hidden', 'hidden-devices', {}],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/devices/tv-1/commands/add/bt', 'device-command-add', { id: 'tv-1', transport: 'bt' }],
@@ -97,7 +124,9 @@ describe('route table', () => {
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
       ['/settings/bluetooth', 'settings-bluetooth', {}],
       ['/settings/remotes/b25', 'bt-remote', {}],
+      ['/settings/remotes/b25/buttons/7', 'bt-remote-activity', { activity: '7' }],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
+      ['/settings/remotes/2/plugins', 'remote-plugins', { slot: '2' }],
       ['/settings/remotes/2/buttons/7', 'remote-buttons-activity', { slot: '2', activity: '7' }],
     ] as const;
 

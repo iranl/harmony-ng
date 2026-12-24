@@ -36,6 +36,9 @@ void hub_cmd_poll(void);
 /* Request to hub_rf's API on the loopback (POST /api/rf/...); returns the HTTP status or -1 when
  * hub_rf is not running */
 int hub_rf_request(const char *method, const char *path, const char *body);
+/* hw_remote_ir_handler_t: a command bound to "RF remote" sent from a screen remote over hub_rf */
+int hub_cmd_remote_ir_send(int slot, const char *device_id, const char *command, const char *command_id, int action,
+                           int toggle);
 
 /* POST to hub_rf's API on the loopback with a JSON body (NULL: none); *out the answer's JSON
  * body, NULL when it has none (the caller frees it). Returns the HTTP status, -1 when hub_rf does
@@ -48,8 +51,9 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out);
  * the HTTP code, *out the answer ({"ok", ...} with "reason" and "error" on a refusal). */
 int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON **out);
 /* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1; activity NULL for the
- * running one). Returns the HTTP code, *out the answer. */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out);
+ * running one; detail: the key list's "bindings", ignored for the favorites). Returns the HTTP
+ * code, *out the answer. */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out);
 
 /* POST /api/ir-raw body -> hw_ir_send_raw. Returns the HTTP code and the reply object in *reply. */
 int hub_cmd_ir_raw(const cJSON *req, cJSON **reply);

@@ -3,7 +3,9 @@
  * - 26 devices in one activity: the new remote gets all 26 and the activity's list in two
  *   RF_MSG_ACT_DEVICES_CHUNK frames (22, then the append bit and 4); the older one gets the first
  *   16 devices and one frame of at most 16 indexes, all below 16 (it reads no append bit).
- * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes, sent as the
+ * - RF_MSG_ACT_FLAGS (numpadDisabled, numpadFirst of a map saved before startPage, favoritesEnabled;
+ *   startPage "numpad" and "favorites", startPage over numpadFirst, an unknown page sends nothing),
+ *   RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes, sent as the
  *   fallback "-1" since the map's only activity is the Hub's key fallback; a device page's confirm
  *   as context "d:<id>", Back and PrevChannel there share 0x0224 and send it once), the favourites (RF_CTYPE_FAVORITE) and the layout byte of
  *   RF_MSG_BUTTON_ICON: new remote only.
@@ -100,6 +102,15 @@ static const frame_t *nth_type(int slot, uint8_t type, int nth) {
     return NULL;
 }
 
+/* the RF_MSG_ACT_FLAGS byte sent to slot for activity id, -1 when none */
+static int act_flags_of(int slot, const char *id) {
+    for (int i = 0; i < s_frame_count[slot]; i++) {
+        const frame_t *fr = &s_frames[slot][i];
+        if (fr->type == RF_MSG_ACT_FLAGS && strcmp((const char *)fr->p, id) == 0) return fr->p[12];
+    }
+    return -1;
+}
+
 /* the flags byte of the CONFIRM_KEY entry to slot for code in context ctx, -1 when none */
 static int confirm_key_flags(int slot, const char *ctx, uint16_t code) {
     for (int i = 0; i < s_frame_count[slot]; i++) {
@@ -140,7 +151,7 @@ int main(void) {
     const char *map =
         "{\"activities\": {\"1\": {"
         "\"Back\": {\"deviceId\": \"100\", \"command\": \"Back\", \"confirm\": true},"
-        "\"numpadDisabled\": true, \"favoritesEnabled\": true,"
+        "\"numpadDisabled\": true, \"numpadFirst\": true, \"favoritesEnabled\": true,"
         "\"screen_buttons\": [{\"label\": \"Careful\", \"deviceId\": \"100\", \"command\": \"PowerToggle\", \"confirm\": true}],"
         "\"favorites\": [{\"label\": \"Fav\", \"deviceId\": \"100\", \"command\": \"PowerToggle\"}]"
         "}}, \"devices\": {\"100\": {\"Play\": {\"deviceId\": \"100\", \"command\": \"Play\", \"confirm\": true},"
@@ -203,8 +214,8 @@ int main(void) {
     /* activity flags, confirm keys, favourites, layout byte */
     const frame_t *af = nth_type(1, RF_MSG_ACT_FLAGS, 0);
     CHECK(af && strcmp((const char *)af->p, "1") == 0 &&
-          af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_ENABLED),
-          "new remote: RF_MSG_ACT_FLAGS with number pad off and favourites on");
+          af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_START_NUMPAD | RF_ACT_FLAG_FAVORITES_ENABLED),
+          "new remote: RF_MSG_ACT_FLAGS with number pad off, numpadFirst as the number pad start page and favourites on");
     /* the map has one activity and neither "-1" nor "default": the Hub's key lookup falls back to
        that activity (rf_keymap.c fallback_activity_obj()), so its confirm keys go as the fallback */
     CHECK(confirm_key_sent(1, "-1", 0x0225) && confirm_key_sent(1, "-1", 0x0224) && confirm_key_sent(1, "-1", 0x0046) &&
@@ -357,9 +368,12 @@ int main(void) {
         }
         strcat(acts3, "]}");
         write_file("/data/harmony/config/activities.json", acts3);
-        char map3[256];
+        char map3[512];
         snprintf(map3, sizeof(map3),
-                 "{\"activities\": {\"%d\": {\"favoritesEnabled\": true}}}", RF_MAX_ACTIVITIES);
+                 "{\"activities\": {\"1\": {\"startPage\": \"favorites\"}, \"2\": {\"startPage\": \"numpad\"},"
+                 " \"3\": {\"startPage\": \"gestures\"}, \"4\": {\"startPage\": \"favorites\", \"numpadFirst\": true},"
+                 " \"5\": {\"startPage\": \"\", \"numpadFirst\": true},"
+                 " \"%d\": {\"favoritesEnabled\": true}}}", RF_MAX_ACTIVITIES);
         write_file("/data/harmony/remote_slot1_map.json", map3);
         write_file("/data/harmony/remote_slot2_map.json", map3);
         g_config_version = 9;
@@ -371,10 +385,14 @@ int main(void) {
               "hub pushes RF_MAX_ACTIVITIES (24) activities and caps extra entries");
         char last_id[16];
         snprintf(last_id, sizeof(last_id), "%d", RF_MAX_ACTIVITIES);
-        const frame_t *af24 = nth_type(1, RF_MSG_ACT_FLAGS, 0);
-        CHECK(af24 && strcmp((const char *)af24->p, last_id) == 0 &&
-              (af24->p[12] & RF_ACT_FLAG_FAVORITES_ENABLED),
+        CHECK(act_flags_of(1, last_id) == RF_ACT_FLAG_FAVORITES_ENABLED,
               "hub pushes RF_MSG_ACT_FLAGS for the 24th activity");
+        CHECK(act_flags_of(1, "1") == RF_ACT_START_FAVORITES && act_flags_of(1, "2") == RF_ACT_START_NUMPAD,
+              "startPage favorites and numpad: their RF_ACT_START_* bits");
+        CHECK(act_flags_of(1, "4") == RF_ACT_START_FAVORITES,
+              "startPage wins over the numpadFirst of a map saved before it");
+        CHECK(act_flags_of(1, "3") == -1 && act_flags_of(1, "5") == -1,
+              "an unknown or empty startPage is the commands: no flags to send");
     }
 
     if (s_fail) {

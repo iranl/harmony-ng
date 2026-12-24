@@ -24,13 +24,23 @@
     /** Power Off's sequences run when everything turns off, and when an activity starts. */
     powerOff: boolean;
     liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
+    /** The sequence shown. */
+    selected: SequenceId;
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
-  let { draft = $bindable(), devices, powerOff, liveTest }: Props = $props();
+  let {
+    draft = $bindable(),
+    devices,
+    powerOff,
+    liveTest,
+    selected = $bindable(),
+    rules = false,
+  }: Props = $props();
 
   const tabsId = 'sequences';
   const panelId = `${tabsId}-panel`;
-  let selected = $state<SequenceId>('start');
   const texts = $derived(sequenceTexts(powerOff));
 
   const replaced = $derived(replacedPower(draft, selected, devices));
@@ -64,10 +74,22 @@
     />
   {/each}
   {#if selected === 'start'}
-    <SequenceList label={t(texts.start.label)} bind:steps={draft.startSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.start.label)}
+      bind:steps={draft.startSequence}
+      devices={choices}
+      turnsOff={powerOff}
+      {rules}
+    />
     {@render test(draft.startSequence)}
   {:else}
-    <SequenceList label={t(texts.stop.label)} bind:steps={draft.stopSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.stop.label)}
+      bind:steps={draft.stopSequence}
+      devices={choices}
+      turnsOff={!powerOff}
+      {rules}
+    />
     {@render test(draft.stopSequence)}
   {/if}
 </div>
