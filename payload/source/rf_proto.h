@@ -179,16 +179,17 @@
 #define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
 #define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume, [12..13] white, [14..15] hue: none known */
 #define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
-#define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11]: no option of the input select */
+#define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11] input, [20] mode, [21] fan mode: no option of its select */
+#define RF_HA_TEMP_NONE            0x7FFF /* RF_MSG_HA_STATE payload[22..23], the room in tenths of a degree, signed: none known */
 
 /* The icons the user chose on the Hub for the Home Assistant levels (docs/API.md 12.6,
  * `/api/ha-bridge/icons`), one RF_MSG_HA_BRIDGE icon id each, in this order: the "Home Assistant"
  * row ("homeassistant"), then each kind ("ha_<group>"). */
-#define RF_HA_ICON_COUNT 8
+#define RF_HA_ICON_COUNT 9
 static inline const char *rf_ha_icon_id(int idx) {
     static const char *const ids[RF_HA_ICON_COUNT] = {
         "homeassistant", "ha_light", "ha_switch", "ha_input_boolean", "ha_cover", "ha_fan",
-        "ha_media_player", "ha_scene"
+        "ha_media_player", "ha_scene", "ha_climate"
     };
     return idx >= 0 && idx < RF_HA_ICON_COUNT ? ids[idx] : NULL;
 }
@@ -206,7 +207,8 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_KIND_SLIDER          2
 #define RF_HA_KIND_SELECT          3
 #define RF_HA_KIND_NOT_SENDABLE    0xF   /* shown greyed, sends nothing; so is any other value */
-/* The field of RF_MSG_HA_STATE a command shows, 3 bits each in RF_MSG_HA_DEVICE payload[16..24] */
+/* The field of RF_MSG_HA_STATE a command shows, 3 bits each in RF_MSG_HA_DEVICE payload[16..24].
+ * 6 and 7 say something else for a slider than for a select. */
 #define RF_HA_FIELD_NONE           0
 #define RF_HA_FIELD_POWER          1
 #define RF_HA_FIELD_MUTED          2
@@ -215,10 +217,13 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_FIELD_INPUT          5
 #define RF_HA_FIELD_COLOR_TEMP     6     /* a light's white, warmest to coldest */
 #define RF_HA_FIELD_HUE            7     /* a light's colour, 0 to 360 degrees */
+#define RF_HA_FIELD_MODE           6     /* of a select: a thermostat's mode */
+#define RF_HA_FIELD_FAN_MODE       7     /* of a select: its fan speed */
 #define RF_HA_TEXT_GROUP           0
 #define RF_HA_TEXT_AREA            1
 #define RF_HA_TEXT_LABEL           2
 #define RF_HA_TEXT_OPTION          3
+#define RF_HA_TEXT_RANGE           4     /* a slider's lowest and highest value, step and unit: "60 90 0.5 F" */
 #define RF_HA_TEXT_PART            20    /* text bytes per RF_MSG_HA_TEXT, payload[5..24] */
 #define RF_HA_TEXT_FRAMES_MAX      255   /* RF_MSG_HA_TEXT frames in one push */
 #define RF_HA_FRAME_CMDS           24    /* commands in one RF_MSG_HA_DEVICE; the next frame goes on from there */
@@ -598,6 +603,9 @@ static inline const char *rf_nav_legacy_key_name(int role) {
                                             brings a push, an older remote kept them as 0 */
 #define RF_CAP9_HA_OWN_ORDER       0x10  /* keeps RF_HA_DEV_OWN_ORDER (5.3): an update to it brings a push,
                                             an older remote did not store the flag */
+#define RF_CAP9_HA_CLIMATE         0x20  /* knows a thermostat (5.3): a slider with a range and a step
+                                            (RF_HA_TEXT_RANGE), the state fields mode and fan mode and the
+                                            room's temperature; an update to it brings a push */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

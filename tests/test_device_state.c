@@ -553,7 +553,8 @@ static void test_entries_and_events(void) {
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "color_temp")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "mode")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "fan_mode")) && cJSON_IsNull(cJSON_GetObjectItem(o, "temperature")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
           cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
@@ -981,6 +982,34 @@ static void test_report_light_colour(void) {
           "another colour: an event, since stays");
 }
 
+static void test_report_climate(void) {
+    printf("[-] 13.4 a thermostat's mode, fan speed and room\n");
+    reset_reporter();
+    load(DEVS4, 6010000);
+    take(6010000, WALL);
+#define THERMOSTAT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, THERMOSTAT(", \"mode\": \"Heat/Cool\", \"fan_mode\": \"1234567890123456789012345678901\", \"temperature\": 21.3"), 6020000) == 200 &&
+          strcmp(field_str("2", "mode"), "Heat/Cool") == 0 && strcmp(field_str("2", "temperature"), "21.3") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "1234567890123456789012345678901") == 0, "all three are kept (%s)", s_ans);
+    const char *ev = take(6020000, WALL);
+    CHECK(strstr(ev, "\"mode\":\"Heat/Cool\"") && strstr(ev, "\"temperature\":21.3"), "and in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6022000) == 200 && ent("2")->dirty,
+          "another mode: an event");
+    take(6022000, WALL);
+    CHECK(rep(300, 3, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"Low\", \"temperature\": 21.3"), 6024000) == 200 && !ent("2")->dirty,
+          "the same again: none");
+    CHECK(rep(300, 4, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": 21.3"), 6026000) == 200 && ent("2")->dirty,
+          "another fan speed: an event");
+    take(6026000, WALL);
+    CHECK(rep(300, 5, THERMOSTAT(", \"mode\": \"Cool\", \"fan_mode\": \"High\", \"temperature\": -999"), 6028000) == 200 && ent("2")->dirty &&
+          ent("2")->since_ms == since, "another room temperature: an event, since stays");
+    take(6028000, WALL);
+    CHECK(rep(300, 6, THERMOSTAT(", \"mode\": null"), 6030000) == 200 && ent("2")->dirty && strcmp(field_str("2", "mode"), "null") == 0 &&
+          strcmp(field_str("2", "fan_mode"), "null") == 0 && strcmp(field_str("2", "temperature"), "null") == 0, "null or left out: not known");
+    take(6030000, WALL);
+}
+
 static void test_report_stale_before_tick(void) {
     printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
     reset_reporter();
@@ -1188,6 +1217,13 @@ static void test_report_rejections(void) {
         { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"color_temp\": 2700", "color_temp must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"hue\": -0.1", "hue must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": \"\"", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"mode\": 1", "mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"12345678901234567890123456789012\"", "fan_mode must be a string of 1 to 31 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"fan_mode\": \"a\\nb\"", "fan_mode must be UTF-8 text without control characters" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": \"21\"", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": -999.1", "temperature must be from -999 to 9999, or null" },
+        { "\"available\": true, \"power\": \"on\", \"temperature\": 9999.1", "temperature must be from -999 to 9999, or null" },
         { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
         { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
         { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
@@ -1786,6 +1822,7 @@ int main(void) {
     test_report_reload_race();
     test_reader_during_rebuild();
     test_report_light_colour();
+    test_report_climate();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();

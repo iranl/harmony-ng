@@ -349,7 +349,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
 }
 
 /* A Home Assistant device the user gave no icon: the icon of its kind (light, switch, cover,
-   fan, media player, scenes), the theme's own where it has one, else the stock image (5.3) */
+   fan, media player, scenes, thermostat), the theme's own where it has one, else the stock image (5.3) */
 bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
     if (!group || !group[0] || !out_path || max_len == 0) return false;
     static const struct { const char *group, *keyword, *stock; } kinds[] = {
@@ -360,6 +360,7 @@ bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
         { "fan",           "fan",   "/opt/luadraws/appscommon/asset/juniperHomeAutomation/9CCF9A96-B984-4AEB-9227-9B565FF74E06_on.png" },
         { "media_player",  "music", "/opt/luadraws/appscommon/asset/juniperactivity/72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png" },
         { "scene",         "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/power_on.png" },
+        { "climate",       NULL,    "/opt/luadraws/appscommon/asset/juniperHomeAutomation/thermostat_on.png" },
     };
     /* the icon chosen on the Hub for this kind wins (RF_MSG_HA_BRIDGE) */
     int idx = rf_ha_icon_index(group);

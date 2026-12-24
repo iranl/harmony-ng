@@ -993,7 +993,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
         "powerOnSequence", "powerOffSequence", NULL
     };
     static const char *const cmd_keys[] = {
-        "name", "label", "transport", "kind", "options", "class", "stateField", "range", "ha", NULL
+        "name", "label", "transport", "kind", "options", "class", "stateField", "range", "step", "unit", "ha", NULL
     };
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);

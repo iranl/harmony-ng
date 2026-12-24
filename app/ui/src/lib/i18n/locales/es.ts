@@ -187,10 +187,14 @@ const es: Catalog = {
   ha_value: {
     level: 'Valor (%)',
     level_hint: 'De 0 a 100, como un brillo del 60 %, con una décima de precisión.',
+    degrees: 'Valor ({unit})',
+    degrees_hint: 'De {low} a {high}, en pasos de {step}.',
     option: 'Valor',
     none: 'Sin valor',
     missing: 'Aún sin valor: el Hub no envía nada hasta que se fije uno.',
     range: 'Un porcentaje de 0 a 100. Mientras tanto se guarda sin valor y el Hub no envía nada.',
+    degrees_range:
+      'Un número de {low} a {high}. Mientras tanto se guarda sin valor y el Hub no envía nada.',
     not_an_option:
       '{value} no se ofrece ahora. Sigue guardado y el Hub no envía nada hasta que el dispositivo lo vuelva a ofrecer.',
   },
@@ -3863,6 +3867,7 @@ const es: Catalog = {
     fan: 'Ventiladores',
     media_player: 'Reproductores',
     scene: 'Escenas y scripts',
+    climate: 'Termostatos',
     standard: 'Icono estándar',
     reset: 'Predeterminado',
     use: 'Usar este icono',

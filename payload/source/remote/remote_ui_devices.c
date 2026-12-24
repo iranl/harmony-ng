@@ -707,27 +707,34 @@ static void device_confirm_drop(void) {
     show_notice(NULL, 0);
 }
 
+/* The value of a Home Assistant slider or select that waits for its second press, -1: none */
+static long s_confirm_value = -1;
+static uint32_t s_confirm_sync; /* the push the question was asked after: another may change what the value means */
+
 /* Row n of the device page, or of the options of one of its selects, asks "Confirm?" now */
 static bool device_confirm_pending(int n) {
     return g_confirm_pending_btn_ctype == 0xFE && g_confirm_pending_btn_idx == ((g_browse_dev << 8) | n) &&
-           get_monotonic_ms() < g_confirm_pending_btn_deadline_ms;
+           s_confirm_sync == (uint32_t)g_sync_start_ms && get_monotonic_ms() < g_confirm_pending_btn_deadline_ms;
 }
 
-/* The value of a Home Assistant slider or select that waits for its second press, -1: none */
-static long s_confirm_value = -1;
+/* Row n asks "Confirm?" for 4 s, with the value it waits to send */
+static void device_confirm_ask(int n, long value) {
+    s_confirm_value = value;
+    s_confirm_sync = (uint32_t)g_sync_start_ms;
+    g_confirm_pending_btn_ctype = 0xFE;
+    g_confirm_pending_btn_idx = (g_browse_dev << 8) | n;
+    g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+    g_screen_dirty = true;
+}
 
-/* A press of a Confirm entry: true when it is the second one, else the row asks for 4 s */
+/* A press of a Confirm entry: true when it is the second one, else the row asks */
 static bool device_confirm_pass(int n, long value) {
     if (device_confirm_pending(n)) {
         device_confirm_drop();
         return true;
     }
-    s_confirm_value = value;
-    g_confirm_pending_btn_ctype = 0xFE;
-    g_confirm_pending_btn_idx = (g_browse_dev << 8) | n;
-    g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+    device_confirm_ask(n, value);
     show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 3000);
-    g_screen_dirty = true;
     return false;
 }
 
@@ -836,6 +843,7 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
     const rf_dev_cmd_t *c = browser_cmd(n);
     if (!c || g_rf_fd < 0) return;
     device_confirm_drop(); /* a tap, hold or OK that sends: no earlier question stays open */
+    remote_ha_command_follows(g_browse_dev);
     uint8_t payload[25] = {0};
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;
@@ -946,7 +954,9 @@ void ha_slider_touch_down(int x, int y) {
     int idx = list_item_at(x, y);
     if (ha_gap_row(idx)) idx--; /* the lower half of the slider's card */
     const rf_dev_cmd_t *c = idx >= 0 ? browser_cmd(idx) : NULL;
-    if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER) return;
+    remote_ha_range_t range;
+    if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER ||
+        remote_ha_range(g_browse_dev, c->cmd_idx, &range)) return; /* a thermostat's target has buttons */
     s_ha_drag.armed = true;
     s_ha_drag.volume = remote_ha_field(g_browse_dev, c->cmd_idx) == RF_HA_FIELD_VOLUME;
     s_ha_drag.idx = idx;
@@ -1000,12 +1010,39 @@ void ha_slider_touch_cancel(void) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
 }
 
+/* Which button of a thermostat's target is at x: -1 the "-", 1 the "+", 0 none */
+static int ha_temp_button(int x) {
+    return x < HA_TEMP_SIDE ? -1 : x >= FB_WIDTH - HA_TEMP_SIDE ? 1 : 0;
+}
+
+/* A press on a thermostat's target: its buttons, or a key as its "+", go a step on from the value
+ * shown, which goes out once no press followed for a second; nothing while it is not known. With
+ * Confirm the value waits, shown, for a press between the buttons or of OK. */
+static void ha_temp_press(const rf_dev_cmd_t *c, int n, int x, const remote_ha_range_t *range) {
+    int dev = g_browse_dev, way = x < 0 ? 1 : ha_temp_button(x);
+    bool asking = device_confirm_pending(n);
+    if (asking && (x < 0 || !way)) {
+        long v = s_confirm_value;
+        device_confirm_drop();
+        if (v >= 0 && !remote_ha_send_value(dev, c->cmd_idx, c->name, RF_HA_KIND_SLIDER, (unsigned)v))
+            show_notice(tr(STR_HA_NOT_SENT), 3000);
+        return;
+    }
+    int shown = ha_slider_shown(n, c);
+    if (!way || shown < 0) return;
+    int v = remote_ha_range_step(range, shown, way);
+    if (v == shown && !asking) return;
+    if (!asking) device_confirm_drop(); /* another entry's question */
+    if (c->flags & RF_BTN_FLAG_CONFIRM) device_confirm_ask(n, v);
+    else remote_ha_send_later(dev, c->cmd_idx, c->name, (unsigned)v);
+}
+
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
  * volume a small one that ends at full, and nothing while its value is not known (a light's white or
  * colour then starts at 0); a select opens the list of its options, or from a key takes the next
- * one. With Confirm the value waits, shown, for a second press of row n. Returns true when handled
- * here; buttons and switches go on as any command. */
+ * one; a thermostat's target has its own (ha_temp_press). With Confirm the value waits, shown, for a
+ * second press of row n. Returns true when handled here; buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
@@ -1015,6 +1052,12 @@ static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     }
     uint8_t kind = remote_ha_kind(dev, c->cmd_idx);
     if (kind == RF_HA_KIND_BUTTON || kind == RF_HA_KIND_SWITCH) return false;
+    remote_ha_range_t range;
+    if (remote_ha_range(dev, c->cmd_idx, &range)) {
+        ha_temp_press(c, n, x, &range);
+        g_screen_dirty = true;
+        return true;
+    }
     int base = remote_ha_key_base(dev, c->cmd_idx);
     long v = -1; /* nothing to send */
     if ((kind == RF_HA_KIND_SLIDER || x < 0) && s_ha_dragged < 0 && device_confirm_pending(n)) {
@@ -1118,9 +1161,7 @@ void device_browser_activate_at(int n, int x) {
  * (and is now sent), whatever the Physical Nav and touch settings (docs/REMOTE.md, Confirm) */
 bool device_browser_ok_confirm(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0) return false;
-    if (g_confirm_pending_btn_ctype != 0xFE || g_confirm_pending_btn_idx < 0) return false;
-    if (get_monotonic_ms() >= g_confirm_pending_btn_deadline_ms) return false;
-    if ((g_confirm_pending_btn_idx >> 8) != g_browse_dev) return false;
+    if (g_confirm_pending_btn_idx < 0 || !device_confirm_pending(g_confirm_pending_btn_idx & 0xFF)) return false;
     device_browser_activate(g_confirm_pending_btn_idx & 0xFF);
     return true;
 }
@@ -1436,6 +1477,49 @@ static void command_row(int y, int width, int card_h, const char *label, uint16_
     }
 }
 
+/* A round-cornered button of a thermostat's target with a "-" or a "+"; way: -1 or 1 */
+static void ha_temp_draw_button(int x, int y, int way, bool on, bool pressed) {
+    int w = HA_TEMP_BTN_W, h = HA_TEMP_BTN_H, arm = 18, bar = 3;
+    uint16_t edge = pressed ? RGB_TEAL : fb_mix(RGB_BG, RGB_TEXT_MUTED, on ? 14 : 8);
+    uint16_t col = on ? RGB_WHITE : RGB_TEXT_MUTED;
+    fb_round(x, y, w, h, 12, edge, edge);
+    if (!pressed) fb_round(x + 2, y + 2, w - 4, h - 4, 10, RGB_CARD, RGB_CARD);
+    fb_fill_rect(x + (w - arm) / 2, y + (h - bar) / 2, arm, bar, col);
+    if (way > 0) fb_fill_rect(x + (w - bar) / 2, y + (h - arm) / 2, bar, arm, col);
+}
+
+/* A thermostat's target in a card row_h high: its name (or "Confirm?") over the "-" button, the
+ * target with the room's temperature under it, and the "+" button */
+static void ha_temp_card(int y, int row_h, const char *title, uint16_t col, const rf_dev_cmd_t *c, int value,
+                         const remote_ha_range_t *range, bool asking, bool preview) {
+    int dev = g_browse_dev, by = y + row_h - HA_TEMP_BTN_H - 8;
+    int mx = HA_TEMP_SIDE, mw = FB_WIDTH - 2 * HA_TEMP_SIDE;
+    ui_label(BROWSER_X + 6, y + 2, FB_WIDTH - 2 * BROWSER_X - 12, by - y - 4, title, &g_font_main, col, true);
+    bool live = !remote_ha_away() && remote_ha_sendable(dev, c->cmd_idx) && value >= 0;
+    for (int way = -1; way <= 1; way += 2) {
+        int x = way < 0 ? HA_TEMP_SIDE - 4 - HA_TEMP_BTN_W : FB_WIDTH - HA_TEMP_SIDE + 4;
+        bool on = live && remote_ha_range_step(range, value, way) != value;
+        ha_temp_draw_button(x, by, way, on,
+                            on && !preview && ui_pressed(way < 0 ? BROWSER_X : FB_WIDTH - HA_TEMP_SIDE, y,
+                                                         HA_TEMP_SIDE - BROWSER_X, row_h));
+    }
+    char text[REMOTE_HA_UNIT_SIZE + 16] = "--", now[16];
+    if (value >= 0) remote_ha_range_text(range, value, text, sizeof(text));
+    bool has_room = remote_ha_room_text(dev, now, sizeof(now));
+    int th = has_room ? HA_TEMP_BTN_H * 3 / 5 : HA_TEMP_BTN_H;
+    ui_label(mx, by, mw, th, text, ui_device_font(), asking ? RGB_YELLOW : live ? RGB_WHITE : RGB_TEXT_MUTED, true);
+    if (!has_room) return;
+    /* two texts, not one: a right-to-left name would turn the unit round. No name where both do not fit. */
+    const font_aa_t *small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    const char *name = tr(STR_HA_ROOM);
+    int nw = fb_text_width_aa(name, small) + 4, tw = fb_text_width_aa(now, small);
+    if (nw + tw > mw + 6) nw = 0;
+    int x = mx + (mw - nw - tw) / 2, ry = by + th + (HA_TEMP_BTN_H - th - small->height) / 2;
+    bool rtl = remote_lang_is_rtl();
+    if (nw) fb_draw_text_aa(rtl ? x + tw + 4 : x, ry, name, RGB_TEXT_MUTED, small);
+    if (tw <= mw) fb_draw_text_aa(rtl ? x : x + nw, ry, now, RGB_TEXT_MUTED, small);
+}
+
 /* The browsed device's commands. preview: drawn behind the options of one of its selects, which
  * are the page shown and keep their own scroll. */
 static void render_device_page(bool preview) {
@@ -1482,6 +1566,9 @@ static void render_device_page(bool preview) {
         }
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
         char dev_icon_path[128] = {0};
+        remote_ha_range_t range;
+        bool temp = c && remote_ha_range(g_browse_dev, c->cmd_idx, &range);
+        if (temp) pressed = false; /* its buttons show it */
         ui_cell(BROWSER_X, y, width, row_h, is_sel || is_held || confirming, pressed);
         if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, row_h, hold_pulse);
         if (c && remote_ha_is_device(g_browse_dev)) {
@@ -1506,7 +1593,9 @@ static void render_device_page(bool preview) {
             if (confirming) snprintf(text, sizeof(text), "%s", tr(STR_CONFIRM_QUESTION));
             uint16_t col = confirming ? RGB_YELLOW
                          : remote_ha_away() || !remote_ha_sendable(dev, c->cmd_idx) ? RGB_TEXT_MUTED : RGB_WHITE;
-            if (kind == RF_HA_KIND_SLIDER) {
+            if (temp) {
+                ha_temp_card(y, row_h, text, col, c, value, &range, confirming, preview);
+            } else if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
                  * value in percent left of the track, over the edge that is the page's; the whole
                  * row takes the touch. A light's white has its kelvin there, or its name while the

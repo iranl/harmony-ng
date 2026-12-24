@@ -327,6 +327,11 @@ int main(void) {
     g_remote_versions[0].config_version = (uint8_t)g_config_version;
     version_report(RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER);
     CHECK(g_config_version == raised + 2, "and that one not again");
+    version_report(RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE);
+    CHECK(g_config_version == raised + 3, "RF_CAP9_HA_CLIMATE from an updated remote raises the config version");
+    g_remote_versions[0].config_version = (uint8_t)g_config_version;
+    version_report(RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE);
+    CHECK(g_config_version == raised + 3, "and that one not again");
 
     static char status[65536];
     rf_build_status_json(status, sizeof(status), 0);

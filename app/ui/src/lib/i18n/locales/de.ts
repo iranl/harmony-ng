@@ -189,11 +189,15 @@ const de: Catalog = {
   ha_value: {
     level: 'Wert (%)',
     level_hint: 'Von 0 bis 100, etwa eine Helligkeit von 60 %, auf ein Zehntel genau.',
+    degrees: 'Wert ({unit})',
+    degrees_hint: 'Von {low} bis {high}, in Schritten von {step}.',
     option: 'Wert',
     none: 'Kein Wert',
     missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
     range:
       'Ein Prozentwert von 0 bis 100. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    degrees_range:
+      'Eine Zahl von {low} bis {high}. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
     not_an_option:
       '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
   },
@@ -3920,6 +3924,7 @@ const de: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaplayer',
     scene: 'Szenen und Skripte',
+    climate: 'Thermostate',
     standard: 'Standardsymbol',
     reset: 'Standard',
     use: 'Dieses Symbol verwenden',

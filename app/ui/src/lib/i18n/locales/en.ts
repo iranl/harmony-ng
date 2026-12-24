@@ -198,11 +198,15 @@ const en = {
   ha_value: {
     level: 'Value (%)',
     level_hint: 'From 0 to 100, such as a brightness of 60 %, kept to a tenth.',
+    degrees: 'Value ({unit})',
+    degrees_hint: 'From {low} to {high}, in steps of {step}.',
     option: 'Value',
     none: 'No value',
     missing: 'No value yet: the Hub sends nothing until one is set.',
     range:
       'A percentage from 0 to 100. Until then it is saved without a value, and the Hub sends nothing.',
+    degrees_range:
+      'A number from {low} to {high}. Until then it is saved without a value, and the Hub sends nothing.',
     not_an_option:
       '{value} is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
   },
@@ -3789,6 +3793,7 @@ const en = {
     fan: 'Fans',
     media_player: 'Media players',
     scene: 'Scenes and scripts',
+    climate: 'Thermostats',
     standard: 'Standard icon',
     reset: 'Default',
     use: 'Use this icon',

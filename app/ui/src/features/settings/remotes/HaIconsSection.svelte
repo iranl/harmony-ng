@@ -18,6 +18,7 @@
       standard: '72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png',
     },
     { id: 'ha_scene', group: 'scene', standard: 'power_on.png' },
+    { id: 'ha_climate', group: 'climate', standard: 'thermostat_on.png' },
   ] as const;
 
   export type HaIconLevel = (typeof HA_ICON_LEVELS)[number];
@@ -81,6 +82,7 @@
     ha_fan: 'ha_icons.fan',
     ha_media_player: 'ha_icons.media_player',
     ha_scene: 'ha_icons.scene',
+    ha_climate: 'ha_icons.climate',
   };
 
   /** The icons chosen, by level; null until the Hub gives them. */

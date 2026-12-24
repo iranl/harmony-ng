@@ -650,6 +650,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Group by type", "Nach Typ", "Par type", "Per type", "Por tipo", "Per tipo", "קיבוץ לפי סוג" },
     /* STR_HA_NO_AREA: the group of the devices without an area */
     { "No area", "Kein Bereich", "Sans piece", "Geen ruimte", "Sin zona", "Nessuna area", "ללא אזור" },
+    /* STR_HA_ROOM: before the temperature of a thermostat's room, "Room 21.5°"; short */
+    { "Room", "Raum", "Piece", "Kamer", "Ambiente", "Ambiente", "חדר" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

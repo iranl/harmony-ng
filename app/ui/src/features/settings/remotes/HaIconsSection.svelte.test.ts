@@ -91,6 +91,7 @@ describe('HaIconsSection', () => {
       'homeassistant',
       'ha_light',
       'ha_cover',
+      'ha_climate',
     ]);
   });
 
@@ -134,6 +135,7 @@ describe('HaIconsSection', () => {
         'Fans',
         'Media players',
         'Scenes and scripts',
+        'Thermostats',
       ].map((name) => expect.stringMatching(new RegExp(`^${name}\\s*Standard icon$`))),
     );
   });

@@ -188,11 +188,15 @@ const nl: Catalog = {
   ha_value: {
     level: 'Waarde (%)',
     level_hint: 'Van 0 tot 100, zoals een helderheid van 60 %, op een tiende nauwkeurig.',
+    degrees: 'Waarde ({unit})',
+    degrees_hint: 'Van {low} tot {high}, in stappen van {step}.',
     option: 'Waarde',
     none: 'Geen waarde',
     missing: 'Nog geen waarde: de Hub verstuurt niets tot er een is ingesteld.',
     range:
       'Een percentage van 0 tot 100. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    degrees_range:
+      'Een getal van {low} tot {high}. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
     not_an_option:
       '{value} wordt nu niet aangeboden. De waarde blijft bewaard en de Hub verstuurt niets tot het apparaat haar weer aanbiedt.',
   },
@@ -3890,6 +3894,7 @@ const nl: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaspelers',
     scene: 'Scènes en scripts',
+    climate: 'Thermostaten',
     standard: 'Standaardpictogram',
     reset: 'Standaard',
     use: 'Dit pictogram gebruiken',

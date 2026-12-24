@@ -123,12 +123,12 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_iter_t it;
     rf_ha_entry_t e;
     int total = 0;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) total++;
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) queue_device_cmd(q, slot, dev, it.idx, total, e.label);
 
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     int first = 0;
     do { /* one frame also for a page without a command, so the texts follow it */
         uint8_t payload[25] = {0};
@@ -150,10 +150,13 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
 
     queue_ha_text(q, slot, RF_HA_TEXT_GROUP, dev, 0, 0, push_str(d, "group"));
     if (plan->with_area) queue_ha_text(q, slot, RF_HA_TEXT_AREA, dev, 0, 0, push_str(d, "area"));
-    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan->selects);
+    rf_ha_page_begin(&it, map, d, dev_id, first_select, plan);
     while (rf_ha_page_next(&it, &e)) {
         if (plan->with_label && rf_ha_label_is_long(e.label))
             queue_ha_text(q, slot, RF_HA_TEXT_LABEL, dev, it.idx, 0, e.label);
+        char range[RF_HA_RANGE_TEXT_MAX];
+        if (e.kind == RF_HA_KIND_SLIDER && rf_ha_range_text(e.cmd, range, sizeof(range)))
+            queue_ha_text(q, slot, RF_HA_TEXT_RANGE, dev, it.idx, 0, range);
         for (int k = 0; e.kind == RF_HA_KIND_SELECT && k < RF_HA_OPTIONS_MAX; k++)
             queue_ha_text(q, slot, RF_HA_TEXT_OPTION, dev, it.idx, k, rf_ha_option(e.cmd, k));
     }
@@ -161,7 +164,7 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
     rf_ha_pages_t *pages = &s_push_pages[slot - 1];
     if (pages->n < RF_MAX_DEVICES) {
         snprintf(pages->page[pages->n].id, sizeof(pages->page[0].id), "%.7s", dev_id);
-        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan->selects);
+        pages->page[pages->n++].sum = rf_ha_page_sum(map, d, dev_id, first_select, plan);
     }
 }
 
@@ -906,13 +909,13 @@ static void *config_push_once(void *arg) {
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        int can_dev_icons = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) &&
-                            ((g_remote_versions[target_slot - 1].caps9 & RF_CAP9_DEVICE_ICONS) != 0);
+        uint8_t caps9 = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES ? g_remote_versions[target_slot - 1].caps9 : 0;
+        int can_dev_icons = (caps9 & RF_CAP9_DEVICE_ICONS) != 0;
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
         int dev_lim = dev_lims[t];
         rf_ha_plan_t plan;
-        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, &plan);
+        rf_ha_plan_make(map, dev_objs, dev_full_ids, plain_count, dev_order[t], dev_lim, caps9, &plan);
         for (int i = 0; i < dev_lim; i++) {
             int d = dev_order[t][i];
             dev_icons_t icons = { .q = &queue[t], .slot = target_slot, .dev = (uint8_t)i, .dev_root = dev_root,
@@ -921,7 +924,7 @@ static void *config_push_once(void *arg) {
                 queue_ha_device(&queue[t], target_slot, i, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 rf_ha_iter_t it;
                 rf_ha_entry_t e;
-                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], plan.selects);
+                rf_ha_page_begin(&it, map, dev_objs[d], dev_full_ids[d], plan.first_select[d], &plan);
                 while (can_dev_icons && rf_ha_page_next(&it, &e))
                     if (e.label && e.label[0]) dev_icons_add(&icons, it.idx, e.item, it.from_sbtns, dev_full_ids[d]);
                 dev_icons_flush(&icons);
