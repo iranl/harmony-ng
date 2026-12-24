@@ -132,7 +132,7 @@ static void queue_ha_device(push_queue_t *q, uint8_t slot, int dev, const cJSON 
         uint8_t payload[25] = {0};
         int n = total - first < RF_HA_FRAME_CMDS ? total - first : RF_HA_FRAME_CMDS;
         payload[0] = (uint8_t)dev;
-        payload[1] = 0; /* flags: none yet */
+        payload[1] = it.from_sbtns ? RF_HA_DEV_OWN_ORDER : 0;
         payload[2] = (uint8_t)n;
         payload[15] = (uint8_t)first;
         for (int i = 0; i < n && rf_ha_page_next(&it, &e); i++) {
