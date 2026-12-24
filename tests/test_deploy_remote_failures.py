@@ -337,6 +337,24 @@ class LinkDrops(unittest.TestCase):
         res, calls = self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "lost connection")])
         self.assertEqual(len(calls), 1)
 
+    def test_link_back_waits_again(self):
+        """A step that may fail used up its wait, then the link came back: later drops wait again"""
+        self.mod.LINK_WAIT = 0.05
+        silent = subprocess.CompletedProcess([], 255, "", "")
+        self.run_with(["ssh", "t", "md5sum x"], [silent] * 50)
+        self.assertTrue(self.mod.link_lost)
+        res, calls = self.run_with(["ssh", "t", "x"], [subprocess.CompletedProcess([], 0, "", "")])
+        self.assertFalse(self.mod.link_lost)
+        self.mod.LINK_WAIT = 30
+        res, calls = self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "lost connection"),
+                                                         subprocess.CompletedProcess([], 0, "", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+        # a failure that is not the link also shows the link works
+        self.mod.LINK_WAIT = 0.05
+        self.run_with(["ssh", "t", "x"], [silent] * 50)
+        self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "No space left on device")])
+        self.assertFalse(self.mod.link_lost)
+
     def test_first_probe_short_wait(self):
         self.assertLess(self.mod.FIRST_LINK_WAIT, self.mod.LINK_WAIT)
 
@@ -425,7 +443,32 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertIn("cat > /tmp/busybox", stage_cmd[-1])
         self.assertEqual(stage_data, self.bb_bytes)
         self.assertGreaterEqual(stage_timeout, 120)
-        self.assertEqual(len(run_calls), 1)
+        # the check only reads; the /tmp copy goes in its own step after the answer
+        self.assertEqual(len(run_calls), 2)
+        self.assertNotIn("rm -f", run_calls[0][0][-1])
+        self.assertEqual(run_calls[1][0][-1], "rm -f /tmp/busybox")
+
+    def test_check_cut_after_it_ran_is_repeated_with_the_copy_still_there(self):
+        """The link drops after the check ran, before its answer: the second run still finds /tmp/busybox"""
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd[-1])
+            if len(run_calls) == 1:
+                return subprocess.CompletedProcess(cmd, 255, b"", b"")
+            return subprocess.CompletedProcess(cmd, 0, self._df_output(), b"")
+
+        out = io.StringIO()
+        with mock.patch.object(self.mod.ssh_hostkeys, "run_with_input",
+                               return_value=subprocess.CompletedProcess([], 0, b"", b"")), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(self.mod.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            ok = self.mod.ready_to_go("root@192.168.2.1", [], [], {})
+        self.assertTrue(ok, out.getvalue())
+        self.assertEqual(run_calls[0], run_calls[1])
+        self.assertNotIn("rm -f", run_calls[0])
+        self.assertEqual(run_calls[2:], ["rm -f /tmp/busybox"])
 
     def test_staging_timeout_fresh_remote_no_bogus_errors(self):
         run_calls = []
@@ -454,7 +497,7 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
         probe_cmd = run_calls[1][0][-1]
         self.assertNotIn("/tmp/busybox tar", probe_cmd)
-        self.assertIn("rm -f /tmp/busybox", probe_cmd)
+        self.assertEqual(run_calls[2][0][-1], "rm -f /tmp/busybox")   # after the check's answer
 
     def test_staging_failure_with_existing_data_busybox(self):
         run_calls = []
@@ -487,7 +530,7 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
         probe_cmd = run_calls[1][0][-1]
         self.assertIn("/data/busybox df -k /data", probe_cmd)
-        self.assertIn("rm -f /tmp/busybox", probe_cmd)
+        self.assertEqual(run_calls[2][0][-1], "rm -f /tmp/busybox")   # after the check's answer
 
     def test_setup_remote_stage_busybox_cleans_up_on_timeout(self):
         setup_mod = load_setup_tool()

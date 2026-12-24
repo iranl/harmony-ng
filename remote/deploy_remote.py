@@ -135,8 +135,9 @@ LINK_WAIT = 60
 # The first contact: no link there may be no remote at all (a cable, a wrong --ip), so a short wait
 # before the help
 FIRST_LINK_WAIT = 10
-# Set once an ssh or scp still fails on the link after its wait: the link is gone, so the deploy stops
-# (stop_if_link_lost) and nothing that follows waits again
+# Set while the last ssh or scp still failed on the link after its wait: the link is gone, so the
+# deploy stops (stop_if_link_lost) and nothing that follows waits again. Cleared by the next one that
+# does not fail on the link.
 link_lost = False
 
 
@@ -157,8 +158,7 @@ def retried(tool: str, attempt, retry: bool | str = True):
         def failed(r) -> bool:
             return r.returncode != 0 and (tool == "scp" or r.returncode == 255)
     r = ssh_session.retry_link(attempt, 0 if link_lost else wait, tool, failed=failed)
-    if failed(r) and ssh_session.link_failure(r):
-        link_lost = True
+    link_lost = bool(failed(r) and ssh_session.link_failure(r))
     return r
 
 
@@ -310,13 +310,15 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         + (f"[ -x {bb} ] && {bb} tar -t 2>/dev/null | grep -q ready_to_go && echo tar=ok; " if bb else "")
         + "echo df=; "
         + (f"{bb} df -k /data 2>/dev/null || " if bb else "")
-        + "df -k /data 2>/dev/null; "
-        + f"rm -f {CHECK_BUSYBOX}"
+        + "df -k /data 2>/dev/null"
     )
     try:
-        # reads, and removes its /tmp copy: safe to repeat
+        # only reads (the /tmp copy goes after the answer): safe to repeat
         res = retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(),
                                                     capture_output=True, timeout=30))
+        if staged:   # also a part left by a failed copy
+            retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, f"rm -f {CHECK_BUSYBOX}"],
+                                                  capture_output=True, timeout=30))
     except (OSError, subprocess.TimeoutExpired) as e:
         problems.append((f"The check could not connect to the remote: {e}",
                          "Check the USB connection and SSH key, then run the deployment again"))
@@ -583,6 +585,7 @@ def main() -> None:
             ok = retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, "/data/busybox tar -t 2>/dev/null | grep -q ready_to_go && echo ok"],
                                                        input=probe_archive(), capture_output=True))
             if ok.stdout.strip() != b"ok":
+                stop_if_link_lost(failed or ["the tar check"])
                 print("[-] /data/busybox has no working tar after the upload; stopping before the other files change.")
                 sys.exit(1)
 

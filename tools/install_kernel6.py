@@ -366,7 +366,8 @@ class Hub:
                 self._pull_blocks(remote, f)
             else:
                 if r.returncode != 0:
-                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+                    said = r.stderr.decode(errors="replace").strip()
+                    raise SystemExit(f"Error: reading {remote}: {said or 'the connection was lost'}")
             f.close()
             if tries[0] > 1:
                 self.close()   # as in push(): the session may have died with the link
@@ -433,6 +434,7 @@ class Hub:
         reader.start()
         threading.Thread(target=errors, daemon=True).start()
         moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        rc = None
         try:
             while reader.is_alive():
                 reader.join(0.5)
@@ -447,6 +449,10 @@ class Hub:
                                      "incomplete. Check the connection and retry.")
             meter.update(done[0])
             meter.end()
+            try:
+                rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
         finally:
             proc.kill()
             proc.wait()
@@ -457,8 +463,9 @@ class Hub:
             said = bytes(err).decode(errors="replace").strip()
             message = (f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
                        + (f" {said}" if said else ""))
-            # ssh says nothing at LogLevel=ERROR when its keepalive ends a silent link
-            if not said or ssh_session.link_error(said):
+            # ssh says nothing at LogLevel=ERROR when its keepalive ends a silent link (exit status
+            # 255); a cat that ends early by itself is no link failure
+            if (not said and rc == 255) or ssh_session.link_error(said):
                 raise _StreamCut(message, said.splitlines()[-1] if said else "")
             raise SystemExit(message)
         return [dev for dev, _, local in parts
