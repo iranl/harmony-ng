@@ -90,6 +90,7 @@ const nb: Catalog = {
     },
     switched_at: 'Byttet etter {sec} s ({ms} ms)',
     end_at: 'Alt sendt etter {sec} s ({ms} ms)',
+    waits: 'Trinn som venter på bekreftelse, kan ta lengre tid enn vist.',
     phase_exit: 'Avslutt {name}',
     phase_power_off: 'Slå av {name}',
     phase_power_on: 'Slå på {name}',
@@ -2379,6 +2380,37 @@ const nb: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten regnes som startet her; trinnene etter dette kjører i bakgrunnen.',
+    rules: 'Når det er ferdig, og hvis det mislykkes',
+    done_when: 'Trinnet er ferdig',
+    done_sent: 'Når kommandoen er sendt',
+    done_acked: 'Når enheten bekrefter den',
+    done_verified: 'Når enhetens tilstand viser det',
+    done_acked_hint:
+      'Neste trinn venter på svaret, høyst 20 sekunder. Uten svar fortsetter sekvensen.',
+    done_acked_never: 'Ingenting bekrefter denne kommandoen: velg «Når kommandoen er sendt».',
+    done_no_answer: 'Ingenting bekrefter denne kommandoen: huben vet bare om den kunne sende den.',
+    if_it_fails: 'Hvis det mislykkes',
+    fail_go_on: 'Fortsett med neste trinn',
+    fail_retry: 'Send den én gang til',
+    fail_abort: 'Stopp der',
+    fail_ask: 'Spør meg',
+    fail_retry_hint:
+      'Sendes på nytt etter ett sekund. Hvis det også mislykkes, fortsetter sekvensen.',
+    fail_retry_state: 'Sendes på nytt bare når enhetens tilstand viser at den ikke skiftet.',
+    fail_retry_never:
+      'Huben sender ikke denne kommandoen to ganger, fordi det kan gjøre skade: sekvensen fortsetter.',
+    fail_abort_hint: 'Resten av trinnene sendes ikke, og huben blir i aktiviteten den var i.',
+    fail_abort_background:
+      'Resten av trinnene i bakgrunnen sendes ikke, unntatt de som slår en enhet på eller av.',
+    fail_ask_hint:
+      'Appen kan ikke spørre ennå: uten svar fortsetter sekvensen, etter høyst ett minutt.',
+    fail_late:
+      'Et avslag som kommer etter trinnet, blir ikke oppdaget, med mindre trinnet er ferdig «Når enheten bekrefter den».',
+    rule_acked: 'Venter på bekreftelse',
+    rule_verified: 'Venter på enhetens tilstand',
+    rule_retry: 'Sendes på nytt hvis det mislykkes',
+    rule_ask: 'Spør hvis det mislykkes',
+    rule_abort: 'Stopper hvis det mislykkes',
     step_up: 'Flytt trinn {position} opp',
     step_down: 'Flytt trinn {position} ned',
     step_delete: 'Slett trinn {position}',
@@ -2398,6 +2430,8 @@ const nb: Catalog = {
       '{sequence}, trinn {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, trinn {step}: {device} er ikke en av aktivitetens enheter, så huben slår den ikke på.',
+    problem_step_unconfirmed:
+      '{sequence}, trinn {step}: ingenting bekrefter {command}. Velg «Når kommandoen er sendt».',
     problem_input_twice: '{sequence}, trinn {step}: {device} bytter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, trinn {step}: bare det første «Byttet»-punktet teller.',
     save_failed: 'Huben lagret ikke aktiviteten: {reason}',

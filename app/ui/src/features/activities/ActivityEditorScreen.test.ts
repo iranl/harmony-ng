@@ -15,6 +15,7 @@ import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory, RemoteSlotMap, RfStatusEvent } from '../../lib/services/types';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
+import { snapshotWith } from '../../test/fixtures/snapshot';
 import { configHub } from '../../test/harness/config-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
@@ -520,6 +521,37 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].stopSequence).toEqual([
       { type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, delay: 50, extra: 'kept' },
     ]);
+  });
+
+  it('offers when a step is done and what its failure does only on a Hub that has it', async () => {
+    const { saves, store } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    const line = 'When it is done, and if it fails';
+    expect(screen.queryByText(line)).toBeNull();
+
+    store.snapshot = snapshotWith('fsm');
+    await userEvent.click(await screen.findByText(line));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'If it fails' }), 'retry');
+    await next('Save changes');
+
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300, on_fail: 'retry' },
+      { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+      { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+    ]);
+  });
+
+  it('names a stored wait that nothing ends in Review, on a Hub that has the rules', async () => {
+    const wait = { type: 'Command', deviceId: '1', command: 'InputCd', complete: 'acked' };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [wait] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    const problem = /^Turn on, step 1: nothing confirms InputCd/;
+    expect(screen.queryByText(problem)).toBeNull();
+
+    store.snapshot = snapshotWith('fsm');
+    expect(await screen.findByText(problem)).toBeInTheDocument();
   });
 
   it('tests the turn-off steps live as edited, without saving them', async () => {

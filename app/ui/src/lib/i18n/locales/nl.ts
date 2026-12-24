@@ -90,6 +90,7 @@ const nl: Catalog = {
     },
     switched_at: 'Gewisseld na {sec} s ({ms} ms)',
     end_at: 'Alles verzonden na {sec} s ({ms} ms)',
+    waits: 'Stappen die op bevestiging wachten, kunnen langer duren dan getoond.',
     phase_exit: '{name} verlaten',
     phase_power_off: '{name} uitschakelen',
     phase_power_on: '{name} inschakelen',
@@ -2407,6 +2408,39 @@ const nl: Catalog = {
     wait_after: 'Daarna wachten (ms)',
     delay_ms: 'Wachten (ms)',
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
+    rules: 'Wanneer hij klaar is, en als hij mislukt',
+    done_when: 'De stap is klaar',
+    done_sent: 'Zodra het commando is verstuurd',
+    done_acked: 'Zodra het apparaat het bevestigt',
+    done_verified: 'Zodra de status van het apparaat het laat zien',
+    done_acked_hint:
+      'De volgende stap wacht op het antwoord, hoogstens 20 seconden. Zonder antwoord gaat de reeks verder.',
+    done_acked_never: 'Niets bevestigt dit commando: kies “Zodra het commando is verstuurd”.',
+    done_no_answer: 'Niets bevestigt dit commando: de Hub weet alleen of hij het kon versturen.',
+    if_it_fails: 'Als hij mislukt',
+    fail_go_on: 'Doorgaan met de volgende stap',
+    fail_retry: 'Nog één keer versturen',
+    fail_abort: 'Daar stoppen',
+    fail_ask: 'Mij vragen',
+    fail_retry_hint:
+      'Wordt na een seconde opnieuw verstuurd. Mislukt dat ook, dan gaat de reeks verder.',
+    fail_retry_state:
+      'Wordt alleen opnieuw verstuurd als de status van het apparaat laat zien dat het niet is omgeschakeld.',
+    fail_retry_never:
+      'De Hub verstuurt dit commando niet twee keer, omdat dat kwaad kan: de reeks gaat verder.',
+    fail_abort_hint:
+      'De overige stappen worden niet verstuurd en de Hub blijft in de activiteit waarin hij was.',
+    fail_abort_background:
+      'De overige stappen op de achtergrond worden niet verstuurd, behalve die een apparaat aan- of uitzetten.',
+    fail_ask_hint:
+      'De app kan dit nog niet vragen: zonder antwoord gaat de reeks verder, na hoogstens een minuut.',
+    fail_late:
+      'Een weigering die na de stap komt, wordt niet opgemerkt, tenzij de stap klaar is “Zodra het apparaat het bevestigt”.',
+    rule_acked: 'Wacht op bevestiging',
+    rule_verified: 'Wacht op de status van het apparaat',
+    rule_retry: 'Opnieuw verstuurd als hij mislukt',
+    rule_ask: 'Vraagt het als hij mislukt',
+    rule_abort: 'Stopt als hij mislukt',
     step_up: 'Stap {position} omhoog',
     step_down: 'Stap {position} omlaag',
     step_delete: 'Stap {position} verwijderen',
@@ -2427,6 +2461,8 @@ const nl: Catalog = {
       '{sequence}, stap {step}: {device} heeft geen commando {command}.',
     problem_step_device_outside:
       '{sequence}, stap {step}: {device} hoort niet bij de apparaten van de activiteit, dus de Hub zet het niet aan.',
+    problem_step_unconfirmed:
+      '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',

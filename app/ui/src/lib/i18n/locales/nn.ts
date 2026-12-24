@@ -90,6 +90,7 @@ const nn: Catalog = {
     },
     switched_at: 'Bytt etter {sec} s ({ms} ms)',
     end_at: 'Alt sendt etter {sec} s ({ms} ms)',
+    waits: 'Steg som ventar på stadfesting, kan ta lengre tid enn vist.',
     phase_exit: 'Avslutt {name}',
     phase_power_off: 'Slå av {name}',
     phase_power_on: 'Slå på {name}',
@@ -2386,6 +2387,39 @@ const nn: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten blir rekna som starta her; stega etter dette køyrer i bakgrunnen.',
+    rules: 'Når det er ferdig, og om det mislukkast',
+    done_when: 'Steget er ferdig',
+    done_sent: 'Når kommandoen er send',
+    done_acked: 'Når eininga stadfestar han',
+    done_verified: 'Når tilstanden til eininga viser det',
+    done_acked_hint: 'Neste steg ventar på svaret, høgst 20 sekund. Utan svar held sekvensen fram.',
+    done_acked_never: 'Ingenting stadfestar denne kommandoen: vel «Når kommandoen er send».',
+    done_no_answer:
+      'Ingenting stadfestar denne kommandoen: huben veit berre om han kunne sende han.',
+    if_it_fails: 'Om det mislukkast',
+    fail_go_on: 'Hald fram med neste steg',
+    fail_retry: 'Send han éin gong til',
+    fail_abort: 'Stopp der',
+    fail_ask: 'Spør meg',
+    fail_retry_hint:
+      'Blir send på nytt etter eitt sekund. Om det òg mislukkast, held sekvensen fram.',
+    fail_retry_state:
+      'Blir send på nytt berre når tilstanden til eininga viser at ho ikkje skifta.',
+    fail_retry_never:
+      'Huben sender ikkje denne kommandoen to gonger, fordi det kan gjere skade: sekvensen held fram.',
+    fail_abort_hint:
+      'Resten av stega blir ikkje sende, og huben blir verande i aktiviteten han var i.',
+    fail_abort_background:
+      'Resten av stega i bakgrunnen blir ikkje sende, unntatt dei som slår ei eining på eller av.',
+    fail_ask_hint:
+      'Appen kan ikkje spørje enno: utan svar held sekvensen fram, etter høgst eitt minutt.',
+    fail_late:
+      'Eit avslag som kjem etter steget, blir ikkje oppdaga, med mindre steget er ferdig «Når eininga stadfestar han».',
+    rule_acked: 'Ventar på stadfesting',
+    rule_verified: 'Ventar på tilstanden til eininga',
+    rule_retry: 'Blir send på nytt om det mislukkast',
+    rule_ask: 'Spør om det mislukkast',
+    rule_abort: 'Stoppar om det mislukkast',
     step_up: 'Flytt steg {position} opp',
     step_down: 'Flytt steg {position} ned',
     step_delete: 'Slett steg {position}',
@@ -2404,6 +2438,8 @@ const nn: Catalog = {
     problem_step_command_unknown: '{sequence}, steg {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, steg {step}: {device} er ikkje ei av einingane i aktiviteten, så huben slår ho ikkje på.',
+    problem_step_unconfirmed:
+      '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',

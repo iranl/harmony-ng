@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useCatalogForTests } from '../../lib/i18n/index.svelte';
 import { pseudoCatalog } from '../../lib/i18n/pseudo';
-import type { Activity, Device } from '../../lib/services/types';
+import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
   movie,
   powerOffEntry,
@@ -79,6 +79,46 @@ describe('TransitionSimulator', () => {
       '5. Start tail of Watch TV Send Play to Receiver at 2.4 s (2,400 ms) Deferred',
       '6. Start tail of Watch TV Send PowerOn to Receiver at 2.6 s (2,550 ms) Deferred',
     ]);
+  });
+
+  it('shows the rules of a step on a Hub that has them, and that a wait takes longer', async () => {
+    const start = (watchTv.startSequence as ActivityStep[]).slice(0, 3);
+    const enter = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const ruled: Activity = {
+      ...watchTv,
+      startSequence: [
+        { ...start[0]!, on_fail: 'retry' },
+        { ...enter, complete: 'acked', on_fail: 'abort' },
+        { type: 'Switched' },
+        { ...enter, complete: 'acked' },
+      ],
+    };
+    const { pick, rerender } = open([ruled, movie]);
+    await pick('Movie', 'Watch TV');
+    expect(screen.queryByText(/if it fails/)).toBeNull();
+    expect(screen.queryByText(/can take longer than shown/)).toBeNull();
+
+    await rerender({ rules: true });
+    const [main, background] = lists();
+    expect(rowsOf(main!)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/PowerOn to TV .* Sent again if it fails Command$/),
+        expect.stringMatching(/KEY_ENTER .* Waits for confirmation · Stops if it fails Command$/),
+      ]),
+    );
+    expect(rowsOf(background!).at(-1)).toMatch(/ Waits for confirmation Deferred$/);
+    expect(
+      screen.getByText('Steps that wait for confirmation can take longer than shown.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says that a step waiting for the device’s state takes longer', async () => {
+    const step = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const verified = { ...step, complete: 'verified', verify: { condition: 'on' } };
+    const { pick, rerender } = open([{ ...watchTv, startSequence: [verified] }, movie]);
+    await rerender({ rules: true });
+    await pick('Movie', 'Watch TV');
+    expect(screen.getByText(/can take longer than shown/)).toBeInTheDocument();
   });
 
   it('announces the summary only', async () => {

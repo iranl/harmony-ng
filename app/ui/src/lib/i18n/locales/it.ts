@@ -90,6 +90,7 @@ const it: Catalog = {
     },
     switched_at: 'Cambiata a {sec} s ({ms} ms)',
     end_at: 'Tutto inviato a {sec} s ({ms} ms)',
+    waits: 'I passi che attendono una conferma possono durare più di quanto indicato.',
     phase_exit: 'Esci da {name}',
     phase_power_off: 'Spegni {name}',
     phase_power_on: 'Accendi {name}',
@@ -2392,6 +2393,38 @@ const it: Catalog = {
     delay_ms: 'Attesa (ms)',
     switched_note:
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
+    rules: 'Quando è concluso e cosa fare se non riesce',
+    done_when: 'Il passo è concluso',
+    done_sent: 'Appena il comando è inviato',
+    done_acked: 'Quando il dispositivo lo conferma',
+    done_verified: 'Quando lo stato del dispositivo lo mostra',
+    done_acked_hint:
+      'Il passo successivo attende la risposta, al massimo 20 secondi. Senza risposta la sequenza continua.',
+    done_acked_never: 'Nulla conferma questo comando: scegli «Appena il comando è inviato».',
+    done_no_answer: 'Nulla conferma questo comando: l’Hub sa solo se è riuscito a inviarlo.',
+    if_it_fails: 'Se non riesce',
+    fail_go_on: 'Continua con il passo successivo',
+    fail_retry: 'Invialo ancora una volta',
+    fail_abort: 'Fermati lì',
+    fail_ask: 'Chiedimi',
+    fail_retry_hint:
+      'Inviato di nuovo dopo un secondo. Se non riesce neanche così, la sequenza continua.',
+    fail_retry_state:
+      'Inviato di nuovo solo se lo stato del dispositivo mostra che non è cambiato.',
+    fail_retry_never:
+      'L’Hub non invia questo comando due volte, perché potrebbe essere dannoso: la sequenza continua.',
+    fail_abort_hint: 'I passi rimasti non vengono inviati e l’Hub resta nell’attività in cui era.',
+    fail_abort_background:
+      'I passi rimasti in background non vengono inviati, tranne quelli che accendono o spengono un dispositivo.',
+    fail_ask_hint:
+      'L’app non può ancora chiedere: senza risposta la sequenza continua, dopo un minuto al massimo.',
+    fail_late:
+      'Un rifiuto che arriva dopo il passo non viene notato, a meno che il passo sia concluso «Quando il dispositivo lo conferma».',
+    rule_acked: 'Attende la conferma',
+    rule_verified: 'Attende lo stato del dispositivo',
+    rule_retry: 'Reinviato se non riesce',
+    rule_ask: 'Chiede se non riesce',
+    rule_abort: 'Si ferma se non riesce',
     step_up: 'Sposta su il passo {position}',
     step_down: 'Sposta giù il passo {position}',
     step_delete: 'Elimina il passo {position}',
@@ -2411,6 +2444,8 @@ const it: Catalog = {
     problem_step_command_unknown: '{sequence}, passo {step}: {device} non ha il comando {command}.',
     problem_step_device_outside:
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
+    problem_step_unconfirmed:
+      '{sequence}, passo {step}: nulla conferma {command}. Scegli «Appena il comando è inviato».',
     problem_input_twice: '{sequence}, passo {step}: {device} cambia di nuovo ingresso ({command}).',
     problem_switched_twice: '{sequence}, passo {step}: conta solo il primo punto Switched.',
     save_failed: 'L’Hub non ha salvato l’attività: {reason}',

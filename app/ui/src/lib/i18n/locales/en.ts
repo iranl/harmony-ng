@@ -101,6 +101,7 @@ const en = {
     },
     switched_at: 'Switched at {sec} s ({ms} ms)',
     end_at: 'All sent at {sec} s ({ms} ms)',
+    waits: 'Steps that wait for confirmation can take longer than shown.',
     phase_exit: 'Exit {name}',
     phase_power_off: 'Power off {name}',
     phase_power_on: 'Power on {name}',
@@ -2355,6 +2356,36 @@ const en = {
     wait_after: 'Wait after (ms)',
     delay_ms: 'Wait (ms)',
     switched_note: 'The activity counts as started here; the steps after it run in the background.',
+    rules: 'When it is done, and if it fails',
+    done_when: 'The step is done',
+    done_sent: 'Once the command is sent',
+    done_acked: 'Once the device confirms it',
+    done_verified: 'Once the device’s state shows it',
+    done_acked_hint:
+      'The next step waits for the answer, 20 seconds at most. Without an answer the sequence goes on.',
+    done_acked_never: 'Nothing confirms this command: choose “Once the command is sent”.',
+    done_no_answer: 'Nothing confirms this command: the Hub only knows whether it could send it.',
+    if_it_fails: 'If it fails',
+    fail_go_on: 'Go on with the next step',
+    fail_retry: 'Send it once more',
+    fail_abort: 'Stop there',
+    fail_ask: 'Ask me',
+    fail_retry_hint: 'Sent again after a second. If that fails too, the sequence goes on.',
+    fail_retry_state: 'Sent again only when the device’s state shows that it did not switch.',
+    fail_retry_never:
+      'The Hub does not send this command twice, as that could do harm: the sequence goes on.',
+    fail_abort_hint: 'The steps left are not sent, and the Hub stays in the activity it was in.',
+    fail_abort_background:
+      'The background steps left are not sent, except those that turn a device on or off.',
+    fail_ask_hint:
+      'The app cannot ask yet: without an answer the sequence goes on, after a minute at most.',
+    fail_late:
+      'A refusal that comes after the step is not noticed, unless the step is done “Once the device confirms it”.',
+    rule_acked: 'Waits for confirmation',
+    rule_verified: 'Waits for the device’s state',
+    rule_retry: 'Sent again if it fails',
+    rule_ask: 'Asks if it fails',
+    rule_abort: 'Stops if it fails',
     step_up: 'Move step {position} up',
     step_down: 'Move step {position} down',
     step_delete: 'Delete step {position}',
@@ -2373,6 +2404,8 @@ const en = {
     problem_step_command_unknown: '{sequence}, step {step}: {device} has no command {command}.',
     problem_step_device_outside:
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
+    problem_step_unconfirmed:
+      '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',
