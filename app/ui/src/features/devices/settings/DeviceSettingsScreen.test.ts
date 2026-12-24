@@ -400,7 +400,8 @@ describe('DeviceSettingsScreen', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Home Assistant reports it' }));
     const name = screen.getByRole('textbox', { name: /^Input name/ });
     await userEvent.clear(name);
-    await userEvent.type(name, 'New');
+    // The save trims the name, so the step has to wait for the trimmed one.
+    await userEvent.type(name, 'New ');
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'The step is done' }),
       'verified',
@@ -413,6 +414,7 @@ describe('DeviceSettingsScreen', () => {
       '/api/device-save',
       expect.objectContaining({
         stateSource: 'ha',
+        inputs: [{ name: 'New', command: 'PowerOn' }],
         powerOffSequence: [
           { ...off[0], complete: 'verified', verify: { condition: 'input=New' } },
           off[1],
