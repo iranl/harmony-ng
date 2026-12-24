@@ -46,6 +46,8 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n);
 void orch_build_set_early(const orch_warm_t *early, size_t n);
 /* How many devices the array lists now, with those the builder added */
 size_t orch_build_warm_count(void);
+/* 1 when the last orch_build_steps() had steps that did not fit: they are not in the plan */
+int orch_build_cut(void);
 
 /* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
  * transition that runs, or from the tail of the last one, which is not sent. It goes from the

@@ -90,6 +90,7 @@ static void expect_at(int line, const char *want) {
 #define EXPECT(want) expect_at(__LINE__, want)
 
 static char s_read[512]; /* the "read" of the last decided If step */
+static char s_waits[32]; /* the device that the last waiting one names, for the remotes */
 static void on_progress(const char *activity, orch_state_t state, int step, int total, const char *desc, int step_error,
                         int failed, void *user) {
     const orch_frame_t *f = orch_progress_frame();
@@ -101,7 +102,10 @@ static void on_progress(const char *activity, orch_state_t state, int step, int 
         free(read);
         note("#%d/%d %s %s", step, total, f->condition, f->branch);
     } else if (strcmp(f->result, "not_taken") == 0) note("#%d-%d %s left out", step, f->last_step, f->branch);
-    else if (strcmp(f->result, "waiting") == 0 && strstr(desc, ": If")) note("#%d/%d waits", step, total);
+    else if (strcmp(f->result, "waiting") == 0 && strstr(desc, ": If")) {
+        snprintf(s_waits, sizeof(s_waits), "%s", f->device);
+        note("#%d/%d waits", step, total);
+    }
 }
 
 /* ---- the senders: no time passes ---- */
@@ -212,9 +216,14 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 
 /* ---- the configuration ---- */
 
-/* tv, amp and late have a power (a power step takes 250 ms; only late warms up), key has none: its commands are
- * what most branches do. menu has an input menu and one input with a command. */
+/* tv, amp, late, slow and flip have a power (a power step takes 250 ms; the last three warm up; the power off of
+ * slow is verified; flip has only a toggle, and a lamp that goes off after it), key has none: its commands are what most branches do. menu has an input
+ * menu and one input with a command, menu2 the same with a command that is refused. box wakes by its key Up. */
 #define CMD(name) "{\"name\":\"" name "\",\"raw\":\"F9470P0230S0230P0230S9999\",\"port\":7}"
+#define MENU(id, cmd) DEV(id, "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("Source") "," CMD("Down") "," CMD("Up") "," CMD("Select") "," CMD(cmd) "]," \
+        "\"inputs\":[{\"name\":\"TV\"},{\"name\":\"Hdmi1\"},{\"name\":\"Hdmi2\"},{\"name\":\"Hdmi3\",\"command\":\"" cmd "\"}]," \
+        "\"inputSwitching\":{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"previous\":\"Up\",\"confirm\":\"Select\"," \
+        "\"menuDelayMs\":100,\"stepDelayMs\":100}")
 #define DEV(id, rest) "{\"id\":\"" id "\",\"name\":\"" id "\",\"type\":\"Television\",\"powerOnDelay\":0,\"interDeviceDelay\":0," \
                       "\"interKeyDelay\":0," rest "}"
 static const char k_devices[] = "{\"devices\":["
@@ -222,13 +231,19 @@ static const char k_devices[] = "{\"devices\":["
         "],\"inputs\":[{\"name\":\"Hdmi1\",\"command\":\"Hdmi1\"},{\"name\":\"Hdmi2\",\"command\":\"Hdmi2\"}]") ","
     DEV("amp", "\"commands\":[" CMD("PowerOn") "," CMD("PowerOff") "," CMD("Cd") "," CMD("Vol") "]") ","
     "{\"id\":\"late\",\"name\":\"late\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerOn") "," CMD("PowerOff") "]},"
-    DEV("box", "\"bdaddr\":\"box\",\"isPowerAlwaysOn\":true,\"commands\":[" CMD("Up") "]") ","
+    DEV("box", "\"bdaddr\":\"box\",\"isPowerAlwaysOn\":true,\"powerOnSequence\":[{\"type\":\"Command\",\"command\":\"Up\"}],\"commands\":["
+        CMD("Up") "," CMD("Down") ",{\"name\":\"Rise\",\"class\":\"wake\",\"raw\":\"F9470P0230S0230P0230S9999\",\"port\":7},"
+        "{\"name\":\"UpMacro\",\"transport\":\"macro\",\"macroSteps\":[{\"command\":\"Down\"},{\"command\":\"Up\"}]},"
+        "{\"name\":\"RiseMacro\",\"transport\":\"macro\",\"macroSteps\":[{\"command\":\"Rise\"}]}]") ","
     DEV("key", "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("A") "," CMD("B") "," CMD("C") "," CMD("D") "," CMD("E") "," CMD("F") "," CMD("Refused") ","
         "{\"name\":\"Twice\",\"transport\":\"macro\",\"macroSteps\":[{\"command\":\"E\"},{\"delay\":100},{\"command\":\"F\"}]}]") ","
-    DEV("menu", "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("Source") "," CMD("Down") "," CMD("Up") "," CMD("Select") "," CMD("Hdmi3") "],"
-        "\"inputs\":[{\"name\":\"TV\"},{\"name\":\"Hdmi1\"},{\"name\":\"Hdmi2\"},{\"name\":\"Hdmi3\",\"command\":\"Hdmi3\"}],"
-        "\"inputSwitching\":{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"previous\":\"Up\",\"confirm\":\"Select\","
-        "\"menuDelayMs\":100,\"stepDelayMs\":100}")
+    MENU("menu", "Hdmi3") "," MENU("menu2", "RefusedHdmi3") ","
+    "{\"id\":\"slow\",\"name\":\"slow\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerOn") "," CMD("PowerOff") "],"
+        "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerOff\",\"delay\":100,\"complete\":\"verified\","
+        "\"verify\":{\"condition\":\"off\",\"timeout_ms\":5000}}]},"
+    "{\"id\":\"flip\",\"name\":\"flip\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "," CMD("AckedLamp") "],"
+        "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerToggle\",\"delay\":100},"
+        "{\"type\":\"Command\",\"command\":\"AckedLamp\",\"delay\":100,\"complete\":\"acked\"}]}"
     "]}";
 
 #define S(dev, cmd) "{\"type\":\"Command\",\"deviceId\":\"" dev "\",\"command\":\"" cmd "\",\"delay\":100}"
@@ -462,6 +477,48 @@ static void c_retry(void) {
     EXPECT("3600 #2/5 false else\n3600 #3-3 then left out\n3600 key D\n");
 }
 
+/* The snapshot that a cancelled or a failed transition left is used for 5 minutes after its end, then a new one is
+ * taken. How long a transition that is taken over has run does not matter. */
+static void c_retry_late(void) {
+    static const char acts[] = ACT("a", "\"tv\"", WAIT(400000) "," S("key", "Refused") "," IF(ON("tv", START), "else", S("key", "A"), S("key", "B")), "", "") ","
+        ACT("b", "\"tv\"", IF(ON("tv", START), "else", S("key", "C"), S("key", "D")), "", "") ","
+        ACT("c", "\"tv\"", WAIT(1000) ",{\"type\":\"Command\",\"deviceId\":\"key\",\"command\":\"Refused\",\"on_fail\":\"abort\"}", "", "");
+    for (int fails = 0; fails < 2; fails++) {
+        for (int late = 0; late < 2; late++) {
+            begin(acts, "-1");
+            s_ndev = 0;
+            s_now_ms = T0_MS;
+            dev_says("tv", 0, "");
+            go(fails ? "c" : "a");
+            if (!fails) run_to(1250);
+            else run_out();
+            const uint64_t end = s_now_ms;
+            if (!fails) orch_cancel();
+            else CHECK(end - T0_MS >= 1250 && end - T0_MS <= 1270);
+            dev_says("tv", 1, "");
+            s_log_len = 0;
+            /* a failed one ended in the pass at 1250 */
+            s_now_ms = (fails ? T0_MS + 1250 : end) + 300000 + (uint64_t)late;
+            go("b");
+            run_out();
+            CHECK(strstr(s_log, late ? "true then" : "false else"));
+            CHECK(strstr(s_log, late ? "key C" : "key D"));
+            s_log_len = 0;
+        }
+    }
+    begin(acts, "-1");
+    s_ndev = 0;
+    s_now_ms = T0_MS;
+    dev_says("tv", 0, "");
+    go("a");
+    run_to(1000);
+    dev_says("tv", 1, "");
+    run_to(399000);
+    go("b");
+    run_out();
+    CHECK(strstr(s_log, "false else"));
+}
+
 /* a switch, a cancel and a power off while the machine waits at an If step: nothing of its sequence follows */
 static const char k_wait[] = ACT("a", "\"tv\"", IF(ON("key", ",\"wait_ms\":20000"), "then", S("key", "A"), S("key", "B")) "," S("key", "C"), S("key", "D"), "") ","
                              ACT("b", "\"tv\"", S("key", "E"), "", "");
@@ -557,6 +614,64 @@ static void c_tail_off(void) {
         else EXPECT("0 late PowerOn\n200 late PowerOff\n700 #3/7 waits\n3500 late PowerOff\n20700 #3/7 unknown else\n20700 #4-4 then left out\n"
                     "20700 key C\n20800 key D\n");
     }
+}
+
+/* So is one whose steps wait for their acknowledgement, on a track of its own; a step of the start's own tail
+ * goes behind the If step, and behind that wait */
+static void c_tail_off_acked(void) {
+    begin(ACT("a", "\"flip\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("tv", ",\"wait_ms\":20000"), "else",
+          S("key", "B"), S("key", "C")) ",{\"type\":\"Command\",\"deviceId\":\"tv\",\"command\":\"AckedMute\",\"delay\":100,\"complete\":\"acked\"},"
+          S("key", "D"), "", ""), "-1");
+    go("a");
+    run_to(200);
+    go("b");
+    run_to(4000);
+    EXPECT("0 flip PowerToggle\n200 tv PowerOn\n450 #5/9 waits\n3500 flip PowerToggle\n3600 flip AckedLamp\n");
+    dev_says("tv", 1, "");
+    run_to(4200);
+    EXPECT("4000 #5/9 true then\n4000 #7-7 else left out\n");
+    orch_step_result(s_acks, "acked", "");
+    run_to(4500);
+    EXPECT("4200 key B\n4300 tv AckedMute\n");
+    orch_step_result(s_acks, "acked", "");
+    run_out();
+    EXPECT("4500 key D\n");
+    /* acknowledged while the If step still waits: the steps behind that one do not move */
+    dev_says("tv", -1, "");
+    go("-1");
+    run_out();
+    s_now_ms = T0_MS;
+    s_log_len = 0;
+    go("a");
+    run_to(200);
+    go("b");
+    run_to(3700);
+    s_log_len = 0;
+    orch_step_result(s_acks, "acked", "");
+    run_to(4000);
+    dev_says("tv", 1, "");
+    run_to(4500);
+    EXPECT("4000 #5/9 true then\n4000 #7-7 else left out\n4000 key B\n4100 tv AckedMute\n");
+}
+
+/* and one that is verified: the state shows it off while the If step waits */
+static void c_tail_off_verified(void) {
+    begin(ACT("a", "\"slow\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("amp", ",\"wait_ms\":20000"), "else",
+          S("key", "B"), S("key", "C")), "", ""), "-1");
+    dev_says("slow", 0, "");
+    go("a");
+    run_to(200);
+    go("b");
+    run_to(500);
+    dev_says("slow", 0, "");
+    run_to(1000);
+    dev_says("slow", -1, "");
+    run_to(4000);
+    dev_says("amp", 0, "");
+    run_to(4500);
+    dev_says("slow", 0, "");
+    run_out();
+    EXPECT("0 slow PowerOn\n200 slow PowerOff\n500 #3/6 waits\n3700 slow PowerOff\n4000 #3/6 false else\n4000 #4-4 then left out\n4500 key C\n");
 }
 
 /* Power Off runs the stop sequence with its If step; what it decides changes nothing of "everything off" */
@@ -692,6 +807,59 @@ static void c_walk(void) {
     CHECK(strcmp(now, "TV") == 0);
 }
 
+/* An activity without an If step: the walk begins at the input that a step before it selects, in the dry run too,
+ * and its numbers do not change on the way. When that step fails, it is worked out again. */
+static void dry_times(const char *activity, char *cmds, size_t len, int *steps, int *ms) {
+    static char text[16384];
+    CHECK(orch_switch_activity(activity, 1, text, sizeof(text)) == 0);
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *st, *arr = cJSON_GetObjectItemCaseSensitive(j, "steps");
+    cmds[0] = '\0';
+    cJSON_ArrayForEach(st, arr) {
+        const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command"));
+        CHECK(!cJSON_GetObjectItemCaseSensitive(st, "notSent"));
+        snprintf(cmds + strlen(cmds), len - strlen(cmds), "%s ", c ? c : "-");
+    }
+    *steps = cJSON_GetArraySize(arr);
+    *ms = cJSON_GetObjectItemCaseSensitive(j, "switchedDurationMs")->valueint;
+    cJSON_Delete(j);
+}
+static int s_total; /* of the first frame of a transition; another one later on fails */
+static void on_total(const char *activity, orch_state_t state, int step, int total, const char *desc, int step_error, int failed,
+                     void *user) {
+    on_progress(activity, state, step, total, desc, step_error, failed, user);
+    if (total && !s_total) s_total = total;
+    if (total && total != s_total) note("total %d", total);
+}
+static void c_walk_planned(void) {
+    char cmds[128];
+    int steps, ms;
+    begin(ACT("a", "\"menu\",\"key\"", S("menu", "Hdmi3") "," S("key", "A"), "", ",\"inputTargets\":{\"menu\":\"Hdmi1\"}") ","
+          ACT("b", "\"menu2\",\"key\"", S("menu2", "RefusedHdmi3") "," S("key", "A"), "", ",\"inputTargets\":{\"menu2\":\"Hdmi1\"}"), "-1");
+    static const char *const from[] = {"TV", "Hdmi1", "Hdmi3", ""}; /* the last: not known */
+    for (int i = 0; i < 4; i++) {
+        s_now_ms = T0_MS;
+        config_input_note("menu", from[i][0] ? sr_input_key(from[i]) : 0);
+        orch_set_progress_callback(on_total, NULL);
+        s_total = 0;
+        dry_times("a", cmds, sizeof(cmds), &steps, &ms);
+        if (strcmp(cmds, "Hdmi3 A Source Down Down Select - ") != 0 || steps != 7 || ms != 600) fail("dry run: %s%d %d", cmds, steps, ms);
+        go("a");
+        run_out();
+        CHECK(s_total == steps);
+        CHECK(!strstr(s_log, "total") && strstr(s_log, "100 key A\n200 menu Source\n300 menu Down\n400 menu Down\n500 menu Select\n"));
+        go("-1");
+        run_out();
+        s_log_len = 0;
+    }
+    s_now_ms = T0_MS;
+    dev_says("menu2", -1, "Hdmi2"); /* it stays there */
+    orch_set_progress_callback(on_progress, NULL);
+    go("b");
+    run_out();
+    EXPECT("0 menu2 RefusedHdmi3 refused\n100 key A\n200 menu2 Source\n300 menu2 Up\n400 menu2 Select\n");
+}
+
 /* Help sends the running activity's start again with the branches its start took, whatever the state says now,
  * without a wait */
 static const char k_help[] = ACT("a", "\"key\"", IF(ON("tv", START), "else", S("key", "A"), S("key", "B")) ","
@@ -730,6 +898,31 @@ static void c_restart_after(void) {
     CHECK(help("a") == 0);
     run_out();
     EXPECT("1000 #1/7 unknown else\n1000 #2-2 then left out\n1000 key B\n1100 #4/7 true then\n1100 #6-6 else left out\n1100 key C\n");
+}
+
+/* Nor is one that a transition left which was cancelled after the restart: Help, its dry run and its list agree */
+static void c_help_left(void) {
+    static char text[8192];
+    orch_toggle_t toggles[4];
+    size_t nt = 0;
+    int kept = 1;
+    begin(ACT("a", "\"key\"", IF("{\"any\":[" ON("tv", START) "," ON("amp", ",\"wait_ms\":500") "]}", "else", S("key", "A"), S("key", "B")), WAIT(1000), "") ","
+          ACT("b", "\"key\"", S("key", "C"), "", ""), "a");
+    dev_says("tv", 1, "");
+    go("b");
+    run_to(500);
+    orch_cancel();
+    s_now_ms = T0_MS + 1000;
+    CHECK(strcmp(orch_get_current_activity(), "a") == 0);
+    CHECK(orch_repair_activity("a", 1, toggles, 4, &nt, NULL, 0, NULL, text, sizeof(text)) == 0);
+    CHECK(strstr(text, "\"takes\":\"else\""));
+    static struct activity_inventory inv;
+    CHECK(load_activity_inventory(&inv) == 0);
+    CHECK(orch_branch_of(&inv, "a", 1, &inv.conds[0], &kept) == STEP_BRANCH_ELSE && !kept);
+    free_activity_inventory(&inv);
+    CHECK(help("a") == 0);
+    run_out(); /* the other device may still become known */
+    EXPECT("1000 #1/4 waits\n1500 #1/4 unknown else\n1500 #2-2 then left out\n1500 key B\n");
 }
 
 /* a condition that was edited since the start is decided again */
@@ -775,6 +968,20 @@ static void c_other_track(void) {
     orch_step_result(s_acks, "acked", "");
     run_out();
     EXPECT("2700 #4/7 unknown else\n2700 #5-5 then left out\n2700 key B\n");
+}
+
+/* The device that a waiting step names is the one it waits for, not the first of its condition */
+static void c_waits_for(void) {
+    begin(ACT("a", "\"key\"", IF("{\"all\":[" ON("key", "") "," ON("amp", ",\"wait_ms\":1000") "," ON("tv", ",\"wait_ms\":3000") "]}", "then", S("key", "A"), ""), "", ""), "-1");
+    dev_says("key", 1, "");
+    go("a");
+    run_to(500);
+    CHECK(strcmp(s_waits, "amp") == 0);
+    run_out();
+    begin(ACT("a", "\"key\"", SWITCHED "," IF("{\"all\":[" ON("key", "") "," ON("tv", ",\"wait_ms\":3000") "]}", "then", S("key", "A"), ""), "", ""), "-1");
+    go("a");
+    run_to(s_now_ms - T0_MS + 500);
+    CHECK(strcmp(s_waits, "tv") == 0);
 }
 
 /* The dry run: the steps flat, numbered over both lists, the branch it would take now, the times with that
@@ -860,6 +1067,40 @@ static void c_off_anyway(void) {
     CHECK(strcmp(orch_get_current_activity(), "-1") == 0);
 }
 
+/* A plan holds 128 steps, of the sequence of the activity left, the powers and the start: what does not fit is not
+ * sent, and then the transition ends with a failed step. Leaving an activity is never refused. */
+static int s_failed;
+static void on_end(const char *activity, orch_state_t state, int step, int total, const char *desc, int step_error, int failed,
+                   void *user) {
+    (void)activity; (void)state; (void)step; (void)total; (void)step_error; (void)user;
+    if (strcmp(desc, "Transition completed") == 0) s_failed = failed;
+}
+static void c_cut(void) {
+    /* 42 macros of three steps in a's stop sequence, 126 steps, and the marker is the last; the tail of c holds 129.
+     * f to e: 125 steps without macros, and an input walk that has more than the two keys left */
+    static char stop[8192], tail[8192], one[2][8192], acts[49152];
+    for (int i = 0; i < 42; i++) snprintf(stop + strlen(stop), sizeof(stop) - strlen(stop), "%s" S("key", "Twice"), i ? "," : "");
+    for (int i = 0; i < 43; i++) snprintf(tail + strlen(tail), sizeof(tail) - strlen(tail), "," S("key", "Twice"));
+    for (int i = 0; i < 125; i++) snprintf(one[i % 2] + strlen(one[i % 2]), sizeof(one[0]) - strlen(one[i % 2]), "%s" S("key", "A"), i > 1 ? "," : "");
+    snprintf(acts, sizeof(acts), "{\"id\":\"a\",\"name\":\"a\",\"type\":\"Custom\",\"deviceIds\":[\"key\"],\"startSequence\":[],\"stopSequence\":[%s]},"
+             ACT("b", "\"key\"", S("key", "A"), "", "") "," ACT("d", "\"key\"", S("key", "A") "," IF(ON("tv", ""), "else", S("key", "B"), S("key", "C")), "", "") ","
+             ACT("e", "\"key\",\"menu\"", "%s", "", ",\"inputTargets\":{\"menu\":\"Hdmi1\"}") "," ACT("f", "\"key\"", "", "%s", "") ","
+             "{\"id\":\"c\",\"name\":\"c\",\"type\":\"Custom\",\"deviceIds\":[\"key\"],\"startSequence\":[{\"type\":\"Switched\"}%s],\"stopSequence\":[]}", stop, one[0], one[1], tail);
+    static const struct { const char *from, *to; int failed; } t[] = {{"a", "b", 0}, {"a", "d", 1}, {"f", "e", 1}, {"-1", "e", 0}, {"a", "-1", 0}, {"-1", "c", 1}, {"-1", "d", 0}};
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        begin(acts, t[i].from);
+        config_input_note("menu", sr_input_key("TV"));
+        orch_set_progress_callback(on_end, NULL);
+        s_failed = -1;
+        s_log_len = 0;
+        go(t[i].to);
+        run_out();
+        if (s_failed != t[i].failed || strcmp(orch_get_current_activity(), t[i].to) != 0)
+            fail("%s to %s: %d failed, in %s", t[i].from, t[i].to, s_failed, orch_get_current_activity());
+        s_log_len = 0;
+    }
+}
+
 /* what a save refuses and only the builder knows */
 static void check_seq(const char *steps, const char *want) {
     char why[256] = "";
@@ -880,6 +1121,12 @@ static void c_save(void) {
     check_seq("[" IF(IS("box", "link_up", ""), "else", S("key", "A"), "") "]", "");
     check_seq("[" IF(IS("tv", "input", ",\"value\":\"Hdmi9\""), "else", S("key", "A"), "") "]", "startSequence[0]: a condition names an input the device does not have");
     check_seq("[" IF("{\"not\":" IS("tv", "input", ",\"value\":\"Hdmi2\"") "}", "else", S("key", "A"), "") "]", "");
+    /* a macro of a branch neither powers nor wakes its device: by the class, or as a key of its power-on sequence */
+    check_seq("[" IF(ON("tv", ""), "else", S("box", "Up"), "") "]", "startSequence[0].then[0]: a power command cannot be in a branch");
+    check_seq("[" IF(ON("tv", ""), "else", S("box", "Rise"), "") "]", "startSequence[0].then[0]: a power command cannot be in a branch");
+    check_seq("[" IF(ON("tv", ""), "else", S("box", "UpMacro"), "") "]", "startSequence[0].then[0]: a power command cannot be in a branch");
+    check_seq("[" IF(ON("tv", ""), "else", S("box", "RiseMacro"), "") "]", "startSequence[0].then[0]: a power command cannot be in a branch");
+    check_seq("[" S("box", "UpMacro") "," IF(ON("tv", ""), "else", S("box", "Down"), "") "]", "");
     for (int i = 0; i < 43; i++) strcat(many, "," S("key", "Twice")); /* three steps each */
     strcat(many, "]");
     check_seq(many, "startSequence: more than 127 steps with those of every branch and macro");
@@ -922,6 +1169,7 @@ int main(int argc, char **argv) {
         {"the start snapshot", c_start},
         {"the snapshot of a power off", c_start_off},
         {"retry", c_retry},
+        {"a late retry", c_retry_late},
         {"a switch during a wait", c_wait_switch},
         {"a cancel during a wait", c_wait_cancel},
         {"a power off during a wait", c_wait_off},
@@ -929,6 +1177,8 @@ int main(int argc, char **argv) {
         {"on a tail", c_tail},
         {"a switch during a tail's wait", c_tail_switch},
         {"a power off on the tail", c_tail_off},
+        {"an acked power off on the tail", c_tail_off_acked},
+        {"a verified power off on the tail", c_tail_off_verified},
         {"in a stop sequence", c_stop},
         {"a power off after a short branch", c_stop_early},
         {"stop taken over", c_stop_takeover},
@@ -937,15 +1187,19 @@ int main(int argc, char **argv) {
         {"estimate", c_estimate},
         {"the estimate after a wait", c_estimate_wait},
         {"input walk", c_walk},
+        {"input walk without If", c_walk_planned},
         {"Help", c_help},
         {"a start before a restart", c_restart_before},
         {"Help after the restart", c_restart_after},
+        {"Help after a cancelled switch", c_help_left},
         {"Help after an edit", c_help_edited},
         {"Help with a tail", c_help_tail},
         {"the other track", c_other_track},
+        {"the device waited for", c_waits_for},
         {"dry run", c_dry_run},
         {"unknown step", c_unknown_step},
         {"power off anyway", c_off_anyway},
+        {"a plan that is cut", c_cut},
         {"save", c_save},
         {"load", c_load},
     };

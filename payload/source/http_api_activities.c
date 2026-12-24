@@ -534,7 +534,7 @@ static void help_branches(const struct activity_inventory *inv, const struct act
         if (!st->cond || (st->parent && took[st->parent - 1] != st->branch)) continue;
         const step_cond_t *c = &inv->conds[st->cond - 1];
         int kept = 0;
-        took[k] = (uint8_t)orch_branch_of(act->id, k + 1, c, &kept);
+        took[k] = (uint8_t)orch_branch_of(inv, act->id, k + 1, c, &kept);
         cJSON *o = list ? cJSON_CreateObject() : NULL;
         if (!o) continue;
         cJSON_AddItemToArray(list, o);

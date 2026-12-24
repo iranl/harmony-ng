@@ -79,6 +79,8 @@ typedef struct {
     uint8_t power_toggle; /* a toggle, not a discrete power command */
     uint8_t off_again; /* the second send of a power off that went out while the device was starting
                         * (off_again_steps() in orchestrator_queue.c): the device counts as off already */
+    uint8_t held; /* a tail step of a power off that waits for the end of its device's warm-up, off_again
+                   * too: not part of the start's sequence, so an If step there does not hold it up */
     uint32_t ready_ms;
     uint16_t stop_idx; /* a step of the leaving activity's stop sequence: its place there, from 1 */
     /* the step contract (docs/ACTIVITY_FSM_DESIGN.md 4): STEP_COMPLETE_*, STEP_ON_FAIL_*
@@ -111,11 +113,13 @@ typedef struct {
     uint8_t level;     /* in how many If steps not decided yet the step is */
     uint8_t branch;    /* STEP_BRANCH_*: in which branch of the innermost one */
     uint8_t not_taken;
+    uint8_t if_leaf;   /* STEP_ACT_IF that waits: the leaf of cond that it waits for */
     uint8_t if_nr;     /* STEP_ACT_IF: its place in its sequence (struct activity_step), from 1 */
     uint32_t branch_ms[2]; /* on a tail: how long its then and its else steps take, without those of If steps in them */
-    /* the first step of an input walk whose place a step before it can change: the input it goes to
-     * (sr_input_key()), for the machine to work the walk out again when it gets there */
-    uint32_t late_input;
+    /* the first step of an input walk whose begin a step before it can change: the input it goes to, and the one
+     * it is planned from (sr_input_key(); 0: that is not known before the step is reached). The machine works the
+     * walk out again when the device is on another one then. */
+    uint32_t late_input, late_from;
 } orch_step_t;
 
 /* orch_step_t.skip: the step is left out when the device state shows its result */
@@ -287,8 +291,10 @@ void orch_sequence_problem(const char *activity_id, char *why, size_t len);
 
 /* The branch an If step of an activity's start sequence took, for Help's list: nr is its place in the
  * sequence (struct activity_step.parent), cond its condition. The branch the running activity took, or, when
- * the Hub has not decided it since it started, the one that Help would take now (*kept 0). */
-int orch_branch_of(const char *activity_id, int nr, const step_cond_t *cond, int *kept);
+ * the Hub has not decided it since it started, the one that Help would take now (*kept 0). acts: the activities, loaded
+ * by the caller (the machine waits meanwhile). */
+struct activity_inventory;
+int orch_branch_of(const struct activity_inventory *acts, const char *activity_id, int nr, const step_cond_t *cond, int *kept);
 
 /* Copies the activity id that waits for the next step boundary into buf; returns 1 when there
  * is one, 0 when the queue is empty (buf is then ""). */

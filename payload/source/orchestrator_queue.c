@@ -100,10 +100,19 @@ static int entering_targets_device(const struct activity_item *entering_act, con
     return 0;
 }
 
+/* The plan that is built has lost a step (orch_build_cut()) */
+static int s_cut;
+static int has_room(size_t count, size_t max) {
+    if (count < max) return 1;
+    s_cut = 1;
+    return 0;
+}
+int orch_build_cut(void) { return s_cut; }
+
 /* The step that closes a departing device's Bluetooth link (see section 2 below) */
 static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, const struct ir_device *dev,
                                  uint32_t *t_sim) {
-    if (*count >= max) return;
+    if (!has_room(*count, max)) return;
     orch_step_t *s = &steps[*count];
     memset(s, 0, sizeof(*s));
     s->type = STEP_ACT_BTHID;
@@ -201,7 +210,7 @@ static void append_device_power(orch_step_t *main_steps, size_t *count, size_t m
     int seq_count = on ? dev->power_on_count : dev->power_off_count;
     const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
     if (seq_count > 0 && seq) {
-        for (int k = 0; k < seq_count && main_count < max_main; k++) {
+        for (int k = 0; k < seq_count && has_room(main_count, max_main); k++) {
             const struct activity_step *st = &seq[k];
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
             if (strcasecmp(st->type, "Delay") == 0) {
@@ -237,7 +246,7 @@ static void append_device_power(orch_step_t *main_steps, size_t *count, size_t m
         const struct ir_command *pc = power_cmd(dev, on);
         const char *cmd_name = pc ? pc->name : NULL;
         const char *cmd_id = pc ? pc->id : NULL;
-        if (cmd_name && main_count < max_main) {
+        if (cmd_name && has_room(main_count, max_main)) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
             main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
             strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
@@ -414,12 +423,26 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
     return rc;
 }
 
-static int append_inputs(const struct activity_item *act, const struct ir_inventory *ir,
-                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
-    if (!act || !act->input_count) return 0;
-    int rc = 0;
+/* The name of the device's input with this key, NULL: none. config_store_lock() held. */
+static const char *input_of_key(const char *id, uint32_t key) {
+    unsigned revision;
+    int pos;
+    const cJSON *inputs = NULL, *e;
+    if (!key) return NULL;
+    (void)config_input_profile(id, &revision, &pos, &inputs);
+    cJSON_ArrayForEach(e, inputs) {
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+        if (name && sr_input_key(name) == key) return name;
+    }
+    return NULL;
+}
+
+/* A walk that does not fit is left out whole, and the ones after it */
+static void append_inputs(const struct activity_item *act, const struct ir_inventory *ir,
+                          orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
+    if (!act || !act->input_count) return;
     config_store_lock();
-    for (int i = 0; i < act->input_count && !rc; i++) {
+    for (int i = 0; i < act->input_count; i++) {
         const char *id = act->input_targets[i].id;
         int j = 0;
         while (j < act->device_count && strcmp(act->device_ids[j], id)) j++;
@@ -428,12 +451,22 @@ static int append_inputs(const struct activity_item *act, const struct ir_invent
         for (j = 0; j < ir->device_count; j++)
             if (!strcmp(ir->devices[j].id, id)) { dev = &ir->devices[j]; break; }
         const size_t first = *count;
-        rc = append_input(dev, id, act->input_targets[i].name, NULL, steps, max, count, elapsed);
-        int moved = 0; /* a step before it selects an input of the device: the walk can begin elsewhere */
-        for (size_t k = 0; k < first && !moved; k++) moved = steps[k].input_key && strcmp(steps[k].device_id, id) == 0;
-        if (rc || !dev || !moved || (*count > first && steps[first].always)) continue;
+        /* a step before it selects an input of the device: the walk begins there, unless that step fails or its
+         * branch does not run */
+        int moved = 0;
+        uint32_t from = 0;
+        for (size_t k = 0; k < first; k++) {
+            if (!steps[k].input_key || strcmp(steps[k].device_id, id) != 0) continue;
+            moved = 1;
+            if (!steps[k].level) from = steps[k].input_key;
+        }
+        if (append_input(dev, id, act->input_targets[i].name, input_of_key(id, from), steps, max, count, elapsed)) {
+            s_cut = 1;
+            break;
+        }
+        if (!dev || !moved || (*count > first && steps[first].always)) continue;
         if (*count == first) {
-            if (*count >= max) return config_store_unlock(), -1;
+            if (!has_room(*count, max)) break;
             orch_step_t *s = &steps[(*count)++];
             memset(s, 0, sizeof(*s));
             s->type = STEP_ACT_INPUT_STAYS;
@@ -441,9 +474,9 @@ static int append_inputs(const struct activity_item *act, const struct ir_invent
             snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s", act->input_targets[i].name, dev->name);
         }
         steps[first].late_input = sr_input_key(act->input_targets[i].name);
+        steps[first].late_from = from;
     }
     config_store_unlock();
-    return rc;
 }
 
 static orch_warm_t *s_warm; /* the caller's, with room for ORCH_WARM_MAX */
@@ -605,7 +638,7 @@ static int retry_rule(const struct ir_inventory *inv, const orch_step_t *s);
 /* The steps that go out for in: the macro's steps when its command is a device macro (at most
  * room of them, a warning when they do not all fit), else in itself. Returns the count written. */
 static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in, orch_step_t *out, size_t room) {
-    if (room == 0) return 0;
+    if (!has_room(0, room)) return 0;
     hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
     int n = 0;
     if (in->type == STEP_ACT_DEVICE_CMD && in->device_id[0] && (in->command_id[0] || in->command_name[0])) {
@@ -624,6 +657,7 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         printf("[!] Orch: macro %s of device %s has %d steps, room for %zu: the rest are not sent\n",
                in->command_name, in->device_id, n, room);
         n = (int)room;
+        s_cut = 1;
     }
     uint16_t group = next_macro_group();
     uint32_t gap = macro_key_gap(inv, in->device_id);
@@ -638,6 +672,7 @@ static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in,
         o->start_part = in->start_part;
         o->level = in->level;
         o->branch = in->branch;
+        o->held = in->held;
         /* the state shows the result of the whole macro: after its last command */
         o->complete = in->complete == STEP_COMPLETE_VERIFIED ? STEP_COMPLETE_SENT : in->complete;
         o->on_fail = in->on_fail;
@@ -734,7 +769,7 @@ static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *b
     size_t open[STEP_IF_LEVELS + 1] = {0};         /* the If (in out) that the steps of the next level are in */
     int in_branch[STEP_IF_LEVELS + 1] = {0};       /* and the branch they are in */
     size_t n = 0;
-    for (size_t i = 0; i < count && n < max; i++) {
+    for (size_t i = 0; i < count && has_room(n, max); i++) {
         int a = bg[i].anchor_step == 1 ? 1 : 4, lv = bg[i].step.level, br = bg[i].step.branch;
         if (lv && in_branch[lv - 1] != br) { /* a branch begins where its If is */
             in_branch[lv - 1] = br;
@@ -870,6 +905,7 @@ static int hold_power_off(orch_step_t *steps, size_t from, size_t *count, uint32
             orch_bg_step_t *b = &bg[(*bg_count)++];
             memset(b, 0, sizeof(*b));
             b->step = steps[i];
+            b->step.held = 1;
             b->relative_offset_ms = offset;
             b->target_time_ms = rest;
             b->anchor_step = 4;
@@ -914,7 +950,7 @@ static void off_again_steps(const struct ir_inventory *inv, const struct activit
                             const struct activity_item *entering_devs, const orch_step_t *steps, size_t count,
                             uint32_t stop_ms, uint32_t switched_ms, orch_bg_step_t *bg, size_t *bg_count,
                             size_t max_bg) {
-    for (size_t i = 0; bg && i < s_warm_n + s_early_n && *bg_count < max_bg; i++) {
+    for (size_t i = 0; bg && i < s_warm_n + s_early_n; i++) {
         const orch_warm_t *h = i < s_warm_n ? &s_warm[i] : &s_early[i - s_warm_n];
         if (i >= s_warm_n && hint_any(h->device_id)) continue; /* it had its turn */
         const uint32_t rest = h->off ? h->rest_ms : off_rest(h->device_id, h);
@@ -923,11 +959,12 @@ static void off_again_steps(const struct ir_inventory *inv, const struct activit
         if (!dev || dev->is_power_always_on || dev->power_on_delay <= 0 || act_has(entering_devs, dev->id) || start_uses(inv, entering_act, dev->id) ||
             hw_device_bt_host(dev->id, bt_host, sizeof(bt_host))) continue;
         if (!h->off && !off_too_early(steps, count, bg, *bg_count, stop_ms, switched_ms, dev->id, rest)) continue;
+        if (!has_room(*bg_count, max_bg)) return;
         orch_bg_step_t *b = &bg[*bg_count];
         memset(b, 0, sizeof(*b));
         if (!discrete_off_step(inv, dev, &b->step) || !unconfirmed(&b->step)) continue;
         set_power(inv, &b->step, dev->id, ORCH_DIR_OFF, 0);
-        b->step.off_again = 1;
+        b->step.off_again = b->step.held = 1;
         b->relative_offset_ms = rest > switched_ms ? rest - switched_ms : 0;
         b->anchor_step = 4;
         (*bg_count)++;
@@ -1006,20 +1043,28 @@ static void set_retry_rule(const struct ir_inventory *inv, orch_step_t *s) {
     if (s->on_fail == STEP_ON_FAIL_RETRY) s->retry = (uint8_t)retry_rule(inv, s);
 }
 
-/* A command of a branch that switches the device's power. A save refuses it (orch_sequence_check()); one
- * whose class or macro changed after that is left out: whether it goes out would depend on the condition, and
+/* The device's command switches its power, or wakes it: by its class, or as a key of its power-on sequence */
+static int powers(const struct ir_inventory *inv, const char *dev_id, const char *name) {
+    const struct ir_device *dev = inv_device(inv, dev_id);
+    const struct ir_command *c = dev_command(dev, name);
+    return name[0] && (cmd_is_power(inv, dev_id, name, 1) || cmd_is_power(inv, dev_id, name, 0) ||
+                       (c && strcmp(c->cls, "wake") == 0) || (dev && is_wake_key(inv, dev, name)));
+}
+
+/* A command of a branch that switches the device's power or wakes it. A save refuses it (orch_sequence_check());
+ * one whose class or macro changed after that is left out: whether it goes out would depend on the condition, and
  * the list of the devices that are on does not (design 4.1). */
 static int branch_power(const struct ir_inventory *inv, const char *dev_id, const char *command_id, const char *command,
                         const char *transport, const char *plugin, int *macro_steps) {
     if (macro_steps) *macro_steps = 0;
     if (!dev_id[0] || (!command[0] && !command_id[0])) return 0;
-    int power = command[0] && (cmd_is_power(inv, dev_id, command, 1) || cmd_is_power(inv, dev_id, command, 0));
+    int power = powers(inv, dev_id, command);
     hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
     cJSON *cmd = hw_device_command_copy_ref(dev_id, 0, command_id[0] ? command_id : NULL, command[0] ? command : NULL,
                                             transport[0] ? transport : NULL, plugin[0] ? plugin : NULL);
     /* by its id it can have another name by now */
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
-    if (name && !power) power = cmd_is_power(inv, dev_id, name, 1) || cmd_is_power(inv, dev_id, name, 0);
+    if (name && !power) power = powers(inv, dev_id, name);
     int n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);
     cJSON_Delete(cmd);
     const struct ir_device *dev = inv_device(inv, dev_id);
@@ -1027,7 +1072,7 @@ static int branch_power(const struct ir_inventory *inv, const char *dev_id, cons
         const char *c = ms[k].command;
         for (int j = 0; dev && !ms[k].is_delay && ms[k].command_id[0] && j < dev->command_count; j++)
             if (strcmp(dev->commands[j].id, ms[k].command_id) == 0) c = dev->commands[j].name;
-        power = !ms[k].is_delay && (cmd_is_power(inv, dev_id, c, 1) || cmd_is_power(inv, dev_id, c, 0));
+        power = !ms[k].is_delay && powers(inv, dev_id, c);
     }
     if (macro_steps && n > 0) *macro_steps = n;
     return power;
@@ -1094,7 +1139,7 @@ static void append_tail(const seq_build_t *q, int first, const char *prefix, int
         place[k] = -1;
         if (strcasecmp(st->type, "Delay") == 0) {
             *at += st->delay_ms ? (uint32_t)st->delay_ms : 50;
-        } else if (bg && *bg_count < max_bg) {
+        } else if (bg && has_room(*bg_count, max_bg)) {
             orch_bg_step_t *b = &bg[*bg_count];
             memset(b, 0, sizeof(*b));
             if (!seq_step(q, k, prefix, main, main_count, &b->step)) continue;
@@ -1134,6 +1179,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     if (switched_at_ms) *switched_at_ms = 0;
     if (true_end_ms) *true_end_ms = 0;
     if (!main_steps || max_main == 0) return -1;
+    s_cut = 0;
     /* The last main slot is kept for the "Activity switched" marker: when the stop and start
      * sequences filled the queue, the marker was left out, the start tail (anchored to it) never
      * ran and the Hub kept reporting that commands were still being sent. */
@@ -1244,9 +1290,10 @@ int orch_build_steps(const char *current_id, const char *target_id,
                                .steps = leaving_act->stop_steps, .count = leaving_act->stop_count, .on = 0,
                                .from = stop_done, .branch = s_takeover ? s_take.stop_branch : NULL};
         int stop_limit = (sw1_idx >= 0) ? sw1_idx : leaving_act->stop_count;
-        for (int k = stop_done; k < stop_limit && main_count < max_main; k++) {
-            orch_step_t *st = &main_steps[main_count];
+        for (int k = stop_done; k < stop_limit; k++) {
+            orch_step_t *st = &main_steps[main_count]; /* at the limit: the marker's place */
             if (!seq_step(&q, k, "Stop", main_steps, main_count, st)) continue;
+            if (!has_room(main_count, max_main)) break;
             main_count++;
             st->stop_idx = (uint16_t)(k + 1);
             if (!st->level) t_sim += st->delay_ms + st->hold_ms;
@@ -1254,7 +1301,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
         if (sw1_idx >= 0) {
             t_sw1 = t_sim;
-            if (main_count < max_main) {
+            if (has_room(main_count, max_main)) {
                 memset(&main_steps[main_count], 0, sizeof(orch_step_t));
                 main_steps[main_count].type = STEP_ACT_STOP_SWITCHED;
                 main_steps[main_count].delay_ms = 0;
@@ -1273,7 +1320,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     /* 2. Power OFF departing devices (in leaving_act, but not in entering_act; a takeover: that are
      * on, but not in entering_act) */
     if (has_ir) {
-        for (int i = 0; i < from_n && main_count < max_main; i++) {
+        for (int i = 0; i < from_n; i++) {
             const char *dev_id = from_devs[i];
             if (!act_has(entering_devs, dev_id)) {
                 struct ir_device *dev = NULL;
@@ -1338,7 +1385,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     if (has_ir && entering_devs) {
         int max_warmup = 0;
         uint32_t kept_warmup = 0; /* the part that no step left out takes away */
-        for (int i = 0; i < entering_act->device_count && main_count < max_main; i++) {
+        for (int i = 0; i < entering_act->device_count; i++) {
             const char *dev_id = entering_act->device_ids[i];
             int in_old = 0;
             if (leaving_devs) {
@@ -1399,7 +1446,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
             if (w && (int)w->rest_ms > max_warmup) max_warmup = (int)w->rest_ms;
             if (w && w->rest_ms > kept_warmup) kept_warmup = w->rest_ms;
         }
-        if (max_warmup > 0 && main_count < max_main) {
+        if (max_warmup > 0 && has_room(main_count, max_main)) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
             main_steps[main_count].type = STEP_ACT_DELAY;
             main_steps[main_count].delay_ms = (uint32_t)max_warmup;
@@ -1427,24 +1474,19 @@ int orch_build_steps(const char *current_id, const char *target_id,
                                .steps = entering_act->start_steps, .count = entering_act->start_count, .on = 1};
         int start_limit = (sw4_idx >= 0) ? sw4_idx : entering_act->start_count;
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
-        for (int k = 0; k < start_limit && main_count < max_main; k++) {
+        for (int k = 0; k < start_limit; k++) {
             orch_step_t *st = &main_steps[main_count];
             if (!seq_step(&q, k, pfx, main_steps, main_count, st)) continue;
+            if (!has_room(main_count, max_main)) break;
             main_count++;
             if (!st->level) t_sim += st->delay_ms + st->hold_ms;
         }
-        for (size_t d = 0; d < deferred_bt_n && main_count < max_main; d++) {
+        for (size_t d = 0; d < deferred_bt_n; d++) {
             append_bt_disconnect(main_steps, &main_count, max_main, deferred_bt[d], &t_sim);
         }
 
         /* Explicit power commands in a start sequence must run before its input selection. */
-        if (append_inputs(entering_devs, ir_inv, main_steps, max_main, &main_count, &t_sim)) {
-            if (has_ir) free_ir_inventory(ir_inv);
-            free_activity_inventory(act_inv);
-            free(act_inv);
-            free(ir_inv);
-            return -1;
-        }
+        append_inputs(entering_devs, ir_inv, main_steps, max_main, &main_count, &t_sim);
         t_sw4 = t_sim;
         if (main_count < max_with_marker) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
@@ -1545,10 +1587,7 @@ static int check_list(cJSON *steps, const char *name, void *user) {
                 const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, fields[f]));
                 snprintf(text[f], sizeof(text[f]), "%s", v ? v : "");
             }
-            const struct ir_device *dev = inv_device(k->inv, id);
-            const struct ir_command *c = dev ? dev_command(dev, text[1]) : NULL;
-            int power = branch_power(k->inv, id, text[0], text[1], text[2], text[3], &macro) ||
-                        (c && strcmp(c->cls, "wake") == 0) || (dev && text[1][0] && is_wake_key(k->inv, dev, text[1]));
+            int power = branch_power(k->inv, id, text[0], text[1], text[2], text[3], &macro);
             if (in_branch && power) k->problem = "a power command cannot be in a branch";
             k->steps += macro ? macro : 1;
         }
