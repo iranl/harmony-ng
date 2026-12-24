@@ -1064,6 +1064,8 @@ const it: Catalog = {
       "Non c'è nulla di assegnato: l'Hub invia il comando con lo stesso nome del dispositivo.",
     hint_fixed: "L'Hub termina sempre l'attività con questo tasto.",
     hint_layer: "Non in questo livello: vale l'assegnazione dell'attività.",
+    hint_device:
+      "Non c'è nulla di assegnato nella pagina di questo dispositivo: il tasto fa ciò che fa fuori da essa, mostrato qui per {activity}. Assegna il tasto per sostituirlo in questa pagina.",
     hint_reserved:
       "Un tasto di navigazione di questa attività: comanda lo schermo e non viene inviato all'Hub.",
     turns_off: "Termina l'attività",

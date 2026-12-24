@@ -349,6 +349,92 @@ describe('RemoteButtonsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it("shows a home control key on a device's page as the activity has it, and None quiets it there", async () => {
+    const activities = { '-1': { Ha1: ampMute, Ha4: { action: 'activity_stop' } } };
+    const { posts, hubMap } = setup({ map: { activities } as Partial<RemoteSlotMap> });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Device' }));
+    expect(screen.getByLabelText('Device')).toHaveDisplayValue('TV');
+    expect(key('Light 1')).toHaveAccessibleName('Light 1: Amp › Mute (Inherited)');
+
+    // The editor names the Amp's command, not the TV's in its place.
+    await userEvent.click(key('Light 1'));
+    expect(screen.getByText(/shown here for Off \/ Idle \(Default\)/)).toBeTruthy();
+    let editor = await screen.findByRole('dialog');
+    expect(within(editor).getByLabelText('Command')).toHaveTextContent('Amp › Mute');
+    await userEvent.selectOptions(
+      within(editor).getByLabelText('Action type'),
+      'Nothing (instead of Amp › Mute)',
+    );
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Light 1')).toHaveAccessibleName(/\(Set here\)$/);
+
+    // An action a page's key is not offered is still shown as what the key does.
+    await userEvent.click(key('Plug 2'));
+    editor = await screen.findByRole('dialog');
+    expect(within(editor).getByLabelText('Action type')).toHaveValue('activity_stop');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Close' }));
+
+    const stored = { activities, devices: { '1': { Ha1: { type: 'none', action: 'none' } } } };
+    hubMap.current = stored as unknown as Partial<RemoteSlotMap>;
+    await userEvent.click(save());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.body).toMatchObject(stored);
+
+    await userEvent.click(key('Light 1'));
+    editor = await screen.findByRole('dialog');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove the binding' }));
+    expect(key('Light 1')).toHaveAccessibleName('Light 1: Amp › Mute (Inherited)');
+  });
+
+  it("gives a home control key any device's command on a device's page, and shows what it sends", async () => {
+    const activities = { '-1': { Ha1: ampMute, Ha3: ampMute } };
+    const { posts } = setup({ map: { activities } as Partial<RemoteSlotMap> });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Device' }));
+
+    // Another command of the inherited one's device
+    await userEvent.click(key('Light 1'));
+    let editor = await screen.findByRole('dialog');
+    await pickCommand(editor, 'VolumeUp', { device: 'Amp' });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Light 1')).toHaveAccessibleName('Light 1: Amp › VolumeUp (Set here)');
+
+    // A long press added, the inherited press left as it is
+    await userEvent.click(key('Light 2'));
+    editor = await screen.findByRole('dialog');
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    await pickCommand(editor, 'Mute', { device: 'TV' });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Light 2')).toHaveAccessibleName(
+      'Light 2: Amp › Mute · Long press: TV › Mute (Set here)',
+    );
+
+    await userEvent.click(save());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.body).toMatchObject({
+      devices: {
+        '1': {
+          Ha1: { deviceId: '2', command: 'VolumeUp' },
+          Ha3: { deviceId: '2', command: 'Mute', longPress: { deviceId: '1', command: 'Mute' } },
+        },
+      },
+    });
+  });
+
+  it("offers any other key on a device's page that device's commands only", async () => {
+    setup({});
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Device' }));
+    await userEvent.click(key('Guide'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    await userEvent.click(within(editor).getByLabelText('Command'));
+    const picker = (await screen.findAllByRole('dialog')).at(-1)!;
+    expect(within(picker).queryByText('Amp')).toBeNull();
+  });
+
   it('saves a key opened and left as it was, as it was stored', async () => {
     const older = { action: 'device_cmd', deviceId: '2', command: 'Mute' };
     const start = { type: 'change_activity', targetActivity: '100' };

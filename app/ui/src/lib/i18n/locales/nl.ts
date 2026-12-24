@@ -1067,6 +1067,8 @@ const nl: Catalog = {
     hint_name: 'Er is niets toegewezen: de Hub stuurt het gelijknamige commando van het apparaat.',
     hint_fixed: 'De Hub beëindigt met deze toets altijd de activiteit.',
     hint_layer: 'Niet in deze laag: de toewijzing van de activiteit geldt.',
+    hint_device:
+      'Op de pagina van dit apparaat is niets toegewezen: de toets doet wat hij daarbuiten doet, hier getoond voor {activity}. Stel een toewijzing in om dat op deze pagina te vervangen.',
     hint_reserved:
       'Een navigatietoets van deze activiteit: hij bedient het scherm en gaat niet naar de Hub.',
     turns_off: 'Beëindigt de activiteit',

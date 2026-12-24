@@ -1075,6 +1075,8 @@ const fr: Catalog = {
     hint_name: "Rien n'est affecté : le Hub envoie la commande du même nom de l'appareil.",
     hint_fixed: "Le Hub arrête toujours l'activité avec cette touche.",
     hint_layer: "Absente de cette couche : l'affectation de l'activité s'applique.",
+    hint_device:
+      "Rien n'est affecté sur la page de cet appareil : la touche fait ce qu'elle fait en dehors, montré ici pour {activity}. Affectez la touche pour le remplacer sur cette page.",
     hint_reserved:
       "Une touche de navigation de cette activité : elle pilote l'écran et n'est pas envoyée au Hub.",
     turns_off: "Arrête l'activité",

@@ -1080,6 +1080,8 @@ const de: Catalog = {
     hint_name: 'Nichts ist belegt: Der Hub sendet den gleichnamigen Befehl des Geräts.',
     hint_fixed: 'Der Hub beendet mit dieser Taste immer die Aktivität.',
     hint_layer: 'Nicht in dieser Ebene: Die Belegung der Aktivität gilt.',
+    hint_device:
+      'Auf der Seite dieses Geräts ist nichts belegt: Die Taste tut, was sie außerhalb davon tut, hier gezeigt für {activity}. Legen Sie eine Belegung fest, um sie auf dieser Seite zu ersetzen.',
     hint_reserved:
       'Eine Navigationstaste dieser Aktivität: Sie steuert den Bildschirm und wird nicht an den Hub gesendet.',
     turns_off: 'Beendet die Aktivität',

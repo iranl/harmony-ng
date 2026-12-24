@@ -451,7 +451,9 @@ Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that
   fallback asks.
 - `d:<device id>`: each key of the device page (`devices` -> id) with `"confirm": true`. While the
   remote browses that device (its key presses name the device) only these entries count; keys that
-  switch or stop activities keep the activity's entries.
+  switch or stop activities keep the activity's entries. The Hub sends nothing for a home control
+  key (`Ha1` to `Ha4`, the rocker) that the page leaves to the activity when that mapping has
+  `"confirm": true`: the remote did not ask.
 
 - `payload[0]`: Entries in this frame (1 or 2)
 - `payload[1 + 12 k .. 9 + 12 k]`: Context of entry `k` (above), NUL-padded, at most 9 characters
