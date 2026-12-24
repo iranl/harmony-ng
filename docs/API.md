@@ -6460,7 +6460,8 @@ for example to get back in after a key was lost (issue #931). The file is the on
 server (Dropbear) reads: `.ssh/authorized_keys` in root's home directory as `/etc/passwd` names it
 (`/home/root/.ssh/authorized_keys` on the stock and the Linux 6.18 systems). It is written whole
 each time: a temporary file in the same directory, synced, mode `0600`, renamed over the old one
-(the `.ssh` directory is made, mode `0700`, when missing). Lines that are not a key this route
+(the `.ssh` directory is made when missing and set to mode `0700`, and root's home loses group and
+other write: Dropbear refuses every key when either can be written by others). Lines that are not a key this route
 understands (comments, unknown types) stay as they are. The copies the root tools leave in
 `/etc/dropbear/authorized_keys`, `/data/dropbear/authorized_keys` and `/root/.ssh/authorized_keys`
 are not changed; the SSH server does not read them for logins. Keys are the Hub's own: they are not
@@ -6474,6 +6475,8 @@ admin access token. Adding and removing also need:
 - an admin logged in with an account (a session from `POST /api/auth/token`, or Basic), as for
   `POST /api/auth/tokens-reset`: a personal access token (`Bearer pat_...`) gets `403`
   `{"ok": false, "error": "An admin logged in with an account (not a token) can change SSH keys"}`.
+  The credential is checked again at the change: a request let in while authentication was still
+  off, which is on by now, gets the same `403`.
 
 Keys are named by their OpenSSH SHA256 fingerprint: `SHA256:` and the base64 (no `=` padding) of the
 SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
@@ -6485,12 +6488,17 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
     "auth_enabled": true,
     "max_keys": 32,
     "keys": [
-      {"type": "ssh-ed25519", "fingerprint": "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I", "comment": "me@laptop"}
+      {"type": "ssh-ed25519", "fingerprint": "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I", "comment": "me@laptop", "usable": true}
     ]
   }
   ```
-  `comment` shows any byte outside printable ASCII as `?`. A key whose line starts with options
-  (`command=`, `from=`, ...) has `"options": true`; such lines can only be removed here. Types
+  Each key is listed once, also when the file holds it on several lines. `comment` shows any byte
+  outside printable ASCII as `?`. A key whose line starts with options (`command=`, `from=`, ...)
+  has `"options": true`; such lines can only be removed here. `usable` is `true` when the Hub's SSH
+  server logs in with the key: `ssh-ed25519`, in the line shape Dropbear reads (as
+  `has_ed25519_user_key()` in `payload/scripts/update.sh`: the type at the start of the line, or
+  after one field of options Dropbear knows and one blank; one space; the whole key data; then a
+  space or the end). An option it does not know, such as `from=`, makes it skip the line. Types
   listed: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`,
   `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`. `500`
   when the file cannot be read or is larger than 64 KB.
@@ -6506,16 +6514,15 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
   it holds 32 keys, `500` when the file could not be read or written (it stays as it was).
   The Hub's own SSH server takes Ed25519 keys only (`build/build_minimal_dropbear.sh`): an RSA or
   ECDSA key is stored, but logs in only with an SSH server that takes its type. While the file
-  holds no `ssh-ed25519` key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":
+  holds no usable key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":
   "Add an Ed25519 key first: ..."}`: once the file holds any key line, `hub_sshd` and `rc.sh` clear
   the unit id password and start Dropbear without password logins, so that key would lock the Hub.
 - `DELETE /api/ssh-keys?fingerprint=SHA256:...` (also a JSON body `{"fingerprint"}`): removes every
   line of that key. Percent-encode the fingerprint (`+` as `%2B`, `/` as `%2F`); a `+` sent as is
   arrives as a space and is taken as `+`. Reply `{"ok": true, "fingerprint": "SHA256:..."}`. `400`
   without a fingerprint, `404` for one not in the file, `409` when no key would be left, or when it
-  is the last `ssh-ed25519` key (the only type the Hub's SSH server takes): add another first.
-  Both rules count a key whose line starts with options (`command=`, `from=`, ...) as a key that
-  logs in, even though such a key may give no shell.
+  is the last usable key (`usable` above): add another first. A usable key with options
+  (`command=`, `no-pty`, ...) counts, even though it may give no shell.
 
 ---
 

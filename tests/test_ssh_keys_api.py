@@ -10,6 +10,8 @@ root's SSH keys.
 5  while authentication is off, adding and removing answer 403
 6  a first key that is not Ed25519 is refused with 409: it would end the password login, and the
    Hub's SSH server takes Ed25519 only
+7  requests with no login, sent while authentication is turned on, never add a key (the credential
+   is checked again at the change: before, about half of such switches let a key in)
 
 The file is a temporary one (HARMONY_AUTHORIZED_KEYS), never the host's.
 """
@@ -22,6 +24,8 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
+import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -141,8 +145,8 @@ def main():
             for name, hdr in (("session", A), ("token", P)):
                 st, r = call("GET", "/api/ssh-keys", headers=hdr)
                 fps = [k.get("fingerprint") for k in (r or {}).get("keys", [])] if isinstance(r, dict) else []
-                check(st == 200 and fps == [FP1] and r.get("auth_enabled") is True,
-                      "1  listed with the admin %s" % name, "%s %s" % (st, r))
+                check(st == 200 and fps == [FP1] and r.get("auth_enabled") is True and r["keys"][0].get("usable") is True,
+                      "1  listed with the admin %s, usable by the SSH server" % name, "%s %s" % (st, r))
 
             print("[-] 2  no changes with an access token")
             st, r = call("POST", "/api/ssh-keys", {"key": KEY2}, P)
@@ -193,13 +197,42 @@ def main():
                 f.write(KEY2 + "\n")
 
         print("[-] 5  authentication off")
-        with HubHarness(port=PORT, host=HOST, env=env, extra_config_files={"users.json": USERS_OFF}):
+        with HubHarness(port=PORT, host=HOST, env=env, extra_config_files={"users.json": USERS_OFF}) as h:
             st, r = call("GET", "/api/ssh-keys")
             check(st == 200 and r.get("auth_enabled") is False, "5  listed", "%s %s" % (st, r))
             st, r = call("POST", "/api/ssh-keys", {"key": KEY1})
             check(st == 403 and "Enable authentication" in str((r or {}).get("error", "")), "5  add refused",
                   "%s %s" % (st, r))
             check(read(keys) == KEY2 + "\n", "5  the file is left alone")
+
+            print("[-] 7  authentication turned on while requests with no login arrive")
+            users = os.path.join(h.data_dir, "config", "users.json")
+            written = 0
+            for _ in range(10):
+                with open(users, "w") as f:
+                    json.dump(USERS_OFF, f)
+                time.sleep(0.3)
+                stop = threading.Event()
+
+                def send():
+                    while not stop.is_set():
+                        try:
+                            call("POST", "/api/ssh-keys", {"key": KEY1})
+                        except OSError:
+                            pass
+
+                senders = [threading.Thread(target=send) for _ in range(4)]
+                for t in senders:
+                    t.start()
+                time.sleep(0.1)
+                with open(users, "w") as f:
+                    json.dump(USERS, f)
+                time.sleep(0.3)
+                stop.set()
+                for t in senders:
+                    t.join()
+                written += KEY1 in read(keys)
+            check(written == 0, "7  no key added in 10 switches", "added in %d" % written)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

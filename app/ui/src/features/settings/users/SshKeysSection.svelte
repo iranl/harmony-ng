@@ -13,7 +13,7 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
   import TextField from '../../../lib/components/TextField.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import {
     addSshKey,
@@ -23,7 +23,7 @@
   } from '../../../lib/services/access';
   import type { SshKey, SshKeyList } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import { SERVER_KEY_TYPE, sshKeyProblem, sshKeyRemoveProblem } from './ssh-keys';
+  import { sshKeyProblem, sshKeyRemoveProblem, sshKeyUsable } from './ssh-keys';
 
   /**
    * The public keys that may log in to the Hub over SSH as root (docs/API.md 11.8, issue #931):
@@ -66,12 +66,20 @@
     return key.comment || key.type;
   }
 
-  function details(key: SshKey): string {
+  /** The title, with the fingerprint when another key has the same title (same comment). */
+  function name(key: SshKey): string {
+    const keys = list?.keys ?? [];
+    const shared = keys.some((k) => k.fingerprint !== key.fingerprint && title(k) === title(key));
+    return shared ? `${title(key)} (${key.fingerprint})` : title(key);
+  }
+
+  function details(key: SshKey, keep: MessageKey | null): string {
     return [
       key.comment ? key.type : null,
       key.fingerprint,
-      key.type === SERVER_KEY_TYPE ? null : t('ssh_keys.not_for_server'),
+      sshKeyUsable(key) ? null : t('ssh_keys.not_for_server'),
       key.options ? t('ssh_keys.has_options') : null,
+      canChange && keep ? t(keep) : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -128,9 +136,9 @@
     <p class="note">{t('ssh_keys.need_sign_in')}</p>
   {/if}
   <ListGroup labelledby="ssh-keys-label">
-    {#each list.keys as key (key.fingerprint)}
+    {#each list.keys as key, i (`${i}:${key.fingerprint}`)}
       {@const keep = sshKeyRemoveProblem(list.keys, key)}
-      <ListRow title={title(key)} subtitle={details(key)}>
+      <ListRow title={title(key)} subtitle={details(key, keep)}>
         {#snippet leading()}
           <IconTile>
             {#snippet icon()}<Icon paths={keyPaths} />{/snippet}
@@ -142,8 +150,7 @@
               size="small"
               variant="tonal"
               disabled={keep !== null}
-              title={keep ? t(keep) : undefined}
-              aria-label={t('ssh_keys.remove_named', { name: title(key) })}
+              aria-label={t('ssh_keys.remove_named', { name: name(key) })}
               onclick={() => (removing = key)}
             >
               {t('ssh_keys.remove')}
@@ -190,7 +197,9 @@
 <Dialog
   open={removing !== null}
   destructive
-  title={t('ssh_keys.remove_title', { name: removing ? title(removing) : '' })}
+  title={t('ssh_keys.remove_title', {
+    name: removing ? `${title(removing)} (${removing.fingerprint})` : '',
+  })}
   message={t('ssh_keys.remove_message')}
   confirmLabel={t('ssh_keys.remove')}
   cancelLabel={t('actions.cancel')}

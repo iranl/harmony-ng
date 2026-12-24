@@ -78,7 +78,9 @@ describe('SshKeysSection', () => {
     const { fetch } = renderSection([laptop, desktop]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Remove desktop' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Remove desktop?' });
+    const dialog = screen.getByRole('alertdialog', {
+      name: `Remove desktop (${desktop.fingerprint})?`,
+    });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
     expect(sent(fetch).map(({ request }) => request)).toContain(
@@ -91,6 +93,43 @@ describe('SshKeysSection', () => {
 
     expect(await screen.findByRole('button', { name: 'Remove me@laptop' })).toBeDisabled();
     expect(screen.getByRole('button', { name: `Remove ${rsa.type}` })).toBeEnabled();
+    // the reason is text in the row, not only a hover title of a button that takes no focus
+    expect(screen.getByRole('list')).toHaveTextContent(
+      'The last Ed25519 key stays: the Hub’s SSH server takes only those.',
+    );
+  });
+
+  it('lists a key that is in the file twice without breaking the list', async () => {
+    renderSection([laptop, desktop, laptop]);
+
+    expect(await screen.findAllByRole('button', { name: 'Remove me@laptop' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Add an SSH key/ })).toBeInTheDocument();
+  });
+
+  it('tells keys with the same comment apart by fingerprint', async () => {
+    const other = { ...desktop, comment: laptop.comment };
+    renderSection([laptop, other]);
+
+    expect(
+      await screen.findByRole('button', { name: `Remove me@laptop (${laptop.fingerprint})` }),
+    ).toBeEnabled();
+    await userEvent.click(
+      screen.getByRole('button', { name: `Remove me@laptop (${other.fingerprint})` }),
+    );
+    expect(
+      screen.getByRole('alertdialog', { name: `Remove me@laptop (${other.fingerprint})?` }),
+    ).toBeVisible();
+  });
+
+  it('keeps the last key the server takes when another Ed25519 line is refused by it', async () => {
+    const refused = { ...desktop, usable: false };
+    renderSection([{ ...laptop, usable: true }, refused]);
+
+    expect(await screen.findByRole('button', { name: 'Remove me@laptop' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove desktop' })).toBeEnabled();
+    expect(screen.getByRole('list')).toHaveTextContent(
+      `${desktop.fingerprint} · not taken by the Hub’s SSH server`,
+    );
   });
 
   it('offers no changes while sign-in is off', async () => {
@@ -123,5 +162,11 @@ describe('the checks the page makes before asking the Hub (docs/API.md 11.8)', (
     expect(sshKeyRemoveProblem([laptop, rsa], laptop)).toBe('ssh_keys.keep_last_ed25519');
     expect(sshKeyRemoveProblem([laptop, rsa], rsa)).toBeNull();
     expect(sshKeyRemoveProblem([laptop, desktop], laptop)).toBeNull();
+    expect(sshKeyRemoveProblem([laptop, { ...desktop, usable: false }], laptop)).toBe(
+      'ssh_keys.keep_last_ed25519',
+    );
+    expect(sshKeyProblem('ssh-rsa AAAAB3Nza me@pc', [{ ...laptop, usable: false }])).toBe(
+      'ssh_keys.ed25519_first',
+    );
   });
 });

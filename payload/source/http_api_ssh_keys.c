@@ -21,6 +21,7 @@ static cJSON *entry_json(const struct ssh_key_entry *e) {
     cJSON_AddStringToObject(o, "fingerprint", e->fingerprint);
     cJSON_AddStringToObject(o, "comment", e->comment);
     if (e->has_options) cJSON_AddBoolToObject(o, "options", 1);
+    cJSON_AddBoolToObject(o, "usable", e->usable);
     return o;
 }
 
@@ -83,8 +84,10 @@ int http_api_ssh_keys_handle(int client_fd, const char *method, const char *clea
 
     /* A root shell is given only to an admin logged in with an account: a token (an app, a
      * script, Home Assistant) cannot add or remove keys. Asked of the auth layer, which knows the
-     * credential the role came from (a second parse of the headers could find another one). */
-    if (http_auth_request_is_token(req, client_ip)) {
+     * credential the role came from (a second parse of the headers could find another one), and
+     * checks it again now: a request let in while authentication was off, which is on by now,
+     * holds no account. */
+    if (!http_auth_request_is_account(req, client_ip)) {
         send_json_error(client_fd, 403, "An admin logged in with an account (not a token) can change SSH keys");
         close(client_fd);
         return 1;

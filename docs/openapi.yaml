@@ -1219,6 +1219,7 @@ paths:
                   - type: ssh-ed25519
                     fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
                     comment: me@laptop
+                    usable: true
         '403':
           description: Forbidden (Admin role required)
         '500':
@@ -1259,7 +1260,9 @@ paths:
         '403':
           description: Not an admin, authentication is off, or called with an access token
         '409':
-          description: The key is already authorized, or 32 keys are stored
+          description: >-
+            The key is already authorized, 32 keys are stored, or the key is not Ed25519 while no
+            usable key is stored ("Add an Ed25519 key first")
         '500':
           description: The file could not be read or written (left unchanged)
     delete:
@@ -1269,7 +1272,7 @@ paths:
       description: >-
         Removes every line of the key with this fingerprint. Refused while authentication is off,
         with an access token (an admin logged in with an account only), for the last key, and for
-        the last ssh-ed25519 key.
+        the last usable ssh-ed25519 key.
       parameters:
         - name: fingerprint
           in: query
@@ -1292,7 +1295,7 @@ paths:
         '404':
           description: No key with this fingerprint
         '409':
-          description: It is the last key, or the last ssh-ed25519 key
+          description: It is the last key, or the last usable key (one the Hub's SSH server logs in with)
         '500':
           description: The file could not be read or written (left unchanged)
 

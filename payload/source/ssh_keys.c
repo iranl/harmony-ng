@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -279,9 +280,74 @@ int ssh_key_validate_new(const char *text, struct ssh_key_entry *out, char *cano
     return SSH_KEY_OK;
 }
 
+/* The options Dropbear (build/build_minimal_dropbear.sh) knows; a line with any other one, such as
+ * from="...", is skipped as a whole ("Bad pubkey option"). A name ending in '=' takes a quoted value. */
+static const char *const dropbear_options[] = {
+    "no-port-forwarding", "no-agent-forwarding", "no-X11-forwarding", "no-pty", "restrict",
+    "no-touch-required", "verify-required", "permitopen=", "command=",
+};
+
+/* 1 when the options field [p, end) is a comma-separated list of options Dropbear knows */
+static int dropbear_options_ok(const char *p, const char *end) {
+    for (;;) {
+        size_t i, n = 0;
+        for (i = 0; i < sizeof(dropbear_options) / sizeof(dropbear_options[0]); i++) {
+            n = strlen(dropbear_options[i]);
+            if ((size_t)(end - p) >= n && strncasecmp(p, dropbear_options[i], n) == 0) break;
+        }
+        if (i == sizeof(dropbear_options) / sizeof(dropbear_options[0])) return 0;
+        p += n;
+        if (dropbear_options[i][n - 1] == '=') {
+            if (p == end || *p != '"') return 0;
+            for (p++; p < end && *p != '"'; p++) {
+                if (*p == '\\' && p + 1 < end) p++;
+            }
+            if (p == end) return 0;
+            p++;
+        }
+        if (p == end) return 1;
+        if (*p != ',') return 0;
+        p++;
+    }
+}
+
+/* 1 when the Hub's SSH server logs in with this line: the shape Dropbear reads, as
+ * has_ed25519_user_key() in payload/scripts/update.sh (the table of tests/test_ssh_ed25519_checks.py
+ * is repeated in tests/test_ssh_keys.c): "ssh-ed25519" at the start of the line, or after blanks, one
+ * options field of known options and one blank; then one space, the whole key blob, and a space or
+ * the end. */
+static int dropbear_takes(const char *line, size_t len) {
+    static const char type[] = "ssh-ed25519 ";
+    const size_t tl = sizeof(type) - 1;
+    if (len > 0 && line[len - 1] == '\r') len--;
+    size_t i = 0;
+    if (!(len >= tl && memcmp(line, type, tl) == 0)) {
+        while (i < len && is_blank(line[i])) i++;
+        size_t o0 = i;
+        int inq = 0;
+        while (i < len && (inq || !is_blank(line[i]))) {
+            if (inq && line[i] == '\\' && i + 1 < len) i++;
+            else if (line[i] == '"') inq = !inq;
+            i++;
+        }
+        if (inq || i == o0 || i == len || !dropbear_options_ok(line + o0, line + i)) return 0;
+        i++; /* one blank */
+        if (len - i < tl || memcmp(line + i, type, tl) != 0) return 0;
+    }
+    i += tl;
+    size_t b0 = i;
+    while (i < len && line[i] != ' ') i++;
+    if (i - b0 != 68) return 0; /* the blob of an Ed25519 key, base64 without padding */
+    unsigned char blob[SSH_KEY_BLOB_MAX];
+    size_t blen = 0;
+    if (b64_decode_strict(line + b0, i - b0, blob, sizeof(blob), &blen) != 0) return 0;
+    return check_blob(&key_types[0], blob, blen, 1) == SSH_KEY_OK;
+}
+
 int ssh_key_parse_line(const char *line, size_t len, struct ssh_key_entry *out) {
     if (!line || !out) return -1;
     memset(out, 0, sizeof(*out));
+    size_t whole = len;
     while (len > 0 && (line[len - 1] == '\r' || is_blank(line[len - 1]))) len--;
     size_t i = 0;
     while (i < len && is_blank(line[i])) i++;
@@ -328,6 +394,7 @@ int ssh_key_parse_line(const char *line, size_t len, struct ssh_key_entry *out) 
     snprintf(out->type, sizeof(out->type), "%s", kt->name);
     ssh_key_fingerprint(blob, blen, out->fingerprint);
     copy_comment(out->comment, line + c0, len - c0);
+    out->usable = kt->kind == KIND_ED25519 && dropbear_takes(line, whole);
     return 0;
 }
 
@@ -354,6 +421,14 @@ static int list_line(const char *line, size_t len, void *vctx) {
     struct list_ctx *c = vctx;
     struct ssh_key_entry e;
     if (ssh_key_parse_line(line, len, &e) != 0) return 0;
+    /* the same key on several lines is one entry: usable when the server takes any of them */
+    for (int i = 0; c->out && i < c->count && i < c->max; i++) {
+        if (strcmp(c->out[i].fingerprint, e.fingerprint) == 0) {
+            c->out[i].usable |= e.usable;
+            c->out[i].has_options |= e.has_options;
+            return 0;
+        }
+    }
     if (c->out && c->count < c->max) c->out[c->count] = e;
     c->count++;
     return 0;
@@ -368,14 +443,14 @@ int ssh_keys_list_content(const char *content, struct ssh_key_entry *out, int ma
 struct find_ctx {
     const char *fp;
     int found;
-    int ed25519; /* Ed25519 keys in the file (options or not, as for a removal) */
+    int ed25519; /* lines the Hub's SSH server logs in with (usable Ed25519 keys) */
 };
 
 static int find_line(const char *line, size_t len, void *vctx) {
     struct find_ctx *c = vctx;
     struct ssh_key_entry e;
     if (ssh_key_parse_line(line, len, &e) != 0) return 0;
-    if (strcmp(e.type, "ssh-ed25519") == 0) c->ed25519++;
+    if (e.usable) c->ed25519++;
     if (strcmp(e.fingerprint, c->fp) == 0) c->found = 1;
     return 0;
 }
@@ -416,7 +491,7 @@ struct remove_ctx {
     size_t len;
     int removed;
     int left;
-    int left_ed25519;
+    int left_ed25519; /* usable Ed25519 lines left */
     struct ssh_key_entry entry;
 };
 
@@ -426,12 +501,13 @@ static int remove_line(const char *line, size_t len, void *vctx) {
     int is_key = ssh_key_parse_line(line, len, &e) == 0;
     if (is_key && strcmp(e.fingerprint, c->fp) == 0) {
         if (!c->removed) c->entry = e;
+        c->entry.usable |= e.usable;
         c->removed++;
         return 0;
     }
     if (is_key) {
         c->left++;
-        if (strcmp(e.type, "ssh-ed25519") == 0) c->left_ed25519++;
+        if (e.usable) c->left_ed25519++;
     }
     memcpy(c->buf + c->len, line, len);
     c->len += len;
@@ -455,7 +531,7 @@ int ssh_keys_remove_content(const char *content, const char *fingerprint, char *
     int rc = SSH_KEY_OK;
     if (!c.removed) rc = SSH_KEY_ERR_NOT_FOUND;
     else if (c.left == 0) rc = SSH_KEY_ERR_LAST;
-    else if (strcmp(c.entry.type, "ssh-ed25519") == 0 && c.left_ed25519 == 0) rc = SSH_KEY_ERR_LAST_ED25519;
+    else if (c.entry.usable && c.left_ed25519 == 0) rc = SSH_KEY_ERR_LAST_ED25519;
     if (rc != SSH_KEY_OK) {
         free(c.buf);
         return rc;
@@ -529,6 +605,9 @@ int ssh_keys_read_file(const char *path, char **content) {
 }
 
 /* Creates the directory that holds path (and its parent) when missing, mode 0700 */
+/* Creates the key file's directory and its parent (0700) when missing. A directory named .ssh
+ * gets mode 0700 and its parent (root's home) loses group and other write: Dropbear refuses every
+ * key when either can be written by others. */
 static void make_parent_dirs(const char *path) {
     char dir[PATH_MAX];
     snprintf(dir, sizeof(dir), "%s", path);
@@ -536,12 +615,16 @@ static void make_parent_dirs(const char *path) {
     if (!slash || slash == dir) return;
     *slash = '\0';
     char *up = strrchr(dir, '/');
+    int is_ssh = up && strcmp(up + 1, ".ssh") == 0;
     if (up && up != dir) {
+        struct stat st;
         *up = '\0';
         (void)mkdir(dir, 0700);
+        if (is_ssh && stat(dir, &st) == 0 && (st.st_mode & 022)) (void)chmod(dir, st.st_mode & 07755);
         *up = '/';
     }
     (void)mkdir(dir, 0700);
+    if (is_ssh) (void)chmod(dir, 0700);
 }
 
 int ssh_keys_write_file(const char *path, const char *content) {

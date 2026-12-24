@@ -1704,6 +1704,11 @@ export interface SshKey {
   comment: string;
   /** The file's line starts with key options (`command=`, `from=`, ...). */
   options?: boolean;
+  /**
+   * The Hub's SSH server logs in with it: Ed25519, in the line shape Dropbear reads (no unknown
+   * option such as `from=`). Missing on an older Hub: then go by `type`.
+   */
+  usable?: boolean;
 }
 
 /** GET /api/ssh-keys (docs/API.md 11.8). */

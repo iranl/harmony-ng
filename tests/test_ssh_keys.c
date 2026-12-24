@@ -145,6 +145,75 @@ static void test_parse_line(void) {
     CHECK(ssh_key_parse_line("ssh-rsa " ED_B64, 8 + strlen(ED_B64), &e) != 0, "a type mismatch is no key");
 }
 
+/* The lines of tests/test_ssh_ed25519_checks.py (CASES), for usable: the Hub's SSH server (Dropbear)
+ * logs in with the Ed25519 key of a "yes" file only */
+#define TB "AAAAC3NzaC1lZDI1NTE5AAAAIAiiACbtw7zFBaJ9uICKf3GGoYrHCkZPnK1d7B0o4saR"
+#define TED "ssh-ed25519 " TB " owner@pc"
+#define TRSA "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDGuardProbeKeyForTheTestOnly owner@pc"
+static void test_dropbear_lines(void) {
+    printf("[lines the server takes]\n");
+    static const struct { const char *label, *text; int yes; } cases[] = {
+        {"plain", TED "\n", 1},
+        {"no comment", "ssh-ed25519 " TB "\n", 1},
+        {"no newline at the end", TED, 1},
+        {"CRLF line ends", TED "\r\n", 1},
+        {"options in front", "no-pty,command=\"a b\" " TED "\n", 1},
+        {"blanks, then options", "  no-pty " TED "\n", 1},
+        {"tab after the options", "no-pty\t" TED "\n", 1},
+        {"RSA line, then Ed25519 line", TRSA "\n" TED "\n", 1},
+        {"ssh-rsa in the Ed25519 key's comment", TED " replaces ssh-rsa key\n", 1},
+        {"empty file", "", 0},
+        {"RSA only", TRSA "\n", 0},
+        {"commented out", TRSA "\n# " TED "\n", 0},
+        {"commented out after a blank and a tab", TRSA "\n \t# " TED "\n", 0},
+        {"the word in an RSA key's comment", "ssh-rsa AAAAB3Nfake replaces ssh-ed25519 key of old pc\n", 0},
+        {"RSA key with a whole Ed25519 key as its comment",
+         "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDGuardProbeKeyForTheTestOnly " TED "\n", 0},
+        {"RSA line and Ed25519 line joined", TRSA " " TED "\n", 0},
+        {"RSA line and Ed25519 line joined, no blank", TRSA TED "\n", 0},
+        {"key cut after the prefix", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI owner@pc\n", 0},
+        {"cut key, then a whole one", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI " TED "\n", 0},
+        {"blob one character too long", "ssh-ed25519 " TB "A owner@pc\n", 0},
+        {"blanks in front, no options", "  " TED "\n", 0},
+        {"tab between type and blob", "ssh-ed25519\t" TB " owner@pc\n", 0},
+        {"two blanks after the options", "no-pty  " TED "\n", 0},
+        {"another key type as first word", "ssh-rsa " TED "\n", 0},
+        {"ECDSA type as first word", "ecdsa-sha2-nistp256 " TED "\n", 0},
+        {"type twice", "ssh-ed25519 " TED "\n", 0},
+        {"FIDO key with an Ed25519 key as comment",
+         "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t " TED "\n", 0},
+        /* found with Dropbear built as build_minimal_dropbear.sh does (PR #1087 review) */
+        {"key cut at a multiple of 4", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAiiACbtw7zFBaJ9 owner@pc\n", 0},
+        {"two blanks between type and blob", "ssh-ed25519  " TB " owner@pc\n", 0},
+        {"characters after the key data", "ssh-ed25519 " TB "xy owner@pc\n", 0},
+        {"from= (an option Dropbear does not know)", "from=\"10.0.0.1\" " TED "\n", 0},
+        {"blanks before the type, then options", "  no-pty  " TED "\n", 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        struct ssh_key_entry keys[8];
+        int n = ssh_keys_list_content(cases[i].text, keys, 8);
+        int yes = 0;
+        for (int k = 0; k < n && k < 8; k++) yes |= keys[k].usable;
+        char msg[160];
+        snprintf(msg, sizeof(msg), "%s: %s", cases[i].label, cases[i].yes ? "usable" : "not usable");
+        CHECK(yes == cases[i].yes, msg);
+    }
+
+    char *out = NULL;
+    const char *bad = "ssh-ed25519\t" ED_B64 " bad\n" ED2_LINE "\n";
+    CHECK(ssh_keys_remove_content(bad, ED2_FP, &out, NULL) == SSH_KEY_ERR_LAST_ED25519 && !out,
+          "the last usable key stays when only a line the server refuses would be left");
+    CHECK(ssh_keys_add_content("ssh-ed25519\t" ED_B64 " bad\n", RSA_LINE, &out) == SSH_KEY_ERR_ED25519_FIRST && !out,
+          "an RSA key next to a line the server refuses: Ed25519 first");
+    const char *twice = "ssh-ed25519 " ED_B64 " a\n" ED2_LINE "\nssh-ed25519 " ED_B64 " a again\n";
+    struct ssh_key_entry keys[4];
+    CHECK(ssh_keys_list_content(twice, keys, 4) == 2 && strcmp(keys[0].fingerprint, ED_FP) == 0 &&
+              strcmp(keys[1].fingerprint, ED2_FP) == 0, "a key on two lines is listed once");
+    int rc = ssh_keys_remove_content(twice, ED_FP, &out, NULL);
+    CHECK(rc == SSH_KEY_OK && out && strcmp(out, ED2_LINE "\n") == 0, "and removed with both lines");
+    free(out);
+}
+
 static void test_content(void) {
     printf("[list, add, remove]\n");
     const char *file = "# keys\nssh-ed25519 " ED_B64 " first\nnot a key line\n" RSA_LINE;
@@ -231,8 +300,14 @@ static void test_file(void) {
     CHECK(ssh_keys_add_file(path, ED2_LINE, NULL) == SSH_KEY_OK, "second key added");
     CHECK(ssh_keys_add_file(path, ED2_LINE, NULL) == SSH_KEY_ERR_DUPLICATE, "the second key again is a duplicate");
     chmod(path, 0644);
+    char home[256];
+    snprintf(home, sizeof(home), "%s/home", dir);
+    chmod(sshdir, 0775);
+    chmod(home, 0777);
     CHECK(ssh_keys_remove_file(path, ED_FP, &e) == SSH_KEY_OK && strcmp(e.comment, "first") == 0, "first key removed");
     CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600, "a rewrite makes the mode 0600 again");
+    CHECK(stat(sshdir, &st) == 0 && (st.st_mode & 0777) == 0700, "and .ssh 0700 again (Dropbear refuses a group-writable one)");
+    CHECK(stat(home, &st) == 0 && (st.st_mode & 0777) == 0755, "the home loses group and other write");
     CHECK(ssh_keys_remove_file(path, ED2_FP, NULL) == SSH_KEY_ERR_LAST, "the only key left is not removed");
     char *content = NULL;
     CHECK(ssh_keys_read_file(path, &content) == SSH_KEY_OK && strcmp(content, ED2_LINE "\n") == 0, "the file holds the second key");
@@ -246,6 +321,7 @@ static void test_file(void) {
 int main(void) {
     test_validate();
     test_parse_line();
+    test_dropbear_lines();
     test_content();
     test_file();
     if (g_failures) {

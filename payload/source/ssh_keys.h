@@ -57,6 +57,7 @@ struct ssh_key_entry {
     /* printable ASCII only: any other byte of the file's comment is shown as '?' */
     char comment[SSH_KEY_COMMENT_MAX];
     int has_options; /* the file's line starts with key options (listed, never written here) */
+    int usable;      /* the Hub's SSH server logs in with it: Ed25519 in the line shape Dropbear reads */
 };
 
 /* An English sentence for a result, for the API's error text */
@@ -76,8 +77,8 @@ int ssh_key_validate_new(const char *text, struct ssh_key_entry *out, char *cano
  * known type (options allowed) whose blob decodes and names that type, else -1. */
 int ssh_key_parse_line(const char *line, size_t len, struct ssh_key_entry *out);
 
-/* The keys of a file's content (NUL-terminated), at most max into out; returns how many there
- * are in all (may be more than max). */
+/* The keys of a file's content (NUL-terminated), at most max into out, each fingerprint once;
+ * returns how many there are in all (may be more than max). */
 int ssh_keys_list_content(const char *content, struct ssh_key_entry *out, int max);
 
 /* The content with canon_line added at the end (*out malloc'd, the caller frees). Refused with
@@ -86,8 +87,8 @@ int ssh_keys_add_content(const char *content, const char *canon_line, char **out
 
 /* The content without the lines of the key with this fingerprint (*out malloc'd). Refused with
  * SSH_KEY_ERR_NOT_FOUND, SSH_KEY_ERR_LAST (no key would be left) and SSH_KEY_ERR_LAST_ED25519 (the
- * key is Ed25519 and no other Ed25519 key would be left: the Hub's SSH server takes Ed25519 keys
- * only). On SSH_KEY_OK *removed is the key's entry. */
+ * key is usable and no other usable key would be left: the Hub's SSH server takes Ed25519 keys
+ * only, in the line shape it reads). On SSH_KEY_OK *removed is the key's entry. */
 int ssh_keys_remove_content(const char *content, const char *fingerprint, char **out,
                             struct ssh_key_entry *removed);
 
