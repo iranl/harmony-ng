@@ -2436,6 +2436,21 @@ const de: Catalog = {
       'Der nächste Schritt wartet auf die Antwort, höchstens 20 Sekunden. Ohne Antwort geht die Sequenz weiter.',
     done_acked_never: 'Nichts bestätigt diesen Befehl: „Sobald der Befehl gesendet ist“ wählen.',
     done_no_answer: 'Nichts bestätigt diesen Befehl: Der Hub weiß nur, ob er ihn senden konnte.',
+    done_verified_hint:
+      'Der nächste Schritt wartet darauf. Zeigt der Zustand nach Ablauf der Zeit noch etwas anderes, ist der Schritt fehlgeschlagen; ist er unbekannt, geht die Sequenz weiter.',
+    done_verified_never:
+      'Der Zustand des Geräts kann das nicht zeigen: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_state:
+      'Der Hub kennt den Zustand dieses Geräts nicht. Um darauf zu warten, „Woher sein Zustand kommt“ in den Einstellungen des Geräts festlegen.',
+    done_no_state_ha:
+      'Home Assistant liefert für dieses Gerät keinen Zustand, daher kann kein Schritt darauf warten.',
+    state_shows: 'Sein Zustand zeigt',
+    state_input: 'Eingang {input}',
+    state_link: 'Bluetooth-Verbindung offen',
+    state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
+    state_seconds: 'Höchstens (Sekunden)',
+    state_seconds_hint:
+      'Eine Netzwerkprüfung oder Home Assistant kann eine Änderung einige Sekunden später bemerken.',
     if_it_fails: 'Bei einem Fehler',
     fail_go_on: 'Mit dem nächsten Schritt weitermachen',
     fail_retry: 'Noch einmal senden',
@@ -2445,6 +2460,8 @@ const de: Catalog = {
       'Wird nach einer Sekunde erneut gesendet. Schlägt auch das fehl, geht die Sequenz weiter.',
     fail_retry_state:
       'Wird nur erneut gesendet, wenn der Zustand des Geräts zeigt, dass es nicht umgeschaltet hat.',
+    fail_retry_early:
+      'Dieser Schritt muss außerdem länger als 45 Sekunden warten: Bis dahin kann der Zustand noch der alte sein.',
     fail_retry_never:
       'Der Hub sendet diesen Befehl nicht zweimal, weil das schaden könnte: Die Sequenz geht weiter.',
     fail_abort_hint:
@@ -2457,6 +2474,7 @@ const de: Catalog = {
       'Eine Ablehnung nach dem Ende des Schritts wird nicht bemerkt, außer der Schritt ist erst fertig, „Sobald das Gerät ihn bestätigt“.',
     rule_acked: 'Wartet auf Bestätigung',
     rule_verified: 'Wartet auf den Zustand des Geräts',
+    rule_verified_for: 'Wartet auf den Zustand „{state}“',
     rule_retry: 'Bei Fehler erneut gesendet',
     rule_ask: 'Fragt bei Fehler',
     rule_abort: 'Hält bei Fehler an',
@@ -2482,6 +2500,8 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
     problem_step_unconfirmed:
       '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
+    problem_step_unverified:
+      '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',

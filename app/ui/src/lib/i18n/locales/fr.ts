@@ -2421,6 +2421,22 @@ const fr: Catalog = {
     done_acked_never:
       'Rien ne confirme cette commande : choisissez « Dès que la commande est envoyée ».',
     done_no_answer: 'Rien ne confirme cette commande : le Hub sait seulement s’il a pu l’envoyer.',
+    done_verified_hint:
+      'L’étape suivante l’attend. Si l’état montre encore autre chose à la fin du délai, l’étape a échoué ; si personne ne connaît l’état, la séquence continue.',
+    done_verified_never:
+      'L’état de l’appareil ne peut pas le montrer : choisissez « Dès que la commande est envoyée ».',
+    done_no_state:
+      'Le Hub ne connaît pas l’état de cet appareil. Pour l’attendre, réglez « D’où vient son état » dans les réglages de l’appareil.',
+    done_no_state_ha:
+      'Home Assistant ne donne pas d’état pour cet appareil : aucune étape ne peut l’attendre.',
+    state_shows: 'Son état montre',
+    state_input: 'Entrée {input}',
+    state_link: 'Lien Bluetooth ouvert',
+    state_never:
+      'L’état de l’appareil ne montre jamais cela après cette commande : choisissez autre chose.',
+    state_seconds: 'Pendant au plus (secondes)',
+    state_seconds_hint:
+      'Un test réseau ou Home Assistant peut remarquer un changement avec quelques secondes de retard.',
     if_it_fails: 'En cas d’échec',
     fail_go_on: 'Passer à l’étape suivante',
     fail_retry: 'L’envoyer encore une fois',
@@ -2428,6 +2444,8 @@ const fr: Catalog = {
     fail_ask: 'Me demander',
     fail_retry_hint: 'Renvoyée après une seconde. Si elle échoue encore, la séquence continue.',
     fail_retry_state: 'Renvoyée seulement si l’état de l’appareil montre qu’il n’a pas changé.',
+    fail_retry_early:
+      'Cette étape doit aussi attendre plus de 45 secondes : avant, l’état peut encore être l’ancien.',
     fail_retry_never:
       'Le Hub n’envoie pas cette commande deux fois, car cela pourrait nuire : la séquence continue.',
     fail_abort_hint:
@@ -2440,6 +2458,7 @@ const fr: Catalog = {
       'Un refus qui arrive après l’étape n’est pas remarqué, sauf si l’étape est finie « Quand l’appareil l’a confirmée ».',
     rule_acked: 'Attend la confirmation',
     rule_verified: 'Attend l’état de l’appareil',
+    rule_verified_for: 'Attend l’état « {state} »',
     rule_retry: 'Renvoyée en cas d’échec',
     rule_ask: 'Demande en cas d’échec',
     rule_abort: 'S’arrête en cas d’échec',
@@ -2465,6 +2484,8 @@ const fr: Catalog = {
       '{sequence}, étape {step} : {device} ne fait pas partie des appareils de l’activité, le Hub ne l’allume donc pas.',
     problem_step_unconfirmed:
       '{sequence}, étape {step} : rien ne confirme {command}. Choisissez « Dès que la commande est envoyée ».',
+    problem_step_unverified:
+      '{sequence}, étape {step} : l’état de {device} ne peut pas montrer ce que l’étape attend. Choisissez autre chose.',
     problem_input_twice: '{sequence}, étape {step} : {device} change encore d’entrée ({command}).',
     problem_switched_twice: '{sequence}, étape {step} : seul le premier point Switched compte.',
     save_failed: 'Le Hub n’a pas enregistré l’activité : {reason}',

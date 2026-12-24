@@ -36,12 +36,13 @@
 
   let { device, form = $bindable(), inventory = [], rules = false }: Props = $props();
 
-  // What a retry does depends on the steps and the state source as they are edited.
+  // What a step can wait for and what a retry does depend on the settings as they are edited.
   const edited = $derived<Device>({
     ...device,
     powerOnSequence: form.powerOnSequence,
     powerOffSequence: form.powerOffSequence,
     stateSource: form.stateSource,
+    inputs: form.inputs,
   });
 
   let steps = $state<'on' | 'off'>('on');
@@ -139,6 +140,7 @@
               devices={[edited]}
               {inventory}
               switched={false}
+              turnsOff
               {rules}
             />
           {/if}

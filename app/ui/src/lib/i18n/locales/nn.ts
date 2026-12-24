@@ -2396,6 +2396,21 @@ const nn: Catalog = {
     done_acked_never: 'Ingenting stadfestar denne kommandoen: vel «Når kommandoen er send».',
     done_no_answer:
       'Ingenting stadfestar denne kommandoen: huben veit berre om han kunne sende han.',
+    done_verified_hint:
+      'Neste steg ventar på han. Viser tilstanden framleis noko anna når tida er ute, har steget mislukkast; er tilstanden ukjend, held sekvensen fram.',
+    done_verified_never:
+      'Tilstanden til eininga kan ikkje vise dette: vel «Når kommandoen er send».',
+    done_no_state:
+      'Huben kjenner ikkje tilstanden til denne eininga. For å vente på han, set «Kvar tilstanden kjem frå» i innstillingane til eininga.',
+    done_no_state_ha:
+      'Home Assistant gir ingen tilstand for denne eininga, så ingen steg kan vente på han.',
+    state_shows: 'Tilstanden viser',
+    state_input: 'Inngang {input}',
+    state_link: 'Bluetooth-kopling open',
+    state_never: 'Tilstanden til eininga viser aldri dette etter denne kommandoen: vel noko anna.',
+    state_seconds: 'I høgst (sekund)',
+    state_seconds_hint:
+      'Ein nettverkssjekk eller Home Assistant kan merke ei endring nokre sekund for seint.',
     if_it_fails: 'Om det mislukkast',
     fail_go_on: 'Hald fram med neste steg',
     fail_retry: 'Send han éin gong til',
@@ -2405,6 +2420,8 @@ const nn: Catalog = {
       'Blir send på nytt etter eitt sekund. Om det òg mislukkast, held sekvensen fram.',
     fail_retry_state:
       'Blir send på nytt berre når tilstanden til eininga viser at ho ikkje skifta.',
+    fail_retry_early:
+      'Dette steget må òg vente i meir enn 45 sekund: inntil då kan tilstanden vere den gamle.',
     fail_retry_never:
       'Huben sender ikkje denne kommandoen to gonger, fordi det kan gjere skade: sekvensen held fram.',
     fail_abort_hint:
@@ -2417,6 +2434,7 @@ const nn: Catalog = {
       'Eit avslag som kjem etter steget, blir ikkje oppdaga, med mindre steget er ferdig «Når eininga stadfestar han».',
     rule_acked: 'Ventar på stadfesting',
     rule_verified: 'Ventar på tilstanden til eininga',
+    rule_verified_for: 'Ventar på tilstanden «{state}»',
     rule_retry: 'Blir send på nytt om det mislukkast',
     rule_ask: 'Spør om det mislukkast',
     rule_abort: 'Stoppar om det mislukkast',
@@ -2440,6 +2458,8 @@ const nn: Catalog = {
       '{sequence}, steg {step}: {device} er ikkje ei av einingane i aktiviteten, så huben slår ho ikkje på.',
     problem_step_unconfirmed:
       '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
+    problem_step_unverified:
+      '{sequence}, steg {step}: tilstanden til {device} kan ikkje vise det steget ventar på. Vel noko anna.',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',

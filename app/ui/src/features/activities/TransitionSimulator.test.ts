@@ -112,12 +112,17 @@ describe('TransitionSimulator', () => {
     ).toBeInTheDocument();
   });
 
-  it('says that a step waiting for the device’s state takes longer', async () => {
+  it('shows the state a step waits for, and that it takes longer', async () => {
     const step = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
     const verified = { ...step, complete: 'verified', verify: { condition: 'on' } };
-    const { pick, rerender } = open([{ ...watchTv, startSequence: [verified] }, movie]);
+    const devices = transitionDevices.map((device) =>
+      device.id === '2002' ? { ...device, stateSource: 'probe' as const } : device,
+    );
+    const ruled = { ...watchTv, startSequence: [verified, { type: 'Switched' }, verified] };
+    const { pick, rerender } = open([ruled, movie], devices);
     await rerender({ rules: true });
     await pick('Movie', 'Watch TV');
+    expect(screen.getAllByText('Waits for the state “On”')).toHaveLength(2);
     expect(screen.getByText(/can take longer than shown/)).toBeInTheDocument();
   });
 
