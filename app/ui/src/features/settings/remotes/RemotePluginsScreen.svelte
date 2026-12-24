@@ -303,10 +303,11 @@
               .filter(Boolean)
               .join(' · ')}
           >
-            {#snippet trailing()}
+            {#snippet trailing(titleId)}
               <div class="actions">
                 {#if tab === 'theme'}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:now`}
@@ -316,6 +317,7 @@
                     {t('remote_plugins.use_now')}
                   </Button>
                   <Button
+                    context={titleId}
                     size="small"
                     variant="text"
                     loading={busy === `${plugin.id}:day`}
@@ -325,6 +327,7 @@
                     {t('remote_plugins.use_day')}
                   </Button>
                   <Button
+                    context={titleId}
                     size="small"
                     variant="text"
                     loading={busy === `${plugin.id}:night`}
@@ -335,6 +338,7 @@
                   </Button>
                 {:else if info?.app?.id === plugin.id && info.app.state === 'running'}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:stop`}
@@ -345,6 +349,7 @@
                   </Button>
                 {:else}
                   <Button
+                    context={titleId}
                     size="small"
                     variant="tonal"
                     loading={busy === `${plugin.id}:launch`}
@@ -356,6 +361,7 @@
                   </Button>
                 {/if}
                 <Button
+                  context={titleId}
                   size="small"
                   variant="text"
                   disabled={busy !== null || transferring}
@@ -401,8 +407,9 @@
               .filter(Boolean)
               .join(' · ')}
           >
-            {#snippet trailing()}
+            {#snippet trailing(titleId)}
               <Button
+                context={titleId}
                 size="small"
                 variant="tonal"
                 loading={busy === 'install'}

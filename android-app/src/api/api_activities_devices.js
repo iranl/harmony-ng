@@ -1,6 +1,7 @@
 import { HarmonyClientCore } from './api_core.js';
 import { t, tf } from '../i18n.js';
 import { deviceInputs } from '../app/device_inputs.js';
+import { stepContract } from '../app/step_contract.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -168,6 +169,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         command: s.command || '',
         delay: Number(s.delay !== undefined ? s.delay : 0),
         ...(Number(s.hold) > 0 ? { hold: Number(s.hold) } : {}),
+        ...stepContract(s),
         order: s.order !== undefined ? s.order : idx
       }));
       const normStop = (a.stopSequence || []).map((s, idx) => ({
@@ -177,6 +179,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         command: s.command || '',
         delay: Number(s.delay !== undefined ? s.delay : 0),
         ...(Number(s.hold) > 0 ? { hold: Number(s.hold) } : {}),
+        ...stepContract(s),
         order: s.order !== undefined ? s.order : idx
       }));
       const devIds = Array.isArray(a.deviceIds) ? a.deviceIds.map(String).filter(Boolean) : [];

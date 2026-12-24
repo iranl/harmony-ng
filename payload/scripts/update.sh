@@ -449,6 +449,14 @@ restart_services() {
   /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
 }
 
+# changed: the lines of PENDING whose file changes. So one that is in the list on flash and no longer
+# has its <file>.new is in place (init.sh)
+changed() {
+  while read -r _ch_md5 _ch_file; do
+    [ -f "$_ch_file.new" ] && echo "$_ch_md5 $_ch_file"
+  done < "$PENDING"
+}
+
 # switch_files: every pending file takes its place. The list goes to flash whole (a rename) after
 # the files, so a cut before it leaves the old files and a cut after it is finished by init.sh.
 # init.sh is last in it: the installed one is the one that knows a switch may be unfinished.
@@ -460,7 +468,7 @@ switch_files() {
     return 1
   fi
   scripts_parse || return 1
-  { grep -v '/init\.sh$' "$PENDING"; grep '/init\.sh$' "$PENDING"; echo end; } > "$SWITCH_LIST.new" 2>/dev/null
+  { changed | grep -v '/init\.sh$'; changed | grep '/init\.sh$'; echo end; } > "$SWITCH_LIST.new" 2>/dev/null
   if [ "$(sed -n '$p' "$SWITCH_LIST.new" 2>/dev/null)" != end ]; then
     echo "[-] Could not write $SWITCH_LIST (flash full?). The installed programs were not changed: free space and run the update again."
     return 1

@@ -1,10 +1,5 @@
 import type { SelectOption } from '../../../lib/components/SelectField.svelte';
-import type { Device, DeviceCommand } from '../../../lib/services/types';
-
-/** The devices of a select, by id. */
-export function deviceOptions(devices: readonly Device[]): SelectOption[] {
-  return devices.map((device) => ({ value: String(device.id), label: device.name }));
-}
+import type { DeviceCommand } from '../../../lib/services/types';
 
 /**
  * A device's commands for a select, each picked by its place: one name can be on two transports

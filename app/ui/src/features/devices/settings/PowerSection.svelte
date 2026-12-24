@@ -76,8 +76,6 @@
       <Stepper
         label={t('device_settings.power_on_delay')}
         hint={t('device_settings.power_on_delay_hint')}
-        decrementLabel={t('device_settings.less')}
-        incrementLabel={t('device_settings.more')}
         min={POWER_ON_DELAY_MS.min}
         max={POWER_ON_DELAY_MS.max}
         step={100}

@@ -113,13 +113,13 @@ store. Feature-specific logic stays in `src/features/`.
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
 - `remote-layouts.ts` — `getRemoteLayouts()` (`GET /api/ui-remote-layout`, docs/API.md 7): the
-  remote layouts the legacy web and Android remotes saved, by `layoutKey('activity', id)`; the
-  Remote tab shows an activity's saved buttons in More keys.
-- `stored-layout.svelte.ts` — `followStoredLayout()`: one of those layouts as an editor holds it.
-  It reads the file again when `config_changed` names `remote_layouts`, tells a change to this
-  layout from the editor's own save and from the other layouts, shows it while the editor is not
-  `busy`, and otherwise turns `changedElsewhere` true. Its `save()` sends nothing over a layout
-  saved elsewhere until told to `replace` it, also on a Hub that does not name the file.
+  remote layouts by `layoutKey('activity', id)` for the legacy web and Android remotes and by
+  `webLayoutKey()` of it for the web remote, and `changeRemoteLayouts()`, which saves some of them.
+- `stored-layouts.svelte.ts` — `followStoredLayouts()`: those layouts as an editor of some of them
+  holds them. It reads the file again when `config_changed` names `remote_layouts`, tells a change
+  to a layout being `edited` from the editor's own save and from the other layouts, shows the
+  others at once, and turns `changedElsewhere` true for that one. Its `save()` sends nothing over
+  a layout saved elsewhere until told to `replace` it, also on a Hub that does not name the file.
 - `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
   the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
   installs with the browser download fallback, pairing, and the rules the screens show

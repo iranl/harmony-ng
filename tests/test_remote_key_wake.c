@@ -17,7 +17,9 @@
  *
  * Also checked: no second re-sync behind the key frame, a release that is already waiting goes
  * out before the unblank and one that comes during the unblank before the first frame, a touch
- * with the screen off only wakes, and a key with the screen on is sent as before. And on the
+ * with the screen off only wakes, and a key with the screen on is sent as before. OK on Help's list
+ * of single fixes sends one fix however long it is held, and none once the screen was off: the key
+ * that lights it is for the activity. And on the
  * gesture screen, through the touch device: a swipe's key goes out while the finger moves, is held
  * while it stays, and is released when it lifts.
  *
@@ -146,6 +148,10 @@ int __wrap_open(const char *path, int flags, ...) {
     return fd;
 }
 
+/* The number of the newest request about Help's single fixes; the key presses sent */
+static volatile uint8_t s_fix_nr;
+static volatile int s_presses;
+
 /* Every write to the radio: the re-sync packet (0x12 ...) or a frame (0x20, mode|slot, 0x12, ...) */
 ssize_t __real_write(int fd, const void *buf, size_t n);
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {
@@ -167,11 +173,16 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
         else if (n == 32 && b[0] == 0x20 && b[2] == 0x12) {
             if (b[5] == RF_MSG_BUTTON_PRESS) {
                 uint16_t key = (uint16_t)((b[7] << 8) | b[8]);
+                if (b[9] == 0x01) s_presses++;
                 if (key == RF_KEY_SWIPE_UP) note(b[9] == 0x01 ? "swipe-press" : (b[9] == 0x02 ? "swipe-hold" : "swipe-rel"));
                 else if (key != RF_VOLUMEUP) note("other-key");
                 else note(b[9] == 0x01 ? "press" : (b[9] == 0x02 ? "hold" : "release"));
             } else if (b[5] == RF_MSG_ACTIVITY_REQUEST) note("activity");
             else if (b[5] == RF_MSG_SYNC_REQUEST) note("sync");
+            else if (b[5] == RF_MSG_FIX_REQUEST) {
+                s_fix_nr = b[7 + 21];
+                note(b[7] == RF_FIX_LIST ? "fix-list" : "fix");
+            }
             else note("frame");
         }
     }
@@ -983,6 +994,46 @@ int main(void) {
         g_rf_device_count = ndev;
     }
     g_nav_keys_per_activity = false;
+
+    /* 11. Help's list of single fixes: OK held, and OK after the screen was off */
+    printf("[-] OK on the list of single fixes\n");
+    {
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", g_rf_activities[0].id);
+        m = mark();
+        ui_help_start();
+        CHECK(first("fix-list", m) >= 0 && ui_help_active(), "Help asks for the list");
+        rf_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.msg_type = RF_MSG_FIX_STATUS;
+        const uint8_t entry[] = { RF_FIXST_ENTRY, s_fix_nr, 0, 1, 0, '7' };
+        memcpy(f.payload, entry, sizeof(entry));
+        ui_help_on_fix_status(&f);
+        struct input_event ev[2];
+        fill_event(&ev[1], EV_SYN, 0, 0);
+        int presses = s_presses;
+        static const struct { int code, value; } keys[] = { { 108, 1 }, { 108, 0 }, { 28, 1 }, { 28, 2 }, { 28, 2 }, { 28, 0 } };
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            fill_event(&ev[0], EV_KEY, (uint16_t)keys[i].code, keys[i].value);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(120000);
+            memset(f.payload, 0, sizeof(f.payload));
+            f.payload[0] = RF_FIXST_SENT; /* its result: the row can be picked again */
+            f.payload[1] = s_fix_nr;
+            ui_help_on_fix_status(&f);
+        }
+        CHECK(count("fix", m) == 1 && s_presses == presses, "OK held through the result: one fix (%d), no key to the Hub (%d)",
+              count("fix", m), s_presses - presses);
+        CHECK(ui_help_active(), "the list stays, its row selected");
+        m = screen_off();
+        for (int v = 1; v >= 0; v--) {
+            fill_event(&ev[0], EV_KEY, 28, v);
+            if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+            usleep(200000);
+        }
+        CHECK(count("fix", m) == 0 && s_presses == presses + 1 && !ui_help_active(),
+              "the screen was off: OK goes to the activity, no fix (%d fixes, %d presses)", count("fix", m), s_presses - presses);
+    }
 
     g_running = false;
     {

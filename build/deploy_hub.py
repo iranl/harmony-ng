@@ -1342,13 +1342,14 @@ class HubDeployer:
     def finish_last_switch(self) -> bool:
         """An update or a deploy cut during its switch, and no restart since: finished before the
         clean-up below removes its new files. False when the Hub cannot finish it."""
-        res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" >/dev/null 2>&1; '
+        res = self.run_ssh(f'[ -e {SWITCH_LIST} ] || exit 0; {FIND_FINISH}; sh "$f" 2>&1; '
                            f"[ ! -e {SWITCH_LIST} ]")
         if res.returncode == self.SSH_FAILED:
             print(f"[-] No SSH connection to {self.hub_host}: nothing was deployed. Deploy again.", file=sys.stderr)
         elif res.returncode != 0:
             print("[-] The files of the last update could not all be put in place. Nothing was deployed: restart the "
                   "Hub, which finishes it, then deploy again.", file=sys.stderr)
+            print(res.stdout.strip(), file=sys.stderr)   # which file, and why
         return res.returncode == 0
 
     def query_remote_hashes(self, pattern: str) -> None:

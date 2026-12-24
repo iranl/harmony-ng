@@ -271,8 +271,6 @@
         <Stepper
           label={t('device_settings.bt_delay')}
           hint={t('device_settings.bt_delay_hint')}
-          decrementLabel={t('device_settings.less')}
-          incrementLabel={t('device_settings.more')}
           min={BT_DELAY_S.min}
           max={BT_DELAY_S.max}
           bind:value={form.btReconnectDelaySec}
@@ -291,8 +289,6 @@
       <li class="field">
         <Stepper
           label={t('device_settings.bt_duration')}
-          decrementLabel={t('device_settings.less')}
-          incrementLabel={t('device_settings.more')}
           min={BT_DURATION_S.min}
           max={BT_DURATION_S.max}
           bind:value={form.btReconnectDurationSec}

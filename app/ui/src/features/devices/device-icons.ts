@@ -1,6 +1,6 @@
 import type { IconChoice } from '../../lib/components/IconChoiceGrid.svelte';
 import { t, type MessageKey } from '../../lib/i18n/index.svelte';
-import { iconFileLabel } from '../../lib/icons/icon-catalog';
+import { storedIconName } from '../../lib/icons/icon-name.svelte';
 import { deviceIconPaths } from '../../lib/icons/item-icons';
 
 /**
@@ -53,7 +53,7 @@ export function deviceIconChoices(): IconChoice[] {
   }));
 }
 
-/** The name of a stored icon; another one (an uploaded or a stock file) by its file name. */
+/** The name of a stored icon; another one (an uploaded or a stock file) as the picker names it. */
 export function deviceIconName(icon: string): string {
-  return Object.hasOwn(DEVICE_ICONS, icon) ? iconName(icon) : iconFileLabel(icon);
+  return Object.hasOwn(DEVICE_ICONS, icon) ? iconName(icon) : storedIconName(icon);
 }

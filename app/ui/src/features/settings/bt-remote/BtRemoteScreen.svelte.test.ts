@@ -45,7 +45,12 @@ interface Hub {
 /** A Hub whose `hub_rf` has no remote paired. */
 const noRf = { running: false, slots: [] } as unknown as RfStatus;
 
-function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
+function setup(
+  start: Partial<Hub> = {},
+  fail?: string,
+  failPost?: string,
+  params: Record<string, string> = {},
+) {
   const hub: Hub = { status: paired, map: storedMap, rf: noRf, ...start };
   const http = mockHubHttp(
     async (path: string) => {
@@ -67,6 +72,7 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
   const snackbar = { show: vi.fn(() => 0) };
   const events = $state({ lastButton: null as ButtonEvent | null });
   const props = {
+    params,
     http,
     hub: events,
     inventory: { devices, follow: () => {} },
@@ -99,6 +105,25 @@ const otherKey = (name: string | RegExp) =>
   within(screen.getByRole('group', { name: 'Other keys' })).getByRole('button', { name });
 
 describe('BtRemoteScreen', () => {
+  it('opens on the activity of the address, and hands it to the tab of another remote', async () => {
+    const { router } = setup({ rf: rfStatusFixture as RfStatus }, undefined, undefined, {
+      activity: '1001',
+    });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Ultimate' }));
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/1/buttons/1001', {
+      replace: true,
+      keepFocus: false,
+    });
+    await waitFor(() => expect(screen.getByLabelText('Activity')).toHaveValue('1001'));
+  });
+
+  it('opens on no activity when the Hub no longer has the address’s, without tabs when alone', async () => {
+    setup({}, undefined, undefined, { activity: 'gone' });
+    await waitFor(() => expect(screen.getByLabelText('Activity')).toHaveValue('-1'));
+    expect(screen.queryByRole('tablist', { name: 'Remotes' })).toBeNull();
+  });
+
   it('shows the paired remote, its link and its state', async () => {
     setup();
     const status = screen.getByRole('list', { name: 'Remote' });

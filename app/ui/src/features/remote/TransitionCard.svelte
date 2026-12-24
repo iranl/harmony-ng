@@ -30,7 +30,8 @@
 </script>
 
 <div class="transition-card">
-  <div class="text" role="status">
+  <!-- Not a live region: ActivityAnnouncer says the start and the end, not each step. -->
+  <div class="text">
     {#if !detailed}<p class="title">{title}</p>{/if}
     <p class="detail">{detail}</p>
     {#if control.queued !== null}

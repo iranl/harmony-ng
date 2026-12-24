@@ -57,12 +57,12 @@ describe('UsbStorageSection', () => {
       { ...flash, mode: 'usb', device: '/dev/sda1', total_kb: 7800000, free_kb: 7700000 },
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Set up /dev/sda' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Erase /dev/sda (7,617.2 MB)?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(http.post).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Set up /dev/sda' }));
     await userEvent.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Set up' }),
     );

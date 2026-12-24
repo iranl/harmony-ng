@@ -18,11 +18,13 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import { summarizeBinding, type MappingScope, type Names } from './button-map';
   import { isBound, type ResolvedBinding } from './binding-source';
-  import { keyName } from './remote-drawings';
+  import { keyName, type RemoteModel } from './remote-drawings';
 
   /** The selected key: what it does in the page's context, where that comes from, and Edit. */
   interface Props {
     keyId: string;
+    /** The remote of the page's slot: it decides what the home control keys are called. */
+    model: RemoteModel;
     resolved: ResolvedBinding;
     scope: MappingScope;
     reserved: boolean;
@@ -31,10 +33,13 @@
     /** What the key's press does whatever the map gives it (Off ending the activity); else null. */
     tap: string | null;
     names: Names;
+    /** The activity whose bindings a home control key on a device's page is shown with. */
+    activity: string;
     onedit: () => void;
   }
 
-  let { keyId, resolved, scope, reserved, editable, tap, names, onedit }: Props = $props();
+  let { keyId, model, resolved, scope, reserved, editable, tap, names, activity, onedit }: Props =
+    $props();
 
   const titleId = $props.id();
 
@@ -57,6 +62,9 @@
     if (reserved) return t('remote_map.hint_reserved');
     if (resolved.source === 'none' && scope === 'layer') return t('remote_map.hint_layer');
     if (tap && editable) return t('remote_map.hint_fixed_presses');
+    if (resolved.source === 'default' && scope === 'device') {
+      return t('remote_map.hint_device', { activity });
+    }
     const key = HINTS[resolved.source];
     return key ? t(key) : null;
   });
@@ -64,7 +72,7 @@
 
 <section class="panel" aria-labelledby={titleId}>
   <div class="head">
-    <h3 id={titleId}>{keyName(keyId)}</h3>
+    <h3 id={titleId}>{keyName(keyId, model)}</h3>
     <Badge label={t(reserved ? 'remote_map.source_reserved' : SOURCE_LABELS[resolved.source])} />
   </div>
   <p class="now">{now}</p>

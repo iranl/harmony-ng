@@ -5,7 +5,7 @@ import { getBtStatus } from '../../lib/services/bluetooth';
 import { getBtRemoteMap, getBtRemoteStatus } from '../../lib/services/bt-remote';
 import { getButtonMap } from '../../lib/services/button-maps';
 import { getInventory } from '../../lib/services/devices';
-import { getHaBridge } from '../../lib/services/ha-bridge';
+import { getHaBridge, getHaIcons } from '../../lib/services/ha-bridge';
 import type { HubHttpClient } from '../../lib/services/http';
 import { getHubSettings } from '../../lib/services/hubSettings';
 import { getCustomIcons, getIconNames } from '../../lib/services/icons';
@@ -185,6 +185,11 @@ export const CONTRACT_ROUTES: readonly ContractRoute[] = [
     fixture: mqttStatusResponseFixture,
   },
   { route: 'GET /api/ha-bridge', call: getHaBridge, type: resultOf('ha-bridge', 'getHaBridge') },
+  {
+    route: 'GET /api/ha-bridge/icons',
+    call: getHaIcons,
+    type: resultOf('ha-bridge', 'getHaIcons'),
+  },
   {
     route: 'GET /api/kernel-packages',
     call: getKernelPackages,

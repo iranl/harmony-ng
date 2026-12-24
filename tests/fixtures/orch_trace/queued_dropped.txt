@@ -18,34 +18,47 @@
     960 send box Home tap origin=activity activity=movie step=3 rc=0
     962 progress movie state=1 3/8 error=0 failed=-1 "Power on Streamer: Home"
    1002 > switch game
-   1002 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":"game"}
-   1002   -> 1
-   1002   status -1 target=movie state=1 busy=1 sending=1 queued=game
-   1362 progress movie state=1 4/8 error=0 failed=-1 "Warmup delay 3000ms"
-   1522 > switch movie
-   1522 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
-   1522   -> 0
-   1522   status -1 target=movie state=1 busy=1 sending=1 queued=
-   4362 send tv InputHdmi1 tap origin=activity activity=movie step=5 rc=0
-   4422 progress movie state=1 5/8 error=0 failed=-1 "Starting: InputHdmi1"
-   4742 progress movie state=1 6/8 error=0 failed=-1 "Starting: Delay 500ms"
-   5262 send amp InputCD tap origin=activity activity=movie step=7 rc=0
-   5322 progress movie state=1 7/8 error=0 failed=-1 "Starting: InputCD"
-   5602 file /tmp/current_activity: movie
-   5602 file /data/harmony/current_activity: movie
-   5602 file /tmp/activity_target: (none)
-   5602 file /tmp/activity_state: running
-   5602 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
-   5602 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
-   5642 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6202 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
-   6527 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   6847 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   7127 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
-   7327 send box Up tap origin=activity activity=movie step=0 rc=0
-   7489 send tv VolumeDown tap origin=activity activity=movie step=0 rc=0
-   7549 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
-   7549 end in movie
+   1002 file /tmp/activity_target: game
+   1002 file /tmp/activity_switches: 2
+   1002 progress game state=1 0/10 error=0 failed=-1 "Starting switch..."
+   1002   -> 0
+   1002   status -1 target=game state=1 busy=1 sending=1 queued=
+   1002 send box Sleep tap origin=activity activity=game step=1 rc=0
+   1004 progress game state=1 1/10 error=0 failed=-1 "Power off Streamer: Sleep"
+   1524 > switch movie
+   1524 file /tmp/activity_target: movie
+   1524 file /tmp/activity_switches: 3
+   1524 progress movie state=1 0/7 error=0 failed=-1 "Starting switch..."
+   1524   -> 0
+   1524   status -1 target=movie state=1 busy=1 sending=1 queued=
+   1524 bt disconnect box
+   1524 progress movie state=1 1/7 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   1644 send box Home tap origin=activity activity=movie step=2 rc=0
+   1646 progress movie state=1 2/7 error=0 failed=-1 "Power on Streamer: Home"
+   2046 progress movie state=1 3/7 error=0 failed=-1 "Warmup delay 2036ms"
+   4086 send tv InputHdmi1 tap origin=activity activity=movie step=4 rc=0
+   4146 progress movie state=1 4/7 error=0 failed=-1 "Starting: InputHdmi1"
+   4466 progress movie state=1 5/7 error=0 failed=-1 "Starting: Delay 500ms"
+   4986 send amp InputCD tap origin=activity activity=movie step=6 rc=0
+   5046 progress movie state=1 6/7 error=0 failed=-1 "Starting: InputCD"
+   5326 file /tmp/current_activity: movie
+   5326 file /data/harmony/current_activity: movie
+   5326 file /tmp/activity_target: (none)
+   5326 file /tmp/activity_state: running
+   5326 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   5326 progress movie state=2 7/7 error=0 failed=-1 "Activity switched"
+   5366 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
+   5926 send amp VolumeUp press origin=activity activity=movie step=8 hold rc=0
+   6011 progress movie state=2 8/10 error=0 failed=-1 "Start tail: VolumeUp"
+   6251 send amp VolumeUp repeat origin=activity activity=movie step=8 hold rc=0
+   6571 send amp VolumeUp repeat origin=activity activity=movie step=8 hold rc=0
+   6851 send amp VolumeUp release origin=activity activity=movie step=8 hold rc=0
+   7051 send box Up tap origin=activity activity=movie step=9 rc=0
+   7053 progress movie state=2 9/10 error=0 failed=-1 "Start tail: Up"
+   7213 send tv VolumeDown tap origin=activity activity=movie step=10 rc=0
+   7273 progress movie state=2 10/10 error=0 failed=-1 "Start tail: VolumeDown"
+   7273 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   7273 end in movie
 # main loop every 1 ms
       0 file /data/harmony/current_activity: -1
       0 file /tmp/current_activity: -1
@@ -66,31 +79,44 @@
     920 send box Home tap origin=activity activity=movie step=3 rc=0
     922 progress movie state=1 3/8 error=0 failed=-1 "Power on Streamer: Home"
    1000 > switch game
-   1000 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":"game"}
-   1000   -> 1
-   1000   status -1 target=movie state=1 busy=1 sending=1 queued=game
-   1322 progress movie state=1 4/8 error=0 failed=-1 "Warmup delay 3000ms"
+   1000 file /tmp/activity_target: game
+   1000 file /tmp/activity_switches: 2
+   1000 progress game state=1 0/10 error=0 failed=-1 "Starting switch..."
+   1000   -> 0
+   1000   status -1 target=game state=1 busy=1 sending=1 queued=
+   1000 send box Sleep tap origin=activity activity=game step=1 rc=0
+   1002 progress game state=1 1/10 error=0 failed=-1 "Power off Streamer: Sleep"
    1500 > switch movie
-   1500 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1500 file /tmp/activity_target: movie
+   1500 file /tmp/activity_switches: 3
+   1500 progress movie state=1 0/7 error=0 failed=-1 "Starting switch..."
    1500   -> 0
    1500   status -1 target=movie state=1 busy=1 sending=1 queued=
-   4322 send tv InputHdmi1 tap origin=activity activity=movie step=5 rc=0
-   4382 progress movie state=1 5/8 error=0 failed=-1 "Starting: InputHdmi1"
-   4682 progress movie state=1 6/8 error=0 failed=-1 "Starting: Delay 500ms"
-   5182 send amp InputCD tap origin=activity activity=movie step=7 rc=0
-   5242 progress movie state=1 7/8 error=0 failed=-1 "Starting: InputCD"
-   5492 file /tmp/current_activity: movie
-   5492 file /data/harmony/current_activity: movie
-   5492 file /tmp/activity_target: (none)
-   5492 file /tmp/activity_state: running
-   5492 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
-   5492 progress movie state=2 8/8 error=0 failed=-1 "Activity switched"
-   5493 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
-   6092 send amp VolumeUp press origin=activity activity=movie step=0 hold rc=0
-   6417 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   6717 send amp VolumeUp repeat origin=activity activity=movie step=0 hold rc=0
-   7017 send amp VolumeUp release origin=activity activity=movie step=0 hold rc=0
-   7217 send box Up tap origin=activity activity=movie step=0 rc=0
-   7367 send tv VolumeDown tap origin=activity activity=movie step=0 rc=0
-   7427 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
-   7427 end in movie
+   1500 bt disconnect box
+   1500 progress movie state=1 1/7 error=0 failed=-1 "Power off Streamer: close the Bluetooth link"
+   1600 send box Home tap origin=activity activity=movie step=2 rc=0
+   1602 progress movie state=1 2/7 error=0 failed=-1 "Power on Streamer: Home"
+   2002 progress movie state=1 3/7 error=0 failed=-1 "Warmup delay 2060ms"
+   4062 send tv InputHdmi1 tap origin=activity activity=movie step=4 rc=0
+   4122 progress movie state=1 4/7 error=0 failed=-1 "Starting: InputHdmi1"
+   4422 progress movie state=1 5/7 error=0 failed=-1 "Starting: Delay 500ms"
+   4922 send amp InputCD tap origin=activity activity=movie step=6 rc=0
+   4982 progress movie state=1 6/7 error=0 failed=-1 "Starting: InputCD"
+   5232 file /tmp/current_activity: movie
+   5232 file /data/harmony/current_activity: movie
+   5232 file /tmp/activity_target: (none)
+   5232 file /tmp/activity_state: running
+   5232 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   5232 progress movie state=2 7/7 error=0 failed=-1 "Activity switched"
+   5233 progress movie state=2 0/0 error=0 failed=0 "Transition completed"
+   5832 send amp VolumeUp press origin=activity activity=movie step=8 hold rc=0
+   5917 progress movie state=2 8/10 error=0 failed=-1 "Start tail: VolumeUp"
+   6157 send amp VolumeUp repeat origin=activity activity=movie step=8 hold rc=0
+   6457 send amp VolumeUp repeat origin=activity activity=movie step=8 hold rc=0
+   6757 send amp VolumeUp release origin=activity activity=movie step=8 hold rc=0
+   6957 send box Up tap origin=activity activity=movie step=9 rc=0
+   6959 progress movie state=2 9/10 error=0 failed=-1 "Start tail: Up"
+   7107 send tv VolumeDown tap origin=activity activity=movie step=10 rc=0
+   7167 progress movie state=2 10/10 error=0 failed=-1 "Start tail: VolumeDown"
+   7167 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   7167 end in movie
