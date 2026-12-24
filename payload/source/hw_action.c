@@ -2621,7 +2621,8 @@ static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
 
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
     if (cJSON_IsString(type) && type->valuestring &&
-        (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
+        (strcasecmp(type->valuestring, "BT") == 0 || strcasecmp(type->valuestring, "BTHID") == 0 ||
+         strcasestr(type->valuestring, "bluetooth"))) return 1;
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
     if (!name) name = "";
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
@@ -2808,7 +2809,8 @@ static int device_bt_host_in(const cJSON *root, const char *device_id, char *out
         /* Same fallback as the send path: a BT device without an address uses the default host */
         cJSON *j_type = cJSON_GetObjectItemCaseSensitive(dev, "type");
         int is_bt = (j_type && cJSON_IsString(j_type) && j_type->valuestring &&
-                     (strcasecmp(j_type->valuestring, "BT") == 0 || strcasestr(j_type->valuestring, "bluetooth"))) ||
+                     (strcasecmp(j_type->valuestring, "BT") == 0 || strcasecmp(j_type->valuestring, "BTHID") == 0 ||
+                      strcasestr(j_type->valuestring, "bluetooth"))) ||
                     (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
         if (!is_bt) return 0;
         FILE *tf = fopen("/data/harmony/bthid_host_target", "r");

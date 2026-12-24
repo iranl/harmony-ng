@@ -74,6 +74,9 @@ describe('bt-chord', () => {
       'G:HID 16 Bit:()(07000017)():1',
     );
     expect(parseChord('G:HID 16 Bit:()(0C0000E9)():1').key).toBeNull();
+    // usage 0x30 is a key on the keyboard page (07), Power on the consumer page (0C)
+    expect(parseChord('G:HID 16 Bit:()(0C000030)():1').key).toBeNull();
+    expect(parseChord('HID:0C:0030').key).toBeNull();
     expect(parseChord('HID:07:0052').key).toBe('up');
     expect(parseChord('HID:07:003D').key).toBe('f4');
   });
