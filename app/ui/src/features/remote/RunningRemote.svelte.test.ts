@@ -12,8 +12,9 @@ import { createRouter } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { RemoteLayouts } from '../../lib/services/remote-layouts';
-import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import type { Device, RemoteSlotMap, RfStatusEvent, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
+import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import {
@@ -33,6 +34,12 @@ import RemoteScreen from './RemoteScreen.svelte';
 
 const stops: (() => void)[] = [];
 
+/** A Hub with the single fixes of Fix it. */
+const fixSnapshot = {
+  ...snapshotFixture,
+  hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
+};
+
 /** The Remote tab with "Watch a Movie" running on the living room devices. */
 function setup({
   layouts = { ok: true, layouts: {} },
@@ -40,6 +47,7 @@ function setup({
   devices = remoteDevicesFixture,
   admin = true,
   session = { role: admin ? 'admin' : 'user' },
+  rfStatus = null,
 }: {
   /** The Hub's layouts, or the error its read fails with; a save replaces them. */
   layouts?: RemoteLayouts | Error;
@@ -48,6 +56,8 @@ function setup({
   devices?: Device[];
   admin?: boolean;
   session?: { role: UserRole | null };
+  /** The Harmony remotes paired. */
+  rfStatus?: RfStatusEvent | null;
 } = {}) {
   const harness = activityHarness({ state: activityState(movieActivity.id, 2) });
   stops.push(harness.stop);
@@ -74,7 +84,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
-      hub: harness.hub,
+      hub: Object.assign(harness.hub, { rfStatus }),
       inventory,
       session,
       noHub: false,
@@ -368,7 +378,10 @@ describe('RunningRemote', () => {
 
       expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
-      expect(edit()).toBeInTheDocument();
+      // Short of room there: the buttons of the remote are after its keys, with their text.
+      const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
+      expect(more).toHaveTextContent('More keys');
+      expect(more.nextElementSibling).toBe(edit());
     });
 
     it('still shows a failed start', async () => {
@@ -386,11 +399,48 @@ describe('RunningRemote', () => {
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     });
 
-    it('has Edit next to More keys', async () => {
-      windowWidth(840);
-      setup();
-      const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
-      expect(more.nextElementSibling).toBe(edit());
+    const names = (scope: HTMLElement) =>
+      [...scope.querySelectorAll('button, a')].map((action) => action.getAttribute('title'));
+
+    it.each([600, 1100])(
+      'has the buttons of the remote beside its name at %i px',
+      async (width) => {
+        windowWidth(width);
+        const { push } = setup({ rfStatus: rfStatusFixture as RfStatusEvent });
+        push({ snapshot: fixSnapshot });
+        const keypad = await findKeypad();
+
+        const header = screen.getByRole('heading', { level: 1 }).parentElement!;
+        expect(names(header)).toEqual(['More keys', 'Edit web remote', 'Edit remotes', 'Fix it']);
+        for (const name of names(header)) expect(screen.getAllByLabelText(name!)).toHaveLength(1);
+        expect(within(keypad).queryByRole('button', { name: 'More keys' })).toBeNull();
+        expect(within(header).getByRole('link', { name: 'Edit remotes' })).toHaveAttribute(
+          'href',
+          `#/settings/remotes/1/buttons/${movieActivity.id}`,
+        );
+      },
+    );
+
+    it('has only More keys and Fix it there for a user', async () => {
+      windowWidth(1100);
+      const { push } = setup({ admin: false, rfStatus: rfStatusFixture as RfStatusEvent });
+      push({ snapshot: fixSnapshot });
+      await findKeypad();
+      expect(names(screen.getByRole('heading', { level: 1 }).parentElement!)).toEqual([
+        'More keys',
+        'Fix it',
+      ]);
+    });
+
+    it('opens More keys, and gives the focus back to its button', async () => {
+      windowWidth(1100);
+      const { user } = setup();
+      await findKeypad();
+      const more = screen.getByRole('button', { name: 'More keys' });
+      await user.click(more);
+      expect(screen.getByRole('dialog', { name: 'More keys' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(more).toHaveFocus();
     });
 
     it('offers it to admins only, once the session says so', async () => {
@@ -410,34 +460,22 @@ describe('RunningRemote', () => {
 
   describe('Fix it', () => {
     const fix = () => screen.queryByRole('button', { name: 'Fix it' });
-    const supported = {
-      ...snapshotFixture,
-      hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
-    };
 
     it('shows once the Hub has the single fixes, for every role, and opens the sheet', async () => {
       const { push, user } = setup({ admin: false });
       await findKeypad();
       expect(fix()).toBeNull();
 
-      push({ snapshot: supported });
+      push({ snapshot: fixSnapshot });
       await user.click(fix()!);
       expect(screen.getByRole('dialog', { name: 'Something not right?' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Resend everything/ })).toBeNull();
     });
 
-    it('is next to More keys under the activity bar, in the header on a phone', async () => {
-      windowWidth(1100);
-      const { push } = setup();
-      push({ snapshot: supported });
-      expect(await findKeypad()).toContainElement(
-        await screen.findByRole('button', { name: 'Fix it' }),
-      );
-
+    it('is in the header on a phone', async () => {
       windowWidth(599);
-      document.body.innerHTML = '';
-      const narrow = setup();
-      narrow.push({ snapshot: supported });
+      const { push } = setup();
+      push({ snapshot: fixSnapshot });
       expect(await findKeypad()).not.toContainElement(fix());
       expect(fix()).toBeInTheDocument();
     });

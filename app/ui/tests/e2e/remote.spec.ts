@@ -237,8 +237,9 @@ test('switches activity from its name and turns it off with Power on a phone', a
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
+  [768, 1024],
 ] as const)
-  test(`leaves the header to the activity bar at ${width}x${height}, with Edit next to More keys`, async ({
+  test(`leaves the header to the activity bar at ${width}x${height}, with the buttons beside the name`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
@@ -257,26 +258,39 @@ for (const [width, height] of [
     await expect(name.getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
 
-    // The keys start right under it, all at the same left edge, and the whole keypad is in view.
-    const [bar, title, keys] = [await box(banner(page)), await box(name), await box(keypad(page))];
-    expect(title.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
-    expect(keys.y - (title.y + title.height)).toBeLessThanOrEqual(16);
-    expect([title.x, keys.x]).toEqual([bar.x, bar.x]);
-    expect(keys.y + keys.height).toBeLessThanOrEqual(height);
-
-    // Edit is level with More keys, on its right.
+    // The name and the buttons of the remote are one row, the keys right under it, from the same
+    // left edge to the bar's right one.
+    const more = page.getByRole('button', { name: 'More keys' });
     const edit = page.getByRole('link', { name: 'Edit web remote' });
-    const more = keypad(page).getByRole('button', { name: 'More keys' });
-    const [editBox, moreBox] = [await box(edit), await box(more)];
-    expect(editBox.x).toBeGreaterThanOrEqual(moreBox.x + moreBox.width);
-    expect(
-      Math.abs(editBox.y + editBox.height / 2 - (moreBox.y + moreBox.height / 2)),
-    ).toBeLessThanOrEqual(1);
+    const [bar, title, keys] = [await box(banner(page)), await box(name), await box(keypad(page))];
+    const [first, last] = [await box(more), await box(edit)];
+    expect(first.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
+    expect(keys.y - (first.y + first.height)).toBeLessThanOrEqual(16);
+    expect(Math.abs(title.y + title.height / 2 - (first.y + first.height / 2))).toBeLessThan(1);
+    expect(last.y).toBe(first.y);
+    expect([title.x, keys.x]).toEqual([bar.x, bar.x]);
+    expect(last.x + last.width).toBeCloseTo(bar.x + bar.width, 0);
+    if (width >= 840) expect(keys.y + keys.height).toBeLessThanOrEqual(height);
+    for (const [button, text] of [
+      [more, 'More keys'],
+      [edit, 'Edit web remote'],
+    ] as const) {
+      await expect(button).toHaveCount(1);
+      await expect(button).toHaveText('');
+      await expect(button).toHaveAttribute('title', text);
+      expect(await box(button)).toMatchObject({ width: 48, height: 48 });
+    }
 
-    // Tab goes from the last button of the keypad to Edit.
+    // Tab goes along the row, then to the keypad; More keys gives the focus back.
     await more.focus();
     await page.keyboard.press('Tab');
     await expect(edit).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(keypad(page)).toBeFocused();
+    await more.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'More keys' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
   });
 
 for (const width of [360, 768, 1024, 1440]) {
@@ -286,8 +300,7 @@ for (const width of [360, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const hub = await fakeHub(page, activityState('1001', 2));
     await page.goto('/#/remote');
-    const moreKeys = page.getByText('More keys').first();
-    await expect(moreKeys).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More keys' })).toBeVisible();
     const strips = page.getByRole('list', { name: /^Device state/ });
     await expect(strips).toHaveCount(0);
 
@@ -305,7 +318,7 @@ for (const width of [360, 768, 1024, 1440]) {
       'Example App',
     ]);
     await expect(strips.nth(1).getByRole('listitem')).toHaveText(['Amplifier · State unknown']);
-    const keypadTop = (await moreKeys.boundingBox())!.y;
+    const keypadTop = (await keypad(page).boundingBox())!.y;
     for (const strip of await strips.all()) {
       const { y, height } = (await strip.boundingBox())!;
       expect(y + height).toBeLessThan(keypadTop);
@@ -387,19 +400,15 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
-test('keeps Edit level with the split layout’s More keys', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.addInitScript(() => localStorage.setItem('harmony-ng.remote-layout', 'split'));
-  await fakeHub(page, activityState('1001', 2));
+test('gives a long name a line of its own over the buttons with large text', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 960 });
+  await fakeHub(page, activityState('1003', 2), { more: ['Watch a film with the projector'] });
   await page.goto('/#/remote');
-
-  const middle = async (target: Locator) => {
-    const box = (await target.boundingBox())!;
-    return box.y + box.height / 2;
-  };
-  const more = await middle(keypad(page).getByRole('button', { name: 'More keys' }));
-  const edit = await middle(page.getByRole('link', { name: 'Edit web remote' }));
-  expect(Math.abs(edit - more)).toBeLessThanOrEqual(1);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  const name = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+  const edit = (await page.getByRole('link', { name: 'Edit web remote' }).boundingBox())!;
+  expect(edit.y).toBeGreaterThanOrEqual(name.y + name.height);
+  expect(edit.x + edit.width).toBeCloseTo(600 - 24, 0);
 });
 
 for (const home of ['standard', 'classic'])

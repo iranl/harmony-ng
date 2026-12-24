@@ -3,9 +3,9 @@ import { pseudoCatalog } from '../../src/lib/i18n/pseudo.ts';
 import { a11yHub } from './support/a11y-hub.ts';
 
 /**
- * docs/UI_DESIGN.md 4 and 13: at 360 and 600 px, with the long pseudo-locale (30 % longer, short labels up
- * to three times) and the browser text at 100 and 200 %, no screen scrolls sideways, cuts a text
- * or puts one past the screen's edge.
+ * docs/UI_DESIGN.md 4 and 13: at 360 and 600 px, with the long pseudo-locale (30 % longer, short
+ * labels up to three times) and the browser text at 100 and 200 %, no screen scrolls sideways, cuts
+ * a text or puts one past the screen's edge.
  */
 /** The running remote in its split layout, the preference the app keeps for it. */
 const splitRemote = '/remote, split layout';

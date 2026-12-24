@@ -260,7 +260,9 @@ Top to bottom:
    with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
    icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
    activity, switches, sets the timer and turns off, so the screen starts with the activity's name
-   alone, as a small title (20 px), and Fix it is next to More keys.
+   as a small title (20 px). At the end of its row are More keys, Edit web remote, Edit remotes and
+   Fix it, each a 48 px icon button with a tooltip and an accessible name. A name short of room, with
+   large text, has a line of its own over them.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.
@@ -292,12 +294,13 @@ The remotes' maps are read once per remote screen. The keys show once these maps
 layout were read, so that none moves under a finger. When no remote is paired or the maps cannot be
 read, the keys keep the guess, with no error on screen.
 
-**Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
-`BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
-panel is beside the remote from 1200 px, in a sheet below. A key of the grid can be dragged to
-another slot, with a finger once held for 300 ms; the panel moves it without dragging. The panel
-says what the key sends and where that comes from ("changed here", "Buttons step", "found by name").
-Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
+**Edit web remote** (admins; on the row of the activity's name, on compact windows next to More
+keys) turns the remote into its own editor, as `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a
+press selects a key and sends nothing, and its panel is beside the remote from 1200 px, in a sheet
+below. A key of the grid can be dragged to another slot, with a finger once held for 300 ms; the
+panel moves it without dragging. The panel says what the key sends and where that comes from
+("changed here", "Buttons step", "found by name"). Ctrl/Cmd+Z in the label field undoes the whole
+label, as one change of the remote.
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
@@ -312,13 +315,14 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet): what is not in the remote's grid, the number pad, then "All device commands"
-and "Send log".
+**More keys** (sheet; its button is on the row of the activity's name, on compact windows after the
+last key): what is not in the remote's grid, the number pad, then "All device commands" and "Send
+log".
 
-**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, next
-to More keys, or after the devices strip below 840 px. It opens the remotes' page (7.6) on the
-remote last edited, in the running activity. It is under "Everything's off" too, and opens on Off
-there.
+**Edit remotes** (admins, with a Harmony remote paired): an icon button on the row of the activity's
+name, or on compact windows a button with its text after the devices strip. It opens the remotes'
+page (7.6) on the remote last edited, in the running activity. It is under "Everything's off" too,
+with its text, and opens on Off there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+  import moreIcon from '@phosphor-icons/core/assets/regular/numpad.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import fixIcon from '@phosphor-icons/core/assets/regular/wrench.svg?raw';
@@ -33,7 +34,8 @@
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
    * activity, its devices, the sleep timer and Power, then the remote engine for its devices.
    * Under the activity bar, which already shows the running activity, the others, the timer and
-   * Power Off, the header is only the activity's name, and Fix it is next to More keys.
+   * Power Off, the header is the activity's name and the buttons that change or complete the remote,
+   * as icons: on a phone, short of room, these are after the keys, with their text.
    */
   interface Props {
     control: Pick<
@@ -61,7 +63,7 @@
     sender?: CommandSender;
     /** From 840 px (section 6.1): the grid of keys beside the block. */
     expanded?: { readonly current: boolean };
-    /** Under the activity bar (section 6.2): no header of its own. */
+    /** Under the activity bar (section 6.2): a header without what the bar has. */
     barred?: { readonly current: boolean };
     /**
      * Editing the remote and sending the whole start sequence again are for admins (API.md 11.5).
@@ -86,6 +88,7 @@
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const editPaths = phosphorPaths(editIcon);
+  const morePaths = phosphorPaths(moreIcon);
   const fixPaths = phosphorPaths(fixIcon);
   const uid = $props.id();
 
@@ -100,12 +103,35 @@
   const visibleDevices = $derived(keys.own.filter((d) => !d.hideInDevicesTab));
   let switchOpen = $state(false);
   let fixOpen = $state(false);
+  let moreOpen = $state(false);
+  const editHref = $derived('#' + fillPattern('/remote/edit/:id', { id: activity.id }));
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
 </script>
 
 <div class="running">
   {#if barred.current}
-    <h1 class="name" tabindex="-1">{activity.name}</h1>
+    <header class="head barred">
+      <h1 class="name" tabindex="-1">{activity.name}</h1>
+      <div class="actions">
+        <IconButton
+          aria-label={t('remote.more_keys')}
+          title={t('remote.more_keys')}
+          aria-haspopup="dialog"
+          icon={moreGlyph}
+          onclick={() => (moreOpen = true)}
+        />
+        {#if canEdit}
+          <IconButton
+            aria-label={t('remote_edit.title')}
+            title={t('remote_edit.title')}
+            icon={editGlyph}
+            href={editHref}
+          />
+          <EditRemotes status={hub.rfStatus} activityId={activity.id} iconOnly />
+        {/if}
+        {#if canFix}{@render fix()}{/if}
+      </div>
+    </header>
   {:else}
     <header class="head">
       <div class="titles">
@@ -156,6 +182,8 @@
     {sender}
     wide={expanded}
     {moreActions}
+    moreButton={!barred.current}
+    bind:moreOpen
   />
   {#if visibleDevices.length}
     <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -166,7 +194,9 @@
       {/each}
     </div>
   {/if}
-  {#if !expanded.current}{@render editRemotes()}{/if}
+  {#if canEdit && !barred.current}
+    <EditRemotes status={hub.rfStatus} activityId={activity.id} />
+  {/if}
 </div>
 
 <SwitchActivitySheet
@@ -186,21 +216,11 @@
 </Sheet>
 
 {#snippet moreActions()}
-  {#if expanded.current}{@render editRemotes()}{/if}
   {#if canEdit}
-    <Button
-      variant="tonal"
-      size="small"
-      href={'#' + fillPattern('/remote/edit/:id', { id: activity.id })}
-    >
+    <Button variant="tonal" size="small" href={editHref}>
       <Icon paths={editPaths} size={20} />{t('remote_edit.title')}
     </Button>
   {/if}
-  {#if canFix && barred.current}{@render fix()}{/if}
-{/snippet}
-
-{#snippet editRemotes()}
-  {#if canEdit}<EditRemotes status={hub.rfStatus} activityId={activity.id} />{/if}
 {/snippet}
 
 {#snippet fix()}
@@ -214,6 +234,8 @@
 {/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
+{#snippet moreGlyph()}<Icon paths={morePaths} />{/snippet}
+{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 {#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
 
 <style>
@@ -258,6 +280,16 @@
     gap: var(--space-2);
   }
 
+  /* With large text, a name short of room has a line of its own over the buttons. */
+  .head.barred {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .barred .actions {
+    margin-inline-start: auto;
+  }
+
   .titles {
     display: flex;
     flex-direction: column;
@@ -266,7 +298,10 @@
   }
 
   .name {
+    flex: 1 1 8em;
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: var(--size-sheet-title);
     font-weight: 500;
     line-height: 1.25;
