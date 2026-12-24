@@ -338,7 +338,7 @@ Not imported; the migration prints a warning for each:
 - The button maps of stock remotes beyond the 6 RF slots.
 - Home automation bindings of the home control keys (light, plug and dimmer keys): a stock Hub mostly drove them through `AutomationConfig.json` (Hue lamps and plugs), not through the key maps. Only bindings in the key maps are migrated, and the migration gives no warning for this.
 
-**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
+**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the deploy does not carry the stock pairings over. On a Linux 6.18 Hub, `tools/stock_bt_import.py` can add them from the switch's backup afterwards (see [Bluetooth pairings of the stock Hub](#bluetooth-pairings-of-the-stock-hub)). A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
 
 The deploy only imports when the Hub has no configuration yet. To run the import again, for example to read its warnings, on a machine with this repository:
 
@@ -474,7 +474,7 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
 
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
 - **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
-- **From the backup of the switch, read on the PC**: `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` reads the files from the stock root file system in the backup (`root.bin`; no other program needed) and copies the missing ones to `/kernel6/firmware`. It also adds the stock Bluetooth pairings (below). Restart the Hub afterwards. `python tools/stock_bt_import.py export <backup-dir> --out <folder>` writes the files to a folder instead.
+- **From the backup of the switch, read on the PC**: `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` reads the files from the stock root file system in the backup (`root.bin`; no other program needed) and copies the missing ones, and any that differ from the backup's, to `/kernel6/firmware` (each as a `.new` file first, checked, then moved). It also adds the stock Bluetooth pairings (below). Restart the Hub afterwards (the tool says so). `python tools/stock_bt_import.py export <backup-dir> --out <folder>` writes the files to a folder instead.
 - **From the backup of the switch, by going back**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
   1. In the web app, download the full backup bundle with its passwords and keys (**Settings**, **Backup**, turn on **Include passwords and keys**, then **Full backup**; the legacy web UI downloads it without them). Keep the file private. It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
   2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
@@ -482,11 +482,12 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
   4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
 
 #### Bluetooth pairings of the stock Hub
-The stock Hub kept a link key for each Bluetooth host it was paired with (a Fire TV, a PS3, a computer). The switch to Linux 6.18 keeps the stock data partition in its backup (`backups/<hub>-<time>/data.bin`), and `tools/stock_bt_import.py` reads the keys from it:
+The stock Hub kept a link key for each Bluetooth host it was paired with (a Fire TV, a computer; a PS3 keeps none, as it registers the Hub without one). The switch to Linux 6.18 keeps the stock data partition in its backup (`backups/<hub>-<time>/data.bin`), and `tools/stock_bt_import.py` reads the keys from it:
 
 - `python tools/stock_bt_import.py show <backup-dir>` lists the paired hosts and the chip's files in the backup.
-- `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` adds the keys to the Hub's Bluetooth key store (`/data/harmony/btstack_keys.tlv`). Hosts paired with Harmony-NG since keep their own key. The Bluetooth service stops for a few seconds while the file changes. A host paired on the stock Hub then reconnects without a new pairing. `--dry-run` shows what would change and changes nothing.
-- The keys work only on the Hub that made them: `apply` refuses a backup whose Bluetooth address is not this Hub's.
+- `python tools/stock_bt_import.py apply <backup-dir> --hub <hub-ip>` adds the keys to the Hub's Bluetooth key store (`/data/harmony/btstack_keys.tlv`), and a keyboard line for each added host to `/data/harmony/bt_host_profiles`. Hosts paired with Harmony-NG since keep their own key. The Bluetooth service stops for a few seconds while the file changes; a host paired in that moment is kept (the tool reads the store again). `--dry-run` shows what would change and changes nothing.
+- What an imported host gets: the link key lets it open the link to the Hub without a new pairing, and its keyboard keys work. Media keys do not, until it pairs again: the stock Hub described them under another report than Harmony-NG, and a host keeps the description it read when it paired. The Hub sends them to such a host as keyboard keys where there is one of the same meaning, or not at all. The Hub connects to a host by itself only when the host's address is set on its device. Not yet tried with a real stock pairing.
+- The keys work only on the Hub that made them: `apply` reads the Hub's address (`hciconfig hci0`), takes only the keys of that adapter from the backup, and refuses a backup that has none of it. When the address cannot be read it changes nothing; `--force` adds the keys anyway (`--adapter <address>` picks one when the backup has several).
 - The Hub keeps 16 hosts. A host with no room left is named, and has to be paired again after another one is forgotten.
 - The key store holds secrets: keep exported files private.
 

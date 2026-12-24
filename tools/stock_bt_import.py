@@ -8,13 +8,20 @@ files the Bluetooth chip needs are in /lib/firmware of the stock root (root.bin)
 both (tools/stock_images.py, no extra programs needed) and:
 
   show      lists the hosts the stock Hub was paired with and the patch files the backup holds
-  apply     adds the link keys to the Hub's hub_btstack key store (btstack_keys.tlv), keeping the
-            hosts Harmony-NG paired since, and copies a missing patch file to the 6.18 firmware
-            folder; a host paired on the stock Hub then reconnects without a new pairing
+  apply     adds the link keys of the Hub's own adapter to the Hub's hub_btstack key store
+            (btstack_keys.tlv), keeping the hosts Harmony-NG paired since, and copies a missing or
+            different patch file to the 6.18 firmware folder
   export    writes btstack_keys.tlv and the patch files to a folder instead (nothing on the Hub)
 
 A link key belongs to the pair of addresses: keys from another Hub's backup connect nothing. apply
-says so when the backup's adapter address is not the Hub's.
+reads the Hub's address (hciconfig hci0) and takes only the keys of the backup's adapter of that
+address; when the address cannot be read it changes nothing unless --force is given.
+
+What an imported host gets: its link key, and the keyboard page in bt_host_profiles. The stock Hub
+described its media keys under other report ids than Harmony-NG, and a host keeps the description
+it read when it paired: media keys reach such a host only as keyboard keys (or not at all) until it
+pairs again. A host connects to the Hub by itself; for the Hub to connect to it, set the host's
+address on the device.
 
 Examples:
   python3 tools/stock_bt_import.py show backups/10.234.234.97-20261222-152707
@@ -26,11 +33,14 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import hashlib
+import lzma
+import os
 import pathlib
 import re
 import struct
 import subprocess
 import sys
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -47,9 +57,11 @@ PATCH_FILES = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 HUB_KEYS = "/data/harmony/btstack_keys.tlv"
 # the older name of the same store, which the Hub's backup still writes (http_api_backup.c)
 HUB_KEYS_OLD = "/data/harmony/btstack_keys.bin"
+HUB_PROFILES = "/data/harmony/bt_host_profiles"   # "<addr> <paired pages> [<pages on>]" a line
 HUB_FIRMWARE = "/kernel6/firmware"
 BT_LOCK = "/tmp/hub_btstack.lock"      # init.sh starts no hub_btstack while it is there
-BT_STATUS = "/tmp/bthid_status"
+LOCK_WAIT_S = 60                      # another tool's lock (ps5-wake) is waited for this long
+SWAP_TRIES = 3                        # the store changed under us: read it again, this often
 
 # BTstack: posix TLV file (platform/posix/btstack_tlv_posix.c) of link_key_nvm_t entries
 # (src/classic/btstack_link_key_db_tlv.c), tag "BTL" + index, NVM_NUM_LINK_KEYS of them
@@ -98,25 +110,48 @@ def parse_names(text: str) -> dict[str, str]:
 
 @dataclasses.dataclass
 class StockBluetooth:
-    adapter: str                      # the stock Hub's Bluetooth address
-    keys: list[LinkKey]
+    adapters: dict[str, list[LinkKey]]  # the stock Hub's adapter address -> the keys kept there
     patches: dict[str, bytes]
+
+    @property
+    def keys(self) -> list[LinkKey]:
+        return [k for keys in self.adapters.values() for k in keys]
+
+    def with_keys(self) -> list[str]:
+        return [a for a, keys in self.adapters.items() if keys]
 
 
 def read_backup(folder: pathlib.Path) -> StockBluetooth:
     system = stock_images.StockSystem.from_folder(folder)
-    adapters = [a for a in system.listdir(BLUEZ_DIR) if ADDR.match(a.upper())]
-    adapter, keys = "", []
-    for a in adapters:
+    adapters: dict[str, list[LinkKey]] = {}
+    for a in system.listdir(BLUEZ_DIR):
+        if not ADDR.match(a.upper()):
+            continue
         base = f"{BLUEZ_DIR}/{a}"
         names = parse_names(system.read(f"{base}/names").decode("utf-8", "replace")) \
             if system.isfile(f"{base}/names") else {}
-        if system.isfile(f"{base}/linkkeys"):
-            keys += parse_linkkeys(system.read(f"{base}/linkkeys").decode("utf-8", "replace"), names)
-        adapter = adapter or a.upper()
+        keys = parse_linkkeys(system.read(f"{base}/linkkeys").decode("utf-8", "replace"), names) \
+            if system.isfile(f"{base}/linkkeys") else []
+        adapters.setdefault(a.upper(), []).extend(keys)
     patches = {n: system.read(f"{FIRMWARE_DIR}/{n}") for n in PATCH_FILES
                if system.isfile(f"{FIRMWARE_DIR}/{n}")}
-    return StockBluetooth(adapter, keys, patches)
+    return StockBluetooth(adapters, patches)
+
+
+def pick_adapter(stock: StockBluetooth, wanted: str | None) -> list[LinkKey]:
+    """The keys of one adapter: the one named, else the only one with keys. SystemExit when the
+    backup has several and none was named."""
+    if wanted:
+        wanted = wanted.upper()
+        if wanted not in stock.adapters:
+            raise SystemExit(f"Error: the backup has no adapter {wanted} (it has: "
+                             f"{', '.join(stock.adapters) or 'none'})")
+        return stock.adapters[wanted]
+    found = stock.with_keys()
+    if len(found) > 1:
+        raise SystemExit(f"Error: the backup has keys of several adapters ({', '.join(found)}): name one "
+                         "with --adapter")
+    return stock.adapters[found[0]] if found else []
 
 
 # --- the BTstack key store --------------------------------------------------------------------
@@ -210,73 +245,173 @@ class Hub:
         if self.text(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the Hub does not match what was sent")
 
+    def push_new(self, data: bytes, remote: str) -> None:
+        """Copies data to remote.new and checks it; the .new goes again when that fails."""
+        try:
+            self.push(data, remote + ".new")
+        except SystemExit:
+            self.run(f"rm -f '{remote}.new'")
+            raise
+
+    def read_file(self, path: str) -> bytes | None:
+        """A file's bytes, None when there is none. SystemExit when it cannot be read: a failed
+        read must not count as an empty file."""
+        r = self.run(f"if [ -e {path} ]; then printf E; cat {path}; else printf N; fi")
+        if r.returncode != 0 or r.stdout[:1] not in (b"E", b"N"):
+            raise SystemExit(f"Error: {path} on the Hub could not be read "
+                             f"({r.stderr.decode(errors='replace').strip() or 'no answer'}): nothing was changed.")
+        return r.stdout[1:] if r.stdout[:1] == b"E" else None
+
 
 def hub_bt_addr(hub: Hub) -> str:
-    m = re.search(r'"addr"\s*:\s*"([0-9A-Fa-f:]{17})"', hub.text(f"cat {BT_STATUS} 2>/dev/null; true"))
-    return m.group(1).upper() if m else ""
+    """The Hub's Bluetooth address, from hciconfig (stock and 6.18 have it); '' when unknown."""
+    r = hub.run("hciconfig hci0 2>/dev/null")
+    m = re.search(r"BD Address:\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", r.stdout.decode(errors="replace"))
+    addr = m.group(1).upper() if m and r.returncode == 0 else ""
+    return "" if addr == "00:00:00:00:00:00" else addr
 
 
-def apply(stock: StockBluetooth, hub: Hub, dry_run: bool) -> int:
+def read_store(hub: Hub) -> bytes | None:
+    """The Hub's key store, None when there is none. SystemExit for one that is not a store."""
+    data = hub.read_file(HUB_KEYS)
+    if data and not data.startswith(TLV_MAGIC):
+        raise SystemExit(f"Error: {HUB_KEYS} on the Hub is not a BTstack key store: nothing was changed.")
+    return data
+
+
+def profiles_with(current: bytes | None, added: list[LinkKey]) -> bytes | None:
+    """bt_host_profiles with a keyboard line for each added host that has none; None: unchanged."""
+    text = (current or b"").decode("utf-8", "replace")
+    have = {line.split()[0].upper() for line in text.splitlines() if line.split()}
+    lines = [f"{k.addr} kbd\n" for k in added if k.addr not in have]
+    if not lines:
+        return None
+    return (text + ("" if not text or text.endswith("\n") else "\n") + "".join(lines)).encode()
+
+
+def swap_command(store_md5: str | None, profiles: bool) -> str:
+    """The shell command that puts the new store (and profiles) in place with hub_btstack stopped.
+    Exit 3: the store changed since it was read (a pairing in between), nothing was changed.
+    Exit 4: another tool's lock stayed. The .new files and our lock go in every case."""
+    tmp_keys, tmp_prof = "/tmp/stock_bt_keys.tlv", "/tmp/stock_bt_profiles"
+    stage = f"cp {tmp_keys} {HUB_KEYS}.new && cp {tmp_keys} {HUB_KEYS_OLD}.new"
+    move = f"mv {HUB_KEYS}.new {HUB_KEYS} && mv {HUB_KEYS_OLD}.new {HUB_KEYS_OLD}"
+    if profiles:
+        stage += f" && cp {tmp_prof} {HUB_PROFILES}.new"
+        move += f" && mv {HUB_PROFILES}.new {HUB_PROFILES}"
+    want = store_md5 or "none"
+    return (f"i=0; while [ -e {BT_LOCK} ] && [ $i -lt {LOCK_WAIT_S} ]; do sleep 1; i=$((i+1)); done; "
+            f"if [ -e {BT_LOCK} ]; then rm -f {tmp_keys} {tmp_prof}; exit 4; fi; "
+            f"touch {BT_LOCK}; killall -9 hub_btstack 2>/dev/null; sleep 1; "
+            f"if [ -e {HUB_KEYS} ]; then set -- $(md5sum {HUB_KEYS}); m=$1; else m=none; fi; "
+            f"if [ \"$m\" != {want} ]; then r=3; else {stage} && {move} && sync; r=$?; fi; "
+            f"rm -f {HUB_KEYS}.new {HUB_KEYS_OLD}.new {HUB_PROFILES}.new {BT_LOCK} {tmp_keys} {tmp_prof}; exit $r")
+
+
+def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
+          adapter: str | None = None) -> int:
     if hub.text("[ -d /data/harmony ] && echo ok; true").strip() != "ok":
         raise SystemExit("Error: the Hub runs no Harmony-NG (/data/harmony is missing): install it first.")
-    own = hub_bt_addr(hub)
-    if stock.keys and own and stock.adapter and own != stock.adapter:
-        print(f"[!] The backup is of the Bluetooth address {stock.adapter}, this Hub is {own}: link keys "
-              "work only on the Hub that made them, so these would connect nothing. Nothing was changed.")
-        return 1
-    if stock.keys and not own:
-        print("[!] The Hub did not say its Bluetooth address (hub_btstack not running?): the backup "
-              "cannot be checked to be of this Hub.")
-
-    current = hub.run(f"cat {HUB_KEYS} 2>/dev/null").stdout
-    merge = merge_keys(current, stock.keys)
-    for addr in merge.kept:
-        print(f"  {addr}: paired with Harmony-NG already, its key stays")
-    for key in merge.added:
-        print(f"  {key.addr}{' (' + key.name + ')' if key.name else ''}: link key added")
-    for key in merge.no_room:
-        print(f"[!] {key.addr}: no room (the Hub keeps {LINK_KEYS_MAX} hosts): pair it again after "
-              "forgetting one")
+    keys: list[LinkKey] = []
+    if stock.with_keys():
+        own = hub_bt_addr(hub)
+        if own:
+            keys = stock.adapters.get(own, [])
+            if not keys:
+                print(f"[!] The backup has keys of {', '.join(stock.with_keys())}, this Hub is {own}: link "
+                      "keys work only on the Hub that made them, so these would connect nothing. Nothing "
+                      "was changed.")
+                return 1
+        elif not force:
+            print("[!] The Hub's Bluetooth address could not be read (hciconfig hci0), so the backup cannot "
+                  "be checked to be of this Hub. Nothing was changed. Run again with --force to add the "
+                  "keys anyway.")
+            return 1
+        else:
+            keys = pick_adapter(stock, adapter)
 
     missing: list[str] = []
-    six = hub.text("uname -r").startswith("6.")
-    if six:
-        have = hub.text(f"ls {HUB_FIRMWARE} 2>/dev/null; true").split()
-        missing = [n for n in stock.patches if n not in have]
+    if hub.text("uname -r").startswith("6."):
+        have = {}
+        for line in hub.text(f"cd {HUB_FIRMWARE} 2>/dev/null && md5sum * 2>/dev/null; true").splitlines():
+            fields = line.split()
+            if len(fields) == 2:
+                have[fields[1].lstrip("*")] = fields[0]
+        missing = [n for n, data in stock.patches.items() if have.get(n) != hashlib.md5(data).hexdigest()]
         for name in PATCH_FILES:
             if name not in have and name not in stock.patches:
-                print(f"[!] {name} is neither on the Hub nor in the backup: Bluetooth may not start")
+                print(f"[!] {name} is neither on the Hub nor in the backup: Bluetooth runs without the "
+                      "chip's patches")
         for name in missing:
-            print(f"  {name}: patch file added to {HUB_FIRMWARE}")
-    if dry_run:
-        print("Dry run: nothing was changed.")
-        return 0
-    if not merge.added and not missing:
-        print("Nothing to add: the Hub has these keys and patch files already.")
-        return 0
+            print(f"  {name}: patch file {'replaced' if name in have else 'added'} in {HUB_FIRMWARE}")
 
-    for name in missing:
-        hub.run(f"mkdir -p {HUB_FIRMWARE}")
-        hub.push(stock.patches[name], f"{HUB_FIRMWARE}/{name}")
-    if merge.added:
+    added: list[LinkKey] = []
+    for attempt in range(SWAP_TRIES):
+        current = read_store(hub)
+        merge = merge_keys(current or b"", keys)
+        if attempt == 0:
+            for addr in merge.kept:
+                print(f"  {addr}: paired with Harmony-NG already, its key stays")
+            for key in merge.added:
+                print(f"  {key.addr}{' (' + key.name + ')' if key.name else ''}: link key added")
+            for key in merge.no_room:
+                print(f"[!] {key.addr}: no room (the Hub keeps {LINK_KEYS_MAX} hosts): pair it again after "
+                      "forgetting one")
+            if dry_run:
+                print("Dry run: nothing was changed.")
+                return 0
+            if not merge.added and not missing:
+                print("Nothing to add: the Hub has these keys and patch files already.")
+                return 0
+            for name in missing:
+                hub.text(f"mkdir -p {HUB_FIRMWARE}")
+                hub.push_new(stock.patches[name], f"{HUB_FIRMWARE}/{name}")
+                hub.text(f"mv '{HUB_FIRMWARE}/{name}.new' '{HUB_FIRMWARE}/{name}' && sync")
+        if not merge.added:
+            break
+        profiles = profiles_with(hub.read_file(HUB_PROFILES), merge.added)
         hub.push(merge.data, "/tmp/stock_bt_keys.tlv")
+        if profiles is not None:
+            hub.push(profiles, "/tmp/stock_bt_profiles")
         # hub_btstack keeps the store in memory and rewrites it: stopped while the file changes,
         # started again by init.sh within seconds once the lock goes
-        hub.text(f"touch {BT_LOCK}; killall -9 hub_btstack 2>/dev/null; sleep 1; "
-                 f"cp /tmp/stock_bt_keys.tlv {HUB_KEYS}.new && cp /tmp/stock_bt_keys.tlv {HUB_KEYS_OLD}.new && "
-                 f"mv {HUB_KEYS}.new {HUB_KEYS} && mv {HUB_KEYS_OLD}.new {HUB_KEYS_OLD} && sync; "
-                 f"r=$?; rm -f {BT_LOCK} /tmp/stock_bt_keys.tlv; exit $r")
-        print(f"{len(merge.added)} host(s) added. hub_btstack starts again in a few seconds: the hosts "
-              "reconnect when they wake.")
-    if missing and not merge.added:
+        r = hub.run(swap_command(hashlib.md5(current).hexdigest() if current is not None else None,
+                                 profiles is not None))
+        if r.returncode == 0:
+            added = merge.added
+            break
+        if r.returncode == 4:
+            raise SystemExit(f"Error: {BT_LOCK} stayed for {LOCK_WAIT_S} s (another tool uses Bluetooth): "
+                             "nothing was changed in the key store; run again later.")
+        if r.returncode != 3:
+            raise SystemExit(f"Error: the key store could not be replaced "
+                             f"({r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}): "
+                             "the Hub keeps the store it had.")
+        print("  The Hub's key store changed meanwhile (a pairing?): reading it again")
+    else:
+        raise SystemExit("Error: the Hub's key store kept changing: nothing was changed in it; run again.")
+
+    if added:
+        print(f"{len(added)} host(s) added. hub_btstack starts again in a few seconds: the hosts reconnect "
+              "when they wake. Media keys reach them only after they pair again; set a host's address on "
+              "its device for the Hub to connect to it.")
+    if missing:
         print("Patch files added: restart the Hub (/data/harmony/safe_reboot.sh) for Bluetooth to use them.")
     return 0
 
 
-def export(stock: StockBluetooth, out: pathlib.Path) -> None:
+def write_private(path: pathlib.Path, data: bytes) -> None:
+    """Writes a file that only its owner can read, from the start."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
+
+
+def export(stock: StockBluetooth, out: pathlib.Path, adapter: str | None) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    merge = merge_keys(b"", stock.keys)
-    (out / "btstack_keys.tlv").write_bytes(merge.data)
+    merge = merge_keys(b"", pick_adapter(stock, adapter))
+    write_private(out / "btstack_keys.tlv", merge.data)
     for name, data in stock.patches.items():
         (out / name).write_bytes(data)
     print(f"Wrote btstack_keys.tlv ({len(merge.added)} host(s)) and {len(stock.patches)} patch file(s) to {out}")
@@ -284,13 +419,16 @@ def export(stock: StockBluetooth, out: pathlib.Path) -> None:
 
 
 def show(stock: StockBluetooth) -> None:
-    print(f"Stock Bluetooth address: {stock.adapter or 'unknown'}")
-    if stock.keys:
-        print("Paired hosts:")
-        for key in stock.keys:
-            print(f"  {key.addr}  {key.name or '(no name)'}  (key type {key.key_type})")
-    else:
-        print("Paired hosts: none (the stock Hub kept no link key)")
+    if not stock.adapters:
+        print("Stock Bluetooth address: unknown")
+    for adapter, keys in stock.adapters.items():
+        print(f"Stock Bluetooth address: {adapter}")
+        if keys:
+            print("Paired hosts:")
+            for key in keys:
+                print(f"  {key.addr}  {key.name or '(no name)'}  (key type {key.key_type})")
+        else:
+            print("Paired hosts: none (the stock Hub kept no link key)")
     print("Patch files: " + (", ".join(stock.patches) if stock.patches else "none"))
 
 
@@ -315,6 +453,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--key", help="SSH private key (default: the newest ~/.ssh/harmony_owner_*)")
     parser.add_argument("--out", type=pathlib.Path, help="folder to write to (export)")
     parser.add_argument("--dry-run", action="store_true", help="apply: say what would change, change nothing")
+    parser.add_argument("--force", action="store_true",
+                        help="apply: add the keys although the Hub's Bluetooth address cannot be read")
+    parser.add_argument("--adapter", help="the stock adapter whose keys to take, when the backup has "
+                                          "several (export, apply --force)")
     backup_location.add_option(parser)
     args = parser.parse_args(argv)
     backup_location.use_option(args.backup_dir)
@@ -324,15 +466,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("export needs --out")
     try:
         stock = read_backup(backup_folder(args.backup))
-    except (stock_images.ImageError, OSError) as e:
+    except (stock_images.ImageError, OSError, zlib.error, lzma.LZMAError, struct.error) as e:
         raise SystemExit(f"Error: the backup could not be read: {e}") from e
     if args.action == "show":
         show(stock)
         return 0
     if args.action == "export":
-        export(stock, args.out)
+        export(stock, args.out, args.adapter)
         return 0
-    return apply(stock, Hub(args.hub, args.key), args.dry_run)
+    return apply(stock, Hub(args.hub, args.key), args.dry_run, args.force, args.adapter)
 
 
 if __name__ == "__main__":
