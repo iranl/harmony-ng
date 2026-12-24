@@ -3633,7 +3633,7 @@ const nb: Catalog = {
       'Huben svarte ikke: {error}. Den kan allerede ha slått sammen enhetene: sjekk enhetslisten før du prøver igjen.',
     input_renamed: 'Inngangen «{from}» blir «{to}»',
     input_steps: 'Aktiviteter der en inngang blir et startsteg: {count}',
-    power_steps: 'Aktiviteter som får av/på-steg for de andre enhetene: {count}',
+    power_steps: 'Aktiviteter der av/på-stegene endres: {count}',
   },
   usb: {
     title: 'USB-lagring',

@@ -3585,7 +3585,7 @@ const en = {
       'The Hub did not answer: {error}. It may have combined the devices: check the device list before you try again.',
     input_renamed: 'Input “{from}” becomes “{to}”',
     input_steps: 'Activities where an input becomes a start step: {count}',
-    power_steps: 'Activities that get power steps for the other devices: {count}',
+    power_steps: 'Activities whose power steps change: {count}',
   },
   usb: {
     title: 'USB storage',

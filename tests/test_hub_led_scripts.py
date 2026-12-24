@@ -3,7 +3,7 @@
 
 - update.sh: led_updating shows 10; led_restore puts back hub_daemon's steady value, else the light
   from before the update (rc.sh's rescue: 3), else the led_mode colour; led_keep renews the busy
-  file only while an update runs.
+  file and shows 10 again, only while an update runs.
 - build/kernel6/rc.sh without Harmony-NG: 3, and 15 on the start with the installer's mark.
 - payload/scripts/init.sh: 3 on a platform mismatch or an unfinished update, else untouched.
 """
@@ -63,7 +63,10 @@ class LedScripts(unittest.TestCase):
         busy = self.root / "hub_led_busy"
         self.update("led_keep")
         self.assertFalse(busy.exists(), "no update runs")
-        self.update(f"led_updating; touch -d @1000 '{busy}'; led_keep")
+        self.assertEqual(self.led.read_text().strip(), "4", "no update runs")
+        # the night window started while one step took longer than the busy file counts
+        after = self.update(f"led_updating; touch -d @1000 '{busy}'; echo 0 > '{self.led}'; led_keep")
+        self.assertEqual(after, "10")
         self.assertGreater(os.stat(busy).st_mtime, 1000)
 
     def test_first_start_without_harmony_ng(self):

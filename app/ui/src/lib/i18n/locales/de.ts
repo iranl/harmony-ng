@@ -3710,7 +3710,7 @@ const de: Catalog = {
       'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
     input_renamed: 'Eingang „{from}“ wird zu „{to}“',
     input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
-    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
+    power_steps: 'Aktivitäten, deren Ein-/Aus-Schritte sich ändern: {count}',
   },
   usb: {
     title: 'USB-Speicher',

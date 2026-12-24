@@ -45,13 +45,16 @@ cJSON *device_combine_renamed(const cJSON *remap);
 int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id);
 
 /* Before the rewrite: the engine leaves a device's own power out when the activity's start or stop
- * sequence powers it, and after the combine that is so for every source. So where a sequence powers
- * one source, the power steps of the other sources that are not always on and that it does not power
- * go into it, also of those the activity did not use: it uses the whole new device now. At the start
- * first, their waits and warm-up in the "delay" of the power steps; at the stop last, before a
- * Switched step. The Power Off activity (-1) stays as it is. devices: the list with the sources.
- * Returns how many sequences changed. */
-int device_combine_add_power(cJSON *act, const cJSON *devices, const cJSON *remap);
+ * sequence powers it, and after the combine that is so for every source. So the steps that power a
+ * source go out of an activity that uses one: the new device's own power sequences power them all, and
+ * the engine leaves those out as a whole when both activities of a switch use the device. *wait is
+ * raised to the longest "delay" of the start steps that went, for the new device's powerOnDelay.
+ * Where a sequence powers a source that is always on, only the activity can power it: its steps
+ * stay, and the power steps of the other sources go into the sequence, at the start first, at the stop
+ * last, before a Switched step, their waits (and warm-up) in the "delay" of the power steps. The Power
+ * Off activity (-1) stays as it is. devices: the list with the sources. Returns how many sequences
+ * changed. */
+int device_combine_power_steps(cJSON *act, const cJSON *devices, const cJSON *remap, double *wait);
 
 /* -1 with err when the first source has a state source and an activity of acts (a list) powers
  * another source with a toggle: that state would decide whether the toggle is sent. Else 0. */

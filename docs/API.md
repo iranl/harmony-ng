@@ -2044,12 +2044,16 @@ them at it, and deletes them, in one request. Admin only.
   engine would have sent for it (`PowerOn`, else its toggle; the same for off) with its
   `interDeviceDelay` as the `delay`. The new device is `isPowerAlwaysOn` only when every source is,
   and its `powerOnDelay` is the longest. A device's own power is left out of an activity whose
-  start or stop sequence powers it. So where such a sequence powers one source, it gets the power
-  steps of the other sources that it does not power, also of those the activity did not use (it uses
-  the whole new device now): at the start as the first steps, at the stop as the last ones (before a
-  `Switched` step). At the start their waits, and their longest `powerOnDelay`, are in the `delay` of
-  the power steps, so they are left out with them on a switch between two activities. The Power Off
-  activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
+  start or stop sequence powers it. So the steps that power a source (`PowerOn` or a toggle at the
+  start, `PowerOff` or a toggle at the stop) go out of the activities that use one of the sources:
+  the new device's own sequences power all of them, also those the activity did not use, and are left
+  out as a whole on a switch between two activities that use the device. The place of such a step in the
+  sequence, its hold and its rules are lost; the longest `delay` of the start steps becomes the
+  `powerOnDelay` when that is shorter. `Delay` steps stay. Where a sequence powers a source that is
+  `isPowerAlwaysOn`, only the activity can power it: its power steps stay, and the power steps of the
+  other sources that it does not power are added, at the start as the first steps, at the stop as the
+  last ones (before a `Switched` step), with their waits in the `delay` of the power steps. The Power
+  Off activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
 - **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
   new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,
@@ -2085,7 +2089,8 @@ them at it, and deletes them, in one request. Admin only.
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
   picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
   source with a `stateSource` (13.1) and another one powered by a toggle, by its own
-  power or by a step of an activity (that state would decide whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  power or by a step of an activity (that state would decide whether the toggle is sent); activities that use the number keys of two of the sources; an activity that would get more than 64
+  steps in a sequence; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off

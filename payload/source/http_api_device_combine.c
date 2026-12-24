@@ -11,6 +11,7 @@
 #include "bt_common.h"
 #include "bt_script.h"
 #include "cJSON.h"
+#include "config_sanitize.h" /* POWER_ON_DELAY_MAX_MS */
 #include "config_store.h"
 #include "device_combine.h"
 #include "device_state.h"
@@ -317,13 +318,31 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     }
     {
         cJSON *a;
+        double wait = 0;
         cJSON_ArrayForEach(a, (cJSON *)act_list) {
-            int powered = device_combine_add_power(a, devs, remap) > 0;
+            int powered = device_combine_power_steps(a, devs, remap, &wait) > 0;
             int before = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
             int moved = device_combine_move_inputs(a, inputs, new_id);
             n_power += powered;
             n_steps += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) - before;
             n_acts += (device_combine_rewrite(a, remap, new_id) > 0 || moved > 0);
+            int stops = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "stopSequence"));
+            if ((powered && stops > MAX_ACTIVITY_STEPS) ||
+                ((powered || moved) &&
+                 cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) > MAX_ACTIVITY_STEPS)) {
+                const char *an = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+                code = 400;
+                snprintf(err, sizeof(err), "activity %.60s would get too many steps (limit %d)", an ? an : "",
+                         MAX_ACTIVITY_STEPS);
+                goto done;
+            }
+        }
+        /* the wait an activity had after its own power step (1500: config_store.c's default) */
+        const cJSON *pod = cJSON_GetObjectItemCaseSensitive(dev, "powerOnDelay");
+        if (wait > POWER_ON_DELAY_MAX_MS) wait = POWER_ON_DELAY_MAX_MS;
+        if (wait > (cJSON_IsNumber(pod) ? pod->valuedouble : 1500)) {
+            cJSON_DeleteItemFromObjectCaseSensitive(dev, "powerOnDelay");
+            cJSON_AddNumberToObject(dev, "powerOnDelay", wait);
         }
     }
     /* the devices after: the others with their references moved, the new one, no sources */
