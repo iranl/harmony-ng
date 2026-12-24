@@ -3,6 +3,8 @@
 
 #include "rf_state.h"
 
+#include "rf_pending.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,6 +37,7 @@ cJSON *rf_api_key_list(const char *buf, int favorites);
 
 #define RF_STATUS_QUERY_RADIO  0x1
 #define RF_STATUS_STABLE_ONLY  0x2
+#define RF_STATUS_JSON_MAX (8192 + RF_PENDING_JSON_MAX) /* 6 slots and the changes to push */
 /* Writes the GET /api/rf/status object to body; returns its length or -1 */
 int rf_build_status_json(char *body, size_t len, unsigned flags);
 
