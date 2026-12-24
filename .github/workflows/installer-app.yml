@@ -62,6 +62,14 @@ on:
         required: true
         type: string
 
+# A new push to a pull request cancels the run of its older head, which nobody reads any more.
+# Runs on main, tags and calls from other workflows are never cancelled: each gets its own group
+# (its run). The group names this file, not github.workflow: a call from another workflow would
+# otherwise share the caller's group.
+concurrency:
+  group: installer-app-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -130,6 +138,8 @@ jobs:
         if: ${{ !inputs.version }}
         uses: Swatinem/rust-cache@v2
         with:
+          # only main saves: pull requests read main's caches; their own (1-2 GB each) evicted main's
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: app
           key: ${{ matrix.target }}
       - name: Install dependencies
@@ -226,6 +236,8 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
+          # only main saves: pull requests read main's caches; their own (1-2 GB each) evicted main's
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: app
       # The crate's rust-version (1.94, the dialog plugin's) against the lockfile. The window is
       # not built here: an empty page stands in for it.

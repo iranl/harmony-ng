@@ -24,6 +24,14 @@ on:
       - 'app/ui/package-lock.json'
       - '.github/workflows/installer.yml'
 
+# A new push to a pull request cancels the run of its older head, which nobody reads any more.
+# Runs on main, tags and calls from other workflows are never cancelled: each gets its own group
+# (its run). The group names this file, not github.workflow: a call from another workflow would
+# otherwise share the caller's group.
+concurrency:
+  group: installer-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   window:
     name: Installer window (Node 22)
