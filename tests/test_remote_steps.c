@@ -212,6 +212,44 @@ static void test_steps(void) {
     CHECK(!g_notice_msg[0], "a switch without a failure ends without a notice");
 }
 
+/* The frames of a switch with an If step, as the machine sends them (docs/API.md 10.9): the numbers go back
+ * once, to the branch that runs, and jump over the other one */
+static int if_step(int nr, const char *result, const char *device, const char *branch, int last) {
+    hubside_if("12", nr, result, device, branch, last);
+    int n = to_remote();
+    draw();
+    return n;
+}
+static void test_steps_if(void) {
+    printf("[*] a switch with an If step\n");
+    g_current_view = VIEW_ACTIVITIES;
+    hubside_begin("12");
+    notice("12", "Watch TV", RF_ACT_SYNC_STARTING);
+    step(1, "sent", "", "tv", "PowerOn");
+    if_step(2, "waiting", "amp", NULL, 0);
+    CHECK(shown("AV Receiver") && shown("2 / 6    Waiting for an answer") && s_percent == 16, "it waits for a device (%d)", s_percent);
+    if_step(2, "decided", "amp", "else", 0);
+    CHECK(shown("2 / 6") && !shown("AV Receiver") && !shown("2 / 6    Sent") && s_percent == 33, "decided: nothing was sent (%d)", s_percent);
+    CHECK(if_step(3, "not_taken", "amp", "then", 4) == 0 && shown("2 / 6"), "the branch that does not run: nothing changes");
+    step(5, "sent", "", "tv", "InputHdmi1");
+    CHECK(shown("5 / 6    Sent") && shown("Samsung TV: InputHdmi1") && s_percent == 83, "the first step of the other one (%d)", s_percent);
+    CHECK(g_is_switching_activity, "none of them ends the switch");
+    notice("12", "Watch TV", RF_ACT_SYNC_COMPLETE);
+    CHECK(!g_is_switching_activity && !g_notice_msg[0], "it ends as any other, without a failure");
+
+    hubside_begin("12");
+    notice("12", "Watch TV", RF_ACT_SYNC_STARTING);
+    if_step(1, "decided", "amp", "then", 0);
+    CHECK(if_step(4, "not_taken", "amp", "else", 5) == 0, "the other branch after it");
+    step(2, "failed", "no acknowledgement", "amp", "InputHdmi2");
+    step(3, "sent", "", "tv", "InputHdmi1");
+    step(6, "sent", "", "tv", "Mute");
+    CHECK(shown("6 / 6    Sent") && shown_in("AV Receiver: InputHdmi2", RGB_RED), "a failure in the branch stays in sight");
+    notice("12", "Watch TV", RF_ACT_SYNC_COMPLETE);
+    CHECK(strcmp(g_notice_msg, "Failed: AV Receiver: InputHdmi2") == 0, "and is named at the end (%s)", g_notice_msg);
+    show_notice(NULL, 0);
+}
+
 static void test_steps_wake(void) {
     printf("[*] a remote that wakes up during a long step\n");
     g_current_view = VIEW_ACTIVITIES;
@@ -647,6 +685,7 @@ int main(void) {
     hubside_start(path);
 
     test_steps();
+    test_steps_if();
     test_steps_wake();
     test_list();
     test_list_frames();

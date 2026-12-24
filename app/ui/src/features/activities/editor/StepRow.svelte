@@ -31,7 +31,7 @@
 
   /**
    * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
-   * wait after it; a delay; or the Switched point. Every change goes out through `onchange` as a
+   * wait after it; a delay; the Switched point; or an If step, which is only shown. Every change goes out through `onchange` as a
    * new step that keeps the fields this row does not show.
    */
   interface Props {
@@ -163,12 +163,12 @@
   function setKind(next: string): void {
     if (next === kind) return;
     const first = devices[0];
-    const fresh: Record<StepKind, () => ActivityStep> = {
+    const fresh: Record<Exclude<StepKind, 'if'>, () => ActivityStep> = {
       command: () => commandStep(first?.id ?? '', ''),
       delay: () => delayStep(),
       switched: () => switchedStep(),
     };
-    onchange(fresh[next as StepKind]());
+    onchange(fresh[next as keyof typeof fresh]());
   }
 
   function setDevice(id: string): void {
@@ -186,12 +186,20 @@
 
 <li class="step">
   <div class="fields">
-    <SelectField
-      label={t('activity_editor.step_kind', { position })}
-      options={kindOptions}
-      value={kind}
-      onchange={setKind}
-    />
+    {#if kind === 'if'}
+      <!-- Shown, moved and deleted, but not edited: it is saved as it came. -->
+      <p class="note condition">
+        <strong>{t('activity_editor.step_if', { position })}</strong>
+        {t('activity_editor.if_note')}
+      </p>
+    {:else}
+      <SelectField
+        label={t('activity_editor.step_kind', { position })}
+        options={kindOptions}
+        value={kind}
+        onchange={setKind}
+      />
+    {/if}
     {#if kind === 'command'}
       <!-- `data-missing`: where the editor takes the user when Save finds the step incomplete. -->
       <div class="wide" data-missing={!device}>
@@ -266,7 +274,7 @@
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
-    {:else}
+    {:else if kind === 'switched'}
       <p class="note">{t('activity_editor.switched_note')}</p>
     {/if}
   </div>
@@ -336,6 +344,10 @@
     margin: 0;
     font-size: var(--size-subtitle);
     color: var(--text-variant);
+  }
+
+  .condition {
+    grid-column: 1 / -1;
   }
 
   .actions {

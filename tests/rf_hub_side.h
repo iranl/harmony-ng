@@ -8,6 +8,8 @@ void hubside_start(const char *step_file);
 void hubside_begin(const char *activity);
 void hubside_step(const char *activity, int step, const char *result, const char *reason, const char *device,
                   const char *command, unsigned ask_ms);
+/* a frame of an If step: "waiting", "decided" (branch: the one that runs), "not_taken" (last: its last step) */
+void hubside_if(const char *activity, int step, const char *result, const char *device, const char *branch, int last);
 void hubside_asked(void); /* the remote's query was answered: the switch still runs */
 /* the daemon's answer of GET /api/activity/help; the running activity is 12 */
 void hubside_help(const char *json);

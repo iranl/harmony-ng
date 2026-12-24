@@ -118,6 +118,8 @@ const nb: Catalog = {
     command: 'Kommando',
     delay: 'Forsinkelse',
     deferred_badge: 'Utsatt',
+    condition: 'Betingelse',
+    condition_row: 'Huben sjekker en enhet og kjører én av to lister med trinn',
     device_id: 'Enhet {id}',
   },
   devices: {
@@ -2479,6 +2481,8 @@ const nb: Catalog = {
       'Ikke noe svar fra huben: den kan fortsatt holde på å sende trinnene. «Test direkte» kommer tilbake når de skulle være ferdige.',
     test_incomplete:
       'Velg en kommando for hvert trinn for å teste dem: huben hopper over et trinn uten kommando.',
+    test_condition:
+      'Trinn med en betingelse kan ikke testes: Huben avgjør den bare under et bytte.',
     step_buttons: 'Knapper',
     buttons_question: 'Hvilken enhet styrer hver gruppe med taster?',
     buttons_help:
@@ -2527,6 +2531,9 @@ const nb: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten regnes som startet her; trinnene etter dette kjører i bakgrunnen.',
+    step_if: 'Trinn {position}: betingelse',
+    if_note:
+      'Her sjekker Huben en enhet og kjører deretter én av to lister med trinn. Du kan flytte eller slette den; appen kan ikke redigere den ennå.',
     rules: 'Når det er ferdig, og hvis det mislykkes',
     done_when: 'Trinnet er ferdig',
     done_sent: 'Når kommandoen er sendt',

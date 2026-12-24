@@ -8,7 +8,7 @@ import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/
  * only what was edited.
  */
 
-export type StepKind = 'command' | 'delay' | 'switched';
+export type StepKind = 'command' | 'delay' | 'switched' | 'if';
 
 /** Bounds of the Hub (config_sanitize.c): a delay up to 120 s, a hold up to 10 s. */
 export const MAX_DELAY_MS = 120000;
@@ -22,6 +22,7 @@ const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() ===
 
 /** What a step does, by the Hub's own rules (`sanitize_activity_steps`). */
 export function stepKind(step: ActivityStep): StepKind {
+  if (same(step.type, 'If')) return 'if';
   if (same(step.type, 'Switched') || same(step.type, 'ActivitySwitched')) return 'switched';
   if (same(step.command, 'Switched')) return 'switched';
   if (same(step.type, 'Delay') || ((step.delay ?? 0) > 0 && !step.command)) return 'delay';
@@ -86,6 +87,18 @@ export function readSequence(stored: StoredSequence | null | undefined): Activit
 }
 
 /**
+ * The steps with those in the branches of their If steps (docs/API.md 4.6c), each If before them.
+ * The app shows an If step as one line and keeps it as it came: it has no editor for it.
+ */
+export function allSteps(steps: readonly ActivityStep[]): ActivityStep[] {
+  return steps.flatMap((step) =>
+    stepKind(step) === 'if'
+      ? [step, ...allSteps(step.then ?? []), ...allSteps(step.else ?? [])]
+      : [step],
+  );
+}
+
+/**
  * The ids of the devices an activity uses: its own, then those its sequences name (start, then
  * stop, or only those given), each once. `"0"`, the Hub itself, is not a device.
  */
@@ -94,7 +107,7 @@ export function activityDeviceIds(
   sequences: readonly ('startSequence' | 'stopSequence')[] = ['startSequence', 'stopSequence'],
 ): string[] {
   const ids = new Set(activity.deviceIds.map(String));
-  for (const step of sequences.flatMap((key) => readSequence(activity[key]))) {
+  for (const step of sequences.flatMap((key) => allSteps(readSequence(activity[key])))) {
     const id = String(step.deviceId ?? '');
     if (id !== '' && id !== '0') ids.add(id);
   }

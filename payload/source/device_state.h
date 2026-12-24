@@ -62,6 +62,7 @@ void device_state_set_listener(void (*fn)(const cJSON *payload));
 typedef struct {
     int known_source;     /* 0: the device has no state source (assumed) */
     int link;             /* its source is a Bluetooth link */
+    int available;        /* the source can see the device, as the readers above show it */
     int power;            /* 1 on, 0 off, -1 unknown */
     char input[64];       /* "" unknown */
     int shown_power;      /* the same as the source shows them, whatever the Hub sent */
@@ -74,6 +75,9 @@ typedef struct {
     int power_late;       /* that power command found the state it was judged by late (sr_cmd_t) */
 } device_view_t;
 void device_state_view(const char *device, device_view_t *v);
+/* The Bluetooth link to a host, whatever the state source of its device is: 1 up, 0 down, -1 unknown
+ * (hub_btstack is not running, or has not said yet) */
+int device_state_link(const char *bdaddr);
 
 /* A command that switches the device's power or its input goes out now (hw_action.c, every origin).
  * ha_device: the HomeAssistant device a Combined device's "ha" command goes to, NULL none: it counts

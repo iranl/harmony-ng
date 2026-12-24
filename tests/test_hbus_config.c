@@ -198,6 +198,18 @@ int main(int argc, char **argv) {
         cJSON_Delete(acts);
     }
 
+    /* the devices of an activity: those of the steps in both branches of an If step (4.6c), also of one in
+     * another, but not a device that only a condition names */
+    {
+        cJSON *act = cJSON_Parse("{\"startSequence\":[{\"deviceId\":\"1\",\"command\":\"A\"},{\"type\":\"If\",\"when\":{\"deviceId\":\"9\",\"is\":\"on\"},"
+                                 "\"then\":[{\"deviceId\":\"2\",\"command\":\"A\"}],\"else\":[{\"type\":\"If\",\"when\":{\"deviceId\":\"9\",\"is\":\"on\"},"
+                                 "\"then\":[],\"else\":[{\"deviceId\":3,\"command\":\"A\"}]}]}],\"stopSequence\":[{\"type\":\"If\",\"then\":[{\"deviceId\":\"4\"}]}]}");
+        char ids[16][32];
+        CHECK(act && hbus_activity_devices(act, ids) == 4 && strcmp(ids[0], "1") == 0 && strcmp(ids[1], "2") == 0 &&
+              strcmp(ids[2], "3") == 0 && strcmp(ids[3], "4") == 0, "the devices of an activity with If steps");
+        cJSON_Delete(act);
+    }
+
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);
         return 1;

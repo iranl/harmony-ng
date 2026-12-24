@@ -384,9 +384,11 @@ static void test_bt_link(void) {
     bt(A, 1, NULL, 160000, 1, 160000);
     bt(A, 0, "timeout", 161000, 1, 161000);
     CHECK(ent("2")->power == DS_P_OFF && ent("2")->available, "the Hub's attempt timed out: off at once");
+    CHECK(device_state_link(A) == 0, "its link is down (the link_up of a condition, 4.6c)");
     bt(A, 1, NULL, 162000, 1, 162000);
     bt(A, 0, "hub", 163000, 1, 163000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "closed by the Hub itself: unknown, not available");
+    CHECK(device_state_link(A) == 0, "but the link is known to be down");
     bt(A, 1, NULL, 164000, 1, 164000);
     bt(A, 0, "host", 165000, 1, 165000);
     bt(A, 0, "failed", 166000, 1, 166000);
@@ -395,7 +397,11 @@ static void test_bt_link(void) {
     ds_tick_locked(175000);
     pthread_mutex_unlock(&g_lock);
     CHECK(ent("2")->power == DS_P_OFF, "and the host close before it still ends in off after 10 s");
+    bt(A, 1, NULL, 175500, 1, 175500);
+    CHECK(device_state_link(A) == 1 && device_state_link("00:1a:2b:3c:4d:5e") == 1 && device_state_link("00:11:22:33:44:55") == 0,
+          "up, in any spelling of the address, for a host of no state source too");
     bt(A, 1, NULL, 176000, 0, 176000);
+    CHECK(device_state_link(A) == -1, "hub_btstack not running: the link is unknown");
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "hub_btstack not running: unknown");
     bt("00:11:22:33:44:55", 1, NULL, 177000, 1, 177000);
     CHECK(ent("2")->power == DS_P_UNKNOWN, "a host hub_btstack does not know: unknown");
@@ -467,7 +473,7 @@ static void test_probe(void) {
     ds_probe_result_locked(g, 1, 301500);
     CHECK((device_state_view("3", &v), v.power) == 1 && v.read_ms == 299500, "on since the start of its round");
     g_round_ms = 0;
-    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source, "a device without a state source: not known");
+    CHECK((device_state_view("99", &v), v.power) == -1 && v.shown_power == -1 && !v.known_source && !v.available, "a device without a state source: not known");
     ds_resolve_result_locked(g, -1, 0, 280000, 580000);
     CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
     clear_log();
@@ -1640,6 +1646,7 @@ static void test_view(void) {
     rep(9100, 2, "[{\"device\": \"20\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"},"
                  "{\"device\": \"23\", \"available\": true, \"power\": \"off\"}]", cmd + 2000);
     device_state_view("20", &v);
+    CHECK(v.available, "the source sees the device, whatever counts of its state");
     CHECK(v.power == -1 && !v.input[0] && v.shown_power == 1 && v.until_ms == cmd + STATE_RULE_ASIDE_MS,
           "a report after it that contradicts it is set aside for its time");
     CHECK(view_is("23", 0, ""), "one that agrees counts");

@@ -125,6 +125,7 @@ def main_checks(cfg):
         d = by_id(r)
         check(st == 200 and r.get("running") is False and list(d) == ["2"] and
               d["2"]["input"]["expected"] == "CD", "the list of another activity, not running", r)
+        check(st == 200 and "branches" not in r, "no branches on a Hub without an If step", r)
         st, r = hub.http_post("/api/activity/help/fix", {"device": "2", "fix": "power", "dry_run": True})
         check(st == 409, "a fix without a running activity: 409", "%s %s" % (st, r))
 

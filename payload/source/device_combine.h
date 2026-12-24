@@ -63,6 +63,11 @@ int device_combine_toggle_conflict(const cJSON *acts, const cJSON *devices, cons
  * Switched marker; one that names an input its device no longer has goes. Returns how many changed. */
 int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id);
 
+/* Before the rewrite: the input names that steps of tree look for in a source's state get the name the
+ * input has on the new device (inputs as device_combine_build made it): the "value" of an If step's
+ * condition and a step's "verify". Returns how many changed. */
+int device_combine_rename_inputs(cJSON *tree, const cJSON *inputs);
+
 /* A remote map (remote_slot<N>_map.json, bt_remote_map.json): the references as above, the
  * sources' own pages ("devices"/<id>) merged into one for new_id (the first source's key wins),
  * and the keyboard targets of the Bluetooth map. Returns how many things changed. */

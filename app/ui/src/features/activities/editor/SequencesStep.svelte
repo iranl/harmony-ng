@@ -6,7 +6,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
   import { replacedPower, type ActivityDraft } from '../draft';
-  import { commandMissing } from '../sequence';
+  import { commandMissing, stepKind } from '../sequence';
   import type { LiveTest } from './live-test.svelte';
   import SequenceList from './SequenceList.svelte';
   import { sequenceTexts, type SequenceId } from './steps';
@@ -96,11 +96,13 @@
 
 {#snippet test(steps: ActivityStep[])}
   {@const incomplete = steps.some(commandMissing)}
+  <!-- A test is no switch between activities, so the Hub takes no If step in it (docs/API.md 4.8). -->
+  {@const condition = steps.some((step) => stepKind(step) === 'if')}
   <div class="test">
     <Button
       variant="outlined"
       size="small"
-      disabled={steps.length === 0 || incomplete || liveTest.running}
+      disabled={steps.length === 0 || incomplete || condition || liveTest.running}
       onclick={() => void liveTest.run(steps)}
     >
       {t(
@@ -112,7 +114,13 @@
       )}
     </Button>
     <p class="help">
-      {t(incomplete ? 'activity_editor.test_incomplete' : 'activity_editor.test_help')}
+      {t(
+        condition
+          ? 'activity_editor.test_condition'
+          : incomplete
+            ? 'activity_editor.test_incomplete'
+            : 'activity_editor.test_help',
+      )}
     </p>
   </div>
 {/snippet}

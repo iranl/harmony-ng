@@ -970,6 +970,37 @@ int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id) 
     return tree ? rewrite_node(tree, remap, new_id) : 0;
 }
 
+int device_combine_rename_inputs(cJSON *tree, const cJSON *inputs) {
+    static const char VERIFY_INPUT[] = "input=";
+    const size_t len = sizeof(VERIFY_INPUT) - 1;
+    int changed = 0;
+    const cJSON *mine = cJSON_IsObject(tree) ? source_of(inputs, cJSON_GetObjectItemCaseSensitive(tree, "deviceId")) : NULL;
+    if (mine) {
+        const char *is = str_of(tree, "is"), *value = str_of(tree, "value");
+        const char *to = is && value && strcmp(is, "input") == 0
+                             ? str_of(cJSON_GetObjectItemCaseSensitive(mine, value), "name") : NULL;
+        if (to && strcmp(to, value) != 0) {
+            set_str(tree, "value", to);
+            changed++;
+        }
+        cJSON *verify = cJSON_GetObjectItemCaseSensitive(tree, "verify");
+        const char *cond = str_of(verify, "condition");
+        to = cond && strncmp(cond, VERIFY_INPUT, len) == 0
+                 ? str_of(cJSON_GetObjectItemCaseSensitive(mine, cond + len), "name") : NULL;
+        if (to && strcmp(to, cond + len) != 0) {
+            char text[sizeof(VERIFY_INPUT) + DEVICE_INPUT_NAME_MAX];
+            snprintf(text, sizeof(text), "%s%s", VERIFY_INPUT, to);
+            set_str(verify, "condition", text);
+            changed++;
+        }
+    }
+    cJSON *c;
+    cJSON_ArrayForEach(c, tree) {
+        if (cJSON_IsObject(c) || cJSON_IsArray(c)) changed += device_combine_rename_inputs(c, inputs);
+    }
+    return changed;
+}
+
 int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id) {
     cJSON *targets = cJSON_GetObjectItemCaseSensitive(act, "inputTargets");
     if (!cJSON_IsObject(targets)) return 0;

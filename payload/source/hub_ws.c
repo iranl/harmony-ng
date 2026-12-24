@@ -210,6 +210,11 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
         cJSON_AddNumberToObject(root, "elapsedMs", f->elapsed_ms);
         if (f->ask_ms) cJSON_AddNumberToObject(root, "askMs", f->ask_ms);
         if (f->tail) cJSON_AddTrueToObject(root, "tail");
+        /* an If step (4.6c) */
+        if (f->condition) cJSON_AddStringToObject(root, "condition", f->condition);
+        if (f->branch) cJSON_AddStringToObject(root, "branch", f->branch);
+        if (f->read) cJSON_AddItemToObject(root, "read", cJSON_Duplicate(f->read, 1));
+        if (f->last_step) cJSON_AddNumberToObject(root, "lastStep", f->last_step);
     }
     /* a step whose command could not be sent, and the count at the end of a transition */
     if (step_error != 0) cJSON_AddNumberToObject(root, "error", step_error);

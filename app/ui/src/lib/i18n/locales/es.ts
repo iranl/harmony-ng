@@ -117,6 +117,8 @@ const es: Catalog = {
     command: 'Comando',
     delay: 'Retardo',
     deferred_badge: 'Diferido',
+    condition: 'Condición',
+    condition_row: 'El Hub comprueba un dispositivo y ejecuta una de dos listas de pasos',
     device_id: 'Dispositivo {id}',
   },
   devices: {
@@ -2489,6 +2491,8 @@ const es: Catalog = {
       'Sin respuesta del Hub: puede que aún esté enviando los pasos. «Probar en vivo» vuelve cuando hayan terminado.',
     test_incomplete:
       'Elige un comando para cada paso para probarlos: el Hub omite un paso sin comando.',
+    test_condition:
+      'Los pasos con una condición no se pueden probar: el Hub solo la decide durante un cambio.',
     step_buttons: 'Botones',
     buttons_question: '¿Qué dispositivo controla cada grupo de teclas?',
     buttons_help:
@@ -2538,6 +2542,9 @@ const es: Catalog = {
     delay_ms: 'Esperar (ms)',
     switched_note:
       'Aquí la actividad cuenta como iniciada; los pasos siguientes se ejecutan en segundo plano.',
+    step_if: 'Paso {position}: condición',
+    if_note:
+      'El Hub comprueba aquí un dispositivo y luego ejecuta una de dos listas de pasos. Puedes moverla o eliminarla; la app aún no puede editarla.',
     rules: 'Cuándo termina y qué pasa si falla',
     done_when: 'El paso termina',
     done_sent: 'En cuanto se envía el comando',

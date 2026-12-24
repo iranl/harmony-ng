@@ -3056,7 +3056,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "es": [
     "b25.typing",
@@ -6116,7 +6121,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "fr": [
     "b25.typing",
@@ -9177,7 +9187,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "it": [
     "b25.typing",
@@ -12237,7 +12252,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nl": [
     "b25.typing",
@@ -15298,7 +15318,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nb": [
     "b25.typing",
@@ -18454,7 +18479,12 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nn": [
     "b25.typing",
@@ -21610,6 +21640,11 @@
     "combine.unknown",
     "combine.input_renamed",
     "combine.input_steps",
-    "combine.power_steps"
+    "combine.power_steps",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ]
 }

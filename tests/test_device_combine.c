@@ -165,6 +165,33 @@ static void review_cases(void) {
     free(tg);
     cJSON_Delete(act);
 
+    printf("[-] the inputs that conditions and verified steps name\n");
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"If\",\"when\":{\"any\":[{\"deviceId\":\"3\",\"is\":\"input\",\"value\":\"HDMI 1\"},"
+                      "{\"not\":{\"deviceId\":\"1\",\"is\":\"input\",\"value\":\"HDMI 1\"}},{\"deviceId\":\"3\",\"is\":\"on\"}]},"
+                      "\"then\":[{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"InputHdmi1\",\"complete\":\"verified\","
+                      "\"verify\":{\"condition\":\"input=HDMI 1\"}},{\"type\":\"Command\",\"deviceId\":\"8\",\"command\":\"X\","
+                      "\"verify\":{\"condition\":\"input=HDMI 1\"}}],\"else\":[]}]}");
+    CHECK(device_combine_rename_inputs(act, inputs) == 2, "a condition and a verify of the renamed input change");
+    device_combine_rewrite(act, remap, "9");
+    {
+        const char *nm = s(cJSON_GetArrayItem(ins, 3), "name");
+        const cJSON *cs = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0);
+        const cJSON *any = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cs, "when"), "any");
+        const cJSON *then = cJSON_GetObjectItemCaseSensitive(cs, "then");
+        const cJSON *l0 = cJSON_GetArrayItem(any, 0), *l1 = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(any, 1), "not");
+        char want[80];
+        snprintf(want, sizeof(want), "input=%s", nm);
+        CHECK(strcmp(s(l0, "deviceId"), "9") == 0 && strcmp(s(l0, "value"), nm) == 0, "the condition names the new input");
+        CHECK(strcmp(s(l1, "deviceId"), "9") == 0 && strcmp(s(l1, "value"), "HDMI 1") == 0, "the first device's name stays");
+        CHECK(strcmp(s(cJSON_GetArrayItem(then, 0), "deviceId"), "9") == 0 &&
+              strcmp(s(cJSON_GetArrayItem(then, 0), "command"), s(console, "command")) == 0, "a step in a branch moves");
+        CHECK(strcmp(s(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(then, 0), "verify"), "condition"), want) == 0,
+              "its verify names the new input");
+        CHECK(strcmp(s(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(then, 1), "verify"), "condition"),
+                     "input=HDMI 1") == 0, "another device's stays");
+    }
+    cJSON_Delete(act);
+
     printf("[-] an activity that powers one of the devices itself\n");
     act = cJSON_Parse("{\"deviceIds\":[\"1\",3,\"4\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
                       "\"command\":\"poweron\"}],\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","

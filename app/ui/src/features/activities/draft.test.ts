@@ -342,6 +342,33 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('checks the steps in the branches of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const nested = { type: 'If', then: [commandStep('9', 'Play')], else: [] };
+    draft.startSequence = [
+      delayStep(),
+      { type: 'If', then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
+      { type: 'If', then: [commandStep('5', 'PowerToggle')] },
+    ];
+
+    expect(checkDraft(draft, devices)).toEqual([
+      {
+        level: 'error',
+        code: 'step_device_missing',
+        sequence: 'start',
+        step: 2,
+        command: 'Play',
+      },
+      {
+        level: 'warning',
+        code: 'step_device_outside',
+        sequence: 'start',
+        step: 3,
+        device: devices.find(({ id }) => id === '5')?.name,
+      },
+    ]);
+  });
+
   it('finds a wait that nothing ends, on a Hub that runs the rules', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
     draft.stopSequence = [delayStep(), { ...commandStep('3', 'InputHdmi1'), complete: 'acked' }];
@@ -358,6 +385,23 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('finds such a wait in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const wait = { ...commandStep('3', 'InputHdmi1'), complete: 'acked' };
+    draft.startSequence = [{ type: 'If', then: [], else: [wait] }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'start',
+        step: 1,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
   it('finds a wait for a state that its device cannot show', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
     draft.startSequence = [
@@ -366,6 +410,22 @@ describe('checkDraft', () => {
     const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
 
     expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, seen, true)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
+    ]);
+  });
+
+  it('finds such a state in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const verified = {
+      ...commandStep('3', 'InputHdmi1'),
+      complete: 'verified',
+      verify: { condition: 'on' },
+    };
+    draft.startSequence = [{ type: 'If', then: [verified], else: [] }];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
     expect(checkDraft(draft, seen, true)).toEqual([]);
     expect(checkDraft(draft, devices, true)).toEqual([
       { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },

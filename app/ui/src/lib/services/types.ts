@@ -61,7 +61,16 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
 }
 
 /** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
-export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'verified' | 'skipped' | 'failed';
+export type ActivityStepResult =
+  | 'waiting'
+  | 'sent'
+  | 'acked'
+  | 'verified'
+  | 'skipped'
+  | 'failed'
+  // An If step, and the branch that does not run (capability `step_conditions`).
+  | 'decided'
+  | 'not_taken';
 
 /**
  * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
@@ -950,7 +959,7 @@ export interface Inventory {
  */
 export interface ActivityStep {
   id?: number;
-  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
+  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | 'If' | (string & {});
   deviceId?: string;
   command?: string;
   /** The command among several of the same name (a combined device), with its transport. */
@@ -967,6 +976,9 @@ export interface ActivityStep {
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
   on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
+  /** The branches of an `If` step (docs/API.md 4.6c); its other fields stay as they came. */
+  then?: ActivityStep[];
+  else?: ActivityStep[];
   order?: number;
   [key: string]: unknown;
 }
