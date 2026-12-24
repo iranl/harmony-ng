@@ -32,6 +32,7 @@ const de: Catalog = {
     route_error: 'Dieser Bildschirm konnte nicht geladen werden.',
   },
   screen: {
+    combine_devices: 'Geräte kombinieren',
     device_settings: 'Geräteeinstellungen',
     activity_editor: 'Aktion bearbeiten',
     activity_new: 'Neue Aktion',
@@ -3527,6 +3528,7 @@ const de: Catalog = {
     saved: 'Belegung auf dem Hub gespeichert.',
   },
   ir_tools: {
+    combine_subtitle: 'Mehrere Geräte zu einem machen',
     title: 'Werkzeuge',
     lab_subtitle: 'Einige Befehle eines Geräts nacheinander senden',
     capture_subtitle: 'Die Infrarotcodes sehen, die der Hub empfängt',
@@ -3591,6 +3593,37 @@ const de: Catalog = {
     copy: 'Kopieren',
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
+  },
+  combine: {
+    intro:
+      'Mache aus zwei oder mehr Geräten ein Gerät, das jeden Befehl auf seinem eigenen Weg sendet: Infrarot, Bluetooth, Netzwerk oder Plugin. Aktivitäten, Fernbedienungstasten, Favoriten und Layouts wechseln zu ihm, und die alten Geräte werden gelöscht.',
+    backup_first:
+      'Lade zuerst eine vollständige Sicherung herunter: Ohne sie lassen sich die alten Geräte nicht zurückholen.',
+    backup_done:
+      'Sicherung heruntergeladen. Halte die Datei privat: Sie enthält Passwörter und Schlüssel.',
+    backup: 'Vollständige Sicherung herunterladen',
+    devices: 'Zu kombinierende Geräte',
+    order_note:
+      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen und Einstellungen bleiben. Jedes Gerät behält seine Einschaltbefehle und Eingänge.',
+    name: 'Name des neuen Geräts',
+    name_long: 'Der Name ist zu lang.',
+    refused: 'Der Hub hat abgelehnt: {error}. Es wurde nichts geändert.',
+    preview: 'Vorschau',
+    combine: 'Kombinieren',
+    preview_title: 'Was sich ändert',
+    new_device: '{commands} Befehle · {transports}',
+    moves:
+      'Aktivitäten: {activities} · Andere Geräte: {devices} · Tastenbelegungen und Layouts: {maps}',
+    renamed: '„{from}“ wird zu „{to}“',
+    confirm_title: { one: '{count} Gerät kombinieren?', other: '{count} Geräte kombinieren?' },
+    confirm_message:
+      '{names} werden zu einem Gerät und gelöscht. Ohne die Sicherung lässt sich das nicht rückgängig machen.',
+    done: '{name} ist bereit.',
+    unknown:
+      'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
+    input_renamed: 'Eingang „{from}“ wird zu „{to}“',
+    input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
+    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
   },
   usb: {
     title: 'USB-Speicher',

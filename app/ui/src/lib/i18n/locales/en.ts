@@ -43,6 +43,7 @@ const en = {
     route_error: 'This screen could not be loaded.',
   },
   screen: {
+    combine_devices: 'Combine devices',
     device_settings: 'Device settings',
     activity_editor: 'Edit activity',
     activity_new: 'New activity',
@@ -3411,6 +3412,7 @@ const en = {
     saved: 'Mappings saved on the Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Make several devices into one',
     title: 'Tools',
     lab_subtitle: "Send some of a device's commands one after another",
     capture_subtitle: 'See the infrared codes the Hub receives',
@@ -3473,6 +3475,35 @@ const en = {
     copy: 'Copy',
     copied: 'Timings copied',
     copy_failed: 'Could not copy the timings',
+  },
+  combine: {
+    intro:
+      'Make two or more devices into one device that sends each command its own way: infrared, Bluetooth, network or plugin. Activities, remote keys, favorites and layouts move to it, and the old devices are deleted.',
+    backup_first:
+      'Download a full backup first: the old devices cannot be brought back without it.',
+    backup_done: 'Backup downloaded. Keep the file private: it holds passwords and keys.',
+    backup: 'Download a full backup',
+    devices: 'Devices to combine',
+    order_note:
+      'Tick 2 to {max} devices. The first one ticked leads: its delays and settings stay. Each device keeps its own power commands and inputs.',
+    name: 'Name of the new device',
+    name_long: 'The name is too long.',
+    refused: 'The Hub refused: {error}. Nothing was changed.',
+    preview: 'Preview',
+    combine: 'Combine',
+    preview_title: 'What will change',
+    new_device: '{commands} commands · {transports}',
+    moves: 'Activities: {activities} · Other devices: {devices} · Remote maps and layouts: {maps}',
+    renamed: '“{from}” becomes “{to}”',
+    confirm_title: { one: 'Combine {count} device?', other: 'Combine {count} devices?' },
+    confirm_message:
+      '{names} become one device and are deleted. Without the backup this cannot be undone.',
+    done: '{name} is ready.',
+    unknown:
+      'The Hub did not answer: {error}. It may have combined the devices: check the device list before you try again.',
+    input_renamed: 'Input “{from}” becomes “{to}”',
+    input_steps: 'Activities where an input becomes a start step: {count}',
+    power_steps: 'Activities that get power steps for the other devices: {count}',
   },
   usb: {
     title: 'USB storage',

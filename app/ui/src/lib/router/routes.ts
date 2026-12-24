@@ -199,6 +199,17 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/devices/tools/CaptureMonitorScreen.svelte'),
   },
   {
+    // Combining devices rewrites the configuration: admin only (docs/API.md 3.11).
+    name: 'combine-devices',
+    pattern: '/devices/tools/combine',
+    tab: 'devices',
+    titleKey: 'screen.combine_devices',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: () => import('../../features/devices/tools/CombineDevicesScreen.svelte'),
+  },
+  {
     // Before the device's route, whose `:id` would take `hidden`.
     name: 'hidden-devices',
     pattern: '/devices/hidden',

@@ -32,6 +32,7 @@
 #include "remote_slots.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "device_combine.h"
 #include "rf_proto.h"
 
 #include <stdio.h>
@@ -436,7 +437,7 @@ static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *de
 }
 
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
-static int device_single_transport(const cJSON *dev) {
+int device_single_transport(const cJSON *dev) {
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
     int kind = net_device_kind(dev);
     if (kind) return kind == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP;
@@ -446,32 +447,6 @@ static int device_single_transport(const cJSON *dev) {
     if (strcasecmp(t, "MQTT") == 0 || cJSON_IsTrue(jm) || (cJSON_IsNumber(jm) && jm->valueint > 0)) return DEV_TR_MQTT;
     if (strcasecmp(t, "BT") == 0 || strcasestr(t, "bluetooth") || strcasecmp(t, "BTHID") == 0) return DEV_TR_BT;
     return DEV_TR_IR;
-}
-
-/* A device that becomes combined keeps what it had: its transport is listed, its HTTP or TCP
- * connection moves into "http" / "tcp", and each command is marked with that transport */
-static void device_convert_to_combined(cJSON *dev, int old_tr) {
-    if (old_tr == DEV_TR_HTTP || old_tr == DEV_TR_TCP) {
-        static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
-                                             "tcpCloseDelayMs", "httpHeaders", "httpAuthType", "httpUser",
-                                             "httpPassword", "httpToken" };
-        const char *bk = old_tr == DEV_TR_HTTP ? "http" : "tcp";
-        cJSON_DeleteItemFromObjectCaseSensitive(dev, bk);
-        cJSON *blk = cJSON_AddObjectToObject(dev, bk);
-        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-            cJSON *j = cJSON_DetachItemFromObjectCaseSensitive(dev, keys[i]);
-            if (j) cJSON_AddItemToObject(blk, keys[i], j);
-        }
-    }
-    if (!cJSON_GetObjectItemCaseSensitive(dev, "transports")) {
-        cJSON *arr = cJSON_AddArrayToObject(dev, "transports");
-        cJSON_AddItemToArray(arr, cJSON_CreateString(device_transport_name(old_tr)));
-    }
-    cJSON *c = NULL;
-    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
-        if (!cJSON_GetObjectItemCaseSensitive(c, "transport"))
-            cJSON_AddStringToObject(c, "transport", device_transport_name(old_tr));
-    }
 }
 
 /* Every timing field present in the body has a usable type */
@@ -860,6 +835,18 @@ static int id_listed(const cJSON *ids, const char *id) {
 
 /* one rewrite of the maps at a time (they share a temp name) */
 static pthread_mutex_t s_drop_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The same lock, for the combine (http_api_device_combine.c): 0 once held, within 5 s */
+int remote_maps_lock(void) {
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 5;
+    return pthread_mutex_timedlock(&s_drop_lock, &deadline) == 0 ? 0 : -1;
+}
+
+void remote_maps_unlock(void) {
+    pthread_mutex_unlock(&s_drop_lock);
+}
 
 int remote_maps_drop_section(const char *section, const char *id) {
     if (!section || !id || !id[0]) return 0;
@@ -2372,7 +2359,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
                 int now_combined = device_is_combined(found_dev);
                 if (now_combined) {
-                    if (!was_combined) device_convert_to_combined(found_dev, old_tr);
+                    if (!was_combined) device_combined_convert(found_dev, old_tr);
                     cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(p, "transports");
                     if (j_tr) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "transports");

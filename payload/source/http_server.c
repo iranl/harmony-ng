@@ -6,6 +6,7 @@
 #include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
+#include "http_api_device_combine.h"
 #include "http_api_commands.h"
 #include "http_api_custom_icons.h"
 #include "http_api_network.h"
@@ -766,6 +767,7 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_device_combine_handle(client_fd, method, clean_path, body)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_commands_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_custom_icons_handle(client_fd, method, clean_path, query, body, req)) return;
