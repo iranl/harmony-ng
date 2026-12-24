@@ -225,6 +225,8 @@ class ImagesTest(unittest.TestCase):
             si.SquashFs(stock_root()[:200])
         with self.assertRaises(si.ImageError):
             si.SquashFs(b"\0" * 200)
+        with self.assertRaises(si.ImageError):   # block size 0: a damaged header
+            si.SquashFs(stock_root()[:12] + b"\0" * 4 + stock_root()[16:])
 
     def test_data_over_root_with_whiteouts(self):
         system = si.StockSystem(si.Jffs2(stock_data()), si.SquashFs(stock_root()))
@@ -453,6 +455,46 @@ class ApplyTest(unittest.TestCase):
         code, said = self.apply(hub)
         self.assertEqual(code, 0, said)
         self.assertEqual(len(self.store(hub)), 2)
+        # hciconfig before BlueZ 4.62: no "Bus:"
+        (hub.root / "bin" / "hciconfig").write_text(
+            f"#!/bin/sh\necho 'hci0:\tType: UART'\necho '\tBD Address: {ADAPTER}  ACL MTU: 1021:8'\n")
+        self.assertEqual(sbi.hub_bt_addr(hub), ADAPTER)
+
+    def test_no_answer_in_time_is_a_lost_link(self):
+        hub = sbi.Hub.__new__(sbi.Hub)
+        hub.base = ["ssh", "hub"]
+        hung = subprocess.TimeoutExpired("ssh", 120)
+        with mock.patch.object(sbi.subprocess, "run", side_effect=hung):
+            self.assertEqual(hub.run("true").returncode, 255)
+            with self.assertRaises(SystemExit):
+                hub.text("true")
+        with mock.patch.object(sbi.ssh_hostkeys, "run_with_input", side_effect=hung), self.assertRaises(SystemExit):
+            hub.push(b"x", "/tmp/x")
+
+    def test_a_hung_copy_leaves_no_keys_and_a_hung_swap_says_unknown(self):
+        hub = self.hub()
+
+        def push(data, remote):
+            """The real push over sh; the second copy hangs"""
+            if remote == "/tmp/stock_bt_profiles":
+                raise subprocess.TimeoutExpired("ssh", 300)
+            hub.path(remote).write_bytes(data)
+            return subprocess.CompletedProcess("cat", 0, b"", b"")
+
+        hub.base = []
+        with mock.patch.object(sbi.ssh_hostkeys, "run_with_input",
+                               side_effect=lambda cmd, data, timeout: push(data, cmd[-1].split("'")[1])), \
+             mock.patch.object(ShHub, "push", sbi.Hub.push), \
+             contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            sbi.apply(self.stock(), hub, False)
+        self.assertFalse(hub.path("/tmp/stock_bt_keys.tlv").exists())
+        self.assertFalse(hub.path(sbi.HUB_KEYS).exists())
+
+        run = hub.run
+        hub.run = lambda cmd: subprocess.CompletedProcess(cmd, 255, b"", b"") if "killall" in cmd else run(cmd)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            sbi.apply(self.stock(), hub, False)
+        self.assertIn("may be in place already", str(e.exception))
 
     def test_damaged_nodes_are_reported_and_obsolete_ones_are_not(self):
         self.assertEqual(si.Jffs2(stock_data()).skipped, 0)

@@ -63,6 +63,8 @@ class SquashFs:
          self.inode_table, self.dir_table, self.frag_table, _) = struct.unpack_from("<5I6H8Q", data)
         if major != 4:
             raise ImageError(f"SquashFS {major}.x, only 4.0 is read")
+        if self.block_size == 0:
+            raise ImageError("the SquashFS header is damaged (block size 0)")
         if used > len(data):
             raise ImageError(f"the image is cut: {len(data)} of {used} bytes")
         self.data = data
