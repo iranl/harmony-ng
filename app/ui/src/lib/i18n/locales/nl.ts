@@ -511,6 +511,40 @@ const nl: Catalog = {
     revoke_message: 'Wat dit token gebruikt, zoals Home Assistant of een script, werkt niet meer.',
     revoked: 'Toegangstoken {name} ingetrokken',
   },
+  ssh_keys: {
+    title: 'SSH-sleutels',
+    intro:
+      'Publieke sleutels die via SSH als root op de Hub mogen inloggen. De SSH-server van de Hub neemt alleen Ed25519-sleutels.',
+    need_sign_in:
+      'Zet inloggen aan om SSH-sleutels toe te voegen of te verwijderen: een sleutel geeft een root-shell op de Hub.',
+    load_failed: 'De SSH-sleutels konden niet worden gelezen.',
+    none: 'Geen SSH-sleutels',
+    not_for_server: 'niet aangenomen door de SSH-server van de Hub',
+    has_options: 'met sleutelopties',
+    add: 'SSH-sleutel toevoegen',
+    add_detail: 'Plak een publieke sleutel, zoals de regel in ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wie de privésleutel van deze publieke sleutel heeft, kan als root op de Hub inloggen.',
+    add_submit: 'Toevoegen',
+    key: 'Publieke sleutel',
+    key_hint: 'Eén regel: ssh-ed25519 AAAA… en een optioneel commentaar.',
+    key_required: 'Plak een publieke sleutel.',
+    key_one_line: 'Plak één sleutel op één regel.',
+    key_type:
+      'Begin met het sleuteltype (ssh-ed25519, ssh-rsa of ecdsa-sha2-nistp256/384/521), zonder opties ervoor.',
+    added: 'SSH-sleutel {name} toegevoegd',
+    remove: 'Verwijderen',
+    remove_named: '{name} verwijderen',
+    remove_title: '{name} verwijderen?',
+    remove_message:
+      'Computers die met deze sleutel inloggen, kunnen SSH op de Hub niet meer gebruiken.',
+    removed: 'SSH-sleutel {name} verwijderd',
+    keep_last: 'De laatste SSH-sleutel blijft: voeg eerst een andere toe.',
+    keep_last_ed25519:
+      'De laatste Ed25519-sleutel blijft: de SSH-server van de Hub neemt alleen die. Voeg eerst een andere toe.',
+    ed25519_first:
+      'Voeg eerst een Ed25519-sleutel toe: de SSH-server van de Hub neemt alleen die, en inloggen met een wachtwoord stopt zodra het bestand een sleutel bevat.',
+  },
   access_check: {
     banner:
       'Aanmelden is ingeschakeld: controleer de accounts en toegangstokens die de Hub konden gebruiken.',

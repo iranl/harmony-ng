@@ -511,6 +511,40 @@ const es: Catalog = {
     revoke_message: 'Lo que use este token, como Home Assistant o un script, deja de funcionar.',
     revoked: 'Token de acceso {name} revocado',
   },
+  ssh_keys: {
+    title: 'Claves SSH',
+    intro:
+      'Claves públicas que pueden iniciar sesión en el Hub por SSH como root. El servidor SSH del Hub solo acepta claves Ed25519.',
+    need_sign_in:
+      'Activa el inicio de sesión para añadir o quitar claves SSH: una clave da una shell de root en el Hub.',
+    load_failed: 'No se pudieron leer las claves SSH.',
+    none: 'No hay claves SSH',
+    not_for_server: 'no la acepta el servidor SSH del Hub',
+    has_options: 'con opciones de clave',
+    add: 'Añadir una clave SSH',
+    add_detail: 'Pega una clave pública, como la línea de ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Quien tenga la clave privada de esta clave pública puede iniciar sesión en el Hub como root.',
+    add_submit: 'Añadir',
+    key: 'Clave pública',
+    key_hint: 'Una línea: ssh-ed25519 AAAA… y un comentario opcional.',
+    key_required: 'Pega una clave pública.',
+    key_one_line: 'Pega una sola clave en una línea.',
+    key_type:
+      'Empieza por el tipo de clave (ssh-ed25519, ssh-rsa o ecdsa-sha2-nistp256/384/521), sin opciones delante.',
+    added: 'Clave SSH {name} añadida',
+    remove: 'Quitar',
+    remove_named: 'Quitar {name}',
+    remove_title: '¿Quitar {name}?',
+    remove_message:
+      'Los ordenadores que inician sesión con esta clave ya no podrán usar SSH en el Hub.',
+    removed: 'Clave SSH {name} quitada',
+    keep_last: 'La última clave SSH se queda: añade otra primero.',
+    keep_last_ed25519:
+      'La última clave Ed25519 se queda: el servidor SSH del Hub solo acepta esas. Añade otra primero.',
+    ed25519_first:
+      'Añade primero una clave Ed25519: el servidor SSH del Hub solo acepta esas, y el inicio de sesión con contraseña termina en cuanto el archivo tiene una clave.',
+  },
   access_check: {
     banner:
       'Se activó el inicio de sesión: revise las cuentas y los tokens de acceso que podían usar el Hub.',

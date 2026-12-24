@@ -516,6 +516,40 @@ const fr: Catalog = {
       'Ce qui utilise ce jeton, comme Home Assistant ou un script, cesse de fonctionner.',
     revoked: 'Jeton d’accès {name} révoqué',
   },
+  ssh_keys: {
+    title: 'Clés SSH',
+    intro:
+      'Clés publiques autorisées à se connecter au Hub en SSH en tant que root. Le serveur SSH du Hub n’accepte que les clés Ed25519.',
+    need_sign_in:
+      'Activez la connexion pour ajouter ou retirer des clés SSH : une clé donne un shell root sur le Hub.',
+    load_failed: 'Les clés SSH n’ont pas pu être lues.',
+    none: 'Aucune clé SSH',
+    not_for_server: 'refusée par le serveur SSH du Hub',
+    has_options: 'avec options de clé',
+    add: 'Ajouter une clé SSH',
+    add_detail: 'Collez une clé publique, par exemple la ligne de ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Quiconque détient la clé privée de cette clé publique peut se connecter au Hub en tant que root.',
+    add_submit: 'Ajouter',
+    key: 'Clé publique',
+    key_hint: 'Une ligne : ssh-ed25519 AAAA… et un commentaire facultatif.',
+    key_required: 'Collez une clé publique.',
+    key_one_line: 'Collez une seule clé sur une ligne.',
+    key_type:
+      'Commencez par le type de clé (ssh-ed25519, ssh-rsa ou ecdsa-sha2-nistp256/384/521), sans options avant.',
+    added: 'Clé SSH {name} ajoutée',
+    remove: 'Retirer',
+    remove_named: 'Retirer {name}',
+    remove_title: 'Retirer {name} ?',
+    remove_message:
+      'Les ordinateurs qui se connectent avec cette clé ne pourront plus utiliser SSH sur le Hub.',
+    removed: 'Clé SSH {name} retirée',
+    keep_last: 'La dernière clé SSH reste : ajoutez-en d’abord une autre.',
+    keep_last_ed25519:
+      'La dernière clé Ed25519 reste : le serveur SSH du Hub n’accepte que celles-ci. Ajoutez-en d’abord une autre.',
+    ed25519_first:
+      'Ajoutez d’abord une clé Ed25519 : le serveur SSH du Hub n’accepte que celles-ci, et la connexion par mot de passe cesse dès que le fichier contient une clé.',
+  },
   access_check: {
     banner:
       'La connexion a été activée : vérifiez les comptes et les jetons d’accès qui pouvaient utiliser le Hub.',

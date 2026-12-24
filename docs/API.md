@@ -6628,6 +6628,80 @@ tokens (`409`): a token belongs to an account in `users.json`.
   `client_secret` is replaced when sent (`""` removes it). `400` names a wrong field. The settings
   are stored in `config/oidc.json` (mode 0600); the backup bundle does not carry them.
 
+### 11.8 SSH authorized keys
+
+An admin can list, add and remove the public keys that may log in to the Hub over SSH as root,
+for example to get back in after a key was lost (issue #931). The file is the one the Hub's SSH
+server (Dropbear) reads: `.ssh/authorized_keys` in root's home directory as `/etc/passwd` names it
+(`/home/root/.ssh/authorized_keys` on the stock and the Linux 6.18 systems). It is written whole
+each time: a temporary file in the same directory, synced, mode `0600`, renamed over the old one
+(the `.ssh` directory is made when missing and set to mode `0700`, and root's home loses group and
+other write: Dropbear refuses every key when either can be written by others). Lines that are not a key this route
+understands (comments, unknown types) stay as they are. The copies the root tools leave in
+`/etc/dropbear/authorized_keys`, `/data/dropbear/authorized_keys` and `/root/.ssh/authorized_keys`
+are not changed; the SSH server does not read them for logins. Keys are the Hub's own: they are not
+sent to remotes and the backup bundle does not carry them. The Hub's log names a key by its
+fingerprint only.
+
+All three routes need the admin role (a `user` gets `403`, 11.5); the list may be read with an
+admin access token. Adding and removing also need:
+- authentication on: while it is off every LAN client is an admin, so both answer `403`
+  `{"ok": false, "error": "Enable authentication before changing SSH keys: ..."}`;
+- an admin logged in with an account (a session from `POST /api/auth/token`, or Basic), as for
+  `POST /api/auth/tokens-reset`: a personal access token (`Bearer pat_...`) gets `403`
+  `{"ok": false, "error": "An admin logged in with an account (not a token) can change SSH keys"}`.
+  The credential is checked again at the change: a request let in while authentication was still
+  off, which is on by now, gets the same `403` unless it carries an admin account's login.
+
+Keys are named by their OpenSSH SHA256 fingerprint: `SHA256:` and the base64 (no `=` padding) of the
+SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
+
+- `GET /api/ssh-keys`:
+  ```json
+  {
+    "ok": true,
+    "auth_enabled": true,
+    "max_keys": 32,
+    "keys": [
+      {"type": "ssh-ed25519", "fingerprint": "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I", "comment": "me@laptop", "usable": true}
+    ]
+  }
+  ```
+  Each key is listed once, also when the file holds it on several lines. `comment` shows any byte
+  outside printable ASCII as `?`. A key whose line starts with options (`command=`, `from=`, ...)
+  has `"options": true`; such lines can only be removed here. `usable` is `true` when the Hub's SSH
+  server logs in with the key: `ssh-ed25519`, in the line shape Dropbear reads (as
+  `has_ed25519_user_key()` in `payload/scripts/update.sh`: the type at the start of the line, or
+  after one field of options Dropbear knows and one blank; one space; the whole key data; then a
+  space or the end). An option it does not know, such as `from=`, a second `command=` and a line
+  over 3000 bytes make it skip the line; a line with `permitopen=` counts as not usable too. Types
+  listed: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`,
+  `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`. `500`
+  when the file cannot be read or is larger than 64 KB.
+- `POST /api/ssh-keys` `{"key": "ssh-ed25519 AAAAC3Nza... me@laptop"}` (JSON): adds one public key
+  line, as in a `.pub` file. Taken: one line (one trailing line break is allowed) of at most 4096
+  bytes of printable ASCII (no tabs or other control characters), the type `ssh-ed25519`, `ssh-rsa`
+  (at least 2048 bits), `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384` or `ecdsa-sha2-nistp521` as the
+  first word (no key options before it), padded base64 key data whose embedded type is that type
+  and which is one whole key of it, and an optional comment of at most 255 bytes. The line is
+  stored as `<type> <key data>[ <comment>]`. Reply `201`
+  `{"ok": true, "key": {"type", "fingerprint", "comment", "usable"}}`. `400` for a key that is not taken (the
+  error says why), `409` for a key that is already in the file (also with another comment) or when
+  it holds 32 keys (an Ed25519 key that is only on lines the SSH server skips is no duplicate: it is
+  added on a line of its own, without the options of the old one, and the old line stays), `500` when the file could not be read or written (it stays as it was).
+  The Hub's own SSH server takes Ed25519 keys only (`build/build_minimal_dropbear.sh`): an RSA or
+  ECDSA key is stored, but logs in only with an SSH server that takes its type. While the file
+  holds no usable key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":
+  "Add an Ed25519 key first: ..."}`: once the file holds any key line, `hub_sshd` and `rc.sh` clear
+  the unit id password and start Dropbear without password logins, so that key would lock the Hub.
+- `DELETE /api/ssh-keys?fingerprint=SHA256:...` (also a JSON body `{"fingerprint"}`): removes every
+  line of that key. Percent-encode the fingerprint (`+` as `%2B`, `/` as `%2F`); a `+` sent as is
+  arrives as a space and is taken as `+`. Reply `{"ok": true, "fingerprint": "SHA256:..."}`. `400`
+  without a fingerprint, `404` for one not in the file, `409` when no key would be left, or when it
+  is an Ed25519 key, usable or not, and no usable key (`usable` above) would be left: add another
+  first. A usable key with options (`command=`, `no-pty`, ...) counts, even though it may give no
+  shell.
+
 ---
 
 ## 12. Home Assistant bridge (roadmap 4.3)

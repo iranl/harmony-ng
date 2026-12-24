@@ -520,6 +520,37 @@ const en = {
     revoke_message: 'Whatever uses this token, such as Home Assistant or a script, stops working.',
     revoked: 'Access token {name} revoked',
   },
+  ssh_keys: {
+    title: 'SSH keys',
+    intro:
+      'Public keys that may log in to the Hub over SSH as root. The Hub’s SSH server takes Ed25519 keys only.',
+    need_sign_in: 'Turn sign-in on to add or remove SSH keys: a key gives a root shell on the Hub.',
+    load_failed: 'The SSH keys could not be read.',
+    none: 'No SSH keys',
+    not_for_server: 'not taken by the Hub’s SSH server',
+    has_options: 'with key options',
+    add: 'Add an SSH key',
+    add_detail: 'Paste a public key, such as the line in ~/.ssh/id_ed25519.pub',
+    add_message: 'Whoever holds the private key of this public key can log in to the Hub as root.',
+    add_submit: 'Add',
+    key: 'Public key',
+    key_hint: 'One line: ssh-ed25519 AAAA… and an optional comment.',
+    key_required: 'Paste a public key.',
+    key_one_line: 'Paste one key on one line.',
+    key_type:
+      'Start with the key type (ssh-ed25519, ssh-rsa or ecdsa-sha2-nistp256/384/521), with no options before it.',
+    added: 'SSH key {name} added',
+    remove: 'Remove',
+    remove_named: 'Remove {name}',
+    remove_title: 'Remove {name}?',
+    remove_message: 'Computers that log in with this key can no longer use SSH on the Hub.',
+    removed: 'SSH key {name} removed',
+    keep_last: 'The last SSH key stays: add another one first.',
+    keep_last_ed25519:
+      'The last Ed25519 key stays: the Hub’s SSH server takes only those. Add another one first.',
+    ed25519_first:
+      'Add an Ed25519 key first: the Hub’s SSH server takes only those, and its password login ends once the file holds a key.',
+  },
   access_check: {
     banner: 'Sign-in was turned on: check the accounts and access tokens that could use the Hub.',
     open: 'Check',
