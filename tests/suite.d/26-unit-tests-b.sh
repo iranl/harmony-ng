@@ -35,8 +35,10 @@ mkdir -p "$BUILD_DIR/orch_if/data"
 build_test -Wall -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_if" "$SCRIPT_DIR/test_orch_if.c" "$REPO_ROOT"/payload/source/{orchestrator,orchestrator_queue,hw_hold,hw_macro,config_store,config_sanitize,timezone_db,cJSON}.c -lpthread -lm
 ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_orch_if" 2>/dev/null | grep libasan | awk '{print $3}' || true)
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_if" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_if"
-# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel (orchestrator.c)
+# Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel, restart, power off while off (orchestrator.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# A power off while off (#534): the discrete power offs it sends again (orchestrator_queue.c)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_off_resend" "$SCRIPT_DIR/test_orch_off_resend.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_orch_off_resend"
 # A transition that takes over from another one, from a waiting tail or from a device-power job: the plan is built from the devices that are on (orchestrator.c with the real orchestrator_queue.c)
 build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_takeover" "$SCRIPT_DIR/test_orch_takeover.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_takeover"
 # The same with the discrete commands left out too when the state shows their result (orchestrator_queue.c)

@@ -38,6 +38,12 @@
 /* Remote -> Hub */
 #define RF_MSG_BUTTON_PRESS        0x14  /* Physical button event */
 #define RF_MSG_ACTIVITY_REQUEST    0x15  /* Start/stop activity */
+/* RF_MSG_ACTIVITY_REQUEST payload[0..11]: the activity id ("-1" a stop); payload[12]: flags, 0 from
+ * older remotes (a switch or a stop; a stop while off does nothing). An older Hub reads only the
+ * id: a restart, or a re-send of the power offs, does nothing there (#534). */
+#define RF_ACT_REQ_FLAGS_OFF       12
+#define RF_ACT_REQ_RESTART         0x01  /* run the running activity's start sequence again: no stop, no switch */
+#define RF_ACT_REQ_RESEND_OFF      0x02  /* with "-1" while the Hub is off: send the discrete power offs again (confirmed) */
 #define RF_MSG_DEVICE_CMD_REQUEST  0x16  /* Send device command */
 #define RF_MSG_SYNC_REQUEST        0x17  /* Ask Hub for current state */
 #define RF_MSG_BATTERY_STATUS      0x18  /* Battery percent, charging state, voltage */

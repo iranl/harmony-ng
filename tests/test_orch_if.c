@@ -312,6 +312,12 @@ static int help(const char *activity) {
     return orch_repair_activity(activity, 0, toggles, 4, &nt, NULL, 0, NULL, NULL, 0);
 }
 
+static int restart(const char *activity) {
+    return orch_restart_activity(activity, 0, NULL, 0);
+}
+/* both send the start sequence of the running activity again, with the branches it took */
+static int (*const k_again[])(const char *) = {help, restart};
+
 /* ---- the cases ---- */
 
 /* the branch by the state now, the delays of the steps around it, the numbers: an activity without a Switched
@@ -972,18 +978,21 @@ static void c_walk_planned(void) {
 static const char k_help[] = ACT("a", "\"key\"", IF(ON("tv", START), "else", S("key", "A"), S("key", "B")) ","
                                  IF(ON("tv", ",\"wait_ms\":5000"), "else", S("key", "C"), S("key", "D")), "", "");
 static void c_help(void) {
-    begin(k_help, "-1");
-    dev_says("tv", 1, "");
-    go("a");
-    run_out();
-    EXPECT("0 #1/7 true then\n0 #3-3 else left out\n0 key A\n100 #4/7 true then\n100 #6-6 else left out\n100 key C\n");
-    dev_says("tv", 0, "");
-    dev_silent();
-    s_now_ms = T0_MS + 1000;
-    CHECK(help("a") == 0);
-    run_out();
-    EXPECT("1000 #1/7 true then\n1000 #3-3 else left out\n1000 key A\n1100 #4/7 true then\n1100 #6-6 else left out\n1100 key C\n");
-    CHECK(strcmp(s_read, "[]") == 0); /* nothing was read */
+    for (int i = 0; i < 2; i++) {
+        begin(k_help, "-1");
+        s_now_ms = T0_MS;
+        dev_says("tv", 1, "");
+        go("a");
+        run_out();
+        EXPECT("0 #1/7 true then\n0 #3-3 else left out\n0 key A\n100 #4/7 true then\n100 #6-6 else left out\n100 key C\n");
+        dev_says("tv", 0, "");
+        dev_silent();
+        s_now_ms = T0_MS + 1000;
+        CHECK(k_again[i]("a") == 0);
+        run_out();
+        EXPECT("1000 #1/7 true then\n1000 #3-3 else left out\n1000 key A\n1100 #4/7 true then\n1100 #6-6 else left out\n1100 key C\n");
+        CHECK(strcmp(s_read, "[]") == 0); /* nothing was read */
+    }
 }
 
 /* The Hub restarted between the start and Help: decided again, a state "at start" is unknown. Then kept. */
@@ -1027,42 +1036,51 @@ static void c_help_left(void) {
     CHECK(load_activity_inventory(&inv) == 0);
     CHECK(orch_branch_of(&inv, "a", 1, &inv.conds[0], &kept) == STEP_BRANCH_ELSE && !kept);
     free_activity_inventory(&inv);
+    CHECK(orch_restart_activity("a", 1, text, sizeof(text)) == 0 && strstr(text, "\"takes\":\"else\"") && strstr(text, "\"decided\":false"));
     CHECK(help("a") == 0);
     run_out(); /* the other device may still become known */
     EXPECT("1000 #1/4 waits\n1500 #1/4 unknown else\n1500 #2-2 then left out\n1500 key B\n");
+    CHECK(orch_restart_activity("a", 1, text, sizeof(text)) == 0 && strstr(text, "\"decided\":true"));
 }
 
 /* a condition that was edited since the start is decided again */
 static void c_help_edited(void) {
-    begin(k_help, "-1");
-    dev_says("tv", 1, "");
-    go("a");
-    run_out();
-    s_log_len = 0;
-    cJSON *root = cJSON_Parse("{\"activities\":[" ACT("a", "\"key\"", IF(ON("tv", START), "else", S("key", "A"), S("key", "B")) ","
-                              IF(ON("amp", ""), "else", S("key", "C"), S("key", "D")), "", "") "]}");
-    config_store_save_activities(root);
-    dev_says("amp", 0, "");
-    s_now_ms = T0_MS + 1000;
-    CHECK(help("a") == 0);
-    run_out();
-    EXPECT("1000 #1/7 true then\n1000 #3-3 else left out\n1000 key A\n1100 #4/7 false else\n1100 #5-5 then left out\n1100 key D\n");
+    for (int i = 0; i < 2; i++) {
+        begin(k_help, "-1");
+        s_now_ms = T0_MS;
+        dev_says("tv", 1, "");
+        go("a");
+        run_out();
+        s_log_len = 0;
+        cJSON *root = cJSON_Parse("{\"activities\":[" ACT("a", "\"key\"", IF(ON("tv", START), "else", S("key", "A"), S("key", "B")) ","
+                                  IF(ON("amp", ""), "else", S("key", "C"), S("key", "D")), "", "") "]}");
+        config_store_save_activities(root);
+        dev_says("amp", 0, "");
+        s_now_ms = T0_MS + 1000;
+        CHECK(k_again[i]("a") == 0);
+        run_out();
+        EXPECT("1000 #1/7 true then\n1000 #3-3 else left out\n1000 key A\n1100 #4/7 false else\n1100 #5-5 then left out\n1100 key D\n");
+    }
 }
 
 /* Help while an If step waits on the start's tail: it takes what is left of the tail with it, then sends the
  * sequence again */
 static void c_help_tail(void) {
-    begin(ACT("a", "\"key\"", S("key", "A") "," SWITCHED "," IF(ON("tv", ",\"wait_ms\":3000"), "else", S("key", "B") "," WAIT(500) "," S("key", "C"), S("key", "D")) ","
-              S("key", "E"), "", ""), "-1");
-    go("a");
-    run_to(1000);
-    EXPECT("0 key A\n100 #3/7 waits\n");
-    CHECK(help("a") == 0);
-    run_to(1500);
-    dev_says("tv", 1, "");
-    run_out();
-    EXPECT("1000 #1/8 waits\n1500 #1/8 true then\n1500 #5-5 else left out\n1500 key B\n2100 key C\n2200 key E\n2300 key A\n"
-           "2400 #9/13 true then\n2400 #12-12 else left out\n2400 key B\n3000 key C\n3100 key E\n");
+    for (int i = 0; i < 2; i++) {
+        begin(ACT("a", "\"key\"", S("key", "A") "," SWITCHED "," IF(ON("tv", ",\"wait_ms\":3000"), "else", S("key", "B") "," WAIT(500) "," S("key", "C"), S("key", "D")) ","
+                  S("key", "E"), "", ""), "-1");
+        s_now_ms = T0_MS;
+        dev_says("tv", -1, "");
+        go("a");
+        run_to(1000);
+        EXPECT("0 key A\n100 #3/7 waits\n");
+        CHECK(k_again[i]("a") == 0);
+        run_to(1500);
+        dev_says("tv", 1, "");
+        run_out();
+        EXPECT("1000 #1/8 waits\n1500 #1/8 true then\n1500 #5-5 else left out\n1500 key B\n2100 key C\n2200 key E\n2300 key A\n"
+               "2400 #9/13 true then\n2400 #12-12 else left out\n2400 key B\n3000 key C\n3100 key E\n");
+    }
 }
 
 /* A step of the same device still waits on the other track: the If step's own wait begins when that has ended */
@@ -1205,7 +1223,8 @@ static void c_cut(void) {
         if (s_failed != t[i].failed || strcmp(orch_get_current_activity(), t[i].to) != 0)
             fail("%s to %s: %d failed, in %s", t[i].from, t[i].to, s_failed, orch_get_current_activity());
         s_failed = -1;
-        if (strcmp(t[i].to, "c") == 0 && (help("c") != 0 || (run_out(), s_failed != 1))) fail("Help: %d failed", s_failed);
+        for (int k = 0; k < 2 && strcmp(t[i].to, "c") == 0; k++, s_failed = -1)
+            if (k_again[k]("c") != 0 || (run_out(), s_failed != 1)) fail("again %d: %d failed", k, s_failed);
         s_log_len = 0;
     }
 }

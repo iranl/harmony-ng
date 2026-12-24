@@ -73,7 +73,8 @@ Changes in 0.16, from building 3.15 (4.1 unless said otherwise):
 - *The result and the branch* are kept with the running activity; the state that was read is only in the
   frame. A stop sequence that goes on under a new transition keeps the decisions made in it.
 - *Help* keeps the branches of the start without waiting (10). Where it has to decide again it never uses a
-  snapshot, not even one that a cancelled transition has just left.
+  snapshot, not even one that a cancelled transition has just left. A restart of the running activity (#534)
+  does the same: it runs the same start again, so "the TV was on already" does not hold because of that start.
 
 Changes in 0.15, decided in the review of #992 (all in 5.3): a discrete power on, a wake key in the
 device's own power-on sequence and a direct input command are always sent, because the state can be

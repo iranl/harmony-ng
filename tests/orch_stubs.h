@@ -95,6 +95,12 @@ void orch_device_power_state(const char *device_id, char *out, size_t len) {
     (void)device_id;
     if (len) out[0] = '\0';
 }
+/* a power off while off has nothing to send again (#534) */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    (void)steps; (void)max;
+    *count_out = 0;
+    return 0;
+}
 #endif
 
 #include "orch_state_stub.h"

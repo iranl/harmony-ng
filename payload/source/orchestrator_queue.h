@@ -98,6 +98,15 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state);
 
+/* A stop while the Hub is already off that asks for it (orch_power_off_ex, #534): the power-off steps sent again, as
+ * orch_build_device_power builds them for each device an activity uses (each once, in the order
+ * the activities list them), only for a device whose power off is made of discrete power-off
+ * commands and waits: PowerOff by name, a Home Assistant power_off by class. Left out: a device
+ * with isPowerAlwaysOn, a Bluetooth device (it has a Bluetooth host), and one whose power off
+ * holds a toggle (it would switch an off device on) or any other command. The device state
+ * leaves nothing out. Returns 0 (count_out may be 0: nothing to send), -1 on error. */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out);
+
 /* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
  * discrete power on, or with a toggle (ORCH_POWER_*, orchestrator.h). A Home Assistant command by
  * its class; else PowerOn is discrete, PowerToggle, Power and a command that both power sequences
