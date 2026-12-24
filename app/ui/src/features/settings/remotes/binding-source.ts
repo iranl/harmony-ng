@@ -215,8 +215,11 @@ function fromDevice(map: RemoteSlotMap, devices: readonly Device[], deviceId: st
     : { source: 'none' as const, binding: null };
 }
 
-/** The home control keys: the lights, the plugs and the rocker (home_key_index in rf_keymap.c). */
-const HOME_KEYS: ReadonlySet<string> = new Set([
+/**
+ * The home control keys: the lights, the plugs and the rocker (home_key_index in rf_keymap.c). A
+ * device's page sends their entry as it is stored, the press too: any device's command.
+ */
+export const HOME_KEYS: ReadonlySet<string> = new Set([
   'Ha1',
   'Ha2',
   'Ha3',

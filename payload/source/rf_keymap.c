@@ -1184,6 +1184,24 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     return 1;
 }
 
+/* The home control keys: the Elite's lights, plugs and rocker. -1 for any other key */
+static int home_key_index(const char *name) {
+    static const char *const names[] = { "Ha1", "Ha2", "Ha3", "Ha4", "RockerUp", "RockerDown" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return -1;
+}
+
+/* Whether the page of dev_id has an entry for this home control key. It runs as it is stored, like a
+ * key's outside the page: any device's command or another action, and nothing for one without. */
+static int home_key_on_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    if (home_key_index(button_name) < 0) return 0;
+    pthread_mutex_lock(&g_map_lock);
+    int has = cJSON_IsObject(resolve_hard_btn_cfg_unlocked(slot, button_name, dev_id, "-1", 0, NULL, 0, NULL));
+    pthread_mutex_unlock(&g_map_lock);
+    return has;
+}
+
 static void run_remote_button_stage_at(uint8_t slot, const char *button_name, const char *action_state,
                                        kd_stage_t stage, const char *dev_id, uint64_t ts_ms,
                                        int has_snap, const char *snap_act_id, unsigned long snap_switches,
@@ -1196,7 +1214,9 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     int is_tap = (strcmp(action_state, "tap") == 0);
     int first_press = (strcmp(action_state, "press") == 0 || is_tap);
 
-    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0])) held_drop(slot, button_name);
+    int own_entry = dev_id && dev_id[0] && home_key_on_page(slot, button_name, dev_id);
+    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0] && !own_entry))
+        held_drop(slot, button_name);
 
     int is_off = is_press && strcmp(button_name, "PowerOffActivity") == 0;
     if (is_off && stage == KD_STAGE_SHORT && (!first_press || (dev_id && dev_id[0]))) {
@@ -1213,7 +1233,7 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     }
 
     if (dev_id && dev_id[0]) {
-        if (stage == KD_STAGE_SHORT) {
+        if (stage == KD_STAGE_SHORT && !own_entry) {
             char matched_cmd_buf[64] = {0}, matched_cid_buf[32] = {0}, matched_tr_buf[16] = {0}, matched_plug_buf[64] = {0};
             char matched_value_buf[RF_VALUE_MAX] = {0};
             pthread_mutex_lock(&g_map_lock);
@@ -1239,7 +1259,8 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
             }
             return;
         }
-        /* longPress / doublePress while browsing a device: look up from devices.<dev_id>.<button> */
+        /* longPress / doublePress while browsing a device, and a home control key's own entry: look
+         * up from devices.<dev_id>.<button> */
     }
 
     if (!first_press) {
@@ -1828,14 +1849,6 @@ void rf_keymap_tick_disambig(void) {
     s_key_disambig = 0;
 }
 
-/* The home control keys: the Elite's lights, plugs and rocker. -1 for any other key */
-static int home_key_index(const char *name) {
-    static const char *const names[] = { "Ha1", "Ha2", "Ha3", "Ha4", "RockerUp", "RockerDown" };
-    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
-        if (strcmp(name, names[i]) == 0) return i;
-    return -1;
-}
-
 /* Whether a home control key pressed on the page of dev_id acts as it does outside the page: the
  * page has no entry for it and the device no command of its name. A key that asks for a confirm
  * does not: on a device page the remote knows only that page's confirm keys (RF_MSG_CONFIRM_KEY
@@ -1859,19 +1872,19 @@ static int home_key_leaves_page(uint8_t slot, const char *button_name, const cha
 }
 
 /* The device a key is for: dev_id, the page the remote has open, or NULL for a home control key
- * that acts as outside the page. Decided at the press, for its hold and release too, whatever page
- * is open by then. */
+ * that acts as outside the page. A home control key's is decided at the press, for its hold and
+ * release too, whatever page is open by then. */
 static const char *key_page_device(uint8_t slot, const char *button_name, const char *dev_id, kd_ev_t ev) {
-    enum { UNKNOWN = 0, LEAVES, STAYS };
-    static uint8_t s_home_key[MAX_PAIRED_REMOTES + 1][6]; /* the dispatch thread's own */
+    /* the dispatch thread's own */
+    static struct { bool known; char page[64]; } s_home_key[MAX_PAIRED_REMOTES + 1][6];
     int k = home_key_index(button_name);
     if (k < 0 || !layer_slot_ok(slot)) return dev_id;
-    uint8_t *st = &s_home_key[slot][k];
-    if (ev == KD_EV_PRESS || *st == UNKNOWN)
-        *st = (!dev_id || !dev_id[0] || home_key_leaves_page(slot, button_name, dev_id)) ? LEAVES : STAYS;
-    int leaves = *st == LEAVES;
-    if (ev == KD_EV_RELEASE) *st = UNKNOWN;
-    return leaves ? NULL : dev_id;
+    if (ev == KD_EV_PRESS || !s_home_key[slot][k].known) {
+        int stays = dev_id && dev_id[0] && !home_key_leaves_page(slot, button_name, dev_id);
+        snprintf(s_home_key[slot][k].page, sizeof(s_home_key[slot][k].page), "%s", stays ? dev_id : "");
+    }
+    s_home_key[slot][k].known = ev != KD_EV_RELEASE;
+    return s_home_key[slot][k].page[0] ? s_home_key[slot][k].page : NULL;
 }
 
 /* Sends a key: the mapped device command and the button event, as one event on the key

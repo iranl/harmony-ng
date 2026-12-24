@@ -53,10 +53,12 @@
     activities: Activity[];
     layerNames: string[];
     /**
-     * A device page's keys are given that device's commands only; a binding they inherit, or have
-     * from elsewhere, is shown as it is until it is changed.
+     * The device whose page the key is on: its keys are given that device's commands only; a
+     * binding from elsewhere is shown as it is until it is changed.
      */
     fixedDevice: string | null;
+    /** The key may be given any device's command there: a home control key, sent as it is stored. */
+    anyDevice?: boolean;
     /** What the key takes from the fallback entry without a binding of its own. */
     inherited: RemoteKeyBinding | null;
     /** What None on the press stores ({@link noneAction}). */
@@ -78,6 +80,7 @@
     activities,
     layerNames,
     fixedDevice,
+    anyDevice = false,
     inherited,
     none,
     clearLabel,
@@ -235,7 +238,7 @@
 
     {#if form.action === 'command'}
       <CommandField
-        devices={fixedDevice === null
+        devices={fixedDevice === null || anyDevice
           ? devices
           : devices.filter(({ id }) => [fixedDevice, form.deviceId].includes(String(id)))}
         inventory={devices}

@@ -38,7 +38,8 @@ static char s_devs_path[128];
 
 FILE *__real_fopen(const char *path, const char *mode);
 FILE *__wrap_fopen(const char *path, const char *mode) {
-    if (path && strcmp(path, "/data/harmony/remote_slot1_map.json") == 0) return __real_fopen(s_map_path, mode);
+    if (path && (strcmp(path, "/data/harmony/remote_slot1_map.json") == 0 ||
+                 strcmp(path, "/data/harmony/remote_slot2_map.json") == 0)) return __real_fopen(s_map_path, mode);
     if (path && (strcmp(path, "/tmp/current_activity") == 0 ||
                  strcmp(path, "/data/harmony/current_activity") == 0)) return __real_fopen(s_act_path, mode);
     if (path && strcmp(path, "/data/harmony/config/devices.json") == 0) return __real_fopen(s_devs_path, mode);
@@ -48,9 +49,11 @@ FILE *__wrap_fopen(const char *path, const char *mode) {
 
 static char s_last_send[256];
 static int s_sends;
+static int s_stops;
 
 int http_post_local(int port, const char *path, const char *body) {
     (void)port;
+    if (path && strcmp(path, "/api/poweroff") == 0) s_stops++;
     if (path && (strcmp(path, "/api/ir-send") == 0 || strcmp(path, "/api/activity") == 0 ||
                  strcmp(path, "/api/activity/help") == 0) && body) {
         snprintf(s_last_send, sizeof(s_last_send), "%s", body);
@@ -96,19 +99,24 @@ static void check(const char *what, const char *map, const char *current, const 
     check_on(NULL, what, map, current, key, want_dev, want_cmd);
 }
 
-/* Sends action of key and expects one command to dev with that action (dev NULL: nothing) */
-static void step(const char *what, const char *key, const char *action, const char *page,
-                 const char *dev, const char *cmd, const char *sent_action) {
+/* Sends action of the slot's key and expects one command to dev with that action (dev NULL: nothing) */
+static void step_on(uint8_t slot, const char *what, const char *key, const char *action, const char *page,
+                    const char *dev, const char *cmd, const char *sent_action) {
     char want[160], want_act[48];
     s_sends = 0;
     s_last_send[0] = '\0';
-    if (key) dispatch_remote_button(1, key, action, page);
+    if (key) dispatch_remote_button(slot, key, action, page);
     else rf_keymap_tick_disambig();
     snprintf(want, sizeof(want), "\"deviceId\":\"%s\",\"command\":\"%s\"", dev ? dev : "", cmd ? cmd : "");
     snprintf(want_act, sizeof(want_act), "\"action\":\"%s\"", sent_action ? sent_action : "");
     int ok = dev ? (s_sends == 1 && strstr(s_last_send, want) && strstr(s_last_send, want_act)) : s_sends == 0;
     printf("[%s] %s (sends=%d %s)\n", ok ? "+" : "-", what, s_sends, s_last_send);
     if (!ok) failures++;
+}
+
+static void step(const char *what, const char *key, const char *action, const char *page,
+                 const char *dev, const char *cmd, const char *sent_action) {
+    step_on(1, what, key, action, page, dev, cmd, sent_action);
 }
 
 #define BTN(dev, cmd) "{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"" dev "\",\"command\":\"" cmd "\"}"
@@ -257,7 +265,7 @@ int main(void) {
     rf_keymap_invalidate_devices_cache();
     const char *home =
         "{\"activities\":{"
-        "\"-1\":{\"Ha1\":" BTN("8", "Off1") ",\"Ha2\":" BTN("8", "Off2") ",\"RockerUp\":" BTN("8", "Brighter") ","
+        "\"-1\":{\"Ha1\":" BTN("8", "Off1") ",\"Ha2\":" BTN("8", "Off2") ",\"RockerUp\":" BTN("8", "Brighter") ",\"RockerDown\":" BTN("8", "Darker") ","
         "\"VolumeUp\":" BTN("9", "VolUp") ","
         "\"Ha3\":{\"deviceId\":\"8\",\"command\":\"Garage\",\"confirm\":true}},"
         "\"10\":{\"Ha1\":" BTN("8", "Movie1") "},\"20\":{}},"
@@ -267,6 +275,7 @@ int main(void) {
     check_on("5", "home key on a page without it: the running activity's mapping", home, "10\n", "Ha1", "8", "Movie1");
     check_on("5", "home key the activity does not map: the \"-1\" mapping", home, "10\n", "Ha2", "8", "Off2");
     check_on("5", "the rocker too", home, "-1\n", "RockerUp", "8", "Brighter");
+    check_on("5", "both ways", home, "-1\n", "RockerDown", "8", "Darker");
     check_on("5", "a home key with no mapping at all: nothing", home, "-1\n", "Ha4", NULL, NULL);
     check_on("5", "any other key stays the page's: nothing", home, "-1\n", "VolumeUp", NULL, NULL);
     check_on("7", "the page's own entry of a home key comes first", home, "10\n", "Ha1", "7", "Own1");
@@ -283,6 +292,77 @@ int main(void) {
     step("its release on the same page", "Ha1", "release", "7", "7", "Own1", "release");
     step("the next press on the lamp's page is decided anew", "Ha1", "press", "5", "8", "Off1", "press");
     step("and released", "Ha1", "release", "5", "8", "Off1", "release");
+
+    step("a hold whose press was lost is decided anew", "Ha1", "hold", "7", "7", "Own1", "hold");
+    step("its release", "Ha1", "release", "7", "7", "Own1", "release");
+    step("on another page too", "Ha1", "hold", "5", "8", "Off1", "hold");
+    step("its release", "Ha1", "release", "5", "8", "Off1", "release");
+    step("the rocker on the lamp's page", "RockerUp", "press", "5", "8", "Brighter", "press");
+    step("released on the page of a device with a command of its name", "RockerUp", "release", "6", "8", "Brighter",
+         "release");
+
+    /* Two remotes: each key press is its own */
+    rf_keymap_invalidate_map(2);
+    step_on(2, "the second remote's rocker, a command of the page's device", "RockerUp", "press", "6", "6", "RockerUp", "press");
+    step_on(1, "the first remote's rocker on the lamp's page", "RockerUp", "press", "5", "8", "Brighter", "press");
+    step_on(2, "the second's release goes to its own page's device", "RockerUp", "release", "6", "6", "RockerUp", "release");
+    step_on(1, "and the first's to the lamp", "RockerUp", "release", "5", "8", "Brighter", "release");
+    step_on(2, "the second remote's press on the page with its own entry", "Ha1", "press", "7", "7", "Own1", "press");
+    step_on(1, "the first remote's press on the lamp's page", "Ha1", "press", "5", "8", "Off1", "press");
+    step_on(2, "the second's release is its own press's", "Ha1", "release", "7", "7", "Own1", "release");
+    step_on(1, "and so is the first's", "Ha1", "release", "5", "8", "Off1", "release");
+
+    /* A page's entry of a home key runs as it is stored, the short press too. Device 6 is the
+     * page; its RockerUp has a command of the key's name */
+    const char *stored =
+        "{\"activities\":{\"-1\":{\"Ha1\":" BTN("8", "Mute") "}},\"devices\":{\"6\":{"
+        "\"Ha1\":" BTN("8", "VolumeUp") ","
+        "\"Ha2\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Mute\","
+        "\"longPressMs\":400,\"longPress\":" BTN("6", "Input") "},"
+        "\"Ha3\":{\"command\":\"PowerToggle\"},"
+        "\"Ha4\":{\"type\":\"change_activity\",\"action\":\"activity_start\",\"activityId\":\"10\"},"
+        "\"RockerUp\":{\"type\":\"none\",\"action\":\"none\"},"
+        "\"RockerDown\":{\"type\":\"power_off\",\"action\":\"activity_stop\","
+        "\"longPressMs\":400,\"longPress\":" BTN("8", "Darker") "},"
+        "\"VolumeUp\":" BTN("8", "VolumeUp") "}}}";
+    check_on("6", "another device's command goes to that device", stored, "-1\n", "Ha1", "8", "VolumeUp");
+    step("held on the page", "Ha1", "hold", "6", "8", "VolumeUp", "hold");
+    step("released after another page was opened", "Ha1", "release", "5", "8", "VolumeUp", "release");
+    check_on("6", "pressed again", stored, "-1\n", "Ha1", "8", "VolumeUp");
+    write_file(s_map_path, "{\"activities\":{},\"devices\":{\"6\":{\"Ha1\":" BTN("8", "Mute") "}}}");
+    rf_keymap_invalidate_map(1);
+    step("the map was saved meanwhile: the release is still the press's", "Ha1", "release", "6", "8", "VolumeUp", "release");
+    check_on("6", "an entry that names no device is the page's", stored, "-1\n", "Ha3", "6", "PowerToggle");
+    step("its release after the page was left", "Ha3", "release", NULL, "6", "PowerToggle", "release");
+    check_on("6", "None keeps the key quiet over the device's command of its name", stored, "-1\n", "RockerUp", NULL, NULL);
+    step("its hold too", "RockerUp", "hold", "6", NULL, NULL, NULL);
+    step("and its release", "RockerUp", "release", "6", NULL, NULL, NULL);
+    check_on("6", "any other key's press goes to the page's device", stored, "-1\n", "VolumeUp", "6", "VolumeUp");
+    s_sends = 0;
+    dispatch_remote_button(1, "Ha4", "press", "6");
+    int starts = s_sends == 1 && strstr(s_last_send, "\"activity\":\"10\"");
+    dispatch_remote_button(1, "Ha4", "hold", "6");
+    dispatch_remote_button(1, "Ha4", "release", "6");
+    starts = starts && s_sends == 1;
+    printf("[%s] an activity is started, once (sends=%d %s)\n", starts ? "+" : "-", s_sends, s_last_send);
+    if (!starts) failures++;
+    s_now_ms = 5000;
+    step("another device's command with a long press: waits", "Ha2", "press", "6", NULL, NULL, NULL);
+    s_now_ms = 5100;
+    step("let go early: the press, to its own device", "Ha2", "release", "6", "8", "Mute", "tap");
+    s_now_ms = 6000;
+    step("pressed again", "Ha2", "press", "6", NULL, NULL, NULL);
+    s_now_ms = 6410;
+    step("held: the long press, to its own", NULL, NULL, NULL, "6", "Input", "press");
+    step("and its release", "Ha2", "release", "6", "6", "Input", "release");
+    s_now_ms = 7000;
+    step("stop activity with a long press: waits", "RockerDown", "press", "6", NULL, NULL, NULL);
+    s_now_ms = 7100;
+    int early = s_stops;
+    step("let go early: no command", "RockerDown", "release", "6", NULL, NULL, NULL);
+    int stops = early == 0 && s_stops == 1;
+    printf("[%s] the activity is stopped, once (stops=%d)\n", stops ? "+" : "-", s_stops);
+    if (!stops) failures++;
 
     /* A long press */
     write_file(s_map_path, "{\"activities\":{\"-1\":{\"Ha3\":{\"deviceId\":\"8\",\"command\":\"Short\",\"longPressMs\":400,"

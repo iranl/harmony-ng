@@ -15,6 +15,7 @@
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
   import {
+    HOME_KEYS,
     holdsOnly,
     inheritedBinding,
     isBound,
@@ -469,6 +470,7 @@
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
+    anyDevice={HOME_KEYS.has(editing.key)}
     inherited={inherited?.binding ?? null}
     {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
