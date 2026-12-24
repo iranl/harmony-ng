@@ -256,7 +256,7 @@
         dataUrl = await blobToDataUrl(blob);
       }
       const img = await loadImageElement(dataUrl);
-      await applyLoadedImage(img, item.id, {
+      await applyLoadedImage(img, item.id.split('/').pop()!, {
         hex: item.hex,
         // Default simple-icons mode: Brand hex colour.
         preferMode: item.source === 'simple-icons' && item.hex ? 'brand' : undefined,

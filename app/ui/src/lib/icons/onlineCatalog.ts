@@ -34,6 +34,8 @@ export interface OnlineIconItem {
 export interface CatalogSourceMeta {
   readonly count: number;
   readonly indexUrl: string;
+  /** The address of the source's images, with an entry's `{id}` or `{file}` to fill in. */
+  readonly urlPattern?: string;
   readonly license: string;
   readonly attributionUrl: string;
 }
@@ -160,7 +162,20 @@ function resolveIndexUrl(url: string, base: string): string {
   return `${base}/${clean}`;
 }
 
-function normalizeSourceItems(source: IconSourceId, raw: unknown, base: string): OnlineIconItem[] {
+/** A pattern with the entry's `{id}` or `{file}` in it, escaped but for its slashes. */
+function fillUrlPattern(pattern: string, id: string, file: unknown): string {
+  const path = (value: string) => value.split('/').map(encodeURIComponent).join('/');
+  return pattern
+    .replace('{id}', () => path(id))
+    .replace('{file}', () => path(typeof file === 'string' ? file : id));
+}
+
+function normalizeSourceItems(
+  source: IconSourceId,
+  raw: unknown,
+  base: string,
+  urlPattern = '',
+): OnlineIconItem[] {
   if (!Array.isArray(raw)) return [];
   const items: OnlineIconItem[] = [];
   for (const entry of raw) {
@@ -169,7 +184,10 @@ function normalizeSourceItems(source: IconSourceId, raw: unknown, base: string):
     const id = typeof obj.id === 'string' ? obj.id : typeof obj.slug === 'string' ? obj.slug : '';
     const name =
       typeof obj.name === 'string' ? obj.name : typeof obj.title === 'string' ? obj.title : id;
-    const url = typeof obj.url === 'string' ? resolveIndexUrl(obj.url, base) : '';
+    const url =
+      typeof obj.url === 'string'
+        ? resolveIndexUrl(obj.url, base)
+        : fillUrlPattern(urlPattern, id, obj.file);
     if (!id || !name || !url) continue;
     items.push({
       source,
@@ -232,7 +250,7 @@ export async function loadOnlineCatalog(
     const res = await doFetch(resolveIndexUrl(meta.indexUrl, base), { signal: options.signal });
     if (!res.ok) continue;
     const json: unknown = await res.json();
-    allItems.push(...normalizeSourceItems(source, json, base));
+    allItems.push(...normalizeSourceItems(source, json, base, meta.urlPattern));
   }
 
   await writeCacheRecord({

@@ -156,6 +156,40 @@ describe('onlineCatalog', () => {
     ]);
   });
 
+  it("fills an entry's id or file into the address pattern of its source", async () => {
+    const source = (indexUrl: string, urlPattern: string) => ({
+      count: 1,
+      indexUrl,
+      urlPattern,
+      license: '',
+      attributionUrl: '',
+    });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === ICON_CATALOG_MANIFEST_URL) {
+        return Response.json({
+          version: '2026-12-24',
+          generatedAt: '2026-12-24T00:00:00Z',
+          sources: {
+            'tv-logos': source('tv-logos.json', 'https://tv.example.com/countries/{id}.png'),
+            picons: source('picons-snp.json', 'https://picons.example.com/{file}'),
+          },
+        });
+      }
+      return url.endsWith('/tv-logos.json')
+        ? Response.json([{ id: 'ukraine/100%-news-ua', name: '100% News' }])
+        : Response.json([{ id: 'hbo', name: 'Hbo', file: 'hbo.default.svg' }]);
+    });
+
+    const result = await loadOnlineCatalog({
+      forceRefresh: true,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.items.map((item) => item.url)).toEqual([
+      'https://tv.example.com/countries/ukraine/100%25-news-ua.png',
+      'https://picons.example.com/hbo.default.svg',
+    ]);
+  });
+
   it('falls back to Hub proxy only when allowed and throws clear error otherwise', async () => {
     const corsFail = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
