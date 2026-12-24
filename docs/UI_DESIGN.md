@@ -412,7 +412,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 | Row | Status line | Page |
 |---|---|---|
-| Hub | name, version, RAM class, "connected" | name, time zone, front light, the installed version with what the Hub offers (a link to Updates), dry-run switch, restart |
+| Hub | name, version, RAM class, "connected" | name, time zone, front light (colour, blink, off at night), the installed version with what the Hub offers (a link to Updates), dry-run switch, restart |
 | Updates | "3 updates available" | every update in order, one line each (current version, available version, state): the Hub, then each remote's RF update, then the plugins; Update all; the Hub's channel and development builds, the GitHub token, the update source and the daily check, the versions; a link to the revert to the stock firmware (System). See 10.2, Updates in order |
 | Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state, an update offered (a link to Updates) and how the last one ended; actions Wake, Sleep, Sync now, Unpair; pairing window; the remotes' page |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |

@@ -1466,6 +1466,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1496,6 +1500,9 @@ paths:
                   type: string
                   description: "Front light colour while the Hub runs normally: green, amber (also orange), red or off. The older values always_on (green) and always_off (off) are still accepted. Stored as sent without a check; a value the Hub does not know shows green."
                 led_ack: {type: boolean, default: false, description: "When true and led_mode is not off, briefly blink the front light dark (60 ms, rate-limited to 180 ms) when a command is accepted"}
+                led_night_enabled: {type: boolean, default: false, description: "The front light is off from led_night_start to led_night_end (local time; needs a set clock). Pairing and updates still use the light. docs/HUB_LED.md"}
+                led_night_start: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "22:00", description: "HH:MM: the first minute of the night window; anything else gets 400"}
+                led_night_end: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", default: "07:00", description: "HH:MM: the window ends at this minute (it may pass midnight); the same as the start while enabled gets 400"}
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
                 auto_update_check: {type: boolean, default: true, description: "The Hub checks by itself for a new release, once a day at a time of its own and a few minutes after it starts (docs/API.md 2.2). It reads one small public file from the update source and sends nothing about the Hub; it never installs anything. Off: the Hub checks only when a client asks."}
@@ -1510,6 +1517,9 @@ paths:
               timezone: Europe/Amsterdam
               led_mode: green
               led_ack: false
+              led_night_enabled: false
+              led_night_start: "22:00"
+              led_night_end: "07:00"
               mdns_enabled: true
               legacy_enabled: false
               auto_update_check: true
@@ -1526,6 +1536,10 @@ paths:
                 timezone: Europe/Amsterdam
                 led_mode: green
                 led_ack: false
+                led_night_enabled: false
+                led_night_start: "22:00"
+                led_night_end: "07:00"
+                led_night_now: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""

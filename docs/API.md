@@ -509,6 +509,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
     "led_ack": false,
+    "led_night_enabled": false,
+    "led_night_start": "22:00",
+    "led_night_end": "07:00",
+    "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
     "update_repo": "",
@@ -575,6 +579,10 @@ Updates global hub settings.
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
     "led_ack": false,
+    "led_night_enabled": false,
+    "led_night_start": "22:00",
+    "led_night_end": "07:00",
+    "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
     "auto_update_check": true
@@ -582,6 +590,7 @@ Updates global hub settings.
   ```
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `led_ack` (default `false`): when `true` and `led_mode` is not `"off"`, the Hub briefly blinks the front light dark for 60 ms (at most once every 180 ms) when a command is accepted. Ignored during dry-run or while pairing/update holds `/tmp/hub_led_busy` (flags older than 5 minutes are treated as stale).*
+  *Note: `led_night_enabled` (default `false`), `led_night_start` and `led_night_end` (`"HH:MM"`, local time in `timezone`; default `"22:00"` and `"07:00"`): the front light is off from the start minute until the end minute, also when the window passes midnight. Pairing, a remote's update and a Hub update still use the light in the window. The window needs a set clock: until the Hub has the time from NTP the light keeps the `led_mode` colour. A time that is not `HH:MM`, and an enabled window that starts and ends at the same minute, get `400`. `led_night_now` (read only) says whether the window keeps the light off now. Every state the light can show: [HUB_LED.md](HUB_LED.md).*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
@@ -5073,6 +5082,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
 | `<base>/device_state/report` | in | 0 or 1 | a device state report (13.4), the object of `POST /api/device-state`; the broker is trusted as admin, there is no reply: a refusal is logged on the Hub. A packet over 8 KiB is dropped. Publish without retain: a retained report, which the broker replays at every subscribe, is ignored |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
+| `<base>/led` | yes | 1 | `{"type":"led","mode":"green","night":false,"value":4}`: the front light ([HUB_LED.md](HUB_LED.md)): `mode` the `led_mode` setting (1.9) as `green`, `amber`, `red` or `off`, `night` whether the night window keeps it off now, `value` the light it shows when nothing else uses it (`hub_led.h`); published on connect, on `<base>/sync` and when one of them changes |
 | `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when its command names do not fit one packet (`inputs` does not count: it goes whole in part 1 only) |
@@ -5111,6 +5121,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
 | `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
+| `<base>/led/set` | `green`, `amber`, `red` or `off` (any case) | saves it as the `led_mode` setting (1.9) and shows it; anything else is ignored. Publish without retain: a retained message is ignored when the broker replays it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `POST /api/ir-send` (5.1) or `POST /api/pronto-blast` (5.2) for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
@@ -5166,6 +5177,7 @@ before v2 are kept. All entities belong to one device (identifiers: `ident` and
 | button `Power Off` | | `<base>/activity/set` = `PowerOff` |
 | button `Sync` (config) | | `<base>/sync` |
 | button `Remote 1 Sleep`, `Remote 2 Sleep` (config) | | `<base>/remote/<n>/sleep` |
+| select `Front light` (config; options `green`, `amber`, `red`, `off`) | `led.mode` | `<base>/led/set` |
 
 The harmony-ng Home Assistant integration does not use these entities; they are for installations
 that drive the Hub through the MQTT integration only.

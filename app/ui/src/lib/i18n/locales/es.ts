@@ -2645,6 +2645,13 @@ const es: Catalog = {
     led_ack: 'Parpadear al enviar un comando',
     led_ack_hint:
       'Apaga brevemente la luz frontal al aceptar un comando (inactivo si la luz está apagada).',
+    led_night: 'Apagada por la noche',
+    led_night_hint:
+      'La luz frontal se apaga entre las horas de abajo, en la zona horaria del Hub. El emparejamiento y las actualizaciones la siguen usando.',
+    led_night_now: 'La luz frontal está apagada ahora: es de noche.',
+    led_night_start: 'Apagada desde',
+    led_night_end: 'Encendida de nuevo a las',
+    led_night_same: 'Elige una hora de fin distinta de la de inicio.',
     source: 'Origen de las actualizaciones',
     source_address: 'Dirección',
     source_hint: 'Vacío: el origen oficial. Un espejo es una dirección http:// o https://.',

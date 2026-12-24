@@ -86,6 +86,10 @@ class FakeHub:
     def push(self, local, remote):
         self.pushed.append(remote)
 
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
+
     def close(self):
         self.cmds.append("(session closed)")
 
@@ -204,6 +208,10 @@ class LocalHub:
         self.bin.mkdir(exist_ok=True)
         (self.bin / "ls").write_text(LS_WITHOUT_R)
         (self.bin / "ls").chmod(0o755)
+
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
 
     def run(self, remote, check=True, timeout=600):
         import os
@@ -536,6 +544,32 @@ class RunAgain(unittest.TestCase):
         self.assertEqual(wrote, [""], "reached the kernel write")
         self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
         self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
+
+    def test_a_failed_copy_shows_the_failed_light(self):
+        hub = self.hub("", free="5000")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+
+        def push(local, remote):
+            raise SystemExit("Error: copy failed")
+        hub.push = push
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.from_stock()
+        self.assertEqual(hub.leds[-1], ik.LED_FAILED)
+        # with the services started again the light is theirs
+        inst.start_services()
+        hub.leds.clear()
+        with self.assertRaises(SystemExit), inst.failed_light():
+            raise SystemExit("later")
+        self.assertEqual(hub.leds, [])
+        # nor after the restart (an update of the root file system only writes no kernel)
+        inst.services_down = True
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.restart()
+            raise SystemExit("the Hub did not come back")
+        self.assertEqual(hub.leds, [])
 
     def test_stock_run_without_a_complete_backup_backs_up(self):
         # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
@@ -1378,6 +1412,9 @@ class UncutPart(unittest.TestCase):
 
             def run(self, remote, check=True, timeout=600):
                 return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+            def led(self, value):
+                pass
 
         with tempfile.TemporaryDirectory() as d:
             files = pathlib.Path(d)

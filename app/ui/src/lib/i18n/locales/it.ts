@@ -2647,6 +2647,13 @@ const it: Catalog = {
     led_ack: 'Lampeggia al comando',
     led_ack_hint:
       'Spegne brevemente la spia anteriore quando un comando viene accettato (inattivo se la spia è spenta).',
+    led_night: 'Spenta di notte',
+    led_night_hint:
+      "La spia anteriore è spenta tra gli orari qui sotto, nel fuso orario dell'Hub. L'abbinamento e gli aggiornamenti la usano comunque.",
+    led_night_now: 'La spia anteriore è spenta ora: è notte.',
+    led_night_start: 'Spenta dalle',
+    led_night_end: 'Di nuovo accesa alle',
+    led_night_same: 'Scegli un orario di fine diverso da quello di inizio.',
     source: 'Origine degli aggiornamenti',
     source_address: 'Indirizzo',
     source_hint: 'Vuoto: l’origine ufficiale. Un mirror è un indirizzo http:// o https://.',

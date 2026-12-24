@@ -476,7 +476,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 |---|---|---|---|---|---|
 | 16.01 | Hub name | `#hubCustomNameInput` | ❌ | 7.6 Hub | ☑ #507 |
 | 16.02 | Time zone (58 zones and auto-detect) | `#hubTimezoneSelect` | ❌ | 7.6 Hub | ☑ #507 |
-| 16.03 | Front LED (green, amber, red, off) | `#hubLedModeSelect` | ✅ | ? 7.6 Hub | ☑ #507 |
+| 16.03 | Front LED (green, amber, red, off) | `#hubLedModeSelect` | ✅ | ? 7.6 Hub | ☑ #507; off at night between two times (half-hour steps, a time set over the API kept), with "off now" while the window holds (#449, docs/HUB_LED.md) |
 | 16.04 | mDNS discovery (`_harmony-ng._tcp`) | `#hubMdnsEnabled` | ✅ | 7.6 Network | ☑ #507 |
 | 16.05 | Logitech protocol compatibility | `#hubLegacyEnabled` | ✅ | 7.6 Integrations | ☑ #515 |
 | 16.06 | RF and Bluetooth services: state, enable, disable with confirmation | `toggleRfService`, `toggleBtService` | 🟡 the switch acts at once, no confirmation | 7.6 System | ☑ #507 |

@@ -656,6 +656,15 @@ export interface HubSettings {
   timezone: string;
   led_mode: string;
   led_ack?: boolean;
+  /** The front light is off from led_night_start to led_night_end, local time (docs/HUB_LED.md);
+   * absent from an older Hub. */
+  led_night_enabled?: boolean;
+  /** "HH:MM" */
+  led_night_start?: string;
+  /** "HH:MM" */
+  led_night_end?: string;
+  /** Read only: the night window keeps the light off now. */
+  led_night_now?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;

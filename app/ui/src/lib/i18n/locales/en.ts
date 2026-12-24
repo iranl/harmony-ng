@@ -2596,6 +2596,13 @@ const en = {
     led_ack: 'Blink on command',
     led_ack_hint:
       'Briefly blinks the front light dark when a command is accepted (inactive when the light is off).',
+    led_night: 'Off at night',
+    led_night_hint:
+      'The front light is off between the times below, in the Hub’s time zone. Pairing and updates still use it.',
+    led_night_now: 'The front light is off now: it is night.',
+    led_night_start: 'Off from',
+    led_night_end: 'On again at',
+    led_night_same: 'Pick an end time other than the start time.',
     source: 'Update source',
     source_address: 'Address',
     source_hint: 'Empty: the official source. A mirror is an http:// or https:// address.',

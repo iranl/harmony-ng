@@ -2638,6 +2638,13 @@ const nn: Catalog = {
     led_ack: 'Blink ved kommando',
     led_ack_hint:
       'Blinkar frontlyset kort mørkt når ein kommando blir godteken (inaktiv når lyset er av).',
+    led_night: 'Av om natta',
+    led_night_hint:
+      'Frontlyset er av mellom tidene nedanfor, i tidssona til Huben. Paring og oppdateringar brukar det framleis.',
+    led_night_now: 'Frontlyset er av no: det er natt.',
+    led_night_start: 'Av frå',
+    led_night_end: 'På att kl.',
+    led_night_same: 'Vel eit sluttidspunkt som er ulikt starttidspunktet.',
     source: 'Oppdateringskjelde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kjelda. Ein spegel er ei http://- eller https://-adresse.',
