@@ -244,7 +244,7 @@ class Jffs2:
                              f"{_J_ERASE // 1024} KiB erase blocks")
         self.dirents: dict[tuple[int, str], tuple[int, int, int]] = {}   # (pino, name) -> (version, ino, type)
         self.inodes: dict[int, list[tuple]] = {}
-        self.skipped = 0                  # nodes left out for a failed CRC
+        self.skipped = 0                  # nodes left out for a failed CRC (not obsolete ones)
         endian = None
         pos = 0
         while pos + 12 <= len(data):
@@ -254,6 +254,12 @@ class Jffs2:
                 pos += 4
                 continue
             _, kind, total, hdr_crc = struct.unpack_from(e + "HHII", data, pos)
+            if (not kind & _J_ACCURATE and 12 <= total and pos + total <= len(data) and _crc(
+                    data[pos:pos + 2] + struct.pack(e + "H", kind | _J_ACCURATE) + data[pos + 4:pos + 8]) == hdr_crc):
+                # obsolete: the kernel cleared the accurate bit in place, so the header CRC no
+                # longer matches; normal, not damage
+                pos += (total + 3) & ~3
+                continue
             if _crc(data[pos:pos + 8]) != hdr_crc or total < 12 or pos + total > len(data):
                 self.skipped += 1
                 pos += 4
