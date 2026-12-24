@@ -217,9 +217,10 @@
       const item = matches.get(line.line);
       if (!item) continue;
       // a name with letters outside a-z would turn them all into "_": two channels could share
-      // one file, so such a name takes the catalog id
+      // one file, so such a name takes the channel number and the catalog id (which may have the
+      // same letters)
       const plain = /^[\x20-\x7e]+$/.test(line.label) ? customIconName(line.label) : '';
-      const name = plain || customIconName(item.id);
+      const name = plain || customIconName(`${line.channel}_${item.id}`);
       const file = customIconFile(name);
       if (stored.has(file)) {
         files.set(line.line, file);

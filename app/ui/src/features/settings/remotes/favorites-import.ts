@@ -130,8 +130,10 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
 /**
  * The channels of a pasted list or file: an M3U playlist, or one channel a line as
  * `number,name[,icon]` (a comma, semicolon, tab or bar between, the same in the whole list; a
- * field in quotes may hold it), or `name,number` when the second column holds a number on more
- * lines than the first (decided once for the whole list: "Channel 4,104" is 104). Empty lines,
+ * field in quotes may hold it), or `name,number` when the second column holds more fields of
+ * only digits than the first, or as many and more like "Ch 7" (decided once for the whole list:
+ * "Channel 4,104" is 104). A line has its number in the other column only when its own holds text
+ * without a digit. Empty lines,
  * `#` comments and a header as the first line are skipped.
  */
 export function parseChannelList(text: string): ChannelLine[] {
@@ -152,17 +154,24 @@ export function parseChannelList(text: string): ChannelLine[] {
     first.length > 1
   )
     rows.shift();
-  const numbered = (column: number) =>
-    rows.filter((row) => row.fields.length > 1 && channelOf(row.fields[column] ?? '')).length;
-  const nameFirst = numbered(1) > numbered(0);
+  /** How many more lines have such a field in the second column than in the first */
+  const lead = (test: (field: string) => boolean) =>
+    rows.reduce(
+      (sum, { fields }) =>
+        fields.length > 1 ? sum + Number(test(fields[1]!)) - Number(test(fields[0]!)) : sum,
+      0,
+    );
+  const nameFirst =
+    (lead((field) => DIGITS.test(unquote(field))) || lead((field) => channelOf(field) !== '')) > 0;
   return rows.map(({ line, fields }) => {
-    let channel = channelOf(fields[nameFirst ? 1 : 0] ?? '');
+    const own = fields[nameFirst ? 1 : 0] ?? '';
+    let channel = channelOf(own);
     let label = fields[nameFirst ? 0 : 1] ?? '';
     const iconField = fields[2] ?? '';
-    if (!channel && fields.length > 1 && channelOf(fields[nameFirst ? 0 : 1] ?? '')) {
+    if (own && !/\d/.test(own) && channelOf(label)) {
       // a line in the other order than the list's
-      channel = channelOf(fields[nameFirst ? 0 : 1] ?? '');
-      label = fields[nameFirst ? 1 : 0] ?? '';
+      channel = channelOf(label);
+      label = own;
     } else if (!channel && fields.length === 1) {
       // "101 BBC One": the number, a space, the name
       const spaced = /^(\d+)\s+(.+)$/.exec(fields[0] ?? '');

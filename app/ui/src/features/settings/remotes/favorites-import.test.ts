@@ -40,6 +40,22 @@ describe('parseChannelList', () => {
     ]);
   });
 
+  it('counts plain numbers before "Channel N", and does not guess a number from the name', () => {
+    const read = (text: string) => parseChannelList(text).map((l) => [l.channel, l.label]);
+    const channels = [
+      ['104', 'Channel 4'],
+      ['105', 'Channel 5'],
+    ];
+    expect(read('Channel 4,104\nChannel 5,105')).toEqual(channels);
+    expect(read('Name,Number\nChannel 4,104\nChannel 5,105')).toEqual(channels);
+    expect(read('BBC One,101\nITV,103\nChannel 5,5-1').map(([channel]) => channel)).toEqual([
+      '101',
+      '103',
+      '',
+    ]);
+    expect(read('101,BBC One\n5-1,Channel 5').map(([channel]) => channel)).toEqual(['101', '']);
+  });
+
   it('takes only the first line as a header', () => {
     expect(parseChannelList('BBC One\nITV\n101,One').map((l) => l.label)).toEqual([
       'BBC One',

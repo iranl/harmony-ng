@@ -297,6 +297,22 @@ describe('FavoritesImportSheet', () => {
     expect(missed).toBe(0);
   });
 
+  it('gives two logos whose names have no Latin letters a file each', async () => {
+    const user = userEvent.setup();
+    const { http, onimport, loadCatalog } = setup();
+    loadCatalog.mockResolvedValue(
+      ['Перший', 'Другий'].map((name) => ({ ...catalog[0]!, id: `ua/${name}`, name })),
+    );
+    await user.type(screen.getByLabelText('Channel list'), '1,Перший{enter}2,Другий');
+    await user.click(screen.getByRole('switch', { name: 'Match icons from the online catalog' }));
+    await screen.findByText('Icons found for 2 of 2 channels.');
+    await user.click(screen.getByRole('button', { name: 'Import 2 channels' }));
+
+    expect(http.post.mock.calls.filter(([path]) => path === '/api/custom-icons')).toHaveLength(2);
+    const icons = onimport.mock.calls[0]![0].map((f: { icon?: string }) => f.icon);
+    expect(new Set(icons).size).toBe(2);
+  });
+
   it('counts the icons a refused upload leaves out, and tries no more after it', async () => {
     const user = userEvent.setup();
     const { http, onimport, iconPng } = setup();
