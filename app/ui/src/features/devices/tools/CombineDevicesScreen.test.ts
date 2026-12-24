@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
+import { mockHubHttp } from '../../../test/mock-hub-http';
 import CombineDevicesScreen from './CombineDevicesScreen.svelte';
 
 const result = {
@@ -22,14 +23,11 @@ const result = {
   maps: [{ file: 'remote_slot1_map.json', changes: 3 }],
 };
 
-function renderScreen(post = vi.fn(async (): Promise<unknown> => result)) {
+function renderScreen(post: Mock = vi.fn(async (): Promise<unknown> => result)) {
   const tab = devicesTab();
   const router = createRouter();
   const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(undefined as never);
-  const http = {
-    get: vi.fn(async (): Promise<unknown> => ({ version: 1, devices: [] })),
-    post,
-  };
+  const http = mockHubHttp(async (): Promise<unknown> => ({ version: 1, devices: [] }), post);
   const saveFile = vi.fn();
   render(CombineDevicesScreen, {
     props: { http, inventory: tab.inventory, snackbar: tab.snackbar, saveFile },
