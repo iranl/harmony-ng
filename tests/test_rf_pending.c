@@ -14,6 +14,7 @@
 #include "cJSON.h"
 #include "rf_api.h"
 #include "rf_config_push.h"
+#include "rf_keymap.h"
 #include "rf_pending.h"
 #include "rf_spi.h"
 #include "rf_state.h"
@@ -60,6 +61,7 @@ static void *radio_worker(void *arg) {
 }
 
 static char s_list[RF_PENDING_JSON_MAX + 64]; /* the changes of the last status, "-" for none given */
+static char s_diff[128];
 static bool s_pending;
 static int s_slot, s_omitted, s_count;
 
@@ -71,6 +73,7 @@ static const char *changes(void) {
     if (!st) return snprintf(s_list, sizeof(s_list), "no status"), s_list;
     s_pending = cJSON_IsTrue(cJSON_GetObjectItem(st, "sync_pending"));
     s_slot = cJSON_GetObjectItem(st, "sync_pending_slot")->valueint;
+    snprintf(s_diff, sizeof(s_diff), "%s", cJSON_GetStringValue(cJSON_GetObjectItem(st, "sync_pending_diff")));
     const cJSON *list = cJSON_GetObjectItem(st, "sync_pending_changes"), *c = NULL, *f = NULL;
     const cJSON *om = cJSON_GetObjectItem(st, "sync_pending_changes_omitted");
     s_omitted = om ? om->valueint : -1;
@@ -94,6 +97,14 @@ static const char *changes(void) {
     return s_list;
 }
 #define IS(text) (strcmp(changes(), text) == 0)
+
+static void *status_worker(void *arg) {
+    (void)arg;
+    char list[RF_PENDING_JSON_MAX];
+    int omitted;
+    rf_pending_changes_json(list, sizeof(list), &omitted);
+    return NULL;
+}
 
 static void remote(int slot, bool companion, uint32_t caps) {
     paired_remote_t *r = &g_paired_remotes[slot - 1];
@@ -208,6 +219,8 @@ int main(int argc, char **argv) {
     /* Settings sent on their own, by the settings route or the remote's own backup */
     settings(1, "{\"brightness\":5,\"theme\":\"dark\"}");
     CHECK(IS("remote_settings changed @1 brightness"), "settings the remote did not ACK");
+    settings(1, "{\"brightness\":5,\"theme\":\"dark\",\"remoteMode\":1}");
+    CHECK(IS("remote_settings changed @1 brightness"), "remoteMode is no change: every push sends 0");
     rf_pending_settings_sent(1);
     rf_pending_settle();
     CHECK(IS("") && !s_pending, "settings the remote has: nothing left");
@@ -223,6 +236,20 @@ int main(int argc, char **argv) {
     notice(0, "");
     CHECK(IS(""), "settings changed on the remote itself are no change to push");
 
+    /* A status that waits for the devices does not hold up the thread of the remotes' frames */
+    save(DEVICES, DEVS(TV("TV", "") "," AMP), 0);
+    settings(1, "{\"brightness\":1}");
+    pthread_t status;
+    rf_devices_cache_lock();
+    pthread_create(&status, NULL, status_worker, NULL);
+    usleep(200000);
+    alarm(20); /* a deadlock ends the test */
+    rf_pending_settings_sent(1);
+    alarm(0);
+    rf_devices_cache_unlock();
+    pthread_join(status, NULL);
+    CHECK(IS("device added 2 Amp"), "settings sent while the devices are read");
+
     /* Home Assistant devices, for the remotes that take them */
     save(DEVICES, DEVS(TV("TV", "") "," LAMP("Lamp")), 0);
     notice(0, "\"ha_only\":true,");
@@ -236,6 +263,7 @@ int main(int argc, char **argv) {
     remote(2, true, 0);
     save("/data/harmony/remote_slot2_map.json", "{\"b\":2}", 2);
     CHECK(IS("device changed 1 Attic TV") && s_pending && s_slot == 0, "the keys of a Companion hide no other change");
+    CHECK(strcmp(s_diff, "Hub configuration changed. Push settings to sync.") == 0, "nor does the text name its slot");
     rf_slot_release(2);
     CHECK(IS("device changed 1 Attic TV") && s_pending, "unpairing the notice's remote keeps the other changes");
 
@@ -259,6 +287,9 @@ int main(int argc, char **argv) {
 
     save(DEVICES, DEVS(TV("Attic TV", "") "," LAMP("Lamp")), 0);
     config_push_worker(NULL);
+    unlink(DEVICES);
+    notice(0, "");
+    CHECK(IS("device removed 1 Attic TV; ha_device removed 90 Lamp"), "no devices file: every device is removed");
     save(DEVICES, "{\"devices\":[{", 0);
     CHECK(IS("-") && s_pending, "devices that cannot be read: no list, the push is still due");
     save(DEVICES, DEVS(TV("Kitchen TV", "") "," LAMP("Lamp")), 0);

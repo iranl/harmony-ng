@@ -25,20 +25,25 @@
  * {"format":1, "devices":{"<id>":{"name","hash","ha"}}, "activities":{"<id>":{"name","hash"}},
  *  "slots":{"<n>":{"buttons":"<hash>","settings":{"brightness":"2",...}}}}
  * In PUSHED_FILE a part no push has delivered yet is missing. */
-static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER; /* the four below; held for no big file */
 static cJSON *s_pushed;       /* what the remotes have */
 static char *s_pushed_text;   /* s_pushed as last written */
 static bool s_pushed_loaded;
 static cJSON *s_sending;      /* the files as the running push found them */
-static cJSON *s_now;          /* the files as they are, read again when one of them changed */
 
+/* s_now and s_now_id. Taken before s_lock, and held while a big devices.json is read: so the thread
+ * that takes the remotes' frames never waits for it (rf_pending_settings_sent()). */
+static pthread_mutex_t s_files_lock = PTHREAD_MUTEX_INITIALIZER;
+static cJSON *s_now;          /* the files as they are, each read again when it changed */
+
+#define FILES_COUNT (2 + 2 * MAX_PAIRED_REMOTES)
 typedef struct {
-    struct { int64_t ino, size, sec, nsec; } f[2 + 2 * MAX_PAIRED_REMOTES]; /* no padding: compared as bytes */
+    struct { int64_t ino, size, sec, nsec; } f[FILES_COUNT]; /* no padding: compared as bytes */
 } files_id_t;
 static files_id_t s_now_id;
 
 /* Settings the push sends, by their name in remote_slot<N>_config.json, with the value a file
- * without them stands for */
+ * without them stands for. Not remoteMode: the frame always has 0 for it. */
 static const struct { const char *key, *def; } k_settings[] = {
     { "brightness", "2" }, { "timeout", "10" }, { "touchEnabled", "1" }, { "touchSensitivity", "2" },
     { "gyroEnabled", "1" }, { "navToggleKey", "139" }, { "navToggleMode", "1" }, { "confirmActivity", "1" },
@@ -91,9 +96,10 @@ static uint64_t hash_json(const cJSON *j, const char *const *skip) {
             h += hash_bytes(hash_text(it->string), &v, sizeof(v));
         }
     } else {
-        char num[40];
-        snprintf(num, sizeof(num), "%d %.17g", j ? j->type & 0xFF : 0, cJSON_IsNumber(j) ? j->valuedouble : 0.0);
-        h = hash_bytes(h, num, strlen(num));
+        /* the bytes, not a text: raw IR codes are many numbers, and the keys wait meanwhile */
+        const int type = j ? j->type & 0xFF : 0;
+        const double num = cJSON_IsNumber(j) ? j->valuedouble : 0.0;
+        h = hash_bytes(hash_bytes(h, &type, sizeof(type)), &num, sizeof(num));
     }
     return h;
 }
@@ -116,10 +122,10 @@ static void file_path(int i, char *out, size_t len) {
 static files_id_t files_id(void) {
     files_id_t id;
     memset(&id, 0, sizeof(id));
-    for (size_t i = 0; i < sizeof(id.f) / sizeof(id.f[0]); i++) {
+    for (int i = 0; i < FILES_COUNT; i++) {
         char path[64];
         struct stat st;
-        file_path((int)i, path, sizeof(path));
+        file_path(i, path, sizeof(path));
         if (stat(path, &st) != 0) continue;
         id.f[i].ino = st.st_ino;
         id.f[i].size = st.st_size;
@@ -148,13 +154,9 @@ static cJSON *read_json(const char *path, bool *missing) {
     return j;
 }
 
-/* The devices or activities by id, false when their file cannot be read */
-static bool add_things(cJSON *snap, int file, const char *group) {
-    char path[64];
-    bool missing;
-    file_path(file, path, sizeof(path));
-    cJSON *root = read_json(path, &missing);
-    if (!root && !missing) return false;
+/* snap[group] becomes the devices or activities of root, by id */
+static void set_things(cJSON *snap, int file, const char *group, const cJSON *root) {
+    cJSON_DeleteItemFromObjectCaseSensitive(snap, group);
     cJSON *out = cJSON_AddObjectToObject(snap, group);
     const cJSON *it = NULL, *things = cJSON_IsArray(root) ? root : get(root, group);
     cJSON_ArrayForEach(it, things) {
@@ -174,8 +176,32 @@ static bool add_things(cJSON *snap, int file, const char *group) {
         add_hash(e, "hash", hash_json(it, file == 0 ? k_hub_only : NULL));
         if (ha) cJSON_AddBoolToObject(e, "ha", 1);
     }
+}
+
+/* False when the file is there and cannot be read. The devices are those the keys use: with the raw
+ * IR codes they are too big to have in memory twice. */
+static bool read_devices(cJSON *snap, int64_t size) {
+    char path[64];
+    file_path(0, path, sizeof(path));
+    if (size >= CONFIG_MAX_BYTES) return false;
+    const bool missing = access(path, F_OK) != 0; /* the keys then go on with the last ones */
+    rf_devices_cache_lock();
+    const cJSON *root = missing ? NULL : rf_get_devices_cache();
+    bool ok = root || missing;
+    if (ok) set_things(snap, 0, "devices", root);
+    rf_devices_cache_unlock();
+    return ok;
+}
+
+static bool read_activities(cJSON *snap) {
+    char path[64];
+    bool missing;
+    file_path(1, path, sizeof(path));
+    cJSON *root = read_json(path, &missing);
+    bool ok = root || missing;
+    if (ok) set_things(snap, 1, "activities", root);
     cJSON_Delete(root);
-    return true;
+    return ok;
 }
 
 static cJSON *read_settings(int slot) {
@@ -199,35 +225,44 @@ static cJSON *read_settings(int slot) {
     return out;
 }
 
-/* The files as they are now, NULL when the devices or activities cannot be read */
+static void read_slot(cJSON *slots, int slot) {
+    char key[4], path[64];
+    snprintf(key, sizeof(key), "%d", slot);
+    cJSON_DeleteItemFromObjectCaseSensitive(slots, key);
+    cJSON *s = cJSON_AddObjectToObject(slots, key);
+    file_path(2 * slot, path, sizeof(path));
+    cJSON *map = read_json(path, NULL);
+    add_hash(s, "buttons", hash_json(map, NULL));
+    cJSON_Delete(map);
+    cJSON_AddItemToObject(s, "settings", read_settings(slot));
+}
+
+/* The files as they are now, NULL when the devices or activities cannot be read. The caller holds
+ * s_files_lock. */
 static const cJSON *files_now(void) {
-    files_id_t id = files_id();
-    if (s_now && memcmp(&id, &s_now_id, sizeof(id)) == 0) return s_now;
-    cJSON_Delete(s_now);
-    s_now = cJSON_CreateObject();
-    s_now_id = id; /* taken before the read: a file saved meanwhile is read again next time */
-    if (!s_now) return NULL;
-    cJSON_AddNumberToObject(s_now, "format", PUSHED_FORMAT);
-    if (!add_things(s_now, 0, "devices") || !add_things(s_now, 1, "activities")) {
+    files_id_t id = files_id(); /* before the reads: a file saved meanwhile is read again next time */
+    const bool all = !s_now;
+    if (all) {
+        s_now = cJSON_CreateObject();
+        cJSON_AddNumberToObject(s_now, "format", PUSHED_FORMAT);
+        cJSON_AddObjectToObject(s_now, "slots");
+    }
+    bool changed[FILES_COUNT];
+    for (int i = 0; i < FILES_COUNT; i++) changed[i] = all || memcmp(&id.f[i], &s_now_id.f[i], sizeof(id.f[i])) != 0;
+    s_now_id = id;
+    if ((changed[0] && !read_devices(s_now, id.f[0].size)) || (changed[1] && !read_activities(s_now))) {
         cJSON_Delete(s_now);
         s_now = NULL;
         return NULL;
     }
-    cJSON *slots = cJSON_AddObjectToObject(s_now, "slots");
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
-        char key[4], path[64];
-        snprintf(key, sizeof(key), "%d", slot);
-        cJSON *s = cJSON_AddObjectToObject(slots, key);
-        file_path(2 * slot, path, sizeof(path));
-        cJSON *map = read_json(path, NULL);
-        add_hash(s, "buttons", hash_json(map, NULL));
-        cJSON_Delete(map);
-        cJSON_AddItemToObject(s, "settings", read_settings(slot));
+        if (changed[2 * slot] || changed[2 * slot + 1])
+            read_slot(cJSON_GetObjectItemCaseSensitive(s_now, "slots"), slot);
     }
     return s_now;
 }
 
-/* ---- What the remotes have ---- */
+/* ---- What the remotes have (under s_lock) ---- */
 
 static void load_pushed(void) {
     if (s_pushed_loaded) return;
@@ -317,10 +352,8 @@ static void diff_slot(cJSON *list, int slot, const cJSON *had, const cJSON *now)
 }
 
 /* The changes the paired remotes do not have, the Home Assistant devices last (a catalog can bring
- * many); NULL while that is not known */
-static cJSON *changes_left(void) {
-    load_pushed();
-    const cJSON *now = files_now();
+ * many); NULL while that is not known. now: files_now(). */
+static cJSON *diff_pushed(const cJSON *now) {
     if (!now || !get(s_pushed, "devices")) return NULL;
     bool any = false, any_ha = false;
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
@@ -338,6 +371,16 @@ static cJSON *changes_left(void) {
         if (takes_push(slot)) diff_slot(list, slot, get(get(s_pushed, "slots"), key), get(get(now, "slots"), key));
     }
     if (any_ha) diff_things(list, get(s_pushed, "devices"), get(now, "devices"), true, "ha_device");
+    return list;
+}
+
+/* The same for the present files. The caller holds s_files_lock. */
+static cJSON *changes_left(void) {
+    const cJSON *now = files_now();
+    pthread_mutex_lock(&s_lock);
+    load_pushed();
+    cJSON *list = diff_pushed(now);
+    pthread_mutex_unlock(&s_lock);
     return list;
 }
 
@@ -368,7 +411,8 @@ static void write_notice(const cJSON *left) {
 }
 
 /* A writer saves its file first and its notice after. So when no file changed between the
- * comparison and the end of this function, a notice removed here was not a newer change's. */
+ * comparison and the end of this function, a notice removed here was not a newer change's. The
+ * caller holds s_files_lock. */
 static void settle(void) {
     bool notice = access(FLAG_FILE, F_OK) == 0;
     for (int i = 0; i < 5; i++) {
@@ -390,7 +434,8 @@ static void settle(void) {
 /* ---- Calls from hub_rf ---- */
 
 void rf_pending_start(void) {
-    pthread_mutex_lock(&s_lock);
+    pthread_mutex_lock(&s_files_lock);
+    pthread_mutex_lock(&s_lock); /* the remotes' frames are not read yet: none waits */
     load_pushed();
     const cJSON *now = s_pushed ? NULL : files_now();
     if (now && access(FLAG_FILE, F_OK) != 0) {
@@ -398,13 +443,17 @@ void rf_pending_start(void) {
         save_pushed();
     }
     pthread_mutex_unlock(&s_lock);
+    pthread_mutex_unlock(&s_files_lock);
 }
 
 void rf_pending_push_begin(void) {
+    pthread_mutex_lock(&s_files_lock);
+    const cJSON *now = files_now();
     pthread_mutex_lock(&s_lock);
     cJSON_Delete(s_sending);
-    s_sending = cJSON_Duplicate(files_now(), 1);
+    s_sending = cJSON_Duplicate(now, 1);
     pthread_mutex_unlock(&s_lock);
+    pthread_mutex_unlock(&s_files_lock);
 }
 
 void rf_pending_push_end(uint32_t reached, bool complete) {
@@ -430,36 +479,38 @@ void rf_pending_push_end(uint32_t reached, bool complete) {
         cJSON_Delete(s_sending);
         s_sending = NULL;
     }
-    if (complete) settle();
     pthread_mutex_unlock(&s_lock);
+    if (complete) rf_pending_settle();
 }
 
 void rf_pending_settings_sent(uint8_t slot) {
     char key[4];
     snprintf(key, sizeof(key), "%u", (unsigned)slot);
+    cJSON *now = cJSON_CreateObject();
+    cJSON_AddItemToObject(now, "settings", read_settings(slot));
     pthread_mutex_lock(&s_lock);
     load_pushed();
     cJSON *had = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(s_pushed, "slots"), key);
-    const cJSON *now = get(get(files_now(), "slots"), key);
     /* the running push ends with these, not with those it found when it began */
     copy_member(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(s_sending, "slots"), key), now, "settings");
-    if (had && now) {
+    if (had) {
         copy_member(had, now, "settings");
         save_pushed();
     }
     pthread_mutex_unlock(&s_lock);
+    cJSON_Delete(now);
 }
 
 void rf_pending_settle(void) {
-    pthread_mutex_lock(&s_lock);
+    pthread_mutex_lock(&s_files_lock);
     settle();
-    pthread_mutex_unlock(&s_lock);
+    pthread_mutex_unlock(&s_files_lock);
 }
 
 int rf_pending_changes_json(char *out, size_t len, int *omitted) {
-    pthread_mutex_lock(&s_lock);
+    pthread_mutex_lock(&s_files_lock);
     cJSON *list = changes_left();
-    pthread_mutex_unlock(&s_lock);
+    pthread_mutex_unlock(&s_files_lock);
     *omitted = 0;
     if (!list || len < 3) {
         cJSON_Delete(list);

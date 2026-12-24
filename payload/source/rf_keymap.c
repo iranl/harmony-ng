@@ -338,7 +338,8 @@ cJSON *rf_get_devices_cache(void) {
     static struct stat s_devs_st;
     struct stat st;
     if (g_rf_devices_cache && stat("/data/harmony/config/devices.json", &st) == 0 &&
-        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime || st.st_size != s_devs_st.st_size)) {
+        (st.st_ino != s_devs_st.st_ino || st.st_mtime != s_devs_st.st_mtime ||
+         st.st_mtim.tv_nsec != s_devs_st.st_mtim.tv_nsec || st.st_size != s_devs_st.st_size)) {
         cJSON_Delete(g_rf_devices_cache);
         g_rf_devices_cache = NULL;
     }

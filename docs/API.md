@@ -4223,8 +4223,11 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   - An entry goes once a push that has it is done: for a slot's own entry, when that remote has the
     push; for the others, when the push reached every remote it was sent to. A remote asleep while
     another one is awake is left out of a push, as before, and asks for the configuration when it
-    wakes: until then only its own entries stay, and `sync_pending` with them. A change saved while
-    a push runs stays listed.
+    wakes: until then only its own entries stay, and `sync_pending` with them. A change of a device, an
+    activity, a slot's buttons or its settings saved while a push runs stays listed, and
+    `sync_pending` with it. That is not so for anything else a push carries (icons, plugins, Home
+    Assistant pages): the end of a complete push clears `sync_pending`, also when such a change was
+    saved while it ran.
   - The list can be empty while `sync_pending` is `true`: something was saved that changes nothing
     on a remote (a device's IP address), or `/api/sync` asked for a push. Both fields are left out
     while the Hub does not know what the remotes have: after the update to the first version with

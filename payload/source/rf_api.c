@@ -487,7 +487,9 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
 
     const bool notice = access("/data/harmony/rf_sync_pending.flag", F_OK) == 0;
     bool sync_pending = notice;
-    char pending_diff[256] = "Hub configuration changed. Push settings to sync.";
+    static const char any_change[] = "Hub configuration changed. Push settings to sync.";
+    char pending_diff[256];
+    snprintf(pending_diff, sizeof(pending_diff), "%s", any_change);
     int pending_slot = rf_sync_pending_slot(pending_diff, sizeof(pending_diff));
 
     bool any_active = false, any_screen_active = false, any_ha_active = false;
@@ -511,6 +513,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     if (waiting > 0 && !sync_pending) {
         sync_pending = true;
         pending_slot = 0;
+        snprintf(pending_diff, sizeof(pending_diff), "%s", any_change); /* the notice's names that slot */
     }
     if (waiting >= 0)
         snprintf(changes, sizeof(changes), "\"sync_pending_changes\":%s,\"sync_pending_changes_omitted\":%d,", list, omitted);
