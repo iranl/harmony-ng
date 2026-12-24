@@ -76,6 +76,34 @@ describe('RfBanners', () => {
     expect(snackbar.show).toHaveBeenCalledWith('Settings sent to the remotes.');
   });
 
+  it('says what a push will send, when the Hub lists it', async () => {
+    const { hub } = setup({
+      rfStatus: {
+        ...pendingSlot2,
+        sync_pending_changes: [
+          { kind: 'device', action: 'changed', id: '1', name: '<i>TV</i> {count}' },
+          { kind: 'remote_settings', action: 'changed', slot: 2, fields: ['brightness'] },
+        ],
+        sync_pending_changes_omitted: 0,
+      },
+    });
+
+    // Nothing is left out: no details, and not the English text of the Hub either.
+    expect(
+      await screen.findByText('To send: <i>TV</i> {count} changed · Brightness (Slot 2)'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Pending changes')).toBeNull();
+    expect(screen.queryByText('Brightness: 2 -> 3')).toBeNull();
+
+    hub.rfStatus = { ...hub.rfStatus!, sync_pending_changes_omitted: 1 };
+    expect(await screen.findByText('Pending changes')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '<i>TV</i> {count} changed',
+      'Brightness (Slot 2)',
+      '1 more change',
+    ]);
+  });
+
   it('gives a user the condition without the button', async () => {
     setup({ rfStatus: { ...pendingSlot2, sync_pending_slot: 0 }, canPush: false });
 

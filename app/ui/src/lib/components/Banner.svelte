@@ -64,8 +64,9 @@
 <style>
   .banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     width: 100%;
     padding: var(--space-3) var(--gutter);
     border-inline-start: 4px solid var(--primary);
@@ -91,14 +92,17 @@
     color: var(--text-variant);
   }
 
+  /* Narrower than this, the action goes below it. */
   .message {
-    flex: 1;
+    flex: 1 1 10rem;
     min-width: 0;
     margin: 0;
     line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .action {
     flex: none;
+    margin-inline-start: auto;
   }
 </style>
