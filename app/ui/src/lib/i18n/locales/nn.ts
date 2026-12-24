@@ -43,9 +43,14 @@ const nn: Catalog = {
     bt_remote: 'Bluetooth-fjernkontroll',
     gallery: 'Komponentgalleri',
     placeholder: 'Denne skjermen er ikkje tilgjengeleg enno.',
+    hidden_devices: 'Skjulte einingar',
     ir_lab: 'IR-lab',
     capture_monitor: 'Opptaksmonitor',
     bt_keyboard: 'Bluetooth-tastatur',
+  },
+  stepper: {
+    less: 'Mindre: {label}',
+    more: 'Meir: {label}',
   },
   actions: {
     save: 'Lagre',
@@ -85,6 +90,7 @@ const nn: Catalog = {
     },
     switched_at: 'Bytt etter {sec} s ({ms} ms)',
     end_at: 'Alt sendt etter {sec} s ({ms} ms)',
+    waits: 'Steg som ventar på stadfesting, kan ta lengre tid enn vist.',
     phase_exit: 'Avslutt {name}',
     phase_power_off: 'Slå av {name}',
     phase_power_on: 'Slå på {name}',
@@ -121,7 +127,9 @@ const nn: Catalog = {
     views: 'Einingsvisingar',
     none: 'Det er ingen einingar på denne huben enno.',
     all_hidden:
-      'Alle einingar er skjulte i denne fana. Fjern «Skjul i fana Einingar» i einingsinnstillingane for å vise ei.',
+      'Alle einingar er skjulte i denne fana. Fjern «Skjul i Einingar» i einingsinnstillingane for å vise ei.',
+    hidden_count: 'Skjulte einingar ({count})',
+    none_hidden: 'Inga eining er skjult i fana Einingar.',
     no_match: 'Inga eining eller kommando passar til «{query}».',
     no_command_match: 'Ingen kommando passar til «{query}».',
     no_commands: 'Denne eininga har ingen kommandoar enno.',
@@ -583,6 +591,14 @@ const nn: Catalog = {
     enter_address: 'Skriv inn ei adresse',
   },
   commands: {
+    bt_modifiers: 'Modifikatortastar',
+    bt_chord: 'Sender {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt og Win blir brukte med ein tastaturtast: bokstav, siffer, F-tast, pil eller namngitt tast.',
+    bt_modifiers_none:
+      'Denne koden tek ingen modifikatortastar: medietastar, PS3-tastar og tastaturkodar utan tastenamn blir sende som dei er.',
+    bt_modifiers_ps3: 'Verten er ein PlayStation 3: han får ikkje Ctrl, Shift, Alt eller Win.',
+    bt_modifiers_media: 'Verten har inga tastaturside: han får ikkje Ctrl, Shift, Alt eller Win.',
     new_macro: 'Ny sekvens',
     edit_macro: 'Rediger sekvens',
     remove: 'Slett',
@@ -626,6 +642,10 @@ const nn: Catalog = {
     repeats_more: 'Fleire gjentakingar',
     repeats_hint:
       'Blir lagra med kommandoen: eit trykk sender gjentakingane som er sette på eininga.',
+    repeats_once_hint:
+      'Denne koden har ingen gjentakingsdel: eit trykk sender han éin gong, uansett gjentakingar.',
+    let_repeat_hint: 'Nokre einingar ignorerer ein kode som berre blir send éin gong.',
+    let_repeat: 'La han gjentakast',
     port_label: 'Sendarport',
     test: 'Test',
     code_sent: 'Koden er send.',
@@ -885,6 +905,7 @@ const nn: Catalog = {
       'Denne koden er for {plugin}: vel transporten til den utvidinga for å leggje han til.',
   },
   remotes: {
+    edit: 'Rediger fjernkontrollar',
     rename_layer: 'Gi nytt namn',
     rename_layer_title: 'Gi laget {name} nytt namn',
     layer_name: 'Namn på laget',
@@ -925,7 +946,6 @@ const nn: Catalog = {
     action_help: 'Aktivitetshjelp',
     action_sleep_timer: 'Sovetimar',
     action_layer_toggle: 'Slå tastelag av/på',
-    target_device: 'Måleining',
     target_command: 'Kommando',
     target_activity: 'Målaktivitet',
     target_layer: 'Mållag',
@@ -946,7 +966,6 @@ const nn: Catalog = {
     clear_map_title: 'Tømme tilordninga for plass {slot}?',
     clear_map_message:
       'Alle tastar, skjermknappar, favorittar og lag på denne plassen blir fjerna i redigeringa. Huben beheld tilordninga si til du lagrar; Tilbakestill hentar henne tilbake.',
-    slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',
     no_buttons: 'Ingen tastar er tilordna.',
@@ -1057,6 +1076,8 @@ const nn: Catalog = {
     hint_name: 'Ingenting er tilordna: huben sender kommandoen til eininga med same namn.',
     hint_fixed: 'Huben avsluttar alltid aktiviteten med denne tasten.',
     hint_layer: 'Ikkje i dette laget: tilordninga til aktiviteten gjeld.',
+    hint_device:
+      'Ingenting er tilordna på sida til denne eininga: tasten gjer det han gjer utanfor sida, vist her for {activity}. Set ei tilordning for å overstyre det på denne sida.',
     hint_reserved:
       'Ein navigasjonstast for denne aktiviteten: han styrer skjermen og vert ikkje send til huben.',
     turns_off: 'Avsluttar aktiviteten',
@@ -1070,7 +1091,7 @@ const nn: Catalog = {
       'Lagra skript: {script}. Huben køyrer ikkje skript frå fjernkontrolltastar: vel ei anna handling.',
     preset_navigation: 'Navigasjon og volum frå ei eining',
     preset_navigation_detail:
-      'Pilene, OK, Tilbake, volum-, kanal- og avspelingstastane får kommandoane til eininga med same namn.',
+      'Pilene, OK, Tilbake, volum-, kanal-, avspelings- og fargetastane får kommandoane til eininga med same namn.',
     preset_numbers: 'Taltastar frå ei eining',
     preset_numbers_detail: '0 til 9, bindestreken og Enter får sifferkommandoane til eininga.',
     preset_device: 'Eining',
@@ -1217,38 +1238,46 @@ const nn: Catalog = {
       'Denne sida er for administratorar: logg inn med ein administratorkonto for å opne henne.',
   },
   remote_edit: {
-    open: 'Rediger skjermknappar',
-    title: 'Skjermknappar',
-    done: 'Ferdig',
-    help: 'Knappane under Fleire tastar, i denne rekkjefølgja. Tastane som taltastaturet alt har, held på plassen sin for dei eldre fjernkontrollane.',
-    dropped: {
-      one: '{count} knapp vart teken ut: eininga eller kommandoen finst ikkje lenger på huben. Lagre for å halde oppsettet ryddig.',
-      other:
-        '{count} knappar vart tekne ut: eininga eller kommandoen deira finst ikkje lenger på huben. Lagre for å halde oppsettet ryddig.',
-    },
-    none: 'Ingen skjermknappar enno.',
-    none_default:
-      'Ingen er oppførte: Fleire tastar viser standardknappane, {keys}, til éin blir lagd til.',
-    edit: 'Rediger',
-    move_up: 'Flytt opp',
-    move_down: 'Flytt ned',
+    title: 'Rediger nettfjernkontrollen',
+    help: 'Vel ein tast, ein tom plass eller ein seksjonstittel for å endre han. Tastane sender ingenting her.',
+    undo: 'Angre',
+    redo: 'Gjer om',
+    saved: 'Nettfjernkontrollen er lagra',
+    save_failed: 'Kunne ikkje lagre nettfjernkontrollen: {error}',
+    too_large:
+      'Ikkje lagra: fjernkontrollane for alle aktivitetane får ikkje lenger plass i dei 256 KB til Huben. Fjern nokre knappar.',
+    changed_elsewhere:
+      'Desse knappane vart endra ein annan stad. Last inn på nytt for å sjå endringa; endringane du ikkje har lagra, går då tapt.',
+    reload: 'Last inn på nytt',
+    replace_title: 'Erstatte endringa som vart gjord ein annan stad?',
+    replace_message:
+      'Desse knappane vart lagra frå eit anna vindauge eller ein annan app medan du redigerte. Når du lagrar, tek dine plassen deira.',
+    replace: 'Erstatt',
+    none_selected: 'Ingenting valt',
+    block: 'Piler og volum',
+    show_block: 'Vis i denne aktiviteten',
+    empty_slot: 'Tom plass',
+    place: '{name}, {section}, plass {place}',
+    unplaced: 'Tastar som ikkje er viste',
+    section: 'Seksjon',
+    section_title: 'Seksjonstittel',
+    untitled_section: 'Seksjon utan tittel',
+    add_section: 'Legg til ein seksjon',
+    remove_section: 'Fjern seksjonen og tastane',
+    add_row: 'Legg til ei rad',
+    move_earlier: 'Flytt fram',
+    move_later: 'Flytt bak',
+    try_it: 'Prøv',
     remove: 'Fjern',
-    more: 'Meir for {name}',
-    add: 'Legg til ein knapp',
     reset: 'Tilbake til standard',
-    full: 'Oppsettet har ingen ledig plass att: det rommar 40 knappar, medrekna knappane på taltastaturet.',
-    save: 'Lagre på huben',
-    restore: 'Hent versjonen på huben',
-    saved: 'Skjermknappane er lagra',
-    save_failed: 'Kunne ikkje lagre skjermknappane: {error}',
-    unsaved: 'Skjermknappane er ikkje lagra enno.',
-    new_title: 'Ny knapp',
-    edit_title: 'Rediger knapp',
-    no_command: 'Vel ein kommando for knappen.',
-    scope_devices: 'Einingar i denne aktiviteten',
-    other_devices: 'Andre einingar',
-    on_keypad:
-      'Taltastaturet har allereie denne tasten: knappen held på plassen sin for dei eldre fjernkontrollane, men Fleire tastar viser han ikkje.',
+    key_reset: 'Tilbakestill til standard',
+    key_saved: 'endra her',
+    key_buttons_step: 'Knappar-steget',
+    key_found: 'funnen etter namn',
+    key_none: 'Ingen kommando',
+    key_gone: 'Sender ingenting: eininga eller kommandoen finst ikkje lenger på Huben.',
+    key_label_hint:
+      'Står feltet tomt, viser tasten namnet og ikonet sitt så lenge han sender ein av sine eigne kommandoar, elles namnet på kommandoen.',
     variant: 'Stil',
     variant_dark: 'Mørk',
     variant_primary: 'Cyan aksent',
@@ -1260,18 +1289,6 @@ const nn: Catalog = {
     hold_auto_single: 'Som kommandoen seier (eitt trykk)',
     hold_on: 'Gjenta alltid',
     hold_off: 'Gjenta aldri',
-    keypad_keys: 'Tastane på tastaturet',
-    keypad_help:
-      'Kvar tast sender kommandoen som er endra her, elles det Knappar-steget i aktiviteten valde for fjernkontrollane, elles ein kommando funnen etter namnet.',
-    key_saved: 'endra her',
-    key_buttons_step: 'Knappar-steget',
-    key_found: 'funnen etter namn',
-    key_none: 'Ingen kommando',
-    key_reset: 'Tilbakestill til standard',
-    key_title: 'Tast: {key}',
-    key_shows: 'viser «{label}»',
-    key_label_hint:
-      'Står feltet tomt, viser tasten namnet og ikonet sitt så lenge han sender ein av sine eigne kommandoar, elles namnet på kommandoen.',
   },
   unsaved: {
     title: 'Forkaste endringane?',
@@ -1482,6 +1499,7 @@ const nn: Catalog = {
     users: 'Brukarar',
     hub_id: 'Hub-ID',
     bt_host_profiles: 'Bluetooth-vertsprofilar',
+    ha_icons: 'Home Assistant-ikon',
     btstack_keys: 'Bluetooth-koplingsnøklar',
   },
   rf: {
@@ -1593,7 +1611,6 @@ const nn: Catalog = {
     double_press_longer: 'Lengre tidsvindauge for dobbelttrykk',
     load_failed: 'Innstillingane for denne fjernkontrollen kunne ikkje lesast.',
     no_remote: 'Ingen fjernkontroll på plass {slot}.',
-    no_settings: 'Denne fjernkontrollen har ingen skjerm, så han har ingen innstillingar.',
     activities: 'Aktivitetar',
     language: 'Språk',
     confirm_activity: 'Stadfest byte av aktivitet',
@@ -1625,6 +1642,9 @@ const nn: Catalog = {
     night_end: 'Natta sluttar',
     theme: 'Tema',
     theme_on_remote: 'Valt på fjernkontrollen',
+    theme_package: 'Ein pakke: har ikkje fjernkontrollen han, installer han under «Tema og appar».',
+    theme_package_old:
+      'Ikkje innebygd: denne fjernkontrollen kan berre bruke det dersom ei eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1657,7 +1677,6 @@ const nn: Catalog = {
     system: 'System',
     debug: 'Feilsøkingslogg for straum',
     debug_detail: 'Blir skriven til /tmp/power_debug.log på fjernkontrollen',
-    save: 'Lagre og send',
     saved: 'Lagra. Ein fjernkontroll som søv, får innstillingane når han vaknar.',
     save_failed: 'Innstillingane vart ikkje lagra: {error}',
   },
@@ -1755,7 +1774,6 @@ const nn: Catalog = {
     keypad_hint:
       'Piltastane flyttar, Enter er OK, Tilbaketast er Tilbake; medietastane spelar av, pausar og spolar.',
     volume_overline: 'Vol',
-    channel_overline: 'Kan',
     modes: 'Fjernkontrollmodus',
     mode_buttons: 'Knappar',
     mode_keyboard: 'Tastatur',
@@ -1929,6 +1947,10 @@ const nn: Catalog = {
     power_off_failed: 'Kunne ikkje slå av: {error}',
     cancel_failed: 'Kunne ikkje avbryte: {error}',
     resend_failed: 'Kunne ikkje sende på nytt: {error}',
+    restart: 'Start på nytt',
+    restart_title: 'Starte {name} på nytt?',
+    restart_message: 'Startsekvensen blir send på nytt, utan at noko blir slått av først.',
+    restart_failed: 'Kunne ikkje starte på nytt: {error}',
     sleep_timer: 'Sovetimar',
     sleep_left: {
       one: 'Av om {count} minutt',
@@ -1989,7 +2011,6 @@ const nn: Catalog = {
     edit_name: 'Rediger {name}',
     buttons: 'Knappar',
     buttons_name: 'Knappar for {name}',
-    buttons_remote: 'Tastane til {name} på kva fjernkontroll?',
     change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
     duplicate_name: 'Dupliser {name}',
@@ -2088,8 +2109,6 @@ const nn: Catalog = {
     repeat_per_hold: 'Eitt steg per hald',
     repeat_per_hold_detail:
       'Ein tast som blir halden inne, sender kommandoen på nytt ved kvart slag frå fjernkontrollen, med ein pause imellom, i staden for eit samanhengande signal. For lydstyrke som stig for fort når tasten blir halden inne.',
-    less: 'Mindre',
-    more: 'Meir',
     state: 'Tilstand',
     state_source: 'Kvar tilstanden kjem frå',
     state_assumed: 'Ingen: huben går ut frå det han sende',
@@ -2290,8 +2309,6 @@ const nn: Catalog = {
     order_hint: 'Lågare tal kjem først, også på fjernkontrollane.',
     more_icons: 'Fleire ikon',
     icon: 'Ikon',
-    less: 'Mindre',
-    more: 'Meir',
     power_order: 'Påslåingsrekkjefølgje',
     no_devices: 'Ingen einingar enno: legg dei til nedanfor.',
     add_devices: 'Legg til einingar',
@@ -2385,6 +2402,57 @@ const nn: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten blir rekna som starta her; stega etter dette køyrer i bakgrunnen.',
+    rules: 'Når det er ferdig, og om det mislukkast',
+    done_when: 'Steget er ferdig',
+    done_sent: 'Når kommandoen er send',
+    done_acked: 'Når eininga stadfestar han',
+    done_verified: 'Når tilstanden til eininga viser det',
+    done_acked_hint: 'Neste steg ventar på svaret, høgst 20 sekund. Utan svar held sekvensen fram.',
+    done_acked_never: 'Ingenting stadfestar denne kommandoen: vel «Når kommandoen er send».',
+    done_no_answer:
+      'Ingenting stadfestar denne kommandoen: huben veit berre om han kunne sende han.',
+    done_verified_hint:
+      'Neste steg ventar på han. Viser tilstanden framleis noko anna når tida er ute, har steget mislukkast; er tilstanden ukjend, held sekvensen fram.',
+    done_verified_never:
+      'Tilstanden til eininga kan ikkje vise dette: vel «Når kommandoen er send».',
+    done_no_state:
+      'Huben kjenner ikkje tilstanden til denne eininga. For å vente på han, set «Kvar tilstanden kjem frå» i innstillingane til eininga.',
+    done_no_state_ha:
+      'Home Assistant gir ingen tilstand for denne eininga, så ingen steg kan vente på han.',
+    state_shows: 'Tilstanden viser',
+    state_input: 'Inngang {input}',
+    state_link: 'Bluetooth-kopling open',
+    state_never: 'Tilstanden til eininga viser aldri dette etter denne kommandoen: vel noko anna.',
+    state_seconds: 'I høgst (sekund)',
+    state_seconds_hint:
+      'Ein nettverkssjekk eller Home Assistant kan merke ei endring nokre sekund for seint.',
+    if_it_fails: 'Om det mislukkast',
+    fail_go_on: 'Hald fram med neste steg',
+    fail_retry: 'Send han éin gong til',
+    fail_abort: 'Stopp der',
+    fail_ask: 'Spør meg',
+    fail_retry_hint:
+      'Blir send på nytt etter eitt sekund. Om det òg mislukkast, held sekvensen fram.',
+    fail_retry_state:
+      'Blir send på nytt berre når tilstanden til eininga viser at ho ikkje skifta.',
+    fail_retry_early:
+      'Dette steget må òg vente i meir enn 45 sekund: inntil då kan tilstanden vere den gamle.',
+    fail_retry_never:
+      'Huben sender ikkje denne kommandoen to gonger, fordi det kan gjere skade: sekvensen held fram.',
+    fail_abort_hint:
+      'Resten av stega blir ikkje sende, og huben blir verande i aktiviteten han var i.',
+    fail_abort_background:
+      'Resten av stega i bakgrunnen blir ikkje sende, unntatt dei som slår ei eining på eller av.',
+    fail_ask_hint:
+      'Appen kan ikkje spørje enno: utan svar held sekvensen fram, etter høgst eitt minutt.',
+    fail_late:
+      'Eit avslag som kjem etter steget, blir ikkje oppdaga, med mindre steget er ferdig «Når eininga stadfestar han».',
+    rule_acked: 'Ventar på stadfesting',
+    rule_verified: 'Ventar på tilstanden til eininga',
+    rule_verified_for: 'Ventar på tilstanden «{state}»',
+    rule_retry: 'Blir send på nytt om det mislukkast',
+    rule_ask: 'Spør om det mislukkast',
+    rule_abort: 'Stoppar om det mislukkast',
     step_up: 'Flytt steg {position} opp',
     step_down: 'Flytt steg {position} ned',
     step_delete: 'Slett steg {position}',
@@ -2403,6 +2471,10 @@ const nn: Catalog = {
     problem_step_command_unknown: '{sequence}, steg {step}: {device} har ingen kommando {command}.',
     problem_step_device_outside:
       '{sequence}, steg {step}: {device} er ikkje ei av einingane i aktiviteten, så huben slår ho ikkje på.',
+    problem_step_unconfirmed:
+      '{sequence}, steg {step}: ingenting stadfestar {command}. Vel «Når kommandoen er send».',
+    problem_step_unverified:
+      '{sequence}, steg {step}: tilstanden til {device} kan ikkje vise det steget ventar på. Vel noko anna.',
     problem_input_twice: '{sequence}, steg {step}: {device} byter inngang igjen ({command}).',
     problem_switched_twice: '{sequence}, steg {step}: berre det første «Bytt»-punktet tel.',
     save_failed: 'Huben lagra ikkje aktiviteten: {reason}',
@@ -2523,8 +2595,21 @@ const nn: Catalog = {
     unchanged: 'Oppdateringa vart avslutta, men huben køyrer framleis versjon {version}.',
     repair_failed: 'Systemet er framleis ikkje skrive: installer oppdateringa på nytt.',
     failed: 'Oppdateringa mislukkast: {error}',
+    rolled_back: 'Versjon {version} fungerte ikkje: tilbake til {to}.',
+    rolled_back_hub_daemon: 'Hub-programvara starta ikkje eller slutta å svare.',
+    rolled_back_hub_rf: 'Delen som snakkar med Harmony-fjernkontrollane, fungerte ikkje.',
+    rolled_back_hub_btstack: 'Bluetooth fungerte ikkje.',
+    rolled_back_restarts: 'Ein del av hub-programvara starta på nytt heile tida.',
+    rolled_back_starts:
+      'Huben vart starta tre gonger før den nye versjonen hadde fungert lenge nok.',
+    rolled_back_files: 'Ikkje alle filene i den nye versjonen kunne installerast.',
+    rolled_back_unknown: 'Den nye versjonen fungerte ikkje som han skulle.',
+    rolled_back_lost:
+      'Huben gjekk tilbake av seg sjølv. Innstillingar, kontoar og passord som vart endra etter oppdateringa, er slik dei var før ho. Par på nytt Bluetooth-einingar og fjernkontrollar du har para sidan då.',
     timed_out:
       'Huben er ikkje ferdig med oppdateringa: sjekk han, og start han på nytt om nødvendig.',
+    restart_timed_out:
+      'Huben er ikkje tilbake enno. Vent om lag ti minutt til, sidan han kan gå tilbake til førre versjon av seg sjølv, og start han først då på nytt.',
     no_restart: 'Huben starta ikkje oppdateringa.',
   },
   updates: {
@@ -2548,6 +2633,7 @@ const nn: Catalog = {
     skipped_kernel6: 'Treng først Linux 6.18 over USB',
     skipped_bundle: 'Vert berre installert med utgjevingspakken',
     skipped_sign_in: 'Slå på innlogging for å installere programtillegg',
+    skipped_rolled_back: 'Fungerte ikkje førre gongen',
     rebuild: 'Bygg på nytt for denne huben',
     available: 'Oppdatering tilgjengeleg',
     update: 'Oppdater',
@@ -2576,6 +2662,7 @@ const nn: Catalog = {
     stopped: 'Stoppa ved {name}',
     in_order: 'Oppdater alt i rekkjefølgje',
     nothing: 'Alt er oppdatert.',
+    nothing_new: 'Ingen andre oppdateringar å installere.',
     carry_on: 'Hald fram',
     update_all: 'Oppdater alt',
     group_hub: '1 · Hub',
@@ -3561,6 +3648,25 @@ const nn: Catalog = {
     apps_need_auth: 'Slå på pålogging på huben før du installerer appar.',
     version: 'Versjon {version}',
     no_answer: 'Fjernkontrollen svara ikkje. Ta han opp for å vekkje han, og prøv igjen.',
+  },
+  ha_icons: {
+    title: 'Home Assistant-ikon (alle fjernkontrollar)',
+    hint: 'For alle fjernkontrollar: Home Assistant-rada og einingane av kvar type utan eige ikon. Trykk på ei rad for å velje eit av ikona til Huben.',
+    row: 'Home Assistant-rada',
+    light: 'Lys',
+    switch: 'Brytarar',
+    input_boolean: 'Boolske inngangar',
+    cover: 'Gardiner',
+    fan: 'Vifter',
+    media_player: 'Mediespelarar',
+    scene: 'Scener og skript',
+    standard: 'Standardikon',
+    reset: 'Standard',
+    use: 'Bruk dette ikonet',
+    saved: 'Ikonet er lagra. Ein fjernkontroll som søv, får det når han vaknar.',
+    reset_done: 'Standardikonet er tilbake. Ein fjernkontroll som søv, får det når han vaknar.',
+    save_failed: 'Kunne ikkje endre ikonet: {error}',
+    load_failed: 'Huben sende ikkje ikona: {error}',
   },
   errors: {
     generic: 'Noko gjekk gale: {error}',

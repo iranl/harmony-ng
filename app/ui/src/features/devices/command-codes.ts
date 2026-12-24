@@ -54,7 +54,12 @@ export function codeTransport(code: string): DeviceTransport | undefined {
 }
 
 /** The link commands of a Bluetooth host, which the Hub sends over Bluetooth by name. */
-const LINK_NAMES: readonly string[] = ['connect', 'disconnect', 'bt_connect', 'bt_disconnect'];
+export const LINK_NAMES: readonly string[] = [
+  'connect',
+  'disconnect',
+  'bt_connect',
+  'bt_disconnect',
+];
 
 /**
  * Whether the Hub sends a code over Bluetooth on a device that is not Combined, whatever the
@@ -62,7 +67,12 @@ const LINK_NAMES: readonly string[] = ['connect', 'disconnect', 'bt_connect', 'b
  * way (hw_action.c, `hw_execute_command`).
  */
 export function bluetoothCode(code: string): boolean {
-  return BLUETOOTH_CODE.test(code) || code.startsWith('BLEADV:') || code.startsWith('BT:SCRIPT:');
+  return BLUETOOTH_CODE.test(code) || unansweredCode(code);
+}
+
+/** A broadcast or a script, sent over Bluetooth without an answer from a host. */
+export function unansweredCode(code: string): boolean {
+  return code.startsWith('BLEADV:') || code.startsWith('BT:SCRIPT:');
 }
 
 /** Whether a command of a device that is not Combined goes over Bluetooth, by its code or name. */

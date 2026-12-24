@@ -2,11 +2,12 @@ import { getButtonMap } from '../../lib/services/button-maps';
 import type { HubHttpClient } from '../../lib/services/http';
 import { getRfStatus } from '../../lib/services/rf';
 import { isRemote, rfSlots } from '../../lib/services/rf-status';
-import type { Device, RemoteSlotMap } from '../../lib/services/types';
+import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
 import { activityAt, roleDevices, sendsCommand } from '../activities/editor/control-roles';
 import { resolveBinding } from '../settings/remotes/binding-source';
-import type { KeyBindings, KeyRole } from './keys';
-import { savedKey } from './layout';
+import { activityDevices, bindKeys, type KeyBindings, type KeyRole } from './keys';
+import { legacyKeypadCell, savedKey } from './layout';
+import type { LayoutSource } from './web-layout';
 
 /**
  * The keypad's keys that follow the paired Harmony remotes (docs/UI_DESIGN.md 7.3): the editor's
@@ -105,4 +106,27 @@ export function mappedKeys(
   const numberDevice =
     maps.map((map) => roleDevices(map, activityId, 'numbers', devices)[0]).find(Boolean) ?? null;
   return { keys, numberDevice };
+}
+
+export interface ActivityKeys extends LayoutSource {
+  /** The activity's own devices; `devices` is every device of the Hub. */
+  readonly own: readonly Device[];
+  readonly mapped: MappedKeys;
+}
+
+/** What an activity's remote is made from: its devices' keys, those of the remotes' maps first. */
+export function activityKeys(
+  activity: Activity,
+  devices: readonly Device[],
+  maps: readonly RemoteSlotMap[],
+): ActivityKeys {
+  const own = activityDevices(activity, devices);
+  const mapped = mappedKeys(maps, activity.id, devices);
+  return {
+    own,
+    mapped,
+    devices,
+    bindings: { ...bindKeys(own), ...mapped.keys },
+    keypadCell: legacyKeypadCell(own, devices),
+  };
 }

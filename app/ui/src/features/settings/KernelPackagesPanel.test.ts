@@ -85,7 +85,7 @@ describe('KernelPackagesPanel', () => {
     render(KernelPackagesPanel, { names: ['usb-wifi'], http });
     await settle();
     expect(screen.getByText(/rtw88_8822bu/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Install USB Wi-Fi adapter' }));
     await settle();
     expect(posts).toEqual([
       { path: '/api/kernel-packages', body: { action: 'install', name: 'usb-wifi' } },
@@ -100,7 +100,7 @@ describe('KernelPackagesPanel', () => {
     await settle();
     expect(screen.getByText('Installed')).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'Update the Hub' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Update the Hub USB Wi-Fi adapter' })).toHaveAttribute(
       'href',
       '#/settings/updates',
     );
@@ -134,7 +134,7 @@ describe('KernelPackagesPanel', () => {
     ]);
     render(KernelPackagesPanel, { names: ['usb-storage'], http });
     await settle();
-    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove USB storage' }));
     await settle();
     expect(posts).toEqual([
       { path: '/api/kernel-packages', body: { action: 'remove', name: 'usb-storage' } },
@@ -146,7 +146,7 @@ describe('KernelPackagesPanel', () => {
       http: fakeHttp([status({ packages: pkgs(true) })]).http,
     });
     await settle();
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove USB storage' })).toBeNull();
   });
 
   it('polls while an install runs', async () => {

@@ -338,11 +338,13 @@ int main(void) {
     a = nth_type(2, RF_MSG_ACT_DEVICES_CHUNK, 0);
     CHECK(a && a->p[2] == 2 && a->p[3] == 0 && a->p[4] == 1, "older remote: the activity's devices as 0, 1");
 
-    /* the icons of single commands (#741) go to the plain devices' pages; a HomeAssistant page draws its own rows */
+    /* the icons of single commands (#741) go out for a HomeAssistant device's page too */
     const frame_t *ic = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, 0);
-    CHECK(count_type(1, RF_MSG_DEVICE_CMD_ICONS) == 1 && ic && ic->p[0] == 0 && ic->p[1] == 0 && ic->p[2] == 1 &&
-          (ic->p[3] | ic->p[4]) && count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 1,
-          "RF_MSG_DEVICE_CMD_ICONS: the plain device's command only, none for the HomeAssistant device's");
+    const frame_t *ic2 = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, 1);
+    CHECK(count_type(1, RF_MSG_DEVICE_CMD_ICONS) == 2 && ic && ic->p[0] == 0 && ic->p[1] == 0 && ic->p[2] == 1 &&
+          (ic->p[3] | ic->p[4]) && ic2 && ic2->p[0] == 2 && ic2->p[1] == 0 && ic2->p[2] == 1 && (ic2->p[3] | ic2->p[4]) &&
+          ic2->p[5] == 0 && count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 1,
+          "RF_MSG_DEVICE_CMD_ICONS: the plain device's command and the HomeAssistant device's");
 
     /* the HomeAssistant device */
     const frame_t *h = nth_type(1, RF_MSG_HA_DEVICE, 0);
@@ -450,15 +452,24 @@ int main(void) {
                "{\"activities\": {}, \"devices\": {\"2\": {\"screen_buttons\": ["
                "{\"label\": \"Dim\", \"deviceId\": \"2\", \"command\": \"Brightness\"},"
                "{\"label\": \"TV play\", \"deviceId\": \"1\", \"command\": \"Play\"},"
-               "{\"label\": \"Half\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"value\": 0.5}]}}}");
+               "{\"label\": \"Half\", \"deviceId\": \"2\", \"command\": \"Brightness\", \"value\": 0.5,"
+               " \"confirm\": true, \"icon\": \"bulb_on.png\", \"iconOnly\": true}]}}}");
     rf_keymap_invalidate_map(1);
     CHECK(value_frame("2", 1, RF_HA_KIND_SLIDER, 600, "Brightness") == RF_HA_VALUE_NO_COMMAND && s_cmds == 0,
           "HA value: the page changed since the push: refused");
     run_push();
     h = nth_type(1, RF_MSG_HA_DEVICE, 0);
+    CHECK(h && h->p[1] == RF_HA_DEV_OWN_ORDER, "screen_buttons: the page keeps the order chosen on the Hub");
     CHECK(h && h->p[2] == 3 && h->p[3] == RF_HA_KIND_SLIDER && h->p[4] == RF_HA_KIND_BUTTON &&
           fields_of(h) == RF_HA_FIELD_LEVEL,
           "screen_buttons: Dim is a slider with its level, another device's entry and one with a fixed value 0");
+    /* the last run of icons and flags is the HomeAssistant page's: entry 1 has its command's icon,
+     * entry 2 its own with both flags */
+    const frame_t *own = nth_type(1, RF_MSG_DEVICE_CMD_ICONS, count_type(1, RF_MSG_DEVICE_CMD_ICONS) - 1);
+    CHECK(own && h && own->at > h->at && own->p[0] == h->p[0] && own->p[1] == 1 && own->p[2] == 2 &&
+          (own->p[3] | own->p[4]) != 0 && own->p[5] == 0 && (own->p[6] | own->p[7]) != 0 &&
+          own->p[8] == (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM),
+          "screen_buttons: a HomeAssistant page's icons, Icon only and Confirm go out too");
     CHECK(count_text(1, RF_HA_TEXT_OPTION) == 0 && count_text(1, RF_HA_TEXT_LABEL) == 0, "screen_buttons: no option or label text");
     CHECK(value_frame("2", 0, RF_HA_KIND_SLIDER, 250, "Dim") == RF_HA_VALUE_SENT && strcmp(s_cmd, "Brightness") == 0 &&
           strcmp(s_value, "0.25") == 0, "screen_buttons: Dim sends Brightness 0.25");
@@ -505,6 +516,9 @@ int main(void) {
             const char *more = i == 1 ? ", \"ha\": {\"exported\": false}, \"kind\": \"slider\"" :
                                i == 2 ? ", \"kind\": \"button\", \"stateField\": \"muted\"" :
                                i == 25 ? ", \"kind\": \"slider\", \"stateField\": \"volume\"" :
+                               i == 27 ? ", \"kind\": \"slider\", \"stateField\": \"color_temp\"" :
+                               i == 28 ? ", \"kind\": \"slider\", \"stateField\": \"hue\"" :
+                               i == 29 ? ", \"kind\": \"button\", \"stateField\": \"hue\"" :
                                i == 26 ? ", \"kind\": \"select\", \"stateField\": \"level\", \"options\": [\"a\"]" : "";
             sprintf(d + strlen(d), "%s{\"name\": \"C%d\", \"label\": \"C%d\"%s}", i ? "," : "", i, i, more);
         }
@@ -522,15 +536,34 @@ int main(void) {
         CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && e && e->p[0] == 0 && e->p[2] == 0 &&
               ha_text(1, RF_HA_TEXT_GROUP, 0, 0, 0, txt, sizeof(txt)) == 1,
               "an empty page: one RF_MSG_HA_DEVICE with no kinds, the group still follows");
+        CHECK(e && f1 && f2 && e->p[1] == RF_HA_DEV_OWN_ORDER && f1->p[1] == 0 && f2->p[1] == 0,
+              "the order flag is the device's own: set on the empty list, not on the page without one");
         CHECK(f1 && f2 && f1->p[0] == 2 && f1->p[2] == 24 && f1->p[15] == 0 && f2->p[0] == 2 && f2->p[2] == 6 &&
               f2->p[15] == 24, "30 commands: two RF_MSG_HA_DEVICE, 24 from 0 and 6 from 24");
         CHECK(f1 && kind_at(f1, 1) == RF_HA_KIND_NOT_SENDABLE && kind_at(f1, 2) == RF_HA_KIND_BUTTON &&
               fields_of(f1) == RF_HA_FIELD_MUTED << 6, "a command that is not exported is 0xF with no field; a mute button's field");
         CHECK(f2 && kind_at(f2, 1) == RF_HA_KIND_SLIDER && kind_at(f2, 2) == RF_HA_KIND_SELECT &&
-              fields_of(f2) == RF_HA_FIELD_VOLUME << 3, "a volume slider's field; a select that is not the input has none");
+              fields_of(f2) == (RF_HA_FIELD_VOLUME << 3 | RF_HA_FIELD_COLOR_TEMP << 9 | RF_HA_FIELD_HUE << 12),
+              "the fields of a volume, a white and a colour slider; a select that is not the input and a hue button have none");
         CHECK(value_frame("5", 25, RF_HA_KIND_SLIDER, 300, "C25") == RF_HA_VALUE_SENT && strcmp(s_value, "0.3") == 0 &&
               value_frame("5", 1, RF_HA_KIND_SLIDER, 300, "C1") == RF_HA_VALUE_NO_COMMAND,
               "HA value: command 25 is sent, the one not exported refused");
+
+        /* a list of 30: the order flag is in both frames */
+        char *m = malloc(8192);
+        strcpy(m, "{\"activities\": {}, \"devices\": {\"5\": {\"screen_buttons\": [");
+        for (int i = 0; i < 30; i++)
+            sprintf(m + strlen(m), "%s{\"label\": \"C%d\", \"command\": \"C%d\"}", i ? "," : "", 29 - i, 29 - i);
+        strcat(m, "]}}}");
+        write_file("/data/harmony/remote_slot1_map.json", m);
+        free(m);
+        run_push();
+        int own_order = 0;
+        for (int i = 0; i < count_type(1, RF_MSG_HA_DEVICE); i++) {
+            const frame_t *fr = nth_type(1, RF_MSG_HA_DEVICE, i);
+            if (fr->p[1] == RF_HA_DEV_OWN_ORDER && (fr->p[15] == 0 ? fr->p[2] == 24 : fr->p[15] == 24 && fr->p[2] == 6)) own_order++;
+        }
+        CHECK(count_type(1, RF_MSG_HA_DEVICE) == 3 && own_order == 2, "a list of 30: the order flag in both of its frames");
     }
 
     /* the 255 frame budget: 24 HomeAssistant devices, 4 commands with a 61-byte label (4 frames
@@ -1009,6 +1042,47 @@ int main(void) {
             rf_ha_states_set(none, none);
             cJSON_Delete(none);
             cJSON_Delete(list);
+        }
+
+        /* a light's white and colour: payload[12..15], and the white's range in kelvin [16..19] */
+        {
+#define COLOUR_LIGHT(range) "{\"devices\": [{\"id\": \"2\", \"name\": \"Strip\", \"type\": \"HomeAssistant\", \"group\": \"light\"," \
+            " \"ha\": {\"key\": \"k2\"}, \"commands\": [{\"name\": \"White\", \"label\": \"White\", \"kind\": \"slider\"," \
+            " \"stateField\": \"color_temp\"" range "}, {\"name\": \"Hue\", \"label\": \"Color\", \"kind\": \"slider\"," \
+            " \"stateField\": \"hue\"}]}]}"
+#define ST_COLOUR(fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"on\"," fields "}]"
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2000, 6535]"));
+            rf_ha_tick();
+            int at0 = count_type(1, RF_MSG_HA_STATE);
+            post_states(ST_COLOUR("\"color_temp\":0.25,\"hue\":null"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 1);
+            const frame_t *w = nth_type(1, RF_MSG_HA_STATE, at0);
+            CHECK(w && u16(&w->p[12]) == 250 && u16(&w->p[14]) == RF_HA_LEVEL_NONE && u16(&w->p[16]) == 2000 &&
+                  u16(&w->p[18]) == 6535 && u16(&w->p[6]) == RF_HA_LEVEL_NONE, "HA state: a light in white, its range in kelvin");
+            post_states(ST_COLOUR("\"color_temp\":null,\"hue\":0.5"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 2);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 1);
+            CHECK(w && u16(&w->p[12]) == RF_HA_LEVEL_NONE && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2000,
+                  "HA state: ... in colour, the range as well");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2700, 10000]"));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 3);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 2);
+            CHECK(w && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2700 && u16(&w->p[18]) == 10000,
+                  "HA state: another range alone goes out too");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(""));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 4);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 3);
+            CHECK(w && u16(&w->p[16]) == 0 && u16(&w->p[18]) == 0, "HA state: a white without a range: 0");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT("") " ");
+            rf_ha_tick();
+            usleep(300000);
+            CHECK(count_type(1, RF_MSG_HA_STATE) == at0 + 4, "HA state: the device list saved with nothing new for it: no frame");
+            write_file("/data/harmony/config/devices.json", devs);
         }
         post_states("[" ST2("0.9", "HDMI 1") "]");
         CHECK(post_states("[{\"device\":\"2\",\"removed\":true}]") == 1 && post_states("[{\"device\":\"2\",\"removed\":true}]") == 0,

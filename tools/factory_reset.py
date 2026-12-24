@@ -225,7 +225,7 @@ def run_reset_script(target: str, device: str, ssh_opts: list[str]) -> bool:
     data = script.read_bytes()
     try:
         res = ssh_hostkeys.run_with_input(
-            ["ssh", *ssh_opts, target, reset_login_cmd(hashlib.md5(data).hexdigest())],
+            ["ssh", *ssh_hostkeys.ssh_options(target), *ssh_opts, target, reset_login_cmd(hashlib.md5(data).hexdigest())],
             data,
             timeout=120,
         )

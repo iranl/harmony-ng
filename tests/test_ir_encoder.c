@@ -41,6 +41,8 @@ static const segment_t MS30 = { { 2632, -900, 441, -443, 441, -439, 441, -887, 4
                                 { 441, -446 }, { -446, 441 }, { 0 }, 105850 };
 static const segment_t MS29 = { { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 }, 29,
                                 { -317, 294 }, { 294, -317 }, { -11000 }, 0 };
+/* Sharp 48 Bit 2 (the table; the same timings as its old hand-written encoder) */
+static const segment_t SHARP48_2 = { { 3364, -1682 }, 48, { 408, -431 }, { 408, -1272 }, { 408, -73611 }, 0 };
 static const segment_t LOGITECH24 = { { 4000, -4500 }, 24, { 400, -1000 }, { 400, -500 }, { 400, -50000 }, 0 };
 
 typedef struct {
@@ -214,6 +216,14 @@ static void press_parts_checks(void) {
     expect_parts("G:Sony 12 Bit:()(0x481)():5", 1, 2);
     expect_parts("G:Sony 12 Bit:()(0x481)():5", 0, 2);
     expect_parts("G:Sony 12 Bit:()(0x481)():5", 5, 4);
+    /* Sony with a start and a repeat group: the frame, then max(N, 2) repeat parts, as a
+     * Pronto with both sequences (3 frames at N = 0 to 2, 4 at N = 3) */
+    const char *sony_both = "G:Sony 12 Bit:(0xA90)(0xA90)():3";
+    expect_parts(sony_both, 0, 2);
+    expect_parts(sony_both, 1, 2);
+    expect_parts(sony_both, 3, 3);
+    expect_parts(sony_both, -1, 3);
+    expect_parts(sony_both, 4, 4);
     /* a learned code goes out once whatever the count */
     expect_parts("F9470P2328S1194P230S230P230S668", 3, 0);
     expect_parts("F9470P2328S1194P230S230P230S668", 20, 0);
@@ -512,11 +522,14 @@ int main(void) {
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x140D)():3", 36000, &RC5, 13, 0x140D, 1);
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x1410)():3", 36000, &RC5, 13, 0x1410, 1);
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x0450)():3", 36000, &RC5, 13, 0x0450, 1);
-    /* The toggle bit (bit 11 of the 13) of a "Toggle" code is flipped when the caller says so
-     * (hw_action.c keeps it per device and protocol); a code without one is sent as stored */
+    /* The toggle bit (bit 11 of the 13) of a "Toggle" code is the press's toggle (hw_action.c
+     * keeps it per device and protocol), whatever the stored code has: the table protocol's
+     * ToggleBit, overwritten as a stock Hub overwrites it with its press counter. A code without
+     * one is sent as stored. */
     check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 0, 0x043B);
-    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B ^ 0x0800);
-    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 1, 0x043B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 1, 0x0C3B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 0, 0x043B);
+    check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 1, 0x0C3B);
     check_toggle("G:Philips RC5 13 Bit:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B);
     assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3") == 1);
     assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit:()(0x043B)():3") == 0);
@@ -549,6 +562,22 @@ int main(void) {
     check_frames("G:Sony 15 Bit:()(0x7C2A)():3", 40000, &SONY, 15, 0x7C2A, 1);
     check_frames("G:Sony 20 Bit:()(0xDCB54)():3", 40000, &SONY, 20, 0xDCB54, 1);
     check_frames("G:Sony 12 Bit:()(0x481)():5", 40000, &SONY, 12, 0x481, 1);
+
+    /* Codes the old hand-written encoders missed: a start group with several frames and a
+     * repeat group of its own, and Sharp 48 Bit 2 */
+    {
+        wave_t start = { { 0 }, 0 }, repeat = { { 0 }, 0 };
+        for (int f = 0; f < 2; f++) wave_add_segment(&start, &RC5, 13, 0x1421);
+        wave_add_segment(&repeat, &RC5, 13, 0x1421);
+        check("G:Philips RC5 13 Bit Toggle:(0x1421_0x1421)(0x1421)():3", 36000, &start, &repeat);
+    }
+    {
+        wave_t start = { { 0 }, 0 }, repeat = { { 0 }, 0 };
+        for (int f = 0; f < 3; f++) wave_add_segment(&start, &SONY, 15, 0x420A);
+        wave_add_segment(&repeat, &SONY, 15, 0x4B0B);
+        check("G:Sony 15 Bit:(0x420A_0x420A_0x420A)(0x4B0B)():3", 40000, &start, &repeat);
+    }
+    check_frames("G:Sharp 48 Bit 2:()(0x555AF300ADBF):3", 38000, &SHARP48_2, 48, 0x555AF300ADBFULL, 1);
 
     press_parts_checks();
 

@@ -1,51 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { activityStateIdleFixture } from '../../src/test/fixtures/activityState.ts';
+import { inventoryFixture } from '../../src/test/fixtures/inventory.ts';
 import { a11yHub } from './support/a11y-hub.ts';
-
-/**
- * The four tabs and their main sub-pages, against a Hub that answers with the test fixtures, each
- * with a text it shows only once its data is in: the audit never reads a load error or "not found".
- */
-const screens: Record<string, string> = {
-  '/remote': 'TV · On',
-  '/activities': 'Listen to Music',
-  '/activities/1001/edit': 'Current icon',
-  '/activities/new': 'What do you want to call it?',
-  '/devices': 'Media Player',
-  '/devices/2001': 'Panel-1',
-  '/devices/2001/commands': 'PowerOff',
-  '/devices/2001/settings': 'Convert to combined device',
-  '/devices/new': 'How does the Hub control it?',
-  '/devices/tools/ir-lab': 'PowerOff',
-  '/settings': '3 installed',
-  '/settings/app': 'Licences',
-  '/settings/hub': 'Hub name',
-  '/settings/hubs': 'Test Hub',
-  '/settings/network': 'HomeNet',
-  '/settings/bluetooth': 'btstack',
-  '/settings/remotes': 'Harmony Ultimate',
-  '/settings/integrations': '192.0.2.50:1883',
-  '/settings/plugins': 'Demo TV',
-  '/settings/backup': 'Full backup',
-  '/settings/users': 'guest',
-  '/settings/system': 'Watch TV (1001)',
-};
-
-/** Sheets and dialogs, open over their screen and its scrim. */
-const overlays: { screen: string; button: string; name: string; role?: 'alertdialog' }[] = [
-  { screen: '/remote', button: 'Fix it', name: 'Something not right?' },
-  { screen: '/devices/2001/commands', button: 'Send all', name: 'Send all: TV' },
-  { screen: '/devices/2001/commands', button: 'Edit PowerOn', name: 'Edit PowerOn' },
-  { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
-  { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
-  {
-    screen: '/settings/remotes',
-    button: 'Unpair all',
-    name: 'Unpair every remote?',
-    role: 'alertdialog',
-  },
-];
+import { overlays, screens } from './support/screens.ts';
 
 /** WCAG 2.2 A and AA rules (docs/UI_DESIGN.md 3.1 and 12). */
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -114,6 +72,20 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         });
       }
 
+      test('the command picker, listing and searching, has no serious violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.goto('/#/remote/edit/1001');
+        await page.getByRole('button', { name: /^HDMI 1,/ }).click();
+        const list = page.getByRole('listbox');
+        await expect(list.getByRole('option', { selected: true })).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+        await page.getByRole('combobox', { name: 'Search commands' }).fill('toggle');
+        await expect(list.getByRole('option', { name: /PowerToggle/ }).first()).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
       test('the transition preview with its result has no serious accessibility violation', async ({
         page,
       }) => {
@@ -122,6 +94,28 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         await page.getByText('Transition preview').click();
         await page.getByRole('button', { name: 'Simulate' }).click();
         await expect(page.getByText('The remote and the app switch to Watch TV')).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
+      test('the rules of a step, unfolded, have no serious accessibility violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        const devices = inventoryFixture.devices.map((device) => ({
+          ...device,
+          stateSource: 'probe',
+        }));
+        await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
+        await page.goto('/#/activities/1001/edit');
+        await page.getByRole('button', { name: 'Steps', exact: true }).click();
+        await page.getByText('When it is done, and if it fails').first().click();
+        await page
+          .getByRole('combobox', { name: 'The step is done' })
+          .first()
+          .selectOption('verified');
+        await expect(page.getByRole('combobox', { name: 'Its state shows' })).toHaveValue('on');
+        await page.getByRole('combobox', { name: 'If it fails' }).first().selectOption('abort');
+        await expect(page.getByText(/^The steps left are not sent/)).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
       });
 

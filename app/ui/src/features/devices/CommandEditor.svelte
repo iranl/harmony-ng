@@ -5,7 +5,7 @@
   import FormSheet from '../../lib/components/FormSheet.svelte';
   import IconPicker, { type IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
-  import { iconFileLabel } from '../../lib/icons/icon-catalog';
+  import { storedIconName } from '../../lib/icons/icon-name.svelte';
   import { deviceIconPaths } from '../../lib/icons/item-icons';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import IrPortsField from './IrPortsField.svelte';
@@ -13,12 +13,14 @@
   import SelectField from '../../lib/components/SelectField.svelte';
   import Stepper from '../../lib/components/Stepper.svelte';
   import TextField from '../../lib/components/TextField.svelte';
+  import BtModifierChips from './BtModifierChips.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp, appInventory } from '../../lib/services/app-hub';
-  import { btHostState, sendBtKey, type BtHub } from '../../lib/services/bluetooth';
+  import { btHostKeys, btHostState, sendBtKey, type BtHub } from '../../lib/services/bluetooth';
   import { deleteCommand, saveCommand } from '../../lib/services/commands';
   import { sendDeviceCommand, sendIrCode } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
+  import { repeatingPronto, sentOnce } from '../../lib/services/ir-codes';
   import { anyRemoteSendsIr } from './settings/device-form';
   import { getHub } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
@@ -27,7 +29,7 @@
   import { errorMessage } from '../../lib/util/errors';
   import { deviceHost } from '../remote/bt-keys';
   import { HTTP_METHODS, problemText } from './add/net';
-  import { cleanCode } from './command-codes';
+  import { cleanCode, irProtocol } from './command-codes';
   import {
     canDuplicate,
     codeProblem,
@@ -131,6 +133,7 @@
   // The form is a new command that started as a copy of `command`, which a save leaves as it is.
   let copying = $state(false);
   let nameField = $state<HTMLElement | null>(null);
+  let codeField = $state<HTMLElement | null>(null);
   // Once a save was refused, what is still wrong shows, and goes as it is put right; a test after
   // it checks the code it sends, even unchanged, and leaves the name's problem shown.
   let saveChecked = $state(false);
@@ -205,6 +208,16 @@
     if (transport === 'ir') return t(`commands.code_hint_${form.protocol}`);
     return t(transport === 'plugin' ? 'commands.code_hint_plugin' : 'commands.code_hint_bluetooth');
   });
+
+  const irCode = $derived(transport === 'ir' ? cleanCode(form.code) : '');
+  const once = $derived(irProtocol(irCode) !== undefined && sentOnce(irCode));
+  const repeating = $derived(once ? repeatingPronto(irCode) : '');
+
+  /** Lets the code repeat. The button goes away with it, so the focus moves to the code. */
+  function letRepeat(): void {
+    form.code = repeating;
+    codeField?.querySelector('textarea')?.focus();
+  }
 
   /** Runs one request for this opening; what it leaves on screen is dropped if the sheet moved on. */
   async function run(work: () => Promise<string | void>): Promise<void> {
@@ -366,15 +379,27 @@
     </div>
   {/if}
   {#if editsCode(transport)}
-    <TextField
-      label={t(CODE_LABELS[transport])}
-      hint={codeHint}
-      error={codeIssue ? t(codeIssue) : undefined}
-      readonly={locked}
-      rows={transport === 'ir' ? 4 : 2}
-      code
-      bind:value={form.code}
-    />
+    <div bind:this={codeField}>
+      <TextField
+        label={t(CODE_LABELS[transport])}
+        hint={codeHint}
+        error={codeIssue ? t(codeIssue) : undefined}
+        readonly={locked}
+        rows={transport === 'ir' ? 4 : 2}
+        code
+        bind:value={form.code}
+      />
+    </div>
+    <!-- an infrared device sends Bluetooth by the code's HID: prefix, which a chord drops -->
+    {#if transport === 'bluetooth' && !sendsByCode(device) && !locked && !form.code
+        .trim()
+        .startsWith('BT:SCRIPT:')}
+      <BtModifierChips
+        code={form.code}
+        hostKeys={btHostKeys((hub ?? getHub()).btStatus, deviceHost(device))}
+        onchange={(next) => (form.code = next)}
+      />
+    {/if}
   {/if}
   {#if netTransport === 'http'}
     <div class="net-row">
@@ -445,11 +470,18 @@
       label={t('commands.repeats_label')}
       decrementLabel={t('commands.repeats_less')}
       incrementLabel={t('commands.repeats_more')}
-      hint={t('commands.repeats_hint')}
+      hint={t(once ? 'commands.repeats_once_hint' : 'commands.repeats_hint')}
+      disabled={once}
       min={COMMAND_REPEATS.min}
       max={COMMAND_REPEATS.max}
       bind:value={form.repeats}
     />
+    {#if repeating}
+      <div class="action-row">
+        <span>{t('commands.let_repeat_hint')}</span>
+        <Button variant="text" size="small" onclick={letRepeat}>{t('commands.let_repeat')}</Button>
+      </div>
+    {/if}
     <IrPortsField
       label={t('commands.port_label')}
       {outputs}
@@ -491,10 +523,10 @@
   {#if irAlt}
     <p class="note">{t('commands.ir_alt_note', { code: irAlt.code, field: irAlt.field })}</p>
   {/if}
-  <div class="icon-row">
+  <div class="action-row">
     <span>
       {t('screen_buttons.icon_name', {
-        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+        icon: form.icon ? storedIconName(form.icon) : t('screen_buttons.icon_none'),
       })}
     </span>
     <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>
@@ -587,7 +619,7 @@
     font-size: var(--size-subtitle);
   }
 
-  .icon-row {
+  .action-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

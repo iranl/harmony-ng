@@ -7,8 +7,10 @@
 #include "remote_rf_ota.h"
 #include "remote_plugin.h"
 #include "remote_ui.h"
+#include "remote_input.h"
 #include "remote_ir.h"
 #include "remote_blob.h"
+#include "remote_ha.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -322,6 +324,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_step_count = 0;
                 g_confirm_key_count = 0;
                 memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
+                remote_ha_clear();
                 init_act_triggers();
                 pthread_mutex_unlock(&g_sync_lock);
                 g_screen_dirty = true;
@@ -632,6 +635,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_KEY_FEEDBACK:
+            /* no ACK: the Hub sends it once. A kind this version does not know gives no pulse */
+            if (f->payload[0] == RF_KEY_FEEDBACK_LONG) remote_haptic_tap();
+            break;
+
         case RF_MSG_CONFIRM_KEY: {
             sync_touch_chunk();
             uint8_t cnt = f->payload[0];
@@ -721,7 +729,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (f->payload[20] < REMOTE_LANG_COUNT) {
                 g_language = (remote_lang_t)f->payload[20];
             }
-            if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
+            /* A theme this remote does not have (Dark and Light are catalog packages now) is left
+             * alone: theme_load() would load Classic, and apply_theme() keep that as the choice */
+            if (rf_theme_name(f->payload[21]) && theme_available(rf_theme_name(f->payload[21])))
+                apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
             g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
             if (nav_keys_lock_list()) {
@@ -931,8 +942,14 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_STEP_STATE:
+            ui_steps_on_frame(f);
+            break;
+
+        case RF_MSG_FIX_STATUS:
         case RF_MSG_HELP_STATUS: {
-            ui_help_on_status(f);
+            if (f->msg_type == RF_MSG_FIX_STATUS) ui_help_on_fix_status(f);
+            else ui_help_on_status(f);
             if (f->flags & RF_FLAG_ACK_REQ) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
@@ -944,7 +961,37 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
             remote_blob_note_ack(f); /* a blob to the Hub (a learned code) */
+            remote_ha_note_ack(f->payload[0], f->payload[1]);
             break;
+
+        /* Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3) */
+        case RF_MSG_HA_DEVICE:
+        case RF_MSG_HA_TEXT: {
+            sync_touch_chunk(); /* counted in CONFIG_END clear's total */
+            if (f->msg_type == RF_MSG_HA_DEVICE) remote_ha_device_frame(f->payload);
+            else remote_ha_text_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
+            break;
+        }
+
+        case RF_MSG_HA_STATE: {
+            remote_ha_state_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
+        case RF_MSG_HA_BRIDGE: {
+            remote_ha_bridge_frame(f->payload);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
 
         case RF_MSG_PING: {
             rf_frame_t ack;

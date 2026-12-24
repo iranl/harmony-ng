@@ -38,6 +38,11 @@ rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
 int g_rf_dev_cmd_count = 0;
 int g_browse_dev = -1;
 int g_browse_sel = 0;
+/* Home Assistant devices in the device browser (remote_ui_devices.c): 0 the device list, 1 the
+   Home Assistant groups, 2 the devices of group g_browse_ha_group */
+int g_browse_ha = 0;
+int g_browse_ha_group = 0;
+bool g_ha_group_by_area = false; /* groups by the device's area, else by its group (the domain) */
 
 /* Store or replace a command; a retried chunk must not add a duplicate */
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
@@ -130,7 +135,8 @@ bool g_clean_wake = false;     /* keeps the panel powered while the screen is of
 bool g_theme_auto = false;
 bool g_prefer_theme_icons = false;
 bool g_snap_rows = false;
-char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
+/* load_settings_conf() picks the day and night defaults from the themes installed */
+char g_theme_day[32] = "colourful", g_theme_night[32] = "classic", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
 int g_timeout_seconds = 10;
@@ -145,6 +151,7 @@ bool g_key_ack_enabled = false;
 rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
+bool g_confirm_restart = false;
 uint64_t g_confirm_pending_deadline_ms = 0;
 int g_confirm_pending_rf_code = 0;
 uint64_t g_confirm_pending_rf_deadline_ms = 0;

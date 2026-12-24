@@ -173,7 +173,7 @@ describe('SystemScreen', () => {
     );
 
     // The first Refresh is the storage's, under its list; the second the system's.
-    await userEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh Storage' }));
     expect(await within(storage).findByText('60.0 MB used of 100.0 MB')).toBeInTheDocument();
     expect(http.get).toHaveBeenLastCalledWith('/api/disk-space');
   });
@@ -191,7 +191,7 @@ describe('SystemScreen', () => {
     // No empty list, which a screen reader would still announce.
     expect(screen.queryByRole('list', { name: 'System' })).toBeNull();
     http.get.mockImplementationOnce(async () => info);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh System' }));
     expect(await screen.findByText('6.18.65-harmony')).toBeInTheDocument();
     expect(screen.queryByText('The Hub did not answer: refresh to try again.')).toBeNull();
   });
@@ -203,7 +203,7 @@ describe('ServicesSection', () => {
     render(ServicesSection, { http });
     const rf = (await screen.findByText('RF receiver')).closest('li')!;
     expect(within(rf).getByText('Running')).toBeInTheDocument();
-    await userEvent.click(within(rf).getByRole('button', { name: 'Turn off' }));
+    await userEvent.click(within(rf).getByRole('button', { name: 'Turn off RF receiver' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Turn the RF receiver off?' });
     expect(
       within(dialog).getByText('Harmony remotes stop working with the Hub until it is on again.'),
@@ -211,13 +211,13 @@ describe('ServicesSection', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(http.post).not.toHaveBeenCalled();
 
-    await userEvent.click(within(rf).getByRole('button', { name: 'Turn off' }));
+    await userEvent.click(within(rf).getByRole('button', { name: 'Turn off RF receiver' }));
     await userEvent.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Turn off' }),
     );
     expect(http.post).toHaveBeenCalledWith('/api/services/rf-toggle', { enable: false });
     await waitFor(() => expect(within(rf).getByText('Off')).toBeInTheDocument());
-    expect(within(rf).getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
+    expect(within(rf).getByRole('button', { name: 'Turn on RF receiver' })).toBeInTheDocument();
   });
 
   it('reads a service again until it runs, for a few seconds', async () => {
@@ -235,7 +235,7 @@ describe('ServicesSection', () => {
     });
     render(ServicesSection, { http, retryMs: 1000 });
     const bt = (await screen.findByText('Bluetooth')).closest('li')!;
-    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on Bluetooth' }));
     await userEvent.click(
       within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
         name: 'Turn on',
@@ -252,13 +252,15 @@ describe('ServicesSection', () => {
     http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));
     render(ServicesSection, { http, retryMs: 1000 });
     const bt = (await screen.findByText('Bluetooth')).closest('li')!;
-    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on Bluetooth' }));
     await userEvent.click(
       within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
         name: 'Turn on',
       }),
     );
-    await waitFor(() => expect(within(bt).getByRole('button', { name: 'Turn on' })).toBeEnabled());
+    await waitFor(() =>
+      expect(within(bt).getByRole('button', { name: 'Turn on Bluetooth' })).toBeEnabled(),
+    );
     await vi.advanceTimersByTimeAsync(7000);
     expect(http.get.mock.calls.filter(([path]) => path === '/api/services')).toHaveLength(2);
   });
@@ -268,7 +270,7 @@ describe('ServicesSection', () => {
     http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));
     render(ServicesSection, { http });
     const bt = (await screen.findByText('Bluetooth')).closest('li')!;
-    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on Bluetooth' }));
     await userEvent.click(
       within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
         name: 'Turn on',

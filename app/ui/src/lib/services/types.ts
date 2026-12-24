@@ -38,6 +38,20 @@ export interface ActivityCurrentState {
   sending: boolean;
   /** Id of the request waiting behind the running transition, `null` when none. */
   queued: string | null;
+  /** The step that waits for the user's answer (docs/API.md 4.3a). */
+  ask?: ActivityStepProblem;
+  /** The step that ended the last transition, until the next one or a cancel. */
+  failed?: ActivityStepProblem;
+}
+
+/** docs/API.md 4.3a. */
+export interface ActivityStepProblem {
+  /** Where the transition goes, or went. */
+  activity: string;
+  step: number;
+  device: string;
+  command: string;
+  reason: string;
 }
 
 /** docs/API.md 10.8. */
@@ -46,7 +60,13 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
   msgId?: number;
 }
 
-/** docs/API.md 10.9. One frame per executed step of an activity switch. */
+/** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
+export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'verified' | 'skipped' | 'failed';
+
+/**
+ * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
+ * each wait before that (`result` `waiting`). `result` to `tail` need the capability `fsm`.
+ */
 export interface ActivityProgressEvent extends HubEventEnvelope {
   type: 'activity_progress';
   activity: string;
@@ -61,16 +81,34 @@ export interface ActivityProgressEvent extends HubEventEnvelope {
   stepDesc: string;
   /** A step whose command could not be sent carries its error code. */
   error?: number;
-  /** The `Transition completed` frame carries the number of failed steps. */
+  /** The `Transition completed` and `Transition failed` frames carry the number of failed steps. */
   failedSteps?: number;
+  result?: ActivityStepResult;
+  /** The step's criterion, when it names one. */
+  complete?: 'sent' | 'acked' | 'timed' | 'verified';
+  reason?: string;
+  elapsedMs?: number;
+  /** The step waits this long at most for the user's answer. */
+  askMs?: number;
+  /** A step after the Switched marker: it can come after `Transition completed`. */
+  tail?: true;
 }
 
 /** Configuration files the Hub watches (docs/API.md 10.10). */
-export const CONFIG_FILE_NAMES = ['devices', 'activities', 'settings', 'remote_map'] as const;
+export const CONFIG_FILE_NAMES = [
+  'devices',
+  'activities',
+  'settings',
+  'remote_map',
+  'remote_layouts',
+] as const;
 
 export type ConfigFileName = (typeof CONFIG_FILE_NAMES)[number];
 
-/** docs/API.md 10.10. A file written again with the same content is still an event. */
+/**
+ * docs/API.md 10.10. A file written again with the same content is still an event, except
+ * `remote_layouts`, which an older Hub never names.
+ */
 export interface ConfigChangedEvent extends HubEventEnvelope {
   type: 'config_changed';
   files: ConfigFileName[];
@@ -92,6 +130,8 @@ export interface ButtonEvent extends HubEventEnvelope {
   action: 'press' | 'release' | 'tap';
   /** Present only for a key with a long or double press. */
   pressType?: 'short' | 'long' | 'double';
+  /** Present only for an on-screen button: its position. `button` is then a command's name. */
+  screenButton?: number;
   source: string;
   deviceId?: string;
   command?: string;
@@ -433,6 +473,10 @@ export interface DeviceStateEntry {
   app?: string | null;
   /** 0 to 1: brightness, position or speed. */
   level?: number | null;
+  /** 0 to 1: a light's white, warmest to coldest (docs/API.md 13.4, capability `ha_light_color`). */
+  color_temp?: number | null;
+  /** 0 to 1: a light's colour, 0 to 360 degrees. */
+  hue?: number | null;
   /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
   title?: string | null;
   artist?: string | null;
@@ -893,8 +937,7 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
- * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
- * has them) are kept as they came.
+ * Fields this client does not know are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
@@ -910,8 +953,20 @@ export interface ActivityStep {
   delay?: number;
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
+  /** When the step is over; `verified` waits until the device state shows `verify`. */
+  complete?: 'sent' | 'acked' | 'timed' | 'verified' | (string & {});
+  verify?: StepVerify;
+  /** What a failure does; left out, it is reported and the sequence goes on. */
+  on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
   order?: number;
   [key: string]: unknown;
+}
+
+/** What the device state has to show for a `verified` step (docs/API.md 4.6). */
+export interface StepVerify {
+  condition: 'on' | 'off' | 'link_up' | `input=${string}` | (string & {});
+  /** 1000 to 120000, 15000 when left out. */
+  timeout_ms?: number;
 }
 
 /**
@@ -1015,6 +1070,19 @@ export interface UpdateChannelState {
   channel_branch: string | null;
 }
 
+/** docs/API.md 2.1 `update_rolled_back`. */
+export interface RolledBackUpdate {
+  /** The version that did not work. */
+  version: string;
+  /** The version that runs again. */
+  to: string;
+  /**
+   * `hub_daemon`, `hub_rf`, `hub_btstack`, `restarts`, `starts` or `files`; a newer Hub may add
+   * some.
+   */
+  reason: string;
+}
+
 /** docs/API.md 2.1 `build`: the build this firmware is, set when it was compiled. */
 export interface InstalledBuild {
   kind: 'release' | 'nightly' | 'pr' | 'branch';
@@ -1039,6 +1107,8 @@ export interface HubUpdateStatus extends Partial<UpdateChannelState> {
   update_run?: string;
   /** While `restarting`: the version installed. */
   update_target?: string;
+  /** The Hub went back from an update by itself; until an update succeeds. */
+  update_rolled_back?: RolledBackUpdate;
   updating?: boolean;
   current_version?: string;
   /** The release the update source offers, with a leading `v`. */

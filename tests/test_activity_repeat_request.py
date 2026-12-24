@@ -85,6 +85,7 @@ def main():
             st, _ = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200 and wait_state(hub, "12"), "12 reports running (Switched marker)")
             ws = hub.ws()
+            ws.wait_for("snapshot", 5)  # the Hub counts the client from here on, not from the handshake
             st, r = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200, "asking for 12 again is accepted", "%s %s" % (st, r))
             # starting first, then running: the running event that ends the first start's tail

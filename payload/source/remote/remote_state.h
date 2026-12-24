@@ -254,6 +254,9 @@ extern rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
 extern int g_rf_dev_cmd_count;
 extern int g_browse_dev;
 extern int g_browse_sel;
+extern int g_browse_ha;
+extern int g_browse_ha_group;
+extern bool g_ha_group_by_area;
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name);
 extern rf_button_t g_rf_buttons[MAX_RF_BUTTONS];
 extern int g_rf_button_count;
@@ -375,6 +378,7 @@ extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
 extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
+extern bool g_confirm_restart; /* the pending activity confirm came from a long press: a restart (#534) */
 extern uint64_t g_confirm_pending_deadline_ms;
 /* Outside the RF code space so OK cannot resolve this as a physical key. */
 enum { CONFIRM_TILE_OFF = -1 };

@@ -513,6 +513,8 @@ const de: InstallerCatalog = {
         'Führen Sie die Installation erneut aus: Sie prüft die Fernbedienung und überspringt die schon erledigten Schritte.',
       remote_driver:
         'Installieren Sie den Treiber (Windows fragt nach Administratorrechten) und führen Sie die Installation dann erneut aus.',
+      remote_driver_manual:
+        'Windows konnte den Treiber für das USB-Netzwerk der Fernbedienung nicht selbst installieren. Klicken Sie im Geräte-Manager mit der rechten Maustaste auf die Fernbedienung (ein serielles USB-Gerät oder COM-Anschluss, oder ein Gerät mit Warnzeichen), dann Treiber aktualisieren > Auf meinem Computer nach Treibern suchen > Aus einer Liste verfügbarer Treiber auf meinem Computer auswählen > Netzwerkadapter > Microsoft > Remote NDIS Compatible Device, und bestätigen Sie. Fehlt Netzwerkadapter in der Liste, wählen Sie Datenträger und öffnen C:\\Windows\\INF\\netrndis.inf. Führen Sie die Installation dann erneut aus.',
       remote_no_ssh:
         'Führen Sie die Installation auf dem Computer aus, der diese Fernbedienung geöffnet hat: Er hat ihren SSH-Schlüssel.',
       remote_address_windows:

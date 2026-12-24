@@ -4,7 +4,19 @@ import time
 from pathlib import Path
 
 from hub_harness import HubHarness, SAMPLE_CONFIG
-from test_activity_switch_timing import wait_state, tx_size
+from test_activity_switch_timing import state_of, tx_size, wait_state
+
+
+def wait_done(hub, activity):
+    """The activity runs and nothing is being sent any more: an input position is refused (409) until
+    then, and "sending" ends just after "busy" """
+    if not wait_state(hub, activity):
+        return False
+    end = time.monotonic() + 2
+    while state_of(hub).get("sending") and time.monotonic() < end:
+        time.sleep(.02)
+    return not state_of(hub).get("sending")
+
 
 NAMES = ["TV", "HDMI 1", "HDMI 2", "HDMI 3"]
 INPUTS = [{"name": n} for n in NAMES]
@@ -75,7 +87,7 @@ def main():
 
         post("settings", dry_run=True)
         post("activity", activity="act0")
-        assert wait_state(hub, "act0") and position() == "HDMI 3"
+        assert wait_done(hub, "act0") and position() == "HDMI 3"
         post("settings", dry_run=False)
         post("ir-send", deviceId="tv", command="Source")
         one = tx_size(hub)
@@ -83,7 +95,7 @@ def main():
         time.sleep(.2)
         post("activity", activity="act1")
         post("input-position", 409, deviceId="tv", input="TV")
-        assert wait_state(hub, "act1")
+        assert wait_done(hub, "act1")
         assert position() == "HDMI 1" and tx_size(hub) == 5 * one, (position(), tx_size(hub), one)
         assert commands("act2") == ["Source", "Down", "Select"]
         post("activity", activity="act0")
@@ -103,13 +115,13 @@ def main():
         while tx_size(hub) == before and time.monotonic() < end:
             time.sleep(.02)
         profile(MENU)
-        assert wait_state(hub, "act2")
+        assert wait_done(hub, "act2")
         assert tx_size(hub) == before + one and position() == ""
         position(input="TV")
         post("activity/help", activity="act2")
-        assert wait_state(hub, "act2") and position() == "HDMI 2"
+        assert wait_done(hub, "act2") and position() == "HDMI 2"
         post("poweroff")
-        assert wait_state(hub, "-1") and position() == "HDMI 2"
+        assert wait_done(hub, "-1") and position() == "HDMI 2"
         print("PASS menu change during switch, Help after sync and standby retention")
 
         profile(dict(MENU, previous="Up"))

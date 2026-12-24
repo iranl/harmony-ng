@@ -26,6 +26,8 @@
     withCommand,
     type StepKind,
   } from '../sequence';
+  import { withoutLostWait } from '../step-rules';
+  import StepRules from './StepRules.svelte';
 
   /**
    * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
@@ -46,6 +48,14 @@
     inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
+    /** The step comes after the Switched point, so it runs in the background. */
+    background?: boolean;
+    /** The step's sequence turns devices off. */
+    turnsOff?: boolean;
+    /** Offers when the step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
+    /** Whether the line with those choices is unfolded. */
+    unfolded?: boolean;
     onchange: (step: ActivityStep) => void;
     onmove: (delta: -1 | 1) => void;
     ondelete: () => void;
@@ -58,6 +68,10 @@
     devices,
     inventory,
     switched = true,
+    background = false,
+    turnsOff = false,
+    rules = false,
+    unfolded = $bindable(false),
     onchange,
     onmove,
     ondelete,
@@ -138,12 +152,12 @@
     if (choice === '' || choice === KEPT) return;
     const index = Number(choice);
     const command = commands[index];
-    if (!command) return;
+    if (!device || !command) return;
     const next = withCommand(step, step.deviceId ?? '', command.name);
     if (index !== picked) delete next.value;
     if (typeof command.transport === 'string' && command.transport !== '')
       Object.assign(next, commandSlot(command));
-    onchange(next);
+    onchange(withoutLostWait(next, device));
   }
 
   function setKind(next: string): void {
@@ -215,8 +229,6 @@
       {#if canHold && held}
         <Stepper
           label={t('activity_editor.hold_seconds')}
-          decrementLabel={t('activity_editor.less')}
-          incrementLabel={t('activity_editor.more')}
           value={seconds(step.hold ?? DEFAULT_HOLD_MS)}
           min={0.1}
           max={MAX_HOLD_MS / 1000}
@@ -226,19 +238,28 @@
       {/if}
       <Stepper
         label={t('activity_editor.wait_after')}
-        decrementLabel={t('activity_editor.less')}
-        incrementLabel={t('activity_editor.more')}
         value={step.delay ?? 0}
         min={0}
         max={MAX_DELAY_MS}
         step={50}
         onchange={(delay) => onchange({ ...step, delay })}
       />
+      {#if rules && !commandMissing(step)}
+        <div class="rules">
+          <StepRules
+            {step}
+            {device}
+            {background}
+            powerSteps={!switched}
+            {turnsOff}
+            bind:unfolded
+            {onchange}
+          />
+        </div>
+      {/if}
     {:else if kind === 'delay'}
       <Stepper
         label={t('activity_editor.delay_ms')}
-        decrementLabel={t('activity_editor.less')}
-        incrementLabel={t('activity_editor.more')}
         value={step.delay ?? DEFAULT_DELAY_MS}
         min={50}
         max={MAX_DELAY_MS}
@@ -301,6 +322,13 @@
   .wide {
     grid-column: span 2;
     min-width: 0;
+  }
+
+  /* The fold has a row's padding of its own: its text lines up with the fields. */
+  .rules {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4));
   }
 
   .note {

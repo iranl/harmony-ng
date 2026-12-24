@@ -30,6 +30,9 @@ void plugin_ipc_shutdown(void);
  * callers that use "wait" consume a tracking slot in s_reqs[]. */
 void plugin_ipc_track_begin(void);
 void plugin_ipc_track_end(void);
+/* As plugin_ipc_track_begin(), for a reply that is only good to know: the request is tracked when a
+ * slot is free, and never takes the slot of somebody who waits (plugin_ipc_on_reply() is -1 then) */
+void plugin_ipc_track_spare(void);
 
 /* Allocates a unique request id for an outbound plugin command datagram.
  * Returns 0 on success, -1 on invalid arguments. */
@@ -46,6 +49,20 @@ int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
  * there would keep out the reply it waits for. Returns 0 if the reply arrived (as above, the
  * request is done with), 1 while it is outstanding, -1 for an unknown req_id. */
 int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, size_t reason_sz);
+
+/* fn(arg, ok, reason) once when the tracked request is over, on another thread than the sender's:
+ * ok 1 or 0 with the plugin's reply, -1 when none came within PLUGIN_IPC_REPLY_MAX_MS (or its slot
+ * was needed, or the hub stops). Set before the request is sent. Returns -1 when the request is not
+ * tracked (fn is not called). fn runs without a lock of this file. */
+#ifndef PLUGIN_IPC_REPLY_MAX_MS
+#define PLUGIN_IPC_REPLY_MAX_MS 5000
+#endif
+typedef void (*plugin_ipc_reply_fn)(void *arg, int ok, const char *reason);
+int plugin_ipc_on_reply(const char *req_id, plugin_ipc_reply_fn fn, void *arg);
+
+/* The request with a listener was not sent: 1 when fn was still to be called (it is not: arg is the
+ * caller's again) */
+int plugin_ipc_take_back(const char *req_id);
 
 /* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
 void plugin_ipc_forget(const char *req_id);

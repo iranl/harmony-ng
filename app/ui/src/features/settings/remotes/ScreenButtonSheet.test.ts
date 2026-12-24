@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { Device } from '../../../lib/services/types';
+import { pickCommand } from '../../../test/pick-command';
 import type { Names } from './button-map';
 import type { ScreenButton, ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonSheet from './ScreenButtonSheet.svelte';
@@ -16,6 +17,7 @@ const lounge: Device = {
   commands: [
     { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
     { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+    { name: 'PowerToggle', label: 'Toggle', kind: 'switch', ha: { key: 'toggle' } },
   ],
 };
 
@@ -45,7 +47,7 @@ describe('ScreenButtonSheet: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another command is picked', async () => {
     const onsave = open({ label: 'Dim', deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Input');
+    await pickCommand(document.body, 'Input');
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -56,13 +58,23 @@ describe('ScreenButtonSheet: a Home Assistant value (docs/API.md 12.4)', () => {
   it('drops the value typed for a slider when another device is picked', async () => {
     const onsave = open({ label: 'Dim', deviceId: '21', command: 'Brightness' });
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target device' }), 'Hall');
+    await pickCommand(document.body, 'Scene', { device: 'Hall' });
     expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(onsave).toHaveBeenCalledWith(expect.not.objectContaining({ value: expect.anything() }));
     expect(onsave).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: '22', command: 'Scene' }),
+    );
+  });
+
+  it('offers a Home Assistant command’s label as the name of its button', async () => {
+    const onsave = open({ label: '', deviceId: '21', command: 'PowerToggle' });
+    expect(screen.getByRole('textbox', { name: /Label/ })).toHaveAttribute('placeholder', 'Toggle');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onsave).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'Toggle', command: 'PowerToggle' }),
     );
   });
 

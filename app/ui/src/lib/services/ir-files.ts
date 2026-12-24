@@ -1,6 +1,7 @@
 import { isRecord } from '../util/guards';
 import {
   END_GAP_US,
+  isSony,
   isTooLong,
   joinRaw,
   necKeycode,
@@ -323,19 +324,6 @@ export function parseLirc(text: string): IrFileCommand[] {
 
 /** Settings this reader does not build: a code that needs one (above 0) cannot be sent. */
 const LIRC_UNREAD = ['plead', 'pre', 'post', 'foot'];
-
-/**
- * Whether a frame is Sony SIRC: a header of about 2.4 ms and 0.6 ms, then 12, 15 or 20 bits, so
- * 13, 16 or 21 marks in all. Counted in the frame, since files split the bits differently
- * (`bits 11` and a `ptrail`, or `post_data_bits`).
- */
-function isSony(frame: readonly number[]): boolean {
-  const [mark = 0, space = 0] = frame;
-  const marks = Math.ceil(frame.length / 2);
-  return (
-    Math.abs(mark - 2400) <= 300 && Math.abs(space - 600) <= 200 && [13, 16, 21].includes(marks)
-  );
-}
 
 /**
  * How many frames a tap sends: the Hub sends a raw code once (docs/API.md 5.1), so it holds the

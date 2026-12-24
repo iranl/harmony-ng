@@ -8,9 +8,11 @@ import { getNetworkStatus } from '../../lib/services/network';
 import { getPlugins } from '../../lib/services/plugins';
 import { getHubStatus } from '../../lib/services/system';
 import { isRemote } from '../../lib/services/rf-status';
+import { isRolledBack } from '../../lib/services/update';
 import { hasAddress } from './bluetooth/bt-model';
 import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
+import { rolledBackMessage } from '../update/offer';
 import type { Updates } from '../update/updates.svelte';
 import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
@@ -38,7 +40,7 @@ export class SettingsStatus {
 
   constructor(
     private readonly hub: StatusHub,
-    private readonly update: Pick<HubUpdate, 'offer' | 'following'>,
+    private readonly update: Pick<HubUpdate, 'offer' | 'following' | 'rolledBack'>,
     private readonly updates: Pick<Updates, 'count' | 'run' | 'plugins'>,
     private readonly http: Pick<HubHttpClient, 'get'> = appHubHttp,
     private readonly hubs: Pick<HubsStore, 'active'> = appHubs(),
@@ -109,7 +111,9 @@ export class SettingsStatus {
       this.ram(),
       this.update.following
         ? t('status.updating')
-        : offer && t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),
+        : offer &&
+            !isRolledBack(offer) &&
+            t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),
     );
   }
 
@@ -118,6 +122,7 @@ export class SettingsStatus {
     if (this.update.following || this.updates.run) return t('status.updating');
     const count = this.updates.count;
     if (count) return t('updates.status_count', { count });
+    if (this.update.rolledBack) return rolledBackMessage(this.update.rolledBack);
     return t(this.updates.plugins ? 'updates.status_current' : 'updates.status_current_hub');
   }
 

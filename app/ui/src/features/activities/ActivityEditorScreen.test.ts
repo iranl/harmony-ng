@@ -15,6 +15,7 @@ import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory, RemoteSlotMap, RfStatusEvent } from '../../lib/services/types';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
+import { snapshotWith } from '../../test/fixtures/snapshot';
 import { configHub } from '../../test/harness/config-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
@@ -197,7 +198,7 @@ describe('ActivityEditorScreen, a new activity', () => {
 
     // Each set of keys goes to the device with most of its commands, a source before the TV.
     expect(
-      await screen.findByText('We filled these in from the devices you picked. 10 of 33 keys set.'),
+      await screen.findByText('We filled these in from the devices you picked. 10 of 37 keys set.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
     expect(screen.getByRole('combobox', { name: 'Navigation and menus' })).toHaveValue('5');
@@ -417,8 +418,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('saves the display order, a later power-on and the Switched point added back', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'More' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Display order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Display order' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
@@ -508,8 +509,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[1]);
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Hold (seconds)' }));
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Wait after (ms)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save changes');
 
@@ -522,6 +523,93 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('offers when a step is done and what its failure does only on a Hub that has it', async () => {
+    const { saves, store } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    const line = 'When it is done, and if it fails';
+    expect(screen.queryByText(line)).toBeNull();
+
+    store.snapshot = snapshotWith('fsm');
+    await userEvent.click(await screen.findByText(line));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'If it fails' }), 'retry');
+    await next('Save changes');
+
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300, on_fail: 'retry' },
+      { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+      { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+    ]);
+  });
+
+  it('names a stored wait that nothing ends in Review, on a Hub that has the rules', async () => {
+    const wait = { type: 'Command', deviceId: '1', command: 'InputCd', complete: 'acked' };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [wait] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    const problem = /^Turn on, step 1: nothing confirms InputCd/;
+    expect(screen.queryByText(problem)).toBeNull();
+
+    store.snapshot = snapshotWith('fsm');
+    expect(await screen.findByText(problem)).toBeInTheDocument();
+  });
+
+  it('names a stored wait for a state the device cannot show in Review', async () => {
+    const verify = { condition: 'on' };
+    const wait = {
+      type: 'Command',
+      deviceId: '1',
+      command: 'InputCd',
+      complete: 'verified',
+      verify,
+    };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [wait] }]));
+    store.snapshot = snapshotWith('fsm');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(
+      await screen.findByText(/^Turn on, step 1: the state of Receiver cannot show/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    { id: '2', tab: 'Turn on', condition: 'on' },
+    { id: '2', tab: 'Turn off', condition: 'off' },
+    { id: '-1', tab: 'When everything turns off', condition: 'off' },
+    { id: '-1', tab: 'When leaving Power Off', condition: 'on' },
+  ])('waits for $condition first in “$tab”', async ({ id, tab, condition }) => {
+    const steps = [{ type: 'Command', deviceId: '5', command: 'PowerToggle' }];
+    const sequences = { startSequence: steps, stopSequence: steps };
+    const hub = fakeHub([
+      { ...music, ...sequences },
+      { ...music, id: '-1', name: 'PowerOff', ...sequences },
+    ]);
+    const get = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path) =>
+      path === '/api/inventory'
+        ? {
+            devices: inventory.devices.map((device) => ({
+              ...device,
+              stateSource: 'probe' as const,
+            })),
+          }
+        : get(path),
+    );
+    const { store } = open({ id }, hub);
+    store.snapshot = snapshotWith('fsm');
+    if (id === '2') {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    }
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    await userEvent.click(screen.getByText('When it is done, and if it fails'));
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'The step is done' }),
+      'verified',
+    );
+    expect(screen.getByRole('combobox', { name: 'Its state shows' })).toHaveValue(condition);
+  });
+
   it('tests the turn-off steps live as edited, without saving them', async () => {
     const { http, saves, snackbar } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
@@ -529,7 +617,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
-    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
+    await userEvent.click(within(step).getByRole('button', { name: 'More: Hold (seconds)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
 
     expect(http.post).toHaveBeenCalledExactlyOnceWith(

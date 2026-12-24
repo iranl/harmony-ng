@@ -449,7 +449,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             net_get_iface_ip_mask_mac(eth_if, eth_ip, sizeof(eth_ip), eth_mask, sizeof(eth_mask), eth_mac, sizeof(eth_mac));
         }
 
-        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[64] = {0}, wifi_if[32];
+        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[WIFI_SSID_TXT_MAX] = {0}, wifi_if[32];
         platform_wifi_iface(wifi_if, sizeof(wifi_if));
         net_get_iface_ip_mask_mac(wifi_if, wifi_ip, sizeof(wifi_ip), wifi_mask, sizeof(wifi_mask), wifi_mac, sizeof(wifi_mac));
         int wifi_connected = (wifi_ip[0] != '\0');

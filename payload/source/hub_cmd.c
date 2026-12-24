@@ -842,6 +842,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         if (strcmp(action, "send_command") == 0 || strcmp(action, "ir_send") == 0 ||
             strcmp(action, "cancel_commands") == 0) rest_path = "/api/ir-send";
         else if (strcmp(action, "start_activity") == 0) rest_path = "/api/activity";
+        else if (strcmp(action, "restart_activity") == 0) rest_path = "/api/activity-restart";
         else if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) rest_path = "/api/poweroff";
         else if (strcmp(action, "cancel_activity") == 0 || strcmp(action, "reset_interlock") == 0) rest_path = "/api/activity-cancel";
         else if (strcmp(action, "bt_key") == 0) rest_path = "/api/bt-key";
@@ -863,6 +864,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
         else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
+        else if (strcmp(action, "activity_step_answer") == 0) rest_path = "/api/activity/step-answer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -902,6 +904,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        orch_problem_json(&os.problem, r);
         return r;
     }
     if (strcmp(action, "get_snapshot") == 0) {
@@ -1119,7 +1122,8 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         return r;
     }
     if (strcmp(action, "stop_activity") == 0 || strcmp(action, "power_off") == 0) {
-        int rc = orch_power_off(0, NULL, 0);
+        /* resendOff true: while off, the discrete power offs again (4.4, #534) */
+        int rc = orch_power_off_ex(0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "resendOff")), NULL, 0);
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "stopping");
@@ -1327,6 +1331,15 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_Delete(rest);
         return r;
     }
+    if (strcmp(action, "restart_activity") == 0) {
+        /* POST /api/activity-restart (4.3b): the running activity's start sequence again, no
+         * switch. Its Home Assistant steps go out as an activity's (origin activity, 12.4). */
+        cJSON *rest = NULL;
+        int code = activity_restart_request(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
     if (strcmp(action, "activity_help") == 0 || strcmp(action, "activity_help_answer") == 0) {
         cJSON *rest = NULL;
         /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
@@ -1336,6 +1349,14 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_step_answer") == 0) {
+        /* POST /api/activity/step-answer (4.3a) */
+        cJSON *rest = NULL;
+        int code = activity_step_answer(req, &rest);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

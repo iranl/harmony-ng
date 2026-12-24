@@ -114,6 +114,14 @@ int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     return addr != NULL;
 }
 
+/* infrared confirms nothing */
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    char addr[32];
+    (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return !hw_device_bt_host(target, addr, sizeof(addr));
+}
+
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     char addr[32];
     (void)match_mode; (void)command;
@@ -216,6 +224,8 @@ void state_watch_notify_config_changed(const char *file) { (void)file; }
 
 /* the state source of one device, set by a scenario ("tv=on") */
 static char s_state_dev[32], s_state_power[8];
+#define ORCH_STATE_STUB_QUIET
+#include "orch_state_stub.h"
 cJSON *device_state_entries(const char *device_id) {
     cJSON *arr = cJSON_CreateArray();
     if (device_id && s_state_dev[0] && strcmp(device_id, s_state_dev) == 0) {
@@ -350,7 +360,7 @@ static const scenario_t k_scenarios[] = {
     {"device_mqtt", "-1", {{0, "on_mqtt", "beam"}}},
     {"device_cancel", "-1", {{0, "on", "beam"}, {500, "cancel", ""}}},
     {"device_during_switch", "-1", {{0, "switch", "movie"}, {500, "on", "beam"}, {6000, "on", "beam"}}},
-    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}}},
+    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}, {700, "off", "tv"}}},
 };
 #define SCENARIO_COUNT (sizeof(k_scenarios) / sizeof(k_scenarios[0]))
 
@@ -413,6 +423,7 @@ static void run_action(const action_t *a) {
     else if (strcmp(a->op, "state") == 0) {
         snprintf(s_state_dev, sizeof(s_state_dev), "%s", left);
         snprintf(s_state_power, sizeof(s_state_power), "%s", eq + 1);
+        dev_says(left, strcmp(s_state_power, "on") == 0 ? 1 : strcmp(s_state_power, "off") == 0 ? 0 : -1, "");
     } else if (strcmp(a->op, "position") == 0) {
         int status = orch_input_position(left, eq ? eq + 1 : NULL, current);
         TRACE("  -> %d input=%s", status, status == 200 ? current : "");

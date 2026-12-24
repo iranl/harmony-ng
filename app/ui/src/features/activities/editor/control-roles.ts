@@ -37,7 +37,7 @@ export const ROLE_KEYS: Readonly<Record<ControlRole, readonly string[]>> = {
     'Guide',
   ],
   playback: ['Play', 'Pause', 'Stop', 'Rewind', 'FastForward', 'Record'],
-  channels: ['ChannelUp', 'ChannelDown'],
+  channels: ['ChannelUp', 'ChannelDown', 'Red', 'Green', 'Yellow', 'Blue'],
   numbers: [
     ...Array.from({ length: 10 }, (_, digit) => `Number${digit}`),
     'NumberEnter',
@@ -69,21 +69,30 @@ export function roleKeys(role: ControlRole, device: Device | null): RoleKey[] {
     .map(({ key, command }) => ({ key, command }));
 }
 
+/** The colour keys go with the channels but do not decide who changes them. */
+const COLOUR_KEYS: readonly string[] = ['Red', 'Green', 'Yellow', 'Blue'];
+
 /**
  * The device proposed for each role among the activity's: the one with a command for most of
- * the role's keys. A tie goes to a source before a TV (whose picture shows the others), then to
- * the power-on order. A role none of them can take is left as it is.
+ * the role's keys, the colour keys left out. A tie goes to a source before a TV (whose picture
+ * shows the others), then to the one with more colour keys, then to the power-on order. A role
+ * none of them can take is left as it is.
  */
 export function proposeRoles(devices: readonly Device[]): RoleChoice {
   const choice = keepRoles();
   for (const role of CONTROL_ROLES) {
     const ranked = devices
-      .map((device, order) => ({ device, order, count: roleKeys(role, device).length }))
-      .filter(({ count }) => count > 0)
+      .map((device, order) => {
+        const keys = roleKeys(role, device);
+        const colours = keys.filter(({ key }) => COLOUR_KEYS.includes(key)).length;
+        return { device, order, count: keys.length - colours, colours };
+      })
+      .filter(({ count, colours }) => count + colours > 0)
       .sort(
         (a, b) =>
           b.count - a.count ||
           Number(isDisplay(a.device)) - Number(isDisplay(b.device)) ||
+          b.colours - a.colours ||
           a.order - b.order,
       );
     choice[role] = ranked[0] ? String(ranked[0].device.id) : '';

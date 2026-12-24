@@ -38,6 +38,12 @@
 /* Remote -> Hub */
 #define RF_MSG_BUTTON_PRESS        0x14  /* Physical button event */
 #define RF_MSG_ACTIVITY_REQUEST    0x15  /* Start/stop activity */
+/* RF_MSG_ACTIVITY_REQUEST payload[0..11]: the activity id ("-1" a stop); payload[12]: flags, 0 from
+ * older remotes (a switch or a stop; a stop while off does nothing). An older Hub reads only the
+ * id: a restart, or a re-send of the power offs, does nothing there (#534). */
+#define RF_ACT_REQ_FLAGS_OFF       12
+#define RF_ACT_REQ_RESTART         0x01  /* run the running activity's start sequence again: no stop, no switch */
+#define RF_ACT_REQ_RESEND_OFF      0x02  /* with "-1" while the Hub is off: send the discrete power offs again (confirmed) */
 #define RF_MSG_DEVICE_CMD_REQUEST  0x16  /* Send device command */
 #define RF_MSG_SYNC_REQUEST        0x17  /* Ask Hub for current state */
 #define RF_MSG_BATTERY_STATUS      0x18  /* Battery percent, charging state, voltage */
@@ -171,7 +177,7 @@
 #define RF_MSG_HA_BRIDGE           0x3C  /* Hub -> Remote: payload[0] 1 the bridge is connected, 0 not (ACK'd) */
 #define RF_MSG_HA_VALUE            0x3D  /* Remote -> Hub: a slider or select value from a device page (ACK'd) */
 #define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
-#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume: none known */
+#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume, [12..13] white, [14..15] hue: none known */
 #define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
 #define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11]: no option of the input select */
 
@@ -193,6 +199,8 @@ static inline int rf_ha_icon_index(const char *group) {
         if (strcmp(rf_ha_icon_id(i) + 3, group) == 0) return i;
     return -1;
 }
+/* RF_MSG_HA_DEVICE payload[1] */
+#define RF_HA_DEV_OWN_ORDER        0x01  /* the page has screen_buttons: drawn in that order */
 #define RF_HA_KIND_BUTTON          0
 #define RF_HA_KIND_SWITCH          1
 #define RF_HA_KIND_SLIDER          2
@@ -205,6 +213,8 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_FIELD_LEVEL          3
 #define RF_HA_FIELD_VOLUME         4
 #define RF_HA_FIELD_INPUT          5
+#define RF_HA_FIELD_COLOR_TEMP     6     /* a light's white, warmest to coldest */
+#define RF_HA_FIELD_HUE            7     /* a light's colour, 0 to 360 degrees */
 #define RF_HA_TEXT_GROUP           0
 #define RF_HA_TEXT_AREA            1
 #define RF_HA_TEXT_LABEL           2
@@ -218,6 +228,60 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_VALUE_NO_COMMAND     0x01
 #define RF_HA_VALUE_OUT_OF_RANGE   0x02
 #define RF_HA_VALUE_NO_BRIDGE      0x03
+
+/* The step a running switch is at, Hub -> Remote, not ACK'd: only to remotes that report
+ * RF_CAP9_STEP_STATE. It never opens, holds or closes the switch screen: RF_MSG_ACTIVITY_SYNC does.
+ * payload[0] = RF_STEP_*, [1] = the target activity (rf_step_tag()), [2] = the step's number,
+ * [3] = the number of steps, [4] = RF_STEP_WHY_*, [5..12] = device id, [13..24] = command name
+ * (cut on a character; NUL-padded). The step by name, not by its number in the step list of
+ * RF_MSG_STEP_LIST_CHUNK: that list has the start steps alone, the switch also stops devices,
+ * powers them and waits for them. */
+#define RF_MSG_STEP_STATE          0x4A
+#define RF_STEP_PAUSE              0x00  /* a wait between commands, or no step yet */
+#define RF_STEP_WAITING            0x01  /* sent, its result is waited for; or it is sent again */
+#define RF_STEP_SENT               0x02  /* sent; also what a remote shows for a value it does not know */
+#define RF_STEP_ACKED              0x03
+#define RF_STEP_VERIFIED           0x04
+#define RF_STEP_SKIPPED            0x05
+#define RF_STEP_FAILED             0x06
+#define RF_STEP_ASK                0x07  /* failed, and the Hub waits for the user's answer in an app */
+#define RF_STEP_WHY_NONE           0x00
+#define RF_STEP_WHY_ALREADY_ON     0x01
+#define RF_STEP_WHY_ALREADY_OFF    0x02
+#define RF_STEP_WHY_ALREADY_SET    0x03
+#define RF_STEP_WHY_NO_ANSWER      0x04
+#define RF_STEP_WHY_NOT_CONNECTED  0x05
+#define RF_STEP_WHY_REFUSED        0x06
+#define RF_STEP_WHY_NOT_CONFIRMED  0x07  /* the device's state says otherwise */
+#define RF_STEP_DEV_LEN            8
+#define RF_STEP_CMD_LEN            12
+
+/* The single fixes of Help (GET /api/activity/help, POST /api/activity/help/fix).
+ * RF_MSG_FIX_REQUEST, Remote -> Hub: payload[0] = RF_FIX_*, [1..12] = the running activity's id,
+ * [13..20] = device id (0 for a list), [21] = the request's number. A request sent again (no answer
+ * came) keeps its number: the Hub runs it once, so a power toggle is never sent twice.
+ * RF_MSG_FIX_STATUS, Hub -> Remote: payload[0] = RF_FIXST_*, [1] = the number of the request it
+ * answers. Every request gets RF_FIXST_HEARD at once (not ACK'd), then its result, each frame ACK'd.
+ * A Hub without the fixes drops the request like any unknown type: the remote asks again, then
+ * starts the Help it knows (RF_MSG_HELP_REQUEST). */
+#define RF_MSG_FIX_REQUEST         0x4B
+#define RF_FIX_LIST                0x00
+#define RF_FIX_POWER               0x01
+#define RF_FIX_INPUT               0x02
+#define RF_MSG_FIX_STATUS          0x4C
+#define RF_FIXST_HEARD             0x01
+#define RF_FIXST_BUSY              0x02  /* the Hub is sending something else */
+#define RF_FIXST_FAILED            0x03  /* not sent, or no list */
+#define RF_FIXST_SENT              0x04  /* the fix's commands have gone out */
+#define RF_FIXST_NO_ANSWER         0x05  /* the Hub's daemon did not answer: the fix may have gone out */
+#define RF_FIXST_ENTRY             0x10  /* [2] index, [3] count (0: no fixes), [4] RF_FIXF_*, [5..12] device id,
+                                            [13..24] device name (power) or the input wanted (input) */
+#define RF_FIXST_INPUT             0x11  /* [2] index, [3..24] the input that entry's device is on:
+                                            before the entry, and only when it is known and not the one wanted */
+#define RF_FIXF_INPUT              0x01  /* an input fix, else a power fix */
+#define RF_FIXF_NEEDED             0x02  /* the device's state says it is needed */
+#define RF_FIXF_NOT_NEEDED         0x04  /* the device's state says it is not; neither bit: not known */
+#define RF_FIX_MAX                 32    /* entries of a list */
 
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
@@ -355,6 +419,14 @@ static inline int rf_plugin_id_valid(const char *id) {
  * sent was 1, so the Hub sends the same one */
 #define RF_FLAG_IR_SENT            0x40  /* 0x08..0x20 are RF_DEV_CMD_FLAG_* on DEVICE_CMD_INDEX */
 #define RF_FLAG_IR_TOGGLE          0x80
+
+/* Hub -> Remote: a key did something the remote cannot know by itself (issue #748), so it can give a
+ * pulse of its vibration motor. Long presses are recognised on the Hub (key_disambig.h): the remote
+ * only sends press, hold and release. payload[0] = RF_KEY_FEEDBACK_*, payload[1..2] = the key's code
+ * (RF_MSG_BUTTON_PRESS), little endian, 0 for an on-screen button. Sent once and never acknowledged
+ * (a late pulse is worse than none), only to remotes that report RF_CAP_KEY_FEEDBACK. */
+#define RF_MSG_KEY_FEEDBACK        0x47
+#define RF_KEY_FEEDBACK_LONG       0x01  /* the key's long press fired */
 
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
@@ -504,7 +576,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP_HA_DEVICES          0x040000  /* takes HomeAssistant devices and sends their values (5.3) */
 #define RF_CAP_NAV_KEYS            0x100000  /* per-activity navigation keys: RF_ACT_FLAG_NAV_KEYS and
                                                 SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
-/* 0x200000 is taken by RF_CAP_KEY_FEEDBACK (#1058, the long-press vibration) */
+#define RF_CAP_KEY_FEEDBACK        0x200000  /* gives a pulse on RF_MSG_KEY_FEEDBACK */
 #define RF_CAP_IR_RX               0x400000  /* learns IR (the ALSA capture): sends RF_BLOB_KIND_IR_LEARNED */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
@@ -519,6 +591,13 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+#define RF_CAP9_STEP_STATE         0x02  /* shows RF_MSG_STEP_STATE (0x4A) on its switch screen; asks for the
+                                            single fixes of Help (RF_MSG_FIX_*) */
+/* 0x04 is asked for by #1089 */
+#define RF_CAP9_HA_LIGHT_COLOR     0x08  /* knows the state fields color_temp and hue (5.3): an update to it
+                                            brings a push, an older remote kept them as 0 */
+#define RF_CAP9_HA_OWN_ORDER       0x10  /* keeps RF_HA_DEV_OWN_ORDER (5.3): an update to it brings a push,
+                                            an older remote did not store the flag */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -587,7 +666,7 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
 
 /* Helper: validate received frame. A new message type must be added here (the last ones are
-   RF_MSG_CONFIRM_KEY, RF_MSG_IR_PLAY and RF_MSG_PLUGIN_DATA), or the remote drops it before any handler sees it. */
+   RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST and RF_MSG_FIX_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -596,7 +675,8 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -609,7 +689,8 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -629,6 +710,15 @@ static inline uint16_t rf_crc16(const uint8_t *data, size_t len) {
         }
     }
     return crc;
+}
+
+/* Which switch an RF_MSG_STEP_STATE belongs to, in one byte: of the activity id as
+ * RF_MSG_ACTIVITY_SYNC carries it (at most 10 characters). A remote that shows another switch (a
+ * newer request, a start notice that was lost) leaves the frame out. */
+static inline uint8_t rf_step_tag(const char *activity_id) {
+    size_t n = 0;
+    while (activity_id && n < 10 && activity_id[n]) n++;
+    return (uint8_t)(rf_crc16((const uint8_t *)activity_id, n) & 0xFF);
 }
 
 /* Helper: standard CRC32 for OTA binary verification / resume */

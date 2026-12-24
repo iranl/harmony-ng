@@ -176,7 +176,8 @@ static void archive(const char *kind) {
              "    if typ: i.type = typ; i.linkname = link\n"
              "    t.addfile(i, io.BytesIO(data) if data else None)\n"
              "with tarfile.open(sys.argv[1], 'w:gz') as t:\n"
-             "    add(t, 'manifest.json', b'{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"evil\",\"name\":\"E\",\"version\":\"1.0.0\",\"theme_api\":1}')\n"
+             "    ident = b'dark' if kind == 'dark' else b'evil'\n"
+             "    add(t, 'manifest.json', b'{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"evil\",\"name\":\"E\",\"version\":\"1.0.0\",\"theme_api\":1}'.replace(b'evil', ident))\n"
              "    add(t, 'theme.json', b'{}')\n"
              "    if kind == 'symlink': add(t, 'look', typ=tarfile.SYMTYPE, link='" TEST_ROOT "/outside')\n"
              "    if kind == 'hardlink': add(t, 'same', typ=tarfile.LNKTYPE, link='theme.json')\n"
@@ -419,18 +420,21 @@ int main(void) {
     theme_pkg(RPLUGIN_OTA_PKG_THEMES "/aurora", "aurora", "1.0.1", ",\"bundled\": true");
     theme_pkg(RPLUGIN_OTA_PKG_THEMES "/dusk", "dusk", "1.0.1", ",\"bundled\": true");
     theme_pkg(RPLUGIN_OTA_PKG_THEMES "/tide", "tide", "1.0.1", ",\"bundled\": true");
-    put(RPLUGIN_OTA_PKG_THEMES "/dark/theme.json", "{\"v\":2}");
+    put(RPLUGIN_OTA_PKG_THEMES "/colourful/theme.json", "{\"v\":2}");
     theme_pkg(RPLUGIN_THEME_DIR "/aurora", "aurora", "1.0.0", ",\"bundled\": true");  /* untouched */
     theme_pkg(RPLUGIN_THEME_DIR "/dusk", "dusk", "2.0.0", NULL);                      /* a package */
     put(RPLUGIN_THEME_DIR "/.tide.removed", "");                                       /* removed */
-    put(RPLUGIN_THEME_DIR "/dark/theme.json", "{\"v\":1}");                            /* built in */
+    put(RPLUGIN_THEME_DIR "/colourful/theme.json", "{\"v\":1}");                       /* built in */
+    put(RPLUGIN_THEME_DIR "/dark/theme.json", "{\"v\":1}");   /* an older update's copy, not in this one */
     put(RPLUGIN_THEME_DIR "/stray.tmp", "x");
     CHECK(system(RPLUGIN_OTA_THEME_SYNC_SH) == 0, "the update's theme step runs");
     CHECK(file_has(RPLUGIN_THEME_DIR "/aurora/manifest.json", "\"1.0.1\""), "an untouched bundled theme is updated");
     CHECK(file_has(RPLUGIN_THEME_DIR "/dusk/manifest.json", "\"2.0.0\""), "a theme installed from a package is kept");
     CHECK(!exists(RPLUGIN_THEME_DIR "/tide") && exists(RPLUGIN_THEME_DIR "/.tide.removed"),
           "a removed theme does not come back");
-    CHECK(file_has(RPLUGIN_THEME_DIR "/dark/theme.json", "\"v\":2"), "a built-in theme is updated");
+    CHECK(file_has(RPLUGIN_THEME_DIR "/colourful/theme.json", "\"v\":2"), "a built-in theme is updated");
+    CHECK(file_has(RPLUGIN_THEME_DIR "/dark/theme.json", "\"v\":1"),
+          "an older update's Dark, which this update does not ship, is left alone");
     CHECK(!exists(RPLUGIN_THEME_DIR "/stray.tmp"), "loose files go");
 
     /* the archive checks before root unpacks: a valid package goes through, and each unsafe one
@@ -443,6 +447,13 @@ int main(void) {
     archive("plain");
     CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"),
           "over USB, a package in the work folder installs");
+    /* the catalog's Dark replaces the copy an older update left (no manifest.json), then goes */
+    CHECK(exists(RPLUGIN_THEME_DIR "/dark/theme.json") && !exists(RPLUGIN_THEME_DIR "/dark/manifest.json"),
+          "the older update's Dark is still there");
+    archive("dark");
+    CHECK(strcmp(usb_install(), "ok\n") == 0 && exists(RPLUGIN_THEME_DIR "/dark/manifest.json"),
+          "a Dark package replaces the copy without a manifest");
+    CHECK(remote_plugin_remove("dark") == 0 && !exists(RPLUGIN_THEME_DIR "/dark"), "and is removed again");
     CHECK(remote_plugin_remove("evil") == 0, "and goes again");
     static const char *const unsafe[] = { "symlink", "hardlink", "dotdot", "absolute" };
     for (int i = 0; i < 4; i++) {

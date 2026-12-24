@@ -129,6 +129,7 @@
           <Button
             variant={fix.needed ? 'tonal' : 'outlined'}
             loading={pending === id}
+            context={`${uid}-${device.id}`}
             aria-describedby={`${uid}-${id}`}
             onclick={() => void send(device, fix)}
           >

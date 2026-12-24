@@ -84,6 +84,7 @@ export const inventoryFixture = {
       id: '2005',
       name: 'Lamp',
       type: 'HomeAssistant',
+      group: 'light',
       icon: 'light',
       commands: [{ name: 'Toggle' }],
     },
