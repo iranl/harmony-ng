@@ -83,6 +83,31 @@ await t.check('activity editor: a step read with a value keeps it when the row i
   cont.remove();
 });
 
+await t.check('activities: an If step (4.6c) goes from the Hub through the editor and back as it came', async () => {
+  const step = { type: 'If', when: { deviceId: '9', is: 'on', at: 'start' }, on_unknown: 'else', then: [],
+    else: [{ type: 'If', when: { deviceId: '4', is: 'on' }, on_unknown: 'then', else: [],
+      then: [{ type: 'Command', deviceId: '4', command: 'Input', value: 'HDMI 2', hold: 300 }] }] };
+  const client = Object.create(HarmonyClient.prototype);
+  client.request = async (path) => (path === '/api/activities'
+    ? { activities: [{ id: '7', name: 'A', startSequence: [step], stopSequence: [structuredClone(step)] }] } : null);
+  const [act] = (await client.getActivities()).activities;
+  assert.deepEqual([act.startSequence, act.stopSequence], [[step], [step]]);
+
+  const app = Object.create(HarmonyAppActivitiesEditor.prototype);
+  app.bindStepButtons = () => {}; // the stand-in DOM does not parse the row's markup
+  const cont = byId('actStartStepsList', el('div'));
+  app.renderSequenceList('actStartStepsList', act.startSequence);
+  assert.equal(cont.children.length, 1);
+  assert.equal(/<(select|input)/.test(cont.children[0].innerHTML), false, 'the line has nothing to edit');
+  assert.deepEqual(app.serializeSequence('actStartStepsList'), [step]);
+  cont.remove();
+
+  // the devices its branches send to are the activity's, that of a condition alone is not
+  const remote = Object.create(RemoteEngineViews.prototype);
+  const devices = ['4', '9', '5'].map(id => ({ id }));
+  assert.deepEqual(remote.getScopeDevices('activity', act, devices).map(d => d.id), ['4']);
+});
+
 await t.check('activity editor: a step keeps complete, verify and on_fail (4.6) for its command', () => {
   const contract = { complete: 'verified', verify: { condition: 'on', timeout_ms: 20000 }, on_fail: 'retry' };
   const rows = [

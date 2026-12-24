@@ -126,6 +126,8 @@ const en = {
     command: 'Command',
     delay: 'Delay',
     deferred_badge: 'Deferred',
+    condition: 'Condition',
+    condition_row: 'The Hub checks a device and runs one of two lists of steps',
     device_id: 'Device {id}',
   },
   devices: {
@@ -2308,6 +2310,8 @@ const en = {
       'No answer from the Hub: it may still be sending the steps. “Test live” comes back once they would be over.',
     test_incomplete:
       'Choose a command for every step to test them: the Hub skips a step without one.',
+    test_condition:
+      'Steps with a condition cannot be tested: the Hub decides it only during a switch.',
     step_buttons: 'Buttons',
     buttons_question: 'Which device does each set of keys control?',
     buttons_help:
@@ -2355,6 +2359,9 @@ const en = {
     wait_after: 'Wait after (ms)',
     delay_ms: 'Wait (ms)',
     switched_note: 'The activity counts as started here; the steps after it run in the background.',
+    step_if: 'Step {position}: condition',
+    if_note:
+      'The Hub checks a device here, then runs one of two lists of steps. You can move or delete it; the app cannot edit it yet.',
     step_up: 'Move step {position} up',
     step_down: 'Move step {position} down',
     step_delete: 'Delete step {position}',

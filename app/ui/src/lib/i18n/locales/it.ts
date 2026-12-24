@@ -115,6 +115,8 @@ const it: Catalog = {
     command: 'Comando',
     delay: 'Ritardo',
     deferred_badge: 'Differito',
+    condition: 'Condizione',
+    condition_row: 'L’Hub controlla un dispositivo ed esegue una di due liste di passi',
     device_id: 'Dispositivo {id}',
   },
   devices: {
@@ -2343,6 +2345,8 @@ const it: Catalog = {
       'Nessuna risposta dall’Hub: potrebbe ancora inviare i passaggi. «Prova dal vivo» torna quando sarebbero finiti.',
     test_incomplete:
       'Scegli un comando per ogni passo per provarli: l’Hub salta un passo senza comando.',
+    test_condition:
+      'I passi con una condizione non si possono provare: l’Hub la decide solo durante un cambio.',
     step_buttons: 'Pulsanti',
     buttons_question: 'Quale dispositivo controlla ogni gruppo di tasti?',
     buttons_help:
@@ -2392,6 +2396,9 @@ const it: Catalog = {
     delay_ms: 'Attesa (ms)',
     switched_note:
       'Qui l’attività conta come avviata; i passi successivi vengono eseguiti in background.',
+    step_if: 'Passo {position}: condizione',
+    if_note:
+      'Qui l’Hub controlla un dispositivo, poi esegue una di due liste di passi. Puoi spostarla o eliminarla; l’app non può ancora modificarla.',
     step_up: 'Sposta su il passo {position}',
     step_down: 'Sposta giù il passo {position}',
     step_delete: 'Elimina il passo {position}',

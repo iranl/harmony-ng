@@ -342,6 +342,33 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('checks the steps in the branches of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const nested = { type: 'If', then: [commandStep('9', 'Play')], else: [] };
+    draft.startSequence = [
+      delayStep(),
+      { type: 'If', then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
+      { type: 'If', then: [commandStep('5', 'PowerToggle')] },
+    ];
+
+    expect(checkDraft(draft, devices)).toEqual([
+      {
+        level: 'error',
+        code: 'step_device_missing',
+        sequence: 'start',
+        step: 2,
+        command: 'Play',
+      },
+      {
+        level: 'warning',
+        code: 'step_device_outside',
+        sequence: 'start',
+        step: 3,
+        device: devices.find(({ id }) => id === '5')?.name,
+      },
+    ]);
+  });
+
   it('lets the Power Off steps name any device', () => {
     const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
     powerOff.startSequence = [commandStep('3', 'PowerOff')];

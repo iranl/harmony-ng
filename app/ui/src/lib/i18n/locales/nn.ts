@@ -115,6 +115,8 @@ const nn: Catalog = {
     command: 'Kommando',
     delay: 'Forseinking',
     deferred_badge: 'Utsett',
+    condition: 'Vilkår',
+    condition_row: 'Huben sjekkar ei eining og køyrer éi av to lister med steg',
     device_id: 'Eining {id}',
   },
   devices: {
@@ -2338,6 +2340,7 @@ const nn: Catalog = {
       'Ikkje noko svar frå huben: han kan framleis halde på å sende stega. «Test direkte» kjem tilbake når dei skulle vere ferdige.',
     test_incomplete:
       'Vel ein kommando for kvart steg for å teste dei: huben hoppar over eit steg utan kommando.',
+    test_condition: 'Steg med eit vilkår kan ikkje testast: Huben avgjer det berre under eit byte.',
     step_buttons: 'Knappar',
     buttons_question: 'Kva eining styrer kvar gruppe med tastar?',
     buttons_help:
@@ -2386,6 +2389,9 @@ const nn: Catalog = {
     wait_after: 'Vent etterpå (ms)',
     delay_ms: 'Vent (ms)',
     switched_note: 'Aktiviteten blir rekna som starta her; stega etter dette køyrer i bakgrunnen.',
+    step_if: 'Steg {position}: vilkår',
+    if_note:
+      'Her sjekkar Huben ei eining og køyrer deretter éi av to lister med steg. Du kan flytte eller slette det; appen kan ikkje redigere det enno.',
     step_up: 'Flytt steg {position} opp',
     step_down: 'Flytt steg {position} ned',
     step_delete: 'Slett steg {position}',

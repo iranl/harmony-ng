@@ -115,6 +115,8 @@ const de: Catalog = {
     command: 'Befehl',
     delay: 'Verzögerung',
     deferred_badge: 'Verzögert',
+    condition: 'Bedingung',
+    condition_row: 'Der Hub prüft ein Gerät und führt eine von zwei Schrittlisten aus',
     device_id: 'Gerät {id}',
   },
   devices: {
@@ -2377,6 +2379,8 @@ const de: Catalog = {
       'Keine Antwort vom Hub: Er sendet die Schritte vielleicht noch. „Live testen“ ist wieder verfügbar, sobald sie vorbei wären.',
     test_incomplete:
       'Wähle für jeden Schritt einen Befehl, um sie zu testen: Der Hub überspringt einen Schritt ohne Befehl.',
+    test_condition:
+      'Schritte mit einer Bedingung lassen sich nicht testen: Der Hub entscheidet sie nur bei einem Wechsel.',
     step_buttons: 'Tasten',
     buttons_question: 'Welches Gerät steuert jede Tastengruppe?',
     buttons_help:
@@ -2426,6 +2430,9 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    step_if: 'Schritt {position}: Bedingung',
+    if_note:
+      'Der Hub prüft hier ein Gerät und führt dann eine von zwei Schrittlisten aus. Du kannst sie verschieben oder löschen; bearbeiten kann die App sie noch nicht.',
     step_up: 'Schritt {position} nach oben',
     step_down: 'Schritt {position} nach unten',
     step_delete: 'Schritt {position} löschen',

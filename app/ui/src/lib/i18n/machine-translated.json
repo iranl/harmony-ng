@@ -2879,7 +2879,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "es": [
     "b25.typing",
@@ -5762,7 +5767,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "fr": [
     "b25.typing",
@@ -8646,7 +8656,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "it": [
     "b25.typing",
@@ -11529,7 +11544,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nl": [
     "b25.typing",
@@ -14413,7 +14433,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nb": [
     "b25.typing",
@@ -17392,7 +17417,12 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ],
   "nn": [
     "b25.typing",
@@ -20371,6 +20401,11 @@
     "ha_icons.saved",
     "ha_icons.reset_done",
     "ha_icons.save_failed",
-    "ha_icons.load_failed"
+    "ha_icons.load_failed",
+    "transition.condition",
+    "transition.condition_row",
+    "activity_editor.test_condition",
+    "activity_editor.step_if",
+    "activity_editor.if_note"
   ]
 }
