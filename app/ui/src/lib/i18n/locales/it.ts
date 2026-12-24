@@ -1634,7 +1634,9 @@ const it: Catalog = {
     night_end: 'Fine della notte',
     theme: 'Tema',
     theme_on_remote: 'Impostato sul telecomando',
-    theme_package: 'Un pacchetto: installalo prima sul telecomando in “Temi e app”.',
+    theme_package: 'Un pacchetto: se il telecomando non lo ha, installalo in “Temi e app”.',
+    theme_package_old:
+      'Non integrato: questo telecomando può usarlo solo se lo ha installato un aggiornamento precedente.',
     theme_classic: 'Classico',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',

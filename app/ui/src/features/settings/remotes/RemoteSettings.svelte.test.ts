@@ -124,10 +124,10 @@ describe('RemoteSettings, on the remotes’ page', () => {
     await userEvent.click(row(/Theme/));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('radio', { name: 'Dark' })).toHaveAccessibleDescription(
-      /install it on the remote under “Themes and apps”/,
+      /only if an older update installed it/,
     );
     expect(within(sheet).getByRole('radio', { name: 'Classic' })).not.toHaveAccessibleDescription(
-      /Themes and apps/,
+      /older update/,
     );
     await userEvent.click(within(sheet).getByRole('radio', { name: 'Classic' }));
     expect(row(/Theme/)).toHaveTextContent('Classic');

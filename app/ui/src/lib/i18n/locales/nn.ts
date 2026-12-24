@@ -1633,7 +1633,9 @@ const nn: Catalog = {
     night_end: 'Natta sluttar',
     theme: 'Tema',
     theme_on_remote: 'Valt på fjernkontrollen',
-    theme_package: 'Ein pakke: installer han først på fjernkontrollen under «Tema og appar».',
+    theme_package: 'Ein pakke: har ikkje fjernkontrollen han, installer han under «Tema og appar».',
+    theme_package_old:
+      'Ikkje innebygd: denne fjernkontrollen kan berre bruke det dersom ei eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
