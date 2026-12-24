@@ -100,7 +100,13 @@ int hw_device_command_never_ir(const char *target, int match_mode, const char *c
     return 1;
 }
 int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
-int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
+/* run inside a cancel, while it has let go of the queue lock (scenario 10) */
+static void (*s_in_cancel)(void);
+int hw_ir_cancel(uint8_t ports) {
+    (void)ports;
+    if (s_in_cancel) s_in_cancel();
+    return 0;
+}
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
 uint32_t hw_last_send_wait_ms(void) { return 0; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return -1; }
@@ -735,6 +741,9 @@ static unsigned long switches(void) {
     return n;
 }
 
+static int s_restart_in_cancel;
+static void restart_in_cancel(void) { s_restart_in_cancel = orch_restart_activity("A", 0, NULL, 0); }
+
 /* 10. restart */
 static void scenario_restart(void) {
     printf("[-] 10. a restart: the start sequence again, without a stop, and no switch\n");
@@ -768,6 +777,25 @@ static void scenario_restart(void) {
               strstr(preview, "av PowerOn") == NULL && strstr(preview, "tv PowerOn") != NULL,
           "a dry run lists the plan without the toggle");
     free(preview);
+
+    /* in the middle of a cancel a restart is busy, as Help is */
+    s_in_cancel = restart_in_cancel;
+    s_restart_in_cancel = 99;
+    orch_cancel();
+    s_in_cancel = NULL;
+    check(s_restart_in_cancel == -2, "a restart asked during a cancel: -2");
+    pump_until(idle_now, NULL, 3000);
+
+    /* a cancelled restart is no switch: asking for A afterwards sends nothing and counts nothing */
+    before = switches();
+    check(orch_restart_activity("A", 0, NULL, 0) == 0, "a second restart is accepted");
+    orch_cancel();
+    pump_until(idle_now, NULL, 3000);
+    rec_clear();
+    check(orch_switch_activity("A", 0, NULL, 0) == 0, "asking for A after the cancelled restart");
+    pump_until(idle_now, NULL, 3000);
+    check(count_prefix("send") == 0, "nothing goes out");
+    check(switches() == before, "and no switch is counted");
 }
 
 /* 11. power off while off */
@@ -809,6 +837,18 @@ static void scenario_off_resend(void) {
     check(count_prefix("send") == 0, "nothing is sent");
     check_seq("state", "state stopping -1 busy=1 sending=0 queued=null | state idle -1 busy=0 sending=0 queued=null",
               "the empty transition's events, as before");
+    check(switches() == before, "the switch count stays");
+
+    /* a cancelled re-send is no switch: the next one sends the power offs again */
+    s_resend_n = 3;
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "a re-send is accepted");
+    orch_cancel();
+    pump_until(idle_now, NULL, 3000);
+    rec_clear();
+    check(orch_power_off_ex(0, 1, NULL, 0) == 0, "asked again after the cancelled re-send");
+    pump_until(idle_now, NULL, 3000);
+    check(count_prefix("send tv/PowerOff") == 1 && count_prefix("send box/PowerOff") == 1,
+          "the power offs go out again");
     check(switches() == before, "the switch count stays");
 
     /* a power off from an activity is still a switch */

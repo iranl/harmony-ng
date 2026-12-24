@@ -2240,10 +2240,10 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   ```json
   {"ok": true, "success": true, "activity": "123456", "state": "starting"}
   ```
-  `"state": "starting"` means the restart was accepted, not the state it leaves: when every step
-  is left out (only toggles of devices whose state says `on`), nothing is sent and the state stays
-  `running`; when only steps after `Switched` are left, it never goes `starting`. Follow the real
-  state with the `activity_state` event (10.8) or 4.2.
+  `"state": "starting"` means the restart was accepted. The `Switched` marker always stays in the
+  plan, so the state goes `starting`, then `running` at the marker, also when every power toggle
+  was left out or only steps after `Switched` remain. Follow the real state with the
+  `activity_state` event (10.8) or 4.2.
 - **Not a switch**: the activity stays the current one, the switch count of 7.6 does not change
   (a remote's key layer stays on, as for Help, 4.11), no `/tmp/activity_target` is written and the
   remotes show no switch screen. The state goes `starting` with the steps and back to `running`
@@ -2263,7 +2263,7 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
   while the Hub is off). Nothing is queued.
 - **Error `500`**: `"Could not build the activity's commands"`.
 - WebSocket and MQTT: the `restart_activity` action (10.4a, 8.1), with the same fields and codes.
-- A touchscreen remote restarts the running activity with a second tap on its tile (docs/REMOTE.md,
+- A touchscreen remote restarts the running activity with a long press on its tile, then a tap (docs/REMOTE.md,
   docs/HARMONY_RF_PROTOCOL.md `RF_MSG_ACTIVITY_REQUEST`); the app's Remote tab has a Restart
   button with a confirmation.
 

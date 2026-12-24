@@ -54,6 +54,7 @@ typedef struct {
     unsigned input_revision; /* generated input commands only */
     int input_end;           /* final command carries the one-based destination */
     uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    uint8_t rerun;    /* a restart's or an Off re-send's step (#534): not a switch, as Help */
     /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
      * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
     uint8_t power_cmd;

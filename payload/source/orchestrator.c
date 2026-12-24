@@ -866,6 +866,16 @@ static int help_runs(void) {
     return help;
 }
 
+/* A restart or an Off re-send (#534) is being sent: like Help, not a switch. Queue lock. */
+static int rerun_runs(void) {
+    int rerun = 0;
+    for (size_t i = 0; i < g_queue_len && !rerun; i++) rerun = g_queue[i].rerun;
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len && !rerun; b++) rerun = g_bg_queue[b].step.rerun;
+    pthread_mutex_unlock(&g_bg_lock);
+    return rerun;
+}
+
 /* The steps end at once, whatever is being sent: the command that is going out is the last one.
  * The held keys are released here, or by the thread that sends when its send ends. What a transition
  * or a device-power job had switched stays known (g_left_act): the next switch sends no toggle twice. */
@@ -878,7 +888,7 @@ void orch_cancel(void) {
         if (!g_job_sent) job_power_failed();
         /* the activity did not change; nothing switched: nothing to remember */
         if (!g_left_act[0] && (g_warm_n || g_sender == SENDER_MACHINE)) left_set(g_current_act, 1);
-    } else if (help_runs()) {
+    } else if (help_runs() || rerun_runs()) {
         if (!g_left_act[0]) left_set(g_target_act, 1);
     } else if (orch_is_busy()) {
         left_set(g_target_act, 0);
@@ -2458,10 +2468,12 @@ static void problem_set(int kind, size_t i, const step_end_t *end) {
  * fails just ends: its activity goes on running. */
 static void transition_fail(size_t i, const step_end_t *end) {
     int help = help_runs();
-    HUB_LOG_WARN("Orch: %s to %s ends at step %zu '%s': %s", help ? "Help" : "the switch", g_target_act,
-                 i + 1, g_queue[i].description, end->reason[0] ? end->reason : "not sent");
+    int rerun = !help && rerun_runs(); /* a restart or an Off re-send: no switch either */
+    HUB_LOG_WARN("Orch: %s to %s ends at step %zu '%s': %s",
+                 help ? "Help" : rerun ? "the restart or re-send" : "the switch", g_target_act, i + 1,
+                 g_queue[i].description, end->reason[0] ? end->reason : "not sent");
     if (!help) problem_set(ORCH_PROBLEM_FAILED, i, end);
-    if (!help || !g_left_act[0]) left_set(g_target_act, help);
+    if (!(help || rerun) || !g_left_act[0]) left_set(g_target_act, help || rerun);
     int failed = g_failed_steps;
     early_steps_drop(); /* as after a cancel */
     main_track_clear();
@@ -3122,8 +3134,10 @@ static int power_off_resend_locked(void) {
     g_queued_act[0] = '\0';
     snprintf(g_target_act, sizeof(g_target_act), "%s", ORCH_POWEROFF_ID);
     pthread_mutex_unlock(&g_act_lock);
+    for (size_t k = 0; k < m; k++) (all ? all : steps)[k].rerun = 1;
     g_failed_steps = 0;
     g_stop_done = 0;
+    problem_clear(ORCH_PROBLEM_FAILED); /* an earlier re-send's problem: this one starts anew */
     early_steps_drop();
     orch_enqueue_steps(all ? all : steps, m);
     free(all);
@@ -3923,9 +3937,10 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
  * the device state shows off goes out. A discrete power on always goes out. */
 static int restart_keep_step(const struct ir_inventory *inv, const orch_step_t *s) {
     if (orch_step_power_on_kind(inv, s) != ORCH_POWER_TOGGLE) return 1;
-    char state[8];
-    orch_device_power_state(s->device_id, state, sizeof(state));
-    if (strcmp(state, "off") == 0) return 1;
+    /* as Help reads it: a state from before the Hub's own last command is unknown, not off */
+    device_view_t v;
+    device_state_view(s->device_id, &v);
+    if (v.known_source && v.power == 0) return 1;
     printf("[*] Orch: restart leaves out %s of device %s: a power toggle\n", s->command_name, s->device_id);
     return 0;
 }
@@ -3933,7 +3948,8 @@ static int restart_keep_step(const struct ir_inventory *inv, const orch_step_t *
 static int restart_activity_locked(const char *act_id, int dry_run, char *preview_json, size_t preview_len) {
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
-        if (orch_is_busy() || g_device_job[0]) return -2;
+        /* also in the middle of a cancel, which releases the queue lock while it stops the sends */
+        if (orch_is_busy() || g_device_job[0] || g_sender == SENDER_CANCEL) return -2;
         pthread_mutex_lock(&g_act_lock);
         int running = (strcmp(g_current_act, act_id) == 0);
         pthread_mutex_unlock(&g_act_lock);
@@ -3978,11 +3994,14 @@ static int restart_activity_locked(const char *act_id, int dry_run, char *previe
         size_t tail = all ? orch_take_pending_tail(all, ORCH_MAX_STEPS - m) : 0;
         if (all) memcpy(all + tail, main_steps, m * sizeof(orch_step_t));
         m += tail;
+        for (size_t k = 0; k < m; k++) (all ? all : main_steps)[k].rerun = 1;
+        for (size_t k = 0; k < b; k++) bg_steps[k].step.rerun = 1;
         pthread_mutex_lock(&g_act_lock);
         snprintf(g_target_act, sizeof(g_target_act), "%s", act_id);
         pthread_mutex_unlock(&g_act_lock);
         g_failed_steps = 0;
         g_stop_done = 0;
+        problem_clear(ORCH_PROBLEM_FAILED); /* an earlier restart's problem: this one starts anew */
         early_steps_drop();
         orch_enqueue_steps(all ? all : main_steps, m);
         orch_enqueue_bg_steps(bg_steps, b, m);

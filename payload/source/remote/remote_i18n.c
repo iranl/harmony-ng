@@ -583,7 +583,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Press again to resend Off", "Erneut druecken: Aus senden", "Appuyer encore: renvoyer Off", "Druk nogmaals: Uit opnieuw", "Pulsa de nuevo: reenviar Off", "Premi ancora: reinvia Off", "לחץ שוב לשליחת כיבוי חוזרת" },
     /* STR_SENDING_POWER_OFF_AGAIN */
     { "Sending power off again", "Sende Ausschalten erneut", "Renvoi de l'extinction", "Uitschakelen opnieuw", "Reenviando apagado", "Reinvio spegnimento", "שולח כיבוי שוב" },
-    /* STR_TAP_AGAIN_TO_RESTART: the running activity's tile, tapped (#534) */
+    /* STR_TAP_AGAIN_TO_RESTART: the running activity's tile, long pressed: a tap then restarts it (#534) */
     { "Tap again to restart", "Erneut tippen: Neustart", "Touchez encore: redemarrer", "Tik nogmaals: herstarten", "Toca de nuevo: reiniciar", "Tocca ancora: riavvia", "הקש שוב להפעלה מחדש" },
     /* STR_PRESS_AGAIN_TO_RESTART */
     { "Press again to restart", "Erneut druecken: Neustart", "Appuyer encore: redemarrer", "Druk nogmaals: herstarten", "Pulsa de nuevo: reiniciar", "Premi ancora: riavvia", "לחץ שוב להפעלה מחדש" },

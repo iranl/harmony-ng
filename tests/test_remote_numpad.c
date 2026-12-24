@@ -516,8 +516,8 @@ int main(void) {
     CHECK(g_current_view == VIEW_DEVICES, "an unknown start page (both bits): its commands");
     g_rf_activities[1].ui_flags = RF_ACT_START_NUMPAD | RF_ACT_FLAG_FAVORITES_ENABLED;
 
-    /* OK on the running activity in the activity list opens its first page too (a touch tap asks
-     * to restart it, below) */
+    /* OK on the running activity in the activity list opens its first page too (a long press on
+     * its tile, then a tap, restarts it, below) */
     int saved_list = g_activity_count;
     g_activity_count = 2;
     snprintf(g_activities[0].id, sizeof(g_activities[0].id), "%s", "40001");
@@ -557,7 +557,7 @@ int main(void) {
     request_activity_tap(1, false);
     CHECK(g_confirm_pending_idx == -1 && !g_is_switching_activity && g_current_view == VIEW_FAVORITES &&
               strcmp(g_notice_msg, "Restarting activity") == 0,
-          "the second tap restarts it: its first page, a notice, no switch screen");
+          "the tap after the long press restarts it: its first page, a notice, no switch screen");
     /* A switch confirm stays a switch when its activity starts from elsewhere meanwhile */
     {
         bool saved_confirm = g_confirm_activity;
