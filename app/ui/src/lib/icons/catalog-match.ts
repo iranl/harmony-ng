@@ -22,6 +22,14 @@ const BRAND_QUERIES: Partial<Readonly<Record<IconKeyword, readonly string[]>>> =
   netflix: ['netflix'],
 };
 
+/**
+ * Everyday words that are also some brand's, app's or channel's name ("Satellite", "Music", "Home"):
+ * alone they say what an item is or where it stands, not whose it is, so they are not searched.
+ */
+const NOT_BRANDS: ReadonlySet<string> = new Set(
+  'air amp box garage hifi home living matrix movies music play satellite smart video'.split(' '),
+);
+
 /** An item the match looks at: a device or an activity. */
 export interface MatchItem {
   name: string;
@@ -57,14 +65,19 @@ export function catalogQueries(item: MatchItem): string[] {
     item.name,
     item.name.trim().split(/\s+/)[0] ?? '',
   ];
-  return [...new Set(queries.map((query) => query.trim().toLowerCase()).filter(Boolean))];
+  return [...new Set(queries.map((query) => query.trim().toLowerCase()))].filter(
+    (query) => query && !NOT_BRANDS.has(plain(query)),
+  );
 }
 
 /** Brands first: a channel logo of the same name is the less likely picture of a device. */
 const SOURCE_ORDER: Readonly<Record<OnlineIconItem['source'], number>> = {
-  'simple-icons': 0,
-  'tv-logos': 1,
-  picons: 2,
+  extra: 0,
+  'simple-icons': 1,
+  'home-assistant': 2,
+  'dashboard-icons': 3,
+  'tv-logos': 4,
+  picons: 5,
 };
 
 /**

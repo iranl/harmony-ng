@@ -1,7 +1,25 @@
 import type { HubHttpClient } from '../services/http';
 import { fetchIconViaProxy } from '../services/customIcons';
 
-export type IconSourceId = 'simple-icons' | 'tv-logos' | 'picons';
+/** The catalog's sources, in the order they are read. */
+const SOURCES = [
+  'extra',
+  'simple-icons',
+  'home-assistant',
+  'dashboard-icons',
+  'tv-logos',
+  'picons',
+] as const;
+export type IconSourceId = (typeof SOURCES)[number];
+
+/** What a search looks through: one source, all of them, or those with brands (not channels). */
+export type IconSourceFilter = IconSourceId | 'brands' | 'all';
+
+function inSource(item: OnlineIconItem, filter: IconSourceFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'brands') return item.source !== 'tv-logos' && item.source !== 'picons';
+  return item.source === filter;
+}
 
 export interface OnlineIconItem {
   readonly source: IconSourceId;
@@ -33,7 +51,7 @@ export interface CatalogCacheInfo {
 }
 
 export interface SearchOnlineIconsOptions {
-  readonly source?: IconSourceId | 'all';
+  readonly source?: IconSourceFilter;
   readonly country?: string;
   readonly limit?: number;
 }
@@ -55,7 +73,7 @@ export const CATALOG_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const CACHE_DB_NAME = 'harmony-ng-icon-catalog';
 const CACHE_STORE_NAME = 'catalog';
-const CACHE_KEY_DATA = 'index_v1';
+const CACHE_KEY_DATA = 'index_v2';
 
 interface CachedCatalogRecord {
   fetchedAt: number;
@@ -142,11 +160,7 @@ function resolveIndexUrl(url: string, base: string): string {
   return `${base}/${clean}`;
 }
 
-function normalizeSourceItems(
-  source: IconSourceId,
-  raw: unknown,
-  base: string,
-): OnlineIconItem[] {
+function normalizeSourceItems(source: IconSourceId, raw: unknown, base: string): OnlineIconItem[] {
   if (!Array.isArray(raw)) return [];
   const items: OnlineIconItem[] = [];
   for (const entry of raw) {
@@ -210,10 +224,9 @@ export async function loadOnlineCatalog(
 
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   const { base, manifest } = await readManifest(doFetch, options.signal);
-  const sources: IconSourceId[] = ['simple-icons', 'tv-logos', 'picons'];
   const allItems: OnlineIconItem[] = [];
 
-  for (const source of sources) {
+  for (const source of SOURCES) {
     const meta = manifest.sources?.[source];
     if (!meta?.indexUrl) continue;
     const res = await doFetch(resolveIndexUrl(meta.indexUrl, base), { signal: options.signal });
@@ -234,11 +247,11 @@ export async function loadOnlineCatalog(
 /** Extracts sorted unique country codes from the loaded catalog items. */
 export function listCatalogCountries(
   items: readonly OnlineIconItem[],
-  source: IconSourceId | 'all' = 'all',
+  source: IconSourceFilter = 'all',
 ): string[] {
   const set = new Set<string>();
   for (const item of items) {
-    if (source !== 'all' && item.source !== source) continue;
+    if (!inSource(item, source)) continue;
     if (item.country) set.add(item.country);
   }
   return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -257,7 +270,7 @@ export function searchOnlineIcons(
 
   const matches: Array<{ item: OnlineIconItem; score: number }> = [];
   for (const item of items) {
-    if (source !== 'all' && item.source !== source) continue;
+    if (!inSource(item, source)) continue;
     if (country && item.country !== country) continue;
 
     if (!needle) {

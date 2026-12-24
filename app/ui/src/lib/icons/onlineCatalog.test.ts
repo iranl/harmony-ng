@@ -49,6 +49,10 @@ describe('onlineCatalog', () => {
     expect(searchOnlineIcons(sampleItems, '', { source: 'tv-logos' }).map((i) => i.id)).toEqual([
       'gb/bbc-one',
     ]);
+    expect(searchOnlineIcons(sampleItems, '', { source: 'brands' }).map((i) => i.id)).toEqual([
+      'netflix',
+      'sony',
+    ]);
     expect(searchOnlineIcons(sampleItems, '', { country: 'us' }).map((i) => i.id)).toEqual(['hbo']);
     expect(listCatalogCountries(sampleItems)).toEqual(['gb', 'us']);
   });
@@ -67,10 +71,21 @@ describe('onlineCatalog', () => {
                 license: 'CC0-1.0',
                 attributionUrl: 'https://simpleicons.org',
               },
+              extra: {
+                count: 1,
+                indexUrl: 'extra.json',
+                license: 'Upstream trademarks',
+                attributionUrl: '',
+              },
             },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
+      }
+      if (url.endsWith('/extra.json')) {
+        return Response.json([
+          { id: 'nintendo', name: 'Nintendo', url: 'https://example.com/nintendo.svg' },
+        ]);
       }
       if (url.endsWith('/simple-icons.json')) {
         return new Response(
@@ -89,6 +104,15 @@ describe('onlineCatalog', () => {
     });
     expect(result.manifest.version).toBe('2026-12-20');
     expect(result.items).toEqual([
+      {
+        source: 'extra',
+        id: 'nintendo',
+        name: 'Nintendo',
+        url: 'https://example.com/nintendo.svg',
+        hex: undefined,
+        country: undefined,
+        aliases: undefined,
+      },
       {
         source: 'simple-icons',
         id: 'netflix',

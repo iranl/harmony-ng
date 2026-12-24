@@ -132,6 +132,21 @@ export function analyzeIsDarkSilhouette(
   return colorful / visible < 0.12 && dark / visible > 0.7;
 }
 
+/** Whether an image is a dark logo without colour, which a dark screen would hide. */
+export function isDarkSilhouette(img: HTMLImageElement): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, 64, 64);
+    return analyzeIsDarkSilhouette(ctx, 64, 64);
+  } catch {
+    return false; // The canvas cannot be read back.
+  }
+}
+
 /** Loads an image element from a `data:` URL. */
 export function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

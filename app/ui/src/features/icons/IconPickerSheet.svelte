@@ -11,8 +11,8 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import {
-    analyzeIsDarkSilhouette,
     blobToDataUrl,
+    isDarkSilhouette,
     loadImageElement,
     renderIconToPng,
     sanitizeIconName,
@@ -25,7 +25,7 @@
     listCatalogCountries,
     loadOnlineCatalog,
     searchOnlineIcons,
-    type IconSourceId,
+    type IconSourceFilter,
     type OnlineIconItem,
   } from '../../lib/icons/onlineCatalog';
   import { appHubHttp, appSession } from '../../lib/services/app-hub';
@@ -72,7 +72,7 @@
   let onlineError = $state('');
   let catalogItems = $state<OnlineIconItem[]>([]);
   let searchQuery = $state('');
-  let selectedSource = $state<IconSourceId | 'all'>('all');
+  let selectedSource = $state<IconSourceFilter>('all');
   let selectedCountry = $state('');
   let loadingOnlineItemId = $state<string | null>(null);
 
@@ -175,20 +175,7 @@
     }
 
     // Auto-suggest white silhouette for dark monochrome images.
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 64;
-      canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, 64, 64);
-        renderMode = analyzeIsDarkSilhouette(ctx, 64, 64) ? 'white' : 'original';
-        return;
-      }
-    } catch {
-      // Ignore canvas readback failures.
-    }
-    renderMode = 'original';
+    renderMode = isDarkSilhouette(img) ? 'white' : 'original';
   }
 
   async function handleFileChange(event: Event): Promise<void> {
@@ -411,9 +398,9 @@
             <Chip
               variant="filter"
               label={t('icons.source_brands')}
-              selected={selectedSource === 'simple-icons'}
+              selected={selectedSource === 'brands'}
               onchange={() => {
-                selectedSource = 'simple-icons';
+                selectedSource = 'brands';
                 selectedCountry = '';
               }}
             />

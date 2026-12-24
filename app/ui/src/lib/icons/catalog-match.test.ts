@@ -19,6 +19,12 @@ const catalog: OnlineIconItem[] = [
   entry('simple-icons', 'netflix', 'Netflix'),
   entry('simple-icons', 'denon', 'Denon', ['Denon Electronics']),
   entry('simple-icons', 'samsungpay', 'Samsung Pay'),
+  entry('dashboard-icons', 'jvc', 'JVC'),
+  entry('home-assistant', 'jvc', 'JVC'),
+  entry('extra', 'jvc', 'JVC'),
+  entry('dashboard-icons', 'nintendo-switch', 'Nintendo Switch'),
+  entry('dashboard-icons', 'music', 'Music'),
+  entry('picons', 'living', 'Living'),
 ];
 
 describe('hasOwnPicture', () => {
@@ -36,9 +42,7 @@ describe('hasOwnPicture', () => {
 
 describe('catalogMatch', () => {
   it('finds the brand of a keyword, a logo before a channel of that name', () => {
-    expect(catalogMatch({ name: 'Game console', icon: 'ps.png' }, catalog)?.id).toBe(
-      'playstation',
-    );
+    expect(catalogMatch({ name: 'Game console', icon: 'ps.png' }, catalog)?.id).toBe('playstation');
     expect(catalogMatch({ name: 'Living room', icon: 'xbox' }, catalog)?.id).toBe('xbox');
     expect(catalogMatch({ name: 'SHIELD', icon: 'shield.png' }, catalog)?.id).toBe('nvidia');
   });
@@ -51,6 +55,19 @@ describe('catalogMatch', () => {
     expect(catalogMatch({ name: 'Play Station' }, catalog)?.id).toBe('playstation');
     expect(catalogMatch({ name: 'Samsung' }, catalog)).toBeNull();
     expect(catalogMatch({ name: 'TV' }, catalog)).toBeNull();
+  });
+
+  it('prefers the hand-written entry, and finds what Simple Icons lacks', () => {
+    expect(catalogMatch({ name: 'JVC DLA-X30' }, catalog)?.source).toBe('extra');
+    expect(catalogMatch({ name: 'Console', icon: 'switch.png' }, catalog)?.id).toBe(
+      'nintendo-switch',
+    );
+  });
+
+  it('does not take an everyday word for a brand', () => {
+    expect(catalogMatch({ name: 'Music' }, catalog)).toBeNull();
+    expect(catalogMatch({ name: 'Living Room' }, catalog)).toBeNull();
+    expect(catalogMatch({ name: 'Music JVC', manufacturer: 'JVC' }, catalog)?.id).toBe('jvc');
   });
 
   it('leaves an item with a picture of its own', () => {

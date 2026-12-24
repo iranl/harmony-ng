@@ -2,6 +2,7 @@ import type { HubHttpClient } from '../services/http';
 import { uploadCustomIcon } from '../services/customIcons';
 import {
   blobToDataUrl,
+  isDarkSilhouette,
   loadImageElement,
   renderIconToPng,
   svgTextToDataUrl,
@@ -10,8 +11,8 @@ import { fetchIconAssetBlob, type OnlineIconItem } from './onlineCatalog';
 
 /**
  * Reads a catalog image and makes the PNG the Hub keeps (issue #1115), as the icon picker does:
- * a brand logo (Simple Icons) in its brand colour, the others as they are, scaled down to the
- * Hub's byte limit. Only the image read goes out: the app ships no pictures of its own.
+ * a brand logo (Simple Icons) in its brand colour, a dark logo without colour in white, the others
+ * as they are, scaled down to the Hub's byte limit. Only the image read goes out: the app ships no pictures of its own.
  */
 export async function catalogPicture(
   entry: OnlineIconItem,
@@ -27,7 +28,7 @@ export async function catalogPicture(
   const image = await loadImageElement(source);
   const brand = entry.source === 'simple-icons' && entry.hex !== undefined;
   return renderIconToPng(image, {
-    mode: brand ? 'brand' : 'original',
+    mode: brand ? 'brand' : isDarkSilhouette(image) ? 'white' : 'original',
     tintHex: entry.hex,
     maxBytes: options.maxBytes,
   }).dataUrl;
