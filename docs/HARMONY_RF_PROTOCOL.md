@@ -271,7 +271,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute, input, and a light's white and colour (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 | `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
 | `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
@@ -364,6 +364,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
     `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
     `GET /api/rf/status`.
+  - `0x08` (`RF_CAP9_HA_LIGHT_COLOR`): knows the state fields `color_temp` and `hue` of
+    `RF_MSG_HA_DEVICE`. The Hub sends them to every remote with `RF_CAP_HA_DEVICES`; an older one
+    keeps them as `0`, so the bit makes the Hub push again after its update (below).
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -850,11 +853,12 @@ frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) s
 - `payload[16..24]`: The state field each command shows (docs/API.md 12.2, `stateField`), 3 bits
   per command: the command `first + i` in the bits `3 * i` to `3 * i + 2` of the 9 bytes read as
   one little-endian number. `0` none, `1` `power`, `2` `muted`, `3` `level`, `4` `volume`, `5`
-  `input`; a remote takes another value as `0`. The values come in `RF_MSG_HA_STATE`. The Hub
-  fills in 12.2's defaults (`power` for a `switch`, `level` for a `slider`) and sends only the
-  pairs a remote can draw, `0` for every other command:
+  `input`, `6` `color_temp`, `7` `hue`; a remote that does not know a value takes it as `0`. The
+  values come in `RF_MSG_HA_STATE`. The Hub fills in 12.2's defaults (`power` for a `switch`,
+  `level` for a `slider`) and sends only the pairs a remote can draw, `0` for every other command:
   - `1` and `2` for a `button` or a `switch`;
-  - `3` and `4` for a `slider`;
+  - `3`, `4`, `6` and `7` for a `slider` (`6` and `7`: a light's white and colour. A remote from
+    before them draws a plain slider without a state, which still sends);
   - `5` for the device's input `select` (12.2: the first exported `select` of class `input`, or,
     without a class, with `stateField` `input`), also when it has no `stateField`. Another
     `select` with `stateField` `input` gets `0`: the state's `input` is not one of its options.
@@ -1008,6 +1012,12 @@ while the volume is not known. A tap sends nothing. From a key:
   a light that is on and reports no level;
 - a slider whose state field is `volume` sends the value shown `+ 50`, at most `1000`, and nothing
   at `1000` or while the volume is not known, so a key never jumps to full volume or to silence;
+- a slider whose state field is `hue` sends the next of twelve steps round the circle, `0` after the
+  last one. A light that cannot show every colour may answer with another one: while it shows that
+  answer the next step counts from the value sent, else the key would send the same step again;
+- a slider whose state field is `color_temp` sends `0` already from `980` on, since the coldest
+  comes back a little off. It and one whose state field is `hue` send `0`, the light's warmest
+  white or red, when no value is shown and none was sent;
 - a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the
   last one it sent when none is known.
 
@@ -1015,16 +1025,22 @@ For up to 6 s after it sends a value the remote keeps showing it, also when a `R
 with another value comes: that frame may have left before Home Assistant applied the value. It then
 shows the last value it got. A frame with the value sent ends the wait; for a slider a value at most
 `10` away counts as the one sent, since it comes back rounded (a light keeps its brightness in steps
-of 1/255, a cover or a fan in whole percents). The new state usually takes
-2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md 13.4), and the Hub sends at most one
-event a second for a device.
+of 1/255, a cover or a fan in whole percents), and for `color_temp` and `hue` one at most `20` away (a
+light keeps its white in whole mireds; `hue` round the circle, so `990` is `10` away from `0`). A
+light shows either its white or its colour: a value sent for one ends a resend of the other, also
+when only the ACK of that one is missing, and the other's slider shows no value while the one sent
+is held. The new state usually takes 2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md
+13.4), and the Hub sends at most one event a second for a device.
 
 The icons and flags of `RF_MSG_DEVICE_CMD_ICONS` hold on these pages too. With **Confirm** the first
 press only asks on the row and the second one, within 4 s, sends: a slider or a `select` stepped
 with a key keeps the value asked for, which a tap on the slider or `OK` then sends (another drag
 sends the value it ends at); in the list of a `select`'s options each option asks for itself. A
 button or a switch shows its icon, alone with **Icon only**; a slider and a `select` show their name
-and value, without an icon.
+and value, without an icon. `remote_ui` draws the slider of a light's white or colour as a band of
+the colours it can take, with the one chosen in the knob. Left of the band stand the white's kelvin
+(from the range in `RF_MSG_HA_STATE`, to the next 10 within it), or the command's name when it is not known,
+and `RGB` for the colour.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,
@@ -1045,11 +1061,21 @@ Home Assistant reports it (docs/API.md 13.4; read with `GET /api/device-state`, 
   (docs/API.md 13.4, `input`), as `RF_MSG_HA_VALUE` sends it. `0xFF` none: no input reported, a
   device with no input `select`, one whose options were left out (`RF_MSG_HA_TEXT`), or a page
   that changed since the push (above).
-- `payload[12..24]`: `0` for now (no remote may read them).
+- `payload[12..13]`: `color_temp`, a light's white in thousandths, as `level`: `0` its warmest,
+  `1000` its coldest; `0xFFFF` none.
+- `payload[14..15]`: `hue`, a light's colour in thousandths of the circle, as `level`; `0xFFFF`
+  none.
+- `payload[16..19]`: The range of its white in kelvin (docs/API.md 12.2, `range`), two 16-bit
+  little-endian numbers, the warmest first; `0` and `0` none. Also sent while the light shows a
+  colour or is off. At most one of `color_temp` and `hue` has a value: a remote takes a frame with
+  both (zeros from a Hub that does not know them) as neither.
+- `payload[20..24]`: `0` for now (no remote may read them).
+
+A Hub that sends state fields `6` and `7` fills `payload[12..19]`; an older one sends `0` there.
 
 On each command the remote shows the field its `stateField` names (`RF_MSG_HA_DEVICE`,
-`payload[16..24]`): `level` or `volume` on a slider, `power` or `muted` on a button or a switch,
-`input` on a `select`. A command with field `0` shows no state. A field shows whenever the device
+`payload[16..24]`): `level`, `volume`, `color_temp` or `hue` on a slider, `power` or `muted` on a
+button or a switch, `input` on a `select`. A command with field `0` shows no state. A field shows whenever the device
 is available and the field is known, whatever `power` is: a cover reports `power` `unknown` and its position in
 `level`. `power` `off` makes a `level` slider show `0`. A device that is not available shows no
 value. The remote keeps a value until the next frame or the value it sends itself. `remote_ui`
@@ -1066,14 +1092,14 @@ first. A slot gets neither while a push, an RF OTA or a blob transfer (below: th
 plugin) runs: they stay pending and go after it.
 
 The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
-page changes), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
+page changes, or another `range`), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
 again after a `RF_MSG_VERSION_REPORT` with the Hub's config version (`remote_ui` started and has
 none). Only the devices the remote's last push carried get one: a device exported since waits for
 the next push. Before its first push since `hub_rf` started a remote gets every device's. A remote
 that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
 `hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
 [{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
-"input": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
+"input": null, "color_temp": null, "hue": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
 (after its start, or some seconds after a post that failed) the first post also has `"all"`, the
 ids of all of them (`{"all": ["11", "13"], "devices": [...]}`): `hub_rf` drops the devices it does
 not name.

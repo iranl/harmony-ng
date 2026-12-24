@@ -171,7 +171,7 @@
 #define RF_MSG_HA_BRIDGE           0x3C  /* Hub -> Remote: payload[0] 1 the bridge is connected, 0 not (ACK'd) */
 #define RF_MSG_HA_VALUE            0x3D  /* Remote -> Hub: a slider or select value from a device page (ACK'd) */
 #define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
-#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume: none known */
+#define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume, [12..13] white, [14..15] hue: none known */
 #define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
 #define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11]: no option of the input select */
 
@@ -205,6 +205,8 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_HA_FIELD_LEVEL          3
 #define RF_HA_FIELD_VOLUME         4
 #define RF_HA_FIELD_INPUT          5
+#define RF_HA_FIELD_COLOR_TEMP     6     /* a light's white, warmest to coldest */
+#define RF_HA_FIELD_HUE            7     /* a light's colour, 0 to 360 degrees */
 #define RF_HA_TEXT_GROUP           0
 #define RF_HA_TEXT_AREA            1
 #define RF_HA_TEXT_LABEL           2
@@ -527,6 +529,9 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+/* 0x02 and 0x04 are asked for by #993 and #1089 */
+#define RF_CAP9_HA_LIGHT_COLOR     0x08  /* knows the state fields color_temp and hue (5.3): an update to it
+                                            brings a push, an older remote kept them as 0 */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

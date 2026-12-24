@@ -473,6 +473,10 @@ export interface DeviceStateEntry {
   app?: string | null;
   /** 0 to 1: brightness, position or speed. */
   level?: number | null;
+  /** 0 to 1: a light's white, warmest to coldest (docs/API.md 13.4, capability `ha_light_color`). */
+  color_temp?: number | null;
+  /** 0 to 1: a light's colour, 0 to 360 degrees. */
+  hue?: number | null;
   /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
   title?: string | null;
   artist?: string | null;

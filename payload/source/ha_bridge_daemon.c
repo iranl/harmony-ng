@@ -179,7 +179,8 @@ static int hab_rf_wants(const cJSON *it) {
 /* A device of GET /api/device-state's list, or of a device_state event, with the fields of
  * RF_MSG_HA_STATE. NULL for another device. */
 static cJSON *hab_rf_entry(const cJSON *it) {
-    static const char *const fields[] = { "device", "available", "power", "level", "volume", "muted", "input", "removed" };
+    static const char *const fields[] = { "device", "available", "power", "level", "volume", "muted", "input",
+                                          "color_temp", "hue", "removed" };
     cJSON *o = hab_rf_wants(it) ? cJSON_CreateObject() : NULL;
     for (size_t i = 0; o && i < sizeof(fields) / sizeof(fields[0]); i++) {
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(it, fields[i]);

@@ -47,7 +47,12 @@ static int s_option_count;
 typedef struct {
     int8_t power, muted;
     int16_t level, volume, input;
+    int16_t color_temp, hue;              /* a light's white and colour: at most one is known */
+    uint16_t kelvin[2];                   /* its white's range, warmest first; 0 none */
 } ha_state_t;
+
+static const ha_state_t STATE_UNKNOWN = { .power = -1, .muted = -1, .level = -1, .volume = -1, .input = -1,
+                                          .color_temp = -1, .hue = -1 };
 
 #define ROUNDING 10 /* thousandths a slider's value may be off when it comes back (sent_came_back()) */
 
@@ -76,11 +81,14 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static ha_state_t s_states[MAX_RF_DEVICES];
 static ha_sent_t s_sent[SENT_MAX];
 static int16_t s_last_sent[MAX_RF_DEVICES][HA_CMDS_MAX]; /* -1 none */
+/* The colour a light went to for the last one sent, when it is another: it cannot show every one */
+static int16_t s_hue_answer[MAX_RF_DEVICES];             /* -1 none */
 
 volatile int g_ha_bridge = -1;
 
 static void forget_state_locked(int dev) {
-    s_states[dev] = (ha_state_t){ -1, -1, -1, -1, -1 };
+    s_states[dev] = STATE_UNKNOWN;
+    s_hue_answer[dev] = -1;
     for (int c = 0; c < HA_CMDS_MAX; c++) s_last_sent[dev][c] = -1;
     for (int i = 0; i < SENT_MAX; i++)
         if (s_sent[i].used && s_sent[i].dev == dev) s_sent[i].used = false;
@@ -106,10 +114,10 @@ void remote_ha_device_frame(const uint8_t *p) {
         uint8_t b = p[3 + i / 2];
         int bit = 3 * i;
         unsigned two = p[16 + bit / 8] | (bit / 8 < 8 ? p[17 + bit / 8] << 8 : 0);
-        uint8_t field = (uint8_t)((two >> (bit % 8)) & 7);
+        uint8_t field = (uint8_t)((two >> (bit % 8)) & 7); /* RF_HA_FIELD_*: all 8 are known */
         /* a kind this remote does not know is shown and not sent (5.3): kept as is */
         d->kinds[first + i] = (uint8_t)(i % 2 ? b >> 4 : b & 0x0F);
-        d->fields[first + i] = field > RF_HA_FIELD_INPUT ? RF_HA_FIELD_NONE : field;
+        d->fields[first + i] = field;
         if (first + i >= d->n) d->n = first + i + 1;
     }
 }
@@ -196,8 +204,21 @@ static int field_value_locked(int dev, int cmd_idx) {
         case RF_HA_FIELD_LEVEL:  return st->power == 0 ? 0 : st->level;
         case RF_HA_FIELD_VOLUME: return st->volume;
         case RF_HA_FIELD_INPUT:  return st->input;
+        case RF_HA_FIELD_COLOR_TEMP: return st->color_temp;
+        case RF_HA_FIELD_HUE:    return st->hue;
         default:                 return -1;
     }
+}
+
+/* A light shows either its white or its colour: one sent ends the other */
+static bool is_color(uint8_t field) {
+    return field == RF_HA_FIELD_COLOR_TEMP || field == RF_HA_FIELD_HUE;
+}
+
+/* Between two hues, the shorter way round the circle */
+static int hue_distance(int a, int b) {
+    int off = abs(a - b);
+    return off > RF_HA_SLIDER_SCALE / 2 ? RF_HA_SLIDER_SCALE - off : off;
 }
 
 static int16_t thousandths(const uint8_t *p) {
@@ -208,7 +229,11 @@ static int16_t thousandths(const uint8_t *p) {
 /* v is the value sent, as the state tells it. A slider's comes back rounded: the integration sends
  * whole percents, and a light keeps its brightness in steps of 1/255. */
 static bool sent_came_back(const ha_sent_t *e, int v) {
-    return e->kind == RF_HA_KIND_SLIDER ? v >= 0 && abs(v - e->value) <= ROUNDING : v == e->value;
+    if (e->kind != RF_HA_KIND_SLIDER) return v == e->value;
+    if (v < 0) return false;
+    uint8_t field = s_devs[e->dev].fields[e->cmd];
+    int off = field == RF_HA_FIELD_HUE ? hue_distance(v, e->value) : abs(v - e->value);
+    return off <= (is_color(field) ? HA_COLOR_ROUNDING : ROUNDING);
 }
 
 void remote_ha_state_frame(const uint8_t *p) {
@@ -218,13 +243,19 @@ void remote_ha_state_frame(const uint8_t *p) {
     for (int i = 0; i < g_rf_device_count && dev < 0; i++)
         if (s_devs[i].is_ha && strncmp(g_rf_devices[i].id, id, 4) == 0 && strlen(g_rf_devices[i].id) <= 4) dev = i;
     if (dev < 0) return; /* not a Home Assistant device of this remote's push */
-    ha_state_t st = { -1, -1, -1, -1, -1 };
+    ha_state_t st = STATE_UNKNOWN;
     if (p[4] & 1) {
         st.power = p[5] > 1 ? -1 : (int8_t)p[5];
         st.level = thousandths(&p[6]);
         st.volume = thousandths(&p[8]);
         st.muted = p[10] > 1 ? -1 : (int8_t)p[10];
         st.input = p[11] == RF_HA_INPUT_NONE ? -1 : p[11];
+        st.color_temp = thousandths(&p[12]);
+        st.hue = thousandths(&p[14]);
+        /* never both (5.3): zeros from a Hub that does not know them */
+        if (st.color_temp >= 0 && st.hue >= 0) st.color_temp = st.hue = -1;
+        st.kelvin[0] = (uint16_t)(p[16] | (p[17] << 8));
+        st.kelvin[1] = (uint16_t)(p[18] | (p[19] << 8));
     }
     pthread_mutex_lock(&s_lock);
     s_states[dev] = st;
@@ -314,8 +345,21 @@ static ha_sent_t *sent_locked(int dev, int cmd_idx) {
 
 /* A field belongs to one kind of command; another pair (a Hub that errs) shows nothing */
 static bool field_fits(uint8_t kind, uint8_t field) {
-    return (kind == RF_HA_KIND_SLIDER && (field == RF_HA_FIELD_LEVEL || field == RF_HA_FIELD_VOLUME)) ||
+    return (kind == RF_HA_KIND_SLIDER && (field == RF_HA_FIELD_LEVEL || field == RF_HA_FIELD_VOLUME ||
+                                          is_color(field))) ||
            (kind == RF_HA_KIND_SELECT && field == RF_HA_FIELD_INPUT);
+}
+
+/* A value sent for the light's other one of white and colour than cmd_idx */
+static bool other_color(const ha_sent_t *e, int dev, int cmd_idx) {
+    return e->used && e->dev == dev && e->cmd != cmd_idx && is_color(s_devs[dev].fields[e->cmd]);
+}
+
+/* One of those is held: the state does not have it yet */
+static bool other_color_held_locked(int dev, int cmd_idx) {
+    for (int i = 0; i < SENT_MAX; i++)
+        if (!s_sent[i].confirmed && other_color(&s_sent[i], dev, cmd_idx)) return true;
+    return false;
 }
 
 int remote_ha_value(int dev, int cmd_idx) {
@@ -324,15 +368,37 @@ int remote_ha_value(int dev, int cmd_idx) {
     pthread_mutex_lock(&s_lock);
     const ha_sent_t *e = sent_locked(dev, cmd_idx);
     int v = e && !e->confirmed ? e->value : (field_fits(kind, field) ? field_value_locked(dev, cmd_idx) : -1);
+    if (is_color(field) && other_color_held_locked(dev, cmd_idx)) v = -1; /* until the state says so too */
+    if (field == RF_HA_FIELD_HUE && v >= 0) {
+        /* the red is at both ends: the knob stays at the one it was sent to */
+        int sent = s_last_sent[dev][cmd_idx];
+        if (sent >= 0 && abs(v - sent) > RF_HA_SLIDER_SCALE / 2 && hue_distance(v, sent) <= HA_COLOR_ROUNDING) v = sent;
+    }
     pthread_mutex_unlock(&s_lock);
     return v;
 }
 
+int remote_ha_kelvin(int dev, int value) {
+    if (!remote_ha_is_device(dev) || value < 0) return -1;
+    pthread_mutex_lock(&s_lock);
+    int lo = s_states[dev].kelvin[0], hi = s_states[dev].kelvin[1];
+    pthread_mutex_unlock(&s_lock);
+    if (lo <= 0 || hi <= lo) return -1;
+    int k = lo + (int)((long)(hi - lo) * value / RF_HA_SLIDER_SCALE);
+    k = (k + 5) / 10 * 10; /* a light's own steps are coarser */
+    return k < lo ? lo : k > hi ? hi : k;
+}
+
 int remote_ha_key_base(int dev, int cmd_idx) {
     int v = remote_ha_value(dev, cmd_idx);
-    if (v >= 0 || !remote_ha_is_device(dev) || cmd_idx < 0 || cmd_idx >= HA_CMDS_MAX) return v;
+    if (!remote_ha_is_device(dev) || cmd_idx < 0 || cmd_idx >= HA_CMDS_MAX) return v;
     pthread_mutex_lock(&s_lock);
-    v = s_last_sent[dev][cmd_idx];
+    /* a light that went to another colour than the one sent goes on from that one: from its own, a
+     * step that it answers with the same colour again would never end */
+    bool answer = v >= 0 && remote_ha_field(dev, cmd_idx) == RF_HA_FIELD_HUE && s_hue_answer[dev] >= 0 &&
+                  s_last_sent[dev][cmd_idx] >= 0 && !sent_locked(dev, cmd_idx) &&
+                  hue_distance(v, s_hue_answer[dev]) <= HA_COLOR_ROUNDING;
+    if (v < 0 || answer) v = s_last_sent[dev][cmd_idx];
     pthread_mutex_unlock(&s_lock);
     return v;
 }
@@ -362,11 +428,24 @@ static uint8_t next_seq_locked(void) {
     return seq;
 }
 
+/* The value did not reach Home Assistant: the command shows what the Hub last told again */
+static void not_sent_locked(ha_sent_t *e) {
+    s_last_sent[e->dev][e->cmd] = e->prev;
+    e->used = false;
+}
+
 bool remote_ha_send_value(int dev, int cmd_idx, const char *label, uint8_t kind, unsigned value) {
     if (!remote_ha_is_device(dev) || cmd_idx < 0 || cmd_idx >= HA_CMDS_MAX || g_rf_fd < 0) return false;
     if (kind != RF_HA_KIND_SLIDER && kind != RF_HA_KIND_SELECT) return false;
     if (kind == RF_HA_KIND_SLIDER && value > RF_HA_SLIDER_SCALE) value = RF_HA_SLIDER_SCALE;
     pthread_mutex_lock(&s_lock);
+    uint8_t seq = next_seq_locked(); /* before a value goes: its ACK may still come */
+    for (int i = 0; i < SENT_MAX && is_color(s_devs[dev].fields[cmd_idx]); i++) {
+        ha_sent_t *o = &s_sent[i]; /* the last one asked for wins: the other is not sent again */
+        if (!other_color(o, dev, cmd_idx)) continue;
+        if (o->in_flight && !o->confirmed) not_sent_locked(o);
+        o->used = false;
+    }
     ha_sent_t *e = sent_locked(dev, cmd_idx);
     /* a value still waiting was never known to be sent: the one before it stays the way back */
     int16_t prev = e && e->in_flight ? e->prev : s_last_sent[dev][cmd_idx];
@@ -378,7 +457,6 @@ bool remote_ha_send_value(int dev, int cmd_idx, const char *label, uint8_t kind,
         pthread_mutex_unlock(&s_lock);
         return false;
     }
-    uint8_t seq = next_seq_locked();
     memset(e, 0, sizeof(*e));
     e->used = e->in_flight = true;
     e->dev = (uint8_t)dev;
@@ -397,12 +475,6 @@ bool remote_ha_send_value(int dev, int cmd_idx, const char *label, uint8_t kind,
     rf_send_frame(&f);
     printf("[*] RF TX HA_VALUE: dev=%s idx=%d kind=%u value=%u\n", g_rf_devices[dev].id, cmd_idx, kind, value);
     return true;
-}
-
-/* The value did not reach Home Assistant: the command shows what the Hub last told again */
-static void not_sent_locked(ha_sent_t *e) {
-    s_last_sent[e->dev][e->cmd] = e->prev;
-    e->used = false;
 }
 
 void remote_ha_note_ack(uint8_t seq, uint8_t status) {
@@ -453,6 +525,7 @@ void remote_ha_tick(uint64_t now_ms) {
             }
         } else if (e->used && !e->in_flight && age >= HOLD_MS) {
             e->used = false;
+            if (s_devs[e->dev].fields[e->cmd] == RF_HA_FIELD_HUE) s_hue_answer[e->dev] = s_states[e->dev].hue;
             g_screen_dirty = true;
         }
         pthread_mutex_unlock(&s_lock);
@@ -525,7 +598,7 @@ void remote_ha_load(const cJSON *d, int dev) {
     int nf = 0;
     cJSON_ArrayForEach(k, cJSON_GetObjectItemCaseSensitive(ha, "fields")) {
         if (nf >= hd->n) break;
-        hd->fields[nf++] = cJSON_IsNumber(k) && k->valueint >= 0 && k->valueint <= RF_HA_FIELD_INPUT
+        hd->fields[nf++] = cJSON_IsNumber(k) && k->valueint >= 0 && k->valueint <= RF_HA_FIELD_HUE
                                ? (uint8_t)k->valueint : RF_HA_FIELD_NONE;
     }
     load_text(hd->group, sizeof(hd->group), cJSON_GetObjectItemCaseSensitive(ha, "group"));
