@@ -665,6 +665,15 @@ export interface HubSettings {
   timezone: string;
   led_mode: string;
   led_ack?: boolean;
+  /** The front light is off from led_night_start to led_night_end, local time (docs/HUB_LED.md);
+   * absent from an older Hub. */
+  led_night_enabled?: boolean;
+  /** "HH:MM" */
+  led_night_start?: string;
+  /** "HH:MM" */
+  led_night_end?: string;
+  /** Read only: the night window keeps the light off now. */
+  led_night_now?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;
@@ -1704,6 +1713,31 @@ export interface AccessToken {
   /** Unix seconds. */
   created_at?: number;
   last_used_at?: number;
+}
+
+/** One key of root's SSH authorized_keys on the Hub (docs/API.md 11.8): never the key data. */
+export interface SshKey {
+  /** `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, ... */
+  type: string;
+  /** OpenSSH style: `SHA256:` and unpadded base64. */
+  fingerprint: string;
+  comment: string;
+  /** The file's line starts with key options (`command=`, `from=`, ...). */
+  options?: boolean;
+  /**
+   * The Hub's SSH server logs in with it: Ed25519, in the line shape Dropbear reads (no unknown
+   * option such as `from=`). Missing on an older Hub: then go by `type`.
+   */
+  usable?: boolean;
+}
+
+/** GET /api/ssh-keys (docs/API.md 11.8). */
+export interface SshKeyList {
+  ok: boolean;
+  /** Adding and removing keys needs sign-in on. */
+  auth_enabled: boolean;
+  max_keys: number;
+  keys: SshKey[];
 }
 
 /** POST /api/auth/tokens (docs/API.md 11.3): the only answer that holds the token itself. */

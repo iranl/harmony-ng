@@ -511,6 +511,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
     "led_ack": false,
+    "led_night_enabled": false,
+    "led_night_start": "22:00",
+    "led_night_end": "07:00",
+    "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
     "update_repo": "",
@@ -577,6 +581,10 @@ Updates global hub settings.
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
     "led_ack": false,
+    "led_night_enabled": false,
+    "led_night_start": "22:00",
+    "led_night_end": "07:00",
+    "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
     "auto_update_check": true
@@ -584,6 +592,7 @@ Updates global hub settings.
   ```
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `led_ack` (default `false`): when `true` and `led_mode` is not `"off"`, the Hub briefly blinks the front light dark for 60 ms (at most once every 180 ms) when a command is accepted. Ignored during dry-run or while pairing/update holds `/tmp/hub_led_busy` (flags older than 5 minutes are treated as stale).*
+  *Note: `led_night_enabled` (default `false`), `led_night_start` and `led_night_end` (`"HH:MM"`, local time in `timezone`; default `"22:00"` and `"07:00"`): the front light is off from the start minute until the end minute, also when the window passes midnight. Pairing, a remote's update and a Hub update still use the light in the window. The window needs a set clock: until the Hub has the time from NTP the light keeps the `led_mode` colour. A time that is not `HH:MM`, and an enabled window that starts and ends at the same minute, get `400`. `led_night_now` (read only) says whether the window keeps the light off now. Every state the light can show: [HUB_LED.md](HUB_LED.md).*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
@@ -4400,6 +4409,8 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     "sync_pending": false,
     "sync_pending_slot": 0,
     "sync_pending_diff": "Hub configuration changed. Push settings to sync.",
+    "sync_pending_changes": [],
+    "sync_pending_changes_omitted": 0,
     "hub_config_version": 34,
     "ota": { "in_progress": false, "slot": 0, "status": 0, "sent_bytes": 0, "total_bytes": 0,
              "sent_chunks": 0, "total_chunks": 0, "error": "", "image": "" },
@@ -4470,6 +4481,38 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   say for which slot and why. `hub_config_version` is the version of the Hub's configuration; a
   slot is `in_sync` when its remote reported the same number as `config_version` (always `true`
   for a Companion or Smart Control, which takes no configuration).
+- `sync_pending_changes`: what differs from what the remotes received with their last push, for the
+  client to put into words. One entry per thing, however often it was saved: a device changed back,
+  or added and removed again, is not listed, and an import or a plugin's change lists what it changed.
+  ```json
+  [
+    { "kind": "device", "action": "changed", "id": "12", "name": "Living room TV" },
+    { "kind": "activity", "action": "added", "id": "38290111", "name": "Movie" },
+    { "kind": "remote_settings", "action": "changed", "slot": 2, "fields": ["brightness", "theme"] },
+    { "kind": "remote_buttons", "action": "changed", "slot": 1 },
+    { "kind": "ha_device", "action": "removed", "id": "90", "name": "Lamp" }
+  ]
+  ```
+  - `kind`: `device`, `activity`, `remote_settings`, `remote_buttons` (a slot's key map, screen
+    buttons and favourites) or `ha_device` (a Home Assistant device, listed only while a paired
+    remote takes them). A client ignores a kind it does not know. `action`: `added`, `changed` or
+    `removed`; always `changed` for the two kinds of a slot.
+  - `id` and `name` (the present name, the last one for a removed thing; cut to 64 bytes) for a
+    device or an activity, `slot` for what concerns one remote. `fields`: the settings that differ,
+    under their names in `GET /api/rf/remote-config` (7.4).
+  - At most 20 entries and 2560 bytes; `sync_pending_changes_omitted` counts those left out.
+  - An entry goes once a push that has it is done: for a slot's own entry, when that remote has the
+    push; for the others, when the push reached every remote it was sent to. A remote asleep while
+    another one is awake is left out of a push, as before, and asks for the configuration when it
+    wakes: until then only its own entries stay, and `sync_pending` with them. A change of a device, an
+    activity, a slot's buttons or its settings saved while a push runs stays listed, and
+    `sync_pending` with it. That is not so for anything else a push carries (icons, plugins, Home
+    Assistant pages): the end of a complete push clears `sync_pending`, also when such a change was
+    saved while it ran.
+  - The list can be empty while `sync_pending` is `true`: something was saved that changes nothing
+    on a remote (a device's IP address), or `/api/sync` asked for a push. Both fields are left out
+    while the Hub does not know what the remotes have: after the update to the first version with
+    this list, if a push was already due, until that push. Older Hubs never send them.
 - `ota`: the state of the RF firmware update, the same object as `GET /api/rf/ota-status` (7.5).
 - The Hub has 6 remote slots (the CC2544 pipe table). Every slot is
   listed, in slot order, with every field; a slot without a remote has `"active": false`. `sw_version`: the remote software's version as it reported it (`"unknown"`
@@ -5155,6 +5198,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
 | `<base>/device_state/report` | in | 0 or 1 | a device state report (13.4), the object of `POST /api/device-state`; the broker is trusted as admin, there is no reply: a refusal is logged on the Hub. A packet over 8 KiB is dropped. Publish without retain: a retained report, which the broker replays at every subscribe, is ignored |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
+| `<base>/led` | yes | 1 | `{"type":"led","mode":"green","night":false,"value":4}`: the front light ([HUB_LED.md](HUB_LED.md)): `mode` the `led_mode` setting (1.9) as `green`, `amber`, `red` or `off`, `night` whether the night window keeps it off now, `value` the light it shows when nothing else uses it (`hub_led.h`); published on connect, on `<base>/sync` and when one of them changes |
 | `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when its command names do not fit one packet (`inputs` does not count: it goes whole in part 1 only) |
@@ -5193,6 +5237,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
 | `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
+| `<base>/led/set` | `green`, `amber`, `red` or `off` (any case) | saves it as the `led_mode` setting (1.9) and shows it; anything else is ignored. Publish without retain: a retained message is ignored when the broker replays it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `POST /api/ir-send` (5.1) or `POST /api/pronto-blast` (5.2) for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
@@ -5248,6 +5293,7 @@ before v2 are kept. All entities belong to one device (identifiers: `ident` and
 | button `Power Off` | | `<base>/activity/set` = `PowerOff` |
 | button `Sync` (config) | | `<base>/sync` |
 | button `Remote 1 Sleep`, `Remote 2 Sleep` (config) | | `<base>/remote/<n>/sleep` |
+| select `Front light` (config; options `green`, `amber`, `red`, `off`) | `led.mode` | `<base>/led/set` |
 
 The harmony-ng Home Assistant integration does not use these entities; they are for installations
 that drive the Hub through the MQTT integration only.
@@ -5608,6 +5654,89 @@ file, give the device another id in the file (and in the sections that name it),
   A bundle from a Hub that was already over a limit restores once the section over it (`devices`,
   `activities`, or a map or layout section) is taken out.
 - **Response `500`**: a file could not be written.
+
+### 9.3 Encrypted backups to a GitHub gist
+The Hub can upload its full backup (9.1, with the passwords and keys: `secrets=1`) to one **secret**
+gist of the owner's GitHub account, encrypted with a passphrase. Users: `docs/GIST_BACKUP.md`.
+Every route is for admins only (not in the table of 11.5). Firmware without these routes answers
+`404`; the web app then hides the section.
+
+- **Kept on the Hub** in `/data/harmony/backup_gist.json` (mode `600`, in no export; a copy of the
+  whole `/data/harmony` folder, as `tools/backup_hub.py` makes, holds it in clear):
+  the token, the passphrase, the gist's id and address, the token's GitHub login and the list of
+  the backups. No answer carries the token or the passphrase.
+- **Each backup is one file of the gist**, named `harmony-ng-<auto|manual>-YYYYMMDD-HHMMSS.json`
+  (UTC; `-2`, `-3` … for a second one in the same second), with this envelope:
+  ```json
+  {"format": "harmony-ng-backup", "version": 1, "encryption": "PBKDF2-HMAC-SHA256 + AES-256-GCM",
+   "created": 1800000000, "kind": "manual", "data": "<base64>"}
+  ```
+  `data` is `"HNGBAK1\0"` (8 bytes), the iterations (4 bytes, big endian; 200000), a salt (16
+  random bytes), a nonce (12 random bytes), the bundle's JSON encrypted with AES-256-GCM, and the
+  16-byte tag. The key is PBKDF2-HMAC-SHA256(passphrase, salt, iterations, 32 bytes); the first 40
+  bytes are the additional data, so a changed header fails like a wrong passphrase. WebCrypto
+  (`deriveKey` PBKDF2, `decrypt` AES-GCM with the tag after the ciphertext) and Python's
+  `cryptography` (`AESGCM`) read it as it is. `hub_fetch --seal` / `--open` do it on the Hub
+  (`backup_seal.c`); a file asks for at most 5000000 iterations.
+- **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first at the next check
+  after they are turned on (once a minute), then once a period; not before the Hub's clock is set;
+  a failed try waits an hour. The time of a try is saved before its upload; when that fails nothing is
+  uploaded, and the Hub keeps the try in memory and reports it in `last_error`. One whose configuration (the bundle without its
+  `timestamp`) did not change since the last upload is not uploaded, once the Hub has read that the
+  gist is still there; deleting a backup makes the next automatic one go up. The newest **10**
+  stay: an upload that would make an 11th removes the oldest automatic file in the same request;
+  when GitHub refuses that (a file already removed there), the new file goes up alone and each old
+  one is removed on its own.
+- **Manual backups** (`POST /api/backup/gist/run`): at most **10**, never replaced or removed by
+  the Hub, also uploaded when nothing changed. With 10 a new one is refused until one is deleted.
+- **GitHub keeps every revision of a gist**, also of files removed from it: a removed backup can
+  still be read in the gist's history (with the passphrase). Deleting the whole gist on GitHub is the
+  only way to remove that history. A gist deleted on GitHub is noticed at the next upload: the Hub
+  makes a new one, and the list starts again. GitHub answers `404` to a write also when the token
+  lacks the gist scope; the Hub then reads the gist (`GET /gists/{id}`, with the token and, on a
+  `404`, without it: anyone can read a secret gist by its id) and drops the gist and its list only
+  when both reads answer `404`, and the old id stays until the new gist exists.
+- **The token** needs only the `gist` scope (classic token), or *Gists: read and write* (fine-grained).
+
+#### `GET /api/backup/gist`
+`{"enabled", "schedule", "has_token", "has_passphrase", "owner", "gist_id", "html_url",
+"auto_keep": 10, "manual_max": 10, "manual_count", "running", "last_try", "last_ok", "last_error",
+"next_auto", "files": [{"name", "manual", "time", "size", "label"?}]}` (times in Unix seconds; 0:
+never).
+
+#### `POST /api/backup/gist`
+Any of `{"token", "passphrase", "enabled", "schedule", "forget"}`. A token is checked with GitHub
+(`GET /user`) before it is stored: `400` when GitHub refuses it, `502` when GitHub cannot be reached.
+A token of another account starts a new gist. A passphrase needs 8 to 256 characters; a new one is
+used from the next backup on (the next automatic one goes up even when nothing changed), older files
+keep the one they were made with. `enabled: true` needs a token and a passphrase (`400`).
+`forget: true` clears everything kept on the Hub; the gist stays on GitHub. `409` while a backup
+runs. Answers the status as `GET`, with `"ok": true`.
+
+#### `POST /api/backup/gist/run`
+`{"label"?}` (up to 63 bytes): a manual backup, in the background: `202`, then `running` in the
+status until it is done; the result is in `last_ok` / `last_error` and the list. `409` with 10
+manual backups or while one runs, `400` without a token or passphrase, `503` without `hub_fetch`.
+
+#### `POST /api/backup/gist/delete`
+`{"name"}`: removes the file from the gist and the list (a file GitHub no longer has is removed from
+the list as well). A gist cannot be empty: with its last file the whole gist is deleted, its earlier
+revisions too, and the next backup makes a new one. While it runs, `running` is true and no backup starts. `404` for a name not in
+the list, `502` when GitHub refuses (also a token without the gist scope: the list stays) or cannot
+be reached, `409` while a backup runs, `500` when the list could not be saved on the Hub.
+
+#### `POST /api/backup/gist/restore`
+`{"name", "passphrase"?}`: downloads the file (`gist.githubusercontent.com`), opens it with the
+stored passphrase or the one given, and answers `{"ok": true, "bundle": {...}}`. Nothing is
+restored: the client sends the bundle to `POST /import` (9.2) after its own checks. `422` for a
+wrong passphrase (a file made with an earlier one: give that one), `404`, `502`.
+
+#### `POST /api/backup/decrypt`
+`{"file": {envelope}}` or `{"text": "<envelope as text>"}`, and `"passphrase"`: an encrypted file
+(downloaded from the gist) opened, `{"ok": true, "bundle": {...}}`. The body may be up to 3 MB (the
+envelope of a 2 MB bundle). `400` for a file that is no envelope (or of a newer `version`), or a
+passphrase of fewer than 8 or more than 256 characters (also for `restore`), `422` for a wrong
+passphrase.
 
 ---
 
@@ -6639,7 +6768,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/ha-bridge/icons`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/ha-bridge/icons`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/plugins/app-themes` (PLUGINS.md), `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/activity-restart` (4.3b), `/api/poweroff`, `/api/activity-cancel`, `/api/activity/step-answer` (4.3a), `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
@@ -6771,6 +6900,80 @@ tokens (`409`): a token belongs to an account in `users.json`.
 - `PUT /api/auth/oidc/config` (admin, `POST` too): fields left out keep their value;
   `client_secret` is replaced when sent (`""` removes it). `400` names a wrong field. The settings
   are stored in `config/oidc.json` (mode 0600); the backup bundle does not carry them.
+
+### 11.8 SSH authorized keys
+
+An admin can list, add and remove the public keys that may log in to the Hub over SSH as root,
+for example to get back in after a key was lost (issue #931). The file is the one the Hub's SSH
+server (Dropbear) reads: `.ssh/authorized_keys` in root's home directory as `/etc/passwd` names it
+(`/home/root/.ssh/authorized_keys` on the stock and the Linux 6.18 systems). It is written whole
+each time: a temporary file in the same directory, synced, mode `0600`, renamed over the old one
+(the `.ssh` directory is made when missing and set to mode `0700`, and root's home loses group and
+other write: Dropbear refuses every key when either can be written by others). Lines that are not a key this route
+understands (comments, unknown types) stay as they are. The copies the root tools leave in
+`/etc/dropbear/authorized_keys`, `/data/dropbear/authorized_keys` and `/root/.ssh/authorized_keys`
+are not changed; the SSH server does not read them for logins. Keys are the Hub's own: they are not
+sent to remotes and the backup bundle does not carry them. The Hub's log names a key by its
+fingerprint only.
+
+All three routes need the admin role (a `user` gets `403`, 11.5); the list may be read with an
+admin access token. Adding and removing also need:
+- authentication on: while it is off every LAN client is an admin, so both answer `403`
+  `{"ok": false, "error": "Enable authentication before changing SSH keys: ..."}`;
+- an admin logged in with an account (a session from `POST /api/auth/token`, or Basic), as for
+  `POST /api/auth/tokens-reset`: a personal access token (`Bearer pat_...`) gets `403`
+  `{"ok": false, "error": "An admin logged in with an account (not a token) can change SSH keys"}`.
+  The credential is checked again at the change: a request let in while authentication was still
+  off, which is on by now, gets the same `403` unless it carries an admin account's login.
+
+Keys are named by their OpenSSH SHA256 fingerprint: `SHA256:` and the base64 (no `=` padding) of the
+SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
+
+- `GET /api/ssh-keys`:
+  ```json
+  {
+    "ok": true,
+    "auth_enabled": true,
+    "max_keys": 32,
+    "keys": [
+      {"type": "ssh-ed25519", "fingerprint": "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I", "comment": "me@laptop", "usable": true}
+    ]
+  }
+  ```
+  Each key is listed once, also when the file holds it on several lines. `comment` shows any byte
+  outside printable ASCII as `?`. A key whose line starts with options (`command=`, `from=`, ...)
+  has `"options": true`; such lines can only be removed here. `usable` is `true` when the Hub's SSH
+  server logs in with the key: `ssh-ed25519`, in the line shape Dropbear reads (as
+  `has_ed25519_user_key()` in `payload/scripts/update.sh`: the type at the start of the line, or
+  after one field of options Dropbear knows and one blank; one space; the whole key data; then a
+  space or the end). An option it does not know, such as `from=`, a second `command=` and a line
+  over 3000 bytes make it skip the line; a line with `permitopen=` counts as not usable too. Types
+  listed: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`,
+  `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`. `500`
+  when the file cannot be read or is larger than 64 KB.
+- `POST /api/ssh-keys` `{"key": "ssh-ed25519 AAAAC3Nza... me@laptop"}` (JSON): adds one public key
+  line, as in a `.pub` file. Taken: one line (one trailing line break is allowed) of at most 4096
+  bytes of printable ASCII (no tabs or other control characters), the type `ssh-ed25519`, `ssh-rsa`
+  (at least 2048 bits), `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384` or `ecdsa-sha2-nistp521` as the
+  first word (no key options before it), padded base64 key data whose embedded type is that type
+  and which is one whole key of it, and an optional comment of at most 255 bytes. The line is
+  stored as `<type> <key data>[ <comment>]`. Reply `201`
+  `{"ok": true, "key": {"type", "fingerprint", "comment", "usable"}}`. `400` for a key that is not taken (the
+  error says why), `409` for a key that is already in the file (also with another comment) or when
+  it holds 32 keys (an Ed25519 key that is only on lines the SSH server skips is no duplicate: it is
+  added on a line of its own, without the options of the old one, and the old line stays), `500` when the file could not be read or written (it stays as it was).
+  The Hub's own SSH server takes Ed25519 keys only (`build/build_minimal_dropbear.sh`): an RSA or
+  ECDSA key is stored, but logs in only with an SSH server that takes its type. While the file
+  holds no usable key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":
+  "Add an Ed25519 key first: ..."}`: once the file holds any key line, `hub_sshd` and `rc.sh` clear
+  the unit id password and start Dropbear without password logins, so that key would lock the Hub.
+- `DELETE /api/ssh-keys?fingerprint=SHA256:...` (also a JSON body `{"fingerprint"}`): removes every
+  line of that key. Percent-encode the fingerprint (`+` as `%2B`, `/` as `%2F`); a `+` sent as is
+  arrives as a space and is taken as `+`. Reply `{"ok": true, "fingerprint": "SHA256:..."}`. `400`
+  without a fingerprint, `404` for one not in the file, `409` when no key would be left, or when it
+  is an Ed25519 key, usable or not, and no usable key (`usable` above) would be left: add another
+  first. A usable key with options (`command=`, `no-pty`, ...) counts, even though it may give no
+  shell.
 
 ---
 

@@ -62,6 +62,7 @@ const fr: Catalog = {
     back: 'Retour',
     show_password: 'Afficher le mot de passe',
     hide_password: 'Masquer le mot de passe',
+    reorder: 'Réorganiser',
   },
   counts: {
     activities: {
@@ -517,6 +518,40 @@ const fr: Catalog = {
     revoke_message:
       'Ce qui utilise ce jeton, comme Home Assistant ou un script, cesse de fonctionner.',
     revoked: 'Jeton d’accès {name} révoqué',
+  },
+  ssh_keys: {
+    title: 'Clés SSH',
+    intro:
+      'Clés publiques autorisées à se connecter au Hub en SSH en tant que root. Le serveur SSH du Hub n’accepte que les clés Ed25519.',
+    need_sign_in:
+      'Activez la connexion pour ajouter ou retirer des clés SSH : une clé donne un shell root sur le Hub.',
+    load_failed: 'Les clés SSH n’ont pas pu être lues.',
+    none: 'Aucune clé SSH',
+    not_for_server: 'refusée par le serveur SSH du Hub',
+    has_options: 'avec options de clé',
+    add: 'Ajouter une clé SSH',
+    add_detail: 'Collez une clé publique, par exemple la ligne de ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Quiconque détient la clé privée de cette clé publique peut se connecter au Hub en tant que root.',
+    add_submit: 'Ajouter',
+    key: 'Clé publique',
+    key_hint: 'Une ligne : ssh-ed25519 AAAA… et un commentaire facultatif.',
+    key_required: 'Collez une clé publique.',
+    key_one_line: 'Collez une seule clé sur une ligne.',
+    key_type:
+      'Commencez par le type de clé (ssh-ed25519, ssh-rsa ou ecdsa-sha2-nistp256/384/521), sans options avant.',
+    added: 'Clé SSH {name} ajoutée',
+    remove: 'Retirer',
+    remove_named: 'Retirer {name}',
+    remove_title: 'Retirer {name} ?',
+    remove_message:
+      'Les ordinateurs qui se connectent avec cette clé ne pourront plus utiliser SSH sur le Hub.',
+    removed: 'Clé SSH {name} retirée',
+    keep_last: 'La dernière clé SSH reste : ajoutez-en d’abord une autre.',
+    keep_last_ed25519:
+      'La dernière clé Ed25519 reste : le serveur SSH du Hub n’accepte que celles-ci. Ajoutez-en d’abord une autre.',
+    ed25519_first:
+      'Ajoutez d’abord une clé Ed25519 : le serveur SSH du Hub n’accepte que celles-ci, et la connexion par mot de passe cesse dès que le fichier contient une clé.',
   },
   access_check: {
     banner:
@@ -1574,6 +1609,63 @@ const fr: Catalog = {
     ha_icons: 'Icônes Home Assistant',
     btstack_keys: 'Clés de liaison Bluetooth',
   },
+  backup_gist: {
+    title: 'Sauvegardes sur GitHub (chiffrées)',
+    intro:
+      'Le Hub envoie sa configuration, mots de passe et clés compris, dans un gist secret de votre compte GitHub, chiffrée avec votre phrase secrète. Seul qui connaît la phrase secrète peut ouvrir une sauvegarde.',
+    token: 'Jeton GitHub',
+    token_hint:
+      'Un jeton classique avec la seule portée gist, ou un jeton à granularité fine avec Gists en lecture et écriture.',
+    token_saved:
+      'Un jeton est enregistré (compte {account}). Saisissez-en un nouveau pour le remplacer.',
+    passphrase: 'Phrase secrète',
+    passphrase_hint:
+      'Au moins 8 caractères. Sans elle, les sauvegardes ne peuvent pas être ouvertes, pas même par le Hub : conservez-la en lieu sûr.',
+    passphrase_saved:
+      'Une phrase secrète est enregistrée. Saisissez-en une nouvelle pour la changer.',
+    passphrase_short: 'La phrase secrète doit compter au moins {min} caractères.',
+    passphrase_repeat: 'Phrase secrète à nouveau',
+    passphrase_mismatch: 'Les deux phrases secrètes diffèrent.',
+    passphrase_change:
+      'Les sauvegardes déjà dans le gist restent chiffrées avec l’ancienne phrase secrète : pour en restaurer une, vous saisissez cette phrase.',
+    auto: 'Sauvegarde automatique',
+    auto_hint:
+      'Les {keep} sauvegardes automatiques les plus récentes sont conservées ; une nouvelle n’est faite que si la configuration a changé.',
+    schedule: 'Fréquence',
+    daily: 'Chaque jour',
+    weekly: 'Chaque semaine',
+    running: 'Une sauvegarde est en cours…',
+    last_ok: 'Dernière sauvegarde : {when}',
+    none_yet: 'Aucune sauvegarde pour l’instant.',
+    last_error: 'La dernière sauvegarde a échoué : {error}',
+    label: 'Nom de la sauvegarde (facultatif)',
+    manual_count:
+      'Sauvegardes manuelles : {used} sur {max}. Le Hub ne les remplace ni ne les supprime jamais.',
+    back_up_now: 'Sauvegarder maintenant',
+    manual_full:
+      '{max} sauvegardes manuelles sont conservées : supprimez-en une avant d’en faire une autre.',
+    open_gist: 'Ouvrir le gist sur GitHub',
+    kind_manual: 'Sauvegarde manuelle',
+    kind_auto: 'Sauvegarde automatique',
+    size_kb: '{size} Ko',
+    restore: 'Restaurer',
+    delete_title: 'Supprimer cette sauvegarde ?',
+    delete_message:
+      'Elle est retirée du gist. GitHub garde les versions précédentes du gist : supprimez le gist entier sur GitHub pour les retirer aussi.',
+    delete_message_last:
+      'C’est la dernière sauvegarde : le gist entier est supprimé sur GitHub, avec ses versions précédentes. Un gist qui contient aussi d’autres fichiers est conservé.',
+    forget: 'Oublier le jeton et la phrase secrète',
+    forget_title: 'Oublier le jeton et la phrase secrète ?',
+    forget_message:
+      'Le Hub arrête les sauvegardes automatiques et oublie la liste. Le gist et ses sauvegardes restent sur GitHub.',
+    other_passphrase_title: 'Autre phrase secrète',
+    other_passphrase_message:
+      'Cette sauvegarde a été faite avec une autre phrase secrète. Saisissez-la pour l’ouvrir.',
+    wrong_passphrase: 'Phrase secrète incorrecte, ou le fichier a été modifié.',
+    encrypted_file:
+      'Ceci est une sauvegarde chiffrée. Le Hub l’ouvre avec sa phrase secrète ; elle est ensuite vérifiée comme tout autre fichier.',
+    decrypt: 'Ouvrir',
+  },
   rf: {
     service_off:
       'Le service RF est désactivé : les télécommandes ne s’appairent pas et leurs touches ne font rien.',
@@ -2082,26 +2174,16 @@ const fr: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Éteint tout',
     turn_off_all: 'Tout éteindre',
-    edit_power_off: 'Modifier les étapes d’extinction',
     start_name: 'Lancer {name}',
     turn_off_name: 'Éteindre {name}',
     more: 'Plus pour {name}',
-    edit: 'Modifier',
-    edit_name: 'Modifier {name}',
-    buttons: 'Boutons',
     buttons_name: 'Boutons de {name}',
-    change_icon: 'Changer l’icône',
     duplicate: 'Dupliquer',
-    duplicate_name: 'Dupliquer {name}',
-    move_up: 'Monter',
     move_up_name: 'Monter {name}',
-    move_down: 'Descendre',
     move_down_name: 'Descendre {name}',
     delete_title: 'Supprimer {name} ?',
-    delete_name: 'Supprimer {name}',
     delete_message: 'Ses étapes sont supprimées avec elle ; ses appareils restent.',
     deleted: '{name} supprimée',
-    icon_saved: 'Icône de {name} changée',
     save_failed: 'Impossible d’enregistrer la modification : {reason}',
     delete_failed: 'Impossible de supprimer {name} : {reason}',
     save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
@@ -2598,6 +2680,13 @@ const fr: Catalog = {
     led_ack: 'Clignoter à chaque commande',
     led_ack_hint:
       "Éteint brièvement le voyant avant lorsqu'une commande est acceptée (inactif si le voyant est éteint).",
+    led_night: 'Éteint la nuit',
+    led_night_hint:
+      "Le voyant avant est éteint entre les heures ci-dessous, dans le fuseau horaire du Hub. L'appairage et les mises à jour l'utilisent toujours.",
+    led_night_now: "Le voyant avant est éteint maintenant : c'est la nuit.",
+    led_night_start: 'Éteint à partir de',
+    led_night_end: 'Rallumé à',
+    led_night_same: "Choisissez une heure de fin différente de l'heure de début.",
     source: 'Source des mises à jour',
     source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',
@@ -3654,6 +3743,9 @@ const fr: Catalog = {
     theme: 'Thème',
     theme_system: 'Système',
     theme_system_hint: 'Suit le réglage clair ou sombre de l’appareil.',
+    theme_plugin_hint: 'Un plugin de thème de ce Hub.',
+    theme_plugin_missing:
+      'Ce Hub ne propose pas ce thème pour le moment. Il revient dès que le Hub l’a de nouveau.',
     about: 'À propos',
     version: 'Version',
     licences: 'Licences',

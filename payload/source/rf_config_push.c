@@ -7,6 +7,7 @@
 #include "rf_keymap.h"
 #include "rf_ota.h"
 #include "rf_sync.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
 #include "rf_ha.h"
@@ -529,6 +530,7 @@ static void *config_push_once(void *arg) {
         return NULL;
     }
     g_config_push_running = true;
+    rf_pending_push_begin();
     rf_keymap_invalidate_map(0);
     rf_keymap_invalidate_devices_cache();
     rf_keymap_invalidate_activities_cache();
@@ -1640,6 +1642,7 @@ static void *config_push_once(void *arg) {
 
     /* 8. Send each remote its queued config */
     int failed_count = 0;
+    uint32_t reached = 0; /* bit <slot>: the remotes that have this push */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         int sent = push_queue_send(target_slot, config_ver, &queue[t]);
@@ -1718,12 +1721,15 @@ static void *config_push_once(void *arg) {
             g_rf_ha_pages[target_slot - 1] = s_push_pages[target_slot - 1];
             pthread_mutex_unlock(&g_rf_ha_pages_lock);
             rf_state_note_config_pushed(target_slot, config_ver);
+            reached |= 1u << target_slot;
             /* the custom icons chosen for the Home Assistant levels, RF_MSG_HA_BRIDGE and the
                devices' states (5.3) */
             rf_ha_after_push(target_slot, had_ids, had_count);
         }
     }
 
+    /* a change saved while this push ran keeps the notice */
+    rf_pending_push_end(reached, failed_count == 0 && !waiting);
     if (failed_count == 0 && waiting) {
         /* the pending flag stays for the remote that has not spoken yet */
         printf("[+] Config v%d pushed to the heard remotes; one not heard yet gets it with its first frame\n",
@@ -1731,8 +1737,6 @@ static void *config_push_once(void *arg) {
     } else if (failed_count == 0) {
         printf("[+] Config push complete (acts=%d devs=%d btns=%d steps=%d ver=%d)\n",
                act_count, dev_count, btn_count, total_step_count, config_ver);
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
     } else {
         /* Update pending details to specify which slot(s) remain unsynced */
         for (int t = 0; t < num_targets; t++) {

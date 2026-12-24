@@ -62,6 +62,7 @@ const nb: Catalog = {
     back: 'Tilbake',
     show_password: 'Vis passord',
     hide_password: 'Skjul passord',
+    reorder: 'Endre rekkefølge',
   },
   counts: {
     activities: {
@@ -514,6 +515,40 @@ const nb: Catalog = {
     revoke_message:
       'Det som bruker dette tokenet, for eksempel Home Assistant eller et skript, slutter å fungere.',
     revoked: 'Tilgangstokenet {name} er tilbakekalt',
+  },
+  ssh_keys: {
+    title: 'SSH-nøkler',
+    intro:
+      'Offentlige nøkler som kan logge inn på huben over SSH som root. Hubens SSH-server tar bare Ed25519-nøkler.',
+    need_sign_in:
+      'Slå på innlogging for å legge til eller fjerne SSH-nøkler: en nøkkel gir et root-skall på huben.',
+    load_failed: 'SSH-nøklene kunne ikke leses.',
+    none: 'Ingen SSH-nøkler',
+    not_for_server: 'tas ikke imot av hubens SSH-server',
+    has_options: 'med nøkkelvalg',
+    add: 'Legg til en SSH-nøkkel',
+    add_detail: 'Lim inn en offentlig nøkkel, for eksempel linjen i ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Den som har den private nøkkelen til denne offentlige nøkkelen, kan logge inn på huben som root.',
+    add_submit: 'Legg til',
+    key: 'Offentlig nøkkel',
+    key_hint: 'Én linje: ssh-ed25519 AAAA… og en valgfri kommentar.',
+    key_required: 'Lim inn en offentlig nøkkel.',
+    key_one_line: 'Lim inn én nøkkel på én linje.',
+    key_type:
+      'Begynn med nøkkeltypen (ssh-ed25519, ssh-rsa eller ecdsa-sha2-nistp256/384/521), uten valg foran.',
+    added: 'SSH-nøkkelen {name} er lagt til',
+    remove: 'Fjern',
+    remove_named: 'Fjern {name}',
+    remove_title: 'Fjerne {name}?',
+    remove_message:
+      'Datamaskiner som logger inn med denne nøkkelen, kan ikke lenger bruke SSH på huben.',
+    removed: 'SSH-nøkkelen {name} er fjernet',
+    keep_last: 'Den siste SSH-nøkkelen blir værende: legg til en annen først.',
+    keep_last_ed25519:
+      'Den siste Ed25519-nøkkelen blir værende: hubens SSH-server tar bare slike. Legg til en annen først.',
+    ed25519_first:
+      'Legg til en Ed25519-nøkkel først: hubens SSH-server tar bare slike, og pålogging med passord slutter så snart filen har en nøkkel.',
   },
   access_check: {
     banner: 'Pålogging ble slått på: sjekk kontoene og tilgangstokenene som kunne bruke huben.',
@@ -1553,6 +1588,60 @@ const nb: Catalog = {
     ha_icons: 'Home Assistant-ikoner',
     btstack_keys: 'Bluetooth-koblingsnøkler',
   },
+  backup_gist: {
+    title: 'Sikkerhetskopier til GitHub (kryptert)',
+    intro:
+      'Huben laster opp konfigurasjonen, med passord og nøkler, til en hemmelig gist på GitHub-kontoen din, kryptert med passordfrasen din. Bare den som har passordfrasen, kan åpne en sikkerhetskopi.',
+    token: 'GitHub-token',
+    token_hint:
+      'Et klassisk token med bare omfanget gist, eller et finmasket token med Gists lese og skrive.',
+    token_saved: 'Et token er lagret (konto {account}). Skriv inn et nytt for å erstatte det.',
+    passphrase: 'Passordfrase',
+    passphrase_hint:
+      'Minst 8 tegn. Uten den kan ikke sikkerhetskopiene åpnes, heller ikke av Huben: ta vare på den et trygt sted.',
+    passphrase_saved: 'En passordfrase er lagret. Skriv inn en ny for å endre den.',
+    passphrase_short: 'Passordfrasen må ha minst {min} tegn.',
+    passphrase_repeat: 'Passordfrase igjen',
+    passphrase_mismatch: 'De to passordfrasene er ulike.',
+    passphrase_change:
+      'Sikkerhetskopiene som alt ligger i gisten, forblir kryptert med den gamle passordfrasen: for å gjenopprette en av dem skriver du inn den passordfrasen.',
+    auto: 'Automatisk sikkerhetskopi',
+    auto_hint:
+      'De {keep} nyeste automatiske sikkerhetskopiene beholdes; en ny lages bare når konfigurasjonen er endret.',
+    schedule: 'Hvor ofte',
+    daily: 'Hver dag',
+    weekly: 'Hver uke',
+    running: 'En sikkerhetskopi kjører …',
+    last_ok: 'Siste sikkerhetskopi: {when}',
+    none_yet: 'Ingen sikkerhetskopi ennå.',
+    last_error: 'Den siste sikkerhetskopien mislyktes: {error}',
+    label: 'Navn på sikkerhetskopien (valgfritt)',
+    manual_count:
+      'Manuelle sikkerhetskopier: {used} av {max}. Huben erstatter eller sletter dem aldri.',
+    back_up_now: 'Ta sikkerhetskopi nå',
+    manual_full: '{max} manuelle sikkerhetskopier er lagret: slett én før du lager en til.',
+    open_gist: 'Åpne gisten på GitHub',
+    kind_manual: 'Manuell sikkerhetskopi',
+    kind_auto: 'Automatisk sikkerhetskopi',
+    size_kb: '{size} KB',
+    restore: 'Gjenopprett',
+    delete_title: 'Slette denne sikkerhetskopien?',
+    delete_message:
+      'Den fjernes fra gisten. GitHub beholder tidligere versjoner av gisten: slett hele gisten på GitHub for å fjerne dem også.',
+    delete_message_last:
+      'Det er den siste sikkerhetskopien: hele gisten slettes på GitHub, med tidligere versjoner. En gist som også har andre filer, blir værende.',
+    forget: 'Glem token og passordfrase',
+    forget_title: 'Glemme token og passordfrase?',
+    forget_message:
+      'Huben stopper de automatiske sikkerhetskopiene og glemmer listen. Gisten og sikkerhetskopiene blir liggende på GitHub.',
+    other_passphrase_title: 'En annen passordfrase',
+    other_passphrase_message:
+      'Denne sikkerhetskopien ble laget med en annen passordfrase. Skriv inn den for å åpne den.',
+    wrong_passphrase: 'Feil passordfrase, eller filen er endret.',
+    encrypted_file:
+      'Dette er en kryptert sikkerhetskopi. Huben åpner den med passordfrasen; deretter kontrolleres den som enhver annen fil.',
+    decrypt: 'Åpne',
+  },
   rf: {
     service_off: 'RF-tjenesten er av: fjernkontroller pares ikke, og tastene deres gjør ingenting.',
     service_stopped:
@@ -2053,26 +2142,16 @@ const nb: Catalog = {
     power_off: 'Slå av',
     power_off_detail: 'Slår av alt',
     turn_off_all: 'Slå av alt',
-    edit_power_off: 'Rediger avslåingstrinnene',
     start_name: 'Start {name}',
     turn_off_name: 'Slå av {name}',
     more: 'Mer for {name}',
-    edit: 'Rediger',
-    edit_name: 'Rediger {name}',
-    buttons: 'Knapper',
     buttons_name: 'Knapper for {name}',
-    change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
-    duplicate_name: 'Dupliser {name}',
-    move_up: 'Flytt opp',
     move_up_name: 'Flytt {name} opp',
-    move_down: 'Flytt ned',
     move_down_name: 'Flytt {name} ned',
     delete_title: 'Slette {name}?',
-    delete_name: 'Slett {name}',
     delete_message: 'Trinnene slettes sammen med den; enhetene blir værende.',
     deleted: '{name} er slettet',
-    icon_saved: 'Ikonet til {name} er endret',
     save_failed: 'Kunne ikke lagre endringen: {reason}',
     delete_failed: 'Kunne ikke slette {name}: {reason}',
     save_failed_named: 'Kunne ikke lagre {name}: {reason}',
@@ -2556,6 +2635,13 @@ const nb: Catalog = {
     led_off: 'Av',
     led_ack: 'Blink ved kommando',
     led_ack_hint: 'Blinker frontlyset kort mørkt når en kommando godtas (inaktiv når lyset er av).',
+    led_night: 'Av om natten',
+    led_night_hint:
+      'Frontlyset er av mellom tidene nedenfor, i Hubens tidssone. Paring og oppdateringer bruker det fortsatt.',
+    led_night_now: 'Frontlyset er av nå: det er natt.',
+    led_night_start: 'Av fra',
+    led_night_end: 'På igjen kl.',
+    led_night_same: 'Velg et sluttidspunkt som er ulikt starttidspunktet.',
     source: 'Oppdateringskilde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kilden. Et speil er en http://- eller https://-adresse.',
@@ -3601,6 +3687,9 @@ const nb: Catalog = {
     theme: 'Tema',
     theme_system: 'System',
     theme_system_hint: 'Følger lys eller mørk innstilling på enheten.',
+    theme_plugin_hint: 'Et temaprogramtillegg på denne huben.',
+    theme_plugin_missing:
+      'Denne huben har ikke dette temaet nå. Det kommer tilbake når huben har det igjen.',
     about: 'Om',
     version: 'Versjon',
     licences: 'Lisenser',

@@ -62,6 +62,7 @@ const es: Catalog = {
     back: 'Atrás',
     show_password: 'Mostrar contraseña',
     hide_password: 'Ocultar contraseña',
+    reorder: 'Reordenar',
   },
   counts: {
     activities: {
@@ -512,6 +513,40 @@ const es: Catalog = {
     revoke_title: '¿Revocar {name}?',
     revoke_message: 'Lo que use este token, como Home Assistant o un script, deja de funcionar.',
     revoked: 'Token de acceso {name} revocado',
+  },
+  ssh_keys: {
+    title: 'Claves SSH',
+    intro:
+      'Claves públicas que pueden iniciar sesión en el Hub por SSH como root. El servidor SSH del Hub solo acepta claves Ed25519.',
+    need_sign_in:
+      'Activa el inicio de sesión para añadir o quitar claves SSH: una clave da una shell de root en el Hub.',
+    load_failed: 'No se pudieron leer las claves SSH.',
+    none: 'No hay claves SSH',
+    not_for_server: 'no la acepta el servidor SSH del Hub',
+    has_options: 'con opciones de clave',
+    add: 'Añadir una clave SSH',
+    add_detail: 'Pega una clave pública, como la línea de ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Quien tenga la clave privada de esta clave pública puede iniciar sesión en el Hub como root.',
+    add_submit: 'Añadir',
+    key: 'Clave pública',
+    key_hint: 'Una línea: ssh-ed25519 AAAA… y un comentario opcional.',
+    key_required: 'Pega una clave pública.',
+    key_one_line: 'Pega una sola clave en una línea.',
+    key_type:
+      'Empieza por el tipo de clave (ssh-ed25519, ssh-rsa o ecdsa-sha2-nistp256/384/521), sin opciones delante.',
+    added: 'Clave SSH {name} añadida',
+    remove: 'Quitar',
+    remove_named: 'Quitar {name}',
+    remove_title: '¿Quitar {name}?',
+    remove_message:
+      'Los ordenadores que inician sesión con esta clave ya no podrán usar SSH en el Hub.',
+    removed: 'Clave SSH {name} quitada',
+    keep_last: 'La última clave SSH se queda: añade otra primero.',
+    keep_last_ed25519:
+      'La última clave Ed25519 se queda: el servidor SSH del Hub solo acepta esas. Añade otra primero.',
+    ed25519_first:
+      'Añade primero una clave Ed25519: el servidor SSH del Hub solo acepta esas, y el inicio de sesión con contraseña termina en cuanto el archivo tiene una clave.',
   },
   access_check: {
     banner:
@@ -1558,6 +1593,59 @@ const es: Catalog = {
     ha_icons: 'Iconos de Home Assistant',
     btstack_keys: 'Claves de enlace Bluetooth',
   },
+  backup_gist: {
+    title: 'Copias en GitHub (cifradas)',
+    intro:
+      'El Hub sube su configuración, con contraseñas y claves, a un gist secreto de tu cuenta de GitHub, cifrada con tu frase de contraseña. Solo quien tenga la frase puede abrir una copia.',
+    token: 'Token de GitHub',
+    token_hint:
+      'Un token clásico solo con el ámbito gist, o un token detallado con Gists de lectura y escritura.',
+    token_saved: 'Hay un token guardado (cuenta {account}). Introduce uno nuevo para sustituirlo.',
+    passphrase: 'Frase de contraseña',
+    passphrase_hint:
+      'Al menos 8 caracteres. Sin ella las copias no se pueden abrir, tampoco el Hub: guárdala en un lugar seguro.',
+    passphrase_saved: 'Hay una frase de contraseña guardada. Introduce una nueva para cambiarla.',
+    passphrase_short: 'La frase de contraseña necesita al menos {min} caracteres.',
+    passphrase_repeat: 'Repite la frase de contraseña',
+    passphrase_mismatch: 'Las dos frases de contraseña no coinciden.',
+    passphrase_change:
+      'Las copias que ya están en el gist siguen cifradas con la frase anterior: para restaurar una, introduces esa frase.',
+    auto: 'Copia automática',
+    auto_hint:
+      'Se conservan las {keep} copias automáticas más recientes; solo se hace una cuando la configuración ha cambiado.',
+    schedule: 'Frecuencia',
+    daily: 'Cada día',
+    weekly: 'Cada semana',
+    running: 'Hay una copia en curso…',
+    last_ok: 'Última copia: {when}',
+    none_yet: 'Aún no hay ninguna copia.',
+    last_error: 'La última copia falló: {error}',
+    label: 'Nombre de la copia (opcional)',
+    manual_count: 'Copias manuales: {used} de {max}. El Hub nunca las sustituye ni las borra.',
+    back_up_now: 'Hacer copia ahora',
+    manual_full: 'Se guardan {max} copias manuales: borra una antes de hacer otra.',
+    open_gist: 'Abrir el gist en GitHub',
+    kind_manual: 'Copia manual',
+    kind_auto: 'Copia automática',
+    size_kb: '{size} KB',
+    restore: 'Restaurar',
+    delete_title: '¿Borrar esta copia?',
+    delete_message:
+      'Se quita del gist. GitHub guarda las versiones anteriores del gist: borra el gist entero en GitHub para quitarlas también.',
+    delete_message_last:
+      'Es la última copia: se borra el gist entero en GitHub, con sus versiones anteriores. Un gist que también tiene otros archivos se conserva.',
+    forget: 'Olvidar token y frase de contraseña',
+    forget_title: '¿Olvidar el token y la frase de contraseña?',
+    forget_message:
+      'El Hub detiene las copias automáticas y olvida la lista. El gist y sus copias siguen en GitHub.',
+    other_passphrase_title: 'Otra frase de contraseña',
+    other_passphrase_message:
+      'Esta copia se hizo con otra frase de contraseña. Introdúcela para abrirla.',
+    wrong_passphrase: 'Frase de contraseña incorrecta, o el archivo se ha modificado.',
+    encrypted_file:
+      'Es una copia cifrada. El Hub la abre con su frase de contraseña; después se comprueba como cualquier otro archivo.',
+    decrypt: 'Abrir',
+  },
   rf: {
     service_off:
       'El servicio RF está desactivado: los mandos no se emparejan y sus teclas no hacen nada.',
@@ -2060,26 +2148,16 @@ const es: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Apaga todo',
     turn_off_all: 'Apagar todo',
-    edit_power_off: 'Editar los pasos de apagado',
     start_name: 'Iniciar {name}',
     turn_off_name: 'Apagar {name}',
     more: 'Más para {name}',
-    edit: 'Editar',
-    edit_name: 'Editar {name}',
-    buttons: 'Botones',
     buttons_name: 'Botones de {name}',
-    change_icon: 'Cambiar icono',
     duplicate: 'Duplicar',
-    duplicate_name: 'Duplicar {name}',
-    move_up: 'Subir',
     move_up_name: 'Subir {name}',
-    move_down: 'Bajar',
     move_down_name: 'Bajar {name}',
     delete_title: '¿Eliminar {name}?',
-    delete_name: 'Eliminar {name}',
     delete_message: 'Sus pasos se eliminan con ella; sus dispositivos se quedan.',
     deleted: '{name} eliminada',
-    icon_saved: 'Icono de {name} cambiado',
     save_failed: 'No se pudo guardar el cambio: {reason}',
     delete_failed: 'No se pudo eliminar {name}: {reason}',
     save_failed_named: 'No se pudo guardar {name}: {reason}',
@@ -2574,6 +2652,13 @@ const es: Catalog = {
     led_ack: 'Parpadear al enviar un comando',
     led_ack_hint:
       'Apaga brevemente la luz frontal al aceptar un comando (inactivo si la luz está apagada).',
+    led_night: 'Apagada por la noche',
+    led_night_hint:
+      'La luz frontal se apaga entre las horas de abajo, en la zona horaria del Hub. El emparejamiento y las actualizaciones la siguen usando.',
+    led_night_now: 'La luz frontal está apagada ahora: es de noche.',
+    led_night_start: 'Apagada desde',
+    led_night_end: 'Encendida de nuevo a las',
+    led_night_same: 'Elige una hora de fin distinta de la de inicio.',
     source: 'Origen de las actualizaciones',
     source_address: 'Dirección',
     source_hint: 'Vacío: el origen oficial. Un espejo es una dirección http:// o https://.',
@@ -3626,6 +3711,9 @@ const es: Catalog = {
     theme: 'Tema',
     theme_system: 'Sistema',
     theme_system_hint: 'Sigue el modo claro u oscuro del dispositivo.',
+    theme_plugin_hint: 'Un plugin de tema de este Hub.',
+    theme_plugin_missing:
+      'Este Hub no ofrece este tema ahora. Vuelve cuando el Hub lo tenga de nuevo.',
     about: 'Acerca de',
     version: 'Versión',
     licences: 'Licencias',

@@ -131,11 +131,6 @@ void apply_hub_settings(const struct hub_settings *s) {
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
-    int led_val = hub_led_mode_value(s->led_mode);
-    hub_led_set_base_mode(led_val, s->led_ack);
-    if (!hub_led_busy_active()) {
-        hub_led_write(led_val);
-    }
     if (s->timezone[0]) {
         char posix_tz[64];
         timezone_to_posix(s->timezone, posix_tz, sizeof(posix_tz));
@@ -145,6 +140,9 @@ void apply_hub_settings(const struct hub_settings *s) {
         setenv("TZ", posix_tz, 1);
         tzset();
     }
+    /* the colour, or off in the night window (hub_led_night.c, docs/HUB_LED.md); after the time zone,
+     * which the window is in */
+    hub_led_configure(s->led_mode, s->led_ack, s->led_night_enabled, s->led_night_start, s->led_night_end);
     if (s->ntp_server[0] && !g_dry_run) {
         char line[160];
         snprintf(line, sizeof(line), "server %s\n", s->ntp_server);
@@ -963,6 +961,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
         cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
+        cJSON_AddBoolToObject(resp, "led_night_enabled", s.led_night_enabled ? 1 : 0);
+        cJSON_AddStringToObject(resp, "led_night_start", s.led_night_start);
+        cJSON_AddStringToObject(resp, "led_night_end", s.led_night_end);
+        cJSON_AddBoolToObject(resp, "led_night_now", hub_led_night_now() ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
@@ -984,6 +986,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
     if (strcmp(clean_path, "/api/settings") == 0 && strcmp(method, "POST") == 0) {
         cJSON *p = parse_request_params(body);
         struct hub_settings s;
+        config_store_settings_lock();
         config_store_get_settings(&s);
         if (p) {
             cJSON *item = cJSON_GetObjectItemCaseSensitive(p, "dry_run");
@@ -1004,6 +1007,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             item = cJSON_GetObjectItemCaseSensitive(p, "timezone");
             if (item && cJSON_IsString(item) && item->valuestring && !timezone_is_known(item->valuestring)) {
                 /* it used to be stored and silently run as Central European time */
+                config_store_settings_unlock();
                 cJSON_Delete(p);
                 send_json_error(client_fd, 400, "Unknown timezone: use a name from the list or a POSIX TZ string");
                 close(client_fd);
@@ -1022,6 +1026,31 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (item) {
                 if (cJSON_IsBool(item)) s.led_ack = cJSON_IsTrue(item) ? 1 : 0;
                 else if (cJSON_IsNumber(item)) s.led_ack = item->valueint ? 1 : 0;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "led_night_enabled");
+            if (item) {
+                if (cJSON_IsBool(item)) s.led_night_enabled = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.led_night_enabled = item->valueint ? 1 : 0;
+            }
+            static const char *const night_keys[] = { "led_night_start", "led_night_end" };
+            for (int k = 0; k < 2; k++) {
+                item = cJSON_GetObjectItemCaseSensitive(p, night_keys[k]);
+                if (!item) continue;
+                if (!cJSON_IsString(item) || hub_led_hhmm(item->valuestring) < 0) {
+                    config_store_settings_unlock();
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "led_night_start and led_night_end are times as HH:MM");
+                    close(client_fd);
+                    return 1;
+                }
+                snprintf(k ? s.led_night_end : s.led_night_start, sizeof(s.led_night_start), "%s", item->valuestring);
+            }
+            if (s.led_night_enabled && strcmp(s.led_night_start, s.led_night_end) == 0) {
+                config_store_settings_unlock();
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, "the night starts and ends at the same time");
+                close(client_fd);
+                return 1;
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "mdns_enabled");
             if (item) {
@@ -1046,6 +1075,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 /* stored without a trailing slash or /bin/mips, as every consumer expects */
                 ota_source_normalize(repo);
                 if (item->valuestring[0] && (!ota_source_url_ok(item->valuestring) || !ota_source_url_ok(repo))) {
+                    config_store_settings_unlock();
                     cJSON_Delete(p);
                     send_json_error(client_fd, 400, "Update source must be an http(s):// URL with a host, without spaces or quotes");
                     close(client_fd);
@@ -1063,6 +1093,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v > 262144) s.custom_icon_max_bytes = 262144;
                 else s.custom_icon_max_bytes = v;
                 if (!usb_active && s.custom_icon_max_bytes > 16384) {
+                    config_store_settings_unlock();
                     cJSON_Delete(p);
                     send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
                     close(client_fd);
@@ -1077,6 +1108,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v > 2048) s.custom_icon_max_count = 2048;
                 else s.custom_icon_max_count = v;
                 if (!usb_active && s.custom_icon_max_count > 128) {
+                    config_store_settings_unlock();
                     cJSON_Delete(p);
                     send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
                     close(client_fd);
@@ -1091,6 +1123,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v > 64 * 1024 * 1024) s.custom_icon_max_total_bytes = 64 * 1024 * 1024;
                 else s.custom_icon_max_total_bytes = v;
                 if (!usb_active && s.custom_icon_max_total_bytes > 512 * 1024) {
+                    config_store_settings_unlock();
                     cJSON_Delete(p);
                     send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
                     close(client_fd);
@@ -1100,12 +1133,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             int save_rc = config_store_save_settings(&s);
             cJSON_Delete(p);
             if (save_rc != 0) {
+                config_store_settings_unlock();
                 send_json_error(client_fd, 500, "Could not save the settings (flash full?)");
                 close(client_fd);
                 return 1;
             }
             apply_hub_settings(&s);
         }
+        config_store_settings_unlock();
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         cJSON_AddStringToObject(resp, "hub_name", s.hub_name[0] ? s.hub_name : "Harmony Hub");
@@ -1114,6 +1149,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
         cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
+        cJSON_AddBoolToObject(resp, "led_night_enabled", s.led_night_enabled ? 1 : 0);
+        cJSON_AddStringToObject(resp, "led_night_start", s.led_night_start);
+        cJSON_AddStringToObject(resp, "led_night_end", s.led_night_end);
+        cJSON_AddBoolToObject(resp, "led_night_now", hub_led_night_now() ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);

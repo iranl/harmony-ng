@@ -75,6 +75,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    python tools/install_kernel6.py <YOUR_HUB_IP>
    ```
    The installer saves the stock flash partitions as images in `backups/<hub>-<date>/` (keep that folder: `rollback_kernel6.py` needs it), stages the compressed SquashFS rootfs, writes the Linux 6.18 LTS kernel, merges the data and cache partitions into one ~10 MB storage partition, restarts into the modern kernel, and deploys Harmony-NG 4.0.0. *(Hubs already running Harmony-NG 3.x also upgrade with this single command).*
+   The Hub's front light shows each step: red and green taking turns while the installer works (fast: flash is being written, do not unplug), green flashing slowly while the new system starts, then steady green. Every state of the light: [docs/HUB_LED.md](docs/HUB_LED.md).
 
 3. **Step 3: Open the Web App**:
    Open `http://<YOUR_HUB_IP>:8089` in your browser. Add devices (**Devices**) and activities (**Activities**), and pair remotes and Bluetooth devices (**Settings**, **Remotes** and **Bluetooth**). Later updates install over the air (OTA) from **Settings**, **Hub**. An online update never switches a 3.x Hub to 4: that takes `install_kernel6.py`.
@@ -204,7 +205,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - **Own Drivers** (`build/kernel6/drivers`, GPL-2.0, with the stock interfaces):
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
-  - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
+  - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler. What each light means: [docs/HUB_LED.md](docs/HUB_LED.md).
 - **Kernel Patches**: the kernel carries seven own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
@@ -358,6 +359,7 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
+│   ├── plugins/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── remotes/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
 │   └── mcp/                # hng-mcp: local MCP server for AI agents
@@ -548,6 +550,8 @@ Without `--firmware` the tool uses the newest remote `.hfw2` bundle in `firmware
 ## Backup & Restoration Safety (No Gzip)
 
 All Hub configuration backups and stock configuration restores (`tools/root_hub_usb.py`, `tools/restore_stock.py`, `tools/backup_hub.py`) use **plain uncompressed tar archives** (`.tar`, not `.tar.gz`).
+
+The Hub can also keep encrypted copies of its configuration in a secret GitHub gist, daily or weekly and on demand: see [Encrypted backups to GitHub](docs/GIST_BACKUP.md).
 
 The switch to Linux 6.18 (`tools/install_kernel6.py`) saves the flash partitions as raw images in `backups/<hub>-<date>/` (`kernel.bin`, `kernel2.bin`, `root.bin`, `mfg.bin`, `data.bin`, `cache.bin`). Keep that folder: `rollback_kernel6.py` needs it, and it is the only way back to stock.
 

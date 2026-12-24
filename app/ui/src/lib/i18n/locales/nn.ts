@@ -62,6 +62,7 @@ const nn: Catalog = {
     back: 'Tilbake',
     show_password: 'Vis passord',
     hide_password: 'Skjul passord',
+    reorder: 'Endre rekkjefølgje',
   },
   counts: {
     activities: {
@@ -517,6 +518,40 @@ const nn: Catalog = {
     revoke_message:
       'Det som brukar dette tokenet, til dømes Home Assistant eller eit skript, sluttar å fungere.',
     revoked: 'Tilgangstokenet {name} er trekt tilbake',
+  },
+  ssh_keys: {
+    title: 'SSH-nøklar',
+    intro:
+      'Offentlege nøklar som kan logge inn på huben over SSH som root. SSH-tenaren til huben tek berre Ed25519-nøklar.',
+    need_sign_in:
+      'Slå på innlogging for å leggje til eller fjerne SSH-nøklar: ein nøkkel gjev eit root-skal på huben.',
+    load_failed: 'SSH-nøklane kunne ikkje lesast.',
+    none: 'Ingen SSH-nøklar',
+    not_for_server: 'vert ikkje teken imot av SSH-tenaren til huben',
+    has_options: 'med nøkkelval',
+    add: 'Legg til ein SSH-nøkkel',
+    add_detail: 'Lim inn ein offentleg nøkkel, til dømes linja i ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Den som har den private nøkkelen til denne offentlege nøkkelen, kan logge inn på huben som root.',
+    add_submit: 'Legg til',
+    key: 'Offentleg nøkkel',
+    key_hint: 'Éi linje: ssh-ed25519 AAAA… og ein valfri kommentar.',
+    key_required: 'Lim inn ein offentleg nøkkel.',
+    key_one_line: 'Lim inn éin nøkkel på éi linje.',
+    key_type:
+      'Byrj med nøkkeltypen (ssh-ed25519, ssh-rsa eller ecdsa-sha2-nistp256/384/521), utan val framfor.',
+    added: 'SSH-nøkkelen {name} er lagd til',
+    remove: 'Fjern',
+    remove_named: 'Fjern {name}',
+    remove_title: 'Fjerne {name}?',
+    remove_message:
+      'Datamaskiner som loggar inn med denne nøkkelen, kan ikkje lenger bruke SSH på huben.',
+    removed: 'SSH-nøkkelen {name} er fjerna',
+    keep_last: 'Den siste SSH-nøkkelen vert verande: legg til ein annan først.',
+    keep_last_ed25519:
+      'Den siste Ed25519-nøkkelen vert verande: SSH-tenaren til huben tek berre slike. Legg til ein annan først.',
+    ed25519_first:
+      'Legg til ein Ed25519-nøkkel først: SSH-tenaren til huben tek berre slike, og innlogging med passord sluttar så snart fila har ein nøkkel.',
   },
   access_check: {
     banner: 'Pålogging vart slått på: sjekk kontoane og tilgangstokena som kunne bruke huben.',
@@ -1557,6 +1592,60 @@ const nn: Catalog = {
     ha_icons: 'Home Assistant-ikon',
     btstack_keys: 'Bluetooth-koplingsnøklar',
   },
+  backup_gist: {
+    title: 'Tryggingskopiar til GitHub (krypterte)',
+    intro:
+      'Huben lastar opp konfigurasjonen, med passord og nøklar, til ein løyndleg gist på GitHub-kontoen din, kryptert med passordfrasen din. Berre den som har passordfrasen, kan opne ein tryggingskopi.',
+    token: 'GitHub-token',
+    token_hint:
+      'Eit klassisk token med berre omfanget gist, eller eit finmaska token med Gists lese og skrive.',
+    token_saved: 'Eit token er lagra (konto {account}). Skriv inn eit nytt for å byte det ut.',
+    passphrase: 'Passordfrase',
+    passphrase_hint:
+      'Minst 8 teikn. Utan ho kan ikkje tryggingskopiane opnast, heller ikkje av Huben: ta vare på ho ein trygg stad.',
+    passphrase_saved: 'Ei passordfrase er lagra. Skriv inn ei ny for å endre ho.',
+    passphrase_short: 'Passordfrasen må ha minst {min} teikn.',
+    passphrase_repeat: 'Passordfrase igjen',
+    passphrase_mismatch: 'Dei to passordfrasane er ulike.',
+    passphrase_change:
+      'Tryggingskopiane som alt ligg i gisten, held fram med å vere krypterte med den gamle passordfrasen: for å gjenopprette ein av dei skriv du inn den passordfrasen.',
+    auto: 'Automatisk tryggingskopi',
+    auto_hint:
+      'Dei {keep} nyaste automatiske tryggingskopiane blir haldne; ein ny blir laga berre når konfigurasjonen er endra.',
+    schedule: 'Kor ofte',
+    daily: 'Kvar dag',
+    weekly: 'Kvar veke',
+    running: 'Ein tryggingskopi køyrer …',
+    last_ok: 'Siste tryggingskopi: {when}',
+    none_yet: 'Ingen tryggingskopi enno.',
+    last_error: 'Den siste tryggingskopien mislukkast: {error}',
+    label: 'Namn på tryggingskopien (valfritt)',
+    manual_count:
+      'Manuelle tryggingskopiar: {used} av {max}. Huben byter aldri ut eller slettar dei.',
+    back_up_now: 'Ta tryggingskopi no',
+    manual_full: '{max} manuelle tryggingskopiar er lagra: slett éin før du lagar ein til.',
+    open_gist: 'Opne gisten på GitHub',
+    kind_manual: 'Manuell tryggingskopi',
+    kind_auto: 'Automatisk tryggingskopi',
+    size_kb: '{size} KB',
+    restore: 'Gjenopprett',
+    delete_title: 'Slette denne tryggingskopien?',
+    delete_message:
+      'Han blir fjerna frå gisten. GitHub held på tidlegare versjonar av gisten: slett heile gisten på GitHub for å fjerne dei òg.',
+    delete_message_last:
+      'Det er den siste tryggingskopien: heile gisten blir sletta på GitHub, med tidlegare versjonar. Ein gist som òg har andre filer, blir verande.',
+    forget: 'Gløym token og passordfrase',
+    forget_title: 'Gløyme token og passordfrase?',
+    forget_message:
+      'Huben stoppar dei automatiske tryggingskopiane og gløymer lista. Gisten og tryggingskopiane blir liggjande på GitHub.',
+    other_passphrase_title: 'Ei anna passordfrase',
+    other_passphrase_message:
+      'Denne tryggingskopien vart laga med ei anna passordfrase. Skriv inn den for å opne han.',
+    wrong_passphrase: 'Feil passordfrase, eller fila er endra.',
+    encrypted_file:
+      'Dette er ein kryptert tryggingskopi. Huben opnar han med passordfrasen; deretter blir han kontrollert som kva som helst anna fil.',
+    decrypt: 'Opne',
+  },
   rf: {
     service_off:
       'RF-tenesta er av: fjernkontrollar blir ikkje para, og tastane deira gjer ingenting.',
@@ -2058,26 +2147,16 @@ const nn: Catalog = {
     power_off: 'Slå av',
     power_off_detail: 'Slår av alt',
     turn_off_all: 'Slå av alt',
-    edit_power_off: 'Rediger avslåingsstega',
     start_name: 'Start {name}',
     turn_off_name: 'Slå av {name}',
     more: 'Meir for {name}',
-    edit: 'Rediger',
-    edit_name: 'Rediger {name}',
-    buttons: 'Knappar',
     buttons_name: 'Knappar for {name}',
-    change_icon: 'Endre ikon',
     duplicate: 'Dupliser',
-    duplicate_name: 'Dupliser {name}',
-    move_up: 'Flytt opp',
     move_up_name: 'Flytt {name} opp',
-    move_down: 'Flytt ned',
     move_down_name: 'Flytt {name} ned',
     delete_title: 'Slette {name}?',
-    delete_name: 'Slett {name}',
     delete_message: 'Stega blir sletta saman med han; einingane blir verande.',
     deleted: '{name} er sletta',
-    icon_saved: 'Ikonet til {name} er endra',
     save_failed: 'Kunne ikkje lagre endringa: {reason}',
     delete_failed: 'Kunne ikkje slette {name}: {reason}',
     save_failed_named: 'Kunne ikkje lagre {name}: {reason}',
@@ -2565,6 +2644,13 @@ const nn: Catalog = {
     led_ack: 'Blink ved kommando',
     led_ack_hint:
       'Blinkar frontlyset kort mørkt når ein kommando blir godteken (inaktiv når lyset er av).',
+    led_night: 'Av om natta',
+    led_night_hint:
+      'Frontlyset er av mellom tidene nedanfor, i tidssona til Huben. Paring og oppdateringar brukar det framleis.',
+    led_night_now: 'Frontlyset er av no: det er natt.',
+    led_night_start: 'Av frå',
+    led_night_end: 'På att kl.',
+    led_night_same: 'Vel eit sluttidspunkt som er ulikt starttidspunktet.',
     source: 'Oppdateringskjelde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kjelda. Ein spegel er ei http://- eller https://-adresse.',
@@ -3608,6 +3694,9 @@ const nn: Catalog = {
     theme: 'Tema',
     theme_system: 'System',
     theme_system_hint: 'Følgjer lys eller mørk innstilling på eininga.',
+    theme_plugin_hint: 'Eit temaprogramtillegg på denne huben.',
+    theme_plugin_missing:
+      'Denne huben har ikkje dette temaet no. Det kjem tilbake når huben har det igjen.',
     about: 'Om',
     version: 'Versjon',
     licences: 'Lisensar',

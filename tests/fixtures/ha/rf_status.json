@@ -9,6 +9,8 @@
   "sync_pending": false,
   "sync_pending_slot": 0,
   "sync_pending_diff": "Hub configuration changed. Push settings to sync.",
+  "sync_pending_changes": [],
+  "sync_pending_changes_omitted": 0,
   "hub_config_version": 7,
   "ota": {
     "in_progress": false,

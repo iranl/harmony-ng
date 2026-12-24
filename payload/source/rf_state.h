@@ -339,6 +339,9 @@ void rf_request_config_push(void);
 /* What rf_slot_move_state() calls to start that push: set by main() (NULL: none, as in tests that
  * link the state code without the push code) */
 extern void (*g_rf_push_starter)(void);
+/* What rf_slot_release() calls for a notice that names the released slot: main() sets
+ * rf_pending_settle(), which keeps it for the other changes; without it the notice goes */
+extern void (*g_rf_pending_settle)(void);
 /* A push left out a paired touchscreen slot not heard since the start: the first frame of such a
  * slot starts the push again (rf_slot_saw_protocol_frame) */
 extern volatile bool g_rf_push_deferred;

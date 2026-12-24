@@ -144,6 +144,9 @@ struct hub_settings {
     char timezone[64];              /* Timezone string e.g. "CET-1CEST,M3.5.0,M10.5.0/3" (default: empty) */
     char led_mode[32];              /* "green", "amber", "red", "off" (default: "green"); see hub_led.h */
     int led_ack;                    /* Brief dark LED blink on accepted commands (default: 0) */
+    int led_night_enabled;          /* The light is off from led_night_start to led_night_end (default: 0) */
+    char led_night_start[6];        /* "HH:MM", local time (default: "22:00") */
+    char led_night_end[6];          /* "HH:MM" (default: "07:00") */
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
@@ -266,6 +269,10 @@ size_t config_store_devices_bytes(void);
 const char *config_store_save_error(int rc, const char *what);
 int config_store_get_settings(struct hub_settings *settings);
 int config_store_save_settings(const struct hub_settings *settings);
+/* Around reading, changing, saving and applying the settings (POST /api/settings, MQTT led/set):
+ * two changes at once cannot lose one. Not recursive. */
+void config_store_settings_lock(void);
+void config_store_settings_unlock(void);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);

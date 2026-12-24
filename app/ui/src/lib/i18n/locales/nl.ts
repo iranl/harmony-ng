@@ -62,6 +62,7 @@ const nl: Catalog = {
     back: 'Terug',
     show_password: 'Wachtwoord tonen',
     hide_password: 'Wachtwoord verbergen',
+    reorder: 'Volgorde wijzigen',
   },
   counts: {
     activities: {
@@ -512,6 +513,40 @@ const nl: Catalog = {
     revoke_title: '{name} intrekken?',
     revoke_message: 'Wat dit token gebruikt, zoals Home Assistant of een script, werkt niet meer.',
     revoked: 'Toegangstoken {name} ingetrokken',
+  },
+  ssh_keys: {
+    title: 'SSH-sleutels',
+    intro:
+      'Publieke sleutels die via SSH als root op de Hub mogen inloggen. De SSH-server van de Hub neemt alleen Ed25519-sleutels.',
+    need_sign_in:
+      'Zet inloggen aan om SSH-sleutels toe te voegen of te verwijderen: een sleutel geeft een root-shell op de Hub.',
+    load_failed: 'De SSH-sleutels konden niet worden gelezen.',
+    none: 'Geen SSH-sleutels',
+    not_for_server: 'niet aangenomen door de SSH-server van de Hub',
+    has_options: 'met sleutelopties',
+    add: 'SSH-sleutel toevoegen',
+    add_detail: 'Plak een publieke sleutel, zoals de regel in ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wie de privésleutel van deze publieke sleutel heeft, kan als root op de Hub inloggen.',
+    add_submit: 'Toevoegen',
+    key: 'Publieke sleutel',
+    key_hint: 'Eén regel: ssh-ed25519 AAAA… en een optioneel commentaar.',
+    key_required: 'Plak een publieke sleutel.',
+    key_one_line: 'Plak één sleutel op één regel.',
+    key_type:
+      'Begin met het sleuteltype (ssh-ed25519, ssh-rsa of ecdsa-sha2-nistp256/384/521), zonder opties ervoor.',
+    added: 'SSH-sleutel {name} toegevoegd',
+    remove: 'Verwijderen',
+    remove_named: '{name} verwijderen',
+    remove_title: '{name} verwijderen?',
+    remove_message:
+      'Computers die met deze sleutel inloggen, kunnen SSH op de Hub niet meer gebruiken.',
+    removed: 'SSH-sleutel {name} verwijderd',
+    keep_last: 'De laatste SSH-sleutel blijft: voeg eerst een andere toe.',
+    keep_last_ed25519:
+      'De laatste Ed25519-sleutel blijft: de SSH-server van de Hub neemt alleen die. Voeg eerst een andere toe.',
+    ed25519_first:
+      'Voeg eerst een Ed25519-sleutel toe: de SSH-server van de Hub neemt alleen die, en inloggen met een wachtwoord stopt zodra het bestand een sleutel bevat.',
   },
   access_check: {
     banner:
@@ -1565,6 +1600,61 @@ const nl: Catalog = {
     ha_icons: 'Home Assistant-pictogrammen',
     btstack_keys: 'Bluetooth-koppelingssleutels',
   },
+  backup_gist: {
+    title: 'Back-ups naar GitHub (versleuteld)',
+    intro:
+      'De Hub uploadt zijn configuratie, inclusief wachtwoorden en sleutels, naar een geheime gist van je GitHub-account, versleuteld met je wachtwoordzin. Alleen wie de wachtwoordzin heeft, kan een back-up openen.',
+    token: 'GitHub-token',
+    token_hint:
+      'Een klassiek token met alleen het bereik gist, of een fijnmazig token met Gists lezen en schrijven.',
+    token_saved:
+      'Er is een token opgeslagen (account {account}). Voer een nieuw in om het te vervangen.',
+    passphrase: 'Wachtwoordzin',
+    passphrase_hint:
+      'Minstens 8 tekens. Zonder kunnen de back-ups niet worden geopend, ook niet door de Hub: bewaar hem op een veilige plek.',
+    passphrase_saved: 'Er is een wachtwoordzin opgeslagen. Voer een nieuwe in om hem te wijzigen.',
+    passphrase_short: 'De wachtwoordzin moet minstens {min} tekens hebben.',
+    passphrase_repeat: 'Wachtwoordzin nogmaals',
+    passphrase_mismatch: 'De twee wachtwoordzinnen verschillen.',
+    passphrase_change:
+      'De back-ups die al in de gist staan, blijven versleuteld met de oude wachtwoordzin: om er een terug te zetten, voer je die wachtwoordzin in.',
+    auto: 'Automatische back-up',
+    auto_hint:
+      'De nieuwste {keep} automatische back-ups blijven bewaard; er wordt er alleen een gemaakt als de configuratie veranderd is.',
+    schedule: 'Hoe vaak',
+    daily: 'Elke dag',
+    weekly: 'Elke week',
+    running: 'Er loopt een back-up…',
+    last_ok: 'Laatste back-up: {when}',
+    none_yet: 'Nog geen back-up.',
+    last_error: 'De laatste back-up is mislukt: {error}',
+    label: 'Naam van de back-up (optioneel)',
+    manual_count: 'Handmatige back-ups: {used} van {max}. De Hub vervangt of verwijdert ze nooit.',
+    back_up_now: 'Nu back-up maken',
+    manual_full:
+      'Er zijn {max} handmatige back-ups bewaard: verwijder er een voordat je een nieuwe maakt.',
+    open_gist: 'De gist openen op GitHub',
+    kind_manual: 'Handmatige back-up',
+    kind_auto: 'Automatische back-up',
+    size_kb: '{size} KB',
+    restore: 'Terugzetten',
+    delete_title: 'Deze back-up verwijderen?',
+    delete_message:
+      'Hij wordt uit de gist verwijderd. GitHub bewaart de eerdere versies van de gist: verwijder de hele gist op GitHub om ook die te verwijderen.',
+    delete_message_last:
+      'Het is de laatste back-up: de hele gist wordt op GitHub verwijderd, met de eerdere versies. Een gist waar ook andere bestanden in staan, blijft.',
+    forget: 'Token en wachtwoordzin vergeten',
+    forget_title: 'Token en wachtwoordzin vergeten?',
+    forget_message:
+      'De Hub stopt de automatische back-ups en vergeet de lijst. De gist en zijn back-ups blijven op GitHub.',
+    other_passphrase_title: 'Andere wachtwoordzin',
+    other_passphrase_message:
+      'Deze back-up is gemaakt met een andere wachtwoordzin. Voer die in om hem te openen.',
+    wrong_passphrase: 'Verkeerde wachtwoordzin, of het bestand is gewijzigd.',
+    encrypted_file:
+      'Dit is een versleutelde back-up. De Hub opent hem met zijn wachtwoordzin; daarna wordt hij gecontroleerd zoals elk ander bestand.',
+    decrypt: 'Openen',
+  },
   rf: {
     service_off:
       'De RF-dienst staat uit: afstandsbedieningen koppelen niet en hun toetsen doen niets.',
@@ -2078,26 +2168,16 @@ const nl: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Schakelt alles uit',
     turn_off_all: 'Alles uitschakelen',
-    edit_power_off: 'Uitschakelstappen bewerken',
     start_name: '{name} starten',
     turn_off_name: '{name} uitschakelen',
     more: 'Meer voor {name}',
-    edit: 'Bewerken',
-    edit_name: '{name} bewerken',
-    buttons: 'Knoppen',
     buttons_name: 'Knoppen van {name}',
-    change_icon: 'Pictogram wijzigen',
     duplicate: 'Dupliceren',
-    duplicate_name: '{name} dupliceren',
-    move_up: 'Omhoog',
     move_up_name: '{name} omhoog verplaatsen',
-    move_down: 'Omlaag',
     move_down_name: '{name} omlaag verplaatsen',
     delete_title: '{name} verwijderen?',
-    delete_name: '{name} verwijderen',
     delete_message: 'De stappen worden mee verwijderd; de apparaten blijven.',
     deleted: '{name} verwijderd',
-    icon_saved: 'Pictogram van {name} gewijzigd',
     save_failed: 'De wijziging kon niet worden opgeslagen: {reason}',
     delete_failed: '{name} kon niet worden verwijderd: {reason}',
     save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
@@ -2596,6 +2676,13 @@ const nl: Catalog = {
     led_ack: 'Knipperen bij opdracht',
     led_ack_hint:
       'Laat het voorlicht kort uitgaan wanneer een opdracht wordt geaccepteerd (niet actief als het licht uit is).',
+    led_night: '’s Nachts uit',
+    led_night_hint:
+      'Het voorlicht is uit tussen de tijden hieronder, in de tijdzone van de Hub. Koppelen en updates gebruiken het nog wel.',
+    led_night_now: 'Het voorlicht is nu uit: het is nacht.',
+    led_night_start: 'Uit vanaf',
+    led_night_end: 'Weer aan om',
+    led_night_same: 'Kies een eindtijd die anders is dan de begintijd.',
     source: 'Updatebron',
     source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',
@@ -3648,6 +3735,9 @@ const nl: Catalog = {
     theme: 'Thema',
     theme_system: 'Systeem',
     theme_system_hint: 'Volgt de lichte of donkere instelling van het apparaat.',
+    theme_plugin_hint: 'Een themaplug-in van deze Hub.',
+    theme_plugin_missing:
+      'Deze Hub heeft dit thema nu niet. Het komt terug als de Hub het weer heeft.',
     about: 'Over',
     version: 'Versie',
     licences: 'Licenties',
