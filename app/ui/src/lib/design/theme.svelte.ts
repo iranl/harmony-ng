@@ -28,6 +28,8 @@ export interface ThemeEnvironment {
 export interface ThemeStore {
   readonly preference: ThemePreference;
   readonly resolved: ResolvedTheme;
+  /** The saved plugin theme while the Hub does not list it (System shows meanwhile), else null. */
+  readonly missing: ThemePreference | null;
   /** The Hub's app themes the user can pick, once `setAppThemes` has been called. */
   readonly appThemes: readonly AppTheme[];
   /** Applies a preference and saves it, unless `persist` is false (a preview, as in the gallery). */
@@ -36,6 +38,7 @@ export interface ThemeStore {
    * The Hub's app themes (GET /api/plugins/app-themes). A chosen plugin theme takes the Hub's
    * current colours. One the Hub does not list shows System, but stays the saved choice: a theme
    * missing only while it is updated, or from another Hub's late list, comes back with the next.
+   * Its saved colours go, so the next start does not paint a theme that is gone.
    */
   setAppThemes(themes: readonly AppTheme[]): void;
   destroy(): void;
@@ -119,16 +122,19 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
 
   const media = matchMedia?.(DARK_QUERY) ?? null;
   const saved = readPreference(storage);
-  let preference = $state<ThemePreference>(saved);
+  const cached = readCachedTheme(storage, saved);
+  const savedPlugin = pluginThemeId(saved) !== null;
+  // A plugin theme without its saved colours starts as System, until the Hub lists it
+  let preference = $state<ThemePreference>(savedPlugin && !cached ? 'system' : saved);
   let systemPrefersDark = $state<boolean | null>(media ? media.matches : null);
   let appThemes = $state<readonly AppTheme[]>([]);
   // The plugin theme in use: the Hub's copy once known, until then the one saved last time.
-  let plugin = $state<AppTheme | null>(readCachedTheme(storage, saved));
+  let plugin = $state<AppTheme | null>(cached);
   // The custom properties set on root, to take them off again: at first those public/theme-boot.js
   // may have set from the saved copy, which the app may since have found unusable.
   let applied: string[] = savedTokenNames(storage);
   // The plugin theme the user chose, kept while the Hub does not list it
-  let wanted: ThemePreference | null = pluginThemeId(saved) !== null ? saved : null;
+  let wanted = $state<ThemePreference | null>(savedPlugin ? saved : null);
 
   // A plain function, not $derived: the app-wide store can be created inside a component (the
   // gallery), and a derived owned by that component would go stale once it unmounts.
@@ -180,6 +186,9 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     get resolved() {
       return resolved();
     },
+    get missing() {
+      return preference === 'system' ? wanted : null;
+    },
     get appThemes() {
       return appThemes;
     },
@@ -195,7 +204,8 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
         choose(target, true); // the Hub's current colours
       } else {
         // not listed (uninstalled, disabled, or only now being updated): shown as System, the
-        // saved choice stays
+        // saved choice stays, but not its colours: the next start must not paint them
+        storage?.set(THEME_PLUGIN_STORAGE_KEY, '');
         preference = 'system';
         plugin = null;
         apply();

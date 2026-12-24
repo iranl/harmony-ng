@@ -93,13 +93,18 @@ export function isPluginThemeId(id: unknown): id is string {
 }
 
 /**
- * Whether the browser takes the value for the token: a colour, or a length for a radius. A value it
+ * Whether the browser takes the value for the token as the app uses it: a colour, also inside a
+ * gradient (`inherit` or a cut `rgb(1 2 3` is no colour there), or one radius among others. A value it
  * does not take would make every declaration that uses the token invalid (a transparent page for a
  * wrong --canvas); left out, the token keeps the base theme's value.
  */
 function browserTakes(name: string, value: string): boolean {
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return true;
-  return CSS.supports(name.startsWith('--radius-') ? 'border-radius' : 'color', value);
+  if (name.startsWith('--radius-')) return CSS.supports('border-radius', `${value} ${value} 0 0`);
+  return (
+    CSS.supports('color', value) &&
+    CSS.supports('background-image', `linear-gradient(${value}, ${value})`)
+  );
 }
 
 /** The theme with only the tokens and values the app applies, or null when it is not a theme. */

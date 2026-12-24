@@ -284,7 +284,20 @@ describe('app theme plugins', () => {
     expect(root.style.getPropertyValue('--canvas')).toBe('');
     // the choice stays saved: a theme missing only while it is updated comes back
     expect(storage.value(THEME_STORAGE_KEY)).toBe('plugin:ocean');
+    expect(store.missing).toBe('plugin:ocean');
+    // its colours do not: the next start is System from the first paint, and still waits for it
+    expect(storage.value(THEME_PLUGIN_STORAGE_KEY)).toBe('');
+    const nextRoot = document.createElement('div');
+    const next = createThemeStore({
+      root: nextRoot,
+      storage,
+      matchMedia: () => createMediaQuery(false).query,
+    });
+    expect(nextRoot.dataset.theme).toBe('light');
+    expect(next.preference).toBe('system');
+    expect(next.missing).toBe('plugin:ocean');
     store.setAppThemes([ocean]);
+    expect(store.missing).toBeNull();
     expect(store.preference).toBe('plugin:ocean');
     expect(root.style.getPropertyValue('--primary')).toBe('rgb(64 160 255)');
 

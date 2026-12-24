@@ -69,9 +69,13 @@ describe('app themes', () => {
   });
 
   it('drops a value the browser does not take for the token, which then keeps the base value', () => {
-    const supports = vi.fn(
-      (property: string, value: string) =>
-        (property === 'color') === !value.endsWith('px') && value !== 'notacolour',
+    // As Chromium answers for these values: `inherit` alone is valid for every property
+    const supports = vi.fn((property: string, value: string) =>
+      property === 'border-radius'
+        ? value === '12px 12px 0 0'
+        : property === 'color'
+          ? ['#101820', 'inherit'].includes(value)
+          : value === 'linear-gradient(#101820, #101820)',
     );
     vi.stubGlobal('CSS', { supports });
     try {
@@ -81,13 +85,15 @@ describe('app themes', () => {
         tokens: {
           '--canvas': '12px',
           '--text': 'notacolour',
+          '--nav': 'inherit',
           '--card': '#101820',
           '--radius-card': '12px',
           '--radius-key': 'red',
+          '--radius-chip': '12px 4px',
         },
       });
       expect(theme?.tokens).toEqual({ '--card': '#101820', '--radius-card': '12px' });
-      expect(supports).toHaveBeenCalledWith('border-radius', '12px');
+      expect(supports).toHaveBeenCalledWith('border-radius', '12px 12px 0 0');
     } finally {
       vi.unstubAllGlobals();
     }

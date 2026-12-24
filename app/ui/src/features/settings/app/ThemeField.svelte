@@ -13,7 +13,10 @@
    * themes, then the Hub's app theme plugins (docs/PLUGINS.md, App themes).
    */
   interface Props {
-    theme?: Pick<ThemeStore, 'preference' | 'setPreference' | 'appThemes' | 'setAppThemes'>;
+    theme?: Pick<
+      ThemeStore,
+      'preference' | 'setPreference' | 'missing' | 'appThemes' | 'setAppThemes'
+    >;
     /** Reads the Hub's app themes into the store: a theme installed since start-up shows. */
     load?: () => Promise<void>;
   }
@@ -39,6 +42,17 @@
       label: plugin.name,
       description: t('app_settings.theme_plugin_hint'),
     })),
+    // The chosen theme while the Hub does not list it: System can then be picked instead
+    ...(theme.missing
+      ? [
+          {
+            value: theme.missing,
+            label: theme.missing.slice(PLUGIN_THEME_PREFIX.length),
+            description: t('app_settings.theme_plugin_missing'),
+            disabled: true,
+          },
+        ]
+      : []),
   ]);
 
   function choose(value: string | number): void {
@@ -47,4 +61,9 @@
 </script>
 
 <SectionLabel label={t('app_settings.theme')} />
-<RadioGroup label={t('app_settings.theme')} {options} value={theme.preference} onchange={choose} />
+<RadioGroup
+  label={t('app_settings.theme')}
+  {options}
+  value={theme.missing ?? theme.preference}
+  onchange={choose}
+/>

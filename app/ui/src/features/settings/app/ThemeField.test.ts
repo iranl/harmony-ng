@@ -82,4 +82,20 @@ describe('ThemeField', () => {
     expect(storage.get(THEME_STORAGE_KEY)).toBe('plugin:ocean');
     expect(ocean).toBeChecked();
   });
+
+  it('shows a chosen theme the Hub does not list as not available, and System can end it', async () => {
+    const { storage, theme } = store('plugin:ocean');
+    render(ThemeField, { theme, load: async () => theme.setAppThemes([]) });
+
+    const gone = await screen.findByRole('radio', { name: 'ocean' });
+    expect(gone).toBeChecked();
+    expect(gone).toBeDisabled();
+    const system = screen.getByRole('radio', { name: /^System/ });
+    expect(system).not.toBeChecked();
+
+    await userEvent.click(system);
+    expect(storage.get(THEME_STORAGE_KEY)).toBe('system');
+    expect(system).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'ocean' })).toBeNull();
+  });
 });

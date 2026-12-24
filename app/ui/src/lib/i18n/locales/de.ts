@@ -3513,6 +3513,8 @@ const de: Catalog = {
     theme_system: 'System',
     theme_system_hint: 'Folgt der hellen oder dunklen Einstellung des Geräts.',
     theme_plugin_hint: 'Ein Theme-Plugin dieses Hubs.',
+    theme_plugin_missing:
+      'Dieser Hub führt dieses Theme gerade nicht. Es kommt zurück, wenn der Hub es wieder hat.',
     about: 'Über',
     version: 'Version',
     licences: 'Lizenzen',
