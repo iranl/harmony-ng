@@ -1,23 +1,20 @@
 <script lang="ts">
   import refreshIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
-  import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
-  import type { IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
+  import ReorderToggle from '../../lib/components/ReorderToggle.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
-  import Sheet from '../../lib/components/Sheet.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { getRouter } from '../../lib/router/router.svelte';
   import {
-    deleteActivity,
     getActivities,
     isPowerOffEntry,
     POWER_OFF_ID,
@@ -35,10 +32,10 @@
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { ActivitiesResponse, Activity, ActivityStateCode } from '../../lib/services/types';
   import { moveItem } from '../../lib/util/list';
-  import { expandedWindow } from '../remote/wide-window.svelte';
+  import { keepFocusOnMove } from '../../lib/util/keep-focus.svelte';
+  import { rowActionsWindow } from '../remote/wide-window.svelte';
   import { buttonsPath, remoteToEdit } from '../settings/remotes/remote-page';
-  import ActivityIconPicker from './ActivityIconPicker.svelte';
-  import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
+  import ActivityRow from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
   import { draftFromActivity, saveRequest } from './draft';
   import { deviceNames, inOrder, reorder } from './list';
@@ -49,14 +46,14 @@
   /**
    * The Activities tab (docs/UI_DESIGN.md 7.4, docs/UI_INVENTORY.md 6.01 to 6.06 and 6.15 to
    * 6.17): what runs, every activity with Run or Turn off, and for admins the way to create,
-   * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only. Starts and
+   * reorder and open them. The `user` role runs them only. Starts and
    * power offs go through the app's activity control, as on the Remote tab: the activity banner
    * follows them and reports a refusal, with Retry. The transition preview, for every role as in
-   * the legacy page, closes the screen. On an expanded window a row shows its main actions as
-   * icons; elsewhere they are all in its menu.
+   * the legacy page, closes the screen. Where the rows have no room for Move up and Move down, a
+   * button beside the title shows them.
    */
   interface Props {
-    http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
     hub?: Pick<
       HubStore,
       'activityState' | 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'
@@ -66,8 +63,8 @@
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
     control?: Pick<ActivityControl, 'startActivity' | 'powerOff'>;
-    /** Whether the rows have room for their actions. */
-    expanded?: { readonly current: boolean };
+    /** Whether the rows have room for all their buttons. */
+    wide?: { readonly current: boolean };
   }
 
   let {
@@ -77,7 +74,7 @@
     snackbar = appSnackbar(),
     inventory = appInventory(),
     control = getActivityControl(),
-    expanded = expandedWindow(),
+    wide = rowActionsWindow(),
   }: Props = $props();
 
   const router = getRouter();
@@ -96,8 +93,7 @@
   const busy = $derived(pending > 0);
   /** The ids in the order the user moved them to, until the Hub has stored it. */
   let wanted = $state.raw<string[] | null>(null);
-  let deleting = $state<Activity | null>(null);
-  let iconFor = $state<Activity | null>(null);
+  let reordering = $state(false);
   const remote = $derived(remoteToEdit(hub.rfStatus));
 
   // Signed-in users and open Hubs can edit; the user role runs activities only (6.17).
@@ -141,16 +137,7 @@
   inventory.follow();
   onMount(() => void load().catch(() => undefined));
 
-  // The browser drops the focus of a row it moves: give it back, so that a button pressed again
-  // moves the same activity.
-  $effect.pre(() => {
-    void entries;
-    const focused = document.activeElement;
-    void tick().then(() => {
-      if (document.activeElement === document.body && focused instanceof HTMLElement)
-        focused.focus();
-    });
-  });
+  keepFocusOnMove(() => entries);
 
   function reason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -194,14 +181,12 @@
   const saveFailed = (why: string): string => t('activities.save_failed', { reason: why });
 
   /** Saves the changes, then reads back what the Hub stored, also after a failure half-way. */
-  async function save(
-    changes: Array<{ activity: Activity; patch: { order?: number; icon?: string } }>,
-  ): Promise<void> {
+  async function save(changes: Array<{ activity: Activity; order: number }>): Promise<void> {
     try {
-      for (const { activity, patch } of changes) {
+      for (const { activity, order } of changes) {
         // A Retry runs after the list was read back: it saves what the Hub stores now.
         const latest = activities?.find((each) => each.id === activity.id) ?? activity;
-        await saveActivity(http, { ...saveRequest(draftFromActivity(latest)), ...patch });
+        await saveActivity(http, { ...saveRequest(draftFromActivity(latest)), order });
       }
     } finally {
       await load().catch(() => undefined);
@@ -229,57 +214,13 @@
           order = wanted;
           // Not `stored` and `entries`: a `$derived` goes stale once the user has left the page.
           const list = (activities ?? []).filter((each) => !isPowerOffEntry(each));
-          await save(
-            reorder(list, inOrder(list, order)).map(({ activity, order }) => ({
-              activity,
-              patch: { order },
-            })),
-          );
+          await save(reorder(list, inOrder(list, order)));
         } while (wanted !== order);
       } finally {
         order = wanted;
         wanted = null;
       }
     }, saveFailed);
-  }
-
-  async function setIcon(key: string): Promise<void> {
-    const activity = iconFor;
-    iconFor = null;
-    if (!activity || key === activity.icon) return;
-    await act(
-      () => save([{ activity, patch: { icon: key } }]),
-      saveFailed,
-      () => snackbar.show(t('activities.icon_saved', { name: activity.name })),
-    );
-  }
-
-  async function confirmDelete(): Promise<void> {
-    const activity = deleting;
-    deleting = null;
-    if (!activity) return;
-    await act(
-      async () => {
-        try {
-          await deleteActivity(http, activity.id);
-        } finally {
-          await load().catch(() => undefined);
-        }
-      },
-      (why) => t('activities.delete_failed', { name: activity.name, reason: why }),
-      () => snackbar.show(t('activities.deleted', { name: activity.name })),
-    );
-  }
-
-  function onaction(activity: Activity, action: ActivityAction): void {
-    const path = encodeURIComponent(activity.id);
-    if (action === 'edit') void router.navigate(`/activities/${path}/edit`);
-    else if (action === 'duplicate') void router.navigate(`/activities/new/${path}`);
-    else if (action === 'buttons') {
-      if (remote) void router.navigate(buttonsPath(remote.slot, activity.id));
-    } else if (action === 'icon') iconFor = activity;
-    else if (action === 'up' || action === 'down') move(activity, action === 'up' ? -1 : 1);
-    else deleting = activity;
   }
 </script>
 
@@ -290,6 +231,7 @@
         {#snippet icon()}<Icon paths={paths.refresh} size={20} />{/snippet}
       </IconButton>
       {#if canEdit}
+        {#if !wide.current && entries.length > 1}<ReorderToggle bind:pressed={reordering} />{/if}
         <IconButton
           aria-label={t('activities.new')}
           onclick={() => void router.navigate('/activities/new')}
@@ -342,13 +284,15 @@
               running={activity.id === currentId && stateCode !== 0}
               {busy}
               {canEdit}
-              expanded={expanded.current}
-              hasRemote={remote !== undefined}
+              wide={wide.current}
+              {reordering}
               first={index === 0}
               last={index === entries.length - 1}
               onstart={() => void control.startActivity(activity.id)}
               onturnoff={turnOff}
-              onaction={(action) => onaction(activity, action)}
+              onbuttons={remote &&
+                (() => void router.navigate(buttonsPath(remote.slot, activity.id)))}
+              onmove={(delta) => move(activity, delta)}
             />
           {/each}
         </ListGroup>
@@ -360,42 +304,13 @@
       {busy}
       idle={stateCode === 0}
       {canEdit}
-      expanded={expanded.current}
+      wide={wide.current}
       onturnoff={turnOff}
-      onedit={() => void router.navigate(`/activities/${POWER_OFF_ID}/edit`)}
     />
 
     <TransitionSimulator {activities} {devices} rules={hasStepRules(hub)} />
   </div>
 {/if}
-
-<Dialog
-  open={deleting !== null}
-  destructive
-  title={t('activities.delete_title', { name: deleting?.name ?? '' })}
-  message={t('activities.delete_message')}
-  confirmLabel={t('actions.delete')}
-  cancelLabel={t('actions.cancel')}
-  onconfirm={() => void confirmDelete()}
-  oncancel={() => (deleting = null)}
-/>
-
-<Sheet
-  open={iconFor !== null}
-  title={t('activities.change_icon')}
-  closeLabel={t('actions.close')}
-  onclose={() => (iconFor = null)}
->
-  {#if iconFor}
-    <ActivityIconPicker
-      label={t('activities.change_icon')}
-      value={iconFor.icon ?? ''}
-      activity={iconFor}
-      onchange={(key) => void setIcon(key)}
-      {http}
-    />
-  {/if}
-</Sheet>
 
 <style>
   .screen {

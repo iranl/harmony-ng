@@ -74,8 +74,8 @@ interface Options {
   /** A real store: the screen then goes through a real activity control, as in the app. */
   hub?: HubStore;
   rfStatus?: RfStatusEvent | null;
-  /** An expanded window: the rows show their main actions as icons. */
-  expanded?: boolean;
+  /** A wide window: the rows show all their buttons. */
+  wide?: boolean;
 }
 
 function renderScreen(options: Options = {}) {
@@ -114,7 +114,7 @@ function renderScreen(options: Options = {}) {
       control: options.hub
         ? new ActivityControl(options.hub, http as unknown as HubHttpClient)
         : control,
-      expanded: { current: options.expanded ?? false },
+      wide: { current: options.wide ?? false },
     },
   });
   return { http, posts, navigate, snackbar, control, unmount };
@@ -280,31 +280,41 @@ describe('ActivitiesScreen', () => {
     expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
   });
 
-  it('opens the editor, a copy and the Power Off steps', async () => {
-    const { navigate } = renderScreen();
+  it('has Start and the way to the editor only, and opens a new activity', async () => {
+    const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
 
     await userEvent.click(await screen.findByRole('button', { name: 'New activity' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Watch TV' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Power Off' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit the power-off steps' }));
 
-    expect(navigate.mock.calls.map(([path]) => path)).toEqual([
-      '/activities/new',
-      '/activities/1/edit',
-      '/activities/new/2',
-      '/activities/-1/edit',
-    ]);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/activities/new');
+    expect(
+      rows()
+        .getAllByRole('button')
+        .map((button) => button.title),
+    ).toEqual(['Start Watch TV', 'Start Music']);
+  });
+
+  it('shows the moves in place of Start while Reorder is on', async () => {
+    renderScreen({ running });
+
+    const reorder = await screen.findByRole('button', { name: 'Reorder' });
+    expect(reorder).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(reorder);
+
+    expect(reorder).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      rows()
+        .getAllByRole('button')
+        .map((button) => button.title),
+    ).toEqual(['Move Watch TV up', 'Move Watch TV down', 'Move Music up', 'Move Music down']);
+    await userEvent.click(reorder);
+    expect(rows().getByRole('button', { name: 'Start Music' })).toBeInTheDocument();
   });
 
   it('moves an activity down by saving the whole activity with its new order', async () => {
     const { posts, http } = renderScreen();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Watch TV' }));
-    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
 
     expect(posts).toEqual([
       {
@@ -333,7 +343,7 @@ describe('ActivitiesScreen', () => {
 
   it('saves what the Hub stores now when Retry resends a reorder', async () => {
     const { posts, http, snackbar } = renderScreen();
-    await screen.findByRole('button', { name: 'More for Watch TV' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
     // Meanwhile another client renamed Music: the list read back after the failure has it.
     const renamed = list();
     renamed.activities = renamed.activities.map((activity) =>
@@ -343,8 +353,7 @@ describe('ActivitiesScreen', () => {
       path === '/api/inventory' ? inventory : renamed,
     );
     http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
-    await userEvent.click(screen.getByRole('button', { name: 'More for Watch TV' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Watch TV down' }));
     await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
 
     const retry = snackbar.current?.action;
@@ -356,59 +365,18 @@ describe('ActivitiesScreen', () => {
     expect(posts[0].body).toMatchObject({ id: '2', name: 'Music room', order: 1 });
   });
 
-  it('changes the icon from the list, saved at once', async () => {
-    const { posts, snackbar } = renderScreen();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Change icon' }));
-    const sheet = screen.getByRole('dialog', { name: 'Change icon' });
-    await userEvent.click(within(sheet).getByRole('radio', { name: 'Night' }));
-
-    expect(posts).toEqual([
-      { path: '/api/activity-save', body: expect.objectContaining({ id: '2', icon: 'night.png' }) },
-    ]);
-    expect(snackbar.current?.message).toBe('Icon of Music changed');
-  });
-
   it('opens an activity’s keys on the first remote, or on the last one edited', async () => {
     onTestFinished(() => localStorage.clear());
     for (const slot of [1, 2]) {
-      const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
-      await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-      await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
+      const { navigate } = renderScreen({
+        rfStatus: rfStatusFixture as RfStatusEvent,
+        wide: true,
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Buttons of Music' }));
       expect(navigate).toHaveBeenLastCalledWith(`/settings/remotes/${slot}/buttons/2`);
       cleanup();
       rememberSlot(2);
     }
-  });
-
-  it('opens the keys on the only remote, and offers no Buttons entry without one', async () => {
-    const one = { ...rfStatusFixture, slots: rfStatusFixture.slots.slice(1, 2) } as RfStatusEvent;
-    const { navigate } = renderScreen({ rfStatus: one });
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
-    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
-
-    document.body.innerHTML = '';
-    renderScreen({ rfStatus: { ...rfStatusFixture, slots: [] } as RfStatusEvent });
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    expect(screen.queryByRole('menuitem', { name: 'Buttons' })).toBeNull();
-  });
-
-  it('deletes an activity only once confirmed', async () => {
-    const { posts } = renderScreen();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Delete Music?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(posts).toEqual([]);
-
-    await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
   });
 
   it('opens the editor from the row itself, which never starts the activity', async () => {
@@ -431,8 +399,9 @@ describe('ActivitiesScreen', () => {
 
     expect(await screen.findByRole('button', { name: 'Start Music' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'New activity' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
+    expect(document.querySelector('.chevron')).toBeNull();
   });
 
   it('says when the list cannot be read and reads it again on Retry', async () => {
@@ -466,29 +435,12 @@ describe('ActivitiesScreen', () => {
     expect(http.get).toHaveBeenLastCalledWith('/api/activities');
   });
 
-  it('reads the list again and confirms when Retry deletes after a failure', async () => {
-    const { http, snackbar } = renderScreen();
-    http.post.mockRejectedValueOnce(new HubError('http', 'Activity is running'));
-    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(snackbar.current?.message).toBe('Could not delete Music: Activity is running');
-
-    const reads = http.get.mock.calls.length;
-    // The snackbar host closes it when its action is chosen.
-    const retry = snackbar.current?.action;
-    snackbar.dismiss();
-    retry?.onclick();
-    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music deleted'));
-    expect(http.get.mock.calls.length).toBeGreaterThan(reads);
-  });
-
-  describe('on an expanded window', () => {
+  describe('on a wide window', () => {
     /** A Hub that stores the orders it is sent, with three activities. */
     async function renderWide(options: Options = {}) {
       const stored = list();
       stored.activities.push({ ...stored.activities[1]!, id: '3', name: 'Radio', order: 3 });
-      const screenOf = renderScreen({ ...options, expanded: true, activities: stored });
+      const screenOf = renderScreen({ ...options, wide: true, activities: stored });
       screenOf.http.get.mockImplementation(async (path: string) =>
         path === '/api/inventory'
           ? inventory
@@ -522,67 +474,24 @@ describe('ActivitiesScreen', () => {
         .getAllByRole('listitem')
         .map((row) => row.querySelector('.title')?.textContent);
 
-    it('names every icon after its activity, tooltip included, and keeps the rest in the menu', async () => {
+    it('names every button after its activity, tooltip included, and has no menu', async () => {
       await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
 
-      const row = within(rows().getAllByRole('listitem')[1]!);
-      const buttons = row.getAllByRole('button');
+      const buttons = within(rows().getAllByRole('listitem')[1]!).getAllByRole('button');
       expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
         'Start Music',
-        'Edit Music',
         'Buttons of Music',
         'Move Music up',
         'Move Music down',
-        'Duplicate Music',
-        'More for Music',
-        'Delete Music',
       ]);
       for (const button of buttons) expect(button.title).toBe(button.getAttribute('aria-label'));
-      await userEvent.click(row.getByRole('button', { name: 'More for Music' }));
-      expect(row.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
-        'Change icon',
-      ]);
-    });
-
-    it('edits and duplicates in one click, and the Power Off steps too', async () => {
-      const { navigate, control } = await renderWide();
-
-      await userEvent.click(screen.getByRole('button', { name: 'Edit Watch TV' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Duplicate Music' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Edit the power-off steps' }));
-
-      expect(navigate.mock.calls.map(([path]) => path)).toEqual([
-        '/activities/1/edit',
-        '/activities/new/2',
-        '/activities/-1/edit',
-      ]);
-      expect(screen.queryByRole('button', { name: 'More for Power Off' })).toBeNull();
-      expect(control.startActivity).not.toHaveBeenCalled();
-    });
-
-    it('opens the keys of an activity from its row', async () => {
-      const { navigate } = await renderWide({ rfStatus: rfStatusFixture as RfStatusEvent });
-
-      await userEvent.click(screen.getByRole('button', { name: 'Buttons of Music' }));
-
-      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/remotes/1/buttons/2');
+      expect(screen.queryByRole('button', { name: 'Reorder' })).toBeNull();
     });
 
     it('offers no keys to edit without a remote', async () => {
       await renderWide();
 
       expect(screen.queryByRole('button', { name: 'Buttons of Music' })).toBeNull();
-    });
-
-    it('deletes only once confirmed', async () => {
-      const { posts } = await renderWide();
-
-      await userEvent.click(screen.getByRole('button', { name: 'Delete Music' }));
-      expect(posts).toEqual([]);
-      const dialog = screen.getByRole('alertdialog', { name: 'Delete Music?' });
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-
-      expect(posts).toEqual([{ path: '/api/activity-delete', body: { id: '2' } }]);
     });
 
     it('keeps every quick move, and the focus on the button of the moved row', async () => {
@@ -671,27 +580,6 @@ describe('ActivitiesScreen', () => {
       );
     });
 
-    it('sends a delete only once the move before it is stored', async () => {
-      const { http, holdNext } = await renderWide();
-      const answer = holdNext();
-      const sent = () => http.post.mock.calls.map(([path]) => path);
-
-      await userEvent.click(screen.getByRole('button', { name: 'Move Radio up' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Delete Watch TV' }));
-      const dialog = screen.getByRole('alertdialog', { name: 'Delete Watch TV?' });
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-      expect(sent()).toEqual(['/api/activity-save']);
-
-      answer();
-      await vi.waitFor(() =>
-        expect(sent()).toEqual([
-          '/api/activity-save',
-          '/api/activity-save',
-          '/api/activity-delete',
-        ]),
-      );
-    });
-
     it('marks the moves the first and last rows cannot make', async () => {
       const { posts } = await renderWide();
 
@@ -711,8 +599,8 @@ describe('ActivitiesScreen', () => {
     it('keeps every action while an activity starts', async () => {
       await renderWide({ running: { ...running, state: 1 } });
 
-      for (const name of ['Edit Watch TV', 'Move Watch TV down', 'Delete Watch TV'])
-        expect(screen.getByRole('button', { name })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Move Watch TV down' })).toBeEnabled();
+      expect(screen.getByRole('link', { name: /^Watch TV/ })).toBeInTheDocument();
     });
 
     it('gives the user role no icon but Start', async () => {
@@ -724,7 +612,6 @@ describe('ActivitiesScreen', () => {
         'Start Music',
         'Start Radio',
       ]);
-      expect(screen.queryByRole('button', { name: 'Edit the power-off steps' })).toBeNull();
     });
   });
 });
