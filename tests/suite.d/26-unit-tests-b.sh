@@ -36,7 +36,10 @@ build_test -Wall -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -
 ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_orch_if" 2>/dev/null | grep libasan | awk '{print $3}' || true)
 HARMONY_MOCK_DIR="$BUILD_DIR/orch_if" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_orch_if"
 # Activity transitions: the order and timing of the steps on both tracks, requests during a transition, Help, cancel, restart, power off while off (orchestrator.c)
-build_test -Wall -O2 -Wl,--wrap=clock_gettime -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
+# (its memcpy() is the Hub's: gcc calls it for a copied struct on x86 only when told to)
+STRUCT_MEMCPY=""
+gcc -mmemcpy-strategy=libcall:-1:noalign -xc -c /dev/null -o /dev/null 2>/dev/null && STRUCT_MEMCPY=-mmemcpy-strategy=libcall:-1:noalign
+build_test -Wall -O2 $STRUCT_MEMCPY -Wl,--wrap=clock_gettime -Wl,--wrap=memcpy -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_machine" "$SCRIPT_DIR/test_orch_machine.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_orch_machine"
 # A power off while off (#534): the discrete power offs it sends again (orchestrator_queue.c)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_off_resend" "$SCRIPT_DIR/test_orch_off_resend.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_orch_off_resend"
 # A transition that takes over from another one, from a waiting tail or from a device-power job: the plan is built from the devices that are on (orchestrator.c with the real orchestrator_queue.c)

@@ -4497,6 +4497,14 @@ static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max
     (*n)++;
 }
 
+/* Entry i of a list that is made shorter in place moves to its end *n. An entry that stays where it is
+ * must not be copied: the memcpy() of the Hub's uClibc clears the cache lines ahead of its writes (MIPS
+ * "pref 30"), which are the ones it still has to read when both are the same. */
+static void list_keep(void *list, size_t size, size_t *n, size_t i) {
+    if (*n != i) memcpy((char *)list + *n * size, (const char *)list + i * size, size);
+    (*n)++;
+}
+
 /* What Help does with one step (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): 1 keep it, 0 leave it
  * out. A power toggle follows the device state; a discrete power on always goes out: it does no harm,
  * and who asks for Help may do so because the state is wrong. The first power-on step of each device is
@@ -4632,12 +4640,12 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     for (size_t i = 0; i < main_count; i++) {
         if (help_keep_step(pinv, &main_steps[i], toggles, max_toggles, toggle_count, devices, max_devices,
                            device_count))
-            main_steps[m++] = main_steps[i];
+            list_keep(main_steps, sizeof(*main_steps), &m, i);
     }
     for (size_t i = 0; i < bg_count; i++) {
         if (help_keep_step(pinv, &bg_steps[i].step, toggles, max_toggles, toggle_count, devices, max_devices,
                            device_count))
-            bg_steps[b++] = bg_steps[i];
+            list_keep(bg_steps, sizeof(*bg_steps), &b, i);
     }
     if (has_inv) free_ir_inventory(inv);
     free(inv);
@@ -4716,11 +4724,11 @@ static int restart_activity_locked(const char *act_id, int dry_run, char *previe
     size_t m = 0, b = 0;
     for (size_t i = 0; i < main_count; i++) {
         main_steps[i].if_again = 1; /* not the steps of a tail that is taken below: those are decided for the first time */
-        if (restart_keep_step(pinv, &main_steps[i])) main_steps[m++] = main_steps[i];
+        if (restart_keep_step(pinv, &main_steps[i])) list_keep(main_steps, sizeof(*main_steps), &m, i);
     }
     for (size_t i = 0; i < bg_count; i++) {
         bg_steps[i].step.if_again = 1;
-        if (restart_keep_step(pinv, &bg_steps[i].step)) bg_steps[b++] = bg_steps[i];
+        if (restart_keep_step(pinv, &bg_steps[i].step)) list_keep(bg_steps, sizeof(*bg_steps), &b, i);
     }
     if (has_inv) free_ir_inventory(inv);
     free(inv);
