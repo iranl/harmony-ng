@@ -257,9 +257,8 @@ Top to bottom:
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
    with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
    icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
-   activity, switches, sets the timer and turns off, so the screen starts at the state strip or the
-   keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen
-   readers.
+   activity, switches, sets the timer and turns off, so the screen starts with the activity's name
+   alone, as a small title (20 px), and Fix it is next to More keys.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.

@@ -33,7 +33,7 @@
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
    * activity, its devices, the sleep timer and Power, then the remote engine for its devices.
    * Under the activity bar, which already shows the running activity, the others, the timer and
-   * Power Off, the header is only a heading for screen readers, and Fix it is next to More keys.
+   * Power Off, the header is only the activity's name, and Fix it is next to More keys.
    */
   interface Props {
     control: Pick<
@@ -105,7 +105,7 @@
 
 <div class="running">
   {#if barred.current}
-    <h1 class="unseen" tabindex="-1">{activity.name}</h1>
+    <h1 class="name" tabindex="-1">{activity.name}</h1>
   {:else}
     <header class="head">
       <div class="titles">
@@ -265,15 +265,11 @@
     min-width: 0;
   }
 
-  /* Out of sight, still the page's heading: it takes the focus when the screen opens. */
-  .unseen {
-    position: absolute;
-    width: 1px;
-    height: 1px;
+  .name {
     margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    font-size: var(--size-sheet-title);
+    font-weight: 500;
+    line-height: 1.25;
   }
 
   .title {

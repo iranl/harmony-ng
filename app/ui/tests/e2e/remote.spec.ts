@@ -247,18 +247,22 @@ for (const [width, height] of [
     await page.goto('/#/remote');
     const box = async (target: Locator) => (await target.boundingBox())!;
 
-    // The bar names the running activity and turns it off; the heading is for screen readers.
+    // The bar names the running activity and turns it off; its name alone is over the keys.
     await expect(banner(page).getByRole('button', { name: 'Watch TV' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     await expect(banner(page).getByRole('button', { name: 'Power Off' })).toBeEnabled();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watch TV');
+    const name = page.getByRole('heading', { level: 1, name: 'Watch TV' });
+    await expect(name).toHaveCSS('font-size', '20px');
+    await expect(name.getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
 
-    // The keys start right under the bar, and the whole keypad is in view.
-    const [bar, keys] = [await box(banner(page)), await box(keypad(page))];
-    expect(keys.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
+    // The keys start right under it, all at the same left edge, and the whole keypad is in view.
+    const [bar, title, keys] = [await box(banner(page)), await box(name), await box(keypad(page))];
+    expect(title.y - (bar.y + bar.height)).toBeLessThanOrEqual(16);
+    expect(keys.y - (title.y + title.height)).toBeLessThanOrEqual(16);
+    expect([title.x, keys.x]).toEqual([bar.x, bar.x]);
     expect(keys.y + keys.height).toBeLessThanOrEqual(height);
 
     // Edit is level with More keys, on its right.
