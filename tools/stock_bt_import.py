@@ -112,6 +112,12 @@ def parse_names(text: str) -> dict[str, str]:
 class StockBluetooth:
     adapters: dict[str, list[LinkKey]]  # the stock Hub's adapter address -> the keys kept there
     patches: dict[str, bytes]
+    skipped: int = 0                    # damaged JFFS2 nodes left out of data.bin
+
+    def warn_damage(self) -> None:
+        if self.skipped:
+            print(f"[!] {self.skipped} damaged node(s) in data.bin were left out: a link key or patch "
+                  "file may be missing or an older version of itself.")
 
     @property
     def keys(self) -> list[LinkKey]:
@@ -135,7 +141,7 @@ def read_backup(folder: pathlib.Path) -> StockBluetooth:
         adapters.setdefault(a.upper(), []).extend(keys)
     patches = {n: system.read(f"{FIRMWARE_DIR}/{n}") for n in PATCH_FILES
                if system.isfile(f"{FIRMWARE_DIR}/{n}")}
-    return StockBluetooth(adapters, patches)
+    return StockBluetooth(adapters, patches, system.data.skipped if system.data else 0)
 
 
 def pick_adapter(stock: StockBluetooth, wanted: str | None) -> list[LinkKey]:
@@ -201,24 +207,33 @@ class Merge:
 
 def merge_keys(current: bytes, keys: list[LinkKey]) -> Merge:
     """The key store with the stock keys added in free places. A host the store has already keeps
-    its key: a pairing made with Harmony-NG is newer than the stock one. The store's other tags
-    stay as they are."""
+    its key: a pairing made with Harmony-NG is newer than the stock one. BTstack replaces the
+    lowest seq_nr when the store is full, so the stock keys take the lowest numbers and the Hub's
+    own follow in their order: a later pairing pushes out a stock host first. The store's other
+    tags stay as they are."""
     tags = tlv_parse(current)
     entries = {tag: v for tag, v in tags.items() if tag & 0xFFFFFF00 == LINK_KEY_TAG}
     known = {entry_addr(v) for v in entries.values()}
-    seq = max((struct.unpack_from(">I", v)[0] for v in entries.values() if len(v) >= 4), default=0)
     free = [LINK_KEY_TAG | i for i in range(LINK_KEYS_MAX) if LINK_KEY_TAG | i not in entries]
-    added, kept, no_room = [], [], []
+    added, kept, no_room, places = [], [], [], []
     for key in keys:
         if key.addr in known:
             kept.append(key.addr)
         elif not free:
             no_room.append(key)
         else:
-            seq += 1
-            tags[free.pop(0)] = entry_pack(key, seq)
+            places.append(free.pop(0))
             known.add(key.addr)
             added.append(key)
+    if added:
+        seq = 0
+        for tag, key in zip(places, added):
+            seq += 1
+            tags[tag] = entry_pack(key, seq)
+        for tag in sorted(entries, key=lambda t: struct.unpack_from(">I", entries[t])[0] if len(entries[t]) >= 4 else 0):
+            if len(entries[tag]) >= 4:
+                seq += 1
+                tags[tag] = struct.pack(">I", seq) + entries[tag][4:]
     return Merge(tlv_write(tags), added, kept, no_room)
 
 
@@ -264,11 +279,16 @@ class Hub:
 
 
 def hub_bt_addr(hub: Hub) -> str:
-    """The Hub's Bluetooth address, from hciconfig (stock and 6.18 have it); '' when unknown."""
-    r = hub.run("hciconfig hci0 2>/dev/null")
-    m = re.search(r"BD Address:\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", r.stdout.decode(errors="replace"))
-    addr = m.group(1).upper() if m and r.returncode == 0 else ""
-    return "" if addr == "00:00:00:00:00:00" else addr
+    """The address of the Hub's own Bluetooth chip (the adapter on Bus: UART; with a USB adapter
+    plugged in, hci0 may be that one), from hciconfig (stock and 6.18 have it); '' when unknown."""
+    r = hub.run("hciconfig 2>/dev/null")
+    if r.returncode != 0:
+        return ""
+    for block in re.split(r"\n(?=\S)", r.stdout.decode(errors="replace")):
+        m = re.search(r"BD Address:\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", block)
+        if "Bus: UART" in block and m and m.group(1) != "00:00:00:00:00:00":
+            return m.group(1).upper()
+    return ""
 
 
 def read_store(hub: Hub) -> bytes | None:
@@ -313,6 +333,8 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
     if hub.text("[ -d /data/harmony ] && echo ok; true").strip() != "ok":
         raise SystemExit("Error: the Hub runs no Harmony-NG (/data/harmony is missing): install it first.")
     keys: list[LinkKey] = []
+    unchecked = False   # keys left out: the Hub's address could not be read
+    stock.warn_damage()
     if stock.with_keys():
         own = hub_bt_addr(hub)
         if own:
@@ -323,10 +345,10 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
                       "was changed.")
                 return 1
         elif not force:
-            print("[!] The Hub's Bluetooth address could not be read (hciconfig hci0), so the backup cannot "
-                  "be checked to be of this Hub. Nothing was changed. Run again with --force to add the "
-                  "keys anyway.")
-            return 1
+            print("[!] The Hub's Bluetooth address could not be read (hciconfig, the adapter on UART), so "
+                  "the backup cannot be checked to be of this Hub: its keys are left out (the patch files "
+                  "are still checked). Run again with --force to add the keys anyway.")
+            unchecked = True
         else:
             keys = pick_adapter(stock, adapter)
 
@@ -359,10 +381,11 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
                       "forgetting one")
             if dry_run:
                 print("Dry run: nothing was changed.")
-                return 0
+                return 1 if unchecked else 0
             if not merge.added and not missing:
-                print("Nothing to add: the Hub has these keys and patch files already.")
-                return 0
+                print("Nothing to add: the Hub has these keys and patch files already."
+                      if not unchecked else "No patch file to add.")
+                return 1 if unchecked else 0
             for name in missing:
                 hub.text(f"mkdir -p {HUB_FIRMWARE}")
                 hub.push_new(stock.patches[name], f"{HUB_FIRMWARE}/{name}")
@@ -370,9 +393,13 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
         if not merge.added:
             break
         profiles = profiles_with(hub.read_file(HUB_PROFILES), merge.added)
-        hub.push(merge.data, "/tmp/stock_bt_keys.tlv")
-        if profiles is not None:
-            hub.push(profiles, "/tmp/stock_bt_profiles")
+        try:
+            hub.push(merge.data, "/tmp/stock_bt_keys.tlv")
+            if profiles is not None:
+                hub.push(profiles, "/tmp/stock_bt_profiles")
+        except SystemExit:
+            hub.run("rm -f /tmp/stock_bt_keys.tlv /tmp/stock_bt_profiles")   # the keys do not stay in /tmp
+            raise
         # hub_btstack keeps the store in memory and rewrites it: stopped while the file changes,
         # started again by init.sh within seconds once the lock goes
         r = hub.run(swap_command(hashlib.md5(current).hexdigest() if current is not None else None,
@@ -383,6 +410,9 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
         if r.returncode == 4:
             raise SystemExit(f"Error: {BT_LOCK} stayed for {LOCK_WAIT_S} s (another tool uses Bluetooth): "
                              "nothing was changed in the key store; run again later.")
+        if r.returncode == 255:
+            raise SystemExit("Error: the link to the Hub was lost while the key store was replaced: the new "
+                             "store may be in place already. Run the import again to check.")
         if r.returncode != 3:
             raise SystemExit(f"Error: the key store could not be replaced "
                              f"({r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}): "
@@ -397,7 +427,7 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
               "its device for the Hub to connect to it.")
     if missing:
         print("Patch files added: restart the Hub (/data/harmony/safe_reboot.sh) for Bluetooth to use them.")
-    return 0
+    return 1 if unchecked else 0
 
 
 def write_private(path: pathlib.Path, data: bytes) -> None:
@@ -410,6 +440,7 @@ def write_private(path: pathlib.Path, data: bytes) -> None:
 
 def export(stock: StockBluetooth, out: pathlib.Path, adapter: str | None) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    stock.warn_damage()
     merge = merge_keys(b"", pick_adapter(stock, adapter))
     write_private(out / "btstack_keys.tlv", merge.data)
     for name, data in stock.patches.items():
@@ -430,6 +461,7 @@ def show(stock: StockBluetooth) -> None:
         else:
             print("Paired hosts: none (the stock Hub kept no link key)")
     print("Patch files: " + (", ".join(stock.patches) if stock.patches else "none"))
+    stock.warn_damage()
 
 
 def backup_folder(arg: pathlib.Path) -> pathlib.Path:
@@ -478,4 +510,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.version_info < (3, 13):
+        sys.exit(f"This tool needs Python 3.13 or newer (this is Python {sys.version.split()[0]}).")
     sys.exit(main())

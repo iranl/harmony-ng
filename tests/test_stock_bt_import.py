@@ -293,8 +293,20 @@ class MergeTest(unittest.TestCase):
         self.assertEqual([k.addr for k in merge.added], ["AA:BB:CC:00:00:02"])
         tags = sbi.tlv_parse(merge.data)
         self.assertEqual(tags[0x534D4552], b"x" * 16)
-        self.assertEqual(tags[0x42544C03], own)
-        self.assertEqual(tags[0x42544C00][:4], struct.pack(">I", 8))       # after the highest seq_nr
+        # the stock key first, the Hub's own after it: a later pairing pushes out the stock one
+        self.assertEqual(tags[0x42544C00][:4], struct.pack(">I", 1))
+        self.assertEqual(tags[0x42544C03], struct.pack(">I", 2) + own[4:])
+
+    def test_a_full_store_pushes_out_a_stock_host_first(self):
+        own = {0x42544C00 | i: sbi.entry_pack(self.key(100 + i), 50 + i) for i in range(2)}
+        merge = sbi.merge_keys(sbi.tlv_write(own), [self.key(n) for n in range(14)])
+        self.assertEqual(len(merge.added), 14)
+        entries = {sbi.entry_addr(v): struct.unpack_from(">I", v)[0] for v in sbi.tlv_parse(merge.data).values()}
+        lowest = min(entries, key=entries.get)   # what BTstack replaces at the next pairing
+        self.assertEqual(lowest, "AA:BB:CC:00:00:00")
+        self.assertEqual(sorted(entries.values())[-2:], [15, 16])
+        self.assertEqual(entries["AA:BB:CC:00:00:64"], 15)
+        self.assertEqual(entries["AA:BB:CC:00:00:65"], 16)
 
     def test_reads_tlv_as_btstack_does(self):
         raw = (sbi.TLV_MAGIC + struct.pack(">II", 0x42544C00, 3) + b"abc" + struct.pack(">II", 0x42544C00, 0)
@@ -425,9 +437,46 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--force", said)
         self.assertFalse(hub.path(sbi.HUB_KEYS).exists())
+        # the patch files do not depend on the address: they are still copied
+        self.assertEqual(hub.path(f"{sbi.HUB_FIRMWARE}/csr8811-a08.psr").read_bytes(), PSR)
         code, said = self.apply(hub, force=True)
         self.assertEqual(code, 0, said)
         self.assertEqual(len(self.store(hub)), 2)
+
+    def test_the_address_of_the_uart_adapter(self):
+        # a USB adapter plugged in may be hci0: the Hub's own chip is the one on UART
+        hub = self.hub()
+        (hub.root / "bin" / "hciconfig").write_text(
+            "#!/bin/sh\necho 'hci0:\tType: Primary  Bus: USB'\necho '\tBD Address: 11:22:33:44:55:66  ACL MTU: 310:10'\n"
+            f"echo 'hci1:\tType: Primary  Bus: UART'\necho '\tBD Address: {ADAPTER}  ACL MTU: 1021:8'\n")
+        self.assertEqual(sbi.hub_bt_addr(hub), ADAPTER)
+        code, said = self.apply(hub)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(self.store(hub)), 2)
+
+    def test_damaged_nodes_are_reported_and_obsolete_ones_are_not(self):
+        self.assertEqual(si.Jffs2(stock_data()).skipped, 0)
+        image = bytearray(stock_data())
+        # an obsolete node: the accurate bit cleared in place, so its header CRC no longer matches
+        pos = image.index(b"\x19\x85\xe0\x01")            # the first dirent
+        image[pos + 2] &= ~0x20                               # accurate bit (0x2000) cleared
+        self.assertEqual(si.Jffs2(bytes(image)).skipped, 0)
+        damaged = bytearray(stock_data())
+        damaged[damaged.index(b"\x19\x85\xe0\x02") + 80] ^= 1   # a bit in the first inode's data
+        stock = self.stock(bytes(damaged))
+        self.assertEqual(stock.skipped, 1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sbi.show(stock)
+        self.assertIn("damaged node", out.getvalue())
+
+    def test_a_failed_profiles_copy_leaves_no_keys_in_tmp(self):
+        hub = self.hub()
+        hub.cut_pushes.add("/tmp/stock_bt_profiles")
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            sbi.apply(self.stock(), hub, False)
+        self.assertFalse(hub.path("/tmp/stock_bt_keys.tlv").exists())
+        self.assertFalse(hub.path(sbi.HUB_KEYS).exists())
 
     def test_takes_only_the_keys_of_the_hub_s_adapter(self):
         hub = self.hub()
