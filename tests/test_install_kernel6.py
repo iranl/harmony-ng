@@ -1984,6 +1984,34 @@ class RelocatedHubWait(unittest.TestCase):
                 self.assertEqual(hub.run("echo after"), "after\n")
                 self.assertEqual(log.read_text().splitlines()[-1], "root@192.168.1.127")
 
+    def test_wait_back_stops_when_the_hub_came_back_on_its_stick(self):
+        """U-Boot-NG boots a stick's default system first: the deploy must not go there (.97,
+        2026-12-24: the restart of an install came back on the stick system "main")"""
+        import contextlib
+        import io
+        from unittest import mock
+
+        class StickHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote == "cat /proc/cmdline":
+                    return "console=ttyATH0,115200 mtdparts=spi0.0:16320k(flash)ro,64k(mfg)ro harmony.usb=main\n"
+                return "6.18.65-harmony\n" if remote == "uname -r" else ""
+
+        hub = StickHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=[]), \
+                 mock.patch.object(ik.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "USB stick system"):
+                    inst.wait_back()
+
     def test_wait_back_fails_fast_when_relocated_hub_not_expected_system(self):
         import contextlib
         import io

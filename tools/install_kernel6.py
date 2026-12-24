@@ -185,6 +185,13 @@ STICK_BOOT = ("Error: this Hub runs a system from a USB stick, and the flash is 
               "unplug the stick and restart the Hub.")
 
 
+# the restart of an install came back on a USB stick system: the flash's new system waits there
+STICK_BACK = ("Error: the Hub restarted on its USB stick system (U-Boot-NG boots the stick's default system "
+              "first), not on the flash. The kernel is written to the flash; its root file system is written "
+              "at the flash's next boot. Unplug the stick (or on the Hub: sh /usr/lib/kernel6/usb_boot.sh off), "
+              "restart the Hub (/data/harmony/safe_reboot.sh), then run this tool again to finish.")
+
+
 def stick_boot(cmdline: str) -> bool:
     """U-Boot-NG booted a system from a USB stick (harmony.usb=<name> in /proc/cmdline)"""
     return any(arg.startswith("harmony.usb=") for arg in cmdline.split())
@@ -962,6 +969,11 @@ class Installer:
         attempts = 0
         while time.time() < end:
             if self.hub.reachable():
+                # U-Boot-NG boots a USB stick's default system first (docs/USB_BOOT.md): that one
+                # runs with the flash read-only, and is no place for the rest of the install
+                cmdline = self.hub.run("cat /proc/cmdline", check=False)
+                if stick_boot(cmdline):
+                    raise SystemExit(STICK_BACK)
                 rel = self.hub.run("uname -r").strip()
                 mtd = self.hub.run("cat /proc/mtd")
                 if detect_mode(rel, mtd) == CURRENT and self.hub.run("grep -c '^overlay / overlay' /proc/mounts; true").strip() == "1":
