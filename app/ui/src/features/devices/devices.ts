@@ -19,12 +19,14 @@ import {
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
+import { deviceHost } from '../remote/bt-keys';
 import { flagOn } from './plugin-config';
 import type {
   CommandClass,
   Device,
   DeviceCommand,
   DeviceStateEntry,
+  StateSource,
 } from '../../lib/services/types';
 
 const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
@@ -295,6 +297,17 @@ function slotOf(device: Device, command: DeviceCommand): string {
   const own = command.transport;
   if (typeof own === 'string' && combinedTransport(own)) return listed.includes(own) ? own : '';
   return listed[0] ?? 'ir';
+}
+
+/**
+ * How the Hub knows the device's state (docs/API.md 13.1): `assumed` too when the device lost the
+ * Bluetooth host or the plugin its source needs (config_sanitize.c, `device_state_source`).
+ */
+export function stateSource(device: Device): StateSource {
+  const source = device.stateSource ?? 'assumed';
+  const lost =
+    (source === 'bt_link' && !deviceHost(device)) || (source === 'plugin' && !device.plugin);
+  return lost ? 'assumed' : source;
 }
 
 /**

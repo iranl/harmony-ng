@@ -566,25 +566,50 @@ int browser_geom_key(void) {
     return 400 + g_browse_ha * 64 + (g_browse_ha == 2 ? g_browse_ha_group : 0);
 }
 
-/* A Home Assistant device's sliders, which are shown first */
-static int ha_slider_count(void) {
-    int sliders = 0;
-    if (!remote_ha_is_device(g_browse_dev)) return 0;
-    for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev &&
-            remote_ha_kind(g_browse_dev, g_rf_dev_cmds[i].cmd_idx) == RF_HA_KIND_SLIDER) sliders++;
-    }
-    return sliders;
+static bool ha_is_slider(const rf_dev_cmd_t *c) {
+    return remote_ha_is_device(g_browse_dev) && remote_ha_kind(g_browse_dev, c->cmd_idx) == RF_HA_KIND_SLIDER;
 }
 
-/* Each slider takes two rows, one tall card: room for its label over the track, and a drag that
- * ends low does not land on the next command. Row n is the second one of a slider. */
+/* The command at row n of the browsed device's page. A Home Assistant slider takes two rows, one
+ * tall card: room for its label over the track, and a drag that ends low does not land on the next
+ * command; *lower is set on its second row. A Home Assistant page with an order chosen on the Hub
+ * keeps it; any other shows its sliders first, so the one control that needs room is never the row
+ * cut off at the bottom. The order is this remote's only, the Hub's command indexes stay as they are. */
+static const rf_dev_cmd_t *page_row(int n, bool *lower) {
+    bool sliders_first = remote_ha_is_device(g_browse_dev) && !remote_ha_own_order(g_browse_dev);
+    *lower = false;
+    if (n < 0) return NULL;
+    for (int pass = sliders_first ? 0 : 1; pass < 2; pass++) {
+        for (int i = 0; i < g_rf_dev_cmd_count; i++) {
+            const rf_dev_cmd_t *c = &g_rf_dev_cmds[i];
+            if (c->dev_idx != g_browse_dev) continue;
+            bool slider = ha_is_slider(c);
+            if (sliders_first && slider != (pass == 0)) continue;
+            *lower = slider && n == 1;
+            if (n == 0 || *lower) return c;
+            n -= slider ? 2 : 1;
+        }
+    }
+    return NULL;
+}
+
+/* Row n is the second one of a slider */
 static bool ha_gap_row(int n) {
-    return n > 0 && n % 2 == 1 && n < 2 * ha_slider_count();
+    bool lower;
+    page_row(n, &lower);
+    return lower;
+}
+
+/* The browsed device's n-th command row; NULL for the lower half of a slider's card */
+static const rf_dev_cmd_t *page_cmd(int n) {
+    bool lower;
+    const rf_dev_cmd_t *c = page_row(n, &lower);
+    return lower ? NULL : c;
 }
 
 static int page_row_span(int n) {
-    return g_browse_dev >= 0 && ha_gap_row(n + 1) ? 2 : 1;
+    const rf_dev_cmd_t *c = page_cmd(n);
+    return c && ha_is_slider(c) ? 2 : 1;
 }
 
 int browser_row_span(int n) {
@@ -595,9 +620,9 @@ int browser_row_span(int n) {
 static int page_item_count(void) {
     int n = 0;
     for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev) n++;
+        if (g_rf_dev_cmds[i].dev_idx == g_browse_dev) n += ha_is_slider(&g_rf_dev_cmds[i]) ? 2 : 1;
     }
-    return n + ha_slider_count();
+    return n;
 }
 
 int browser_item_count(void) {
@@ -607,25 +632,6 @@ int browser_item_count(void) {
     }
     if (browser_options_cmd() < 0) return page_item_count();
     return options_select() ? remote_ha_option_count(g_browse_dev, browser_options_cmd()) : 0;
-}
-
-/* The browsed device's n-th command row. A Home Assistant device shows its sliders first, so the
- * one control that needs room is never the row cut off at the bottom; the order is this remote's
- * only, the Hub's command indexes stay as they are. */
-static const rf_dev_cmd_t *page_cmd(int n) {
-    bool ha = remote_ha_is_device(g_browse_dev);
-    int sliders = ha_slider_count();
-    if (ha_gap_row(n)) return NULL; /* the lower half of a slider's card */
-    n = n < 2 * sliders ? n / 2 : n - sliders;
-    for (int pass = ha ? 0 : 1; pass < 2; pass++) {
-        for (int i = 0; i < g_rf_dev_cmd_count; i++) {
-            if (g_rf_dev_cmds[i].dev_idx != g_browse_dev) continue;
-            bool slider = ha && remote_ha_kind(g_browse_dev, g_rf_dev_cmds[i].cmd_idx) == RF_HA_KIND_SLIDER;
-            if (ha && slider != (pass == 0)) continue;
-            if (n-- == 0) return &g_rf_dev_cmds[i];
-        }
-    }
-    return NULL;
 }
 
 const rf_dev_cmd_t *browser_cmd(int n) {
@@ -646,12 +652,12 @@ int browser_page_size(void) {
     return device_browser_in_sub() ? (p > 1 ? p - 1 : 1) : p;
 }
 
-/* Room between the back heading and a Home Assistant device's first slider: a touch meant for
- * Back that lands low falls on no row */
+/* Room between the back heading and a slider in the page's first row: a touch meant for Back that
+ * lands low falls on no row */
 #define HA_SLIDER_TOP_GAP 16
 
 static int page_list_y(void) {
-    return SETTINGS_LIST_Y + (g_browse_dev >= 0 && ha_slider_count() > 0 ? HA_SLIDER_TOP_GAP : 0);
+    return SETTINGS_LIST_Y + (page_row_span(0) > 1 ? HA_SLIDER_TOP_GAP : 0);
 }
 
 int browser_list_y(void) {
@@ -1327,10 +1333,43 @@ static void render_ha_options(const rf_dev_cmd_t *c) {
 
 static void render_device_page(bool preview);
 
+/* The command the selection was on in the last frame of a device page; row -1 none */
+static struct {
+    int row;
+    char dev_id[sizeof(((rf_device_t *)0)->id)];
+    char cmd[sizeof(((rf_dev_cmd_t *)0)->name)];
+} s_sel_cmd = { .row = -1 };
+
+/* A push may put a page's commands in another order: the selection stays on its command, or goes
+ * to the first row when that is gone. A question asked for the row ends. */
+static void page_selection_follow(void) {
+    if (g_browse_dev < 0 || browser_options_cmd() >= 0) {
+        s_sel_cmd.row = -1;
+        return;
+    }
+    const char *id = g_rf_devices[g_browse_dev].id;
+    const rf_dev_cmd_t *c = page_cmd(g_browse_sel);
+    if (s_sel_cmd.row == g_browse_sel && strcmp(s_sel_cmd.dev_id, id) == 0 &&
+        (!c || strcmp(c->name, s_sel_cmd.cmd) != 0)) {
+        int n = page_item_count(), row = 0;
+        device_confirm_drop();
+        while (row < n && (!(c = page_cmd(row)) || strcmp(c->name, s_sel_cmd.cmd) != 0)) row++;
+        g_browse_sel = row < n ? row : 0;
+        c = page_cmd(g_browse_sel);
+    }
+    s_sel_cmd.row = c ? g_browse_sel : -1;
+    snprintf(s_sel_cmd.dev_id, sizeof(s_sel_cmd.dev_id), "%s", id);
+    snprintf(s_sel_cmd.cmd, sizeof(s_sel_cmd.cmd), "%s", c ? c->name : "");
+}
+
 /* A push may take away what is shown: back to what is left of it. From render_screen(), before it
  * compares the page with the last one, so that no page slides over itself. Not during a push. */
 void device_browser_settle(void) {
-    if (g_current_view != VIEW_DEVICE_BROWSER || g_is_syncing_config) return;
+    if (g_current_view != VIEW_DEVICE_BROWSER) {
+        s_sel_cmd.row = -1; /* a page opened later starts on its first row */
+        return;
+    }
+    if (g_is_syncing_config) return;
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     ha_group_follow();
     leave_empty_ha_level();
@@ -1338,6 +1377,7 @@ void device_browser_settle(void) {
         s_opt_cmd = -1;
         g_browse_sel = 0;
     }
+    page_selection_follow();
 }
 
 /* The page device_browser_back() goes to, as a swipe shows it: the device page a select's options

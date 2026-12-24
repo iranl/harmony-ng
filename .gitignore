@@ -23,7 +23,7 @@ build/tmp/
 *.elf
 *.map
 __pycache__/
-node_modules/
+node_modules
 *.pyc
 *.ps1xml
 scratch/

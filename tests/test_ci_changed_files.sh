@@ -1,11 +1,11 @@
 #!/bin/sh
-# .github/scripts/changed_files.sh: the files a CI run checks. A push lists every commit it
-# brought; for the docs-only skip (--docs) only when CI passed on the commit before it. No list
-# (everything runs) whenever the commit before is unknown or cannot be fetched. Runs against a
-# scratch "origin" and a depth-2 clone of it, as GitHub checks out a push.
-# Also .github/scripts/previous_run.sh (how the CI run of the commit before ended, with a stand-in
-# gh), .github/scripts/kernel_changed.sh (which lists build the kernels), and the lines of ci.yml
-# that join them.
+# .github/scripts/changed_files.sh: the files a CI run checks. A push lists everything since the
+# last commit of main whose CI run passed. No list (everything runs) whenever that commit is
+# unknown or cannot be fetched. Runs against a scratch "origin" and a depth-2 clone of it, as
+# GitHub checks out a push.
+# Also .github/scripts/last_green.sh (which commit that is, with a stand-in gh),
+# .github/scripts/kernel_changed.sh (which lists build the kernels), the three together on main,
+# and the lines of ci.yml that join them.
 set -u
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/changed_files.sh"
 work=$(mktemp -d)
@@ -46,24 +46,16 @@ check() {
 }
 
 push "$B"
-check "docs/GUIDE.md payload/big.c" "a push of three commits lists them all (before is past the clone's depth)" push "$A"
-check "docs/GUIDE.md payload/big.c" "--docs: the same after a green run before" --docs push "$A" success
-for previous in failure cancelled in_progress ""; do
-    check "docs/GUIDE.md payload/big.c" "the kernel list does not wait for the run before ('$previous')" push "$A" "$previous"
-    check "" "--docs: the run before ended '$previous': no list" --docs push "$A" "$previous"
-done
-for args in "push" "push 0000000000000000000000000000000000000000" "push 1234567890123456789012345678901234567890" \
-    "--docs push '' success" "--docs push 0000000000000000000000000000000000000000 success" \
-    "--docs push 1234567890123456789012345678901234567890 success"; do
-    # no commit before, all zeros, one that origin does not have
+check "docs/GUIDE.md payload/big.c" "a push lists all three commits since the base (past the clone's depth)" push "$A"
+for args in "push" "push 0000000000000000000000000000000000000000" "push 1234567890123456789012345678901234567890"; do
+    # no base, all zeros, one that origin does not have
     eval "check '' \"no list: \$args\" $args"
 done
-# a commit before that is not a commit id never reaches git (it would be read as an option)
-check "" "no list: a commit before that is not a commit id" push "--upload-pack=touch $work/ran-by-git"
-if [ -e "$work/ran-by-git" ]; then echo "  FAIL a commit before that is not a commit id was handed to git"; fail=1; fi
+# a base that is not a commit id never reaches git (it would be read as an option)
+check "" "no list: a base that is not a commit id" push "--upload-pack=touch $work/ran-by-git"
+if [ -e "$work/ran-by-git" ]; then echo "  FAIL a base that is not a commit id was handed to git"; fail=1; fi
 push "$C"
 check "docs/BIG.md payload/big.c" "a rename lists the old path and the new" push "$B"
-check "docs/BIG.md payload/big.c" "--docs: a rename lists the old path and the new" --docs push "$B" success
 check "" "a push that changes nothing lists nothing" push "$C"
 
 # a pull request: the checkout is the merge into main, main its first parent
@@ -75,7 +67,6 @@ echo d >> "$src/docs/GUIDE.md"; commit main-moves-on >/dev/null
 git -C "$src" merge -q --no-ff feature -m merge
 push "$(git -C "$src" rev-parse HEAD)"
 check "payload/new.c" "a pull request lists its change against main" pull_request ""
-check "payload/new.c" "--docs: a pull request does not wait for a run before" --docs pull_request "" ""
 
 # .github/scripts/kernel_changed.sh: the kernels build for a kernel source, and for an empty list
 KERNEL="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/kernel_changed.sh"
@@ -93,11 +84,11 @@ for source in build/kernel6/k.c build/kernel6_remote/drivers/d.c build/build_ker
 done
 kcheck false "other files under build/, and the same names elsewhere" build/compile_all.sh build/kernel6.txt docs/build/kernel6/k.c tools/build/build_busybox.sh build/build_busybox.sh.orig
 
-# .github/scripts/previous_run.sh: asks for the push run of ci.yml on the commit before, and says
-# how it ended. A stand-in gh records its arguments and answers with $GH_JSON, which it passes
-# through the --jq program of the script (needs jq; without it only the arguments, a failing gh
-# and the cases that must not call gh are checked).
-PREVIOUS="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/previous_run.sh"
+# .github/scripts/last_green.sh: asks for the newest push run of ci.yml on main that succeeded. A
+# stand-in gh records its arguments and answers with $GH_JSON, which it passes through the --jq
+# program of the script (needs jq; without it only the arguments, a failing gh and the cases that
+# must not call gh are checked).
+LAST_GREEN="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/last_green.sh"
 mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'GH'
 #!/bin/sh
@@ -108,43 +99,61 @@ while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || prog=$2; shift; done
 printf '%s' "$GH_JSON" | jq -r "$prog"
 GH
 chmod +x "$work/bin/gh"
-# pcheck <want> <label> <json> <gh exit status> <args...>
-pcheck() {
-    want=$1; label=$2; json=$3; ghrc=$4; shift 4
-    got=$(GH_JSON=$json GH_RC=$ghrc GH_LOG="$work/gh.log" PATH="$work/bin:$PATH" sh "$PREVIOUS" "$@" 2>/dev/null); rc=$?
-    if [ "$rc" -eq 0 ] && [ "$got" = "$want" ]; then echo "  ok   previous run: $label"; else echo "  FAIL previous run: $label: got '$got' (rc $rc), want '$want'"; fail=1; fi
+# last_green <json> <gh exit status> <args...>
+last_green() {
+    json=$1; ghrc=$2; shift 2
+    GH_JSON=$json GH_RC=$ghrc GH_LOG="$work/gh.log" PATH="$work/bin:$PATH" sh "$LAST_GREEN" "$@" 2>/dev/null
 }
+# gcheck <want> <label> <json> <gh exit status> <args...>
+gcheck() {
+    want=$1; label=$2; shift 2
+    got=$(last_green "$@"); rc=$?
+    if [ "$rc" -eq 0 ] && [ "$got" = "$want" ]; then echo "  ok   last green: $label"; else echo "  FAIL last green: $label: got '$got' (rc $rc), want '$want'"; fail=1; fi
+}
+green="[{\"headSha\":\"$A\"}]"
 if command -v jq >/dev/null 2>&1; then
-    pcheck success "finished green" '[{"conclusion":"success","status":"completed"}]' 0 push o/r "$A"
-    pcheck failure "finished red" '[{"conclusion":"failure","status":"completed"}]' 0 push o/r "$A"
-    pcheck cancelled "cancelled" '[{"conclusion":"cancelled","status":"completed"}]' 0 push o/r "$A"
-    pcheck in_progress "still going" '[{"conclusion":"","status":"in_progress"}]' 0 push o/r "$A"
-    pcheck queued "not started" '[{"conclusion":"","status":"queued"}]' 0 push o/r "$A"
-    pcheck "" "no run for that commit" '[]' 0 push o/r "$A"
+    gcheck "$A" "the commit of the run" "$green" 0 push o/r
+    gcheck "" "no run that succeeded" '[]' 0 push o/r
+
+    # The three scripts together. main: K changes a kernel, its run is replaced while it waits by
+    # the one of the docs-only merge M; the last run that passed is the one of G, before them.
+    G=$(git -C "$src" rev-parse HEAD)
+    echo k2 >> "$src/build/kernel6/k.c"; K=$(commit kernel)
+    echo e >> "$src/docs/GUIDE.md"; M=$(commit docs3)
+    CODE="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/code_changed.sh"
+    # mcheck <want: code kernel> <label> <gh answer>: what the run of the checked out commit does
+    mcheck() {
+        want=$1; label=$2
+        base=$(last_green "$3" 0 push o/r)
+        got=$(cd "$work/co" && mkdir -p tests && sh "$SCRIPT" push "$base" 2>/dev/null > "$work/list"
+            echo "$(sh "$CODE" < "$work/list" 2>/dev/null) $(sh "$KERNEL" < "$work/list" 2>/dev/null)")
+        if [ "$got" = "$want" ]; then echo "  ok   main: $label"; else echo "  FAIL main: $label: tests and kernels '$got', want '$want'"; fail=1; fi
+    }
+    push "$M"
+    mcheck "true true" "a docs-only merge after a replaced kernel change runs the tests and builds the kernels" "[{\"headSha\":\"$G\"}]"
+    mcheck "false false" "the same merge after a green run of the kernel change skips both" "[{\"headSha\":\"$K\"}]"
+    mcheck "true true" "no green run known: everything runs" '[]'
 else
-    echo "  skip previous run: the answers of gh (no jq on this machine)"
+    echo "  skip last green: the answers of gh (no jq on this machine)"
 fi
-pcheck "" "gh fails: unknown" '[{"conclusion":"success","status":"completed"}]' 1 push o/r "$A"
-if grep -q "^run list --repo o/r --workflow ci.yml --event push --commit $A --limit 1 " "$work/gh.log"; then
-    echo "  ok   previous run: asks for the push run of ci.yml on the commit before"
+gcheck "" "gh fails: unknown" "$green" 1 push o/r
+if grep -q "^run list --repo o/r --workflow ci.yml --event push --branch main --status success --limit 1 " "$work/gh.log"; then
+    echo "  ok   last green: asks for the newest push run of ci.yml on main that succeeded"
 else
-    echo "  FAIL previous run: gh was asked '$(tail -n 1 "$work/gh.log")'"; fail=1
+    echo "  FAIL last green: gh was asked '$(tail -n 1 "$work/gh.log")'"; fail=1
 fi
 : > "$work/gh.log"
-pcheck "" "a pull request has none" '[{"conclusion":"success","status":"completed"}]' 0 pull_request o/r "$A"
-pcheck "" "no commit before" '[{"conclusion":"success","status":"completed"}]' 0 push o/r ""
-if [ -s "$work/gh.log" ]; then echo "  FAIL previous run: gh was called without a push or a commit before"; fail=1; fi
+gcheck "" "a pull request needs none" "$green" 0 pull_request o/r
+if [ -s "$work/gh.log" ]; then echo "  FAIL last green: gh was called without a push"; fail=1; fi
 
-# ci.yml: the docs-only skip reads the --docs list, made with the answer of previous_run.sh; the
-# kernel check reads the full list
+# ci.yml: the list runs from the answer of last_green.sh, and both checks read it
 ci="$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/ci.yml"
 # shellcheck disable=SC2016 # the $ names are the workflow's, matched as text
-if grep -qF 'previous=$(sh .github/scripts/previous_run.sh "$EVENT" "$REPO" "$BEFORE")' "$ci" &&
-    grep -qF 'changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"' "$ci" &&
-    grep -qF 'changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"' "$ci" &&
-    grep -qF 'code_changed.sh < "$RUNNER_TEMP/docs.txt"' "$ci" &&
+if grep -qF 'base=$(sh .github/scripts/last_green.sh "$EVENT" "$REPO")' "$ci" &&
+    grep -qF 'changed_files.sh "$EVENT" "$base" > "$RUNNER_TEMP/changed.txt"' "$ci" &&
+    grep -qF 'code_changed.sh < "$RUNNER_TEMP/changed.txt"' "$ci" &&
     grep -qF 'kernel_changed.sh < "$RUNNER_TEMP/changed.txt"' "$ci"; then
-    echo "  ok   ci.yml: the docs-only skip reads the --docs list, the kernel check the full list"
+    echo "  ok   ci.yml: the docs-only skip and the kernel check read the list since the last green run"
 else
     echo "  FAIL ci.yml: the docs-only skip or the kernel check reads the wrong list"; fail=1
 fi

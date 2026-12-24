@@ -16,6 +16,8 @@
     inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
+    /** The sequence turns devices off, which the state its steps wait for starts with. */
+    turnsOff?: boolean;
     /** Offers when a step is done and what its failure does (capability `fsm`). */
     rules?: boolean;
   }
@@ -26,6 +28,7 @@
     devices,
     inventory,
     switched = true,
+    turnsOff = false,
     rules = false,
   }: Props = $props();
 
@@ -62,6 +65,7 @@
         {inventory}
         {switched}
         background={switchedAt >= 0 && index > switchedAt}
+        {turnsOff}
         {rules}
         bind:unfolded={() => unfolded[index] ?? false, (open) => (unfolded[index] = open)}
         onchange={(next) => replace(index, next)}

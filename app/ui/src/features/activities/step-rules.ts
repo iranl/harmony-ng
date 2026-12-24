@@ -3,7 +3,8 @@ import { isMacro } from '../../lib/services/commands';
 import { commandIndex, commandOf, POWER_NAMES } from '../../lib/services/devices';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { ActivityStep, Device, DeviceCommand } from '../../lib/services/types';
-import { canConfirm } from '../devices/devices';
+import { canConfirm, stateSource } from '../devices/devices';
+import { readInputs } from '../devices/settings/device-inputs';
 import { readSequence, stepUsesCommand } from './sequence';
 
 /**
@@ -43,6 +44,67 @@ export function withoutLostWait(step: ActivityStep, device: Device): ActivitySte
   return hasLostWait(step, device) ? withRule(step, 'complete', '') : step;
 }
 
+/** Bounds of the Hub (step_contract.h), and its wait for a condition stored without a time. */
+export const VERIFY_MS = { min: 1000, max: 120000, default: 15000 };
+/** A Bluetooth link stays open for some 20 s after its host turned off (docs/API.md 13.2). */
+const LINK_OFF_MS = 30000;
+/** How long the Hub takes a state for the old one after a power toggle (docs/API.md 4.6b). */
+const OLD_STATE_MS = 45000;
+
+/**
+ * What the device's state can show after the step, as the conditions of a `verified` step
+ * (config_store.c, `verify_problem`), the likeliest first; none when the Hub cannot know its
+ * state. `turnsOff`: the step's sequence turns devices off.
+ */
+export function stateConditions(
+  step: ActivityStep,
+  device: Device | undefined,
+  turnsOff = false,
+): string[] {
+  const source = device ? stateSource(device) : 'assumed';
+  if (!device || source === 'assumed' || step.type.toLowerCase() === 'btcommand') return [];
+  const command = stepCommand(step, device);
+  const own = command && commandClass(device, command);
+  const off = own === 'power_off' || (turnsOff && own !== 'power_on');
+  const power = off ? ['off', 'on'] : ['on', 'off'];
+  if (source === 'bt_link') return [...power, 'link_up'];
+  if (source === 'probe') return power;
+
+  const inputs = readInputs(device).filter(({ name }) => name !== '');
+  const selected = inputs.filter((input) => stepUsesCommand(step, device.id, [input.command]));
+  if (selected.length === 0) return [...power, ...inputs.map(inputCondition)];
+  // One command selects every input of a Home Assistant device: the step's value says which.
+  const byValue = device.type === 'HomeAssistant' && step.value !== undefined;
+  const shown = byValue ? selected.filter(({ name }) => name === step.value) : selected;
+  return [...shown.map(inputCondition), ...power];
+}
+
+const INPUT = 'input=';
+const inputCondition = ({ name }: { name: string }): string => INPUT + name;
+
+/** Whether the step waits for something that its device's state cannot show. */
+export function hasLostState(step: ActivityStep, device: Device | undefined): boolean {
+  return (
+    step.complete === 'verified' &&
+    device !== undefined &&
+    !stateConditions(step, device).includes(step.verify?.condition ?? '')
+  );
+}
+
+/** The step waiting for that condition, for as long as it did. */
+export function withCondition(step: ActivityStep, device: Device, condition: string): ActivityStep {
+  const late = condition === 'off' && stateSource(device) === 'bt_link';
+  const verify = { ...(late && { timeout_ms: LINK_OFF_MS }), ...step.verify, condition };
+  return { ...step, complete: 'verified', verify };
+}
+
+/** Whether a `verified` power toggle is over before a state that would send it again counts. */
+export function endsBeforeResend(step: ActivityStep): boolean {
+  return (
+    step.complete === 'verified' && (step.verify?.timeout_ms ?? VERIFY_MS.default) <= OLD_STATE_MS
+  );
+}
+
 /** The step with another rule; `''` is the default, which is stored as no field. */
 export function withRule(
   step: ActivityStep,
@@ -57,12 +119,33 @@ export function withRule(
   return next;
 }
 
+/** The device's turn-on or turn-off steps: the Hub sends them to it, whatever device they name. */
+function powerStepsOf(device: Device, stored: Device['powerOnSequence']): ActivityStep[] {
+  return readSequence(stored).map((step) => ({ ...step, deviceId: device.id }));
+}
+
 /** The command classes of docs/API.md 3.5 a second send does no harm to. */
 const SAFE_CLASSES = ['power_on', 'power_off', 'input', 'wake'];
 const CLASSES = [...SAFE_CLASSES, 'power_toggle', 'toggle', 'step', 'action'];
 /** The names that are a `toggle` or a `step` without a class of their own (ha_command.h). */
 const NOT_TWICE =
   /^(mute|playpause|record|(volume|channel)(up|down)|direction(up|down|left|right)|fastforward|rewind)$/i;
+
+/** The command's class (docs/API.md 3.5): its own, else by its name and the device's power steps. */
+function commandClass(device: Device, command: DeviceCommand): string {
+  if (command.class !== undefined && CLASSES.includes(command.class)) return command.class;
+  const name = command.name.toLowerCase();
+  const inBoth = [device.powerOnSequence, device.powerOffSequence].every((stored) =>
+    powerStepsOf(device, stored).some((step) => stepUsesCommand(step, device.id, [name])),
+  );
+  if (POWER_NAMES.toggle.includes(name) || (inBoth && device.type !== 'HomeAssistant')) {
+    return 'power_toggle';
+  }
+  if (POWER_NAMES.on.includes(name)) return 'power_on';
+  if (POWER_NAMES.off.includes(name)) return 'power_off';
+  if (/^input./.test(name)) return 'input';
+  return NOT_TWICE.test(name) ? 'step' : 'action';
+}
 
 /**
  * Whether `retry` sends a device's command again after a failure (orchestrator_queue.c,
@@ -71,28 +154,20 @@ const NOT_TWICE =
  */
 export type Resend = 'always' | 'state' | 'never';
 
-function resendOf(device: Device, command: DeviceCommand, powerSteps = false): Resend {
-  // The Hub sends these steps to the device itself, whatever device they name.
-  const [powerOn, powerOff] = [device.powerOnSequence, device.powerOffSequence].map((stored) =>
-    readSequence(stored).map((step) => ({ ...step, deviceId: device.id })),
-  );
-  const classOf = (of: DeviceCommand): string => {
-    if (of.class !== undefined && CLASSES.includes(of.class)) return of.class;
-    const name = of.name.toLowerCase();
-    const inBoth = [powerOn, powerOff].every((steps) =>
-      steps.some((step) => stepUsesCommand(step, device.id, [name])),
-    );
-    if (POWER_NAMES.toggle.includes(name) || (inBoth && device.type !== 'HomeAssistant')) {
-      return 'power_toggle';
-    }
-    if (POWER_NAMES.on.includes(name)) return 'power_on';
-    if (POWER_NAMES.off.includes(name)) return 'power_off';
-    if (/^input./.test(name)) return 'input';
-    return NOT_TWICE.test(name) ? 'step' : 'action';
-  };
+interface ResendOptions {
+  /** The step is one of the device's own turn-on or turn-off steps. */
+  powerSteps?: boolean;
+  /** The step is `verified`: a sequence is then sent again as a whole, by its own class. */
+  verified?: boolean;
+}
 
-  const own = classOf(command);
-  if (isMacro(command)) {
+function resendOf(
+  device: Device,
+  command: DeviceCommand,
+  { powerSteps = false, verified = false }: ResendOptions = {},
+): Resend {
+  const own = commandClass(device, command);
+  if (isMacro(command) && !verified) {
     // Each command of a sequence has the step's rule.
     const commands = device.commands.map(commandOf);
     const each = (command.macroSteps ?? []).map((step) => {
@@ -106,18 +181,21 @@ function resendOf(device: Device, command: DeviceCommand, powerSteps = false): R
     return switches && each.includes('state') ? 'state' : 'never';
   }
   if (own === 'power_toggle') {
-    return (device.stateSource ?? 'assumed') === 'assumed' ? 'never' : 'state';
+    return stateSource(device) === 'assumed' ? 'never' : 'state';
   }
   if (SAFE_CLASSES.includes(own)) return 'always';
   if (own !== 'action' || command.class === 'action') return 'never';
   const name = command.name.toLowerCase();
-  if (device.inputs?.some((input) => input.command.toLowerCase() === name)) return 'always';
+  if (readInputs(device).some((input) => input.command.toLowerCase() === name)) return 'always';
   // A key such as Home is what wakes the device when its turn-on steps have no power command.
+  const powerOn = powerStepsOf(device, device.powerOnSequence);
   const wakes =
     powerOn.some((step) => stepUsesCommand(step, device.id, [name])) &&
     !powerOn.some((step) => {
       const sent = stepCommand(step, device);
-      return sent !== undefined && ['power_on', 'power_toggle'].includes(classOf(sent));
+      return (
+        sent !== undefined && ['power_on', 'power_toggle'].includes(commandClass(device, sent))
+      );
     });
   return wakes ? 'always' : 'never';
 }
@@ -125,7 +203,8 @@ function resendOf(device: Device, command: DeviceCommand, powerSteps = false): R
 /** `powerSteps`: the step is one of the device's own turn-on or turn-off steps. */
 export function resend(step: ActivityStep, device: Device | undefined, powerSteps = false): Resend {
   const command = stepCommand(step, device);
-  return device && command ? resendOf(device, command, powerSteps) : 'never';
+  const verified = step.complete === 'verified';
+  return device && command ? resendOf(device, command, { powerSteps, verified }) : 'never';
 }
 
 const RULE_TEXTS = {
@@ -145,14 +224,31 @@ export function stepRules(
 ): StepRule[] {
   const rules: StepRule[] = [];
   if (step.complete === 'acked' && canWait(step, device)) rules.push('acked');
-  if (step.complete === 'verified') rules.push('verified');
+  if (step.complete === 'verified' && stateConditions(step, device).length > 0) {
+    rules.push('verified');
+  }
   if (step.on_fail === 'retry' && resend(step, device, powerSteps) !== 'never') rules.push('retry');
   if (step.on_fail === 'ask') rules.push('ask');
   if (step.on_fail === 'abort') rules.push('abort');
   return rules;
 }
 
-/** "Waits for confirmation · Stops if it fails" */
-export function rulesText(rules: readonly StepRule[]): string {
-  return rules.map((rule) => t(RULE_TEXTS[rule])).join(' · ');
+/** A condition as the editor offers it; one of a later version by its stored value. */
+export function conditionLabel(condition: string): string {
+  if (condition === 'on') return t('devices.state_on');
+  if (condition === 'off') return t('devices.state_off');
+  if (condition === 'link_up') return t('activity_editor.state_link');
+  if (!condition.startsWith(INPUT)) return condition;
+  return t('activity_editor.state_input', { input: condition.slice(INPUT.length) });
+}
+
+/** "Waits for confirmation · Stops if it fails"; `condition` is what a `verified` step waits for. */
+export function rulesText(rules: readonly StepRule[], condition?: string): string {
+  return rules
+    .map((rule) =>
+      rule === 'verified' && condition
+        ? t('activity_editor.rule_verified_for', { state: conditionLabel(condition) })
+        : t(RULE_TEXTS[rule]),
+    )
+    .join(' · ');
 }

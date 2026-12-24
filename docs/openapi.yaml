@@ -2165,7 +2165,7 @@ paths:
       summary: Repair the running activity
       description: |
         Re-sends the running activity's start sequence, as if starting from Power Off. Its power-on steps follow the device state (API.md 4.11):
-        a device the state shows on keeps none, a toggle the state shows off is sent, and a toggle without a known state is left out and listed in
+        a discrete power on is always sent, a toggle only when the state shows the device off, and a toggle without a known state is left out and listed in
         `toggleDevices` so the caller can ask whether it is on. `devices` lists every device with a power-on step, its state and what was done.
         With `dry_run: true`, nothing is sent and `preview` holds the steps that would be sent.
       requestBody:
@@ -2837,9 +2837,9 @@ paths:
         sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
         class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
-        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
-        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
-        them. A power command that is a device macro goes out as the macro's steps, which are the
+        already shows the result, its toggle is left out with the Delay steps right after it, and on a
+        power on the warm-up (a PowerOn or PowerOff is always sent); unknown or assumed leaves nothing
+        out. A power command that is a device macro goes out as the macro's steps, which are the
         job's steps. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200

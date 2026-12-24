@@ -401,32 +401,15 @@ static int proto_def_has_toggle(const ir_proto_def_t *p) {
     return 0;
 }
 
-/* Protocols the hand-written encoders below were written and checked for. A protocol of the
- * table that is not one of them goes to the table even if its name contains one of theirs
- * ("NEC 48 Bit", "Sony HF 40 Bit"); a name the table does not hold
- * ("NEC1", "Philips RC5 13 Bit") still reaches them by the patterns they match. */
-static int is_hand_protocol(const char *proto) {
-    /* Sharp 15 Bit 2, Roku 32 Bit 1, Philips RC5Ex and SIRC other than 12/15/20 bits go to the
-     * table: it matches the archive's rendering for them, the hand encoders did not (and RC5Ex
-     * gets its toggle bit there). Toshiba 32 Bit and Samsung 16 and 20 Bit go there too: the
-     * table plays every token of a group, as stock does ("(0x77E1C080_Repeat_Repeat...)", two
-     * "0x.._1x.." pairs), where their hand encoders sent the first one alone */
-    static const char *const names[] = {
-        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Cambridge 32 Bit Dual",
-        "Philips RC5 13 Bit Toggle",
-    };
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (strcasecmp(proto, names[i]) == 0) return 1;
-    }
-    /* SIRC "Sony 12/15/20 Bit": the Sony encoder (45 ms frames, 3 per press) */
-    int bits = 0;
-    char tail = 0;
-    return sscanf(proto, "Sony %d Bit%c", &bits, &tail) == 1 && (bits == 12 || bits == 15 || bits == 20);
-}
-
-/* The table protocol a keycode's protocol name goes to, or NULL for the hand-written ones */
+/* The table protocol a keycode's protocol name goes to, or NULL for a name the table does not
+ * hold ("NEC1", "Philips RC5 13 Bit", "Sony"): the hand-written encoders below take those by the
+ * patterns they match. Every archive protocol goes to the table: checked against the archive's
+ * Pronto renderings (logitech-harmony-ir-archive codesets), the table matched all 11,081 codes of
+ * the protocols that had hand-written encoders last (Sharp 48 Bit 2, GoVideoO1 32 Bit, Saitek 11
+ * Bit, Cambridge 32 Bit Dual, Philips RC5 13 Bit Toggle, Sony 12/15/20 Bit), where those encoders
+ * missed 16. */
 static const ir_proto_def_t *table_proto(const char *proto) {
-    return is_hand_protocol(proto) ? NULL : find_ir_proto_def(proto);
+    return find_ir_proto_def(proto);
 }
 
 static int hex_nibble(char c) {
@@ -651,7 +634,7 @@ static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, cons
 #define IR_GROUP_MAX_CHARS 1024
 
 /* Protocols the hand-written NEC encoder below is meant for: a name with "NEC" in it that the
- * table does not hold (is_hand_protocol). Toshiba 32 Bit, which irdb.js writes for NEC, Samsung32
+ * table does not hold. Toshiba 32 Bit, which irdb.js writes for NEC, Samsung32
  * and Pioneer codes, goes to the table. */
 static int is_nec_family(const char *proto) {
     for (const char *p = proto; p[0] && p[1] && p[2]; p++) {
@@ -834,8 +817,8 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
     }
     if (!parsed_repeats) parsed_repeats = 3;
 
-    /* A protocol of the archive table goes there unless a hand-written encoder below is the
-     * one checked for it (is_hand_protocol) */
+    /* A protocol of the archive table goes there; the encoders below take the names it does not
+     * hold */
     const ir_proto_def_t *def = table_proto(proto);
     if (def) return encode_proto_def(def, start_hex, repeat_hex, finish_hex, toggle,
                                      parsed_repeats, out_buf, out_len);
@@ -851,122 +834,7 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
     uint32_t timings[IR_TIMINGS_MAX];
     size_t timing_count = 0;
 
-    if (strstr(proto, "Sharp 48 Bit 2") || strcasecmp(proto, "Sharp 48 Bit 2") == 0) {
-        carrier_hz = 38000;
-        timings[timing_count++] = 3364;
-        timings[timing_count++] = 1682;
-        const char *h = hex;
-        if (h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h += 2;
-        for (int i = 0; h[i] && timing_count < 1000; i++) {
-            int val = 0;
-            char c = h[i];
-            if (c >= '0' && c <= '9') val = c - '0';
-            else if (c >= 'a' && c <= 'f') val = c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') val = c - 'A' + 10;
-            else continue;
-            for (int b = 3; b >= 0; b--) {
-                int bit = (val >> b) & 1;
-                timings[timing_count++] = 408;
-                timings[timing_count++] = (bit == 0) ? 431 : 1272;
-            }
-        }
-        timings[timing_count++] = 408;
-        timings[timing_count++] = 73611;
-    } else if (strstr(proto, "Sharp 15 Bit 2") || strcasecmp(proto, "Sharp 15 Bit 2") == 0) {
-        carrier_hz = 37000;
-        char chunk1[64] = {0}, chunk2[64] = {0};
-        const char *sep = strchr(hex, '_');
-        if (sep) {
-            size_t c1_len = sep - hex;
-            size_t c2_len = strlen(sep + 1);
-            if (c1_len >= sizeof(chunk1) || c2_len >= sizeof(chunk2)) return -2;
-            memcpy(chunk1, hex, c1_len);
-            memcpy(chunk2, sep + 1, c2_len);
-        } else {
-            size_t c1_len = strlen(hex);
-            if (c1_len >= sizeof(chunk1)) return -2;
-            memcpy(chunk1, hex, c1_len);
-        }
-
-        timings[timing_count++] = 270;
-        const char *h = chunk1;
-        if (h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h += 2;
-        unsigned long val1 = strtoul(h, NULL, 16);
-        for (int b = 14; b >= 0; b--) {
-            int bit = (val1 >> b) & 1;
-            timings[timing_count++] = (bit == 0) ? 790 : 1850;
-            timings[timing_count++] = 260;
-        }
-
-        if (chunk2[0]) {
-            timings[timing_count++] = 100000;
-            timings[timing_count++] = 270;
-            h = chunk2;
-            if (h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h += 2;
-            unsigned long val2 = strtoul(h, NULL, 16);
-            for (int b = 14; b >= 0; b--) {
-                int bit = (val2 >> b) & 1;
-                timings[timing_count++] = (bit == 0) ? 790 : 1850;
-                timings[timing_count++] = 260;
-            }
-        }
-    } else if (strstr(proto, "GoVideoO1 32 Bit") || strcasecmp(proto, "GoVideoO1 32 Bit") == 0) {
-        carrier_hz = 37900;
-        timings[timing_count++] = 4500;
-        timings[timing_count++] = 4500;
-        const char *h = hex;
-        if (h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h += 2;
-        for (int i = 0; h[i] && timing_count < 1000; i++) {
-            int val = 0;
-            char c = h[i];
-            if (c >= '0' && c <= '9') val = c - '0';
-            else if (c >= 'a' && c <= 'f') val = c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') val = c - 'A' + 10;
-            else continue;
-            for (int b = 3; b >= 0; b--) {
-                int bit = (val >> b) & 1;
-                timings[timing_count++] = 560;
-                timings[timing_count++] = (bit == 0) ? 560 : 1690;
-            }
-        }
-        timings[timing_count++] = 560;
-        timings[timing_count++] = 45000; /* Trailing space: 45ms gap */
-    } else if (strstr(proto, "Roku 32 Bit 1") || strcasecmp(proto, "Roku 32 Bit 1") == 0) {
-        carrier_hz = 38000;
-        timings[timing_count++] = 9000;
-        timings[timing_count++] = 4500;
-        const char *h = hex;
-        if (h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h += 2;
-        for (int i = 0; h[i] && timing_count < 1000; i++) {
-            int val = 0;
-            char c = h[i];
-            if (c >= '0' && c <= '9') val = c - '0';
-            else if (c >= 'a' && c <= 'f') val = c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') val = c - 'A' + 10;
-            else continue;
-            for (int b = 3; b >= 0; b--) {
-                int bit = (val >> b) & 1;
-                timings[timing_count++] = 562;
-                timings[timing_count++] = (bit == 0) ? 562 : 1688;
-            }
-        }
-        timings[timing_count++] = 562;
-        timings[timing_count++] = 40000; /* Trailing space: 40ms gap */
-    } else if (strstr(proto, "Saitek") || strcasecmp(proto, "Saitek 11 Bit") == 0) {
-        carrier_hz = 38150;
-        unsigned long val = strtoul(hex, NULL, 16);
-        timings_add(timings, &timing_count, 1, 1874);
-        timings_add(timings, &timing_count, 0, 520);
-        for (int b = 10; b >= 0; b--) {
-            int bit = (val >> b) & 1;
-            if (bit) {
-                timings_add(timings, &timing_count, 1, 460);
-            } else {
-                timings_add(timings, &timing_count, 0, 525);
-            }
-        }
-        timings_add(timings, &timing_count, 0, 809);
-    } else if (strstr(proto, "Sony") || strcasecmp(proto, "Sony") == 0) {
+    if (strstr(proto, "Sony") || strcasecmp(proto, "Sony") == 0) {
         /* Sony SIRC: the protocol name gives the bit count ("Sony 15 Bit"); the
          * code's low bits are sent MSB first and each frame lasts 45 ms. One frame is
          * both the start and the repeat sequence: receivers act only on a repeated
@@ -986,27 +854,6 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
             timings_add(timings, &timing_count, 1, ((val >> b) & 1) ? 1200 : 600);
         }
         timings_pad_to(timings, &timing_count, 0, 45000);
-    } else if (strstr(proto, "Cambridge 32 Bit Dual")) {
-        /* Two 32-bit frames ("0x<first>_0x<second>") sent once per press, MSB first
-         * with a long space for 0, then a short repeat code while the key is held */
-        carrier_hz = 38000;
-        char *sep = NULL;
-        unsigned long frames[2];
-        frames[0] = strtoul(hex, &sep, 16);
-        if (*sep != '_') return -3;
-        frames[1] = strtoul(sep + 1, NULL, 16);
-        for (int f = 0; f < 2; f++) {
-            timings_add(timings, &timing_count, 1, 9025);
-            timings_add(timings, &timing_count, 0, 4750);
-            for (int b = 31; b >= 0; b--) {
-                timings_add(timings, &timing_count, 1, 525);
-                timings_add(timings, &timing_count, 0, ((frames[f] >> b) & 1) ? 610 : 1740);
-            }
-            timings_add(timings, &timing_count, 1, 525);
-            timings_add(timings, &timing_count, 0, 41360);
-        }
-        const uint32_t repeat[] = { 9025, 2283, 525, 95419 };
-        return ir_encode_sequences(carrier_hz, timings, timing_count, repeat, 4, parsed_repeats, out_buf, out_len);
     } else if (strstr(proto, "RC5Ex")) {
         /* Philips RC5 extended ("0x<field,toggle,address>_1x<command,data>"): a start
          * mark, 7 bits, a 3.5 ms gap, then 12 bits padded to 95.7 ms */

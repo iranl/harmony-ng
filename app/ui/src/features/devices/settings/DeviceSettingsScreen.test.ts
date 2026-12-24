@@ -379,6 +379,50 @@ describe('DeviceSettingsScreen', () => {
     expect(again()).not.toBeNull();
   });
 
+  it('waits for the state and the inputs as they are edited', async () => {
+    const off = [{ type: 'Command', deviceId: '2001', command: 'Input HDMI 1' }, { type: 'Delay' }];
+    const { http } = setup(
+      '2001',
+      undefined,
+      (device) => ({
+        ...device,
+        powerOffSequence: off,
+        inputs: [{ name: 'Old', command: 'PowerOn' }],
+      }),
+      [],
+      snapshotWith('fsm'),
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: /Custom steps/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    await userEvent.click(screen.getByText('When it is done, and if it fails'));
+    expect(screen.queryByRole('combobox', { name: 'The step is done' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Home Assistant reports it' }));
+    const name = screen.getByRole('textbox', { name: /^Input name/ });
+    await userEvent.clear(name);
+    // The save trims the name, so the step has to wait for the trimmed one.
+    await userEvent.type(name, 'New ');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'The step is done' }),
+      'verified',
+    );
+    const shows = screen.getByRole('combobox', { name: 'Its state shows' });
+    expect(shows).toHaveValue('off');
+    await userEvent.selectOptions(shows, 'Input New');
+    await userEvent.click(save());
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/device-save',
+      expect.objectContaining({
+        stateSource: 'ha',
+        inputs: [{ name: 'New', command: 'PowerOn' }],
+        powerOffSequence: [
+          { ...off[0], complete: 'verified', verify: { condition: 'input=New' } },
+          off[1],
+        ],
+      }),
+    );
+  });
+
   it('shows power steps stored without a device as steps of the device', async () => {
     setup('2001', undefined, (device) => ({
       ...device,
