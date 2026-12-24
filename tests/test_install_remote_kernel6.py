@@ -23,6 +23,8 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import install_remote_kernel6 as irk  # noqa: E402
 import rollback_remote_kernel6 as rrk  # noqa: E402
+import ssh_hostkeys  # noqa: E402
+import ssh_session  # noqa: E402
 
 
 def uimage(name: str, payload: bytes = b"k" * 100, pad: int = 0) -> bytes:
@@ -513,6 +515,72 @@ class SwitchBackup(Base):
         self.skip_file.touch()
         irk.backup_skip.SkipRequest(self.skip_file)
         self.assertFalse(self.skip_file.exists())
+
+
+class LinkDrops(unittest.TestCase):
+    """The remote's USB link can reset for a moment (#1114): a copy that the link broke is made again;
+    a Hub keeps one try"""
+
+    def test_wait_only_for_the_remote(self):
+        self.assertGreater(irk.Remote.LINK_WAIT, 0)
+        self.assertEqual(irk.Hub.LINK_WAIT, 0)
+        self.assertEqual(irk.Remote("192.0.2.1", None).session.login_wait, irk.Remote.LINK_WAIT)
+
+    def push(self, cls, results: list[subprocess.CompletedProcess], closes: list | None = None) -> tuple[list, str | None]:
+        data = b"image"
+        calls = []
+
+        def copy(cmd, payload, timeout=120, sent=None):
+            calls.append(cmd)
+            return results.pop(0)
+
+        target = cls("192.0.2.1", None)
+        error = None
+        with mock.patch.object(ssh_hostkeys, "run_with_input", side_effect=copy), \
+             mock.patch.object(ssh_session, "RETRY_PAUSE", 0.01), \
+             mock.patch.object(cls, "run", return_value=f"{md5(data)}  /tmp/x\n"), \
+             mock.patch.object(cls, "close", side_effect=lambda: (closes if closes is not None else []).append(1)), \
+             contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                target.push(data, "/tmp/x")
+            except SystemExit as e:
+                error = str(e)
+        return calls, error
+
+    def test_copy_made_again_after_a_drop(self):
+        drop = subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
+        calls, error = self.push(irk.Remote, [drop, subprocess.CompletedProcess([], 0, b"", b"")])
+        self.assertIsNone(error)
+        self.assertEqual(len(calls), 2)
+
+    def test_session_closed_after_a_drop(self):
+        """The checksum after a copy made again logs in again: the old session may be dead"""
+        drop = subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
+        closes: list = []
+        self.push(irk.Remote, [drop, subprocess.CompletedProcess([], 0, b"", b"")], closes)
+        self.assertEqual(len(closes), 1)
+        closes.clear()
+        self.push(irk.Remote, [subprocess.CompletedProcess([], 0, b"", b"")], closes)
+        self.assertEqual(closes, [])
+
+    def test_silent_drop_made_again(self):
+        """At LogLevel=ERROR ssh says nothing when its keepalive ends a silent link: exit 255 alone"""
+        silent = subprocess.CompletedProcess([], 255, b"", b"")
+        calls, error = self.push(irk.Remote, [silent, subprocess.CompletedProcess([], 0, b"", b"")])
+        self.assertIsNone(error)
+        self.assertEqual(len(calls), 2)
+
+    def test_hub_copy_not_made_again(self):
+        drop = subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
+        calls, error = self.push(irk.Hub, [drop])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("Broken pipe", error)
+
+    def test_failed_copy_on_the_remote_not_made_again(self):
+        full = subprocess.CompletedProcess([], 1, b"", b"sh: can't create /tmp/x: No space left on device")
+        calls, error = self.push(irk.Remote, [full])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("No space", error)
 
 
 class RollbackRelease(unittest.TestCase):

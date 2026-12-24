@@ -1055,7 +1055,10 @@ void build_activity_list(void) {
     else if (g_selected_activity >= g_activity_count) g_selected_activity = g_activity_count > 0 ? g_activity_count - 1 : 0;
     if (g_confirm_pending_idx >= 0) {
         g_confirm_pending_idx = activity_index_of(pend_id);
-        if (g_confirm_pending_idx < 0) g_confirm_pending_deadline_ms = 0;
+        if (g_confirm_pending_idx < 0) {
+            g_confirm_pending_deadline_ms = 0;
+            g_confirm_restart = false;
+        }
     }
 }
 
@@ -1231,8 +1234,10 @@ void load_settings_conf(void) {
     g_prefer_theme_icons = false;
     g_snap_rows = false;
     g_ha_group_by_area = false;
-    snprintf(g_theme_day, sizeof(g_theme_day), "light");
-    snprintf(g_theme_night, sizeof(g_theme_night), "dark");
+    /* Light and Dark when they are there (an older update installed them, or the plugin);
+     * the firmware no longer ships them, so otherwise Colourful by day and Classic by night */
+    snprintf(g_theme_day, sizeof(g_theme_day), "%s", theme_available("light") ? "light" : "colourful");
+    snprintf(g_theme_night, sizeof(g_theme_night), "%s", theme_available("dark") ? "dark" : "classic");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
     if (!f) {
         theme_load(DEFAULT_THEME);

@@ -418,6 +418,63 @@ describe('RunningRemote', () => {
     });
   });
 
+  describe('Restart', () => {
+    const restart = () => screen.queryByRole('button', { name: 'Restart' });
+    const supported = {
+      ...snapshotFixture,
+      hub: { ...snapshotFixture.hub, capabilities: ['activity_restart'] },
+    };
+    const restarts = (http: { post: { mock: { calls: unknown[][] } } }) =>
+      http.post.mock.calls.filter(([path]) => path === '/api/activity-restart');
+
+    it('shows once the Hub can restart, for every role, and asks before it sends', async () => {
+      const { http, push, user } = setup({ admin: false });
+      await findKeypad();
+      expect(restart()).toBeNull();
+
+      push({ snapshot: supported });
+      await user.click(restart()!);
+      const dialog = screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(restarts(http)).toEqual([]);
+
+      await user.click(restart()!);
+      await user.click(
+        within(screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` })).getByRole(
+          'button',
+          { name: 'Restart' },
+        ),
+      );
+      expect(restarts(http)).toEqual([['/api/activity-restart', { activity: movieActivity.id }]]);
+      expect(screen.queryByRole('dialog', { name: `Restart ${movieActivity.name}?` })).toBeNull();
+    });
+
+    it('reports a refusal', async () => {
+      const { control, http, push, user } = setup();
+      await findKeypad();
+      push({ snapshot: supported });
+      const post = http.post.getMockImplementation()!;
+      http.post.mockImplementation(async (path: string, body?: unknown) => {
+        if (path === '/api/activity-restart') throw new Error('Interlock busy');
+        return post(path, body);
+      });
+      await user.click(restart()!);
+      await user.click(
+        within(screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` })).getByRole(
+          'button',
+          { name: 'Restart' },
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(control.error).toEqual({
+          action: 'restart',
+          activity: movieActivity.id,
+          message: 'Interlock busy',
+        }),
+      );
+    });
+  });
+
   describe('the state strip', () => {
     const strips = () =>
       screen.queryAllByRole('list', { name: /^Device state/ }).map((strip) =>

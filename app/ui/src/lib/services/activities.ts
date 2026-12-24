@@ -33,6 +33,25 @@ export function powerOff(http: ActivitiesHttp): Promise<ActivityTransitionRespon
   return http.post<ActivityTransitionResponse>('/api/activity-stop', {});
 }
 
+/** docs/API.md 4.3b. */
+export interface ActivityRestartResponse {
+  success: true;
+  activity: string;
+  state: 'starting';
+}
+
+/**
+ * docs/API.md 4.3b (capability `activity_restart`): runs the running activity's start sequence
+ * again (its discrete power ons, inputs and steps) without its stop. Not a switch: the activity
+ * stays. 409 when it does not run or a transition is under way.
+ */
+export function restartActivity(
+  http: ActivitiesHttp,
+  id: string,
+): Promise<ActivityRestartResponse> {
+  return http.post<ActivityRestartResponse>('/api/activity-restart', { activity: id });
+}
+
 /**
  * docs/API.md 4.5: drops the steps not sent yet and the queued request. A cancelled start goes
  * back to the activity before it.

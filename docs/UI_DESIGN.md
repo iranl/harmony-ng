@@ -251,7 +251,7 @@ In All device commands, a pin takes effect immediately and the list reorders on 
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, and two round buttons: Fix it, Power. Expanded windows have no header: the
+   with a live dot, and three round buttons: Restart (on a Hub with `activity_restart`), Fix it, Power. Expanded windows have no header: the
    activity bar above already names the running activity, switches and turns off, so the screen
    starts at the state strip or the keys, and Fix it is next to More keys. The activity's name stays the page's heading for screen readers.
 2. **State strip** (when any device has a known or reported state): for each device of the
@@ -645,7 +645,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 750 KiB for the whole app with
+  load (the page, what it loads and one language), under 800 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.

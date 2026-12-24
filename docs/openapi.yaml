@@ -2687,12 +2687,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeyRefusal'
+  /api/activity-restart:
+    post:
+      tags:
+        - Activities
+      summary: Restart the running activity
+      description: |
+        Runs the running activity's start sequence again, as from Power Off (discrete power ons, warm-up, inputs, start steps),
+        without its stop sequence and without a switch: the activity stays, the switch count does not change, the state goes
+        starting and back to running. A power toggle is left out unless the device state says off. Capability activity_restart.
+        Open to the user role (docs/API.md 4.3b).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                activity: {type: string, description: "Activity ID (defaults to the running activity); it must be the running one"}
+                dry_run: {type: boolean, default: false}
+            example:
+              activity: "30"
+      responses:
+        '200':
+          description: The restart began (state starting). With dry_run the step preview instead.
+          content:
+            application/json:
+              examples:
+                starting:
+                  value: {ok: true, success: true, activity: "30", state: starting}
+        '409':
+          description: Interlock busy (a transition, Help, a restart or a device-power job runs) or Activity is not running
+        '500':
+          description: Could not build the activity's commands
   /api/poweroff:
     post:
       tags:
         - Activities
       summary: Stop activity and power off
-      description: Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity.
+      description: >-
+        Initiates activity shutdown sequence. Also available under /api/activity-stop. While another transition runs it takes over from it at the next step boundary and also powers off what that transition had powered on (state stopping, or queued as for a start). With dry_run true nothing is sent and the reply is the step preview, as for POST /api/activity. While the Hub is already off it does nothing, unless resendOff is true: then it sends the discrete power offs of the activities' devices again (no toggle, no Bluetooth device, no isPowerAlwaysOn device), without a switch (docs/API.md 4.4, capability activity_restart).
       requestBody:
         required: false
         content:
@@ -2701,6 +2735,7 @@ paths:
               type: object
               properties:
                 dry_run: {type: boolean, default: false}
+                resendOff: {type: boolean, default: false, description: "While off: send the discrete power offs again (no switch)"}
             example:
               dry_run: false
       responses:

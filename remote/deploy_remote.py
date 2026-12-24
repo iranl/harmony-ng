@@ -28,6 +28,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR / "tools", SCRIPT_DIR.parent / "tools"):
             sys.path.append(str(_hk_dir))
         break
 import ssh_hostkeys  # noqa: E402
+import ssh_session  # noqa: E402
 BIN_DIR = SCRIPT_DIR / "bin"
 RCS_LOCAL_FILE = SCRIPT_DIR / "rcS.local"
 THEMES_DIR = BIN_DIR / "themes"
@@ -128,8 +129,55 @@ def default_ssh_key() -> pathlib.Path | None:
     return keys[0] if keys else None
 
 
-def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True)
+# The remote's USB link can reset for a moment (#1114): an ssh or scp that fails on the link is tried
+# again for up to this many seconds (tools/ssh_session.py retry_link)
+LINK_WAIT = 60
+# The first contact: no link there may be no remote at all (a cable, a wrong --ip), so a short wait
+# before the help
+FIRST_LINK_WAIT = 10
+# Set while the last ssh or scp still failed on the link after its wait: the link is gone, so the
+# deploy stops (stop_if_link_lost) and nothing that follows waits again. Cleared by the next one that
+# does not fail on the link.
+link_lost = False
+
+
+def retried(tool: str, attempt, retry: bool | str = True):
+    """attempt()'s result: an ssh (exit status 255) or scp (any failure) result. retry True: one
+    that the link broke runs again for up to LINK_WAIT, so its remote command must be safe to repeat
+    (the link may have dropped after it ran); "first": the same for up to FIRST_LINK_WAIT; "connect":
+    only an ssh whose connection never opened (nothing was sent); False: once."""
+    global link_lost
+    if not retry:
+        return attempt()
+    wait = FIRST_LINK_WAIT if retry == "first" else LINK_WAIT
+    if retry == "connect":
+        def failed(r) -> bool:
+            err = r.stderr or ""
+            return r.returncode == 255 and "connect to host" in (err.decode(errors="replace") if isinstance(err, bytes) else err)
+    else:
+        def failed(r) -> bool:
+            return r.returncode != 0 and (tool == "scp" or r.returncode == 255)
+    r = ssh_session.retry_link(attempt, 0 if link_lost else wait, tool, failed=failed)
+    link_lost = bool(failed(r) and ssh_session.link_failure(r))
+    return r
+
+
+def run_cmd(cmd: list[str], retry: bool | str = True) -> subprocess.CompletedProcess[str]:
+    """cmd's result; an ssh or scp is tried again as retried() says"""
+    def attempt() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    if cmd[0] not in ("ssh", "scp"):
+        return attempt()
+    return retried(cmd[0], attempt, retry)
+
+
+def stop_if_link_lost(failed: list[str]) -> None:
+    """Ends the deploy when the link is gone: each step left would wait and fail in turn"""
+    if link_lost:
+        print(f"[-] Deployment incomplete: the link to the remote is gone ({', '.join(failed) or 'no item'} failed).")
+        print("    remote_ui was NOT restarted. Check the USB connection and run the deployment again: it "
+              "uploads only what still differs.")
+        sys.exit(1)
 
 
 def get_file_md5(path: pathlib.Path) -> str:
@@ -158,8 +206,10 @@ def deploy_file_if_changed(src: pathlib.Path, remote_path: str, target: str, scp
     if res.returncode != 0:
         print(f"[-] Failed uploading {src.name}: {res.stderr.strip()}")
         return FAILED
-    # Move it into place and read back what is installed under the final name
-    res = run_cmd(["ssh"] + ssh_opts + [target, f"chmod {perm} {tmp_path} && mv -f {tmp_path} {remote_path} && md5sum {remote_path}"])
+    # Move it into place and read back what is installed under the final name. Safe to repeat (run_cmd
+    # tries it again when the link drops): a .new already moved is not looked for again, the checksum
+    # tells whether the file is in place.
+    res = run_cmd(["ssh"] + ssh_opts + [target, f"{{ [ ! -e {tmp_path} ] || {{ chmod {perm} {tmp_path} && mv -f {tmp_path} {remote_path}; }}; }} && md5sum {remote_path}"])
     installed = res.stdout.split()[0].lower() if res.returncode == 0 and res.stdout.split() else ""
     if installed != local_md5:
         print(f"[-] Failed installing {src.name} as {remote_path} (MD5 after install: {installed or 'none'}): {res.stderr.strip()}")
@@ -233,7 +283,9 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     stage_failed = False
     if staged:
         try:
-            res = ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, CHECK_BUSYBOX, timeout=120)
+            # a new copy to /tmp each time: safe to repeat
+            res = retried("ssh", lambda: ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb,
+                                                                   CHECK_BUSYBOX, timeout=120))
             if res.returncode != 0:
                 stage_failed = True
                 problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
@@ -258,11 +310,14 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         + (f"[ -x {bb} ] && {bb} tar -t 2>/dev/null | grep -q ready_to_go && echo tar=ok; " if bb else "")
         + "echo df=; "
         + (f"{bb} df -k /data 2>/dev/null || " if bb else "")
-        + "df -k /data 2>/dev/null; "
-        + f"rm -f {CHECK_BUSYBOX}"
+        + "df -k /data 2>/dev/null"
     )
     try:
-        res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
+        # only reads (the /tmp copy goes after the answer): safe to repeat
+        res = retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(),
+                                                    capture_output=True, timeout=30))
+        if staged:   # also a part left by a failed copy; one try, its failure does not change the check's result
+            ssh_hostkeys._cleanup_remote_path(["ssh", *ssh_opts, target], CHECK_BUSYBOX, 15)
     except (OSError, subprocess.TimeoutExpired) as e:
         problems.append((f"The check could not connect to the remote: {e}",
                          "Check the USB connection and SSH key, then run the deployment again"))
@@ -391,7 +446,7 @@ def main() -> None:
 
     # 1. Test SSH connectivity
     print("[*] Testing SSH connection...")
-    probe = run_cmd(["ssh"] + ssh_opts + [target, "uname -a"])
+    probe = run_cmd(["ssh"] + ssh_opts + [target, "uname -a"], retry="first")
     if probe.returncode != 0:
         if not ssh_hostkeys.report_failure(probe.stderr, args.ip):
             print(f"[-] Cannot connect to {target} over SSH: {probe.stderr.strip()}")
@@ -520,14 +575,16 @@ def main() -> None:
     for src in DEPLOY_FILES:
         if deploy_file_if_changed(src, f"/data/{remote_name(src)}", target, scp_opts, ssh_opts, remote_hashes, perm="644" if src.name == "remote_fonts_v1.bin" else "755") == FAILED:
             failed.append(src.name)
+            stop_if_link_lost(failed)
             if src.name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
                 print("[-] USB text support install failed; stopping before remote_ui is replaced.")
                 sys.exit(1)
         if remote_name(src) == "busybox" and theme_dirs():
             # The check found a working tar; stop here, before any other file changes, if the upload lost it
-            ok = subprocess.run(["ssh"] + ssh_opts + [target, "/data/busybox tar -t 2>/dev/null | grep -q ready_to_go && echo ok"],
-                                input=probe_archive(), capture_output=True)
+            ok = retried("ssh", lambda: subprocess.run(["ssh"] + ssh_opts + [target, "/data/busybox tar -t 2>/dev/null | grep -q ready_to_go && echo ok"],
+                                                       input=probe_archive(), capture_output=True))
             if ok.stdout.strip() != b"ok":
+                stop_if_link_lost(failed or ["the tar check"])
                 print("[-] /data/busybox has no working tar after the upload; stopping before the other files change.")
                 sys.exit(1)
 
@@ -544,11 +601,12 @@ def main() -> None:
             failed.append(f"theme {theme.name}")
             continue
         try:
-            res = ssh_hostkeys.run_with_input(
+            # unpacked into a fresh folder each time: safe to repeat
+            res = retried("ssh", lambda: ssh_hostkeys.run_with_input(
                 ["ssh", *ssh_opts, target, theme_sync_command(theme.name)],
                 archive,
                 timeout=300,
-            )
+            ))
         except subprocess.TimeoutExpired as e:
             print(f"[-] Failed syncing theme {theme.name}: timed out after {e.timeout}s")
             failed.append(f"theme {theme.name}")
@@ -556,6 +614,7 @@ def main() -> None:
         if res.returncode != 0:
             print(f"[-] Failed syncing theme {theme.name}: {res.stderr.decode(errors='replace').strip()}")
             failed.append(f"theme {theme.name}")
+            stop_if_link_lost(failed)
         elif b"KEPT" in (res.stdout or b""):
             print(f"    -> kept: removed on the remote, or replaced with a theme package")
 
@@ -653,7 +712,9 @@ def main() -> None:
         "else echo RESTARTING; rm -f /tmp/remote_stop /tmp/elite_stop 2>/dev/null || true; (/data/init.sh start >/dev/null 2>&1 &); fi"
     )
     print("[*] Restarting the remote runtime (watchdog-aware)...")
-    res = run_cmd(["ssh"] + ssh_opts + [target, stop_cmd + restart])
+    # not again once it may have run: a second stop and start of a runtime that the first already
+    # restarted. A connection that never opened sent nothing, so that one is tried again.
+    res = run_cmd(["ssh"] + ssh_opts + [target, stop_cmd + restart], retry="connect")
     out = res.stdout.strip()
     for line in out.splitlines():
         if line not in ("REBOOTING", "RESTARTING"):

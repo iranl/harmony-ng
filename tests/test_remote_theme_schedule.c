@@ -216,6 +216,25 @@ int main(void) {
     assert(!g_theme_auto && !strcmp(g_theme_day, "light") && g_night_start_hour == 22 &&
            g_night_end_hour == 7);
 
+    /* The firmware no longer ships Light and Dark: without them the defaults are Colourful by
+       day and Classic by night; a theme the settings name stays */
+    assert(rename("/data/themes/light", "/data/themes/.light.off") == 0);
+    assert(rename("/data/themes/dark", "/data/themes/.dark.off") == 0);
+    f = fopen(SETTINGS_CONFIG_FILE, "w");
+    assert(f);
+    fputs("theme=classic\n", f);
+    fclose(f);
+    load_settings_conf();
+    assert(!strcmp(g_theme_day, "colourful") && !strcmp(g_theme_night, "classic"));
+    f = fopen(SETTINGS_CONFIG_FILE, "w");
+    assert(f);
+    fputs("theme=classic\ntheme_day=dark\ntheme_night=light\n", f);
+    fclose(f);
+    load_settings_conf();
+    assert(!strcmp(g_theme_day, "dark") && !strcmp(g_theme_night, "light"));
+    assert(rename("/data/themes/.light.off", "/data/themes/light") == 0);
+    assert(rename("/data/themes/.dark.off", "/data/themes/dark") == 0);
+
     /* A theme's large_text views use its own fonts; the other views keep the user's Font Size
        (they used to fall back to the normal size whenever a theme set large_text) */
     assert(mkdir("/data/themes/bigtext", 0755) == 0 || errno == EEXIST);

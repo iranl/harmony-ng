@@ -1148,6 +1148,59 @@ const fr: Catalog = {
       other: 'Affecter {count} touches',
     },
   },
+  favorites_import: {
+    open: 'Importer des chaînes',
+    title: 'Importer des chaînes',
+    message:
+      'Collez une liste de chaînes ou choisissez un fichier. Chaque chaîne devient un favori qui envoie son numéro : une séquence « Channel <numéro> » de l’appareil, enregistrée tout de suite sur le Hub. Les favoris eux-mêmes vont sur le Hub avec « Enregistrer sur le Hub ».',
+    list: 'Liste de chaînes',
+    list_hint:
+      'Une chaîne par ligne : numéro, nom et éventuellement un id d’icône (virgule, point-virgule ou tabulation entre). Les listes M3U avec tvg-chno marchent aussi.',
+    file: 'Ou lire un fichier (CSV, texte, M3U)',
+    device: 'Appareil qui change de chaîne',
+    enter: 'Envoyer {command} après le numéro',
+    mode: 'Favoris',
+    append: {
+      one: 'Ajouter après le {count} favori présent',
+      other: 'Ajouter après les {count} favoris présents',
+    },
+    replace: 'Remplacer les favoris présents',
+    preview: 'Chaînes trouvées',
+    summary: {
+      one: '{count} chaîne à importer, {skipped} ignorée(s).',
+      other: '{count} chaînes à importer, {skipped} ignorée(s).',
+    },
+    no_number: 'Ligne {line} : pas de numéro de chaîne',
+    too_long: 'Ligne {line} : trop de chiffres pour une séquence',
+    duplicate: 'Ligne {line} : déjà listée',
+    over_limit: 'Ligne {line} : au-delà des 48 favoris',
+    name_taken: 'Ligne {line} : l’appareil a une commande de ce nom qui n’est pas une séquence',
+    replaces: 'remplace la séquence de ce nom',
+    device_page:
+      'Les séquences apparaissent aussi sur la page de l’appareil sur la télécommande, sauf si cette page a sa propre liste.',
+    no_device:
+      'Aucun appareil n’a les commandes de chiffres 0 à 9 : ajoutez-les d’abord à l’appareil des chaînes.',
+    nothing: 'Aucune chaîne de la liste ne peut être importée.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} chaîne', other: 'Importer {count} chaînes' },
+    saving: 'Enregistrement des séquences : {done} sur {total}',
+    failed: 'L’import s’est arrêté après {done} séquences : {error}',
+    match_icons: 'Associer des icônes du catalogue en ligne',
+    match_icons_hint:
+      'Télécharge une fois le catalogue d’icônes Harmony-NG. Une chaîne sans icône reçoit le logo TV de son nom, enregistré sur le Hub comme icône personnalisée.',
+    catalog_loading: 'Chargement du catalogue d’icônes…',
+    catalog_failed: 'Le catalogue d’icônes n’a pas pu être chargé : {error}',
+    country: 'Préférer les logos de',
+    country_any: 'Tous les pays',
+    icons_found: 'Icônes trouvées pour {count} chaînes sur {total}.',
+    icon_match: 'icône : {name}',
+    icons_saving: 'Ajout des icônes : {done} sur {total}',
+    icons_missed: {
+      one: '{count} icône trouvée n’a pas pu être ajoutée : la place pour les icônes du Hub est peut-être pleine.',
+      other:
+        '{count} icônes trouvées n’ont pas pu être ajoutées : la place pour les icônes du Hub est peut-être pleine.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Ajouter un favori',
     help_favorites:
@@ -1697,6 +1750,10 @@ const fr: Catalog = {
     night_end: 'Fin de la nuit',
     theme: 'Thème',
     theme_on_remote: 'Défini sur la télécommande',
+    theme_package:
+      'Un paquet : si la télécommande ne l’a pas, installez-le dans « Thèmes et apps ».',
+    theme_package_old:
+      'Non intégré : cette télécommande ne peut l’utiliser que si une ancienne mise à jour l’a installé.',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',
@@ -2000,6 +2057,10 @@ const fr: Catalog = {
     power_off_failed: 'Impossible de tout éteindre : {error}',
     cancel_failed: 'Impossible d’annuler : {error}',
     resend_failed: 'Impossible de renvoyer : {error}',
+    restart: 'Redémarrer',
+    restart_title: 'Redémarrer {name} ?',
+    restart_message: 'Sa séquence de démarrage est renvoyée, sans rien éteindre avant.',
+    restart_failed: 'Impossible de redémarrer : {error}',
     sleep_timer: 'Minuterie',
     sleep_left: {
       one: 'Arrêt dans {count} minute',

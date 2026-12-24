@@ -117,10 +117,84 @@ void trigger_activity_switch_external(const char *id, const char *name) {
     g_screen_dirty = true;
 }
 
+/* Off while no activity runs (#534), confirmed: the stop goes to the Hub with RF_ACT_REQ_RESEND_OFF,
+ * and the Hub sends the discrete power offs again (no switch: the remote stays on its page, no
+ * progress bar of its own; an older Hub does nothing) */
+void trigger_power_off_resend(void) {
+    if (!g_rf_link_connected) {
+        printf("[!] Cannot send power off again: Hub RF connection lost\n");
+        rf_send_sync_query();
+        g_screen_dirty = true;
+        render_screen();
+        return;
+    }
+    printf("[*] Off while off: asking the Hub to send the power offs again\n");
+    rf_send_activity_request("-1", RF_ACT_REQ_RESEND_OFF);
+    show_notice(tr(STR_SENDING_POWER_OFF_AGAIN), 2500);
+    render_screen();
+}
+
+/* Restart the running activity (#534): the Hub runs its start sequence again, without its stop
+ * and without a switch (RF_ACT_REQ_RESTART; an older Hub does nothing). Ends on its first page. */
+void trigger_activity_restart(const char *id, const char *name) {
+    if (!id || !id[0] || strcmp(id, "-1") == 0) return;
+    if (!g_rf_link_connected) {
+        printf("[!] Cannot restart activity '%s': Hub RF connection lost\n", name ? name : "");
+        rf_send_sync_query();
+        g_screen_dirty = true;
+        render_screen();
+        return;
+    }
+    printf("[*] Restarting activity '%s' (%s)\n", name ? name : "", id);
+    rf_send_activity_request(id, RF_ACT_REQ_RESTART);
+    if (strcmp(id, g_active_activity_id) == 0) open_activity_first_page(id);
+    show_notice(tr(STR_RESTARTING_ACTIVITY), 2500);
+    render_screen();
+}
+
+bool activity_confirm_is_restart(void) {
+    /* Only a long press asks for a restart: a switch confirm whose activity starts meanwhile
+     * (from the app, an automation, another remote) stays a switch */
+    return g_confirm_restart && g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
+           remote_activity_running() &&
+           strcmp(g_activities[g_confirm_pending_idx].id, g_active_activity_id) == 0;
+}
+
+void request_activity_tap(int act_idx, bool long_press) {
+    if (act_idx < 0 || act_idx >= g_activity_count) return;
+    activity_item_t *sel = &g_activities[act_idx];
+    if (strcmp(g_active_activity_id, sel->id) != 0 || !remote_activity_running()) {
+        request_activity_switch_with_confirm(act_idx);
+        return;
+    }
+    /* The running activity's tile: a tap opens it, as before; a long press (TILE_LONG_PRESS_MS)
+     * asks to restart it, and a tap (or OK) on the same tile within 4 s confirms */
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms && activity_confirm_is_restart()) {
+        g_confirm_pending_idx = -1;
+        g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
+        show_notice(NULL, 0);
+        trigger_activity_restart(sel->id, sel->name);
+        return;
+    }
+    if (!long_press) {
+        request_activity_switch_with_confirm(act_idx); /* opens its first page */
+        return;
+    }
+    g_confirm_pending_idx = act_idx;
+    g_confirm_pending_deadline_ms = now + 4000;
+    g_confirm_restart = true;
+    g_confirm_by_key = false;
+    show_notice(NULL, 0); /* the row shows the prompt (activity_confirm_prompt()) */
+    render_screen();
+}
+
 void ui_clear_activity_confirm(void) {
     if (g_confirm_pending_idx < 0) return;
     g_confirm_pending_idx = -1;
     g_confirm_pending_deadline_ms = 0;
+    g_confirm_restart = false;
     /* Confirm owns the notice line while active, so clear it here */
     show_notice(NULL, 0);
 }
@@ -154,10 +228,12 @@ void request_activity_switch_with_confirm(int act_idx) {
     if (g_confirm_pending_idx == act_idx && now < g_confirm_pending_deadline_ms) {
         g_confirm_pending_idx = -1;
         g_confirm_pending_deadline_ms = 0;
+        g_confirm_restart = false;
         trigger_activity_switch(sel->id, sel->name);
     } else {
         g_confirm_pending_idx = act_idx;
         g_confirm_pending_deadline_ms = now + 4000;
+        g_confirm_restart = false;
         g_confirm_by_key = g_nav_key_input;
         /* Touch users confirm on the same row. A floating notice here used
          * to obscure the last two tap targets, including the selected one. */
@@ -170,6 +246,7 @@ void request_activity_switch_with_confirm(int act_idx) {
 const char *activity_confirm_prompt(void) {
     static char buf[64];
     uint16_t sel = g_confirm_by_key ? nav_role_key(RF_NAV_ROLE_SELECT) : 0;
+    if (activity_confirm_is_restart()) return tr(g_confirm_by_key ? STR_PRESS_AGAIN_TO_RESTART : STR_TAP_AGAIN_TO_RESTART);
     if (!g_confirm_by_key) return tr(STR_TAP_AGAIN_TO_CONFIRM);
     if (!sel) return tr(STR_PRESS_AGAIN_TO_CONFIRM);
     snprintf(buf, sizeof(buf), tr(STR_PRESS_KEY_TO_CONFIRM), nav_key_label(sel));
