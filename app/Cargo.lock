@@ -1826,6 +1826,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hng-remotes"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "html5ever"
 version = "0.40.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
