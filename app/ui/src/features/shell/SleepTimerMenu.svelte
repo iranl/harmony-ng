@@ -15,7 +15,7 @@
     control: Pick<ActivityControl, 'hub' | 'setSleepTimer'>;
     /**
      * `small`: an icon alone while no timer runs, then the time left beside it. `round`: always
-     * an icon, for a header short of room, with the minutes left under it.
+     * an icon, for a header or a bar short of room, with the minutes left under it.
      */
     look?: 'small' | 'round';
   }
@@ -60,7 +60,11 @@
 </script>
 
 <!-- The time left is the trigger's text, or its label when round: the name says the state. -->
-<div class="sleep-timer {look}" class:active={timer !== null} data-left={left}>
+<div
+  class="sleep-timer {look}"
+  class:active={timer !== null}
+  style:--minutes-left={left === undefined ? 'none' : `'${left}′'`}
+>
   <Menu
     label={look === 'round' ? label : t('activity.sleep_timer')}
     {items}
@@ -89,13 +93,14 @@
     flex-direction: column;
     gap: 0;
     width: var(--touch-min);
+    min-width: var(--touch-min);
     padding: 0;
     background: var(--key);
     color: var(--text);
   }
 
-  .round[data-left] :global(button[aria-haspopup])::after {
-    content: attr(data-left) '′';
+  .round :global(button[aria-haspopup])::after {
+    content: var(--minutes-left);
     font-size: var(--size-overline);
   }
 </style>

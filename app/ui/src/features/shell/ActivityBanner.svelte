@@ -25,6 +25,8 @@
     details?: boolean;
     /** As wide as a wide page (docs/UI_DESIGN.md 6.1). */
     wide?: boolean;
+    /** A running timer as an icon with its minutes, which leaves the activities their room. */
+    shortTimer?: boolean;
     /** Leaves out the activities, the sleep timer and Power Off: only a transition shows. */
     hideSwitcher?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
@@ -35,6 +37,7 @@
     canRepair,
     details = true,
     wide = false,
+    shortTimer = false,
     hideSwitcher = false,
     snackbar = appSnackbar(),
   }: Props = $props();
@@ -42,6 +45,7 @@
   const powerPaths = phosphorPaths(powerIcon);
   const connected = $derived(control.phase !== 'unknown');
   const off = $derived(control.phase === 'off');
+  const timerRuns = $derived(control.hub.sleepTimer?.active === true);
   // Nothing to switch to and nothing to turn off: the bar would only hold a disabled button.
   const shown = $derived(
     control.activities !== null &&
@@ -119,7 +123,7 @@
         </ScrollStrip>
         <div class="actions">
           {#if control.phase === 'running' && control.sleepTimerSupported}
-            <SleepTimerMenu {control} look="small" />
+            <SleepTimerMenu {control} look={shortTimer && timerRuns ? 'round' : 'small'} />
           {/if}
           <Button
             size="small"

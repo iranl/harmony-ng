@@ -738,14 +738,17 @@ test("keeps a snackbar off the editor's bar, also at the end of the page", async
   await expectSnackbarAbove(page, 'Settings sent to the remotes.', bar);
 });
 
-test("keeps the editor's bar above the bottom navigation of a medium window", async ({ page }) => {
+test("keeps the editor's bar at the bottom of a medium window, beside the rail", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 700, height: 520 });
   await fakeHub(page);
   await page.goto('/#/activities/2/edit');
   const next = page.getByRole('button', { name: /^Next/ });
   await expect(next).toBeVisible();
 
-  const { y, height } = (await next.boundingBox())!;
+  const { x, y, height } = (await next.boundingBox())!;
   const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
-  expect(y + height).toBeLessThanOrEqual(navigation.y);
+  expect(y + height).toBeLessThanOrEqual(520);
+  expect(x).toBeGreaterThanOrEqual(navigation.x + navigation.width);
 });

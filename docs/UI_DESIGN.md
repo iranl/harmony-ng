@@ -151,7 +151,7 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Class | Window | Navigation | Content |
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
+| Medium | 600 to 839 px, and at least 480 px high (a tablet held upright) | rail on the left, 88 px, mark on top | one column, max 720 px |
 | Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the page
@@ -185,7 +185,8 @@ layout with the remote scaled to the height.
   are many they scroll sideways, faded at the end where there is more, with a small arrow there for
   the mouse, and the running one comes in view. The sleep timer and Power off do not scroll: they
   are icon buttons at the end of the row, each with a tooltip and an accessible name, 24 px or more
-  away from the activities. Power off keeps the power container colour. Compact windows have no
+  away from the activities. A running timer shows the time left beside its icon, or on medium windows
+  the minutes alone under it. Power off keeps the power container colour. Compact windows have no
   bar: the remote's header (7.3) switches, sets the timer and turns off, and "Everything's off"
   (7.1) has the activities as tiles.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
@@ -199,8 +200,8 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 - An app that knows several Hubs has a menu to switch: the Hubs, the active one checked, and
-  "Manage Hubs". On expanded windows it is in the rail, under the mark, with the Hub's name; on
-  smaller ones it takes the place of the link on the line under the title. It asks before unsaved
+  "Manage Hubs". Where there is a rail it is in it, under the mark, with the Hub's name; on
+  compact windows it takes the place of the link on the line under the title. It asks before unsaved
   changes are lost, and a sub-page gives way to its tab's first page. With a single Hub, and in the
   page a Hub serves, there is no menu.
 

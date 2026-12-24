@@ -135,7 +135,7 @@
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
   // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
-  // With several Hubs, a menu to switch: in the rail on a wide window, else on this line.
+  // With several Hubs, a menu to switch: in the rail, or on this line on a phone.
   const hubName = $derived(hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'));
   const choices = $derived(
     canChoose && !needsHub ? hubChoices(hubs, wrapped ? null : t('status.this_hub')) : [],
@@ -145,7 +145,7 @@
     if (needsHub) return null;
     const status = {
       ...hubLine,
-      ...(choices.length > 0 && !expanded && { menu: hubLineMenu }),
+      ...(choices.length > 0 && compact && { menu: hubLineMenu }),
     };
     if (homeLayout.classic && compact && managing === router.navigation.id) {
       return {
@@ -177,13 +177,13 @@
   );
   const lockPaths = phosphorPaths(lockIcon);
 
+  const compact = $derived(windowSize.current === 'compact');
   const expanded = $derived(windowSize.current === 'expanded');
   const wide = $derived(
     !needsHub && (router.route?.wide === true || (expanded && !!router.route?.wide)),
   );
   // The connect screen and the sign-in card stay in the middle of the window.
-  const startAligned = $derived(expanded && !needsHub && !signInShown);
-  const compact = $derived(windowSize.current === 'compact');
+  const startAligned = $derived(!compact && !needsHub && !signInShown);
   const activeTab = $derived(router.route?.tab ?? '');
   /** The remote itself: its editor has a bar of its own there. */
   const onRemote = $derived(router.route?.name === 'remote');
@@ -218,7 +218,7 @@
       (router.route?.name === 'activities' || router.route?.name === 'devices') &&
       managing !== router.navigation.id,
   );
-  const showBottomBar = $derived(!needsHub && !classicHome && !(compact && subPage));
+  const showBottomBar = $derived(compact && !needsHub && !classicHome && !subPage);
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -326,14 +326,14 @@
 
 <div
   class="shell"
-  class:shell--expanded={expanded}
-  class:shell--stacked={!expanded}
+  class:shell--rail={!compact}
+  class:shell--stacked={compact}
   bind:this={shellElement}
   onfocusin={(event) => (lastFocused = event.target as Element)}
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded && !needsHub}
+  {#if !compact && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -388,6 +388,7 @@
             canRepair={session.role === 'admin'}
             details={!onRemote}
             wide={expanded || wide}
+            shortTimer={!expanded}
           />
         {/if}
       {/if}
@@ -401,7 +402,7 @@
     </main>
   </div>
 
-  {#if !expanded && showBottomBar}
+  {#if showBottomBar}
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
@@ -505,7 +506,7 @@
     background: var(--shell-background, var(--canvas));
   }
 
-  .shell--expanded {
+  .shell--rail {
     display: flex;
     align-items: stretch;
   }

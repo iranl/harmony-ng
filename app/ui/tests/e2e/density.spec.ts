@@ -31,6 +31,10 @@ async function runningWithTimer(page: Page) {
   await expect(page.getByRole('button', { name: 'Off in 25 minutes' })).toBeVisible();
 }
 
+/** The text drawn under the icon of a round sleep timer. */
+const minutesUnder = (timer: Locator) =>
+  timer.evaluate((button) => getComputedStyle(button, '::after').content);
+
 /** What the strip scrolls: its window, how far it is, and whether each end fades. */
 const strip = (page: Page) =>
   switcher(page).evaluate((list) => {
@@ -54,6 +58,8 @@ async function clear(page: Page, element: Locator, fade = 0): Promise<boolean> {
 }
 
 for (const [width, height] of [
+  [600, 960],
+  [768, 1024],
   [844, 600],
   [1180, 820],
   [1440, 900],
@@ -107,7 +113,7 @@ for (const [width, height] of [
   });
 }
 
-for (const width of [840, 1440]) {
+for (const width of [768, 840, 1440]) {
   test(`has the sleep timer and Power Off as icons beside the activities at ${width} px`, async ({
     page,
   }) => {
@@ -180,12 +186,30 @@ for (const [width, height] of [
 
     // The round button has the minutes under its icon, and keeps its size.
     const timer = page.getByRole('button', { name: 'Off in 25 minutes' });
+    expect(await minutesUnder(timer)).toBe('"25′"');
     expect(await box(timer)).toMatchObject({ width: 48, height: 48 });
     await timer.click();
     await expect(page.getByRole('menuitem', { name: 'Cancel the timer' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+test('leaves the activities their room beside a running timer on a tablet held upright', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 600, height: 960 });
+  await runningWithTimer(page);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+
+  const bar = page.getByRole('region', { name: 'Activities' });
+  const timer = bar.getByRole('button', { name: 'Off in 25 minutes' });
+  await expect(timer).toHaveText('');
+  expect(await minutesUnder(timer)).toBe('"25′"');
+  expect(await box(timer)).toMatchObject({ width: 48, height: 48 });
+  const { left, right } = await strip(page);
+  expect(right - left).toBeGreaterThan(200);
+  await expect(bar.getByRole('button', { name: 'Power Off' })).toBeInViewport({ ratio: 1 });
+});
 
 for (const size of desktops) {
   test(`puts the remote picture beside the key map’s controls and key at ${named(size)}`, async ({
@@ -263,6 +287,8 @@ const column = (page: Page) =>
 
 // Beside the 88 px rail and the two 24 px gutters; the page is at most 48 px from them.
 for (const [width, x, wide] of [
+  [600, 112, 464],
+  [768, 112, 632],
   [840, 112, 704],
   [1024, 112, 888],
   [1440, 160, 1200],
@@ -303,7 +329,6 @@ for (const [width, x, wide] of [
 for (const [width, height, list, keys] of [
   [390, 844, 358, 358],
   [844, 390, 720, 812],
-  [768, 1024, 720, 720],
 ] as const) {
   test(`leaves the pages as they were at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

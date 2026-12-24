@@ -319,7 +319,6 @@ describe('RunningRemote', () => {
     await vi.waitFor(() => expect(timer).toHaveAccessibleName('Off in 25 minutes'));
     expect(timer).toHaveAttribute('title', 'Off in 25 minutes');
     expect(timer).toHaveTextContent('');
-    expect(timer.closest('[data-left]')).toHaveAttribute('data-left', '25');
   });
 
   it('switches to another activity from the activity name', async () => {

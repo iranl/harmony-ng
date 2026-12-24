@@ -226,11 +226,14 @@ describe('AppShell', () => {
     expect(document.title).toBe('Remote \u2013 Harmony-NG');
   });
 
-  it('uses the navigation rail on expanded screens', async () => {
-    setWidth(1024);
+  it.each([600, 1024])('uses the navigation rail at %i px, on a sub-page too', async (width) => {
+    setWidth(width);
     const { container } = renderShell();
 
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(container.querySelector('.nav-rail')).not.toBeNull();
+    setHash('#/devices/tv-1');
+    expect(await screen.findByRole('heading', { name: 'Device' })).toBeTruthy();
     expect(container.querySelector('.nav-rail')).not.toBeNull();
     expect(container.querySelector('.bottom-bar')).toBeNull();
   });
@@ -312,21 +315,12 @@ describe('AppShell', () => {
     });
   });
 
-  it('keeps the bottom bar on medium screens', async () => {
-    setWidth(700);
-    const { container } = renderShell();
-
-    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
-    expect(container.querySelector('.bottom-bar')).not.toBeNull();
-    expect(container.querySelector('.nav-rail')).toBeNull();
-  });
-
-  it('switches layout when the window crosses the expanded breakpoint', async () => {
+  it('switches layout when the window stops being a phone’s', async () => {
     const { container } = renderShell();
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
     expect(container.querySelector('.bottom-bar')).not.toBeNull();
 
-    setWidth(1024);
+    setWidth(600);
 
     await waitFor(() => expect(container.querySelector('.nav-rail')).not.toBeNull());
     expect(container.querySelector('.bottom-bar')).toBeNull();
@@ -355,15 +349,6 @@ describe('AppShell', () => {
     expect(document.title).toBe('Users and access \u2013 Harmony-NG');
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(container.querySelector('.bottom-bar')).toBeNull();
-  });
-
-  it('keeps the bottom bar on a medium sub-page', async () => {
-    setWidth(700);
-    setHash('#/devices/tv-1');
-    const { container } = renderShell();
-
-    expect(await screen.findByRole('heading', { name: 'Device' })).toBeTruthy();
-    expect(container.querySelector('.bottom-bar')).not.toBeNull();
   });
 
   it('goes back to the parent of a deep link with no history', async () => {

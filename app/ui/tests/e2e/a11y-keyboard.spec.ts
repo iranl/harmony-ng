@@ -122,8 +122,8 @@ test('moves the focus to the title of a screen opened by keyboard, without a rin
   await expect(title).toHaveCSS('outline-style', 'none');
 });
 
-// Long forms under the sticky top bar, with a save bar: forwards, then back up. At 768 px a
-// sub-page keeps the bottom bar, with the save bar stuck above it.
+// Long forms under the sticky top bar, with a save bar: forwards, then back up. At 768 px and
+// more the rail comes first.
 for (const width of [360, 768, 1440]) {
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height: 800 } });
