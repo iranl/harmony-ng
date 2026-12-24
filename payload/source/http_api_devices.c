@@ -2004,7 +2004,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * command. A command this same save adds is not stored yet: not checked here. */
             char vwhy[256];
             const char *vprob = NULL;
-            if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+            if (no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                no_if_steps(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), "powerOffSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
                                      "powerOnSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
                                      "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
@@ -2358,7 +2360,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_po && cJSON_IsArray(j_po)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOnSequence");
                     cJSON *po_copy = cJSON_Duplicate(j_po, 1);
-                    sanitize_activity_steps(po_copy);
+                    sanitize_power_steps(po_copy);
                     cJSON_AddItemToObject(found_dev, "powerOnSequence", po_copy);
                 }
 
@@ -2366,7 +2368,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (j_pf && cJSON_IsArray(j_pf)) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "powerOffSequence");
                     cJSON *pf_copy = cJSON_Duplicate(j_pf, 1);
-                    sanitize_activity_steps(pf_copy);
+                    sanitize_power_steps(pf_copy);
                     cJSON_AddItemToObject(found_dev, "powerOffSequence", pf_copy);
                 }
 
