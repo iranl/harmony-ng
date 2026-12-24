@@ -225,6 +225,7 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n) {
         snprintf(s_built_from + l, sizeof(s_built_from) - l, " %s=%d", warm[i].device_id, !warm[i].off);
     }
 }
+void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 size_t orch_build_warm_count(void) { return s_built_warm; }
 void orch_build_set_takeover(const orch_takeover_t *t) {
     if (!t) return;

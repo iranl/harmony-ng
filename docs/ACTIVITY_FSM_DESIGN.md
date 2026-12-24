@@ -40,8 +40,9 @@ Changes in 0.15, decided in the review of #992 (all in 5.3): a discrete power on
 device's own power-on sequence and a direct input command are always sent, because the state can be
 late and they do no harm on a device that is that way already. Only the warm-up goes, when the state
 says `on`; when that turns out to be late, the input command goes out again. A command that leads
-where the state already is does not make the state old. Also corrected: which devices a transition
-powers off (3).
+where the state already is does not make the state old. An `off` soon after such a power on means a
+late state also when an old `on` was repeated first, and a power off counts with the warm-up that was
+left out. Also corrected: which devices a transition powers off (3).
 
 Changes in 0.14, from building 3.6 (all in 5.3): the waits after a skipped step go only as
 long as nothing of the sequence was sent, and a device that the Hub has just switched on keeps the
@@ -586,6 +587,11 @@ machine waits out the rest of the warm-up and sends the input command again:
 - not when `on` comes only after the warm-up, or never: then the start is as one whose warm-up is set
   too short. Other commands of the start (a channel, a `Play`) are not sent again.
 
+For 45 s after such a power on, an `off` from the source says that the state was late, also when the
+source has repeated its old `on` first. And a power off that comes while the device can still be
+starting counts with the warm-up that was left out: a discrete one that nothing confirms goes out again at
+the end of it, as after a warm-up that was waited (3), and a toggle waits for it.
+
 **State older than the Hub's command.** The Hub keeps, per device and in RAM, two times across
 transitions: of the last power command and of the last input command it sent to it. A power
 command outdates the device's power and input; an input command outdates its input only. A
@@ -693,7 +699,9 @@ state agrees, up to its own timeout. Then:
   the timeout has to be longer than the source needs to notice (its poll, or 30 s for a player
   that is polled);
 - a value received or measured before the command, or no value at all, says nothing: the step has
-  the transport's result, with the reason "device state unknown";
+  the transport's result, with the reason "device state unknown". One exception: when a state that
+  counts shows the condition already as the command goes out (a discrete power on to a device that
+  is on), the step is verified at once. If that state was late, the step does not notice;
 - a power toggle is never sent again on a value that is set aside: a second toggle would switch
   the device off again. A `retry` needs a state that counts, read after the toggle, that says the
   device did not switch;

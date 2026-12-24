@@ -438,6 +438,22 @@ void orch_build_set_warm(orch_warm_t *warm, size_t n) {
 
 size_t orch_build_warm_count(void) { return s_warm_n; }
 
+static const orch_warm_t *s_early; /* the caller's */
+static size_t s_early_n;
+
+void orch_build_set_early(const orch_warm_t *early, size_t n) {
+    s_early = early;
+    s_early_n = early ? n : 0;
+}
+
+/* What is left of the warm-up of a device that is on, for its power off: also of one left out */
+static uint32_t off_rest(const char *dev_id, const orch_warm_t *up) {
+    uint32_t rest = up ? up->rest_ms : 0;
+    for (size_t i = 0; i < s_early_n; i++)
+        if (strcmp(s_early[i].device_id, dev_id) == 0 && s_early[i].rest_ms > rest) rest = s_early[i].rest_ms;
+    return rest;
+}
+
 /* The entry of a device the takeover hint counts as on (off = 0) or off (off = 1), or NULL */
 static const orch_warm_t *hint_entry(const char *dev_id, int off) {
     for (size_t i = 0; dev_id && i < s_warm_n; i++) {
@@ -865,19 +881,21 @@ static void off_again_steps(const struct ir_inventory *inv, const struct activit
                             const struct activity_item *entering_devs, const orch_step_t *steps, size_t count,
                             uint32_t stop_ms, uint32_t switched_ms, orch_bg_step_t *bg, size_t *bg_count,
                             size_t max_bg) {
-    for (size_t i = 0; bg && i < s_warm_n && *bg_count < max_bg; i++) {
-        const orch_warm_t *h = &s_warm[i];
-        const struct ir_device *dev = h->rest_ms ? inv_device(inv, h->device_id) : NULL;
+    for (size_t i = 0; bg && i < s_warm_n + s_early_n && *bg_count < max_bg; i++) {
+        const orch_warm_t *h = i < s_warm_n ? &s_warm[i] : &s_early[i - s_warm_n];
+        if (i >= s_warm_n && hint_any(h->device_id)) continue; /* it had its turn */
+        const uint32_t rest = h->off ? h->rest_ms : off_rest(h->device_id, h);
+        const struct ir_device *dev = rest ? inv_device(inv, h->device_id) : NULL;
         char bt_host[32];
         if (!dev || dev->is_power_always_on || dev->power_on_delay <= 0 || act_has(entering_devs, dev->id) || start_uses(inv, entering_act, dev->id) ||
             hw_device_bt_host(dev->id, bt_host, sizeof(bt_host))) continue;
-        if (!h->off && !off_too_early(steps, count, bg, *bg_count, stop_ms, switched_ms, dev->id, h->rest_ms)) continue;
+        if (!h->off && !off_too_early(steps, count, bg, *bg_count, stop_ms, switched_ms, dev->id, rest)) continue;
         orch_bg_step_t *b = &bg[*bg_count];
         memset(b, 0, sizeof(*b));
         if (!discrete_off_step(inv, dev, &b->step) || !unconfirmed(&b->step)) continue;
         set_power(inv, &b->step, dev->id, ORCH_DIR_OFF, 0);
         b->step.off_again = 1;
-        b->relative_offset_ms = h->rest_ms > switched_ms ? h->rest_ms - switched_ms : 0;
+        b->relative_offset_ms = rest > switched_ms ? rest - switched_ms : 0;
         b->anchor_step = 4;
         (*bg_count)++;
     }
@@ -1172,10 +1190,10 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 append_device_power(main_steps, &main_count, max_main, dev, 0, &t_sim);
                 mark_device_power(ir_inv, main_steps, first, main_count, dev, 0);
                 for (size_t k = first; k < main_count; k++) skip_rule(ir_inv, &main_steps[k], 0);
-                const orch_warm_t *up = warm_entry(dev_id);
-                if (up && up->rest_ms > t_first && dev->power_on_delay > 0 && !bt_disconnect && !start_uses(ir_inv, entering_act, dev_id) &&
+                const uint32_t rest = off_rest(dev_id, warm_entry(dev_id));
+                if (rest > t_first && dev->power_on_delay > 0 && !bt_disconnect && !start_uses(ir_inv, entering_act, dev_id) &&
                     !discrete_off_step(ir_inv, dev, &main_steps[main_count]) && /* a free place: the marker's */
-                    hold_power_off(main_steps, first, &main_count, up->rest_ms, bg_steps, &bg_count, max_bg))
+                    hold_power_off(main_steps, first, &main_count, rest, bg_steps, &bg_count, max_bg))
                     t_sim = t_first;
                 if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
                 else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);

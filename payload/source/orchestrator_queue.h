@@ -40,6 +40,10 @@ typedef struct {
     uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
 void orch_build_set_warm(orch_warm_t *warm, size_t n);
+/* The devices whose warm-up a start left out because their state said on, with what would be left of it
+ * (rest_ms). That state can be late, so a power off counts with it: it is sent again at its end, as for a
+ * device of the list above. Nothing else looks at them. Set and cleared as the list above. */
+void orch_build_set_early(const orch_warm_t *early, size_t n);
 /* How many devices the array lists now, with those the builder added */
 size_t orch_build_warm_count(void);
 

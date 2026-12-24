@@ -17,7 +17,8 @@
  * A Bluetooth link is live: never older than a command.
  * A command that leads where a state that counts already is (a power on to a device that is on) changes
  * nothing: the state still counts (sr_cmd_t.kept). When the source then says the opposite, it was late:
- * the device was not there, and the command did switch it (sr_cmd_t.late).
+ * the device was not there, and the command did switch it (sr_cmd_t.late). After a power on an "off"
+ * says so for STATE_RULE_ASIDE_MS, also when the source has repeated its "on" meanwhile.
  *
  * Pure: the caller holds the lock and gives the time (CLOCK_MONOTONIC ms). device_state.c keeps one
  * state_rule_t per device, in RAM; device_state_view() is what the machine reads.
@@ -92,6 +93,11 @@ static inline void sr_seen(state_rule_t *r, const sr_state_t *s) {
     if (s->link && s->power < 0) { /* down, also when the Hub closed it: that is what a power off leads to */
         if (r->power.want == SR_OFF) r->power.done = 1;
         return;
+    }
+    if (!s->link && s->power == 0 && r->power.want == SR_ON && r->power.kept && s->read_ms - r->power.ms < STATE_RULE_ASIDE_MS) {
+        /* the old "on" can come once more before the "off", and the "off" be dated before the command */
+        r->power.kept = r->power.done = 0;
+        r->power.late = 1;
     }
     if (!s->link && s->read_ms <= r->power.ms) return;
     sr_seen_value(&r->power, sr_power_key(s->power));
