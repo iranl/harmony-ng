@@ -3169,7 +3169,7 @@ paths:
                 ok: true
                 executed: 2
         '400':
-          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. An If step: a test sequence takes none (docs/API.md 4.6c).'
           content:
             application/json:
               example:

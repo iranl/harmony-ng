@@ -2186,8 +2186,9 @@ Switches to or starts the target activity sequence.
   {"description": "Starting: InputHdmi2", "type": 2, "deviceId": "1", "command": "InputHdmi2",
    "notSent": "branch not taken", "delayMs": 250, "parent": 1, "branch": "else"}
   ```
-  An input menu walk (4.6a) that a start step before it can make unnecessary is listed as one step of
-  `type` `8` when the device is on that input now.
+  An input menu walk (4.6a) begins at the input that the last start step before it selects, else at the one the device
+  is on. When only a step in a branch selects one, the walk is listed as it would be without that step, as one
+  step of `type` `8` when the device is on that input now, and worked out again when its turn comes.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2571,8 +2572,8 @@ Saves activity configuration with start and stop sequence steps.
     `Switched` (the point from which the activity counts as switched, see 4.2 `busy`; the steps
     after it are sent in the background) and `If` (a condition with two branches of steps, 4.6c). `delay` is 0 to 120000 ms (a larger value is lowered to
     120000). A step without a command and without a delay is dropped. A step of any other type is refused
-    (`400` `"startSequence[3]: unknown step type \"Loop\""`; `IRCommand` and `ActivitySwitched` are older
-    names of `Command` and `Switched`). A `Command` step that names a
+    (`400` `"startSequence[3]: unknown step type \"Loop\""`; `IRCommand` is an older name of `Command`; an
+    `ActivitySwitched` step, an older name of `Switched` that only stored files have, is dropped). A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
     bindings"): a step that gives a value the command does not take is refused (`400` "value out
     of range: startSequence[2] (device 23, command Input)", naming the step), as by a device's
@@ -2740,7 +2741,8 @@ Omit `input` to read the estimate or send an empty string to forget it. A correc
 during a transition returns 409. Unknown devices or unlisted inputs return 400.
 
 The estimate lives in RAM and assumes the TV retains its source through standby.
-Only a completed command group advances it. A preview or simulated send never does.
+A menu walk moves it when its last command has gone out, a command that the device's `inputs` name for an
+input when it has gone out. A preview or simulated send never does.
 Use sync after a Hub restart, a change to the menu, a missed IR press, or a source
 change outside this feature (including CEC). The Hub cannot see the actual IR result.
 If the starting position is unknown, the Hub reports a failed step and continues the
@@ -2836,7 +2838,8 @@ the user, such as "leave the TV alone when it was on already before this activit
  "then": [],
  "else": [{"type": "Command", "deviceId": "1", "command": "InputHdmi2"}]}
 ```
-All four fields are required, and the step has no others.
+`when` and `on_unknown` are required, the step has no other fields than these four, and a branch that is
+left out is stored as `[]`.
 
 **`when`** is one condition, or one of `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}` with conditions
 in it. A condition:
@@ -2847,27 +2850,29 @@ in it. A condition:
 | `is` | `on`, `off`, `input` (on, and on the input `value`), `available` (its state source sees it) or `link_up` (its Bluetooth link is open: only a device with a Bluetooth host) |
 | `value` | with `input` only: the name of an entry of the device's `inputs` (3.2) |
 | `at` | `"start"`: the state when the switch began, before its first step. An activity turns its devices on before its own steps, so "was it on?" needs it. Left out: the state now |
-| `wait_ms` | 0 to 30000: how long the step waits for a state that is not known yet, such as the input of a TV that has just been switched. Not with `at` |
+| `wait_ms` | a whole number, 0 to 30000: how long the step waits for a state that is not known yet, such as the input of a TV that has just been switched. Not with `at` |
 | `assumed` | `true`: when the state is not known, take what the Hub believes from the commands it sent. For `on`, `off` and `input` |
 
 **`then` and `else`** are lists of steps like the sequence itself; one of them may be empty. They take no
 `Switched` step and no power command (`PowerOn`, `PowerOff`, `PowerToggle` and `Power`, a command of a
 power class (3.5), a wake key such as `Home` where its device's `powerOnSequence` uses it as such, or a device macro with
-one of these): the Hub
+one of these, the wake classes and keys too): the Hub
 powers the activity's devices itself, whichever branch runs, and "everything off" must not depend on a condition.
 
 **Unknown.** A condition is true, false or unknown. A state is known only when it counts by the rules of 4.6b:
 a device without a state source, one whose source is silent, and a state that can be older than the last
 command are unknown. `not` of unknown is unknown; `all` is false when one part is false, `any` is true when
 one part is true, whatever the others are. `available` is false, not unknown, when the source cannot see the
-device or is silent. **`on_unknown`** names the branch that runs then. It has no default, because only
+device or is silent, and so from a Hub restart until the first report of that source: `on_unknown` does not
+apply then. **`on_unknown`** names the branch that runs then. It has no default, because only
 the user knows which one does no harm.
 
 **When it decides.** Once, when the switch reaches it, on either side of the `Switched` marker. With
 `wait_ms` it decides as soon as the result is known; the end of the wait is no failure. A start or a power off that
 takes over (4.3), and a cancel, end the wait as any other. `"at": "start"` keeps its state when another
-request takes over from a running switch, and after one that failed or was cancelled: two switches in a
-row still see the devices as the user left them. The steps after a
+request takes over from a running switch, however long that ran, and for a request in the 5 minutes after one that
+failed or was cancelled: two switches in a row still see the devices as the user left them. A later request
+reads the state anew. Help (4.11) has no start: it repeats the branch, or, after a Hub restart, takes the part for unknown. The steps after a
 `Switched` marker move by the time the branch that ran takes, and by the wait. The input that the Hub expects of a device
 (4.6a) follows the commands that went out, not those of the branch that did not run.
 
@@ -2876,7 +2881,7 @@ turned on and off with it, whichever branch runs. One that only a condition name
 (3.3), and an `inputs` list keeps the names conditions use (3.2). A command that a branch uses can be renamed or deleted, as one of any step.
 
 **Refused** with `400`, naming the step (`"startSequence[1].else[0]: a power command cannot be in a branch"`):
-- a missing or unknown field, an unknown `is`, a condition without a device or, on a save, with one the Hub does not have; an input
+- a missing `when` or `on_unknown`, an unknown field, an unknown `is`, a `wait_ms` that is not a whole number, a condition without a device or, on a save, with one the Hub does not have; an input
   the device does not have; `link_up` of a device without a Bluetooth host; `assumed` with `available` or `link_up`;
 - both branches empty, an empty `all` or `any`, a power command or a `Switched` step in a branch;
 - more than three `If` steps in each other, three levels in a condition (a condition itself is one) or eight
@@ -5588,7 +5593,8 @@ a `value` while a job runs is queued behind it and acked at once (`"state": "que
 `activity` names the activity (`id` is taken only when there is no `activity` and it names a
 configured activity; as the request id it is then also echoed in the reply). `state` is `queued`
 when the start waits for the next step boundary (REST 4.3). Errors: `400` `activity required`, `404`
-`Activity not found` for an unknown activity, `500` `could not build the transition`.
+`Activity not found` for an unknown activity, `409` for an activity with a step this Hub cannot run, with the text of
+4.3 (`startSequence[3]: unknown step type "Loop"`), `500` `could not build the transition`.
 
 #### 10.5 Stop Activity / Power Off
 ```json
@@ -5932,7 +5938,10 @@ its REST send answers, 12.4: `503` while no Home Assistant bridge is connected, 
 dropped; `400` for a plugin command with a `range`, which needs a value no step gives, 5.1; `409`
 for an infrared command without a code, 5.1, unless its name is itself a code: a name that starts
 with `F` or `0000 ` then goes out as that code, as a step naming no stored command does) carries
-`"error": <code>`; the `Transition completed` frame carries `failedSteps`, the number of such steps.
+`"error": <code>`; the `Transition completed` frame carries `failedSteps`, the number of such steps. A
+transition holds 128 main steps, with the stop sequence it begins with, the power steps, the steps of every macro and
+the `Switched` markers, and 128 steps after the markers. When its steps do not fit, the rest is not sent and
+`failedSteps` counts one more.
 A transition that a step ended (4.3a) sends `Transition failed` in its place, also with
 `failedSteps`, and with the activity the Hub stayed in as `activity`. A transition that is taken
 over (4.3) sends neither frame: the frames of the new one follow, with its own `activity`, `step`
@@ -5982,8 +5991,10 @@ With the capability `fsm` a step's frame says more. All of these fields are opti
 
 With `If` steps (4.6c, capability `step_conditions`) the numbers count both branches, depth first: the `If`, its
 `then` steps, its `else` steps. So a number is the same step in the dry run (4.3) and here, `total` counts them all, and the
-number jumps over the branch that does not run. (One exception: an input menu walk that is worked out again
-when its turn comes and needs more keys than planned moves the numbers after it.) An `If` step gives:
+number jumps over the branch that does not run. (One exception, also without an `If`: an input menu walk (4.6a) is worked out
+again when its turn comes if the device is not on the input it was planned from, because a step before it that
+selects an input failed or is in a branch. When it needs more keys than planned, the numbers after it move
+and `total` grows.) An `If` step gives:
 - `waiting` when it waits for a state (`wait_ms`), without the fields below;
 - `"result": "decided"`, with `condition` (`true`, `false` or `unknown`, as text), `branch` (`then` or
   `else`: the one that runs) and `read`, the states it was decided by: for each device `deviceId`, `from`
@@ -5991,12 +6002,14 @@ when its turn comes and needs more keys than planned moves the numbers after it.
   when nobody knows), `power` (`on`, `off`, `unknown`) and `input` (or `null`), or `link_up` alone. `read` is
   empty when Help repeats a decision;
 - then one frame `"result": "not_taken"` for the other branch, when it has steps: `branch` is that one,
-  `step` its first number and `lastStep` its last. Its steps give no frame and no `device_command` event.
+  `step` its first number and `lastStep` its last. Its steps give no frame and no `device_command` event. The
+  frame still describes the `If` step (`desc`), and its number can be higher than that of the next frame: when the
+  `then` branch runs, the numbers go back once.
 ```json
 {"type": "activity_progress", "activity": "30", "step": 1, "total": 6, "desc": "Starting: If", "result": "decided",
  "condition": "true", "branch": "then", "elapsedMs": 0,
  "read": [{"deviceId": "2", "from": "state", "at": "start", "available": true, "power": "on", "input": null}], "...": "..."}
-{"type": "activity_progress", "activity": "30", "step": 3, "total": 6, "desc": "Starting: InputHdmi2",
+{"type": "activity_progress", "activity": "30", "step": 3, "total": 6, "desc": "Starting: If",
  "result": "not_taken", "branch": "else", "lastStep": 3, "elapsedMs": 0, "...": "..."}
 ```
 

@@ -55,17 +55,23 @@ Changes in 0.16, from building 3.15 (4.1 unless said otherwise):
 - *References.* A device that only a condition names cannot be deleted, but is not a device of the
   activity: nothing is sent to it. A command in a branch can be renamed or deleted like one of a
   top-level step. An input name in a condition keeps its entry in `inputs`.
-- *The snapshot* is also kept after a failed or cancelled transition, until the next one has completed.
-  A Power Off asked for while only a tail runs takes a new one.
+- *The snapshot* is also kept after a failed or cancelled transition, for a request in the 5 minutes after its
+  end; a later one takes a new one. A Power Off asked for while only a tail runs takes a new one.
 - *`input`* is false also when another input is known while the power is not.
 - *Time.* The plan's times count no branch, so a power off that is held back for a warm-up is never
   early. An `If` that waits for a step of its device on the other track starts its own `wait_ms`
-  when that step has ended.
+  when that step has ended. A power off that is held back goes out at its time also while an `If` on the
+  start's tail waits, with `acked` and `verified` too; the other steps of that tail go behind the `If`.
+- *A plan that does not fit* (128 main steps, 128 on the tails) ends with a failed step and a log line. It is
+  not refused: an activity can always be left.
 - *The input estimate* follows every named input command that goes out, also in activities without
-  an `If` (5). An input walk that cannot be worked out again when its step is reached is not sent.
+  an `If` (5). The input walk of `inputTargets` is planned from the input that the last top-level step before it
+  selects, and worked out again when its step is reached only if the device is not there: that step failed, or
+  the step that selects the input is in a branch. One that cannot be worked out then is not sent.
 - *The result and the branch* are kept with the running activity; the state that was read is only in the
   frame. A stop sequence that goes on under a new transition keeps the decisions made in it.
-- *Help* keeps the branches of the start without waiting (10).
+- *Help* keeps the branches of the start without waiting (10). Where it has to decide again it never uses a
+  snapshot, not even one that a cancelled transition has just left.
 
 Changes in 0.15, decided in the review of #992 (all in 5.3): a discrete power on, a wake key in the
 device's own power-on sequence and a direct input command are always sent, because the state can be
@@ -373,8 +379,9 @@ off?" keeps the answer the user means when they switch twice in a row. A Power O
 while an activity runs leaves `Running` and takes a snapshot of its own; a stop that takes over a
 start keeps the start's. The snapshot lives until
 the machine is back in `Idle` or `Running` and the tails of that transition have ended or were
-dropped. After a transition that failed or was cancelled it lives until the next one has completed.
-RAM only.
+dropped. After a transition that failed or was cancelled it lives on for the next one, when that begins within
+5 minutes: a request hours later is no retry, and takes a new one. A transition that is taken over keeps its
+snapshot however long it has run. RAM only.
 
 **Settling.** A leaf that reads the state of now may carry `wait_ms` (0 to 30000, default 0;
 refused together with `"at": "start"`). The `If` waits in `WaitState` at most the longest
@@ -428,8 +435,8 @@ has no power command, so the branch taken does not change which devices are on. 
 estimate follows the input commands that went out: an input command in the branch taken moves
 it, and the steps of the branch not taken change nothing. An estimate moved when the plan is
 built would be wrong as soon as a branch is not taken, and the next switch would act on it. For
-the same reason the input walk of `inputTargets` (5.3) is worked out when its step is reached,
-not when the plan is built.
+the same reason the input walk of `inputTargets` (5.3) is looked at again when its step is reached,
+and worked out anew when the device is not on the input the plan counted on.
 
 **Steps, progress and the plan.** Steps are numbered over the whole sequence with both branches,
 depth first (the `If`, its `then` steps, its `else` steps), so a number means the same step in
@@ -441,7 +448,7 @@ reached. Its durations count the marked branch. The formats are in `docs/API.md`
 10.9.
 
 **Remotes.** The step list the remotes get with the configuration (`RF_MSG_STEP_LIST_CHUNK`,
-`docs/HARMONY_RF_PROTOCOL.md`) holds one entry for an `If` (its name is the condition's device,
+`docs/HARMONY_RF_PROTOCOL.md`) holds one entry for an `If` (its name is the condition's first device,
 cut to the frame's 11 bytes), and none for the steps of its branches. A remote with the step
 state of roadmap 3.9 learns the branch taken and its steps from those frames; a remote without
 them shows the `If` entry and the steps around it on its own timers, as today.
