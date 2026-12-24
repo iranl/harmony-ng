@@ -545,6 +545,26 @@ class RunAgain(unittest.TestCase):
         self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
         self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
 
+    def test_a_failed_copy_shows_the_failed_light(self):
+        hub = self.hub("", free="5000")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+
+        def push(local, remote):
+            raise SystemExit("Error: copy failed")
+        hub.push = push
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.from_stock()
+        self.assertEqual(hub.leds[-1], ik.LED_FAILED)
+        # with the services started again the light is theirs
+        inst.start_services()
+        hub.leds.clear()
+        with self.assertRaises(SystemExit), inst.failed_light():
+            raise SystemExit("later")
+        self.assertEqual(hub.leds, [])
+
     def test_stock_run_without_a_complete_backup_backs_up(self):
         # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
         hub = self.hub(self.md5, free="5000")

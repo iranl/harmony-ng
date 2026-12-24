@@ -577,8 +577,13 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R
 else
     # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH. The light
-    # flashes red slowly (hub_led.h HUB_LED_FAILED): nothing will set the led_mode colour.
-    echo 3 > /sys/class/input/input0/led 2>/dev/null
+    # flashes red slowly (hub_led.h HUB_LED_FAILED): nothing will set the led_mode colour. The first
+    # start after the switch from stock (the mark of tools/install_kernel6.py, for this start only):
+    # red and green take turns (HUB_LED_WORKING), the deploy follows.
+    _led=3
+    [ $RESCUE = 0 ] && [ -f $F/installing ] && _led=15
+    rm -f $F/installing
+    echo $_led > /sys/class/input/input0/led 2>/dev/null
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ] && [ -x "$T/hub_util" ]; then
         (while [ $RESCUE = 1 ] || [ ! -f /etc/init.d/rcS.local ]; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
     fi

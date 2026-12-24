@@ -131,8 +131,6 @@ void apply_hub_settings(const struct hub_settings *s) {
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
-    /* the colour, or off in the night window (hub_led_night.c, docs/HUB_LED.md) */
-    hub_led_configure(s->led_mode, s->led_ack, s->led_night_enabled, s->led_night_start, s->led_night_end);
     if (s->timezone[0]) {
         char posix_tz[64];
         timezone_to_posix(s->timezone, posix_tz, sizeof(posix_tz));
@@ -142,6 +140,9 @@ void apply_hub_settings(const struct hub_settings *s) {
         setenv("TZ", posix_tz, 1);
         tzset();
     }
+    /* the colour, or off in the night window (hub_led_night.c, docs/HUB_LED.md); after the time zone,
+     * which the window is in */
+    hub_led_configure(s->led_mode, s->led_ack, s->led_night_enabled, s->led_night_start, s->led_night_end);
     if (s->ntp_server[0] && !g_dry_run) {
         char line[160];
         snprintf(line, sizeof(line), "server %s\n", s->ntp_server);

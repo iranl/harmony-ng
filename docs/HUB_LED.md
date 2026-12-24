@@ -15,7 +15,7 @@ fast or slowly, and red and green taking turns, fast or slowly. Each state below
 | Green, amber or red (solid), or off | The Hub runs and is ready. The colour (or off) is your **Front light** setting. | Nothing. |
 | Off at night | The **night** setting keeps the light off from its start time to its end time. | Nothing. |
 | Green, flashing fast | A remote is pairing. | Press the button the app names on the remote. |
-| Red and green taking turns, slowly | The Hub is busy with services stopped: an installer is preparing (backup, checks), or a remote's firmware update is under way. | Wait. |
+| Red and green taking turns, slowly | The Hub is busy with services stopped: an installer is preparing (backup, checks), the Hub started Linux 6.18 for the first time and waits for the installer to put Harmony-NG on it, or a remote's firmware update is under way. | Wait. |
 | Red and green taking turns, fast | **Flash is being written**: an update, an install from a PC, or a deploy. | **Do not unplug the Hub.** |
 | Red, flashing fast | Factory reset: the Pair button was held at power on, and the Hub's data is being erased. | Wait; the Hub then restarts. |
 | Red, flashing slowly, for 5 seconds | A remote's pairing or firmware update failed. The light then returns to your setting. | Try again. |
@@ -32,7 +32,10 @@ window. When it ends, the light goes back to your setting (off in the night wind
 3. **Your setting**: the Hub service (hub_daemon) runs and shows the **Front light** colour, or
    off in the night window.
 
-The light stays **red, flashing slowly** after step 2 when no Harmony-NG service starts.
+The light stays **red, flashing slowly** after step 2 when no Harmony-NG service starts. On the first
+start after the switch from the Logitech system, red and green take turns slowly instead: Harmony-NG
+is not on the Hub yet, and the installer copies it next. When the installer was stopped there, run
+`build/deploy_hub.py`; after another restart without Harmony-NG the light is red.
 
 ## During an install or an update
 
@@ -40,7 +43,7 @@ The light stays **red, flashing slowly** after step 2 when no Harmony-NG service
 |---|---|
 | `tools/install_kernel6.py` (and the installer app): services stopped, backup and checks | Red and green taking turns, slowly |
 | Files and the system image written, the kernel written | Red and green taking turns, fast |
-| Stopped before the kernel was written (nothing changed) | Red, flashing slowly |
+| Stopped by an error before the kernel was written (the old system is whole, its services are stopped) | Red, flashing slowly |
 | `build/deploy_hub.py`: files written | Red and green taking turns, fast |
 | Online update (from the app) | Red and green taking turns, fast |
 | The Hub restarts | See [the order at power on](#the-order-at-power-on) |

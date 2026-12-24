@@ -73,6 +73,12 @@ def main():
                                                 "led_night_end": hhmm(m + 180)})
         check(st == 200 and r.get("led_night_now") is False, "a window later today: led_night_now false", r)
 
+        # the time zone and the window in one save: the window is in the new zone (Tokyo, UTC+9)
+        st, r = hub.http_post("/api/settings", {"timezone": "Asia/Tokyo", "led_night_start": start, "led_night_end": end})
+        check(st == 200 and r.get("led_night_now") is False, "a new time zone with a window that is now in the old one", r)
+        st, r = hub.http_post("/api/settings", {"timezone": "UTC"})
+        check(st == 200 and r.get("led_night_now") is True, "back in the old zone: led_night_now true", r)
+
     print("%s: %d failure(s)" % ("FAIL" if failures else "OK", len(failures)))
     return 1 if failures else 0
 

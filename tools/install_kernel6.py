@@ -468,6 +468,7 @@ class Installer:
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
         self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
+        self.services_down = False   # stopped by this run, and the kernel not touched yet: failed_light()
 
     def same_as_hub(self) -> tuple[bool, bool]:
         """(the kernel partitions hold this kernel and no failed write is marked, the root partition
@@ -491,6 +492,7 @@ class Installer:
         nothing stops the run (uncut.section, closed by main()): a cut would leave the Hub without
         services, half emptied or with a half-written kernel."""
         self.unsafe.enter_context(uncut.section("installing the Linux 6.18 system, then restarting the Hub on it"))
+        self.services_down = True
         # hub_rf first, gracefully: the CC2544 shares the SPI bus with the flash (AGENTS.md)
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
@@ -531,6 +533,18 @@ class Installer:
     def start_services(self) -> None:
         """After a refusal on a 6.18 Hub: Harmony-NG back (best effort)."""
         self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
+        self.services_down = False
+
+    @contextlib.contextmanager
+    def failed_light(self):
+        """A run that ends with an error between stop_services() and the kernel write, without the
+        services started again: the light says so, not "busy" or "writing" until the restart."""
+        try:
+            yield
+        except BaseException:
+            if self.services_down:
+                self.hub.led(LED_FAILED)
+            raise
 
     def free_kb(self, path: str) -> int:
         # the stock BusyBox has no df: Harmony-NG's own in /cache/bin, else (a freshly rooted stock
@@ -752,6 +766,7 @@ class Installer:
         kernel_path = self.kernel_path
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
         self.hub.led(LED_WRITING)
+        self.services_down = False   # from here on the result below says what the light shows
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
                                f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
@@ -968,6 +983,8 @@ class Installer:
         self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
                      check=False)
         self.stage("/cache-import/kernel6", "/data")
+        # the first 6.18 start has no Harmony-NG yet (the deploy follows): rc.sh shows "busy", not "failed"
+        h.run("touch /cache-import/kernel6/installing; true", check=False)
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE)
               + " /kernel6/firmware/")
         print("=== Writing the 6.18 kernel ===")
@@ -1127,7 +1144,7 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    with inst.unsafe:
+    with inst.unsafe, inst.failed_light():
         if mode == CURRENT:
             changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
         else:
