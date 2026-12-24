@@ -184,6 +184,8 @@ int config_sync_input(const char *id, const char *set, char current[64]);
 int config_input_exists(const char *id, const char *name);
 /* A command step of a sequence selected the input with that key (sr_input_key()), 0: nobody knows which */
 void config_input_note(const char *id, uint32_t key);
+/* That command failed after it went out: the input is unknown, unless another one was selected since. 1: it is now */
+int config_input_lost(const char *id, uint32_t key);
 /* The input the device is on by the Hub's own commands, "" unknown: also of a device without inputSwitching */
 void config_input_estimate(const char *id, char name[64]);
 

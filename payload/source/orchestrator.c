@@ -357,6 +357,8 @@ typedef struct {
     uint8_t power_noted;
     int8_t power_was;
     uint64_t was_ready_ms;
+    char input_dev[32]; /* it selected the input input_key of this device (estimate_input()) */
+    uint32_t input_key;
     int tail;
     unsigned cmd_seq; /* its number for device_state_command_failed() */
     char description[128];
@@ -1556,6 +1558,8 @@ static orch_flight_t *flight_add(const orch_step_t *step, unsigned token, int ta
     memcpy(f->power_dev, step->power_dev, sizeof(f->power_dev));
     f->power_dir = step->power_dir;
     f->power_toggle = step->power_toggle;
+    memcpy(f->input_dev, step->device_id, sizeof(f->input_dev));
+    f->input_key = step->input_key;
     f->tail = tail;
     memcpy(f->description, step->description, sizeof(f->description));
     return f;
@@ -1607,6 +1611,20 @@ static void power_undo(const orch_flight_t *f) {
         warm_learn(f->power_dev, !g_warm[i].on, f->was_ready_ms);
 }
 
+/* A command that went out to select this input failed. It may have arrived all the same, so the device is on
+ * that input or on the one before: unknown, unless another input was selected since. An input menu walk that
+ * was planned from it and has not begun is worked out again at its step (input_walk_again()). Queue lock held. */
+static void input_lost(const char *dev, uint32_t key) {
+    if (!key || g_dry_run || !config_input_lost(dev, key)) return;
+    for (size_t i = g_current_step; i < g_queue_len; i++) {
+        orch_step_t *s = &g_queue[i];
+        if (!s->input_revision || s->always || s->late_input || strcmp(s->device_id, dev) != 0) continue;
+        if (i > 0 && g_queue[i - 1].input_revision == s->input_revision && !g_queue[i - 1].input_end) continue;
+        s->late_input = s->input_key;
+        s->late_from = 0;
+    }
+}
+
 static int job_runs(uint32_t job) {
     return job && g_device_job[0] && job == g_job_id;
 }
@@ -1646,6 +1664,7 @@ static void results_take(void) {
             power_undo(f);
             f->power_noted = 0;
         }
+        if (bad) input_lost(f->input_dev, f->input_key);
         if (f->waited) {
             f->res = res;
             memcpy(f->reason, reason, sizeof(f->reason));
@@ -1733,6 +1752,7 @@ static int state_wait_over(const orch_step_t *step, step_end_t *end, uint64_t un
     if (seen != SEEN_IT && v.known_source && now < until) return 0;
     if (seen != SEEN_NOTHING && v.known_source) {
         end->res = seen == SEEN_IT ? RES_VERIFIED : RES_FAILED;
+        if (seen != SEEN_IT) input_lost(step->device_id, step->input_key);
         memcpy(end->reason, why, sizeof(end->reason));
         verdict(end, seen == SEEN_IT ? DCMD_VERIFIED : DCMD_FAILED, why);
         if (f) memset(f, 0, sizeof(*f)); /* whatever the transport still says */
@@ -1853,6 +1873,17 @@ static int retry_allowed(const orch_step_t *step, uint64_t sent_ms) {
            (v.read_ms > (long long)sent_ms || (v.link && get_now_ms() - sent_ms >= STATE_RULE_ASIDE_MS));
 }
 
+/* The Hub's estimate of a device's input (design 5) follows the command steps that went out, and those left out
+ * because the device is on that input. One that was refused or skipped changes nothing, one that went out and
+ * failed may have arrived: unknown, also when it fails later (input_lost()). A menu walk has its own
+ * (config_input_position()); nobody knows where the keys of a macro lead before its last one. */
+static void estimate_input(const orch_step_t *step, const step_end_t *end) {
+    if (!step->input_key || step->input_revision || g_dry_run) return;
+    if (end->left_out) config_input_note(step->device_id, step->input_key);
+    else if (end->rc == 0 && end->res != RES_SKIPPED)
+        config_input_note(step->device_id, step->input_part == 1 || end->res == RES_FAILED ? 0 : step->input_key);
+}
+
 /* Sends step (a copy: a request may rewrite the queues meanwhile) with the queue lock released;
  * nr: the number of its frame. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
@@ -1896,6 +1927,7 @@ static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end)
         if (job && step->power_cmd) g_job_sent = 1;
         step_power_sent(step, from.token, job);
     }
+    estimate_input(step, end);
     if (gen != g_gen || step_has_failed(step, end)) verdict(end, NULL, NULL);
     if (gen == g_gen) return 1;
     warm_end();
@@ -1971,7 +2003,7 @@ static void bg_next_at(size_t pos, uint64_t now) {
     for (int move = 0; move < 2; move++) {
         for (size_t b = pos + 1; b < g_bg_len && (!move || next > now); b++) {
             orch_bg_step_t *s = &g_bg_queue[b];
-            if (s->executed || s->anchor_step != anchor) continue;
+            if (s->executed || s->anchor_step != anchor || bg_apart(b, pos)) continue;
             if (!move && (!next || s->target_time_ms < next)) next = s->target_time_ms;
             if (move) s->target_time_ms -= next - now;
         }
@@ -2247,16 +2279,6 @@ static void early_look(uint64_t now) {
 /* Nothing is being sent, nor asked for */
 static int early_idle(void) {
     return !g_queue_len && !g_bg_len && !g_device_job[0] && !g_queued_act[0] && !orch_is_busy() && !orch_is_sending();
-}
-
-/* The Hub's estimate of a device's input (design 5) follows the command steps that went out, and those left out
- * because the device is on that input. A menu walk has its own (config_input_position()); nobody knows where the
- * keys of a macro lead before its last one. */
-static void estimate_input(const orch_step_t *step, const step_end_t *end) {
-    if (!step->input_key || step->input_revision || g_dry_run) return;
-    if (end->left_out) config_input_note(step->device_id, step->input_key);
-    else if (end->res != RES_FAILED && end->res != RES_SKIPPED)
-        config_input_note(step->device_id, step->input_part == 1 ? 0 : step->input_key);
 }
 
 /* When the machine has something to do for these devices: 0 no */
@@ -2837,7 +2859,7 @@ static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
     g_bg_queue[pos].step.left_out = 1;
     for (; group && next < g_bg_len && g_bg_queue[next].step.macro_group == group; next++)
         g_bg_queue[next].executed = g_bg_queue[next].step.left_out = 1;
-    while (next < g_bg_len && (g_bg_queue[next].anchor_step != anchor || g_bg_queue[next].step.not_taken)) next++;
+    while (next < g_bg_len && (g_bg_queue[next].anchor_step != anchor || g_bg_queue[next].step.not_taken || bg_apart(next, pos))) next++;
     if (next < g_bg_len && !SEQ_OF(anchor)->out)
         due = seq_due(SEQ_OF(anchor), SEQ_OF(anchor)->since_ms + g_bg_queue[next].plan_offset_ms,
                       SEQ_OF(anchor)->planned_ms + g_bg_queue[next].plan_offset_ms, now);
@@ -2915,7 +2937,6 @@ static void tail_track_run(uint64_t now) {
             if (!send_step(&due, TAIL_NR(pos), 1, &end)) return; /* cancelled, or a new transition took over */
             early_note_power(&due, &end);
             early_note_input(&due, end.sent_ms);
-            estimate_input(&due, &end);
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
              * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
@@ -3334,7 +3355,6 @@ static void main_step_send(size_t i) {
         if (!send_step(&out, (int)i + 1, 0, &end)) return; /* cancelled */
         early_note_power(&out, &end);
         early_note_input(&out, end.sent_ms);
-        estimate_input(&out, &end);
     }
     uint32_t delay = out.delay_ms ? out.delay_ms : 50;
     if (end.rc == 0 && out.type == STEP_ACT_DEVICE_CMD && out.hold_ms > 0) delay += hw_hold_clamp_ms((long)out.hold_ms);

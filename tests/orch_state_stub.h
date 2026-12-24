@@ -125,6 +125,7 @@ int device_state_link(const char *bdaddr) {
 #if ORCH_STUB_IFS
 int config_activity_problem(const cJSON *activity, char *why, size_t why_len) { (void)activity; (void)why; (void)why_len; return 0; }
 void config_input_note(const char *id, uint32_t key) { (void)id; (void)key; }
+int config_input_lost(const char *id, uint32_t key) { (void)id; (void)key; return 0; }
 void config_input_estimate(const char *id, char name[64]) { (void)id; name[0] = '\0'; }
 int load_activity_inventory(struct activity_inventory *inv) { (void)inv; return -1; }
 void free_activity_inventory(struct activity_inventory *inv) { (void)inv; }

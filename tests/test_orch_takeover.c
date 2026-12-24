@@ -295,6 +295,7 @@ int input_index(const cJSON *inputs, const char *name) {
 }
 int config_input_exists(const char *id, const char *name) { (void)id; (void)name; return 1; }
 void config_input_note(const char *id, uint32_t key) { (void)id; (void)key; }
+int config_input_lost(const char *id, uint32_t key) { (void)id; (void)key; return 0; }
 void config_input_estimate(const char *id, char name[64]) { (void)id; name[0] = '\0'; }
 void config_store_lock(void) {}
 void config_store_unlock(void) {}

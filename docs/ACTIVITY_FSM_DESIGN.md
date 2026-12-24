@@ -507,7 +507,9 @@ The Hub's estimate, what `assumed` means, has two parts, both in RAM:
   toggle and its input) counts for the next transition, as a cancelled transition does.
 - **Input:** the input position of `docs/API.md` 4.6a, moved by a generated input group and `POST
   /api/input-position`, and by every command step that a device's `inputs` name (3.15). It is
-  unknown until one of them has run since the Hub started.
+  unknown until one of them has run since the Hub started, and again when such a command fails
+  after it went out, also late: it may have arrived all the same. An input selected since stands.
+  A menu walk that was planned from the lost input and has not begun is worked out again.
 
 A device's inputs are a list in its configuration: a name and, when one command selects it
 directly, that command (an entry without one is reached through `inputSwitching`, 5.3):

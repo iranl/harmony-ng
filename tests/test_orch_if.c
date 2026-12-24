@@ -164,6 +164,7 @@ cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char
 }
 
 static unsigned s_acks; /* the token of the last Acked... command */
+static void (*s_in_send)(void); /* while the next command goes out */
 int hw_device_command_send_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id, int action, int value) {
     (void)match_mode; (void)command_id; (void)transport; (void)plugin_id; (void)value;
@@ -172,6 +173,9 @@ int hw_device_command_send_ref(const char *target, int match_mode, const char *c
     note("%s %s%s", target, command, refused ? " refused" : "");
     if (refused) return HW_ERR_QUEUE_FULL;
     stub_command(target, command);
+    void (*hook)(void) = s_in_send;
+    s_in_send = NULL;
+    if (hook) hook();
     if (g_ha_ctx && strncmp(command, "Acked", 5) == 0) {
         s_acks = g_ha_ctx->step_token;
         g_ha_ctx->step_begun = 1;
@@ -218,8 +222,8 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 
 /* tv, amp, late, slow, flip, flop and flap have a power (a power step takes 250 ms; the last five warm up; the power off
  * of slow is verified; flip, flop and flap have only a toggle, and a lamp that goes off after it, flop and flap also a fan
- * and a lift with a gap of 1 s between them; flap's lamp aborts), key has none: its commands are what most branches do. menu has an input
- * menu and one input with a command, menu2 the same with a command that is refused. box wakes by its key Up. */
+ * and a lift with a gap of 1 s between them; flap's lamp aborts; solo has a toggle only), key has none: its commands are what most branches do. menu has an input
+ * menu and one input with a command, menu2 the same with a command that is refused, menu3 with one that is confirmed. box wakes by its key Up. */
 #define CMD(name) "{\"name\":\"" name "\",\"raw\":\"F9470P0230S0230P0230S9999\",\"port\":7}"
 #define MENU(id, cmd) DEV(id, "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("Source") "," CMD("Down") "," CMD("Up") "," CMD("Select") "," CMD(cmd) "]," \
         "\"inputs\":[{\"name\":\"TV\"},{\"name\":\"Hdmi1\"},{\"name\":\"Hdmi2\"},{\"name\":\"Hdmi3\",\"command\":\"" cmd "\"}]," \
@@ -242,13 +246,14 @@ static const char k_devices[] = "{\"devices\":["
         "{\"name\":\"RiseMacro\",\"transport\":\"macro\",\"macroSteps\":[{\"command\":\"Rise\"}]}]") ","
     DEV("key", "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("A") "," CMD("B") "," CMD("C") "," CMD("D") "," CMD("E") "," CMD("F") "," CMD("Refused") ","
         "{\"name\":\"Twice\",\"transport\":\"macro\",\"macroSteps\":[{\"command\":\"E\"},{\"delay\":100},{\"command\":\"F\"}]}]") ","
-    MENU("menu", "Hdmi3") "," MENU("menu2", "RefusedHdmi3") ","
+    MENU("menu", "Hdmi3") "," MENU("menu2", "RefusedHdmi3") "," MENU("menu3", "AckedHdmi3") ","
     "{\"id\":\"slow\",\"name\":\"slow\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerOn") "," CMD("PowerOff") "],"
         "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerOff\",\"delay\":100,\"complete\":\"verified\","
         "\"verify\":{\"condition\":\"off\",\"timeout_ms\":5000}}]},"
     "{\"id\":\"flip\",\"name\":\"flip\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "," CMD("AckedLamp") "],"
         "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerToggle\",\"delay\":100},"
         "{\"type\":\"Command\",\"command\":\"AckedLamp\",\"delay\":100,\"complete\":\"acked\"}]},"
+    "{\"id\":\"solo\",\"name\":\"solo\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "]},"
     FLOP("flop", "") "," FLOP("flap", ",\"on_fail\":\"abort\"")
     "]}";
 
@@ -787,6 +792,24 @@ static void c_tail_off_verified(void) {
     EXPECT("0 slow PowerOn\n200 slow PowerOff\n500 #3/6 waits\n3700 slow PowerOff\n4000 #3/6 false else\n4000 #4-4 then left out\n4000 key C\n");
 }
 
+/* A step of the held power off that the device state leaves out saves the steps behind it a wait, not the ones behind
+ * the waiting If step: their Delay stays whole */
+static void c_tail_off_left(void) {
+    begin(ACT("a", "\"solo\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("tv", ",\"wait_ms\":20000"), "else",
+          WAIT(5000) "," S("key", "B"), WAIT(5000) "," S("key", "C")), "", ""), "-1");
+    go("a");
+    run_to(500);
+    dev_says("solo", 1, "");
+    run_to(2500);
+    go("b");
+    run_to(2700);
+    dev_says("solo", 0, "");
+    run_to(4000);
+    dev_says("tv", 1, "");
+    run_out();
+    EXPECT("0 solo PowerToggle\n2500 #3/5 waits\n4000 #3/5 true then\n4000 #5-5 else left out\n9000 key B\n");
+}
+
 /* Power Off runs the stop sequence with its If step; what it decides changes nothing of "everything off" */
 static void c_stop(void) {
     begin(ACT("a", "\"tv\",\"amp\"", S("key", "A"), IF(IS("tv", "input", ",\"value\":\"Hdmi1\",\"wait_ms\":2000"), "then", S("key", "B"), S("key", "C")) ","
@@ -971,6 +994,100 @@ static void c_walk_planned(void) {
     go("b");
     run_out();
     EXPECT("0 menu2 RefusedHdmi3 refused\n100 key A\n200 menu2 Source\n300 menu2 Up\n400 menu2 Select\n");
+}
+
+/* An input command that fails after it went out may have arrived: the estimate is unknown then, for an If step and
+ * for a menu walk that was planned from it, also when the walk is another activity's. Not when another input was
+ * selected since. */
+#define STEP(dev, cmd, more) "{\"type\":\"Command\",\"deviceId\":\"" dev "\",\"command\":\"" cmd "\",\"delay\":100" more "}"
+#define ASSUMED(dev, input) IS(dev, "input", ",\"value\":\"" input "\",\"assumed\":true")
+static const char *estimate(const char *id) {
+    static char now[64];
+    config_input_estimate(id, now);
+    return now;
+}
+static void from_tv(const char *activity) {
+    go("-1");
+    run_out();
+    s_now_ms = T0_MS;
+    s_log_len = 0;
+    config_input_note("menu3", sr_input_key("TV"));
+    go(activity);
+}
+static void c_input_lost(void) {
+    static const char *const results[] = {"acked", "failed", "skipped"};
+    begin(ACT("a", "\"menu3\"", STEP("menu3", "AckedHdmi3", "") "," WAIT(1000), "", ",\"inputTargets\":{\"menu3\":\"Hdmi1\"}") ","
+          ACT("b", "\"menu3\"", STEP("menu3", "AckedHdmi3", ",\"complete\":\"acked\"") ","
+              IF(ASSUMED("menu3", "Hdmi3"), "else", S("key", "A"), S("key", "B")), "", "") ","
+          ACT("c", "\"menu3\"", WAIT(1000), "", ",\"inputTargets\":{\"menu3\":\"Hdmi1\"}"), "-1");
+    for (int i = 0; i < 3; i++) {
+        from_tv("a"); /* the step is only sent: its failure comes late, before the walk */
+        run_to(500);
+        CHECK(strcmp(estimate("menu3"), "Hdmi3") == 0);
+        orch_step_result(s_acks, results[i], "");
+        run_out();
+        if (i == 0) EXPECT("0 menu3 AckedHdmi3\n1100 menu3 Source\n1200 menu3 Down\n1300 menu3 Down\n1400 menu3 Select\n");
+        else EXPECT("0 menu3 AckedHdmi3\n");
+        CHECK(strcmp(estimate("menu3"), i == 0 ? "Hdmi1" : "") == 0);
+
+        from_tv("b"); /* the step waits for its acknowledgement */
+        run_to(500);
+        orch_step_result(s_acks, results[i], "");
+        run_out();
+        if (i == 0) EXPECT("0 menu3 AckedHdmi3\n500 #2/5 true then\n500 #4-4 else left out\n500 key A\n");
+        else EXPECT("0 menu3 AckedHdmi3\n500 #2/5 unknown else\n500 #3-3 then left out\n500 key B\n");
+
+        from_tv("b"); /* c takes over, with a walk planned from that input */
+        run_to(500);
+        go("c");
+        run_to(1000);
+        orch_step_result(s_acks, results[i], "");
+        run_out();
+        if (i == 0) EXPECT("0 menu3 AckedHdmi3\n1500 menu3 Source\n1600 menu3 Down\n1700 menu3 Down\n1800 menu3 Select\n");
+        else EXPECT("0 menu3 AckedHdmi3\n");
+
+        from_tv("a"); /* the walk has gone out: the older command changes nothing any more */
+        run_out();
+        orch_step_result(s_acks, results[i], "");
+        run_to(3000);
+        CHECK(strcmp(estimate("menu3"), "Hdmi1") == 0);
+        s_log_len = 0;
+    }
+}
+
+/* A failure that is known at once, a verified step whose state shows another input, and a command that a cancel
+ * came in the way of: that one went out all the same */
+static void fail_now(void) { orch_step_result(g_ha_ctx->step_token, "failed", ""); }
+static void c_input_lost_now(void) {
+    begin(ACT("a", "\"menu3\"", STEP("menu3", "AckedHdmi3", ""), "", "") ","
+          ACT("b", "\"tv\"", STEP("tv", "Hdmi1", "") "," STEP("tv", "Hdmi2", ",\"complete\":\"verified\",\"verify\":{\"condition\":\"input=Hdmi2\",\"timeout_ms\":2000}"), "", "") ","
+          ACT("c", "\"menu2\"", STEP("menu2", "RefusedHdmi3", ""), "", ""), "-1");
+    s_in_send = fail_now;
+    from_tv("a");
+    run_out();
+    CHECK(strcmp(estimate("menu3"), "") == 0);
+
+    s_in_send = orch_cancel;
+    from_tv("a");
+    run_out();
+    CHECK(strcmp(estimate("menu3"), "Hdmi3") == 0);
+
+    config_input_note("menu2", sr_input_key("TV")); /* refused: it never went out */
+    go("c");
+    run_out();
+    CHECK(strcmp(estimate("menu2"), "TV") == 0);
+
+    for (int other = 0; other < 2; other++) {
+        go("-1");
+        run_out();
+        s_now_ms = T0_MS;
+        go("b");
+        run_to(1000);
+        CHECK(strcmp(estimate("tv"), "Hdmi2") == 0);
+        dev_says("tv", 1, other ? "Hdmi1" : "Hdmi2");
+        run_out();
+        CHECK(strcmp(estimate("tv"), other ? "" : "Hdmi2") == 0);
+    }
 }
 
 /* Help sends the running activity's start again with the branches its start took, whatever the state says now,
@@ -1313,6 +1430,7 @@ int main(int argc, char **argv) {
         {"a power off on a tail without If", c_tail_off_plain},
         {"two power offs on the tail", c_tail_off_two},
         {"a verified power off on the tail", c_tail_off_verified},
+        {"tail step left out", c_tail_off_left},
         {"in a stop sequence", c_stop},
         {"a power off after a short branch", c_stop_early},
         {"stop taken over", c_stop_takeover},
@@ -1322,6 +1440,8 @@ int main(int argc, char **argv) {
         {"the estimate after a wait", c_estimate_wait},
         {"input walk", c_walk},
         {"input walk without If", c_walk_planned},
+        {"an input command that fails late", c_input_lost},
+        {"an input command that fails", c_input_lost_now},
         {"Help", c_help},
         {"a start before a restart", c_restart_before},
         {"Help after the restart", c_restart_after},

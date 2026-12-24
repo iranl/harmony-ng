@@ -142,6 +142,17 @@ void config_input_note(const char *id, uint32_t key) {
     config_store_unlock();
 }
 
+/* The estimate goes to unknown when it is at the entry with this key. Returns 1 when it did. */
+int config_input_lost(const char *id, uint32_t key) {
+    char name[64];
+    config_store_lock();
+    config_input_estimate(id, name);
+    int lost = key && name[0] && sr_input_key(name) == key;
+    if (lost) config_input_note(id, 0);
+    config_store_unlock();
+    return lost;
+}
+
 /* The name of the input the Hub's estimate has the device on, "" unknown */
 void config_input_estimate(const char *id, char name[64]) {
     unsigned revision;
