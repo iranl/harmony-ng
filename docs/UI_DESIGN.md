@@ -235,7 +235,7 @@ to the app and independent of theme and control layout.
 ### 7.1 Remote, nothing running
 
 Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
-its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+its icon tile and its name. Tapping a tile starts the activity. With no activities,
 an empty state with one button, "Create an activity" (admins only).
 
 Below it, under the label "Devices", a list of the devices of the Devices tab, so without those

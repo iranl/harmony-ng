@@ -60,7 +60,7 @@
   const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
-  // The devices line of each card; read again when the devices change on the Hub. The screen
+  // The devices line of each activity; read again when the devices change on the Hub. The screen
   // follows the inventory it opened with: the shell never passes another one. With no Hub there
   // is nothing to read, and the bundle's own origin would answer with an error.
   // svelte-ignore state_referenced_locally
@@ -148,7 +148,6 @@
       <!-- role: Safari drops the list, and its name, from a list without markers. -->
       <ul class="tiles" role="list" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
-          {@const devices = devicesLine(activity)}
           <li>
             <button
               type="button"
@@ -159,7 +158,6 @@
                 {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
               </IconTile>
               <strong>{activity.name}</strong>
-              {#if devices}<small>{devices}</small>{/if}
             </button>
           </li>
         {/each}
@@ -321,11 +319,6 @@
       background: var(--key);
     }
   }
-  .tiles small {
-    color: var(--text-variant);
-    font-size: var(--size-subtitle);
-  }
-
   /* The Remote route is wide for the running remote; its grids are on an expanded window only. */
   .state {
     display: flex;

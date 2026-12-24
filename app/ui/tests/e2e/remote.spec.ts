@@ -15,9 +15,8 @@ test('starts an activity from a card, shows its steps and the next request, then
   await page.goto('/#/remote');
 
   await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
-  await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toContainText(
-    'Living Room TV',
-  );
+  // The name alone: the devices are in the list below.
+  await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toHaveText('Watch TV');
   await cards(page)
     .getByRole('button', { name: /Watch TV/ })
     .click();
