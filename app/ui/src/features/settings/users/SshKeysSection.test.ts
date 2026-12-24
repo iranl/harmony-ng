@@ -165,6 +165,9 @@ describe('the checks the page makes before asking the Hub (docs/API.md 11.8)', (
     expect(sshKeyRemoveProblem([laptop, { ...desktop, usable: false }], laptop)).toBe(
       'ssh_keys.keep_last_ed25519',
     );
+    expect(
+      sshKeyRemoveProblem([{ ...laptop, usable: false }, rsa], { ...laptop, usable: false }),
+    ).toBe('ssh_keys.keep_last_ed25519');
     expect(sshKeyProblem('ssh-rsa AAAAB3Nza me@pc', [{ ...laptop, usable: false }])).toBe(
       'ssh_keys.ed25519_first',
     );

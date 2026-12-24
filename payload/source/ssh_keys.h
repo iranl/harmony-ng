@@ -88,8 +88,8 @@ int ssh_keys_add_content(const char *content, const char *canon_line, char **out
 
 /* The content without the lines of the key with this fingerprint (*out malloc'd). Refused with
  * SSH_KEY_ERR_NOT_FOUND, SSH_KEY_ERR_LAST (no key would be left) and SSH_KEY_ERR_LAST_ED25519 (the
- * key is usable and no other usable key would be left: the Hub's SSH server takes Ed25519 keys
- * only, in the line shape it reads). On SSH_KEY_OK *removed is the key's entry. */
+ * key is an Ed25519 key, usable or not, and no usable key would be left: the Hub's SSH server takes
+ * Ed25519 keys only, in the line shape it reads). On SSH_KEY_OK *removed is the key's entry. */
 int ssh_keys_remove_content(const char *content, const char *fingerprint, char **out,
                             struct ssh_key_entry *removed);
 

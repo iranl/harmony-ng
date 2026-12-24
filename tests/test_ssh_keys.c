@@ -238,6 +238,9 @@ static void test_dropbear_lines(void) {
           "the last usable key stays when only a line the server refuses would be left");
     CHECK(ssh_keys_add_content("ssh-ed25519\t" ED_B64 " bad\n", RSA_LINE, &out) == SSH_KEY_ERR_ED25519_FIRST && !out,
           "an RSA key next to a line the server refuses: Ed25519 first");
+    /* Dropbear logs in with a good permitopen= line, which counts as not usable here */
+    CHECK(ssh_keys_remove_content("permitopen=\"1.2.3.4:22\" ssh-ed25519 " ED_B64 "\n" RSA_LINE "\n", ED_FP, &out, NULL)
+              == SSH_KEY_ERR_LAST_ED25519 && !out, "an Ed25519 key with permitopen= stays next to an RSA key only");
     const char *twice = "ssh-ed25519 " ED_B64 " a\n" ED2_LINE "\nssh-ed25519 " ED_B64 " a again\n";
     struct ssh_key_entry keys[4];
     CHECK(ssh_keys_list_content(twice, keys, 4) == 2 && strcmp(keys[0].fingerprint, ED_FP) == 0 &&

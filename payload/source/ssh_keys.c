@@ -283,8 +283,8 @@ int ssh_key_validate_new(const char *text, struct ssh_key_entry *out, char *cano
 
 /* The options Dropbear (build/build_minimal_dropbear.sh) knows; a line with any other one, such as
  * from="...", is skipped as a whole ("Bad pubkey option"). A name ending in '=' takes a quoted value.
- * permitopen= is left out: Dropbear refuses the line when its value is no host and port, and calling
- * a good one not usable only keeps another key in the file. */
+ * permitopen= is left out: Dropbear refuses the line when its value is no host and port. A key with a
+ * good one does log in, so ssh_keys_remove_content() goes by the type of the removed key. */
 static const char *const dropbear_options[] = {
     "no-port-forwarding", "no-agent-forwarding", "no-X11-forwarding", "no-pty", "restrict",
     "no-touch-required", "verify-required", "command=",
@@ -543,7 +543,8 @@ int ssh_keys_remove_content(const char *content, const char *fingerprint, char *
     int rc = SSH_KEY_OK;
     if (!c.removed) rc = SSH_KEY_ERR_NOT_FOUND;
     else if (c.left == 0) rc = SSH_KEY_ERR_LAST;
-    else if (c.entry.usable && c.left_ed25519 == 0) rc = SSH_KEY_ERR_LAST_ED25519;
+    /* the type, not usable: Dropbear may still log in with a line that counts as not usable */
+    else if (strcmp(c.entry.type, "ssh-ed25519") == 0 && c.left_ed25519 == 0) rc = SSH_KEY_ERR_LAST_ED25519;
     if (rc != SSH_KEY_OK) {
         free(c.buf);
         return rc;

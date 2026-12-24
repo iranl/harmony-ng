@@ -38,13 +38,13 @@ export function sshKeyProblem(typed: string, keys: readonly SshKey[] = []): Mess
 }
 
 /**
- * Why the Hub would refuse to remove this key: it is the last one, or the last key its SSH server
- * logs in with. Null when it may go.
+ * Why the Hub would refuse to remove this key: it is the last one, or an Ed25519 key (usable or
+ * not) with no usable key next to it. Null when it may go.
  */
 export function sshKeyRemoveProblem(keys: readonly SshKey[], key: SshKey): MessageKey | null {
   const others = keys.filter((k) => k.fingerprint !== key.fingerprint);
   if (others.length === 0) return 'ssh_keys.keep_last';
-  if (sshKeyUsable(key) && !others.some(sshKeyUsable)) {
+  if (key.type === SERVER_KEY_TYPE && !others.some(sshKeyUsable)) {
     return 'ssh_keys.keep_last_ed25519';
   }
   return null;

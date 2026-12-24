@@ -1273,7 +1273,7 @@ paths:
       description: >-
         Removes every line of the key with this fingerprint. Refused while authentication is off,
         with an access token (an admin logged in with an account only), for the last key, and for
-        the last usable ssh-ed25519 key.
+        an ssh-ed25519 key when no usable key would be left.
       parameters:
         - name: fingerprint
           in: query
@@ -1296,7 +1296,7 @@ paths:
         '404':
           description: No key with this fingerprint
         '409':
-          description: It is the last key, or the last usable key (one the Hub's SSH server logs in with)
+          description: It is the last key, or an ssh-ed25519 key and no usable key (one the Hub's SSH server logs in with) would be left
         '500':
           description: The file could not be read or written (left unchanged)
 

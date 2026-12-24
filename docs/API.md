@@ -6526,8 +6526,9 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
   line of that key. Percent-encode the fingerprint (`+` as `%2B`, `/` as `%2F`); a `+` sent as is
   arrives as a space and is taken as `+`. Reply `{"ok": true, "fingerprint": "SHA256:..."}`. `400`
   without a fingerprint, `404` for one not in the file, `409` when no key would be left, or when it
-  is the last usable key (`usable` above): add another first. A usable key with options
-  (`command=`, `no-pty`, ...) counts, even though it may give no shell.
+  is an Ed25519 key, usable or not, and no usable key (`usable` above) would be left: add another
+  first. A usable key with options (`command=`, `no-pty`, ...) counts, even though it may give no
+  shell.
 
 ---
 
