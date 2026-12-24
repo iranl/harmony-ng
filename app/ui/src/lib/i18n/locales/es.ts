@@ -3447,6 +3447,8 @@ const es: Catalog = {
       'El Hub no respondió: {error}. Puede que ya haya combinado los dispositivos: revisa la lista de dispositivos antes de volver a intentarlo.',
     input_renamed: 'La entrada «{from}» pasa a ser «{to}»',
     input_steps: 'Actividades en las que una entrada pasa a ser un paso de inicio: {count}',
+    power_steps:
+      'Actividades que reciben pasos de encendido y apagado para los otros dispositivos: {count}',
   },
   usb: {
     title: 'Almacenamiento USB',

@@ -10,7 +10,8 @@ POST /api/devices/combine (docs/API.md 3.11): devices made into one new Combined
   keyboard targets and the web remote layouts; no old id is left in any file
 - the moved activity's dry run sends to the new device; the new device cannot be deleted while
   the activities use it
-- the activity's input target and the map's device order move too
+- the activity's input target and the map's device order move too; a stop that powers only one of the
+  devices gets the other one's power off, and the number pad's device keeps its command names
 - a map that cannot be written puts everything back (not as root: permissions)
 The daemon runs with --dry-run on a private mock root (port 9334).
 """
@@ -40,9 +41,12 @@ def config_dir():
     devs = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))
     devs["devices"].append({"id": "3", "name": "Soundbar", "type": "Audio", "controlPort": 4,
                             "commands": [{"name": "PowerOn", "keyCode": "NEC:4:0:1"},
+                                         {"name": "PowerOff", "keyCode": "NEC:4:0:5"},
                                          {"name": "Mute", "keyCode": "NEC:4:0:2"},
+                                         {"name": "Number1", "keyCode": "NEC:4:0:4"},
                                          {"name": "InputOptical", "keyCode": "NEC:4:0:3"}],
                             "inputs": [{"name": "Optical", "command": "InputOptical"}]})
+    devs["devices"][0]["commands"].append({"name": "Number1", "keyCode": "NEC:1:0:9"})
     devs["devices"].append({"id": "4", "name": "Receiver", "type": "BT", "commands": [],
                             "btTriggerDeviceId": "3", "btTriggerCommandName": "PowerOn"})
     json.dump(devs, open(os.path.join(d, "devices.json"), "w"))
@@ -50,6 +54,7 @@ def config_dir():
     acts["activities"][0]["startSequence"].append({"type": "Command", "deviceId": "3", "command": "PowerOn"})
     acts["activities"][0]["deviceIds"] = ["1", "3"]
     acts["activities"][0]["inputTargets"] = {"3": "Optical"}
+    acts["activities"][0]["stopSequence"] = [{"type": "Command", "deviceId": "1", "command": "PowerOff"}]
     json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
     m = json.load(open(os.path.join(SAMPLE_CONFIG, "remote_slot1_map.json")))
     m.setdefault("devices", {})["3"] = {"Mute": {"action": "device_cmd", "command": "Mute"},
@@ -119,6 +124,18 @@ def main():
               ["bt_remote_map.json", "remote_slot1_map.json", "web_remote_layouts.json"], "the maps that would change",
               str(r.get("maps")))
         check(snapshot(hub) == before, "nothing changed")
+        # the number pad of a remote map: its device keeps the names, the keys find commands by name
+        slot1 = os.path.join(hub.data_dir, "remote_slot1_map.json")
+        plain = open(slot1).read()
+        pad = json.loads(plain)
+        pad["activities"]["10"]["numpadDevice"] = "3"
+        with open(slot1, "w") as f:
+            json.dump(pad, f)
+        st, r = hub.http_post("/api/devices/combine", dict(body, preview=True))
+        check({"deviceId": "1", "from": "Number1", "to": "Number1 (Living Room TV)"} in r.get("renamed", []),
+              "the number pad's device in a remote map keeps its names", "%s %s" % (st, r.get("renamed")))
+        with open(slot1, "w") as f:
+            f.write(plain)
 
         print("[-] a map that cannot be written puts everything back")
         if os.geteuid() != 0:
@@ -159,6 +176,9 @@ def main():
         check(last.get("deviceId") == "5" and last.get("command") == "PowerOn (Soundbar)"
               and last.get("commandId") == names.get("PowerOn (Soundbar)", {}).get("id"),
               "the soundbar's step follows its renamed command", str(last))
+        stop = [s.get("command") for s in watch["stopSequence"]]
+        check(r.get("powerSteps") == 1 and stop == ["PowerOff", "PowerOff (Soundbar)"],
+              "the stop powers only the TV: the soundbar's power off is added", "%s %s" % (r.get("powerSteps"), stop))
         check(watch.get("deviceIds") == ["5"], "the device list: the new one once", str(watch.get("deviceIds")))
         check(watch.get("inputTargets") == {"5": "Optical"}, "the input target moves", str(watch.get("inputTargets")))
         recv = next(x for x in devs if str(x["id"]) == "4")

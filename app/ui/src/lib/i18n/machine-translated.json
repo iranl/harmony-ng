@@ -2902,7 +2902,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "es": [
     "b25.typing",
@@ -5808,7 +5809,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "fr": [
     "b25.typing",
@@ -8715,7 +8717,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "it": [
     "b25.typing",
@@ -11621,7 +11624,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "nl": [
     "b25.typing",
@@ -14528,7 +14532,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "nb": [
     "b25.typing",
@@ -17530,7 +17535,8 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ],
   "nn": [
     "b25.typing",
@@ -20532,6 +20538,7 @@
     "ir_tools.combine_subtitle",
     "combine.unknown",
     "combine.input_renamed",
-    "combine.input_steps"
+    "combine.input_steps",
+    "combine.power_steps"
   ]
 }

@@ -207,6 +207,9 @@
           {#if shown.inputSteps}
             <ListRow title={t('combine.input_steps', { count: String(shown.inputSteps) })} />
           {/if}
+          {#if shown.powerSteps}
+            <ListRow title={t('combine.power_steps', { count: String(shown.powerSteps) })} />
+          {/if}
           {#each shown.renamed as rename, index (`${index}/${rename.deviceId}/${rename.from}`)}
             <ListRow
               title={t('combine.renamed', { from: rename.from, to: rename.to })}

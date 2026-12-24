@@ -3472,6 +3472,8 @@ const fr: Catalog = {
       'Le Hub n’a pas répondu : {error}. Il a peut-être déjà combiné les appareils : vérifiez la liste des appareils avant de réessayer.',
     input_renamed: 'L’entrée « {from} » devient « {to} »',
     input_steps: 'Activités où une entrée devient une étape de démarrage : {count}',
+    power_steps:
+      'Activités qui reçoivent des étapes d’alimentation pour les autres appareils : {count}',
   },
   usb: {
     title: 'Stockage USB',

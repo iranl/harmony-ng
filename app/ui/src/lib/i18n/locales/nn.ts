@@ -3431,6 +3431,7 @@ const nn: Catalog = {
       'Huben svara ikkje: {error}. Han kan alt ha slått saman einingane: sjekk einingslista før du prøver igjen.',
     input_renamed: 'Inngangen «{from}» vert «{to}»',
     input_steps: 'Aktivitetar der ein inngang vert eit startsteg: {count}',
+    power_steps: 'Aktivitetar som får av/på-steg for dei andre einingane: {count}',
   },
   usb: {
     title: 'USB-lagring',

@@ -3466,6 +3466,7 @@ const nl: Catalog = {
       'De Hub gaf geen antwoord: {error}. Misschien heeft hij de apparaten al samengevoegd: kijk in de apparatenlijst voordat je het opnieuw probeert.',
     input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
     input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
+    power_steps: 'Activiteiten die aan/uit-stappen voor de andere apparaten krijgen: {count}',
   },
   usb: {
     title: 'USB-opslag',

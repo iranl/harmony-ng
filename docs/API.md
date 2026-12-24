@@ -2030,21 +2030,27 @@ them at it, and deletes them, in one request. Admin only.
   it as its own `port`. A plugin command without a `plugin` of a source with one plugin gets it.
 - **Power**: `powerOnSequence` and `powerOffSequence` power each source that is not
   `isPowerAlwaysOn`, one after the other: its own sequence, else the step of the power command the
-  engine would have sent for it (`PowerOn`, else its toggle; the same for off). The new device is
-  `isPowerAlwaysOn` only when every source is, and its `powerOnDelay` is the longest.
-- **Inputs**: the sources' `inputs` one after the other; the source whose inputs are picked through
-  its menu (`inputSwitching`, 4.6a) comes first, so its menu positions stay, and its
-  `inputSwitching` is the new device's. Each input's `command` follows its source's commands; an
-  input name an earlier source has gets the device's name after it (`inputs` in the answer). In an
-  activity's `inputTargets` one target moves to the new device (the menu source's first); another
-  source's target becomes a `Command` step of its input's command in the `startSequence`, before
-  the `Switched` step (`inputSteps` counts them).
+  engine would have sent for it (`PowerOn`, else its toggle; the same for off) with its
+  `interDeviceDelay` as the `delay`. The new device is `isPowerAlwaysOn` only when every source is,
+  and its `powerOnDelay` is the longest. A device's own power is left out of an activity whose
+  start or stop sequence powers it. So where such a sequence powers one source, it gets the power
+  steps of the other sources in the activity's `deviceIds` that it does not power: at the start as
+  the first steps, with their longest `powerOnDelay` as a `Delay` step, at the stop as the last ones
+  (before a `Switched` step). `powerSteps` counts these activities.
+- **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
+  its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
+  new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,
+  follow their source's commands; an input name an earlier source has gets the device's name after it
+  (`inputs` in the answer). In an activity's `inputTargets` the first source's target moves to the
+  new device; another source's target becomes a `Command` step of its input's command in the
+  `startSequence`, before the `Switched` step (`inputSteps` counts them). A target that names an input
+  its device no longer has is dropped.
 - **Command names**: a command whose name (case ignored) an earlier source already has in the
   same `(transport, plugin)` slot gets the device's name after it: `PowerOn (Soundbar)`. Its id
   stays unless an earlier source has it (then a new `c_<8-hex>`). A macro's steps follow its own
-  device's commands. `renamed` lists them. A command an input selects keeps its name on no other
-  transport either (an input names its command by name only), and the source whose number keys an
-  activity uses (`numpadDevice`) keeps its command names: the keys find commands by name. A renamed
+  device's commands. `renamed` lists them. A command an input or the input menu selects keeps its name on no
+  other transport either (an input names its command by name only), and the source whose number keys
+  an activity uses (`numpadDevice` in the remote maps of the six slots, 7.6) keeps its command names: the keys find commands by name. A renamed
   command keeps what its old name meant: a power command gets its `class` (`power_on`,
   `power_off`, `power_toggle`), a command sent once by its name (`Mute`, a toggle) gets
   `"commandClass": "fire_once"`, unless it has one. A name too long for the suffix is cut on a
@@ -2063,10 +2069,10 @@ them at it, and deletes them, in one request. Admin only.
   source's become the new device's.
 - **Refused** with `400` and an `error`, nothing changed: fewer than 2 or more than 8 sources, one
   twice, an unknown one, a Home Assistant device (12.3), two that need the one connection a
-  device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; two sources that
-  pick inputs through a menu; more than 32 inputs together; activities that use the number keys
-  of two of the sources; an activity that picks inputs on two sources, the second only through its
-  menu; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
+  picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
+  source with a `stateSource` (13.1) and another one powered by a toggle (that state would decide
+  whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off
@@ -2087,7 +2093,7 @@ them at it, and deletes them, in one request. Admin only.
    "transports": ["ir", "bt"], "commands": [{"id": "c_1", "name": "PowerOn", "transport": "ir"}]},
    "renamed": [{"deviceId": "3", "from": "PowerOn", "to": "PowerOn (Soundbar)"}],
    "inputs": [{"deviceId": "3", "from": "HDMI 1", "to": "HDMI 1 (Soundbar)"}], "inputSteps": 1,
-   "activities": 2, "devices": 1, "maps": [{"file": "remote_slot1_map.json", "changes": 4}]}
+   "powerSteps": 1, "activities": 2, "devices": 1, "maps": [{"file": "remote_slot1_map.json", "changes": 4}]}
   ```
   `activities` and `devices`: how many of them changed; `maps`: the files that changed. With
   `preview`, `"preview": true` as well. `device` holds no connection secrets.

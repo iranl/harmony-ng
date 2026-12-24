@@ -27,6 +27,8 @@ export interface CombineResult {
   inputs?: CombineRename[];
   /** Start steps added where an activity picked inputs on two of the devices. */
   inputSteps?: number;
+  /** Activities whose own power step for one device gets the power steps of the others. */
+  powerSteps?: number;
   /** How many activities and other devices change. */
   activities: number;
   devices: number;

@@ -141,6 +141,7 @@ describe('CombineDevicesScreen', () => {
       renamed: [result.renamed[0], { ...result.renamed[0] }],
       inputs: [{ deviceId: '2002', from: 'HDMI 1', to: 'HDMI 1 (Media Player)' }],
       inputSteps: 1,
+      powerSteps: 2,
     };
     renderScreen(vi.fn(async (): Promise<unknown> => twice));
     await screen.findByRole('group', { name: 'Devices to combine' });
@@ -150,6 +151,7 @@ describe('CombineDevicesScreen', () => {
     const preview = await screen.findByRole('region', { name: 'What will change' });
     expect(preview).toHaveTextContent('Input “HDMI 1” becomes “HDMI 1 (Media Player)”');
     expect(preview).toHaveTextContent('Activities where an input becomes a start step: 1');
+    expect(preview).toHaveTextContent('Activities that get power steps for the other devices: 2');
     expect(screen.getByRole('button', { name: 'Combine' })).toBeEnabled();
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new device' }), ' 2');
     expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled();

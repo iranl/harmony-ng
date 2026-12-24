@@ -122,6 +122,9 @@ static void review_cases(void) {
     char want_on[160], want_off[160];
     snprintf(want_on, sizeof(want_on), "PowerOn|PowerToggle|");
     snprintf(want_off, sizeof(want_off), "PowerOff|PowerToggle|");
+    CHECK(cJSON_GetObjectItemCaseSensitive(
+              cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(dev, "powerOnSequence"), 0), "delay")->valueint == 500,
+          "the wait the engine has after a power command");
     CHECK(strcmp(on, want_on) == 0 && strcmp(off, want_off) == 0, "each device's power command in the sequences");
     free(on);
     free(off);
@@ -146,13 +149,44 @@ static void review_cases(void) {
     cJSON *act = cJSON_Parse("{\"name\":\"Game\",\"inputTargets\":{\"1\":\"HDMI 2\",\"3\":\"Console\"},"
                              "\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"},"
                              "{\"type\":\"Switched\"}]}");
-    int moved = device_combine_move_inputs(act, inputs, "9", err, sizeof(err));
+    int moved = device_combine_move_inputs(act, inputs, "9");
     char *tg = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(act, "inputTargets"));
     CHECK(moved == 2 && strcmp(tg, "{\"9\":\"HDMI 2\"}") == 0, "one target on the new device");
     free(tg);
     const cJSON *st = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 1);
     CHECK(strcmp(s(st, "deviceId"), "9") == 0 && strcmp(s(st, "command"), s(console, "command")) == 0,
           "the other device's input is a start step before Switched");
+    cJSON_Delete(act);
+
+    act = cJSON_Parse("{\"inputTargets\":{\"1\":\"HDMI 2\",\"3\":\"Old name\"}}");
+    CHECK(device_combine_move_inputs(act, inputs, "9") == 2, "a target of an input that is gone");
+    tg = cJSON_PrintUnformatted(act);
+    CHECK(strcmp(tg, "{\"inputTargets\":{\"9\":\"HDMI 2\"}}") == 0, "is dropped");
+    free(tg);
+    cJSON_Delete(act);
+
+    printf("[-] an activity that powers one of the devices itself\n");
+    act = cJSON_Parse("{\"deviceIds\":[\"1\",3,\"4\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
+                      "\"command\":\"poweron\"}],\"stopSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
+                      "\"command\":\"PowerToggle\"},{\"type\":\"Switched\"}]}");
+    CHECK(device_combine_add_power(act, devs, remap) == 2, "both sequences get the other one's power");
+    device_combine_rewrite(act, remap, "9");
+    char *start = seq_commands(act, "startSequence"), *stop = seq_commands(act, "stopSequence");
+    CHECK(strcmp(start, "PowerToggle||PowerOn|") == 0, start);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 1),
+                                           "delay")->valueint == 5000,
+          "its warm-up before the start sequence");
+    CHECK(strcmp(stop, "PowerToggle|PowerOff||") == 0, stop);
+    free(start);
+    free(stop);
+    cJSON_Delete(act);
+    act = cJSON_Parse("{\"deviceIds\":[\"1\",\"3\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
+                      "\"command\":\"Mute\"}]}");
+    CHECK(device_combine_add_power(act, devs, remap) == 0, "no power step of its own: nothing to add");
+    cJSON_Delete(act);
+    act = cJSON_Parse("{\"deviceIds\":[\"1\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
+                      "\"command\":\"PowerOn\"}]}");
+    CHECK(device_combine_add_power(act, devs, remap) == 0, "a device the activity does not use stays out");
     cJSON_Delete(act);
 
     printf("[-] device order\n");
@@ -176,7 +210,8 @@ static void review_cases(void) {
     CHECK(!build(devs, "[\"1\",\"8\",\"9a\"]", &remap, err) && strstr(err, "Hue and Shelly"), err);
 
     printf("[-] the number pad\n");
-    cJSON *acts = cJSON_Parse("[{\"id\":\"10\",\"numpadDevice\":\"3\"}]");
+    cJSON *acts = cJSON_Parse("[{\"activities\":{\"10\":{\"numpadDevice\":\"3\"},"
+                              "\"11\":{\"numpadDevice\":\"1\",\"numpadDisabled\":true}}}]");
     dev = build_with(devs, "[\"1\",\"3\"]", acts, &remap, NULL, err);
     const cJSON *n1 = cmd_named(dev, "Number1");
     CHECK(n1 && cJSON_GetObjectItemCaseSensitive(remap, "3") &&
@@ -185,10 +220,34 @@ static void review_cases(void) {
     cJSON_Delete(dev);
     cJSON_Delete(remap);
     cJSON_Delete(acts);
-    acts = cJSON_Parse("[{\"id\":\"10\",\"numpadDevice\":\"3\"},{\"id\":\"11\",\"numpadDevice\":\"1\"}]");
+    acts = cJSON_Parse("[{\"activities\":{\"10\":{\"numpadDevice\":\"3\"}}},"
+                       "{\"activities\":{\"-1\":{\"numpadDevice\":\"1\"}}}]");
     CHECK(!build_with(devs, "[\"1\",\"3\"]", acts, &remap, NULL, err) && strstr(err, "number keys"),
           "two numpad devices refused");
     cJSON_Delete(acts);
+    cJSON_Delete(devs);
+
+    printf("[-] an input menu, a state source\n");
+    devs = cJSON_Parse(
+        "[{\"id\":\"1\",\"name\":\"Box\",\"commands\":[{\"name\":\"Down\"},{\"name\":\"Select\"},{\"name\":\"PowerToggle\"}]},"
+        "{\"id\":\"2\",\"name\":\"TV\",\"stateSource\":\"probe\",\"commands\":[{\"name\":\"Source\"},{\"name\":\"Down\"},"
+        "  {\"name\":\"Select\"}],\"inputs\":[{\"name\":\"TV\"},{\"name\":\"HDMI 1\"}],\"inputSwitching\":{\"mode\":\"current\","
+        "  \"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Select\"}},"
+        "{\"id\":\"3\",\"name\":\"Bar\",\"commands\":[{\"name\":\"Opt\"}],\"inputs\":[{\"name\":\"Optical\",\"command\":\"Opt\"}]},"
+        "{\"id\":\"4\",\"name\":\"Web\",\"type\":\"HTTP\",\"commands\":[{\"name\":\"Down\"}]}]");
+    dev = build(devs, "[\"1\",\"2\"]", &remap, err);
+    const cJSON *sw = cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching");
+    CHECK(strcmp(s(sw, "open"), "Source") == 0 && strcmp(s(sw, "next"), "Down (TV)") == 0 &&
+              strcmp(s(sw, "confirm"), "Select (TV)") == 0,
+          "the menu's keys follow the TV's renamed commands");
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
+    dev = build(devs, "[\"2\",\"4\"]", &remap, err);
+    CHECK(dev && cmd_named(dev, "Down (Web)"), "a menu key's name is on no other transport");
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
+    CHECK(!build(devs, "[\"2\",\"3\"]", &remap, err) && strstr(err, "through a menu"), err);
+    CHECK(!build(devs, "[\"2\",\"1\"]", &remap, err) && strstr(err, "power toggle"), err);
     cJSON_Delete(devs);
 
     printf("[-] more than 32 inputs\n");

@@ -253,7 +253,129 @@ static void power_steps(cJSON *seq, const cJSON *src, const char *id, int on) {
     const char *tr = str_of(c, "transport");
     if (tr && !device_command_is_macro(c)) cJSON_AddStringToObject(st, "transport", tr);
     if (str_of(c, "plugin")) cJSON_AddStringToObject(st, "plugin", str_of(c, "plugin"));
+    /* the wait the engine has after such a command (500: config_store.c's default) */
+    const cJSON *idd = cJSON_GetObjectItemCaseSensitive(src, "interDeviceDelay");
+    int wait = cJSON_IsNumber(idd) ? idd->valueint : 500;
+    if (wait > 0) cJSON_AddNumberToObject(st, "delay", wait);
     cJSON_AddItemToArray(seq, st);
+}
+
+/* 1 when dev's own power sequence (on or off) sends the command of this name */
+static int in_power_seq(const cJSON *dev, const char *name, int on) {
+    const cJSON *st;
+    cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(dev, on ? "powerOnSequence" : "powerOffSequence")) {
+        const char *c = str_of(st, "command");
+        if (c && strcasecmp(c, name) == 0) return 1;
+    }
+    return 0;
+}
+
+/* The power class of a step's command on its device src: by its id, else its name; a command that
+ * is in both power sequences is a toggle (orchestrator_queue.c cmd_is_power). NULL: no power. */
+static const char *step_power_class(const cJSON *st, const cJSON *src) {
+    const char *name = str_of(st, "command"), *cid = str_of(st, "commandId");
+    if (!name) return NULL;
+    const cJSON *c, *found = NULL;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src, "commands")) {
+        const char *id = str_of(c, "id"), *n = str_of(c, "name");
+        if (cid && id && strcmp(cid, id) == 0) {
+            found = c;
+            break;
+        }
+        if (!found && n && strcasecmp(n, name) == 0) found = c;
+    }
+    const char *pc = found ? power_class(found) : NULL;
+    if (!pc && in_power_seq(src, name, 1) && in_power_seq(src, name, 0)) pc = "power_toggle";
+    return pc;
+}
+
+/* 1 when the source is powered on or off with a toggle */
+static int powered_by_toggle(const cJSON *src) {
+    for (int on = 1; on >= 0; on--) {
+        if (seq_len(src, on) == 0) {
+            const cJSON *c = power_cmd(src, on);
+            if (c && strcmp(power_class(c), "power_toggle") == 0) return 1;
+            continue;
+        }
+        const cJSON *st;
+        cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(src, on ? "powerOnSequence" : "powerOffSequence")) {
+            const char *pc = step_power_class(st, src);
+            if (pc && strcmp(pc, "power_toggle") == 0) return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_switched(const cJSON *st) {
+    const char *ty = str_of(st, "type"), *cmd = str_of(st, "command");
+    return (ty && (strcasecmp(ty, "Switched") == 0 || strcasecmp(ty, "ActivitySwitched") == 0)) ||
+           (cmd && strcasecmp(cmd, "Switched") == 0);
+}
+
+static int in_list(const cJSON *list, const char *id) {
+    const cJSON *e;
+    cJSON_ArrayForEach(e, list) {
+        char have[64];
+        id_text(e, have, sizeof(have));
+        if (strcmp(have, id) == 0) return 1;
+    }
+    return 0;
+}
+
+int device_combine_add_power(cJSON *act, const cJSON *devices, const cJSON *remap) {
+    const cJSON *used = cJSON_GetObjectItemCaseSensitive(act, "deviceIds");
+    int changed = 0;
+    for (int on = 1; on >= 0; on--) {
+        cJSON *seq = cJSON_GetObjectItemCaseSensitive(act, on ? "startSequence" : "stopSequence");
+        cJSON *add = cJSON_CreateArray();
+        int powered = 0;
+        double warm = 0;
+        const cJSON *e;
+        cJSON_ArrayForEach(e, remap) {
+            const cJSON *src = find_device(devices, e->string);
+            const char *want = on ? "power_on" : "power_off";
+            int own = 0;
+            const cJSON *st;
+            cJSON_ArrayForEach(st, seq) {
+                char id[64];
+                id_text(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), id, sizeof(id));
+                const char *pc = strcmp(id, e->string) == 0 ? step_power_class(st, src) : NULL;
+                if (pc && (strcmp(pc, want) == 0 || strcmp(pc, "power_toggle") == 0)) own = 1;
+            }
+            powered |= own;
+            if (own || !src || always_on(src) || !in_list(used, e->string)) continue;
+            power_steps(add, src, e->string, on);
+            const cJSON *d = cJSON_GetObjectItemCaseSensitive(src, "powerOnDelay");
+            if (cJSON_IsNumber(d) && d->valuedouble > warm) warm = d->valuedouble;
+        }
+        if (powered && cJSON_GetArraySize(add) > 0) {
+            /* where the engine had them: before the start sequence with their warm-up, after the
+             * stop sequence (its tail is what follows the Switched step) */
+            int at = 0;
+            if (on && warm > 0) {
+                cJSON *d = cJSON_CreateObject();
+                cJSON_AddStringToObject(d, "type", "Delay");
+                cJSON_AddNumberToObject(d, "delay", warm);
+                cJSON_AddItemToArray(add, d);
+            }
+            if (!on) {
+                const cJSON *st;
+                cJSON_ArrayForEach(st, seq) {
+                    if (is_switched(st)) break;
+                    at++;
+                }
+            }
+            while (add->child) {
+                cJSON *st = cJSON_DetachItemFromArray(add, 0);
+                if (at < cJSON_GetArraySize(seq)) cJSON_InsertItemInArray(seq, at, st);
+                else cJSON_AddItemToArray(seq, st);
+                at++;
+            }
+            changed++;
+        }
+        cJSON_Delete(add);
+    }
+    return changed;
 }
 
 /* The new device's power: on and off by each source that is not always on, one after the other
@@ -310,8 +432,16 @@ static const char *single_plugin(const cJSON *dev) {
     return cJSON_IsObject(pl) && cJSON_GetArraySize(pl) == 1 && pl->child->string ? pl->child->string : NULL;
 }
 
-/* 1 when one of dev's inputs selects it by this command name */
+/* The keys of inputSwitching that name a command */
+static const char *const MENU_KEYS[] = { "open", "next", "previous", "confirm" };
+
+/* 1 when one of dev's inputs, or its input menu, selects by this command name */
 static int names_an_input(const cJSON *dev, const char *cmd) {
+    const cJSON *sw = cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching");
+    for (size_t k = 0; k < sizeof(MENU_KEYS) / sizeof(MENU_KEYS[0]); k++) {
+        const char *c = str_of(sw, MENU_KEYS[k]);
+        if (c && strcasecmp(c, cmd) == 0) return 1;
+    }
     const cJSON *in;
     cJSON_ArrayForEach(in, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
         const char *c = str_of(in, "command");
@@ -335,45 +465,49 @@ static const char *dev_label(const cJSON *dev, const char *id) {
     return str_of(dev, "name") ? str_of(dev, "name") : id;
 }
 
-/* The source whose number keys an activity uses (numpadDevice): -1 when none, -2 (err) when two */
-static int numpad_source(const cJSON *activities, char ids[][64], cJSON *const *src, int n, char *err,
+/* The source whose number keys an activity uses: "numpadDevice" anywhere in maps (an activity's
+ * entry of a remote map, or the fallback's; one with numpadDisabled does not count). *found: -1 none
+ * yet. -1 with err when it is a second one. */
+static int numpad_source(const cJSON *maps, char ids[][64], cJSON *const *src, int n, int *found, char *err,
                          size_t err_sz) {
-    int found = -1;
-    const cJSON *list = cJSON_IsArray(activities) ? activities : cJSON_GetObjectItemCaseSensitive(activities, "activities");
-    const cJSON *a;
-    cJSON_ArrayForEach(a, list) {
-        char id[64];
-        id_text(cJSON_GetObjectItemCaseSensitive(a, "numpadDevice"), id, sizeof(id));
-        for (int i = 0; id[0] && i < n; i++) {
-            if (strcmp(ids[i], id) != 0 || found == i) continue;
-            if (found >= 0) {
-                snprintf(err, err_sz, "activities use the number keys of %.40s and of %.40s: after the combine one "
-                         "device answers them", dev_label(src[found], ids[found]), dev_label(src[i], ids[i]));
-                return -2;
-            }
-            found = i;
+    char id[64];
+    id_text(cJSON_GetObjectItemCaseSensitive(maps, "numpadDevice"), id, sizeof(id));
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(maps, "numpadDisabled"))) id[0] = '\0';
+    for (int i = 0; id[0] && i < n; i++) {
+        if (strcmp(ids[i], id) != 0 || *found == i) continue;
+        if (*found >= 0) {
+            snprintf(err, err_sz, "activities use the number keys of %.40s and of %.40s: after the combine one "
+                     "device answers them", dev_label(src[*found], ids[*found]), dev_label(src[i], ids[i]));
+            return -1;
         }
+        *found = i;
     }
-    return found;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, maps) {
+        if ((cJSON_IsObject(c) || cJSON_IsArray(c)) && numpad_source(c, ids, src, n, found, err, err_sz) != 0) return -1;
+    }
+    return 0;
 }
 
-/* The new device's inputs: the sources' lists one after the other, the one with an input menu
- * first (its menu positions stay) with its inputSwitching; each command follows the remap of its
+/* The new device's inputs: the sources' lists one after the other. A source with an input menu brings
+ * its inputSwitching, and is the only one with inputs: a menu walk counts the places of the list, and
+ * loses its own when another input is selected. Each command, also the menu's, follows the remap of its
  * source, and a name another source had already gets the device's name after it. *inputs: per
  * source id, each old input name -> {"name", "command"} (device_combine_move_inputs). -1 with err
- * when two sources pick inputs through a menu, or the list would pass DEVICE_INPUTS_MAX. */
+ * when a source with a menu is not the only one with inputs, or the list would pass DEVICE_INPUTS_MAX. */
 static int combine_inputs(cJSON *out, cJSON *const *src, char ids[][64], int n, const cJSON *map, cJSON **inputs,
                           char *err, size_t err_sz) {
     int menu = -1, total = 0;
     for (int i = 0; i < n; i++) {
         total += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(src[i], "inputs"));
-        if (!has_menu_input(src[i])) continue;
-        if (menu >= 0) {
-            snprintf(err, err_sz, "%.40s and %.40s both pick inputs through a menu: a device has one input menu",
-                     dev_label(src[menu], ids[menu]), dev_label(src[i], ids[i]));
-            return -1;
-        }
-        menu = i;
+        if (menu < 0 && has_menu_input(src[i])) menu = i;
+    }
+    for (int i = 0; menu >= 0 && i < n; i++) {
+        if (i == menu || cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(src[i], "inputs")) == 0) continue;
+        snprintf(err, err_sz, "%.40s picks its inputs through a menu, and %.40s has inputs too: one menu cannot hold "
+                 "both lists. Remove the inputs of one of them first", dev_label(src[menu], ids[menu]),
+                 dev_label(src[i], ids[i]));
+        return -1;
     }
     if (total > DEVICE_INPUTS_MAX) {
         snprintf(err, err_sz, "the devices have %d inputs together: a device has at most %d", total, DEVICE_INPUTS_MAX);
@@ -383,6 +517,11 @@ static int combine_inputs(cJSON *out, cJSON *const *src, char ids[][64], int n, 
         cJSON_DeleteItemFromObjectCaseSensitive(out, "inputSwitching");
         cJSON_AddItemToObject(out, "inputSwitching",
                               cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(src[menu], "inputSwitching"), 1));
+    }
+    cJSON *sw = cJSON_GetObjectItemCaseSensitive(out, "inputSwitching");
+    for (size_t k = 0; k < sizeof(MENU_KEYS) / sizeof(MENU_KEYS[0]); k++) {
+        const cJSON *e = resolve(cJSON_GetObjectItemCaseSensitive(map, ids[menu > 0 ? menu : 0]), sw, MENU_KEYS[k]);
+        if (e) set_str(sw, MENU_KEYS[k], str_of(e, "to"));
     }
     cJSON_DeleteItemFromObjectCaseSensitive(out, "inputs");
     cJSON *list = cJSON_CreateArray();
@@ -429,7 +568,7 @@ static int combine_inputs(cJSON *out, cJSON *const *src, char ids[][64], int n, 
     return 0;
 }
 
-cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *activities, const char *new_id,
+cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *maps, const char *new_id,
                             const char *name, int (*single_tr)(const cJSON *dev), cJSON **remap, cJSON **inputs,
                             char *err, size_t err_sz) {
     *remap = NULL;
@@ -543,6 +682,16 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJ
         }
         mask |= m;
     }
+    /* the first source's state is the new device's: it says nothing about another one's toggle,
+     * which the engine would leave out when that state is on already */
+    const char *state = str_of(src[0], "stateSource");
+    for (int i = 1; state && state[0] && strcmp(state, "assumed") != 0 && i < n; i++) {
+        if (always_on(src[i]) || !powered_by_toggle(src[i])) continue;
+        snprintf(err, err_sz, "%.40s has only a power toggle, and the state of %.40s would decide whether it is sent: "
+                 "turn that device's state source off first", dev_label(src[i], ids[i]), dev_label(src[0], ids[0]));
+        cJSON_Delete(plugins);
+        goto fail;
+    }
     combine_power(out, src, ids, n);
     if (cJSON_GetArraySize(plugins) > 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(out, "plugins");
@@ -556,8 +705,8 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJ
      * selects keeps its name on no other transport either (an input names a command by name only),
      * and the source whose number keys an activity uses keeps its names (the keys find commands by
      * name on the activity's numpadDevice). */
-    int np = numpad_source(activities, ids, src, n, err, err_sz);
-    if (np == -2) goto fail;
+    int np = -1;
+    if (numpad_source(maps, ids, src, n, &np, err, err_sz) != 0) goto fail;
     cJSON *cmds = cJSON_AddArrayToObject(out, "commands");
     map = cJSON_CreateObject();
     cJSON *slots = cJSON_CreateObject();    /* slot key -> 1 */
@@ -768,21 +917,22 @@ int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id) 
     return tree ? rewrite_node(tree, remap, new_id) : 0;
 }
 
-int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id, char *err, size_t err_sz) {
+int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id) {
     cJSON *targets = cJSON_GetObjectItemCaseSensitive(act, "inputTargets");
     if (!cJSON_IsObject(targets)) return 0;
     int changed = 0;
     char kept[DEVICE_INPUT_NAME_MAX + 1] = "";
     int have_kept = 0;
     const cJSON *src;
-    /* inputs lists the source with the input menu first: its target stays one */
     cJSON_ArrayForEach(src, inputs) {
         cJSON *t = cJSON_GetObjectItemCaseSensitive(targets, src->string);
         if (!cJSON_IsString(t)) continue;
         const cJSON *e = cJSON_GetObjectItemCaseSensitive(src, t->valuestring);
-        const char *nm = e ? str_of(e, "name") : t->valuestring;
-        const char *cmd = e ? str_of(e, "command") : NULL;
-        if (!have_kept) {
+        const char *nm = str_of(e, "name");
+        const char *cmd = str_of(e, "command");
+        if (!nm) {
+            /* an input its device no longer has: nothing to move */
+        } else if (!have_kept) {
             utf8_copy(kept, sizeof(kept), nm);
             have_kept = 1;
         } else if (cmd) {
@@ -800,17 +950,11 @@ int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_
             int at = 0, where = -1;
             const cJSON *x;
             cJSON_ArrayForEach(x, seq) {
-                const char *ty = str_of(x, "type");
-                if (where < 0 && ty && strcasecmp(ty, "Switched") == 0) where = at;
+                if (where < 0 && is_switched(x)) where = at;
                 at++;
             }
             if (where >= 0) cJSON_InsertItemInArray(seq, where, st);
             else cJSON_AddItemToArray(seq, st);
-        } else {
-            const char *an = str_of(act, "name");
-            snprintf(err, err_sz, "activity %.40s picks inputs on two of the devices, and %.40s only through its menu",
-                     an ? an : "?", t->valuestring);
-            return -1;
         }
         cJSON_DeleteItemFromObjectCaseSensitive(targets, src->string);
         changed++;

@@ -19,17 +19,18 @@
 void device_combined_convert(cJSON *dev, int old_tr);
 
 /* The new device from the sources (ids, in order: the first one's settings lead), with id new_id
- * and name. activities (the list, or NULL): the source whose number keys an activity uses keeps
- * its command names. single_tr gives the DEV_TR_* of a device that is not combined (the sender's
+ * and name. maps (an array of the remote maps, or NULL): the source whose number keys an activity
+ * uses there (numpadDevice) keeps its command names. single_tr gives the DEV_TR_* of a device that is not combined (the sender's
  * choice). *remap gets what the rewrite needs: per source id, each command's old and new name and
  * id. *inputs: per source id, each old input name -> {"name", "command"} on the new device
  * (device_combine_move_inputs). The new device powers each source that is not always on by its
  * own sequence or power command, one after the other. NULL with err when the sources cannot be
  * combined: fewer than 2 or more than COMBINE_SOURCES_MAX, one twice, one missing, a Home
  * Assistant device, two that need the one connection a device has of a kind (Bluetooth, HTTP,
- * TCP, MQTT, or the same plugin), two with an input menu, more than DEVICE_INPUTS_MAX inputs, or
+ * TCP, MQTT, or the same plugin), one with an input menu and another with inputs, more than
+ * DEVICE_INPUTS_MAX inputs, a first one with a state source and another with a power toggle, or
  * activities that use the number keys of two of them. */
-cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *activities, const char *new_id,
+cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *maps, const char *new_id,
                             const char *name, int (*single_tr)(const cJSON *dev), cJSON **remap, cJSON **inputs,
                             char *err, size_t err_sz);
 
@@ -43,11 +44,17 @@ cJSON *device_combine_renamed(const cJSON *remap);
  * references changed. */
 int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id);
 
-/* An activity's inputTargets (device ids as keys) moved to new_id: one target stays, the input
- * menu's source first (inputs as device_combine_build made it); another source's input with a
- * command becomes a start step before the Switched marker. Returns how many targets moved, or -1
- * with err when a second one could only be picked through a menu. */
-int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id, char *err, size_t err_sz);
+/* Before the rewrite: the engine leaves a device's own power out when the activity's start or stop
+ * sequence powers it, and after the combine that is so for every source. So where a sequence powers
+ * one source, the power steps of the other sources the activity uses (deviceIds, not always on)
+ * that it does not power go into it: at the start first, with their warm-up; at the stop last, before
+ * a Switched step. devices: the list with the sources. Returns how many sequences changed. */
+int device_combine_add_power(cJSON *act, const cJSON *devices, const cJSON *remap);
+
+/* An activity's inputTargets (device ids as keys) moved to new_id: the first source's target stays
+ * one (inputs as device_combine_build made it); another source's becomes a start step before the
+ * Switched marker; one that names an input its device no longer has goes. Returns how many changed. */
+int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id);
 
 /* A remote map (remote_slot<N>_map.json, bt_remote_map.json): the references as above, the
  * sources' own pages ("devices"/<id>) merged into one for new_id (the first source's key wins),

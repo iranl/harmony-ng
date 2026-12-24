@@ -32,6 +32,7 @@
  * back what the steps before it wrote. */
 
 #define MAP_FILES 8
+#define REMOTE_SLOTS_IN_MAPS 6   /* the first ones: remote_slot1 to 6 */
 static const char *const k_map_files[MAP_FILES] = {
     "remote_slot1_map.json", "remote_slot2_map.json", "remote_slot3_map.json", "remote_slot4_map.json",
     "remote_slot5_map.json", "remote_slot6_map.json", "bt_remote_map.json", "web_remote_layouts.json",
@@ -118,6 +119,19 @@ static int maps_prepare(struct map_change *m, const cJSON *remap, const char *ne
         }
     }
     return 0;
+}
+
+/* The remotes' own maps as they are, for the number pads they name; one that cannot be read is left
+ * out here (maps_prepare() refuses it). The caller frees it. */
+static cJSON *slot_maps(void) {
+    cJSON *all = cJSON_CreateArray();
+    for (int i = 0; i < REMOTE_SLOTS_IN_MAPS; i++) {
+        char *txt = read_file_text_alloc(config_store_path(k_map_files[i]), 512 * 1024, NULL);
+        cJSON *j = txt ? cJSON_Parse(txt) : NULL;
+        if (j) cJSON_AddItemToArray(all, j);
+        free(txt);
+    }
+    return all;
 }
 
 static void maps_free(struct map_change *m) {
@@ -264,7 +278,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     int code = 200;
     cJSON *resp = NULL, *remap = NULL, *inputs = NULL, *dev = NULL, *acts = NULL, *devs_root = NULL;
     cJSON *after_root = NULL, *acts_before = NULL;
-    int n_acts = 0, n_devs = 0, n_steps = 0, rc = 0;
+    int n_acts = 0, n_devs = 0, n_steps = 0, n_power = 0, rc = 0;
     struct map_change maps[MAP_FILES];
     memset(maps, 0, sizeof(maps));
     char new_id[16];
@@ -284,8 +298,10 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     }
     free_device_id(devs, new_id, sizeof(new_id));
     const cJSON *act_list = cJSON_IsArray(acts) ? acts : cJSON_GetObjectItemCaseSensitive(acts, "activities");
-    dev = device_combine_build(devs, sources, act_list, new_id, jname->valuestring, device_single_transport, &remap,
+    cJSON *slots = slot_maps();
+    dev = device_combine_build(devs, sources, slots, new_id, jname->valuestring, device_single_transport, &remap,
                                &inputs, err, sizeof(err));
+    cJSON_Delete(slots);
     if (!dev) {
         code = 400;
         goto done;
@@ -298,12 +314,10 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     {
         cJSON *a;
         cJSON_ArrayForEach(a, (cJSON *)act_list) {
+            int powered = device_combine_add_power(a, devs, remap) > 0;
             int before = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
-            int moved = device_combine_move_inputs(a, inputs, new_id, err, sizeof(err));
-            if (moved < 0) {
-                code = 400;
-                goto done;
-            }
+            int moved = device_combine_move_inputs(a, inputs, new_id);
+            n_power += powered;
             n_steps += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) - before;
             n_acts += (device_combine_rewrite(a, remap, new_id) > 0 || moved > 0);
         }
@@ -331,6 +345,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     cJSON_AddItemToObject(resp, "renamed", device_combine_renamed(remap));
     cJSON_AddItemToObject(resp, "inputs", inputs_renamed(inputs));
     cJSON_AddNumberToObject(resp, "inputSteps", n_steps);
+    cJSON_AddNumberToObject(resp, "powerSteps", n_power);
     cJSON_AddNumberToObject(resp, "activities", n_acts);
     cJSON_AddNumberToObject(resp, "devices", n_devs);
     cJSON *mo = cJSON_AddArrayToObject(resp, "maps");
