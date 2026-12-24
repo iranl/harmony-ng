@@ -1097,7 +1097,7 @@ const nl: Catalog = {
     open: 'Zenders importeren',
     title: 'Zenders importeren',
     message:
-      'Plak een zenderlijst of kies een bestand. Elke zender wordt een favoriet die zijn nummer verstuurt: een reeks “Channel <nummer>” van het apparaat, meteen op de Hub opgeslagen.',
+      'Plak een zenderlijst of kies een bestand. Elke zender wordt een favoriet die zijn nummer verstuurt: een reeks “Channel <nummer>” van het apparaat, meteen op de Hub opgeslagen. De favorieten zelf gaan naar de Hub met “Opslaan op de Hub”.',
     list: 'Zenderlijst',
     list_hint:
       'Eén zender per regel: nummer, naam en eventueel een pictogram-id (komma, puntkomma of tab ertussen). M3U-playlists met tvg-chno werken ook.',

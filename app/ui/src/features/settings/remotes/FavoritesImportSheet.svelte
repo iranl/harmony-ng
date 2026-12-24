@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import FormSheet from '../../../lib/components/FormSheet.svelte';
   import RadioGroup from '../../../lib/components/RadioGroup.svelte';
@@ -117,6 +118,11 @@
     onclose();
   }
 
+  // leaving the page (Back) also ends the import, as the sheet's own close does
+  onDestroy(() => {
+    closed = true;
+  });
+
   /** The Hub's icon of a line, when its third field names one the Hub has. */
   const lineIcon = (line: { icon?: string }) => knownIcon(line.icon, hubIcons);
 
@@ -210,7 +216,10 @@
       if (closed) break;
       const item = matches.get(line.line);
       if (!item) continue;
-      const name = customIconName(line.label) || customIconName(item.id);
+      // a name with letters outside a-z would turn them all into "_": two channels could share
+      // one file, so such a name takes the catalog id
+      const plain = /^[\x20-\x7e]+$/.test(line.label) ? customIconName(line.label) : '';
+      const name = plain || customIconName(item.id);
       const file = customIconFile(name);
       if (stored.has(file)) {
         files.set(line.line, file);

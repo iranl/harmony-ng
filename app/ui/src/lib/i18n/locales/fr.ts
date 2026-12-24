@@ -1105,7 +1105,7 @@ const fr: Catalog = {
     open: 'Importer des chaînes',
     title: 'Importer des chaînes',
     message:
-      'Collez une liste de chaînes ou choisissez un fichier. Chaque chaîne devient un favori qui envoie son numéro : une séquence « Channel <numéro> » de l’appareil, enregistrée tout de suite sur le Hub.',
+      'Collez une liste de chaînes ou choisissez un fichier. Chaque chaîne devient un favori qui envoie son numéro : une séquence « Channel <numéro> » de l’appareil, enregistrée tout de suite sur le Hub. Les favoris eux-mêmes vont sur le Hub avec « Enregistrer sur le Hub ».',
     list: 'Liste de chaînes',
     list_hint:
       'Une chaîne par ligne : numéro, nom et éventuellement un id d’icône (virgule, point-virgule ou tabulation entre). Les listes M3U avec tvg-chno marchent aussi.',

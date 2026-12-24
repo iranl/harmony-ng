@@ -1091,7 +1091,7 @@ const es: Catalog = {
     open: 'Importar canales',
     title: 'Importar canales',
     message:
-      'Pega una lista de canales o elige un archivo. Cada canal se convierte en un favorito que envía su número: una secuencia «Channel <número>» del dispositivo, guardada en el Hub enseguida.',
+      'Pega una lista de canales o elige un archivo. Cada canal se convierte en un favorito que envía su número: una secuencia «Channel <número>» del dispositivo, guardada en el Hub enseguida. Los favoritos en sí llegan al Hub con «Guardar en el Hub».',
     list: 'Lista de canales',
     list_hint:
       'Un canal por línea: número, nombre y opcionalmente un id de icono (coma, punto y coma o tabulador entre ellos). Las listas M3U con tvg-chno también sirven.',

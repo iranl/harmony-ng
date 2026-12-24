@@ -27,6 +27,27 @@ const digitCommands: DeviceCommand[] = Array.from({ length: 10 }, (_, d) => ({
 const enterCommand: DeviceCommand = { name: 'Enter', id: 'ent' };
 
 describe('parseChannelList', () => {
+  it('decides name,number once for the whole list', () => {
+    expect(
+      parseChannelList('BBC One,101\nChannel 4,104\nChannel 5,105').map((l) => [
+        l.channel,
+        l.label,
+      ]),
+    ).toEqual([
+      ['101', 'BBC One'],
+      ['104', 'Channel 4'],
+      ['105', 'Channel 5'],
+    ]);
+  });
+
+  it('takes only the first line as a header', () => {
+    expect(parseChannelList('BBC One\nITV\n101,One').map((l) => l.label)).toEqual([
+      'BBC One',
+      'ITV',
+      'One',
+    ]);
+  });
+
   it('reads number, name and icon in any separator, and skips a header and comments', () => {
     expect(parseChannelList('Number,Name\n101,BBC One,bbc_one\n# comment\n\n102,"ITV"')).toEqual([
       { line: 2, channel: '101', label: 'BBC One', icon: 'bbc_one' },

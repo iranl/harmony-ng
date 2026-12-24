@@ -130,8 +130,9 @@ function readM3u(lines: readonly string[]): ChannelLine[] {
 /**
  * The channels of a pasted list or file: an M3U playlist, or one channel a line as
  * `number,name[,icon]` (a comma, semicolon, tab or bar between, the same in the whole list; a
- * field in quotes may hold it), or `name,number` when the first field holds no number. Empty
- * lines, `#` comments and a header line are skipped.
+ * field in quotes may hold it), or `name,number` when the second column holds a number on more
+ * lines than the first (decided once for the whole list: "Channel 4,104" is 104). Empty lines,
+ * `#` comments and a header as the first line are skipped.
  */
 export function parseChannelList(text: string): ChannelLine[] {
   const lines = text
@@ -140,16 +141,28 @@ export function parseChannelList(text: string): ChannelLine[] {
     .map((line) => line.trim());
   if (lines.some((line) => /^#EXTM3U/i.test(line))) return readM3u(lines);
   const separator = listSeparator(lines);
-  const out: ChannelLine[] = [];
-  lines.forEach((text, index) => {
-    if (!text || text.startsWith('#')) return;
-    const fields = splitFields(text, separator);
-    let channel = channelOf(fields[0] ?? '');
-    let label = fields[1] ?? '';
+  const rows = lines
+    .map((text, index) => ({ line: index + 1, fields: splitFields(text, separator) }))
+    .filter((_, index) => lines[index] && !lines[index]!.startsWith('#'));
+  // A header ("Number,Name") is the first line, has no number and is not reported
+  const first = rows[0]?.fields ?? [];
+  if (
+    !first.some((field) => channelOf(field)) &&
+    /^[a-z #._-]+$/i.test(first.join('')) &&
+    first.length > 1
+  )
+    rows.shift();
+  const numbered = (column: number) =>
+    rows.filter((row) => row.fields.length > 1 && channelOf(row.fields[column] ?? '')).length;
+  const nameFirst = numbered(1) > numbered(0);
+  return rows.map(({ line, fields }) => {
+    let channel = channelOf(fields[nameFirst ? 1 : 0] ?? '');
+    let label = fields[nameFirst ? 0 : 1] ?? '';
     const iconField = fields[2] ?? '';
-    if (!channel && fields.length > 1 && channelOf(fields[1] ?? '')) {
-      channel = channelOf(fields[1] ?? '');
-      label = fields[0] ?? '';
+    if (!channel && fields.length > 1 && channelOf(fields[nameFirst ? 0 : 1] ?? '')) {
+      // a line in the other order than the list's
+      channel = channelOf(fields[nameFirst ? 0 : 1] ?? '');
+      label = fields[nameFirst ? 1 : 0] ?? '';
     } else if (!channel && fields.length === 1) {
       // "101 BBC One": the number, a space, the name
       const spaced = /^(\d+)\s+(.+)$/.exec(fields[0] ?? '');
@@ -157,16 +170,13 @@ export function parseChannelList(text: string): ChannelLine[] {
     }
     // A line without a number shows its first field
     if (!channel) label = (fields[0] ?? '') || label;
-    // A header ("Number,Name") has no number and is not reported
-    if (!channel && out.length === 0 && /^[a-z #._-]+$/i.test(fields.join(''))) return;
-    out.push({
-      line: index + 1,
+    return {
+      line,
       channel,
       label: cut(label || channel),
       ...(iconField && ICON_ID.test(iconField) && { icon: iconField }),
-    });
+    };
   });
-  return out;
 }
 
 /**

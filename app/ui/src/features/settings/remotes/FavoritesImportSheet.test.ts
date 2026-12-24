@@ -52,7 +52,7 @@ function setup(
   const iconPng = vi.fn(async (item: OnlineIconItem) => `data:image/png;base64,${item.id}`);
   const onimport = vi.fn();
   const onclose = vi.fn();
-  render(FavoritesImportSheet, {
+  const { unmount } = render(FavoritesImportSheet, {
     props: {
       devices,
       deviceId,
@@ -64,7 +64,7 @@ function setup(
       onclose,
     },
   });
-  return { http, onimport, onclose, loadCatalog, iconPng };
+  return { http, onimport, onclose, loadCatalog, iconPng, unmount };
 }
 
 beforeEach(() => setLocale('en'));
@@ -197,6 +197,25 @@ describe('FavoritesImportSheet', () => {
     expect(http.post).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onclose).toHaveBeenCalled();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(onimport).not.toHaveBeenCalled();
+  });
+
+  it('stops when the page is left while it saves (Back)', async () => {
+    const user = userEvent.setup();
+    const { http, onimport, unmount } = setup();
+    let release: () => void = () => {};
+    http.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: true, commandId: 'first' });
+        }),
+    );
+    await user.type(screen.getByLabelText('Channel list'), '5,Five{enter}6,Six');
+    await user.click(screen.getByRole('button', { name: 'Import 2 channels' }));
+    unmount();
     release();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(http.post).toHaveBeenCalledTimes(1);

@@ -1090,7 +1090,7 @@ const nb: Catalog = {
     open: 'Importer kanaler',
     title: 'Importer kanaler',
     message:
-      'Lim inn en kanalliste eller velg en fil. Hver kanal blir en favoritt som sender nummeret sitt: en sekvens «Channel <nummer>» på enheten, lagret på huben med en gang.',
+      'Lim inn en kanalliste eller velg en fil. Hver kanal blir en favoritt som sender nummeret sitt: en sekvens «Channel <nummer>» på enheten, lagret på huben med en gang. Selve favorittene kommer til huben med «Lagre på huben».',
     list: 'Kanalliste',
     list_hint:
       'Én kanal per linje: nummer, navn og eventuelt en ikon-id (komma, semikolon eller tab mellom). M3U-spillelister med tvg-chno fungerer også.',

@@ -1093,7 +1093,7 @@ const it: Catalog = {
     open: 'Importa canali',
     title: 'Importa canali',
     message:
-      'Incolla un elenco di canali o scegli un file. Ogni canale diventa un preferito che invia il suo numero: una sequenza “Channel <numero>” del dispositivo, salvata subito sull’Hub.',
+      'Incolla un elenco di canali o scegli un file. Ogni canale diventa un preferito che invia il suo numero: una sequenza “Channel <numero>” del dispositivo, salvata subito sull’Hub. I preferiti vanno sull’Hub con “Salva sull’Hub”.',
     list: 'Elenco canali',
     list_hint:
       'Un canale per riga: numero, nome e facoltativamente un id icona (virgola, punto e virgola o tab in mezzo). Funzionano anche le playlist M3U con tvg-chno.',

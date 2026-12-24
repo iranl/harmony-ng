@@ -1085,7 +1085,7 @@ const en = {
     open: 'Import channels',
     title: 'Import channels',
     message:
-      'Paste a channel list or pick a file. Each channel becomes a favourite that sends its number: a sequence “Channel <number>” of the device, saved on the Hub at once.',
+      'Paste a channel list or pick a file. Each channel becomes a favourite that sends its number: a sequence “Channel <number>” of the device, saved on the Hub at once. The favourites themselves go to the Hub with “Save to the Hub”.',
     list: 'Channel list',
     list_hint:
       'One channel a line: number, name and optionally an icon id (comma, semicolon or tab between). M3U playlists with tvg-chno also work.',
