@@ -14,8 +14,9 @@ both (tools/stock_images.py, no extra programs needed) and:
   export    writes btstack_keys.tlv and the patch files to a folder instead (nothing on the Hub)
 
 A link key belongs to the pair of addresses: keys from another Hub's backup connect nothing. apply
-reads the Hub's address (hciconfig hci0) and takes only the keys of the backup's adapter of that
-address; when the address cannot be read it changes nothing unless --force is given.
+reads the address of the Hub's own chip (the adapter hciconfig lists on the UART; a USB adapter may
+be hci0) and takes only the keys of the backup's adapter of that address. When the address cannot be
+read it leaves the keys out unless --force is given, and still copies the patch files.
 
 What an imported host gets: its link key, and the keyboard page in bt_host_profiles. The stock Hub
 described its media keys under other report ids than Harmony-NG, and a host keeps the description
@@ -245,7 +246,11 @@ class Hub:
         self.base = backup_hub.get_ssh_cmd(host, key_path=key or backup_hub.find_default_ssh_key())
 
     def run(self, cmd: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(self.base + [cmd], capture_output=True, timeout=120)
+        """No answer in time is a lost link: exit 255, as ssh's own failure. The command may have run."""
+        try:
+            return subprocess.run(self.base + [cmd], capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(self.base + [cmd], 255, b"", b"the Hub did not answer in time")
 
     def text(self, cmd: str) -> str:
         r = self.run(cmd)
@@ -254,7 +259,10 @@ class Hub:
         return r.stdout.decode(errors="replace")
 
     def push(self, data: bytes, remote: str) -> None:
-        r = ssh_hostkeys.run_with_input(self.base + [f"cat > '{remote}'"], data, timeout=300)
+        try:
+            r = ssh_hostkeys.run_with_input(self.base + [f"cat > '{remote}'"], data, timeout=300)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"Error: copying to {remote}: the Hub stopped answering") from None
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.text(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
@@ -279,14 +287,15 @@ class Hub:
 
 
 def hub_bt_addr(hub: Hub) -> str:
-    """The address of the Hub's own Bluetooth chip (the adapter on Bus: UART; with a USB adapter
-    plugged in, hci0 may be that one), from hciconfig (stock and 6.18 have it); '' when unknown."""
+    """The address of the Hub's own Bluetooth chip (the adapter on Bus: UART, "Type: UART" before
+    BlueZ 4.62; with a USB adapter plugged in, hci0 may be that one), from hciconfig (stock and 6.18
+    have it); '' when unknown."""
     r = hub.run("hciconfig 2>/dev/null")
     if r.returncode != 0:
         return ""
     for block in re.split(r"\n(?=\S)", r.stdout.decode(errors="replace")):
         m = re.search(r"BD Address:\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", block)
-        if "Bus: UART" in block and m and m.group(1) != "00:00:00:00:00:00":
+        if re.search(r"\b(?:Bus|Type): UART\b", block) and m and m.group(1) != "00:00:00:00:00:00":
             return m.group(1).upper()
     return ""
 
@@ -398,7 +407,10 @@ def apply(stock: StockBluetooth, hub: Hub, dry_run: bool, force: bool = False,
             if profiles is not None:
                 hub.push(profiles, "/tmp/stock_bt_profiles")
         except SystemExit:
-            hub.run("rm -f /tmp/stock_bt_keys.tlv /tmp/stock_bt_profiles")   # the keys do not stay in /tmp
+            # the keys do not stay in /tmp
+            if hub.run("rm -f /tmp/stock_bt_keys.tlv /tmp/stock_bt_profiles").returncode != 0:
+                print("[!] The Hub does not answer: /tmp/stock_bt_keys.tlv may hold the link keys there until "
+                      "the Hub restarts.")
             raise
         # hub_btstack keeps the store in memory and rewrites it: stopped while the file changes,
         # started again by init.sh within seconds once the lock goes
