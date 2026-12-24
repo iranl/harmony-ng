@@ -2192,6 +2192,63 @@ int config_activity_problem(const cJSON *activity, char *why, size_t why_len) {
     return 0;
 }
 
+/* ---- the inputs that conditions name ---- */
+
+typedef struct {
+    const char *dev_id;
+    const cJSON *was, *now; /* the device before and after a save */
+    const char *list;       /* the steps looked at, and the place in them */
+    int at;
+    char *why;
+    size_t len;
+} dropped_t;
+
+static int has_input(const cJSON *dev, const char *name) {
+    const char *n = device_inputs_find(dev, name);
+    return n && strcmp(n, name) == 0;
+}
+
+/* cond_leaf_fn */
+static int leaf_input_dropped(const cJSON *leaf, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    char id[32];
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(leaf, "value"));
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
+    if (cond_is_of(leaf) != COND_IS_INPUT || !value || strcmp(id, k->dev_id) != 0 || !has_input(k->was, value) ||
+        has_input(k->now, value)) return 0;
+    snprintf(k->why, k->len, "inputs: \"%.63s\" is used by a condition, %s[%d]", value, k->list, k->at);
+    return 1;
+}
+
+/* step_list_fn */
+static int list_input_dropped(cJSON *steps, const char *name, void *user) {
+    dropped_t *k = (dropped_t *)user;
+    const cJSON *st;
+    k->list = name;
+    k->at = -1;
+    cJSON_ArrayForEach(st, steps) {
+        k->at++;
+        if (step_is_if(st) && cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_input_dropped, k)) return 1;
+    }
+    return 0;
+}
+
+int config_input_dropped(const cJSON *activities, const char *dev_id, const cJSON *was, const cJSON *now, char *why, size_t why_len) {
+    static const char *const seqs[] = {"startSequence", "stopSequence"};
+    dropped_t k = {.dev_id = dev_id, .was = was, .now = now, .why = why, .len = why_len};
+    const cJSON *a = NULL, *list = cJSON_IsArray(activities) ? activities : cJSON_GetObjectItemCaseSensitive(activities, "activities");
+    cJSON_ArrayForEach(a, list) {
+        for (int s = 0; s < 2; s++) {
+            if (!step_lists_each(cJSON_GetObjectItemCaseSensitive(a, seqs[s]), seqs[s], list_input_dropped, &k)) continue;
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "name"));
+            size_t n = strlen(why);
+            snprintf(why + n, why_len - n, " of activity \"%.60s\"", name ? name : "");
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The activity's Display Order; one without a number goes after all numbered ones */
 static double activity_order(const cJSON *a) {
     const cJSON *o = cJSON_IsObject(a) ? cJSON_GetObjectItemCaseSensitive(a, "order") : NULL;

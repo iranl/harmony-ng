@@ -524,12 +524,34 @@ static const cJSON *devices_find(const cJSON *root, const char *id) {
     return NULL;
 }
 
+/* The branch that each If step of act's start sequence took, by its place (0 for another step), as Help repeats
+ * it (docs/API.md 4.11); list (may be NULL) gets one entry per If step that ran */
+static void help_branches(const struct activity_inventory *inv, const struct activity_item *act,
+                          uint8_t took[MAX_ACTIVITY_STEPS], cJSON *list) {
+    memset(took, 0, MAX_ACTIVITY_STEPS);
+    for (int k = 0; k < act->start_count; k++) {
+        const struct activity_step *st = &act->start_steps[k];
+        if (!st->cond || (st->parent && took[st->parent - 1] != st->branch)) continue;
+        const step_cond_t *c = &inv->conds[st->cond - 1];
+        int kept = 0;
+        took[k] = (uint8_t)orch_branch_of(act->id, k + 1, c, &kept);
+        cJSON *o = list ? cJSON_CreateObject() : NULL;
+        if (!o) continue;
+        cJSON_AddItemToArray(list, o);
+        cJSON_AddNumberToObject(o, "step", k + 1);
+        cJSON_AddStringToObject(o, "deviceId", c->leaf[0].device_id);
+        cJSON_AddStringToObject(o, "branch", step_branch_name(took[k]));
+        cJSON_AddBoolToObject(o, "decided", kept);
+    }
+}
+
 /* The start-sequence step of act that selects an input of the device dev (its JSON object): the
- * last command step for the device whose command is the command of one of the device's inputs
+ * last command step for the device, not one in a branch that was not taken (took: help_branches()),
+ * whose command is the command of one of the device's inputs
  * (docs/API.md 3.2, device_inputs_view: for a HomeAssistant device its input select, the step's
  * value naming the option). name gets that input's name. NULL when the activity selects none. */
-static const struct activity_step *expected_input(const struct activity_item *act, const char *dev_id,
-                                                  const cJSON *dev, char *name, size_t len) {
+static const struct activity_step *expected_input(const struct activity_item *act, const uint8_t *took,
+                                                  const char *dev_id, const cJSON *dev, char *name, size_t len) {
     name[0] = '\0';
     cJSON *inputs = dev ? device_inputs_view(dev) : NULL;
     if (!inputs) return NULL;
@@ -538,7 +560,7 @@ static const struct activity_step *expected_input(const struct activity_item *ac
         const struct activity_step *st = &act->start_steps[k];
         if (strcmp(st->device_id, dev_id) != 0 || !st->command[0] || strcasecmp(st->type, "Delay") == 0 ||
             strcasecmp(st->type, "BTCommand") == 0 || strcasecmp(st->type, "Switched") == 0 ||
-            strcasecmp(st->type, "ActivitySwitched") == 0)
+            strcasecmp(st->type, "ActivitySwitched") == 0 || (st->parent && took[st->parent - 1] != st->branch))
             continue;
         const cJSON *e = NULL;
         cJSON_ArrayForEach(e, inputs) {
@@ -579,6 +601,11 @@ static struct activity_item *help_activity(struct activity_inventory *inv, char 
     return NULL;
 }
 
+static void help_inventory_free(struct activity_inventory *inv) {
+    free_activity_inventory(inv);
+    free(inv);
+}
+
 static void req_activity_id(const cJSON *req, char *act_id, size_t len) {
     act_id[0] = '\0';
     const cJSON *ja = req ? cJSON_GetObjectItemCaseSensitive(req, "activity") : NULL;
@@ -595,14 +622,14 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     int code = 200;
     struct activity_item *act = help_activity(inv, act_id, sizeof(act_id), out, &code);
     if (!act) {
-        free(inv);
+        help_inventory_free(inv);
         return code;
     }
     cJSON *resp = cJSON_CreateObject();
     cJSON *arr = resp ? cJSON_CreateArray() : NULL;
     if (!arr) {
         cJSON_Delete(resp);
-        free(inv);
+        help_inventory_free(inv);
         return 500;
     }
     cJSON_AddBoolToObject(resp, "ok", 1);
@@ -610,6 +637,9 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "name", act->name);
     cJSON_AddBoolToObject(resp, "running", strcmp(orch_get_current_activity(), act->id) == 0);
     cJSON_AddItemToObject(resp, "devices", arr);
+    uint8_t took[MAX_ACTIVITY_STEPS];
+    cJSON *branches = inv->cond_count ? cJSON_AddArrayToObject(resp, "branches") : NULL;
+    help_branches(inv, act, took, branches);
     /* the IR inventory once for every device's power kind, not once per device */
     struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
     int has_ir = ir_inv && load_ir_inventory(ir_inv) == 0;
@@ -654,7 +684,7 @@ int activity_help_list(const cJSON *req, cJSON **out) {
         else cJSON_AddNullToObject(p, "needed");
 
         char in_name[64];
-        const struct activity_step *ist = expected_input(act, id, dev, in_name, sizeof(in_name));
+        const struct activity_step *ist = expected_input(act, took, id, dev, in_name, sizeof(in_name));
         if (ist) {
             cJSON *in = cJSON_AddObjectToObject(d, "input");
             cJSON_AddStringToObject(in, "expected", in_name);
@@ -671,7 +701,7 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     config_store_release(&snap);
     if (has_ir) free_ir_inventory(ir_inv);
     free(ir_inv);
-    free(inv);
+    help_inventory_free(inv);
     *out = resp;
     return 200;
 }
@@ -709,18 +739,18 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
     int code = 200;
     struct activity_item *act = help_activity(inv, act_id, sizeof(act_id), out, &code);
     if (!act) {
-        free(inv);
+        help_inventory_free(inv);
         return code;
     }
     int in_act = 0;
     for (int i = 0; i < act->device_count && !in_act; i++) in_act = strcmp(act->device_ids[i], dev_id) == 0;
     if (!in_act) {
-        free(inv);
+        help_inventory_free(inv);
         *out = dp_error("Device is not in the running activity");
         return 404;
     }
     if (is_power) {
-        free(inv);
+        help_inventory_free(inv);
         /* the device's power-on steps as device-power sends them (4.4b), whatever the state says:
          * the user says the device is off */
         orch_device_power_info_t info;
@@ -735,21 +765,23 @@ int activity_help_fix(const cJSON *req, cJSON **out) {
     }
 
     /* input: the start sequence's step that selects the device's input, sent alone */
+    uint8_t took[MAX_ACTIVITY_STEPS];
+    help_branches(inv, act, took, NULL);
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
     const cJSON *dev = devices_find(root, dev_id);
     char in_name[64], dn[128];
     const char *jn = dev ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "name")) : NULL;
     snprintf(dn, sizeof(dn), "%s", jn ? jn : dev_id);
-    const struct activity_step *ist = expected_input(act, dev_id, dev, in_name, sizeof(in_name));
+    const struct activity_step *ist = expected_input(act, took, dev_id, dev, in_name, sizeof(in_name));
     config_store_release(&snap);
     if (!ist) {
-        free(inv);
+        help_inventory_free(inv);
         *out = dp_error("The activity selects no input of this device");
         return 404;
     }
     struct activity_step st = *ist;
-    free(inv);
+    help_inventory_free(inv);
     if (!dry_run && (orch_is_busy() || orch_is_sending())) {
         cJSON *e = dp_error("Busy: an activity switch, Help or a device-power job is sending commands");
         *out = e;

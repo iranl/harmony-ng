@@ -2740,6 +2740,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 cJSON_Delete(in_list);
+                /* a condition of an activity compares the device's input with a name of this list (4.6c) */
+                if (in_given && dev_existed && !bad_msg[0]) {
+                    cfg_snap_t *was_snap = NULL, *acts_snap = NULL;
+                    const cJSON *was = NULL, *was_list = cJSON_GetObjectItemCaseSensitive(config_store_devices_acquire(&was_snap), "devices");
+                    cJSON_ArrayForEach(was, was_list) if (names_device(cJSON_GetObjectItemCaseSensitive(was, "id"), dev_id)) break;
+                    config_input_dropped(config_store_activities_acquire(&acts_snap), dev_id, was, found_dev, bad_msg, sizeof(bad_msg));
+                    config_store_release(&acts_snap);
+                    config_store_release(&was_snap);
+                }
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");

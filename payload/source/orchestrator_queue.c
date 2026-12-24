@@ -1515,23 +1515,13 @@ static int check_leaf(const cJSON *leaf, void *user) {
     if_check_t *k = (if_check_t *)user;
     char id[32], host[32];
     const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(leaf, "value"));
-    int is = cond_is_of(leaf), has = 0, pos = 0;
-    unsigned revision = 0;
+    int is = cond_is_of(leaf);
     cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), id, sizeof(id));
     if (!inv_device(k->inv, id)) k->problem = "a condition names a device that does not exist";
     else if (is == COND_IS_LINK && !hw_device_bt_host(id, host, sizeof(host)))
         k->problem = "link_up needs a device with a Bluetooth host";
-    else if (is == COND_IS_INPUT) {
-        const cJSON *inputs = NULL, *e;
-        config_store_lock();
-        (void)config_input_profile(id, &revision, &pos, &inputs);
-        cJSON_ArrayForEach(e, inputs) {
-            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
-            has = has || (name && value && strcmp(name, value) == 0);
-        }
-        config_store_unlock();
-        if (!has) k->problem = "a condition names an input the device does not have";
-    }
+    else if (is == COND_IS_INPUT && !config_input_exists(id, value))
+        k->problem = "a condition names an input the device does not have";
     return k->problem != NULL;
 }
 

@@ -224,6 +224,33 @@ int main(void) {
           strcmp(st[1]->name, "Warmup") == 0 && st[1]->delay == 3000 && st[1]->warm_dev == 2,
           "a Home Assistant device is not on the remote (no Warmup, no index); one without ha.key is");
 
+    /* An If step (docs/API.md 4.6c) is one entry with its condition's device, cut on a character; its
+     * branches give none. The pause after it counts, and so does the Switched marker. */
+    write_file("/data/harmony/config/devices.json",
+               "{\"devices\": [{\"id\": \"1\", \"name\": \"TV\", \"isPowerAlwaysOn\": true, \"commands\": []},"
+               "{\"id\": \"2\", \"name\": \"Fernseher \\u00d6 links\", \"isPowerAlwaysOn\": true, \"commands\": []}]}");
+    write_file("/data/harmony/config/activities.json",
+               "{\"activities\": [{\"id\": \"40\", \"name\": \"Watch\", \"deviceIds\": [\"1\"], \"startSequence\": ["
+               "{\"command\": \"A\", \"delay\": 300},"
+               "{\"type\": \"If\", \"when\": {\"all\": [{\"deviceId\": \"1\", \"is\": \"on\"}, {\"deviceId\": \"2\", \"is\": \"on\"}]}, \"on_unknown\": \"else\","
+               " \"then\": [{\"command\": \"B\", \"delay\": 4000}, {\"command\": \"C\"}], \"else\": []},"
+               "{\"type\": \"Delay\", \"delay\": 100}, {\"command\": \"D\"}, {\"type\": \"Switched\"}, {\"command\": \"E\"}],"
+               "\"stopSequence\": [{\"type\": \"If\", \"when\": {\"not\": {\"deviceId\": 2, \"is\": \"on\"}}, \"on_unknown\": \"else\", \"then\": [], \"else\": [{\"command\": \"F\"}]},"
+               "{\"type\": \"If\", \"when\": {\"deviceId\": \"99\", \"is\": \"on\"}, \"on_unknown\": \"else\", \"then\": [], \"else\": [{\"command\": \"G\"}]}]}]}");
+    run_push();
+    n = start_steps(1, "40", st, 20);
+    CHECK(n == 4 && strcmp(st[0]->name, "A") == 0 && strcmp(st[1]->name, "TV") == 0 && st[1]->delay == 350 &&
+          strcmp(st[2]->name, "D") == 0 && strcmp(st[3]->name, "Switched") == 0 && st[1]->total == 4,
+          "an If step is one entry with its device's name, its branches give none");
+    int stops = 0, named = 1;
+    for (int i = 0; i < s_step_count[1]; i++) {
+        const step_t *s = &s_steps[1][i];
+        if (strcmp(s->act_id, "40") != 0 || !(s->step_idx & 0x80)) continue;
+        named = named && strcmp(s->name, stops == 0 ? "Fernseher " : "If") == 0;
+        stops++;
+    }
+    CHECK(stops == 2 && named, "in the stop sequence too: the name is cut on a character, a device the remote does not have is \"If\"");
+
     if (s_fail) {
         printf("[-] test_rf_push_steps: FAILED\n");
         return 1;

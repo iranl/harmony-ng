@@ -116,6 +116,16 @@ int config_input_position(const char *id, unsigned revision, int position) {
     return found;
 }
 
+/* The device has an input of exactly that name (of a Home Assistant device: an option of its input select) */
+int config_input_exists(const char *id, const char *name) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const char *n = root ? device_inputs_find(find_device_node(root, id), name) : NULL;
+    int has = n && strcmp(n, name) == 0;
+    config_store_release(&snap);
+    return has;
+}
+
 /* The Hub's estimate of the device's input moves to the entry of its "inputs" with this key (sr_input_key()),
  * 0: to unknown. Nothing for a device without inputs. */
 void config_input_note(const char *id, uint32_t key) {

@@ -14,6 +14,7 @@
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
+#include "step_condition.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,6 +287,30 @@ static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const cha
     char bounded[RF_BUTTON_LABEL_SIZE];
     rf_label_copy(bounded, sizeof(bounded), label);
     if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
+}
+
+#define RF_STEP_NAME_LEN 11 /* RF_MSG_STEP_LIST_CHUNK payload[14..24] */
+
+/* cond_leaf_fn: the device of the condition's first part */
+static int leaf_device(const cJSON *leaf, void *user) {
+    cond_device_id(cJSON_GetObjectItemCaseSensitive(leaf, "deviceId"), (char *)user, 32);
+    return 1;
+}
+
+/* The remote's step list has one entry for an If step, with the name of its condition's device, and none for
+ * the steps of its branches: which one runs is not known here. The If steps of a sequence (our copy of the
+ * file) become entries like a command's. */
+static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t name_size, int count) {
+    cJSON *st;
+    cJSON_ArrayForEach(st, seq) {
+        char id[32] = "", name[RF_STEP_NAME_LEN + 1] = "If";
+        if (!step_is_if(st)) continue;
+        cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_device, id);
+        for (int i = 0; i < count; i++)
+            if (strcmp(ids[i], id) == 0 && names[(size_t)i * name_size]) rf_label_copy(name, sizeof(name), &names[(size_t)i * name_size]);
+        cJSON_DeleteItemFromObject(st, "command");
+        cJSON_AddStringToObject(st, "command", name);
+    }
 }
 
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
@@ -1215,6 +1240,9 @@ static void *config_push_once(void *arg) {
 
                             /* startSequence -> Modern Harmony format */
                             cJSON *start_seq = cJSON_GetObjectItem(act_obj, "startSequence");
+                            if_steps_named(start_seq, dev_full_ids, devs[0].name, sizeof(devs[0]), dev_count);
+                            if_steps_named(cJSON_GetObjectItem(act_obj, "stopSequence"), dev_full_ids, devs[0].name,
+                                           sizeof(devs[0]), dev_count);
                             if (start_seq && cJSON_IsArray(start_seq)) {
                                 cJSON *sitem = NULL;
                                 cJSON_ArrayForEach(sitem, start_seq) {
@@ -1492,7 +1520,7 @@ static void *config_push_once(void *arg) {
             strncpy((char *)&payload[3], out[i].act_id, 9);
             payload[12] = (uint8_t)(out[i].delay_ms & 0xFF);
             payload[13] = (uint8_t)((out[i].delay_ms >> 8) & 0xFF);
-            strncpy((char *)&payload[14], out[i].name, 11);
+            strncpy((char *)&payload[14], out[i].name, RF_STEP_NAME_LEN);
             if (out[i].warm_dev) payload[21] = out[i].warm_dev; /* after "Warmup" and its NUL */
 
             rf_build_frame(&f, target_slot, RF_MSG_STEP_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 26);

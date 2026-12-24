@@ -47,6 +47,7 @@ const char *device_inputs_find(const cJSON *dev, const char *name) { (void)dev; 
 int sanitize_devices_json_changed(cJSON *root) { (void)root; return 0; }
 void sanitize_activities_json(cJSON *root) { (void)root; }
 int sanitize_activities_json_changed(cJSON *root) { (void)root; return 0; }
+int config_sequence_problem(const cJSON *s, const char *q, char *why, size_t n) { (void)s; (void)q; (void)why; (void)n; return 0; }
 void state_watch_notify_config_changed(const char *name) { (void)name; }
 char *read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len) {
     (void)path; (void)max_sz;
