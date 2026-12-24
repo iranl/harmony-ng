@@ -302,9 +302,10 @@ stock uses them). To bring it in after all, deploy with `--import-stock-setup` w
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
 
 **The stock setup after the switch to Linux 6.18**: the switch erases the stock files from the Hub, but its backup keeps the stock data partition (`backups/<hub>-<time>/data.bin`). `python tools/stock_config_import.py show <backup-dir>` lists the stock activities and devices in it. `python tools/stock_config_import.py apply <backup-dir> --hub <hub-ip>` migrates them as a deploy does and puts them on the Hub:
-- It replaces the Hub's devices, activities and remote maps. The Hub's `settings.json` stays.
-- It saves the Hub's configuration to the backups folder first (`<hub>-config-before-stock-import-<time>.tar.gz`), then restarts the Hub's services.
-- It refuses a Hub that has activities of its own unless you add `--replace`. `--dry-run` lists the files it would write and changes nothing.
+- It replaces the Hub's devices, activities and remote maps. It writes the maps the migration makes (it prints which map goes to which remote slot) and removes the Hub's other maps of slots 1 to 6, of the Elite and of the Bluetooth remote, which would name the old devices. The Hub's `settings.json` stays. The exported files hold no Wi-Fi passphrase: the stock setup has none.
+- It saves the Hub's configuration to the backups folder first (`<hub>-config-before-stock-import-<time>.tar.gz`, readable only by you), and keeps the migration's list of left-out stock commands there too (`migration_report_<hub>_<time>/`), as a deploy does.
+- It copies every file as `.new` first. Only when all copies arrived does it stop the Hub's services, move the files into place and start the services again, in one step: a copy that fails changes nothing. It prints the command that puts the saved configuration back.
+- It refuses a Hub that has devices or activities of its own (also a file it cannot read) unless you add `--replace`, and a backup whose migration gives no devices. A setup an earlier, unfinished import left is replaced without `--replace`. `--dry-run` lists the files it would write and remove, and changes nothing.
 - `export <backup-dir> --out <folder>` writes the migrated files to a folder instead.
 - The stock Bluetooth pairings are a separate step: `tools/stock_bt_import.py` (see "Bluetooth pairings of the stock Hub").
 

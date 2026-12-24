@@ -3,7 +3,7 @@
 
 A small JFFS2 data partition with /data/resources (a stock DeviceList.json and ActivityList.json)
 is built here (the builder of test_stock_bt_import.py); the migration is the real one. No network:
-the Hub of `apply` is a stand-in that keeps its files in a dict.
+the Hub of `apply` is a stand-in that runs the tool's commands with sh in a temporary folder.
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ import contextlib
 import io
 import json
 import pathlib
-import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 TESTS = pathlib.Path(__file__).resolve().parent
@@ -24,7 +24,7 @@ sys.path.insert(0, str(TESTS))
 
 import stock_bt_import as sbi  # noqa: E402
 import stock_config_import as sci  # noqa: E402
-from test_stock_bt_import import jffs2  # noqa: E402
+from test_stock_bt_import import ShHub, jffs2  # noqa: E402
 
 DEVICES = {"DevicesWithFeatures": [
     {"Device": {"Id-": "75563901", "Name": "Receiver", "Transport": 1},
@@ -35,50 +35,49 @@ ACTIVITIES = {"Activities": [
      "Roles": [{"__type": "VolumeActivityRole", "DeviceId-": "75563901", "PowerOnOrder": 1}]}]}
 
 
-def data_partition(with_setup: bool = True) -> bytes:
+def data_partition(with_setup: bool = True, devices: dict | None = None, activities: bool = True) -> bytes:
     nodes = [("dir", 1, 2, "data"), ("dir", 2, 3, "resources")]
     if with_setup:
-        nodes += [("file", 3, 4, "DeviceList.json", json.dumps(DEVICES).encode()),
-                  ("file", 3, 5, "ActivityList.json", json.dumps(ACTIVITIES).encode()),
-                  ("dir", 3, 6, "remote"), ("file", 6, 7, "notes.txt", b"kept")]
+        nodes += [("file", 3, 4, "DeviceList.json", json.dumps(devices or DEVICES).encode())]
+        if activities:
+            nodes += [("file", 3, 5, "ActivityList.json", json.dumps(ACTIVITIES).encode())]
+        nodes += [("dir", 3, 6, "remote"), ("file", 6, 7, "notes.txt", b"not read")]
     else:
         nodes += [("file", 3, 4, "other.txt", b"x")]
     return jffs2(nodes)
 
 
-class FakeHub(sbi.Hub):
-    def __init__(self, activities: int = 0):
-        self.host = "10.0.0.5"
-        self.files: dict[str, bytes] = {
-            f"{sci.HUB_CONFIG}/settings.json": b'{"hub_name": "Mine"}',
-            f"{sci.HUB_CONFIG}/activities.json": json.dumps(
-                {"activities": [{"id": str(i)} for i in range(activities)]}).encode()}
-        self.commands: list[str] = []
+class ConfigHub(ShHub):
+    """The stand-in Hub with a Harmony-NG setup: settings.json, an init.sh that logs its action."""
+
+    def __init__(self, root: pathlib.Path, activities: int = 0, devices: int = 0):
+        super().__init__(root)
+        self.host = "fe80::1"
+        config = self.path(sci.HUB_CONFIG)
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "settings.json").write_text('{"hub_name": "Mine"}')
+        (config / "activities.json").write_text(json.dumps({"activities": [{"id": str(i)} for i in range(activities)]}))
+        (config / "devices.json").write_text(json.dumps({"devices": [{"id": str(i)} for i in range(devices)]}))
+        init = self.path(f"{sci.HUB_DIR}/init.sh")
+        init.write_text(f'#!/bin/sh\necho "$1" >> "{root}/init.log"\n')
+        init.chmod(0o755)
 
     def run(self, cmd):
-        self.commands.append(cmd)
-        out = b""
-        if cmd.startswith(f"cat {sci.HUB_CONFIG}/activities.json"):
-            out = self.files.get(f"{sci.HUB_CONFIG}/activities.json", b"")
-        elif cmd.startswith(f"[ -d {sci.HUB_DIR} ]"):
-            out = b"ok\n"
-        elif cmd.startswith(f"[ -f {sci.HUB_CONFIG}/settings.json ]"):
-            out = b"1\n" if f"{sci.HUB_CONFIG}/settings.json" in self.files else b""
-        elif cmd.startswith(f"cd {sci.HUB_DIR} && tar czf"):
-            buf = io.BytesIO()
-            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-                for path, data in self.files.items():
-                    info = tarfile.TarInfo(path.removeprefix(sci.HUB_DIR + "/"))
-                    info.size = len(data)
-                    tar.addfile(info, io.BytesIO(data))
-            out = buf.getvalue()
-        elif cmd.startswith("mv '"):
-            src, dst = cmd[4:].split("' '")
-            self.files[dst.rstrip("'")] = self.files.pop(src)
-        return subprocess.CompletedProcess(cmd, 0, out, b"")
+        r = super().run(cmd)
+        if "init.sh start" in cmd and self.path(f"{sci.HUB_DIR}/init.sh").exists():
+            # the tool starts it in the background: wait for it, so the folder can go after the test
+            log = self.root / "init.log"
+            for _ in range(200):
+                if log.exists() and "start" in log.read_text():
+                    break
+                time.sleep(0.01)
+        return r
 
-    def push(self, data, remote):
-        self.files[remote] = data
+    def config(self, name: str) -> dict:
+        return json.loads(self.path(f"{sci.HUB_CONFIG}/{name}").read_text())
+
+    def leftovers(self) -> list[str]:
+        return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*.new"))
 
 
 class StockConfigTest(unittest.TestCase):
@@ -97,6 +96,9 @@ class StockConfigTest(unittest.TestCase):
         self.addCleanup(m.close)
         return m
 
+    def hub(self, **kw) -> ConfigHub:
+        return ConfigHub(self.base / "hub", **kw)
+
     def run_apply(self, hub, **kw) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -106,7 +108,7 @@ class StockConfigTest(unittest.TestCase):
 
     def test_reads_and_migrates_the_stock_setup(self):
         m = self.migrated()
-        self.assertEqual(m.files, 3)                          # subfolders too
+        self.assertEqual(m.files, 2)                          # only the files the migration reads
         self.assertEqual(m.devices, ["Receiver"])
         self.assertEqual(m.activities, ["Listen to CD"])
         devices = json.loads((m.out / "config" / "devices.json").read_text())["devices"]
@@ -119,6 +121,14 @@ class StockConfigTest(unittest.TestCase):
             sci.Migrated(self.folder)
         self.assertIn("no stock setup", str(e.exception))
 
+    def test_a_damaged_root_does_not_matter_and_a_damaged_data_says_so(self):
+        (self.folder / "root.bin").write_bytes(b"\0" * 4096)
+        self.assertEqual(self.migrated().devices, ["Receiver"])
+        (self.folder / "data.bin").write_bytes(data_partition()[:5000])
+        with self.assertRaises(SystemExit) as e:
+            sci.Migrated(self.folder)
+        self.assertIn("could not be read", str(e.exception))
+
     def test_export_writes_the_migrated_files(self):
         out = self.base / "out"
         with contextlib.redirect_stdout(io.StringIO()):
@@ -127,40 +137,127 @@ class StockConfigTest(unittest.TestCase):
         self.assertTrue((out / "config" / "activities.json").is_file())
 
     def test_apply_saves_first_keeps_settings_and_restarts(self):
-        hub = FakeHub()
+        hub = self.hub()
+        before = hub.path(f"{sci.HUB_CONFIG}/devices.json").read_bytes()
         code, said = self.run_apply(hub)
         self.assertEqual(code, 0, said)
-        saved = list((self.base / "backups").glob("10.0.0.5-config-before-stock-import-*.tar.gz"))
+        saved = list((self.base / "backups").glob("fe80__1-config-before-stock-import-*.tar.gz"))
         self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].stat().st_mode & 0o777, 0o600)
         with tarfile.open(saved[0]) as tar:
             self.assertIn("config/settings.json", tar.getnames())
-        self.assertEqual(hub.files[f"{sci.HUB_CONFIG}/settings.json"], b'{"hub_name": "Mine"}')
-        devices = json.loads(hub.files[f"{sci.HUB_CONFIG}/devices.json"])["devices"]
-        self.assertEqual([d["name"] for d in devices], ["Receiver"])
-        self.assertFalse([p for p in hub.files if p.endswith(".new")])
-        writes = [c for c in hub.commands if c.startswith("mv '")]
-        self.assertTrue(writes[-1].endswith(f"'{sci.HUB_CONFIG}/devices.json'"))   # devices.json last
-        self.assertTrue(any("init.sh restart" in c for c in hub.commands))
-        self.assertTrue(any(c.startswith(f"rm -f {sci.PARTIAL_MARK}") for c in hub.commands))
+            self.assertEqual(tar.extractfile("config/devices.json").read(), before)   # saved before the change
+        self.assertEqual(hub.config("settings.json"), {"hub_name": "Mine"})
+        self.assertEqual([d["name"] for d in hub.config("devices.json")["devices"]], ["Receiver"])
+        self.assertEqual(hub.leftovers(), [])
+        self.assertEqual((hub.root / "init.log").read_text(), "stop\nstart\n")
+        self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
+        self.assertIn("ssh root@fe80::1", said)              # the way back
 
-    def test_apply_refuses_a_hub_with_activities_without_replace(self):
-        hub = FakeHub(activities=2)
+    def test_settings_go_to_a_hub_without_them(self):
+        hub = self.hub()
+        hub.path(f"{sci.HUB_CONFIG}/settings.json").unlink()
+        self.assertEqual(self.run_apply(hub)[0], 0)
+        self.assertTrue(hub.path(f"{sci.HUB_CONFIG}/settings.json").is_file())
+
+    def test_old_remote_maps_go(self):
+        hub = self.hub()
+        for name in ("remote_slot3_map.json", "bt_remote_map.json"):
+            hub.path(f"{sci.HUB_DIR}/{name}").write_text("{}")
+        code, said = self.run_apply(hub)
+        self.assertEqual(code, 0, said)
+        self.assertFalse(hub.path(f"{sci.HUB_DIR}/remote_slot3_map.json").exists())
+        self.assertFalse(hub.path(f"{sci.HUB_DIR}/bt_remote_map.json").exists())
+        written = self.migrated().maps()
+        self.assertTrue(written)
+        for name in written:
+            self.assertTrue(hub.path(f"{sci.HUB_DIR}/{name}").is_file(), name)
+
+    def test_apply_refuses_a_hub_with_a_setup_without_replace(self):
+        for kw, said_part in (({"activities": 2}, "2 activities"), ({"devices": 3}, "3 devices")):
+            with self.subTest(kw):
+                hub = ConfigHub(self.base / f"hub-{said_part[0]}", **kw)
+                before = hub.path(f"{sci.HUB_CONFIG}/devices.json").read_bytes()
+                code, said = self.run_apply(hub)
+                self.assertEqual(code, 1)
+                self.assertIn(said_part, said)
+                self.assertIn("--replace", said)
+                self.assertEqual(hub.path(f"{sci.HUB_CONFIG}/devices.json").read_bytes(), before)
+                self.assertFalse((self.base / "backups").exists())
+        hub = ConfigHub(self.base / "hub-r", activities=2)
+        self.assertEqual(self.run_apply(hub, replace=True)[0], 0)
+        self.assertEqual([d["name"] for d in hub.config("devices.json")["devices"]], ["Receiver"])
+
+    def test_a_damaged_or_unread_setup_counts_as_one(self):
+        hub = self.hub()
+        hub.path(f"{sci.HUB_CONFIG}/activities.json").write_text("[{")
         code, said = self.run_apply(hub)
         self.assertEqual(code, 1)
-        self.assertIn("--replace", said)
-        self.assertNotIn(f"{sci.HUB_CONFIG}/devices.json", hub.files)
+        self.assertIn("cannot be read", said)
+        hub.path(f"{sci.HUB_CONFIG}/activities.json").write_text("[]")
+        hub.fail_reads.add(f"{sci.HUB_CONFIG}/devices.json")
+        with self.assertRaises(SystemExit):
+            self.run_apply(hub)
         self.assertFalse((self.base / "backups").exists())
-        code, _ = self.run_apply(hub, replace=True)
-        self.assertEqual(code, 0)
-        self.assertIn(f"{sci.HUB_CONFIG}/devices.json", hub.files)
+
+    def test_an_unfinished_import_is_its_own(self):
+        hub = self.hub(activities=1)
+        hub.path(sci.PARTIAL_MARK).write_text("")
+        code, said = self.run_apply(hub)
+        self.assertEqual(code, 0, said)
+        self.assertIn("left unfinished", said)
+        self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
+
+    def test_a_failed_copy_changes_nothing(self):
+        hub = self.hub()
+        before = hub.path(f"{sci.HUB_CONFIG}/devices.json").read_bytes()
+        hub.cut_pushes.add(f"{sci.HUB_CONFIG}/devices.json.new")
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            sci.apply(self.migrated(), hub, False, False, self.base / "backups")
+        self.assertEqual(hub.path(f"{sci.HUB_CONFIG}/devices.json").read_bytes(), before)
+        self.assertEqual(hub.config("activities.json"), {"activities": []})
+        self.assertEqual(hub.leftovers(), [])
+        self.assertFalse(hub.path(sci.PARTIAL_MARK).exists())
+        self.assertFalse((hub.root / "init.log").exists())
+
+    def test_an_empty_or_partial_backup(self):
+        (self.folder / "data.bin").write_bytes(data_partition(devices={"DevicesWithFeatures": []}))
+        hub = self.hub()
+        code, said = self.run_apply(hub, replace=True)
+        self.assertEqual(code, 1)
+        self.assertIn("no devices", said)
+        (self.folder / "data.bin").write_bytes(data_partition(activities=False))
+        hub = ConfigHub(self.base / "hub2", activities=2)
+        code, said = self.run_apply(hub, replace=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(hub.config("activities.json"), {"activities": []})   # the old ones do not stay
+
+    def test_the_report_is_kept(self):
+        m = self.migrated()
+        (m.out / "report").mkdir(exist_ok=True)
+        (m.out / "report" / "migration_dropped.json").write_text(json.dumps({"commands": [{"name": "x"}]}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sci.keep_report(m, self.base / "backups", self.hub())
+        kept = list((self.base / "backups").glob("migration_report_fe80__1_*/migration_dropped.json"))
+        self.assertEqual(len(kept), 1)
+        self.assertIn("left out: 1", out.getvalue())
+
+    def test_no_init_sh_says_to_restart(self):
+        hub = self.hub()
+        hub.path(f"{sci.HUB_DIR}/init.sh").unlink()
+        code, said = self.run_apply(hub)
+        self.assertEqual(code, 0, said)
+        self.assertIn("restart the Hub", said)
 
     def test_dry_run_changes_nothing(self):
-        hub = FakeHub()
-        before = dict(hub.files)
+        hub = self.hub()
+        before = sorted(p.read_bytes() for p in hub.root.rglob("*.json"))
         code, said = self.run_apply(hub, dry_run=True)
         self.assertEqual(code, 0)
         self.assertIn("would write /data/harmony/config/devices.json", said)
-        self.assertEqual(hub.files, before)
+        self.assertEqual(sorted(p.read_bytes() for p in hub.root.rglob("*.json")), before)
+        self.assertFalse((self.base / "backups").exists())
 
 
 if __name__ == "__main__":

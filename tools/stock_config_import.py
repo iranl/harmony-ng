@@ -9,9 +9,12 @@ kept the stock data partition in its backup (backups/<hub>-<time>/data.bin). Thi
 
   show      lists the stock activities and devices the backup holds
   export    writes the migrated configuration to a folder (nothing on the Hub)
-  apply     puts it on the Hub in place of its devices, activities and remote maps; the Hub's
-            settings.json stays. The Hub's configuration is saved to the backups folder first, and
-            a Hub that has activities of its own is refused without --replace.
+  apply     puts it on the Hub in place of its devices, activities and remote maps (the maps of
+            slots 1 to 6, the Elite's and the Bluetooth remote's that the import does not write are
+            removed); the Hub's settings.json stays. The Hub's configuration is saved to the backups
+            folder first, and a Hub with devices or activities of its own is refused without
+            --replace. All files are copied as .new first, then moved in one step with the Hub's
+            services stopped: an import that fails on the way changes nothing.
 
 The stock Bluetooth pairings are a separate step: tools/stock_bt_import.py.
 
@@ -27,10 +30,15 @@ import contextlib
 import io
 import json
 import pathlib
-import posixpath
+import lzma
+import os
+import re
+import shutil
+import struct
 import sys
 import tempfile
 import time
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -42,6 +50,10 @@ import stock_bt_import  # noqa: E402
 import stock_images  # noqa: E402
 
 STOCK_RESOURCES = "/data/resources"
+# The stock files the migration reads (tools/migrate_hub_configs.py), from the data partition only
+STOCK_FILES = ("DeviceList.json", "FunctionList.json", "ActivityList.json", "MapList.json", "Context.json")
+# The remote maps a Hub may have; those the import does not write go (they name the old devices)
+REMOTE_MAPS = migrate_hub_configs.SLOT_MAP_FILES + ("elite_remote_map.json", "bt_remote_map.json")
 HUB_DIR = "/data/harmony"
 HUB_CONFIG = "/data/harmony/config"
 # the marks build/deploy_hub.py uses: an import that did not finish, a setup left out on purpose
@@ -50,23 +62,19 @@ LEFT_OUT_MARK = "/data/harmony/config/.stock_setup_left_out"
 
 
 def extract_resources(system: stock_images.StockSystem, dest: pathlib.Path) -> int:
-    """Copies /data/resources of the stock system to dest/resources; the number of files."""
+    """Copies the stock files the migration reads from /data/resources of the data partition (the
+    root has no setup) to dest/resources; the number of files."""
+    out = dest / "resources"
+    out.mkdir(parents=True, exist_ok=True)
     count = 0
-
-    def walk(path: str, out: pathlib.Path) -> None:
-        nonlocal count
-        for name in system.listdir(path):
-            if name in (".", "..") or "/" in name:
-                continue
-            child = posixpath.join(path, name)
-            if system.isfile(child):
-                out.mkdir(parents=True, exist_ok=True)
-                (out / name).write_bytes(system.read(child))
-                count += 1
-            elif system.listdir(child):
-                walk(child, out / name)
-
-    walk(STOCK_RESOURCES, dest / "resources")
+    for name in STOCK_FILES:
+        path = f"{STOCK_RESOURCES}/{name}"
+        if system.data and system.data.isfile(path):
+            try:
+                (out / name).write_bytes(system.data.read(path))
+            except (stock_images.ImageError, zlib.error, lzma.LZMAError, struct.error, IndexError) as e:
+                raise SystemExit(f"Error: {path} in the backup's data.bin could not be read: {e}") from e
+            count += 1
     return count
 
 
@@ -99,12 +107,14 @@ class Migrated:
             raise
 
     def _load(self, folder: pathlib.Path) -> None:
-        try:
-            system = stock_images.StockSystem.from_folder(folder)
-        except (stock_images.ImageError, OSError) as e:
-            raise SystemExit(f"Error: the backup could not be read: {e}") from e
-        if not system.data:
+        # the setup is on the data partition only: root.bin is not read, so a damaged one does not matter
+        data_bin = folder / "data.bin"
+        if not data_bin.is_file():
             raise SystemExit(f"Error: {folder} holds no data.bin, the stock data partition with the setup.")
+        try:
+            system = stock_images.StockSystem(stock_images.Jffs2(data_bin.read_bytes()), None)
+        except (stock_images.ImageError, OSError) as e:
+            raise SystemExit(f"Error: the backup's data.bin could not be read: {e}") from e
         self.files = extract_resources(system, self.root)
         res = self.root / "resources"
         if not (res / "DeviceList.json").is_file():
@@ -120,18 +130,29 @@ class Migrated:
         except Exception as e:  # the migration's own errors, as deploy_hub reports them
             raise SystemExit(f"Error: the migration failed: {type(e).__name__}: {e}") from e
         self.warnings = list(self.stats.get("warnings") or [])
+        self.migration_log = log.getvalue()
+        # no ActivityList.json: an empty list, so the Hub's own activities do not stay with the
+        # stock devices
+        activities = self.out / "config" / "activities.json"
+        if not activities.is_file():
+            activities.parent.mkdir(parents=True, exist_ok=True)
+            activities.write_text('{"activities": []}\n', encoding="utf-8")
 
     def close(self) -> None:
         self._tmp.cleanup()
 
     def uploads(self, keep_settings: bool) -> list[tuple[pathlib.Path, str]]:
         """(local, remote) as deploy_hub's push_migrated_config: config/*.json, then the remote
-        maps; devices.json last (a Hub without it imports again)."""
+        maps; devices.json last."""
         out = [(f, f"{HUB_CONFIG}/{f.name}") for f in sorted((self.out / "config").glob("*.json"))
                if not (keep_settings and f.name == "settings.json")]
         out += [(f, f"{HUB_DIR}/{f.name}") for f in sorted(self.out.glob("*.json"))]
         out.sort(key=lambda u: u[1] == f"{HUB_CONFIG}/devices.json")
         return out
+
+    def maps(self) -> list[str]:
+        """The remote maps the import writes."""
+        return sorted(f.name for f in self.out.glob("*.json") if f.name in REMOTE_MAPS)
 
 
 def show(m: Migrated) -> None:
@@ -150,59 +171,151 @@ def export(m: Migrated, out: pathlib.Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(src.read_bytes())
     show(m)
-    print(f"Wrote the migrated configuration to {out}. It can hold the Wi-Fi passphrase: keep it private.")
+    print(f"Wrote the migrated configuration to {out}.")
 
 
-def hub_activity_count(hub: stock_bt_import.Hub) -> int:
-    r = hub.run(f"cat {HUB_CONFIG}/activities.json 2>/dev/null")
-    try:
-        return len(json.loads(r.stdout or b"{}").get("activities") or [])
-    except ValueError:
+def _count(data: bytes | None, key: str) -> int | None:
+    """The entries of a devices.json or activities.json (a list, or {key: [...]}); None for a
+    file that cannot be read as one: it counts as a setup of its own."""
+    if data is None or not data.strip():
         return 0
+    try:
+        parsed = json.loads(data)
+    except ValueError:
+        return None
+    items = parsed if isinstance(parsed, list) else parsed.get(key) if isinstance(parsed, dict) else None
+    return len(items) if isinstance(items, list) else None
+
+
+def hub_own_setup(hub: stock_bt_import.Hub) -> str:
+    """What the Hub has of a setup of its own, '' for none. SystemExit when it cannot be read."""
+    found = []
+    for name, key in (("devices", "devices"), ("activities", "activities")):
+        n = _count(hub.read_file(f"{HUB_CONFIG}/{name}.json"), key)
+        if n is None:
+            found.append(f"a {name}.json that cannot be read")
+        elif n:
+            found.append(f"{n} {name}")
+    return " and ".join(found)
+
+
+def host_tag(host: str) -> str:
+    """The Hub's address as a file name takes it (no ':' of an IPv6 address on Windows)."""
+    return re.sub(r"[^A-Za-z0-9.-]", "_", host) or "hub"
+
+
+def write_private(path: pathlib.Path, data: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
 
 
 def save_hub_config(hub: stock_bt_import.Hub, backups: pathlib.Path) -> pathlib.Path:
     """The Hub's configuration files (config/ and the remote maps) as a tar, before they change."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    target = backups / f"{hub.host}-config-before-stock-import-{stamp}.tar.gz"
+    target = backups / f"{host_tag(hub.host)}-config-before-stock-import-{stamp}.tar.gz"
     r = hub.run(f"cd {HUB_DIR} && tar czf - config $(ls *.json 2>/dev/null)")
     if r.returncode != 0 or len(r.stdout) < 64:
         raise SystemExit("Error: the Hub's configuration could not be saved first: nothing was changed. "
                          f"{r.stderr.decode(errors='replace').strip()}")
-    backups.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(r.stdout)
-    target.chmod(0o600)
+    backup_location.mkdir(backups)
+    write_private(target, r.stdout)
     return target
+
+
+def keep_report(m: Migrated, backups: pathlib.Path, hub: stock_bt_import.Hub) -> None:
+    """Keeps the migration's report/ (the stock commands it left out, with their codes) in the
+    backups folder, as a deploy does: the temporary folder goes when the tool ends."""
+    report = m.out / "report"
+    if not report.is_dir():
+        return
+    try:
+        dropped = len(json.loads((report / "migration_dropped.json").read_text(encoding="utf-8")).get("commands", []))
+    except (OSError, ValueError, AttributeError):
+        dropped = None
+    kept = backups / f"migration_report_{host_tag(hub.host)}_{time.strftime('%Y%m%d_%H%M%S')}"
+    try:
+        backup_location.mkdir(backups)
+        shutil.copytree(report, kept)
+    except OSError as e:
+        print(f"[!] The migration report could not be kept in {kept}: {e}")
+        return
+    if dropped:
+        print(f"[!] Stock commands left out: {dropped}, listed in {kept / 'migration_dropped.json'}")
+
+
+def swap_command(uploads: list[str], remove: list[str]) -> str:
+    """One command: the services stopped, every .new moved into place, the maps the import does not
+    write removed, the marks gone, the services started. Exit 5: there is no init.sh to start them."""
+    moves = " && ".join(f"mv '{dst}.new' '{dst}'" for dst in uploads)
+    gone = " ".join(f"'{p}'" for p in remove)
+    leftovers = " ".join(f"'{dst}.new'" for dst in uploads)
+    return (f"if [ -x {HUB_DIR}/init.sh ]; then {HUB_DIR}/init.sh stop >/dev/null 2>&1; fi; "
+            "killall -9 hub_daemon 2>/dev/null; "
+            f": > {PARTIAL_MARK} && {moves} && rm -f {gone} && rm -f {PARTIAL_MARK} {LEFT_OUT_MARK} && sync; "
+            f"r=$?; rm -f {leftovers}; "
+            f"if [ -x {HUB_DIR}/init.sh ]; then ({HUB_DIR}/init.sh start >/dev/null 2>&1 </dev/null &); "
+            "elif [ $r = 0 ]; then r=5; fi; exit $r")
 
 
 def apply(m: Migrated, hub: stock_bt_import.Hub, replace: bool, dry_run: bool, backups: pathlib.Path) -> int:
     if hub.text(f"[ -d {HUB_DIR} ] && echo ok; true").strip() != "ok":
         raise SystemExit("Error: the Hub runs no Harmony-NG (/data/harmony is missing): install it first.")
-    own = hub_activity_count(hub)
     show(m)
-    if own and not replace:
-        print(f"[!] The Hub has {own} activities of its own. The stock setup takes the place of its devices, "
+    if not m.stats.get("devices"):
+        print("[!] The migration gave no devices: the stock setup in the backup is empty or damaged. "
+              "Nothing was changed.")
+        return 1
+    unfinished = hub.read_file(PARTIAL_MARK) is not None
+    own = hub_own_setup(hub)
+    if own and unfinished:
+        print("  The Hub's setup is the one an earlier import left unfinished: it is replaced.")
+    elif own and not replace:
+        print(f"[!] The Hub has {own} of its own. The stock setup takes the place of its devices, "
               "activities and remote maps: run again with --replace to do that. Nothing was changed.")
         return 1
-    keep_settings = hub.text(f"[ -f {HUB_CONFIG}/settings.json ] && echo 1; true").strip() == "1"
+    keep_settings = hub.read_file(f"{HUB_CONFIG}/settings.json") is not None
     uploads = m.uploads(keep_settings)
+    writes = m.maps()
+    remove = [f"{HUB_DIR}/{name}" for name in REMOTE_MAPS if name not in writes]
+    for name in writes:
+        slot = re.fullmatch(r"remote_slot(\d)_map\.json", name)
+        print(f"  {name}: the map of " + (f"remote slot {slot.group(1)}" if slot else name.split("_")[0] + " remote"))
     if dry_run:
         for _, dst in uploads:
             print(f"  would write {dst}")
+        for path in remove:
+            print(f"  would remove {path} (if there)")
         print("Dry run: nothing was changed.")
         return 0
     saved = save_hub_config(hub, backups)
     print(f"The Hub's configuration was saved to {saved}")
-    hub.text(f"mkdir -p {HUB_CONFIG} && : > {PARTIAL_MARK}")
-    for src, dst in uploads:
-        hub.push(src.read_bytes(), f"{dst}.new")
-        hub.text(f"mv '{dst}.new' '{dst}'")
-    hub.text(f"rm -f {PARTIAL_MARK} {LEFT_OUT_MARK}")
-    # hub_daemon reads the configuration when it starts
-    hub.run(f"if [ -x {HUB_DIR}/init.sh ]; then {HUB_DIR}/init.sh restart >/dev/null 2>&1 & fi")
+    keep_report(m, backups, hub)
+    hub.text(f"mkdir -p {HUB_CONFIG}")
+    try:
+        for src, dst in uploads:
+            hub.push(src.read_bytes(), f"{dst}.new")
+    except SystemExit:
+        hub.run("rm -f " + " ".join(f"'{dst}.new'" for _, dst in uploads))
+        print("[!] A copy to the Hub failed: nothing was changed.")
+        raise
+    r = hub.run(swap_command([dst for _, dst in uploads], remove))
+    if r.returncode not in (0, 5):
+        raise SystemExit(f"Error: the files could not be moved into place "
+                         f"({r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}). "
+                         f"{PARTIAL_MARK} marks the import as unfinished: run it again. "
+                         f"The Hub's configuration before it is in {saved}.")
     print(f"Stock setup imported ({m.stats.get('devices', 0)} device(s), {m.stats.get('activities', 0)} "
-          "activities). The Hub's services restart now; push the configuration to the remotes in the app.")
-    print(f"To undo: copy the files in {saved.name} back to {HUB_DIR} and restart the Hub.")
+          "activities).")
+    if r.returncode == 5:
+        print(f"[!] {HUB_DIR}/init.sh is missing, so the services were not started: restart the Hub "
+              "(/data/harmony/safe_reboot.sh).")
+    else:
+        print("The Hub's services start again now; push the configuration to the remotes in the app.")
+    print("To undo, put the saved files back and restart the services:")
+    print(f"  ssh root@{hub.host} 'rm -f {' '.join(f'{HUB_DIR}/{n}' for n in writes)}; "
+          f"tar xzf - -C {HUB_DIR} && {HUB_DIR}/init.sh restart' < {saved}")
     return 0
 
 
@@ -225,7 +338,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "export" and not args.out:
         parser.error("export needs --out")
     folder = stock_bt_import.backup_folder(args.backup)
-    m = Migrated(folder)
+    try:
+        m = Migrated(folder)
+    except (stock_images.ImageError, OSError, zlib.error, lzma.LZMAError, struct.error) as e:
+        raise SystemExit(f"Error: the backup could not be read: {e}") from e
     try:
         if args.action == "show":
             show(m)
