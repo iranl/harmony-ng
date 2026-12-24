@@ -3,6 +3,7 @@ import {
   deviceStateOnFixture,
   deviceStateUnknownFixture,
 } from '../../src/test/fixtures/deviceState.ts';
+import { rfStatusFixture } from '../../src/test/fixtures/rfStatus.ts';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
@@ -410,6 +411,43 @@ test('gives a long name a line of its own over the buttons with large text', asy
   expect(edit.y).toBeGreaterThanOrEqual(name.y + name.height);
   expect(edit.x + edit.width).toBeCloseTo(600 - 24, 0);
 });
+
+for (const [width, height, textSize] of [
+  [600, 960, '200%'],
+  [768, 1024, '100%'],
+  [1440, 900, '100%'],
+] as const)
+  test(`has Edit remotes beside “Everything’s off” at ${width}x${height}, text at ${textSize}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page, activityState('-1', 0));
+    await page.goto('/#/remote');
+    await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
+    const title = page.getByRole('heading', { level: 1, name: 'Everything’s off' });
+    await expect(title).toBeVisible();
+    hub.send(rfStatusFixture);
+
+    const edit = page.getByRole('link', { name: 'Edit remotes' });
+    await expect(edit).toHaveCount(1);
+    await expect(edit).toHaveAttribute('title', 'Edit remotes');
+    const [bar, name, button] = [
+      (await banner(page).boundingBox())!,
+      (await title.boundingBox())!,
+      (await edit.boundingBox())!,
+    ];
+    expect(button).toMatchObject({ y: name.y, width: 48, height: 48 });
+    expect(button.x).toBeGreaterThanOrEqual(name.x + name.width);
+    expect(button.x + 48).toBeCloseTo(bar.x + bar.width, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    // Before the activities, as on a running one it is before the keys.
+    await edit.focus();
+    await page.keyboard.press('Tab');
+    await expect(cards(page).last().getByRole('button').first()).toBeFocused();
+    await edit.press('Enter');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  });
 
 for (const home of ['standard', 'classic'])
   test(`always shows the running activity’s name and a way to turn it off, ${home} home`, async ({

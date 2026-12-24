@@ -30,6 +30,7 @@
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
+  import { activityBarWindow } from './wide-window.svelte';
 
   interface Props {
     control?: ActivityControl;
@@ -57,6 +58,7 @@
   }: Props = $props();
 
   const isAdmin = $derived(session.role === 'admin');
+  const barred = activityBarWindow();
   const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
@@ -131,6 +133,7 @@
     <ScreenTitle
       title={t(unknown ? 'remote.unknown_title' : 'remote.off_title')}
       subtitle={t(unknown ? 'remote.unknown_subtitle' : 'remote.off_subtitle')}
+      action={isAdmin && barred.current ? editRemotes : undefined}
     />
     {@render failure()}
     <!-- An empty Hub offers one step at a time: a device, then an activity (UI_DESIGN.md 7.7). -->
@@ -184,7 +187,8 @@
         </ul>
       </section>
     {/if}
-    {#if isAdmin}<EditRemotes status={hub.rfStatus} />{/if}
+    <!-- A phone has it after the devices, as on a running activity. -->
+    {#if isAdmin && !barred.current}<EditRemotes status={hub.rfStatus} />{/if}
   </div>
 {/if}
 
@@ -194,6 +198,8 @@
     <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
+
+{#snippet editRemotes()}<EditRemotes status={hub.rfStatus} iconOnly />{/snippet}
 
 {#snippet manageHubs()}
   <Button href="#/settings/hubs">{t('remote.manage_hubs')}</Button>

@@ -321,8 +321,8 @@ log".
 
 **Edit remotes** (admins, with a Harmony remote paired): an icon button on the row of the activity's
 name, or on compact windows a button with its text after the devices strip. It opens the remotes'
-page (7.6) on the remote last edited, in the running activity. It is under "Everything's off" too,
-with its text, and opens on Off there.
+page (7.6) on the remote last edited, in the running activity. It is on "Everything's off" too, at
+the end of the title's row or, on compact windows, after the devices, and opens on Off there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
