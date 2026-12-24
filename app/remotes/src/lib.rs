@@ -319,8 +319,10 @@ impl Remotes {
     }
 
     /// The remote a key came from. RF keys carry their slot. The Bluetooth LE remote and the PS3
-    /// remote both report as `bt_remote` with no address: a name the Bluetooth LE remote never sends, or the
-    /// PS3 remote's link being up (it connects for its key presses), says it was the PS3 remote.
+    /// remote both report as `bt_remote` with no address. It was the PS3 remote when its link is up
+    /// (it connects for its key presses), or when the name is one of its keys and not one the
+    /// Bluetooth LE remote sends. Any other name is the Bluetooth LE remote's, which also sends
+    /// generic ones (`consumer_0x00ab`).
     pub fn who_pressed(&self, key: &KeyPress) -> Option<&Remote> {
         match key.source {
             KeySource::Rf => {
@@ -328,7 +330,9 @@ impl Remotes {
                 self.rf.iter().find(|r| r.kind == Kind::Rf { slot })
             }
             KeySource::Bluetooth => {
-                let ps3_only = !design::BLUETOOTH_NAMES.contains(&key.button.as_str());
+                let name = key.button.as_str();
+                let ps3_only = design::ps3().key_for(name).is_some()
+                    && !design::BLUETOOTH_NAMES.contains(&name);
                 match (&self.bluetooth, &self.ps3) {
                     (_, Some(ps3)) if ps3_only || ps3.connected => Some(ps3),
                     (Some(bt), _) => Some(bt),
@@ -816,18 +820,22 @@ mod tests {
             "rf-slot-2"
         );
         assert_eq!(r.who_pressed(&key(KeySource::Rf, Some(5), "Select")), None);
-        assert_eq!(
-            r.who_pressed(&key(KeySource::Bluetooth, None, "up"))
-                .unwrap()
-                .id,
-            "bluetooth"
-        );
-        assert_eq!(
-            r.who_pressed(&key(KeySource::Bluetooth, None, "triangle"))
-                .unwrap()
-                .id,
-            "ps3"
-        );
+        // `stop` and `rewind` are sent by both remotes, `consumer_0x00ab` is a key with no name
+        for (button, id) in [
+            ("up", "bluetooth"),
+            ("tv", "bluetooth"),
+            ("play_pause", "bluetooth"),
+            ("page_up", "bluetooth"),
+            ("stop", "bluetooth"),
+            ("rewind", "bluetooth"),
+            ("consumer_0x00ab", "bluetooth"),
+            ("triangle", "ps3"),
+            ("play", "ps3"),
+            ("fastforward", "ps3"),
+        ] {
+            let from = r.who_pressed(&key(KeySource::Bluetooth, None, button));
+            assert_eq!(from.unwrap().id, id, "{button}");
+        }
         r.apply_bt_status(&bt_status(
             json!({"addr": "00:11:22:33:44:55", "connected": true}),
         ));

@@ -1030,8 +1030,9 @@ pub fn ps3() -> &'static Design {
     })
 }
 
-/// Every name the Bluetooth LE remote sends (`parse_button` in `hub_btstack/bt_remote.c`), its
-/// drawing's keys and the ones it leaves out.
+/// Every name `hub_btstack/bt_remote.c` has for a key of the Bluetooth LE remote
+/// (`keyboard_key_name` and `k_consumer_btns`), on its drawing or not. A key without a name is
+/// sent as `consumer_0x00ab`.
 pub const BLUETOOTH_NAMES: &[&str] = &[
     "up",
     "down",
@@ -1071,6 +1072,23 @@ pub const BLUETOOTH_NAMES: &[&str] = &[
     "youtube",
     "prime_video",
     "google_play",
+    "tv",
+    "profile",
+    "search",
+    "rewind",
+    "play_pause",
+    "fast_forward",
+    "record",
+    "stop",
+    "faves",
+    "category",
+    "server",
+    "vod",
+    "series",
+    "pvr",
+    "recall",
+    "page_up",
+    "page_down",
 ];
 
 /// An RF remote of a model the Hub does not know: the keys every Harmony remote has.
