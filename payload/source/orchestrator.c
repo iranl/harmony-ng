@@ -1912,10 +1912,18 @@ int orch_tick(void) {
  * before the main loop empties it (docs/API.md 14.6; also ORCH_BUS_WAITING_MAX) */
 #define ORCH_BG_STEPS_PER_PASS 16
 
-/* Step pos is of a held power off and an If step waits on its tail: step b goes behind that one, which moves it
- * (tail_if()), so it does not move with pos. The held steps do, with their gaps. */
+/* The start's tail has an If step (g_bg_lock held). When the steps behind that one go out is known only when it is
+ * decided, so a held power off and the other steps of such a tail are two parts: neither waits for the other,
+ * moves it or ends it. */
+static int tail_has_if(void) {
+    for (size_t b = 0; b < g_bg_len; b++)
+        if (g_bg_queue[b].step.type == STEP_ACT_IF && g_bg_queue[b].anchor_step != 1) return 1;
+    return 0;
+}
+
+/* Steps b and pos of a tail are of different parts of it */
 static int bg_apart(size_t b, size_t pos) {
-    return g_bg_queue[pos].step.held && !g_bg_queue[b].step.held && g_tail_wait[TAIL_OF(4)].on;
+    return g_bg_queue[pos].step.held != g_bg_queue[b].step.held && tail_has_if();
 }
 
 /* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
@@ -1953,7 +1961,7 @@ static void bg_next_at(size_t pos, uint64_t now) {
     for (int move = 0; move < 2; move++) {
         for (size_t b = pos + 1; b < g_bg_len && (!move || next > now); b++) {
             orch_bg_step_t *s = &g_bg_queue[b];
-            if (s->executed || s->anchor_step != anchor || bg_apart(b, pos)) continue;
+            if (s->executed || s->anchor_step != anchor) continue;
             if (!move && (!next || s->target_time_ms < next)) next = s->target_time_ms;
             if (move) s->target_time_ms -= next - now;
         }
@@ -1990,7 +1998,7 @@ static void bg_end_tail(size_t pos) {
     pthread_mutex_lock(&g_bg_lock);
     int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
     for (size_t b = pos + 1; b < g_bg_len; b++) {
-        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_powers(b)) continue;
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor || bg_powers(b) || bg_apart(b, pos)) continue;
         g_bg_queue[b].executed = 1;
         HUB_LOG_WARN("Orch: step '%s' not sent: a step before it failed", g_bg_queue[b].step.description);
     }
@@ -2502,6 +2510,7 @@ static int if_look(const step_cond_t *c, if_look_t how, int slot, uint64_t now, 
     int8_t v[STEP_COND_LEAVES];
     const int stands = how == IF_LOOK_STEP || how == IF_LOOK_REPAIR;
     struct activity_inventory *acts = NULL;
+    memset(v, COND_UNKNOWN, sizeof(v));
     memset(e, 0, sizeof(*e));
     *next = UINT64_MAX;
     if (stands && !g_if_began[slot] && !if_behind(c, slot)) g_if_began[slot] = now;
@@ -2732,13 +2741,13 @@ static void tail_if(size_t pos, int begins) {
 
 static int tail_slot(const orch_bg_step_t *s) { return s->step.held ? TAIL_HELD : TAIL_OF(s->anchor_step); }
 
-/* A tail step whose time has come goes behind the one its tail waits for. A held power off goes out also while
- * an If step waits there, whatever the If step's wait and its own step contract say. */
+/* A tail step whose time has come goes behind the one its tail waits for (g_bg_lock held); on a tail of two
+ * parts (tail_has_if()) behind the one of its own part */
 static int tail_behind(size_t b) {
-    const int a = TAIL_OF(g_bg_queue[b].anchor_step);
-    if (a == TAIL_OF(4) && g_tail_wait[TAIL_HELD].on) return 1;
-    if (!g_tail_wait[a].on) return 0;
-    return !g_bg_queue[b].step.held || g_bg_queue[g_tail_wait[a].pos].step.type != STEP_ACT_IF;
+    const int a = TAIL_OF(g_bg_queue[b].anchor_step), held = a == TAIL_OF(4) && g_tail_wait[TAIL_HELD].on;
+    if (!held && !g_tail_wait[a].on) return 0;
+    if (a != TAIL_OF(4) || !tail_has_if()) return 1;
+    return g_bg_queue[b].step.held ? held : g_tail_wait[a].on;
 }
 
 /* When a track that waits at an If step looks again */
@@ -2817,7 +2826,7 @@ static void tail_step_left(size_t pos, const step_end_t *end, uint64_t now) {
     g_bg_queue[pos].step.left_out = 1;
     for (; group && next < g_bg_len && g_bg_queue[next].step.macro_group == group; next++)
         g_bg_queue[next].executed = g_bg_queue[next].step.left_out = 1;
-    while (next < g_bg_len && (g_bg_queue[next].anchor_step != anchor || g_bg_queue[next].step.not_taken || bg_apart(next, pos))) next++;
+    while (next < g_bg_len && (g_bg_queue[next].anchor_step != anchor || g_bg_queue[next].step.not_taken)) next++;
     if (next < g_bg_len && !SEQ_OF(anchor)->out)
         due = seq_due(SEQ_OF(anchor), SEQ_OF(anchor)->since_ms + g_bg_queue[next].plan_offset_ms,
                       SEQ_OF(anchor)->planned_ms + g_bg_queue[next].plan_offset_ms, now);

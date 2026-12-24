@@ -216,9 +216,9 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 
 /* ---- the configuration ---- */
 
-/* tv, amp, late, slow, flip and flop have a power (a power step takes 250 ms; the last four warm up; the power off of
- * slow is verified; flip and flop have only a toggle, and a lamp that goes off after it, flop also a fan and a lift with
- * a gap of 1 s between them), key has none: its commands are what most branches do. menu has an input
+/* tv, amp, late, slow, flip, flop and flap have a power (a power step takes 250 ms; the last five warm up; the power off
+ * of slow is verified; flip, flop and flap have only a toggle, and a lamp that goes off after it, flop and flap also a fan
+ * and a lift with a gap of 1 s between them; flap's lamp aborts), key has none: its commands are what most branches do. menu has an input
  * menu and one input with a command, menu2 the same with a command that is refused. box wakes by its key Up. */
 #define CMD(name) "{\"name\":\"" name "\",\"raw\":\"F9470P0230S0230P0230S9999\",\"port\":7}"
 #define MENU(id, cmd) DEV(id, "\"isPowerAlwaysOn\":true,\"commands\":[" CMD("Source") "," CMD("Down") "," CMD("Up") "," CMD("Select") "," CMD(cmd) "]," \
@@ -227,6 +227,10 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
         "\"menuDelayMs\":100,\"stepDelayMs\":100}")
 #define DEV(id, rest) "{\"id\":\"" id "\",\"name\":\"" id "\",\"type\":\"Television\",\"powerOnDelay\":0,\"interDeviceDelay\":0," \
                       "\"interKeyDelay\":0," rest "}"
+#define FLOP(id, rule) "{\"id\":\"" id "\",\"name\":\"" id "\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "," \
+        CMD("AckedLamp") "," CMD("Fan") "," CMD("Lift") "],\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerToggle\",\"delay\":100}," \
+        "{\"type\":\"Command\",\"command\":\"AckedLamp\",\"delay\":100,\"complete\":\"acked\"" rule "}," \
+        "{\"type\":\"Command\",\"command\":\"Fan\",\"delay\":1000},{\"type\":\"Command\",\"command\":\"Lift\",\"delay\":100}]}"
 static const char k_devices[] = "{\"devices\":["
     DEV("tv", "\"commands\":[" CMD("PowerOn") "," CMD("PowerOff") "," CMD("Hdmi1") "," CMD("Hdmi2") "," CMD("Vol") "," CMD("AckedMute")
         "],\"inputs\":[{\"name\":\"Hdmi1\",\"command\":\"Hdmi1\"},{\"name\":\"Hdmi2\",\"command\":\"Hdmi2\"}]") ","
@@ -245,10 +249,7 @@ static const char k_devices[] = "{\"devices\":["
     "{\"id\":\"flip\",\"name\":\"flip\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "," CMD("AckedLamp") "],"
         "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerToggle\",\"delay\":100},"
         "{\"type\":\"Command\",\"command\":\"AckedLamp\",\"delay\":100,\"complete\":\"acked\"}]},"
-    "{\"id\":\"flop\",\"name\":\"flop\",\"type\":\"Television\",\"powerOnDelay\":3000,\"commands\":[" CMD("PowerToggle") "," CMD("AckedLamp") ","
-        CMD("Fan") "," CMD("Lift") "],\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"PowerToggle\",\"delay\":100},"
-        "{\"type\":\"Command\",\"command\":\"AckedLamp\",\"delay\":100,\"complete\":\"acked\"},"
-        "{\"type\":\"Command\",\"command\":\"Fan\",\"delay\":1000},{\"type\":\"Command\",\"command\":\"Lift\",\"delay\":100}]}"
+    FLOP("flop", "") "," FLOP("flap", ",\"on_fail\":\"abort\"")
     "]}";
 
 #define S(dev, cmd) "{\"type\":\"Command\",\"deviceId\":\"" dev "\",\"command\":\"" cmd "\",\"delay\":100}"
@@ -622,7 +623,7 @@ static void c_tail_off(void) {
 }
 
 /* So is one whose steps wait for their acknowledgement, on a track of its own; a step of the start's own tail
- * goes behind the If step, and behind that wait */
+ * goes behind the If step, not behind that wait */
 static void c_tail_off_acked(void) {
     begin(ACT("a", "\"flip\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("tv", ",\"wait_ms\":20000"), "else",
           S("key", "B"), S("key", "C")) ",{\"type\":\"Command\",\"deviceId\":\"tv\",\"command\":\"AckedMute\",\"delay\":100,\"complete\":\"acked\"},"
@@ -634,10 +635,10 @@ static void c_tail_off_acked(void) {
     EXPECT("0 flip PowerToggle\n200 tv PowerOn\n450 #5/9 waits\n3500 flip PowerToggle\n3600 flip AckedLamp\n");
     dev_says("tv", 1, "");
     run_to(4200);
-    EXPECT("4000 #5/9 true then\n4000 #7-7 else left out\n");
-    orch_step_result(s_acks, "acked", "");
+    EXPECT("4000 #5/9 true then\n4000 #7-7 else left out\n4000 key B\n4100 tv AckedMute\n");
+    orch_step_result(s_acks - 1, "acked", ""); /* the lamp: D waits for the mute */
     run_to(4500);
-    EXPECT("4200 key B\n4300 tv AckedMute\n");
+    EXPECT("");
     orch_step_result(s_acks, "acked", "");
     run_out();
     EXPECT("4500 key D\n");
@@ -682,6 +683,84 @@ static void c_tail_off_gaps(void) {
     }
 }
 
+/* A step of such a power off that ends late, never or with an abort does nothing to the steps behind the If step,
+ * also when that one is decided meanwhile */
+static void c_tail_off_apart(void) {
+    enum { ACKED, NEVER, ABORT };
+    for (int how = ACKED; how <= ABORT; how++) {
+        begin(ACT("a", "\"flop\"", S("key", "A"), "", "") "," ACT("x", "\"flap\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED ","
+              IF(ON("tv", ",\"wait_ms\":20000"), "else", S("key", "B"), S("key", "C")) "," S("key", "D"), "", ""), "-1");
+        s_now_ms = T0_MS;
+        dev_says("tv", -1, "");
+        go(how == ABORT ? "x" : "a");
+        run_to(200);
+        go("b");
+        run_to(4000);
+        s_log_len = 0;
+        if (how == ABORT) orch_step_result(s_acks, "failed", "no answer");
+        if (how != NEVER) run_to(4600);
+        if (how != NEVER) dev_says("tv", 1, "");
+        if (how == ACKED) {
+            run_to(5600);
+            orch_step_result(s_acks, "acked", "");
+        }
+        run_out();
+        if (how == ACKED) EXPECT("4600 #6/9 true then\n4600 #8-8 else left out\n4600 key B\n4700 key D\n5600 flop Fan\n6600 flop Lift\n");
+        if (how == NEVER) EXPECT("20200 #6/9 unknown else\n20200 #7-7 then left out\n20200 key C\n20300 key D\n23600 flop Fan\n24600 flop Lift\n");
+        if (how == ABORT) EXPECT("4600 #6/9 true then\n4600 #8-8 else left out\n4600 key B\n4700 key D\n");
+    }
+}
+
+/* Without an If step on that tail it is one queue, as ever: a step planned after the one that waits goes out after it,
+ * and moves with it. An If step on the stop sequence's tail makes no difference. */
+static void c_tail_off_plain(void) {
+    begin(ACT("a", "\"flop\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," WAIT(3800) "," S("key", "D"), "", ""), "-1");
+    go("a");
+    run_to(200);
+    go("b");
+    run_to(5600);
+    orch_step_result(s_acks, "acked", "");
+    run_out();
+    EXPECT("0 flop PowerToggle\n3500 flop PowerToggle\n3600 flop AckedLamp\n5600 flop Fan\n5900 key D\n6600 flop Lift\n");
+
+    orch_device_power_info_t info;
+    begin(ACT("a", "\"slow\"", "", S("key", "A") "," SWITCHED "," IF(ON("tv", ""), "else", S("key", "B"), S("key", "C")), "") ","
+          ACT("b", "\"key\"", SWITCHED "," WAIT(3800) "," S("key", "D"), "", ""), "a");
+    s_now_ms = T0_MS;
+    dev_says("slow", 0, "");
+    CHECK(orch_power_device("slow", 1, 0, &info, NULL) == 0);
+    run_to(200);
+    go("b");
+    run_to(500);
+    dev_says("slow", 0, "");
+    run_to(1000);
+    dev_says("slow", -1, "");
+    run_to(5600);
+    dev_says("slow", 0, "");
+    run_out();
+    EXPECT("0 slow PowerOn\n200 key A\n300 #5/9 unknown else\n300 #6-6 then left out\n300 key C\n300 slow PowerOff\n3600 slow PowerOff\n"
+           "5600 key D\n");
+}
+
+/* Two of them on one tail are one part: the second goes behind the wait of the first, the If step does not */
+static void c_tail_off_two(void) {
+    begin(ACT("a", "\"flop\",\"flip\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("tv", ",\"wait_ms\":20000"), "else",
+          S("key", "B"), S("key", "C")), "", ""), "-1");
+    go("a");
+    run_to(1300);
+    go("b");
+    run_to(5000);
+    dev_says("tv", 1, "");
+    run_to(5300);
+    orch_step_result(s_acks, "acked", "");
+    run_to(7000);
+    orch_step_result(s_acks, "acked", "");
+    run_out();
+    EXPECT("0 flop PowerToggle\n500 flip PowerToggle\n1300 #8/10 waits\n3500 flop PowerToggle\n3600 flop AckedLamp\n"
+           "5000 #8/10 true then\n5000 #10-10 else left out\n5000 key B\n5300 flop Fan\n5600 flip PowerToggle\n5700 flip AckedLamp\n"
+           "7000 flop Lift\n");
+}
+
 /* and one that is verified: the state shows it off while the If step waits */
 static void c_tail_off_verified(void) {
     begin(ACT("a", "\"slow\"", S("key", "A"), "", "") "," ACT("b", "\"key\"", SWITCHED "," IF(ON("amp", ",\"wait_ms\":20000"), "else",
@@ -699,7 +778,7 @@ static void c_tail_off_verified(void) {
     run_to(4500);
     dev_says("slow", 0, "");
     run_out();
-    EXPECT("0 slow PowerOn\n200 slow PowerOff\n500 #3/6 waits\n3700 slow PowerOff\n4000 #3/6 false else\n4000 #4-4 then left out\n4500 key C\n");
+    EXPECT("0 slow PowerOn\n200 slow PowerOff\n500 #3/6 waits\n3700 slow PowerOff\n4000 #3/6 false else\n4000 #4-4 then left out\n4000 key C\n");
 }
 
 /* Power Off runs the stop sequence with its If step; what it decides changes nothing of "everything off" */
@@ -1125,6 +1204,8 @@ static void c_cut(void) {
         run_out();
         if (s_failed != t[i].failed || strcmp(orch_get_current_activity(), t[i].to) != 0)
             fail("%s to %s: %d failed, in %s", t[i].from, t[i].to, s_failed, orch_get_current_activity());
+        s_failed = -1;
+        if (strcmp(t[i].to, "c") == 0 && (help("c") != 0 || (run_out(), s_failed != 1))) fail("Help: %d failed", s_failed);
         s_log_len = 0;
     }
 }
@@ -1207,6 +1288,9 @@ int main(int argc, char **argv) {
         {"a power off on the tail", c_tail_off},
         {"an acked power off on the tail", c_tail_off_acked},
         {"the gaps of a power off on the tail", c_tail_off_gaps},
+        {"a power off on the tail and what is behind the If", c_tail_off_apart},
+        {"a power off on a tail without If", c_tail_off_plain},
+        {"two power offs on the tail", c_tail_off_two},
         {"a verified power off on the tail", c_tail_off_verified},
         {"in a stop sequence", c_stop},
         {"a power off after a short branch", c_stop_early},

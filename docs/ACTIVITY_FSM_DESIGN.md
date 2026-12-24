@@ -60,8 +60,10 @@ Changes in 0.16, from building 3.15 (4.1 unless said otherwise):
 - *`input`* is false also when another input is known while the power is not.
 - *Time.* The plan's times count no branch, so a power off that is held back for a warm-up is never
   early. An `If` that waits for a step of its device on the other track starts its own `wait_ms`
-  when that step has ended. A power off that is held back goes out at its time also while an `If` on the
-  start's tail waits, with `acked` and `verified` too; the other steps of that tail go behind the `If`.
+  when that step has ended. On a start's tail with an `If`, a power off that is held back is a part of its
+  own: it goes out at its time while the `If` waits, and the other steps of that tail do not wait for its
+  `acked` or `verified` steps, move with them or end with their `on_fail: abort`. A tail without an `If` is
+  one queue, as before.
 - *A plan that does not fit* (128 main steps, 128 on the tails) ends with a failed step and a log line. It is
   not refused: an activity can always be left.
 - *The input estimate* follows every named input command that goes out, also in activities without
