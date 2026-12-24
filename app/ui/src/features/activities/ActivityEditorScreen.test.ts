@@ -542,6 +542,18 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('names a stored wait that nothing ends in Review, on a Hub that has the rules', async () => {
+    const wait = { type: 'Command', deviceId: '1', command: 'InputCd', complete: 'acked' };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [wait] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    const problem = /^Turn on, step 1: nothing confirms InputCd/;
+    expect(screen.queryByText(problem)).toBeNull();
+
+    store.snapshot = snapshotWith('fsm');
+    expect(await screen.findByText(problem)).toBeInTheDocument();
+  });
+
   it('tests the turn-off steps live as edited, without saving them', async () => {
     const { http, saves, snackbar } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
