@@ -120,7 +120,7 @@ class DeployRemoteOptions(unittest.TestCase):
         remote = FakeRemote()
         seen = []
         orig = remote.run_cmd
-        remote.run_cmd = lambda cmd: (seen.append(cmd), orig(cmd))[1]
+        remote.run_cmd = lambda cmd, retry=True: (seen.append(cmd), orig(cmd, retry))[1]
         with mock.patch.object(self.mod.pathlib.Path, "home", lambda: self.base), \
              mock.patch.dict(os.environ, {"SSH_KEY": ""}):
             self.deploy(remote)
