@@ -1645,7 +1645,8 @@ const nl: Catalog = {
     night_end: 'Nacht eindigt',
     theme: 'Thema',
     theme_on_remote: 'Ingesteld op de afstandsbediening',
-    theme_package: 'Een pakket: installeer het eerst op de afstandsbediening onder “Thema’s en apps”.',
+    theme_package:
+      'Een pakket: installeer het eerst op de afstandsbediening onder “Thema’s en apps”.',
     theme_classic: 'Klassiek',
     theme_dark: 'Donker',
     theme_light: 'Licht',
