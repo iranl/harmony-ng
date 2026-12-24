@@ -198,6 +198,8 @@ typedef struct {
     uint32_t elapsed_ms;  /* since the step's command began to go out */
     uint32_t ask_ms;      /* the step waits this long at most for orch_step_answer(), 0: no question */
     int tail;             /* a step after a Switched marker: numbered after the main steps */
+    const char *device;   /* the step's device id and command, "" none (activity_step_file.h) */
+    const char *command;
 } orch_frame_t;
 
 #ifdef __cplusplus

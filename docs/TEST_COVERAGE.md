@@ -177,6 +177,7 @@ Touchscreen remotes unless named; the sections are those of REMOTE.md.
 | Status bar, clock | `test_remote_battery_header.c`, `test_remote_clock_format.c`, `test_remote_send_indicator.c` | asserted | |
 | Keys: press, hold, release, layers, long press | `test_remote_key_release.c`, `test_remote_key_counter.c`, `test_remote_key_wake.c` | asserted | |
 | Screens: activities, devices, gestures, number pad, Help | `test_remote_mock_ui.c`, `test_remote_gestures.c`, `test_remote_numpad.c`, `test_remote_activity_follow.c` | asserted | |
+| Step of a switch, single fixes of Help | `test_remote_steps.c` (with hub_rf's senders), `test_remote_help_clock.c`, `test_remote_key_wake.c` (OK held, OK on a dark screen) | asserted | |
 | Settings menu | `test_remote_settings_screens.c`, `test_remote_settings_files.c` | partly | that every setting acts, not only that it is drawn and saved |
 | Factory reset and reboot from the menu | `test_factory_reset_wipe.py`, `test_remote_power_paths.c`, `test_remote_settings_screens.c` | partly | the menu: the confirmation before the script runs |
 | Settings synced with the Hub | `test_rf_unpair_backup.c`, `test_remote_hebrew_sync.c` | partly | each field in both directions |
@@ -198,6 +199,7 @@ The sections are those of HARMONY_RF_PROTOCOL.md.
 | 5.1 Messages, acknowledgements | `test_rf_ack_match.c`, `test_rf_ack_wait.c`, `test_remote_rf_decoders.c` | asserted | |
 | 5.2 Keys: counter, order, queue | `test_rf_key_counter.c`, `test_rf_key_channel.py`, `test_rf_key_queue.c` | asserted | |
 | 5.2 Icons, labels, device lists | `test_rf_push_button_icons.c`, `test_rf_push_device_icons.c`, `test_rf_push_hebrew_labels.c`, `test_device_icons.c` | asserted | |
+| 5.2 Step of a switch, single fixes of Help | `test_rf_step_state.c`, `test_rf_fix.c`, `test_rf_switch_notice.c`, `test_remote_steps.c`, `test_step_contract.py` | asserted | |
 | 5.3 Home Assistant devices | `test_rf_ha_values.c`, `test_remote_shared_state.c` | partly | the remote's side of a slider value |
 | 7.4.1 A USB radio on a Linux host | `test_rf_restart_state.py` | partly | the serial link of a real USB radio |
 

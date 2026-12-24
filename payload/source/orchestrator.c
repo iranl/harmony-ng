@@ -1932,7 +1932,9 @@ static void frame_send(const orch_step_t *step, int nr, int total, int tail, con
                       .reason = end->reason,
                       .elapsed_ms = (uint32_t)(get_now_ms() - began),
                       .ask_ms = ask_ms,
-                      .tail = tail};
+                      .tail = tail,
+                      .device = step->device_id,
+                      .command = step->command_name};
     int err = !step_has_failed(step, end) ? 0 : end->rc ? end->rc : -1;
     t_frame = &f;
     g_progress_cb(g_target_act, g_state, nr, total, step->description, err, -1, g_cb_user_data);

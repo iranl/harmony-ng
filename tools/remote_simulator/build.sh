@@ -63,13 +63,13 @@ emcc "${flags[@]}" -Dclock_gettime=sim_clock_gettime -c "$R/remote_state.c" -o s
 emcc "${flags[@]}" -Dopen=sim_no_device -c "$R/remote_input.c" -o input.o
 # Keep only the outbound report encoders. Other operations use host callbacks.
 rf=(-Dwrite=sim_rf_write -Dopen=sim_no_device -ffunction-sections)
-for fn in build_combined_activity_sequence rf_send_{help_request,help_answer,sleep_request,pair_input,bt_pair_request,full_sync_request,sync_query} rf_{query_device_info,start_pairing,stop_pairing,unpair} send_{remote_config_backup,version_report}_rf; do
+for fn in build_combined_activity_sequence rf_send_{help_request,help_answer,fix_request,sleep_request,pair_input,bt_pair_request,full_sync_request,sync_query} rf_{query_device_info,start_pairing,stop_pairing,unpair} send_{remote_config_backup,version_report}_rf; do
     rf+=("-D$fn=unused_$fn")
 done
 emcc "${flags[@]}" "${rf[@]}" -c "$R/remote_rf.c" -o rf.o
 sources=(motion.o "$R"/remote_{fb,config,ui,ui_activities,ui_devices,ui_numpad,ui_favorites,ui_gestures,ui_settings,nav,ui_pairing,ui_menu,ui_help,ui_sleep,ui_activity,link,rf_ota,i18n,theme,ui_scroll}.c
          payload/source/{remote_stock_icons,sha256,cJSON}.c "$H/render_state.c" /sim/host.c state.o input.o rf.o)
-for src in "$R"/remote_{ui_netpair,layouts,ui_btpair}.c; do
+for src in "$R"/remote_{ui_netpair,layouts,ui_btpair,ui_steps,ui_fixes}.c; do
     if [[ -f "$src" ]]; then sources+=("$src"); fi
 done
 # Remote plugins (themes and apps): remote_input.c, remote_rf.c and the Settings actions call them
