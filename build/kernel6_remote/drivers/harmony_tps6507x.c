@@ -16,7 +16,7 @@
  * adapter) from a computer port. The stock driver then forced CFGCHIP2 to its own USB device
  * setting; here CFGCHIP2 gets back the value it had, since phy-da8xx-usb owns it.
  * Unlike stock, an AC/USB interrupt is acted on only once the input has been steady for SETTLE
- * (SETTLE_MAX after the first edge at the latest), and an unchanged source is left alone (no new
+ * (on battery SETTLE_MAX after the first edge at the latest), and an unchanged source is left alone (no new
  * port probe on a computer port, no sysfs change; the charger is restarted only when it stopped). A
  * weak USB port sags under the remote's load: the TPS then reports USB removed and applied in
  * bursts, and a detection on each edge flipped powersource between usb and battery (remote_ui
@@ -62,7 +62,7 @@
 #define CRADLE_VDC	0xc0
 #define CHECK_PERIOD	(60 * HZ)
 #define SETTLE		HZ		/* AC/USB input steady this long before the source is decided */
-#define SETTLE_MAX	(5 * HZ)	/* decided this long after the first edge of a series at the latest */
+#define SETTLE_MAX	(5 * HZ)	/* on battery: decided this long after a series' first edge at the latest */
 #define CHG_ACTIVE	0x02		/* CHGCONFIG3: the charger is charging */
 #define PPATH_LIMITS	0x3f		/* PPATH1 enable and input current bits that set_source writes */
 
@@ -241,8 +241,10 @@ static void tps_detect(struct work_struct *work)
 	mutex_unlock(&t->lock);
 }
 
-/* an AC/USB edge (re)starts the wait: the source is decided SETTLE after the last one, and
- * SETTLE_MAX after the first one of a series at the latest (a port whose edges keep coming) */
+/* an AC/USB edge (re)starts the wait: the source is decided SETTLE after the last one. On battery
+ * it is decided SETTLE_MAX after the first one of a series at the latest: a port whose edges keep
+ * coming is found. With external power there is no limit: decided within a burst, while the input
+ * happens to be off, the source would be battery, and the next one a new probe of the port. */
 static irqreturn_t tps_irq(int irq, void *data)
 {
 	struct tps *t = data;
@@ -253,7 +255,7 @@ static irqreturn_t tps_irq(int irq, void *data)
 	if (!tps_read(t, REG_INT, &status) && (status & 3)) {
 		if (!delayed_work_pending(&t->detect))
 			t->series = now;
-		if (time_after(now + SETTLE, t->series + SETTLE_MAX))
+		if (t->source == SRC_BATTERY && time_after(now + SETTLE, t->series + SETTLE_MAX))
 			wait = time_after(t->series + SETTLE_MAX, now) ? t->series + SETTLE_MAX - now : 0;
 		mod_delayed_work(system_wq, &t->detect, wait);
 	}
