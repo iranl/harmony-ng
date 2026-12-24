@@ -19,7 +19,7 @@ fast or slowly, and red and green taking turns, fast or slowly. Each state below
 | Red and green taking turns, fast | **Flash is being written**: an update, an install from a PC, or a deploy. | **Do not unplug the Hub.** |
 | Red, flashing fast | Factory reset: the Pair button was held at power on, and the Hub's data is being erased. | Wait; the Hub then restarts. |
 | Red, flashing slowly, for 5 seconds | A remote's pairing or firmware update failed. The light then returns to your setting. | Try again. |
-| Red, flashing slowly, and it stays | **No Harmony-NG service started**: the USB stick with the Hub's data is missing, the last update was not fully installed, or the programs on flash do not match the system. SSH works, and the Hub keeps the Wi-Fi it had. | See [What to do when the light stays red](#what-to-do-when-the-light-stays-red). |
+| Red, flashing slowly, and it stays | **No Harmony-NG service started**: the USB stick with the Hub's data is missing, the last update was not fully installed, the programs on flash do not match the system, or Harmony-NG is not installed (after a factory reset). SSH works, and the Hub keeps the Wi-Fi it had. | See [What to do when the light stays red](#what-to-do-when-the-light-stays-red). |
 
 A pairing or an update uses the light also when your setting is off, and also in the night
 window. When it ends, the light goes back to your setting (off in the night window).
@@ -63,7 +63,7 @@ Over the API these are `led_mode`, `led_ack`, `led_night_enabled`, `led_night_st
 
 Over MQTT the light is the retained topic `<base>/led`
 (`{"type":"led","mode":"green","night":false,"value":4}`), and `<base>/led/set` takes `green`,
-`amber`, `red` or `off`. With Home Assistant discovery on, the Hub adds a **Front light** select
+`amber`, `red` or `off` (publish without retain). With Home Assistant discovery on, the Hub adds a **Front light** select
 entity to its device.
 
 ## What to do when the light stays red
@@ -76,6 +76,8 @@ Open the Hub over SSH (`ssh root@<hub address>`) and read `/tmp/harmony.log` and
   release from a PC (`build/deploy_hub.py`).
 - **Programs of another platform**: install the matching release with
   `tools/install_kernel6.py`.
+- **Harmony-NG is not installed** (after a factory reset with the Pair button, which erases it):
+  deploy it from a PC (`build/deploy_hub.py`).
 
 
 ## For developers

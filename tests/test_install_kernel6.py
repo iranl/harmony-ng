@@ -564,6 +564,12 @@ class RunAgain(unittest.TestCase):
         with self.assertRaises(SystemExit), inst.failed_light():
             raise SystemExit("later")
         self.assertEqual(hub.leds, [])
+        # nor after the restart (an update of the root file system only writes no kernel)
+        inst.services_down = True
+        with self.assertRaises(SystemExit), inst.failed_light():
+            inst.restart()
+            raise SystemExit("the Hub did not come back")
+        self.assertEqual(hub.leds, [])
 
     def test_stock_run_without_a_complete_backup_backs_up(self):
         # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it

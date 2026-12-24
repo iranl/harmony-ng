@@ -66,6 +66,7 @@ def jload(payload):
 def main():
     import tempfile
     broker = MockBroker()
+    broker.retained[BASE + "/led/set"] = b"red"  # replayed at the Hub's connect: ignored
     with tempfile.NamedTemporaryFile(prefix="mfg_", suffix=".bin", delete=False) as f:
         f.write(mfg_blob(UNIT_ID))
         mfg_path = f.name
@@ -348,11 +349,37 @@ def main():
             cmd.publish(BASE + "/activity/set", "-1", qos=1)
             sub.wait_for(BASE + "/activity_state", 10, lambda p: (jload(p) or {}).get("state") == 0)
             sub.drain()
+            st, cfg = hub.http_get("/api/settings")
+            check((cfg or {}).get("led_mode") not in (None, "red"), "a retained led/set is ignored", str(cfg)[:200])
             cmd.publish(BASE + "/led/set", "Amber", qos=1)
             m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
             st, cfg = hub.http_get("/api/settings")
             check(m is not None and (jload(m[1]) or {}).get("value") == 5 and (cfg or {}).get("led_mode") == "amber",
                   "led/set Amber: saved as led_mode amber, <base>/led value 5", str((m, cfg))[:300])
+            settings_file = os.path.join(hub.data_dir, "config", "settings.json")
+            before = os.stat(settings_file)
+            sub.drain()
+            cmd.publish(BASE + "/led/set", "amber", qos=1)
+            m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
+            after = os.stat(settings_file)
+            check(m is not None and (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns),
+                  "led/set with the colour it has: published, settings.json not written again", str(m))
+            lost = []
+            for i in range(10):
+                want = ("red", "green")[i % 2]
+                cmd.publish(BASE + "/led/set", want, qos=1)
+                hub.http_post("/api/settings", {"ntp_server": "ntp%d.example" % i})
+                deadline = time.time() + 3
+                while time.time() < deadline:
+                    st, cfg = hub.http_get("/api/settings")
+                    if (cfg.get("led_mode"), cfg.get("ntp_server")) == (want, "ntp%d.example" % i):
+                        break
+                    time.sleep(0.05)
+                else:
+                    lost.append((i, cfg.get("led_mode"), cfg.get("ntp_server")))
+            check(not lost, "led/set and POST /api/settings at once: neither change is lost", str(lost))
+            cmd.publish(BASE + "/led/set", "amber", qos=1)
+            sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
             cmd.publish(BASE + "/led/set", "blue", qos=1)
             time.sleep(0.5)
             st, cfg = hub.http_get("/api/settings")

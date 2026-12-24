@@ -1145,6 +1145,11 @@ int config_store_get_settings(struct hub_settings *settings) {
     return 0;
 }
 
+static pthread_mutex_t g_settings_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void config_store_settings_lock(void) { pthread_mutex_lock(&g_settings_lock); }
+void config_store_settings_unlock(void) { pthread_mutex_unlock(&g_settings_lock); }
+
 int config_store_save_settings(const struct hub_settings *settings) {
     if (!settings) return -1;
     cJSON *root = cJSON_CreateObject();

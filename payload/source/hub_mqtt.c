@@ -1409,8 +1409,13 @@ static void publish_led_state(void) {
     cJSON_Delete(st);
 }
 
-/* <base>/led/set: green, amber, red or off, saved as the led_mode setting */
+/* <base>/led/set: green, amber, red or off, saved as the led_mode setting. Not a retained one: the
+ * broker replays it at every connect, over a colour chosen since. */
 static void handle_led_set(const char *payload) {
+    if (mqtt_message_retained()) {
+        HUB_LOG_WARN("MQTT led/set: a retained message is ignored (publish it without retain)");
+        return;
+    }
     char mode[16] = { 0 };
     size_t n = 0;
     for (const char *p = payload ? payload : ""; *p && n + 1 < sizeof(mode); p++) {
@@ -1422,13 +1427,18 @@ static void handle_led_set(const char *payload) {
         return;
     }
     struct hub_settings s;
+    config_store_settings_lock();
     config_store_get_settings(&s);
-    snprintf(s.led_mode, sizeof(s.led_mode), "%s", mode);
-    if (config_store_save_settings(&s) != 0) {
-        printf("[-] MQTT led/set: the settings could not be saved\n");
-        return;
+    if (strcmp(s.led_mode, mode) != 0) { /* a repeated colour is not written to flash again */
+        snprintf(s.led_mode, sizeof(s.led_mode), "%s", mode);
+        if (config_store_save_settings(&s) != 0) {
+            config_store_settings_unlock();
+            printf("[-] MQTT led/set: the settings could not be saved\n");
+            return;
+        }
+        apply_hub_settings(&s);
     }
-    apply_hub_settings(&s);
+    config_store_settings_unlock();
     hub_mqtt_publish_led();
 }
 

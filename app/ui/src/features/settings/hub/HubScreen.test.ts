@@ -110,7 +110,7 @@ describe('HubScreen', () => {
   });
 
   it('turns the light off at night, and refuses the same time twice', async () => {
-    const { http } = fakeHub();
+    const { http } = fakeHub({ ...hubSettingsFixture, led_night_enabled: false });
     renderScreen(http);
     const night = await screen.findByRole('switch', { name: /Off at night/ });
     expect(screen.queryByRole('combobox', { name: 'Off from' })).toBeNull();
@@ -130,6 +130,12 @@ describe('HubScreen', () => {
       led_night_enabled: true,
       led_night_end: '06:30',
     });
+  });
+
+  it('has no night switch for an older Hub, which does not know the window', async () => {
+    renderScreen(fakeHub().http);
+    expect(await screen.findByRole('switch', { name: /Blink/ })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Off at night/ })).toBeNull();
   });
 
   it('locks the form while the Hub saves it', async () => {

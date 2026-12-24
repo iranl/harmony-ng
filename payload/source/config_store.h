@@ -251,6 +251,10 @@ size_t config_store_devices_bytes(void);
 const char *config_store_save_error(int rc, const char *what);
 int config_store_get_settings(struct hub_settings *settings);
 int config_store_save_settings(const struct hub_settings *settings);
+/* Around reading, changing, saving and applying the settings (POST /api/settings, MQTT led/set):
+ * two changes at once cannot lose one. Not recursive. */
+void config_store_settings_lock(void);
+void config_store_settings_unlock(void);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);

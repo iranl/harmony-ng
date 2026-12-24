@@ -227,13 +227,16 @@
     disabled={saving || form.led_mode === 'off'}
     bind:checked={form.led_ack}
   />
-  <!-- The night window (docs/HUB_LED.md): pairing and updates still use the light in it. -->
-  <SwitchRow
-    label={t('hub_page.led_night')}
-    description={nightNote}
-    disabled={saving || form.led_mode === 'off'}
-    bind:checked={form.led_night_enabled}
-  />
+  <!-- The night window (docs/HUB_LED.md): pairing and updates still use the light in it. An older
+       Hub does not know it. -->
+  {#if saved?.led_night_enabled !== undefined}
+    <SwitchRow
+      label={t('hub_page.led_night')}
+      description={nightNote}
+      disabled={saving || form.led_mode === 'off'}
+      bind:checked={form.led_night_enabled}
+    />
+  {/if}
   {#if form.led_night_enabled && form.led_mode !== 'off'}
     <div class="fields">
       <SelectField

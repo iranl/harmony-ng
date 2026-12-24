@@ -20,8 +20,13 @@
 #include <time.h>
 #include <unistd.h>
 
+/* The three paths: tests/hub_harness.py builds with its own */
+#ifndef HUB_LED_SYSFS
 #define HUB_LED_SYSFS "/sys/class/input/input0/led"
+#endif
+#ifndef HUB_LED_BUSY_FILE
 #define HUB_LED_BUSY_FILE "/tmp/hub_led_busy"
+#endif
 /* Pairing and OTA own the LED temporarily; ignore a stale flag older than 5 minutes. */
 #define HUB_LED_BUSY_STALE_SEC 300
 
@@ -56,7 +61,9 @@
 
 /* The light hub_daemon shows when nothing else owns it: the led_mode colour, or off in the night
  * window. hub_rf and update.sh put this back after they used the light (led_mode when missing). */
+#ifndef HUB_LED_STEADY_FILE
 #define HUB_LED_STEADY_FILE "/tmp/hub_led_steady"
+#endif
 
 #define HUB_LED_DEFAULT_MODE "green"
 

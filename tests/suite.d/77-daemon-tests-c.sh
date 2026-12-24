@@ -5,6 +5,7 @@
 python3 "$SCRIPT_DIR/test_bt_reconnect_pidfile.py"
 python3 "$SCRIPT_DIR/test_mqtt_v2.py"
 python3 "$SCRIPT_DIR/test_hub_led_settings.py"
+python3 "$SCRIPT_DIR/test_hub_led_scripts.py"
 python3 "$SCRIPT_DIR/test_rf_key_channel.py"
 # A held infrared key repeats until its release (real sends through the mock transmitter, timed)
 python3 "$SCRIPT_DIR/test_ir_hold.py"

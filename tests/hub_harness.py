@@ -43,6 +43,8 @@ MOCK_LIB = os.path.join(BUILD_DIR, "libmock_hardware.so")
 PLUGIN_RUN_DIR = "/tmp/hhp-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
 # the folder an unpacked icon archive goes to (HARMONY_TMP_WWW): not the host's /tmp/www
 TMP_WWW = "/tmp/hhw-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
+# the front light (hub_led.h): plain files here; without "led" the daemon has no light
+LED_DIR = "/tmp/hhl-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
 SAMPLE_CONFIG = os.path.join(TESTS_DIR, "fixtures", "ha", "sample_config")
 
 # How long start() waits for GET /health (a daemon under ASan or TSan on a loaded runner starts
@@ -130,7 +132,9 @@ def build_hub_daemon_test(force=False, extra_cflags=None, out=HUB_BIN):
            "-I" + os.path.join(REPO_ROOT, "payload", "source"),
            # plugin sockets and logs not in the host's /tmp/plugins
            '-DHARMONY_PLUGINS_RUN_DIR="%s"' % PLUGIN_RUN_DIR,
-           '-DHARMONY_TMP_WWW="%s"' % TMP_WWW]
+           '-DHARMONY_TMP_WWW="%s"' % TMP_WWW,
+           '-DHUB_LED_SYSFS="%s/led"' % LED_DIR, '-DHUB_LED_BUSY_FILE="%s/busy"' % LED_DIR,
+           '-DHUB_LED_STEADY_FILE="%s/steady"' % LED_DIR]
     # as on the Hub: no BearSSL in the daemon, TLS through hub_fetch (build_hub_fetch_test)
     cmd += ["-DNET_NO_TLS"]
     cmd += list(extra_cflags or [])

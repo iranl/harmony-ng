@@ -4929,7 +4929,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
 | `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
-| `<base>/led/set` | `green`, `amber`, `red` or `off` (any case) | saves it as the `led_mode` setting (1.9) and shows it; anything else is ignored |
+| `<base>/led/set` | `green`, `amber`, `red` or `off` (any case) | saves it as the `led_mode` setting (1.9) and shows it; anything else is ignored. Publish without retain: a retained message is ignored when the broker replays it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `POST /api/ir-send` (5.1) or `POST /api/pronto-blast` (5.2) for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
