@@ -38,6 +38,8 @@ export interface SimStep {
   hold: number;
   /** What it waits for and what its failure does; left out for a step without rules. */
   rules?: StepRule[];
+  /** What the device's state has to show, for a step with the rule `verified`. */
+  condition?: string;
 }
 
 /** Where the leaving activity counts as stopped (its stop `Switched` step), and the switch point. */
@@ -54,6 +56,7 @@ export interface SimDeferred {
   delay: number;
   hold: number;
   rules?: StepRule[];
+  condition?: string;
 }
 
 export interface TransitionPlan {
@@ -132,9 +135,10 @@ export function simulateTransition(
     step: ActivityStep,
     deviceId: string,
     powerSteps = false,
-  ): { rules?: StepRule[] } => {
+  ): Pick<SimStep, 'rules' | 'condition'> => {
     const rules = stepRules(step, device(deviceId), powerSteps);
-    return rules.length > 0 ? { rules } : {};
+    const condition = rules.includes('verified') ? step.verify?.condition : undefined;
+    return { ...(rules.length > 0 && { rules }), ...(condition && { condition }) };
   };
 
   const timeline: SimEntry[] = [];

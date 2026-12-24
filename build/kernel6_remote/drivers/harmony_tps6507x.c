@@ -15,6 +15,14 @@
  * powered down, the usbdet GPIO pulses and the usbdcp GPIO tells a dedicated charger (wall
  * adapter) from a computer port. The stock driver then forced CFGCHIP2 to its own USB device
  * setting; here CFGCHIP2 gets back the value it had, since phy-da8xx-usb owns it.
+ * Unlike stock, an AC/USB interrupt is acted on only once the input has been steady for SETTLE
+ * (on battery SETTLE_MAX after the first edge at the latest), and an unchanged source is left alone (no new
+ * port probe on a computer port, no sysfs change; the charger is restarted only when it stopped). A
+ * weak USB port sags under the remote's load: the TPS then reports USB removed and applied in
+ * bursts, and a detection on each edge flipped powersource between usb and battery (remote_ui
+ * took the USB network down and up for it) and rewrote the input path and the charger each time,
+ * which kept the sag going: the USB link reset every second or so (seen with no remote_ui
+ * running, after a stock to 6.18 switch, for minutes on end).
  * On battery the voltage is checked every 60 s; below ADC 0x255 (3.50 V) the remote
  * powers off.
  *
@@ -53,6 +61,10 @@
 #define VBAT_PANIC	0x255
 #define CRADLE_VDC	0xc0
 #define CHECK_PERIOD	(60 * HZ)
+#define SETTLE		HZ		/* AC/USB input steady this long before the source is decided */
+#define SETTLE_MAX	(5 * HZ)	/* on battery: decided this long after a series' first edge at the latest */
+#define CHG_ACTIVE	0x02		/* CHGCONFIG3: the charger is charging */
+#define PPATH_LIMITS	0x3f		/* PPATH1 enable and input current bits that set_source writes */
 
 enum source { SRC_BATTERY, SRC_CRADLE, SRC_WALL, SRC_USB, SRC_USB_CHARGE, SRC_N };
 static const char * const source_names[SRC_N] = {
@@ -63,12 +75,14 @@ struct tps {
 	struct i2c_client *client;
 	struct platform_device *juniper;	/* the stock sysfs directory */
 	struct mutex lock;
-	struct work_struct irq_work;
+	struct delayed_work detect;
 	struct delayed_work check;
 	struct led_classdev led;
 	struct gpio_desc *usbdcp, *usbdet, *charge600;
 	struct regmap *cfgchip;
 	enum source source;
+	u8 ppath;			/* the PPATH1 value set_source wrote */
+	unsigned long series;		/* jiffies of the first edge of the series being waited out */
 };
 
 static int tps_read(struct tps *t, u8 reg, u8 *val)
@@ -110,7 +124,8 @@ static int adc_read(struct tps *t, int channel)
 /* stock reset_battery_charger: input current path, then the charger restarted */
 static void reset_charger(struct tps *t, bool high)
 {
-	if (tps_write(t, REG_PPATH1, high ? 0x0e : 0x0d))
+	t->ppath = high ? 0x0e : 0x0d;
+	if (tps_write(t, REG_PPATH1, t->ppath))
 		goto err;
 	gpiod_set_value_cansleep(t->charge600, high);
 	if (tps_write(t, REG_CHGCONFIG1, 0x39) || tps_write(t, REG_CHGCONFIG1, 0x31))
@@ -161,8 +176,20 @@ static bool usb_is_charger(struct tps *t)
 	return dcp;
 }
 
-/* under t->lock */
-static int detect_source(struct tps *t)
+/* a source with a USB link to protect: a new probe powers the USB PHY down. A wall charger has
+ * none, so it is probed again after a loss (the port may be a computer's now). */
+static bool usb_link(enum source src)
+{
+	return src == SRC_USB || src == SRC_USB_CHARGE;
+}
+
+/*
+ * under t->lock. force: probe and set the source even if it looks unchanged (probe, resume).
+ * Otherwise a computer port that is still there keeps its type (no new probe, which powers the
+ * USB PHY down), and an unchanged source changes nothing: the input path setting is put back if
+ * the TPS lost it, and a charger that is not charging is started again.
+ */
+static int detect_source(struct tps *t, bool force)
 {
 	enum source src = SRC_BATTERY;
 	u8 ppath;
@@ -176,27 +203,63 @@ static int detect_source(struct tps *t)
 			dev_err(&t->client->dev, "can't read vdc\n");
 		if (vdc > CRADLE_VDC)
 			src = SRC_CRADLE;
+		else if (!force && usb_link(t->source))
+			src = t->source;
 		else
 			src = usb_is_charger(t) ? SRC_WALL : SRC_USB;
 	}
-	set_source(t, src);
+	if (force || src != t->source) {
+		set_source(t, src);
+		return 0;
+	}
+	if (t->ppath && (ppath & PPATH_LIMITS) != t->ppath) {
+		dev_info(&t->client->dev, "input path 0x%02x, set 0x%02x again\n", ppath, t->ppath);
+		if (tps_write(t, REG_PPATH1, t->ppath))
+			return -EIO;
+	}
+	/* the input went and came back within the wait: the charger that stopped with it is started
+	 * again (only that: the input path and the port type stay) */
+	if (src != SRC_BATTERY) {
+		u8 chg;
+
+		if (tps_read(t, REG_CHGCONFIG3, &chg))
+			return -EIO;
+		if (!(chg & CHG_ACTIVE) &&
+		    (tps_write(t, REG_CHGCONFIG1, 0x39) || tps_write(t, REG_CHGCONFIG1, 0x31)))
+			return -EIO;
+	}
 	return 0;
 }
 
-static void tps_irq_work(struct work_struct *work)
+static void tps_detect(struct work_struct *work)
 {
-	struct tps *t = container_of(work, struct tps, irq_work);
-	u8 status;
+	struct tps *t = container_of(work, struct tps, detect.work);
 
 	mutex_lock(&t->lock);
-	if (!tps_read(t, REG_INT, &status) && (status & 3) && detect_source(t))
+	if (detect_source(t, false))
 		dev_err(&t->client->dev, "can't detect source\n");
 	mutex_unlock(&t->lock);
 }
 
+/* an AC/USB edge (re)starts the wait: the source is decided SETTLE after the last one. On battery
+ * it is decided SETTLE_MAX after the first one of a series at the latest: a port whose edges keep
+ * coming is found. With external power there is no limit: decided within a burst, while the input
+ * happens to be off, the source would be battery, and the next one a new probe of the port. */
 static irqreturn_t tps_irq(int irq, void *data)
 {
-	tps_irq_work(&((struct tps *)data)->irq_work);
+	struct tps *t = data;
+	unsigned long now = jiffies, wait = SETTLE;
+	u8 status;
+
+	mutex_lock(&t->lock);
+	if (!tps_read(t, REG_INT, &status) && (status & 3)) {
+		if (!delayed_work_pending(&t->detect))
+			t->series = now;
+		if (t->source == SRC_BATTERY && time_after(now + SETTLE, t->series + SETTLE_MAX))
+			wait = time_after(t->series + SETTLE_MAX, now) ? t->series + SETTLE_MAX - now : 0;
+		mod_delayed_work(system_wq, &t->detect, wait);
+	}
+	mutex_unlock(&t->lock);
 	return IRQ_HANDLED;
 }
 
@@ -310,10 +373,11 @@ static void tps_cleanup(void *data)
 {
 	struct tps *t = data;
 
+	/* first: a detection still waiting would notify the sysfs files below, and start check */
+	cancel_delayed_work_sync(&t->detect);
 	sysfs_remove_group(&t->juniper->dev.kobj, &juniper_group);
 	platform_device_unregister(t->juniper);
 	cancel_delayed_work_sync(&t->check);
-	cancel_work_sync(&t->irq_work);
 }
 
 static int tps_probe(struct i2c_client *client)
@@ -328,7 +392,7 @@ static int tps_probe(struct i2c_client *client)
 		return -ENOMEM;
 	t->client = client;
 	mutex_init(&t->lock);
-	INIT_WORK(&t->irq_work, tps_irq_work);
+	INIT_DELAYED_WORK(&t->detect, tps_detect);
 	INIT_DELAYED_WORK(&t->check, tps_check);
 	i2c_set_clientdata(client, t);
 
@@ -378,7 +442,7 @@ static int tps_probe(struct i2c_client *client)
 		return ret;
 
 	mutex_lock(&t->lock);
-	if (detect_source(t))
+	if (detect_source(t, true))
 		dev_err(dev, "can't detect source\n");
 	mutex_unlock(&t->lock);
 	schedule_delayed_work(&t->check, 0);
@@ -391,6 +455,7 @@ static int tps_suspend(struct device *dev)
 {
 	struct tps *t = dev_get_drvdata(dev);
 
+	flush_delayed_work(&t->detect);	/* an input change still settling counts */
 	if (t->source == SRC_USB || t->source == SRC_USB_CHARGE)
 		return -EBUSY;		/* stock: no suspend on USB power */
 	disable_irq(t->client->irq);	/* before the lock: the handler takes it */
@@ -405,13 +470,16 @@ static int tps_suspend(struct device *dev)
 static int tps_resume(struct device *dev)
 {
 	struct tps *t = dev_get_drvdata(dev);
+	u8 status;
 
 	mutex_lock(&t->lock);
 	if (tps_write(t, REG_LDO2, 0x53) || tps_write(t, REG_DCDC3_HIGH, 0x17))
 		dev_err(dev, "error setting resume voltage\n");
+	/* power plugged in or out while asleep: a new probe, as stock */
+	if (!tps_read(t, REG_INT, &status) && (status & 3) && detect_source(t, true))
+		dev_err(dev, "can't detect source\n");
 	enable_irq(t->client->irq);
 	mutex_unlock(&t->lock);
-	tps_irq_work(&t->irq_work);
 	mod_delayed_work(system_wq, &t->check, 0);
 	return 0;
 }

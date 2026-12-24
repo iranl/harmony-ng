@@ -578,6 +578,18 @@ static int installed_output(const char *plugin_id) {
     return output;
 }
 
+/* An app theme is data only too: the colours of the web and mobile app (plugin_defs.h) */
+static int is_app_theme_manifest(const cJSON *m) {
+    return cJSON_GetObjectItemCaseSensitive(m, "app_theme") != NULL;
+}
+
+static int installed_app_theme(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int theme = m && is_app_theme_manifest(m);
+    cJSON_Delete(m);
+    return theme;
+}
+
 /* The installed output plugins, for the key path: a key must not read a manifest. Every change of
  * a plugin folder ends in output_ids_refresh(). */
 static pthread_mutex_t s_output_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -628,7 +640,8 @@ static int classic_owned_by(const char *plugin_id) {
 int plugin_mgr_is_running(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
     if (installed_remote(plugin_id)) return classic_owned_by(plugin_id);
-    if (installed_output(plugin_id)) return is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id);
+    if (installed_output(plugin_id) || installed_app_theme(plugin_id))
+        return is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id);
     return running_pid(plugin_id) > 0;
 }
 
@@ -987,7 +1000,7 @@ static int do_start(const char *plugin_id) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
         return start_classic_input(plugin_id);
     }
-    if (installed_output(plugin_id)) {
+    if (installed_output(plugin_id) || installed_app_theme(plugin_id)) {
         if (!is_plugin_enabled(plugin_id)) return -1;
         char marker[256];
         stopped_marker_path(plugin_id, marker, sizeof(marker));
@@ -1169,7 +1182,7 @@ static int do_stop(const char *plugin_id) {
     if (pid <= 0 && access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
     write_stopped_marker(plugin_id);
     if (installed_remote(plugin_id)) return stop_classic_input(plugin_id);
-    if (installed_output(plugin_id)) return 0;
+    if (installed_output(plugin_id) || installed_app_theme(plugin_id)) return 0;
 
     char sock_path[128];
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
@@ -1664,7 +1677,7 @@ void plugin_mgr_watchdog_tick(void) {
             if (!owner[0]) plugin_mgr_start(de->d_name);
             continue;
         }
-        if (installed_output(de->d_name)) continue;
+        if (installed_output(de->d_name) || installed_app_theme(de->d_name)) continue;
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
             /* ran a whole watchdog period: no longer counted as crashing */
@@ -1726,9 +1739,10 @@ cJSON *plugin_mgr_get_installed_json(void) {
         pid_t pid = running_pid(de->d_name);
         int input = is_remote_manifest(manifest);
         int output = is_output_manifest(manifest);
+        int theme = is_app_theme_manifest(manifest);
         int running = input ? classic_owned_by(de->d_name)
-                    : output ? (enabled && !is_stopped_by_request(de->d_name)) : (pid > 0);
-        cJSON_AddStringToObject(p_obj, "kind", input ? "remote" : "device");
+                    : (output || theme) ? (enabled && !is_stopped_by_request(de->d_name)) : (pid > 0);
+        cJSON_AddStringToObject(p_obj, "kind", input ? "remote" : theme ? "app-theme" : "device");
         cJSON_AddBoolToObject(p_obj, "running", running);
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
@@ -1753,6 +1767,38 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddStringToObject(p_obj, "size_formatted", sz_fmt);
 
         cJSON_AddItemToArray(arr, p_obj);
+    }
+    closedir(d);
+    return arr;
+}
+
+cJSON *plugin_mgr_app_themes_json(void) {
+    cJSON *arr = cJSON_CreateArray();
+    DIR *d = opendir(HARMONY_PLUGINS_DIR);
+    if (!d) return arr;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.' || !is_safe_plugin_id(de->d_name)) continue;
+        if (!is_plugin_enabled(de->d_name) || is_stopped_by_request(de->d_name)) continue;
+        cJSON *m = installed_manifest(de->d_name);
+        const char *why = NULL;
+        /* checked again: a theme from a file changed by hand never reaches the app */
+        if (!m || !is_app_theme_manifest(m) || !app_theme_definition_ok(m, &why) ||
+            plugin_mgr_platform_ok(m, NULL, 0) != 0) {
+            cJSON_Delete(m);
+            continue;
+        }
+        const cJSON *t = cJSON_GetObjectItemCaseSensitive(m, "app_theme");
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(m, "name");
+        const cJSON *ver = cJSON_GetObjectItemCaseSensitive(m, "version");
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", de->d_name);
+        cJSON_AddStringToObject(o, "name", cJSON_IsString(name) ? name->valuestring : de->d_name);
+        cJSON_AddStringToObject(o, "version", cJSON_IsString(ver) ? ver->valuestring : "");
+        cJSON_AddStringToObject(o, "base", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "base")));
+        cJSON_AddItemToObject(o, "tokens", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(t, "tokens"), 1));
+        cJSON_AddItemToArray(arr, o);
+        cJSON_Delete(m);
     }
     closedir(d);
     return arr;
@@ -1936,6 +1982,29 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             closedir(dir);
             if (extra) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "Remote input plugins contain only manifest.json");
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (is_app_theme_manifest(m)) {
+        const char *why = NULL;
+        if (!app_theme_definition_ok(m, &why)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "%s", why);
+            return -1;
+        }
+        if (src_dir) {
+            DIR *dir = opendir(src_dir);
+            if (!dir) return -1;
+            struct dirent *de;
+            int extra = 0;
+            while ((de = readdir(dir))) {
+                if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+                    strcmp(de->d_name, "manifest.json")) extra = 1;
+            }
+            closedir(dir);
+            if (extra) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "App themes contain only manifest.json");
                 return -1;
             }
         }
@@ -2533,7 +2602,7 @@ static int install_dev_raw_unlocked(const char *url, const char *expected_id,
         delete_dir_recursive(tmp_dev);
         return -1;
     }
-    if (is_remote_manifest(manifest) || is_output_manifest(manifest)) {
+    if (is_remote_manifest(manifest) || is_output_manifest(manifest) || is_app_theme_manifest(manifest)) {
         cJSON_Delete(manifest);
         delete_dir_recursive(tmp_dev);
         return pm_fail(err_msg, err_msg_sz, "Data-only plugins install from an archive");

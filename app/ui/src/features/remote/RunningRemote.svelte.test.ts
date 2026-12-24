@@ -37,7 +37,7 @@ const stops: (() => void)[] = [];
 /** A Hub with the single fixes of Fix it. */
 const fixSnapshot = {
   ...snapshotFixture,
-  hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
+  hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix', 'activity_restart'] },
 };
 
 /** The Remote tab with "Watch a Movie" running on the living room devices. */
@@ -373,7 +373,7 @@ describe('RunningRemote', () => {
 
     it('has the whole header on a phone', async () => {
       windowWidth(599);
-      setup();
+      const { push } = setup();
       await findKeypad();
 
       expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeInTheDocument();
@@ -382,6 +382,12 @@ describe('RunningRemote', () => {
       const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
       expect(more).toHaveTextContent('More keys');
       expect(more.nextElementSibling).toBe(edit());
+
+      push({ snapshot: fixSnapshot });
+      const restart = screen.getByRole('button', { name: 'Restart' });
+      expect(restart).toHaveTextContent('Restart');
+      expect(more.nextElementSibling).toBe(restart);
+      expect(restart.nextElementSibling).toBe(edit());
     });
 
     it('still shows a failed start', async () => {
@@ -411,7 +417,13 @@ describe('RunningRemote', () => {
         const keypad = await findKeypad();
 
         const header = screen.getByRole('heading', { level: 1 }).parentElement!;
-        expect(names(header)).toEqual(['More keys', 'Edit web remote', 'Edit remotes', 'Fix it']);
+        expect(names(header)).toEqual([
+          'More keys',
+          'Edit web remote',
+          'Edit remotes',
+          'Restart',
+          'Fix it',
+        ]);
         for (const name of names(header)) expect(screen.getAllByLabelText(name!)).toHaveLength(1);
         expect(within(keypad).queryByRole('button', { name: 'More keys' })).toBeNull();
         expect(within(header).getByRole('link', { name: 'Edit remotes' })).toHaveAttribute(
@@ -421,13 +433,14 @@ describe('RunningRemote', () => {
       },
     );
 
-    it('has only More keys and Fix it there for a user', async () => {
+    it('has only More keys, Restart and Fix it there for a user', async () => {
       windowWidth(1100);
       const { push } = setup({ admin: false, rfStatus: rfStatusFixture as RfStatusEvent });
       push({ snapshot: fixSnapshot });
       await findKeypad();
       expect(names(screen.getByRole('heading', { level: 1 }).parentElement!)).toEqual([
         'More keys',
+        'Restart',
         'Fix it',
       ]);
     });
@@ -478,6 +491,63 @@ describe('RunningRemote', () => {
       push({ snapshot: fixSnapshot });
       expect(await findKeypad()).not.toContainElement(fix());
       expect(fix()).toBeInTheDocument();
+    });
+  });
+
+  describe('Restart', () => {
+    const restart = () => screen.queryByRole('button', { name: 'Restart' });
+    const supported = {
+      ...snapshotFixture,
+      hub: { ...snapshotFixture.hub, capabilities: ['activity_restart'] },
+    };
+    const restarts = (http: { post: { mock: { calls: unknown[][] } } }) =>
+      http.post.mock.calls.filter(([path]) => path === '/api/activity-restart');
+
+    it('shows once the Hub can restart, for every role, and asks before it sends', async () => {
+      const { http, push, user } = setup({ admin: false });
+      await findKeypad();
+      expect(restart()).toBeNull();
+
+      push({ snapshot: supported });
+      await user.click(restart()!);
+      const dialog = screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(restarts(http)).toEqual([]);
+
+      await user.click(restart()!);
+      await user.click(
+        within(screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` })).getByRole(
+          'button',
+          { name: 'Restart' },
+        ),
+      );
+      expect(restarts(http)).toEqual([['/api/activity-restart', { activity: movieActivity.id }]]);
+      expect(screen.queryByRole('dialog', { name: `Restart ${movieActivity.name}?` })).toBeNull();
+    });
+
+    it('reports a refusal', async () => {
+      const { control, http, push, user } = setup();
+      await findKeypad();
+      push({ snapshot: supported });
+      const post = http.post.getMockImplementation()!;
+      http.post.mockImplementation(async (path: string, body?: unknown) => {
+        if (path === '/api/activity-restart') throw new Error('Interlock busy');
+        return post(path, body);
+      });
+      await user.click(restart()!);
+      await user.click(
+        within(screen.getByRole('dialog', { name: `Restart ${movieActivity.name}?` })).getByRole(
+          'button',
+          { name: 'Restart' },
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(control.error).toEqual({
+          action: 'restart',
+          activity: movieActivity.id,
+          message: 'Interlock busy',
+        }),
+      );
     });
   });
 

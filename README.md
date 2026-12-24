@@ -358,6 +358,8 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
+│   ├── plugins/            # Rust crate shared with the native apps (harmony-ng-apps)
+│   ├── remotes/            # Rust crate shared with the native apps (harmony-ng-apps)
 │   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
 │   └── mcp/                # hng-mcp: local MCP server for AI agents
 ├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
@@ -547,6 +549,8 @@ Without `--firmware` the tool uses the newest remote `.hfw2` bundle in `firmware
 ## Backup & Restoration Safety (No Gzip)
 
 All Hub configuration backups and stock configuration restores (`tools/root_hub_usb.py`, `tools/restore_stock.py`, `tools/backup_hub.py`) use **plain uncompressed tar archives** (`.tar`, not `.tar.gz`).
+
+The Hub can also keep encrypted copies of its configuration in a secret GitHub gist, daily or weekly and on demand: see [Encrypted backups to GitHub](docs/GIST_BACKUP.md).
 
 The switch to Linux 6.18 (`tools/install_kernel6.py`) saves the flash partitions as raw images in `backups/<hub>-<date>/` (`kernel.bin`, `kernel2.bin`, `root.bin`, `mfg.bin`, `data.bin`, `cache.bin`). Keep that folder: `rollback_kernel6.py` needs it, and it is the only way back to stock.
 

@@ -214,7 +214,14 @@ export async function fakeHub(
     posts.push({ path: 'ui-remote-layout', body: layouts });
     return route.fulfill({ json: { ok: true } });
   });
-  const paths = ['activity-start', 'activity-stop', 'activity-cancel', 'sleep-timer', 'ir-send'];
+  const paths = [
+    'activity-start',
+    'activity-stop',
+    'activity-cancel',
+    'activity-restart',
+    'sleep-timer',
+    'ir-send',
+  ];
   for (const path of paths) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as unknown;

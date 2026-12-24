@@ -3,9 +3,11 @@
   import moreIcon from '@phosphor-icons/core/assets/regular/numpad.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
+  import restartIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
   import fixIcon from '@phosphor-icons/core/assets/regular/wrench.svg?raw';
   import type { Snippet } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
+  import Dialog from '../../lib/components/Dialog.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -48,6 +50,7 @@
       | 'hub'
       | 'setSleepTimer'
       | 'sleepTimerSupported'
+      | 'restart'
     >;
     activity: Activity;
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
@@ -90,6 +93,7 @@
   const editPaths = phosphorPaths(editIcon);
   const morePaths = phosphorPaths(moreIcon);
   const fixPaths = phosphorPaths(fixIcon);
+  const restartPaths = phosphorPaths(restartIcon);
   const uid = $props.id();
 
   // The paired remotes' maps, read once: the activity's keys follow its Buttons step (section
@@ -106,6 +110,15 @@
   let moreOpen = $state(false);
   const editHref = $derived('#' + fillPattern('/remote/edit/:id', { id: activity.id }));
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
+  // Restart: the activity's start sequence again, without its stop (docs/API.md 4.3b). Starting
+  // and stopping are for every role, and so is this.
+  const canRestart = $derived(hub.snapshot?.hub.capabilities.includes('activity_restart') ?? false);
+  let restartOpen = $state(false);
+
+  async function confirmRestart(): Promise<void> {
+    restartOpen = false;
+    await control.restart(activity.id);
+  }
 </script>
 
 <div class="running">
@@ -129,6 +142,7 @@
           />
           <EditRemotes status={hub.rfStatus} activityId={activity.id} iconOnly />
         {/if}
+        {#if canRestart}{@render restart()}{/if}
         {#if canFix}{@render fix()}{/if}
       </div>
     </header>
@@ -215,12 +229,42 @@
   <FixIt activityId={activity.id} {control} {hub} {http} canResend={canEdit} />
 </Sheet>
 
+<Dialog
+  open={restartOpen}
+  title={t('activity.restart_title', { name: activity.name })}
+  message={t('activity.restart_message')}
+  confirmLabel={t('activity.restart')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => void confirmRestart()}
+  oncancel={() => (restartOpen = false)}
+/>
+
 {#snippet moreActions()}
+  {#if canRestart}
+    <Button
+      variant="tonal"
+      size="small"
+      aria-haspopup="dialog"
+      onclick={() => (restartOpen = true)}
+    >
+      <Icon paths={restartPaths} size={20} />{t('activity.restart')}
+    </Button>
+  {/if}
   {#if canEdit}
     <Button variant="tonal" size="small" href={editHref}>
       <Icon paths={editPaths} size={20} />{t('remote_edit.title')}
     </Button>
   {/if}
+{/snippet}
+
+{#snippet restart()}
+  <IconButton
+    aria-label={t('activity.restart')}
+    title={t('activity.restart')}
+    aria-haspopup="dialog"
+    icon={restartGlyph}
+    onclick={() => (restartOpen = true)}
+  />
 {/snippet}
 
 {#snippet fix()}
@@ -237,6 +281,7 @@
 {#snippet moreGlyph()}<Icon paths={morePaths} />{/snippet}
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 {#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
+{#snippet restartGlyph()}<Icon paths={restartPaths} />{/snippet}
 
 <style>
   .access {

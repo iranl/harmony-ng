@@ -260,9 +260,10 @@ Top to bottom:
    with a live dot, and round buttons: Fix it, the sleep timer with the minutes left under its
    icon, Power. Under the activity bar (6.2) there is no header: the bar already names the running
    activity, switches, sets the timer and turns off, so the screen starts with the activity's name
-   as a small title (20 px). At the end of its row are More keys, Edit web remote, Edit remotes and
-   Fix it, each a 48 px icon button with a tooltip and an accessible name. A name short of room, with
-   large text, has a line of its own over them.
+   as a small title (20 px). At the end of its row are More keys, Edit web remote, Edit remotes,
+   Restart (on a Hub with `activity_restart`) and Fix it, each a 48 px icon button with a tooltip
+   and an accessible name. A name short of room, with large text, has a line of its own over them.
+   On compact windows Restart is a button with its text after More keys.
 2. **State strip** (when any device has a known or reported state): for each device of the
    activity that has a state source, its name and power with a dot ("TV · On"), then chips such as
    "HDMI 2", "Vol 35", "Playing". See section 9.
@@ -363,16 +364,20 @@ sent with that device's "It's off".
 - **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
   reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
   if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
-  default) or once the device confirms it, offered only for a command something confirms; for any
-  other a line says that nothing does. "If it fails": go on with the next step (the default),
-  send it once more, offered only for a command the Hub would send again, or stop there. A hint
-  says what the choice does, and that a refusal that comes late is noticed only by a step that
-  waits for the confirmation. A command changed to one that nothing confirms puts the first
-  choice back to its default. A stored value that is not offered (`ask`, until the app can show
-  its question, `verified`, or a retry that would do nothing) stays and is shown; `timed` shows as
-  the default. A stored wait that nothing ends shows as an error, in the folded line too, and as a
-  warning of the review step. A device's own turn-on and turn-off steps have the same line, and the transition
-  preview shows the rules under each step.
+  default), once the device confirms it, offered only for a command something confirms, or once
+  the device's state shows it, offered only for a device with a state source (7.5). A line says
+  what is missing for the last two. A step that waits for the state has two more fields: what
+  the state shows (on, off, the Bluetooth link, or an input of the device when its source
+  reports them), which starts with what the command leads to, and for how many seconds at most.
+  "If it fails": go on with the next step (the default), send it once more, offered only for a
+  command the Hub would send again, or stop there. A hint says what the choice does, and that a
+  refusal that comes late is noticed only by a step that waits for the confirmation or the
+  state. A command changed to one that nothing confirms puts the first choice back to its
+  default. A stored value that is not offered (`ask`, until the app can show its question, or a
+  retry that would do nothing) stays and is shown; `timed` shows as the default. A stored wait
+  that nothing ends, or for a state the device cannot show, shows as an error, in the folded
+  line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
+  the same line, and the transition preview shows the rules under each step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -421,7 +426,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature, then the Hub's app theme plugins, docs/PLUGINS.md), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 **The remotes' page** ("Edit remotes", `#/settings/remotes/<slot>/buttons/<activity>`): one tab per
 paired remote, the Bluetooth remote's included, which keeps the activity. Under it, the drawing of
@@ -653,7 +658,7 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 750 KiB for the whole app with
+  load (the page, what it loads and one language), under 800 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.

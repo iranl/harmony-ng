@@ -378,6 +378,7 @@ extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
 extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
+extern bool g_confirm_restart; /* the pending activity confirm came from a long press: a restart (#534) */
 extern uint64_t g_confirm_pending_deadline_ms;
 /* Outside the RF code space so OK cannot resolve this as a physical key. */
 enum { CONFIRM_TILE_OFF = -1 };

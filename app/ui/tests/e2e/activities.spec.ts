@@ -375,6 +375,46 @@ test('sets when a step is done and what its failure does with the keyboard, on a
   ]);
 });
 
+test('waits for the state of a device that has a source, on a phone', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const step = { type: 'Command', deviceId: '3', command: 'InputHdmi1' };
+  hub.activities[0]!.startSequence = [step];
+  const inputs = [{ name: 'HDMI 1', command: 'InputHdmi1' }];
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({
+      json: {
+        devices: devices.map((device) =>
+          device.id === '3' ? { ...device, stateSource: 'ha', inputs } : device,
+        ),
+      },
+    }),
+  );
+  await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify(snapshotWith('fsm'))));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+
+  const line = page.locator('summary');
+  await line.click();
+  await page
+    .getByRole('combobox', { name: 'The step is done' })
+    .selectOption('Once the device’s state shows it');
+  await expect(line).toHaveText('Waits for the state “Input HDMI 1”');
+  const time = page.getByRole('spinbutton', { name: 'For at most (seconds)' });
+  await time.fill('20');
+  await time.press('Tab');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0]!.body.startSequence).toEqual([
+    { ...step, complete: 'verified', verify: { condition: 'input=HDMI 1', timeout_ms: 20000 } },
+  ]);
+});
+
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');

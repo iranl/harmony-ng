@@ -114,6 +114,12 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
     return -1;
 }
+/* a stop while off (#534): nothing to send again here */
+int orch_build_off_resend(orch_step_t *steps, size_t max, size_t *count_out) {
+    (void)steps; (void)max;
+    *count_out = 0;
+    return 0;
+}
 
 /* the sends ("Missing" cannot be sent), the last progress frame */
 static char s_sent[512];

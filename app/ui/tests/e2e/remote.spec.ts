@@ -401,12 +401,54 @@ test('keeps the state of four devices on one row on a phone, with the whole keyp
   await expect(states).toHaveCSS('mask-image', /linear-gradient/);
 });
 
+for (const [width, height] of [
+  [360, 740],
+  [768, 1024],
+  [1440, 900],
+] as const)
+  test(`restarts the running activity at ${width}x${height}, once confirmed`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const hub = await fakeHub(page, activityState('1001', 2), {
+      capabilities: ['activity_help_fix', 'activity_restart'],
+    });
+    await page.goto('/#/remote');
+    const restart = page.getByRole('button', { name: 'Restart' });
+    const box = async (target: Locator) => (await target.boundingBox())!;
+    const [button, fix] = [
+      await box(restart),
+      await box(page.getByRole('button', { name: 'Fix it' })),
+    ];
+    if (width < 600) {
+      // After the keys with its text, on the row of More keys.
+      const more = await box(page.getByRole('button', { name: 'More keys' }));
+      await expect(restart).toHaveText('Restart');
+      expect(button.y).toBe(more.y);
+      expect(button.x).toBeGreaterThan(more.x + more.width);
+    } else {
+      expect(button).toMatchObject({ y: fix.y, width: 48, height: 48 });
+      expect(fix.x - (button.x + button.width)).toBe(4);
+    }
+
+    await restart.click();
+    const dialog = page.getByRole('dialog', { name: 'Restart Watch TV?' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(restart).toBeFocused();
+    expect(hub.posts).toEqual([]);
+    await restart.click();
+    await dialog.getByRole('button', { name: 'Restart' }).click();
+    await expect
+      .poll(() => hub.posts)
+      .toEqual([{ path: 'activity-restart', body: { activity: '1001' } }]);
+  });
+
 test('gives a long name a line of its own over the buttons with large text', async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 960 });
   await fakeHub(page, activityState('1003', 2), { more: ['Watch a film with the projector'] });
   await page.goto('/#/remote');
   await page.addStyleTag({ content: 'html { font-size: 200%; }' });
-  const name = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+  const title = page.getByRole('heading', { level: 1, name: 'Watch a film with the projector' });
+  await expect(title).toBeVisible();
+  const name = (await title.boundingBox())!;
   const edit = (await page.getByRole('link', { name: 'Edit web remote' }).boundingBox())!;
   expect(edit.y).toBeGreaterThanOrEqual(name.y + name.height);
   expect(edit.x + edit.width).toBeCloseTo(600 - 24, 0);
