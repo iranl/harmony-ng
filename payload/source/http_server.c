@@ -13,6 +13,7 @@
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "http_api_backup.h"
+#include "http_api_backup_gist.h"
 #include "http_api_system.h"
 #include "http_api_ssh_keys.h"
 #include "http_api_plugins.h"
@@ -287,9 +288,13 @@ static int is_http_keep_alive(const char *req) {
 #define HTTP_BODY_MAX (64 * 1024)
 #define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
 #define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
+/* an encrypted backup: a 2 MB bundle grows by a third in base64 */
+#define HTTP_BODY_MAX_SEALED (3 * 1024 * 1024 - 1)
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {
         { "POST /import", HTTP_BODY_MAX_LARGE },
+        /* an encrypted backup (docs/API.md 9.3) of a bundle up to the 2 MB an import takes */
+        { "POST /api/backup/decrypt", HTTP_BODY_MAX_SEALED },
         { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
         { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
@@ -778,6 +783,7 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_api_remotes_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ota_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_backup_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_backup_gist_handle(client_fd, method, clean_path, body)) return;
     if (http_api_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ssh_keys_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role, auth_user)) return;
     if (http_api_system_handle(client_fd, method, clean_path, query, body, req, auth_role, auth_user)) return;
@@ -919,7 +925,7 @@ void http_handle_client(int client_fd) {
                     free(init_buf);
                     return;
                 }
-                if (cl > 0 && cl < 2 * 1024 * 1024 && (size_t)cl > body_recvd) {
+                if (cl > 0 && (size_t)cl > body_recvd) {   /* cl is within the route's limit */
                     size_t total_needed = hdr_len + (size_t)cl;
                     dyn_buf = (char *)malloc(total_needed + 1);
                     if (dyn_buf) {

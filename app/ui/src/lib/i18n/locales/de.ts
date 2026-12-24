@@ -1617,6 +1617,61 @@ const de: Catalog = {
     ha_icons: 'Home-Assistant-Symbole',
     btstack_keys: 'Bluetooth-Verbindungsschlüssel',
   },
+  backup_gist: {
+    title: 'Sicherungen auf GitHub (verschlüsselt)',
+    intro:
+      'Der Hub lädt seine Konfiguration samt Passwörtern und Schlüsseln in einen geheimen Gist deines GitHub-Kontos hoch, verschlüsselt mit deiner Passphrase. Nur wer die Passphrase kennt, kann eine Sicherung öffnen.',
+    token: 'GitHub-Token',
+    token_hint:
+      'Ein klassisches Token nur mit dem Bereich gist oder ein feingranulares Token mit Gists Lesen und Schreiben.',
+    token_saved:
+      'Ein Token ist gespeichert (Konto {account}). Gib ein neues ein, um es zu ersetzen.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'Mindestens 8 Zeichen. Ohne sie lassen sich die Sicherungen nicht öffnen, auch nicht vom Hub: bewahre sie sicher auf.',
+    passphrase_saved: 'Eine Passphrase ist gespeichert. Gib eine neue ein, um sie zu ändern.',
+    passphrase_short: 'Die Passphrase braucht mindestens {min} Zeichen.',
+    passphrase_repeat: 'Passphrase wiederholen',
+    passphrase_mismatch: 'Die beiden Passphrasen sind verschieden.',
+    passphrase_change:
+      'Die Sicherungen, die schon im Gist liegen, bleiben mit der alten Passphrase verschlüsselt: Um eine davon wiederherzustellen, gibst du diese Passphrase ein.',
+    auto: 'Automatische Sicherung',
+    auto_hint:
+      'Die neuesten {keep} automatischen Sicherungen bleiben erhalten; eine neue entsteht nur, wenn sich die Konfiguration geändert hat.',
+    schedule: 'Wie oft',
+    daily: 'Jeden Tag',
+    weekly: 'Jede Woche',
+    running: 'Eine Sicherung läuft …',
+    last_ok: 'Letzte Sicherung: {when}',
+    none_yet: 'Noch keine Sicherung.',
+    last_error: 'Die letzte Sicherung ist fehlgeschlagen: {error}',
+    label: 'Name der Sicherung (optional)',
+    manual_count: 'Manuelle Sicherungen: {used} von {max}. Der Hub ersetzt oder löscht sie nie.',
+    back_up_now: 'Jetzt sichern',
+    manual_full:
+      '{max} manuelle Sicherungen sind gespeichert: Lösche eine, bevor du eine weitere anlegst.',
+    open_gist: 'Gist auf GitHub öffnen',
+    kind_manual: 'Manuelle Sicherung',
+    kind_auto: 'Automatische Sicherung',
+    size_kb: '{size} KB',
+    restore: 'Wiederherstellen',
+    delete_title: 'Diese Sicherung löschen?',
+    delete_message:
+      'Sie wird aus dem Gist entfernt. GitHub behält die früheren Versionen des Gists: Lösche den ganzen Gist auf GitHub, um auch sie zu entfernen.',
+    delete_message_last:
+      'Es ist die letzte Sicherung: Der ganze Gist wird auf GitHub gelöscht, mit seinen früheren Versionen. Ein Gist, der auch andere Dateien enthält, bleibt.',
+    forget: 'Token und Passphrase vergessen',
+    forget_title: 'Token und Passphrase vergessen?',
+    forget_message:
+      'Der Hub beendet die automatischen Sicherungen und vergisst die Liste. Der Gist und seine Sicherungen bleiben auf GitHub.',
+    other_passphrase_title: 'Andere Passphrase',
+    other_passphrase_message:
+      'Diese Sicherung wurde mit einer anderen Passphrase erstellt. Gib diese ein, um sie zu öffnen.',
+    wrong_passphrase: 'Falsche Passphrase, oder die Datei wurde verändert.',
+    encrypted_file:
+      'Dies ist eine verschlüsselte Sicherung. Der Hub öffnet sie mit ihrer Passphrase; danach wird sie wie jede andere Datei geprüft.',
+    decrypt: 'Öffnen',
+  },
   rf: {
     service_off:
       'Der RF-Dienst ist aus: Fernbedienungen koppeln sich nicht und ihre Tasten bewirken nichts.',

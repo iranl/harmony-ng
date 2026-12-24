@@ -1585,6 +1585,60 @@ const nb: Catalog = {
     ha_icons: 'Home Assistant-ikoner',
     btstack_keys: 'Bluetooth-koblingsnøkler',
   },
+  backup_gist: {
+    title: 'Sikkerhetskopier til GitHub (kryptert)',
+    intro:
+      'Huben laster opp konfigurasjonen, med passord og nøkler, til en hemmelig gist på GitHub-kontoen din, kryptert med passordfrasen din. Bare den som har passordfrasen, kan åpne en sikkerhetskopi.',
+    token: 'GitHub-token',
+    token_hint:
+      'Et klassisk token med bare omfanget gist, eller et finmasket token med Gists lese og skrive.',
+    token_saved: 'Et token er lagret (konto {account}). Skriv inn et nytt for å erstatte det.',
+    passphrase: 'Passordfrase',
+    passphrase_hint:
+      'Minst 8 tegn. Uten den kan ikke sikkerhetskopiene åpnes, heller ikke av Huben: ta vare på den et trygt sted.',
+    passphrase_saved: 'En passordfrase er lagret. Skriv inn en ny for å endre den.',
+    passphrase_short: 'Passordfrasen må ha minst {min} tegn.',
+    passphrase_repeat: 'Passordfrase igjen',
+    passphrase_mismatch: 'De to passordfrasene er ulike.',
+    passphrase_change:
+      'Sikkerhetskopiene som alt ligger i gisten, forblir kryptert med den gamle passordfrasen: for å gjenopprette en av dem skriver du inn den passordfrasen.',
+    auto: 'Automatisk sikkerhetskopi',
+    auto_hint:
+      'De {keep} nyeste automatiske sikkerhetskopiene beholdes; en ny lages bare når konfigurasjonen er endret.',
+    schedule: 'Hvor ofte',
+    daily: 'Hver dag',
+    weekly: 'Hver uke',
+    running: 'En sikkerhetskopi kjører …',
+    last_ok: 'Siste sikkerhetskopi: {when}',
+    none_yet: 'Ingen sikkerhetskopi ennå.',
+    last_error: 'Den siste sikkerhetskopien mislyktes: {error}',
+    label: 'Navn på sikkerhetskopien (valgfritt)',
+    manual_count:
+      'Manuelle sikkerhetskopier: {used} av {max}. Huben erstatter eller sletter dem aldri.',
+    back_up_now: 'Ta sikkerhetskopi nå',
+    manual_full: '{max} manuelle sikkerhetskopier er lagret: slett én før du lager en til.',
+    open_gist: 'Åpne gisten på GitHub',
+    kind_manual: 'Manuell sikkerhetskopi',
+    kind_auto: 'Automatisk sikkerhetskopi',
+    size_kb: '{size} KB',
+    restore: 'Gjenopprett',
+    delete_title: 'Slette denne sikkerhetskopien?',
+    delete_message:
+      'Den fjernes fra gisten. GitHub beholder tidligere versjoner av gisten: slett hele gisten på GitHub for å fjerne dem også.',
+    delete_message_last:
+      'Det er den siste sikkerhetskopien: hele gisten slettes på GitHub, med tidligere versjoner. En gist som også har andre filer, blir værende.',
+    forget: 'Glem token og passordfrase',
+    forget_title: 'Glemme token og passordfrase?',
+    forget_message:
+      'Huben stopper de automatiske sikkerhetskopiene og glemmer listen. Gisten og sikkerhetskopiene blir liggende på GitHub.',
+    other_passphrase_title: 'En annen passordfrase',
+    other_passphrase_message:
+      'Denne sikkerhetskopien ble laget med en annen passordfrase. Skriv inn den for å åpne den.',
+    wrong_passphrase: 'Feil passordfrase, eller filen er endret.',
+    encrypted_file:
+      'Dette er en kryptert sikkerhetskopi. Huben åpner den med passordfrasen; deretter kontrolleres den som enhver annen fil.',
+    decrypt: 'Åpne',
+  },
   rf: {
     service_off: 'RF-tjenesten er av: fjernkontroller pares ikke, og tastene deres gjør ingenting.',
     service_stopped:

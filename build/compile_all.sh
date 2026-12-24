@@ -228,7 +228,7 @@ build_fetch() {
     echo "[-] Building hub_fetch..."
     "$CC" -Wall -Os -s -DNDEBUG -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d) -ffunction-sections -fdata-sections \
         -Wl,--gc-sections $NOPIE -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
-        payload/source/hub_fetch.c payload/source/tls_client.c payload/source/http_client.c \
+        payload/source/hub_fetch.c payload/source/backup_seal.c payload/source/tls_client.c payload/source/http_client.c \
         -L"$LIB" -l:"$BEARSSL_SONAME"
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME $LIBC_SO "
 }
@@ -337,6 +337,9 @@ build_daemon() {
         payload/source/ha_command_daemon.c \
         payload/source/ota_autocheck.c \
         payload/source/ota_autocheck_daemon.c \
+        payload/source/backup_gist.c \
+        payload/source/backup_gist_daemon.c \
+        payload/source/http_api_backup_gist.c \
         $COMPAT_SRC -lpthread -lm
 }
 

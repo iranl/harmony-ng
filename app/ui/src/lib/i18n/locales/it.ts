@@ -1587,6 +1587,59 @@ const it: Catalog = {
     ha_icons: 'Icone di Home Assistant',
     btstack_keys: 'Chiavi di collegamento Bluetooth',
   },
+  backup_gist: {
+    title: 'Backup su GitHub (cifrati)',
+    intro:
+      'L’Hub carica la sua configurazione, password e chiavi comprese, in un gist segreto del tuo account GitHub, cifrata con la tua passphrase. Solo chi conosce la passphrase può aprire un backup.',
+    token: 'Token GitHub',
+    token_hint:
+      'Un token classico con il solo ambito gist, oppure un token granulare con Gists in lettura e scrittura.',
+    token_saved: 'È salvato un token (account {account}). Inseriscine uno nuovo per sostituirlo.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'Almeno 8 caratteri. Senza di essa i backup non si possono aprire, nemmeno dall’Hub: conservala in un posto sicuro.',
+    passphrase_saved: 'È salvata una passphrase. Inseriscine una nuova per cambiarla.',
+    passphrase_short: 'La passphrase deve avere almeno {min} caratteri.',
+    passphrase_repeat: 'Ripeti la passphrase',
+    passphrase_mismatch: 'Le due passphrase sono diverse.',
+    passphrase_change:
+      'I backup già nel gist restano cifrati con la vecchia passphrase: per ripristinarne uno, inserisci quella passphrase.',
+    auto: 'Backup automatico',
+    auto_hint:
+      'Si conservano i {keep} backup automatici più recenti; se ne crea uno solo quando la configurazione è cambiata.',
+    schedule: 'Frequenza',
+    daily: 'Ogni giorno',
+    weekly: 'Ogni settimana',
+    running: 'Backup in corso…',
+    last_ok: 'Ultimo backup: {when}',
+    none_yet: 'Ancora nessun backup.',
+    last_error: 'L’ultimo backup non è riuscito: {error}',
+    label: 'Nome del backup (facoltativo)',
+    manual_count: 'Backup manuali: {used} su {max}. L’Hub non li sostituisce né li elimina mai.',
+    back_up_now: 'Esegui backup ora',
+    manual_full: 'Sono conservati {max} backup manuali: eliminane uno prima di crearne un altro.',
+    open_gist: 'Apri il gist su GitHub',
+    kind_manual: 'Backup manuale',
+    kind_auto: 'Backup automatico',
+    size_kb: '{size} KB',
+    restore: 'Ripristina',
+    delete_title: 'Eliminare questo backup?',
+    delete_message:
+      'Viene rimosso dal gist. GitHub conserva le versioni precedenti del gist: elimina l’intero gist su GitHub per rimuovere anche quelle.',
+    delete_message_last:
+      'È l’ultimo backup: l’intero gist viene eliminato su GitHub, con le sue versioni precedenti. Un gist che contiene anche altri file resta.',
+    forget: 'Dimentica token e passphrase',
+    forget_title: 'Dimenticare token e passphrase?',
+    forget_message:
+      'L’Hub interrompe i backup automatici e dimentica l’elenco. Il gist e i suoi backup restano su GitHub.',
+    other_passphrase_title: 'Un’altra passphrase',
+    other_passphrase_message:
+      'Questo backup è stato creato con un’altra passphrase. Inseriscila per aprirlo.',
+    wrong_passphrase: 'Passphrase errata, oppure il file è stato modificato.',
+    encrypted_file:
+      'Questo è un backup cifrato. L’Hub lo apre con la sua passphrase; poi viene controllato come ogni altro file.',
+    decrypt: 'Apri',
+  },
   rf: {
     service_off:
       'Il servizio RF è disattivato: i telecomandi non si associano e i loro tasti non fanno nulla.',
