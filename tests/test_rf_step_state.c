@@ -47,11 +47,11 @@ static int failures;
 
 static void heard(int slot) { g_paired_remotes[slot - 1].last_seen_mono_s = (uint32_t)(s_now_ms / 1000); }
 
-static void begin(const char *act, int total) { activity_step_note(act, ORCH_STATE_STARTING, 0, total, NULL); }
+static void begin(const char *act, int total) { activity_step_note(act, ORCH_STATE_STARTING, 0, total, 0, NULL); }
 
 static void step(const char *act, int nr, const char *result, const char *reason, const char *dev, const char *cmd) {
     orch_frame_t f = { .result = result, .complete = "", .reason = reason, .device = dev, .command = cmd };
-    activity_step_note(act, ORCH_STATE_STARTING, nr, 6, &f);
+    activity_step_note(act, ORCH_STATE_STARTING, nr, 6, 0, &f);
 }
 
 /* The frames of slot since the last call: their number, and the last one */
@@ -148,7 +148,7 @@ int main(void) {
     }
     orch_frame_t ask = { .result = "waiting", .complete = "ack", .reason = "no acknowledgement", .ask_ms = 60000,
                          .device = "1234", .command = "PowerOn" };
-    activity_step_note("51", ORCH_STATE_STARTING, 3, 6, &ask);
+    activity_step_note("51", ORCH_STATE_STARTING, 3, 6, 0, &ask);
     rf_step_poll("51");
     CHECK(take(1, &f) == 1 && f.payload[0] == RF_STEP_ASK, "a step that waits for the user's answer");
     step("51", 4, "sent", "tab\there", "12345678901", "Lautst\xc3\xa4rke\xc3\xa4\xc3\xa4");
@@ -250,7 +250,7 @@ int main(void) {
     rf_step_poll("51");
     s_n = 0;
     step("51", 2, "failed", "refused", "1", "B");
-    activity_step_note("51", ORCH_STATE_IDLE, 0, 0, NULL); /* "Transition failed" */
+    activity_step_note("51", ORCH_STATE_IDLE, 0, 0, 0, NULL); /* "Transition failed" */
     g_paired_remotes[1] = g_paired_remotes[0];
     g_paired_remotes[1].slot = 2;
     g_remote_versions[1].caps9 = RF_CAP9_STEP_STATE;
@@ -290,7 +290,7 @@ int main(void) {
     rf_step_poll("52");
     CHECK(take(1, &f) == 1 && f.payload[1] == rf_step_tag("52") && rf_step_tag("51") != rf_step_tag("52"), "the frame names its switch");
     orch_frame_t tail = { .result = "failed", .complete = "", .reason = "refused", .tail = 1, .device = "1", .command = "T" };
-    activity_step_note("52", ORCH_STATE_STARTING, 9, 9, &tail);
+    activity_step_note("52", ORCH_STATE_STARTING, 9, 9, 0, &tail);
     rf_step_poll("52");
     CHECK(s_n == 0, "a step after the switch is not shown");
     begin("-1", 3);

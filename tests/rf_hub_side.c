@@ -88,12 +88,12 @@ void hubside_start(const char *step_file) {
     rf_step_set_file(step_file);
 }
 
-void hubside_begin(const char *activity) { activity_step_note(activity, ORCH_STATE_STARTING, 0, 6, NULL); }
+void hubside_begin(const char *activity) { activity_step_note(activity, ORCH_STATE_STARTING, 0, 6, 0, NULL); }
 
 void hubside_step(const char *activity, int step, const char *result, const char *reason, const char *device,
                   const char *command, unsigned ask_ms) {
     orch_frame_t f = { .result = result, .complete = "", .reason = reason, .device = device, .command = command, .ask_ms = ask_ms };
-    activity_step_note(activity, ORCH_STATE_STARTING, step, 6, &f);
+    activity_step_note(activity, ORCH_STATE_STARTING, step, 6, 0, &f);
     rf_step_poll(activity);
 }
 

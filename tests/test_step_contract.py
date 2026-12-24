@@ -345,6 +345,17 @@ def runs(hub, cfg, plugin, fake):
     t = run("28")
     check(t is not None and len(answers) == 2 and t >= 1.5, "Bluetooth: refused, sent again, acknowledged, then the next step",
           (t, answers))
+    # its host not connected: left out, which is a failure for a step that must be acknowledged
+    fake.answer = lambda req, target, line: "NACK %s no_link" % req
+    hub.http_post("/api/activity", {"activity": "28"})
+    lines, end = [], time.monotonic() + 5
+    while len(lines) < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+        lines = [line.split("\t")[1:] for line in open(STEP_FILE).read().splitlines()]
+    check(lines[1:] == [["28", "1", "3", "failed", "0", "63", "Home", "host not connected"]],
+          "no link: the remotes are told that the step failed", lines)
+    run("28")  # already runs: waits for its end, and off
+    fake.answer = late
 
     # verified: the device state says what came of the step
     seq = [0]

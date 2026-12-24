@@ -42,14 +42,17 @@ static void write_locked(const char *line) {
     }
 }
 
-void activity_step_note(const char *activity_id, orch_state_t state, int step, int total, const orch_frame_t *frame) {
+void activity_step_note(const char *activity_id, orch_state_t state, int step, int total, int step_error,
+                        const orch_frame_t *frame) {
     int begins = !frame && step == 0 && (state == ORCH_STATE_STARTING || state == ORCH_STATE_STOPPING);
     /* The end of a switch leaves the file as it is: hub_rf looks a last time for a failure */
     if (!begins && (!frame || frame->tail)) return;
     char act[32], result[16] = "", device[32] = "", command[64] = "", reason[96] = "";
     field(act, sizeof(act), activity_id && activity_id[0] ? activity_id : "-1");
     if (frame) {
-        field(result, sizeof(result), frame->result);
+        /* left out because its host is not connected, though it must be acknowledged: it has failed */
+        int failed = step_error && frame->result && strcmp(frame->result, "skipped") == 0;
+        field(result, sizeof(result), failed ? "failed" : frame->result);
         field(device, sizeof(device), frame->device);
         field(command, sizeof(command), frame->command);
         field(reason, sizeof(reason), frame->reason);

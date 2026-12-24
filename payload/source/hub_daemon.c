@@ -217,7 +217,7 @@ static int ha_auth_enabled_cached(void) {
 /* A switch's progress: to hub_rf for the remotes, then to the WebSocket and MQTT clients */
 static void on_switch_progress(const char *activity_id, orch_state_t state, int step, int total,
                                const char *desc, int step_error, int failed_steps, void *user_data) {
-    activity_step_note(activity_id, state, step, total, orch_progress_frame());
+    activity_step_note(activity_id, state, step, total, step_error, orch_progress_frame());
     on_orch_progress(activity_id, state, step, total, desc, step_error, failed_steps, user_data);
 }
 
