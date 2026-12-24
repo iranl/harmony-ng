@@ -937,8 +937,7 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
- * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
- * has them) are kept as they came.
+ * Fields this client does not know are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
@@ -955,17 +954,17 @@ export interface ActivityStep {
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   /** When the step is over; `verified` waits until the device state shows `verify`. */
-  complete?: 'sent' | 'acked' | 'timed' | 'verified';
+  complete?: 'sent' | 'acked' | 'timed' | 'verified' | (string & {});
   verify?: StepVerify;
   /** What a failure does; left out, it is reported and the sequence goes on. */
-  on_fail?: 'retry' | 'ask' | 'abort';
+  on_fail?: 'retry' | 'ask' | 'abort' | (string & {});
   order?: number;
   [key: string]: unknown;
 }
 
 /** What the device state has to show for a `verified` step (docs/API.md 4.6). */
 export interface StepVerify {
-  condition: 'on' | 'off' | 'link_up' | `input=${string}`;
+  condition: 'on' | 'off' | 'link_up' | `input=${string}` | (string & {});
   /** 1000 to 120000, 15000 when left out. */
   timeout_ms?: number;
 }

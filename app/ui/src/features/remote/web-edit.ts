@@ -29,6 +29,12 @@ export interface Slot {
 /** A place as one word: `slot-1-3`, `key-mute`. */
 export const placeId = (place: Place | null): string => Object.values(place ?? {}).join('-');
 
+/** The slot such a word names; null for any other place. */
+export function slotOf(id: string | undefined): Slot | null {
+  const [, section, slot] = /^slot-(\d+)-(\d+)$/.exec(id ?? '') ?? [];
+  return slot === undefined ? null : { kind: 'slot', section: Number(section), slot: Number(slot) };
+}
+
 export const samePlace = (a: Place | null, b: Place | null): boolean => placeId(a) === placeId(b);
 
 /** The slots of a row, on every window. */

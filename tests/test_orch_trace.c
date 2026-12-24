@@ -360,7 +360,7 @@ static const scenario_t k_scenarios[] = {
     {"device_mqtt", "-1", {{0, "on_mqtt", "beam"}}},
     {"device_cancel", "-1", {{0, "on", "beam"}, {500, "cancel", ""}}},
     {"device_during_switch", "-1", {{0, "switch", "movie"}, {500, "on", "beam"}, {6000, "on", "beam"}}},
-    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}}},
+    {"device_state_on", "-1", {{0, "state", "tv=on"}, {0, "on", "tv"}, {100, "off", "tv"}, {700, "off", "tv"}}},
 };
 #define SCENARIO_COUNT (sizeof(k_scenarios) / sizeof(k_scenarios[0]))
 

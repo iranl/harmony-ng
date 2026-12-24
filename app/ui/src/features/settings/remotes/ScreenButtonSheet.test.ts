@@ -17,6 +17,7 @@ const lounge: Device = {
   commands: [
     { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
     { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+    { name: 'PowerToggle', label: 'Toggle', kind: 'switch', ha: { key: 'toggle' } },
   ],
 };
 
@@ -64,6 +65,16 @@ describe('ScreenButtonSheet: a Home Assistant value (docs/API.md 12.4)', () => {
     expect(onsave).toHaveBeenCalledWith(expect.not.objectContaining({ value: expect.anything() }));
     expect(onsave).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: '22', command: 'Scene' }),
+    );
+  });
+
+  it('offers a Home Assistant command’s label as the name of its button', async () => {
+    const onsave = open({ label: '', deviceId: '21', command: 'PowerToggle' });
+    expect(screen.getByRole('textbox', { name: /Label/ })).toHaveAttribute('placeholder', 'Toggle');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onsave).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'Toggle', command: 'PowerToggle' }),
     );
   });
 

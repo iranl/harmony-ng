@@ -223,10 +223,20 @@ test('the line for a search with no match takes no room while there are matches'
     const line = page.getByRole('tabpanel').locator('p[role="status"]');
     await expect(card).toBeVisible();
     await expect(line).toBeEmpty();
-    const top = (await card.boundingBox())!.y;
-    await line.evaluate((element) => (element.style.display = 'none'));
-    expect((await card.boundingBox())!.y).toBe(top);
-    await line.evaluate((element) => (element.style.display = ''));
+    // Both measures in one call: this Hub sends no snapshot, so the connection banner pushes the
+    // page down after 2 s, which could fall between two calls.
+    const [top, topWithoutLine] = await line.evaluate(
+      (element, cardElement) => {
+        const cardTop = () => cardElement!.getBoundingClientRect().top;
+        const before = cardTop();
+        element.style.display = 'none';
+        const after = cardTop();
+        element.style.display = '';
+        return [before, after];
+      },
+      await card.elementHandle(),
+    );
+    expect(topWithoutLine).toBe(top);
     await page.getByLabel('Search plugins').fill('no such plugin');
     await expect(page.getByText('No matching plugins')).toBeVisible();
     await page.getByLabel('Search plugins').fill('');

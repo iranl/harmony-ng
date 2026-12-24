@@ -36,6 +36,7 @@
   import { CommandSender } from '../devices/command-sender.svelte';
   import InventoryGate from '../devices/InventoryGate.svelte';
   import Dpad from './Dpad.svelte';
+  import { KeyDrag } from './key-drag.svelte';
   import KeyFace, { type KeyShape } from './KeyFace.svelte';
   import KeyGrid from './KeyGrid.svelte';
   import KeyPanel from './KeyPanel.svelte';
@@ -43,7 +44,16 @@
   import { activityKeys, readRemoteMaps } from './mapped-keys';
   import RemoteFrame from './RemoteFrame.svelte';
   import VolumeKeys from './VolumeKeys.svelte';
-  import { placeId, samePlace, slotCount, withNewSection, type Place, type Slot } from './web-edit';
+  import {
+    cellAt,
+    placeId,
+    samePlace,
+    slotCount,
+    swapped,
+    withNewSection,
+    type Place,
+    type Slot,
+  } from './web-edit';
   import { recordKey, toStore, WebEditor } from './web-editor.svelte';
   import { webRemote } from './web-layout';
   import { expandedWindow, panelWindow } from './wide-window.svelte';
@@ -169,6 +179,21 @@
     (at || root?.querySelector<HTMLElement>('h1'))?.focus();
   }
 
+  const drag = new KeyDrag((from, to) => {
+    if (samePlace(from, to)) return void select(from);
+    // The layout may have changed under the drag.
+    if (!cellAt(editor.layout, from)) return;
+    editor.change(swapped(editor.layout, from, to), to);
+    announce();
+    void focusPlace(to);
+  });
+  $effect(() => () => drag.cancel());
+  const dragged = $derived.by(() => {
+    const at = drag.dragged;
+    const key = at && sections[at.from.section]?.keys[at.from.slot];
+    return key ? { ...at, key } : null;
+  });
+
   function addSection(): void {
     const place: Place = { kind: 'section', section: editor.layout.sections.length };
     editor.change(withNewSection(editor.layout), place);
@@ -184,11 +209,15 @@
 
   function onkeydown(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-    if (event.key.toLowerCase() !== 'z' || confirmingReplace || router.leavePending) return;
+    const key = event.key.toLowerCase();
+    // Ctrl+Y is Redo on Windows; Cmd+Y is the browser's on a Mac.
+    const redoKey = key === 'y' && event.ctrlKey;
+    if ((key !== 'z' && !redoKey) || confirmingReplace || router.leavePending) return;
     // The text of the command search is not of the remote: its own undo.
     if ((event.target as Element).matches?.('input[type="search"]')) return;
     event.preventDefault();
-    if (event.shiftKey ? editor.canRedo : editor.canUndo) step(event.shiftKey);
+    const redo = redoKey || event.shiftKey;
+    if (redo ? editor.canRedo : editor.canUndo) step(redo);
   }
 
   /** The record of an activity that was deleted; never told from a list that is not read. */
@@ -293,7 +322,7 @@
       {:else}
         <!-- An edit made while the Hub answers would be left out of what it saves. -->
         <div class="work" class:beside={beside.current} inert={saving}>
-          <div class="remote">
+          <div class="remote" {@attach drag.keepFinger}>
             {#if !beside.current}<p class="note">{t('remote_edit.help')}</p>{/if}
             <RemoteFrame wide={wide.current} block={remote.block ? block : undefined}>
               {#if !remote.block}{@render blockButton()}{/if}
@@ -356,6 +385,20 @@
   oncancel={() => (confirmingReplace = false)}
 />
 
+{#if dragged}
+  <div
+    class="dragged"
+    aria-hidden="true"
+    inert
+    style:left="{dragged.left}px"
+    style:top="{dragged.top}px"
+    style:width="{dragged.width}px"
+    style:height="{dragged.height}px"
+  >
+    <KeyFace key={dragged.key} unbound={!dragged.key.binding} />
+  </div>
+{/if}
+
 {#snippet panel()}
   {#if keys}
     <KeyPanel
@@ -405,6 +448,11 @@
     data-place={placeId(place)}
     aria-label={keyName(shown)}
     aria-pressed={samePlace(place, editor.selected)}
+    data-lifted={place.kind === 'slot' && samePlace(place, drag.dragged?.from ?? null)
+      ? ''
+      : undefined}
+    data-over={place.kind === 'slot' && drag.isOver(place) ? '' : undefined}
+    onpointerdown={place.kind === 'slot' ? (event) => drag.press(event, place) : undefined}
     onclick={() => void select(place)}
   />
 {/snippet}
@@ -414,6 +462,7 @@
     type="button"
     class="empty"
     data-place={placeId(place)}
+    data-over={drag.isOver(place) ? '' : undefined}
     aria-label={slotName(t('remote_edit.empty_slot'), place)}
     aria-pressed={samePlace(place, editor.selected)}
     onclick={() => void select(place)}
@@ -572,6 +621,22 @@
   .empty[aria-pressed='true'] {
     outline: 2px solid var(--primary);
     outline-offset: 1px;
+  }
+
+  .remote :global([data-lifted]) {
+    opacity: 0.4;
+  }
+
+  .remote :global([data-over]) {
+    outline: 2px dashed var(--primary);
+    outline-offset: 1px;
+  }
+
+  .dragged {
+    position: fixed;
+    z-index: 3;
+    display: grid;
+    pointer-events: none;
   }
 
   .pick:focus-visible,

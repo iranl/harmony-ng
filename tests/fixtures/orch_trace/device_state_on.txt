@@ -6,15 +6,21 @@
       0 > state tv=on
       0   status -1 target=-1 state=0 busy=0 sending=0 queued=
       0 > on tv
-      0   -> 0 steps=0 duration=0 warmup=0 reason=already_on state=on job=0 running=0 busy=:
-      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
-    120 > off tv
-    120 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
-    120   -> 0 steps=1 duration=500 warmup=0 reason= state=on job=1 running=0 busy=:
-    120   status -1 target=-1 state=0 busy=0 sending=1 queued=
-    120 send tv PowerOff tap origin=api rc=0
-    700 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
-    700 end in -1
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=1 duration=500 warmup=0 reason=already_on state=on job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send tv PowerOn tap origin=api rc=0
+    100 > off tv
+    100   -> -2 steps=1 duration=500 warmup=0 reason= state=on job=0 running=0 busy=device_power:tv
+    100   status -1 target=-1 state=0 busy=0 sending=1 queued=
+    580 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+    700 > off tv
+    700 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+    700   -> 0 steps=1 duration=500 warmup=0 reason= state=on job=2 running=0 busy=:
+    700   status -1 target=-1 state=0 busy=0 sending=1 queued=
+    700 send tv PowerOff tap origin=api rc=0
+   1280 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   1280 end in -1
 # main loop every 1 ms
       0 file /data/harmony/current_activity: -1
       0 file /tmp/current_activity: -1
@@ -23,12 +29,18 @@
       0 > state tv=on
       0   status -1 target=-1 state=0 busy=0 sending=0 queued=
       0 > on tv
-      0   -> 0 steps=0 duration=0 warmup=0 reason=already_on state=on job=0 running=0 busy=:
-      0   status -1 target=-1 state=0 busy=0 sending=0 queued=
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=1 duration=500 warmup=0 reason=already_on state=on job=1 running=0 busy=:
+      0   status -1 target=-1 state=0 busy=0 sending=1 queued=
+      0 send tv PowerOn tap origin=api rc=0
     100 > off tv
-    100 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
-    100   -> 0 steps=1 duration=500 warmup=0 reason= state=on job=1 running=0 busy=:
+    100   -> -2 steps=1 duration=500 warmup=0 reason= state=on job=0 running=0 busy=device_power:tv
     100   status -1 target=-1 state=0 busy=0 sending=1 queued=
-    100 send tv PowerOff tap origin=api rc=0
-    660 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
-    660 end in -1
+    560 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+    700 > off tv
+    700 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+    700   -> 0 steps=1 duration=500 warmup=0 reason= state=on job=2 running=0 busy=:
+    700   status -1 target=-1 state=0 busy=0 sending=1 queued=
+    700 send tv PowerOff tap origin=api rc=0
+   1260 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   1260 end in -1

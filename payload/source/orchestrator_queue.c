@@ -1443,6 +1443,22 @@ int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s
     return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
 }
 
+/* A power on that is a macro with a power toggle in it (PowerToggle, a wait, an input): not a discrete
+ * one, to a device that is on it is the toggle */
+static int macro_toggles(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    cJSON *cmd = hw_device_command_copy_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                            s->command_name[0] ? s->command_name : NULL,
+                                            s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL);
+    int n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS), found = 0;
+    cJSON_Delete(cmd);
+    for (int k = 0; k < n && !found; k++)
+        found = !ms[k].is_delay && ms[k].command[0] && cmd_is_power(inv, s->device_id, ms[k].command, 1) &&
+                cmd_is_power(inv, s->device_id, ms[k].command, 0);
+    return found;
+}
+
 /* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
 static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
                                   orch_step_t *steps, size_t max, size_t *count_out,
@@ -1471,16 +1487,17 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
         append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
         /* The skip table of docs/ACTIVITY_FSM_DESIGN.md 5.3: when the device state already shows
          * the result (device_state_view(): measured, and not from before the Hub's last command),
-         * a toggle is left out (it would switch the device the wrong way), and on a power on a
-         * PowerOn too (not needed). A PowerOff is always sent: "everything off" must work when the
-         * state lags the device. "unknown", or no state source, sends them, as an activity does. */
+         * a toggle is left out (it would switch the device the wrong way), and on a power on the
+         * warm-up. A PowerOn and a PowerOff are always sent: they do no harm, and the state can lag
+         * the device. "unknown", or no state source, leaves nothing out. */
         device_view_t v;
         device_state_view(dev->id, &v);
         int matches = use_state && v.power == (on ? 1 : 0);
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && (on ? step_is_power(ir_inv, &steps[i], 1) : step_is_power_toggle(ir_inv, &steps[i]))) {
+            if (matches && (step_is_power_toggle(ir_inv, &steps[i]) ||
+                            (on && step_is_power(ir_inv, &steps[i], 1) && macro_toggles(ir_inv, &steps[i])))) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 after_skip = 1;
                 continue;
@@ -1515,10 +1532,11 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             count = 0;
             info->power_steps = 0;
             if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
-        } else if (on && dev->power_on_delay > 0 && !matches) {
-            /* the device's warm-up, as an activity waits for it before its own steps; not when
-             * the state shows the device on already (its power commands are left out, and the
-             * steps left, an input for example, do not wait for it to come up) */
+        } else if (on && dev->power_on_delay > 0 && matches) {
+            /* the state shows the device on already: nothing waits for it to come up */
+            snprintf(info->reason, sizeof(info->reason), "already_on");
+        } else if (on && dev->power_on_delay > 0) {
+            /* the device's warm-up, as an activity waits for it before its own steps */
             memset(&steps[count], 0, sizeof(orch_step_t));
             steps[count].type = STEP_ACT_DELAY;
             steps[count].delay_ms = (uint32_t)dev->power_on_delay;

@@ -419,12 +419,13 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                                g_remote_versions[idx].config_version != cfg_ver ||
                                g_remote_versions[idx].caps != caps ||
                                g_remote_versions[idx].caps9 != caps9;
-            /* The push depends on the caps (Warmup steps, Help keys) and on two bits of the second byte: a remote whose caps changed
+            /* The push depends on the caps (Warmup steps, Help keys) and on some bits of the second byte: a remote whose caps changed
                (an update, or init.sh falling back to remote_ui.bak) keeps a list built for the old
                ones. A new config version makes it ask for the push. Not for a remote not heard
                before: its pairing pushes anyway. */
             bool caps_changed = (g_remote_versions[idx].caps != caps ||
-                                 ((g_remote_versions[idx].caps9 ^ caps9) & (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR))) &&
+                                 ((g_remote_versions[idx].caps9 ^ caps9) &
+                                  (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER))) &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
             /* the version the last RF update sent counts while the report matches its first three
