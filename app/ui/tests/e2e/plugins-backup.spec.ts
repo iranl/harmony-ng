@@ -243,7 +243,7 @@ test('runs a plugin lifecycle, installs from the marketplace and by hand, and ed
   await expect(tv).toContainText('Running · PID 100');
   await tv.getByRole('button', { name: 'Stop' }).click();
   await expect(tv).toContainText('Stopped');
-  await tv.getByRole('button', { name: 'Start', exact: true }).click();
+  await tv.getByRole('button', { name: 'Start Demo TV', exact: true }).click();
   await expect(tv).toContainText('Running');
   // Nothing went to the internet for a screen that did not ask for the marketplace.
   expect(hub.marketplaceReads).toBe(0);

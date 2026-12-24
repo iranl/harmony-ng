@@ -301,6 +301,8 @@ export class HarmonyAppCore {
     this.client.onWsMessage = (data) => {
       if (!data) return;
       if (data.type === 'activity_progress') {
+        // a step after the Switched marker: activity_state says what runs
+        if (data.tail) return;
         const isFinished = (data.state === 2 || data.state === 0 || data.state === 'running' || data.state === 'idle' || data.stateCode === 2 || data.stateCode === 0);
         const actId = String(data.activityId || data.activity || '');
         const step = data.currentStep ?? data.step ?? 0;

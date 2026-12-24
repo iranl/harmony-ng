@@ -215,8 +215,6 @@
       {#if canHold && held}
         <Stepper
           label={t('activity_editor.hold_seconds')}
-          decrementLabel={t('activity_editor.less')}
-          incrementLabel={t('activity_editor.more')}
           value={seconds(step.hold ?? DEFAULT_HOLD_MS)}
           min={0.1}
           max={MAX_HOLD_MS / 1000}
@@ -226,8 +224,6 @@
       {/if}
       <Stepper
         label={t('activity_editor.wait_after')}
-        decrementLabel={t('activity_editor.less')}
-        incrementLabel={t('activity_editor.more')}
         value={step.delay ?? 0}
         min={0}
         max={MAX_DELAY_MS}
@@ -237,8 +233,6 @@
     {:else if kind === 'delay'}
       <Stepper
         label={t('activity_editor.delay_ms')}
-        decrementLabel={t('activity_editor.less')}
-        incrementLabel={t('activity_editor.more')}
         value={step.delay ?? DEFAULT_DELAY_MS}
         min={50}
         max={MAX_DELAY_MS}

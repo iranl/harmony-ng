@@ -55,6 +55,13 @@
     return [x + w / 2, y + h / 2];
   }
 
+  /** The name holds the text drawn on the key (WCAG 2.5.3): "Vol +" is not in "Volume up". */
+  function nameOf(key: KeyShape, { label }: KeyState): string {
+    const drawn = !key.colour && !key.glyph && key.text;
+    if (!drawn || !/\p{L}/u.test(drawn)) return label;
+    return label.toLowerCase().includes(drawn.toLowerCase()) ? label : `${label} · ${drawn}`;
+  }
+
   function onkeydown(event: KeyboardEvent, id: string): void {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
@@ -135,7 +142,7 @@
         class:pressed={pressed === key.id}
         role="button"
         tabindex="0"
-        aria-label={state.label}
+        aria-label={nameOf(key, state)}
         aria-pressed={selected === key.id}
         aria-disabled={state.reserved || undefined}
         data-key={key.id}

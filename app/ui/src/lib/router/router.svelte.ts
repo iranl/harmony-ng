@@ -237,6 +237,11 @@ export class Router {
     return this.leaveGuards.some((guard) => guard.saving());
   }
 
+  /** True once the user took a way out while the screen saves: it is taken when the save ends. */
+  get leaveHeld(): boolean {
+    return this.heldLeave !== null;
+  }
+
   /** True while the current screen has unsaved changes that a push to the remotes would carry. */
   get pushHeld(): boolean {
     return this.leaveGuards.some((guard) => guard.holdsPush && guard.dirty());

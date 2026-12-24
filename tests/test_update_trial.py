@@ -235,22 +235,23 @@ class UpdateTrial(unittest.TestCase):
                 "UPDATE_TRIAL_POLL_SECS": "1", "UPDATE_ACTIVITY_FAIL_SECS": "1", **more}
 
     def kill_all(self):
-        """Every process of the sandbox, those that others start meanwhile too"""
-        for _ in range(50):
+        """Every process of the sandbox, those that others start meanwhile too. A program that has no
+        path of the sandbox among its arguments (sleep 1, tar -x) has it in its PATH (env())"""
+        root, clean, deadline = str(self.root).encode(), 0, time.monotonic() + 10
+        while clean < 3:   # one look can miss a child whose parent ended while /proc was read
+            self.assertLess(time.monotonic(), deadline, "processes of the sandbox are still there")
             found = False
             for p in pathlib.Path("/proc").glob("[0-9]*"):
                 try:
-                    words = (p / "cmdline").read_bytes().split(b"\0")
-                    if words == [b""]:   # it ended, or its program just starts: look again
-                        found = found or (p / "stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-                    elif int(p.name) != os.getpid() and any(w.startswith(str(self.root).encode()) for w in words):
-                        found = True   # look again: it may have started another one meanwhile
+                    if int(p.name) == os.getpid() or (p / "stat").read_text().rsplit(")", 1)[1].split()[0] in "ZX":
+                        continue
+                    if root in (p / "cmdline").read_bytes() or root in (p / "environ").read_bytes():
+                        found = True
                         os.kill(int(p.name), signal.SIGKILL)
-                except OSError:
+                except OSError:   # it ended, or it is another user's
                     continue
-            if not found:
-                return
-            time.sleep(0.02)
+            clean = 0 if found else clean + 1
+            time.sleep(0.02 if found else 0.005)
 
     def power_cut(self):
         self.kill_all()

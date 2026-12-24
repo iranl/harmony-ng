@@ -127,7 +127,7 @@ for (const width of [360, 768, 1440]) {
   });
 }
 
-// Sheets rise from the bottom on a phone, where More keys is a sheet (beside the keypad from 1100 px).
+// Sheets rise from the bottom on a phone.
 test.describe('at 360 px', () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
@@ -198,6 +198,38 @@ test.describe('at 360 px', () => {
     await expect(tabs.first()).toBeFocused();
     await page.keyboard.press('End');
     await expect(tabs.last()).toBeFocused();
+  });
+
+  test('from the Remote tab to a key of the other remote, then to the settings', async ({
+    page,
+  }) => {
+    await open(page, '/remote');
+    const edit = page.getByRole('link', { name: 'Edit remotes' });
+    await edit.focus();
+    await page.keyboard.press('Enter');
+    const tabs = page.getByRole('tablist', { name: 'Remotes' }).getByRole('tab');
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await tabs.first().focus();
+
+    // The focus stays on the tabs while the remote under them changes, the activity too.
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/#\/settings\/remotes\/2\/buttons\/1001$/);
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(page.getByLabel('Activity', { exact: true })).toHaveValue('1001');
+    const mute = page.getByRole('button', { name: /^Mute:/ });
+    await mute.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(mute).toBeFocused();
+
+    await tabs.nth(1).focus();
+    await page.keyboard.press('Home');
+    const views = page.getByRole('tablist', { name: 'Edit remotes' }).getByRole('tab');
+    await views.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(views.nth(1)).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Remote settings' })).toBeVisible();
   });
 
   test('a radio group is one Tab stop whose arrows choose', async ({ page }) => {

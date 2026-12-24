@@ -68,7 +68,8 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 /* The fields a report sets besides available and power: each bit says the field is not null */
 enum {
     DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
-    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024
+    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
+    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096
 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
@@ -83,6 +84,7 @@ typedef struct {
     char input[DS_INPUT_MAX + 1];
     char app[DS_APP_MAX + 1];
     double volume, level;
+    double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
@@ -109,6 +111,9 @@ typedef struct {
     int addr_ok;
     long long resolve_due_ms; /* next lookup; 0: at the next round */
     int fails;                /* probes failed in a row */
+    long long round_ms;       /* monotonic start of the last round that gave a result */
+    long long read_ms;        /* start of the first round power was read from: the last one for on, the
+                               * one before it for off (two failures) */
     int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
     /* ha and plugin: input and the display fields of the last accepted report (13.4) */
@@ -117,6 +122,7 @@ typedef struct {
     ds_media_t *media;        /* allocated only when title, artist or album is non-null */
     long long elapsed_ms;     /* monotonic time rep.elapsed was reported; 0: unset */
     long long elapsed_wall_ms;/* elapsed_ms in Hub wall clock ms as last given; 0: unset */
+    state_rule_t rule;        /* the Hub's last commands to the device: which state the machine may use */
 } ds_entry_t;
 
 /* What the Hub keeps of a reporter (13.4): "ha" plus one record per reporting plugin (roadmap 1.5).
@@ -225,6 +231,30 @@ static void flush_logs(void) {
 
 static const char *power_name(int p) {
     return p == DS_P_ON ? "on" : p == DS_P_OFF ? "off" : "unknown";
+}
+
+/* What the source says now, for the rule on old states (state_rule.h). A link that is down is down,
+ * also while the entry still says on (bt_hold) */
+static sr_state_t ds_state_of(const ds_entry_t *e) {
+    sr_state_t s = {.power = e->power == DS_P_ON && !e->bt_hold ? 1 : e->power == DS_P_OFF ? 0 : -1,
+                    .input = e->available && (e->rep.set & DS_F_INPUT) ? sr_input_key(e->rep.input) : 0,
+                    .read_ms = e->source == STATE_SRC_PROBE ? e->read_ms : e->value_ms,
+                    .link = e->source == STATE_SRC_BT_LINK};
+    return s;
+}
+
+/* The source gave the entry a value, the same one again counts too */
+static void ds_seen(ds_entry_t *e) {
+    sr_state_t s = ds_state_of(e);
+    sr_seen(&e->rule, &s);
+}
+
+static void (*g_changed_fn)(void);
+
+/* A round of new values is in the table (g_lock held) */
+static void ds_changed(void) {
+    void (*fn)(void) = __atomic_load_n(&g_changed_fn, __ATOMIC_ACQUIRE);
+    if (fn) fn();
 }
 
 /* A new value from the source: marks the entry for the next event when it differs */
@@ -389,7 +419,10 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         e->power = DS_P_UNKNOWN;
         e->since_ms = now;
         e->dirty = 1;
-        if (old) e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
+        if (old) {
+            e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
+            e->rule = old->rule;                 /* the commands went to the same device */
+        }
     }
     /* a device that leaves the list is sent once in the removed form (13.5) */
     for (int i = 0; i < g_n; i++) {
@@ -417,6 +450,57 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     /* new entries, and entries whose address or source changed, start unknown: give them the
      * links hub_btstack last reported (a device saved for a host that is up is on at once) */
     if (g_ev_on) ds_bt_links_locked(g_ev_links, g_ev_n, 1, now);
+    ds_changed();
+}
+
+/* One bt_link entry, from the links there are */
+static void ds_bt_entry(ds_entry_t *e, const bt_ack_link_t *links, int n, long long now) {
+    const bt_ack_link_t *host = NULL;
+    for (int k = 0; k < n && !host; k++) {
+        if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
+    }
+    if (!host) {
+        /* hub_btstack is not running, or does not know the host: no link, no attempt */
+        e->bt_hold = 0;
+        ds_set(e, 0, DS_P_UNKNOWN, now);
+        return;
+    }
+    long long link_ms = host->ms > 0 ? host->ms : 0;
+    if (link_ms > now) link_ms = now;
+    if (host->connected) {
+        e->bt_hold = 0;
+        e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 1, DS_P_ON, now);
+    } else if (host->end == BT_ACK_END_HOST) {
+        /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
+        e->value_ms = link_ms ? link_ms : now;
+        if (link_ms && link_ms + g_bt_hold_ms <= now) {
+            e->bt_hold = 0;
+            ds_set(e, 1, DS_P_OFF, now);
+        } else if (link_ms) {
+            if (!e->bt_hold || e->bt_end_ms != link_ms) {
+                e->bt_hold = 1;
+                e->bt_end_ms = link_ms;
+            }
+        } else if (!e->bt_hold) {
+            /* no time of the close: the hold starts at the first feed that sees it, and a
+             * later feed of the same close keeps it running (else it would never end) */
+            e->bt_hold = 1;
+            e->bt_end_ms = now;
+        }
+    } else if (host->end == BT_ACK_END_TIMEOUT) {
+        /* the Hub tried and nobody answered */
+        e->bt_hold = 0;
+        e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 1, DS_P_OFF, now);
+    } else if (host->end == BT_ACK_END_FAILED) {
+        /* refused or another failure: says nothing about power; a running hold goes on */
+    } else {
+        /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
+        e->bt_hold = 0;
+        if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
+        ds_set(e, 0, DS_P_UNKNOWN, now);
+    }
 }
 
 /* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
@@ -425,53 +509,10 @@ static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, lon
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
-        const bt_ack_link_t *host = NULL;
-        for (int k = 0; alive && k < n && !host; k++) {
-            if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
-        }
-        if (!host) {
-            /* hub_btstack is not running, or does not know the host: no link, no attempt */
-            e->bt_hold = 0;
-            ds_set(e, 0, DS_P_UNKNOWN, now);
-            continue;
-        }
-        long long link_ms = host->ms > 0 ? host->ms : 0;
-        if (link_ms > now) link_ms = now;
-        if (host->connected) {
-            e->bt_hold = 0;
-            e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 1, DS_P_ON, now);
-        } else if (host->end == BT_ACK_END_HOST) {
-            /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
-            e->value_ms = link_ms ? link_ms : now;
-            if (link_ms && link_ms + g_bt_hold_ms <= now) {
-                e->bt_hold = 0;
-                ds_set(e, 1, DS_P_OFF, now);
-            } else if (link_ms) {
-                if (!e->bt_hold || e->bt_end_ms != link_ms) {
-                    e->bt_hold = 1;
-                    e->bt_end_ms = link_ms;
-                }
-            } else if (!e->bt_hold) {
-                /* no time of the close: the hold starts at the first feed that sees it, and a
-                 * later feed of the same close keeps it running (else it would never end) */
-                e->bt_hold = 1;
-                e->bt_end_ms = now;
-            }
-        } else if (host->end == BT_ACK_END_TIMEOUT) {
-            /* the Hub tried and nobody answered */
-            e->bt_hold = 0;
-            e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 1, DS_P_OFF, now);
-        } else if (host->end == BT_ACK_END_FAILED) {
-            /* refused or another failure: says nothing about power; a running hold goes on */
-        } else {
-            /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
-            e->bt_hold = 0;
-            if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
-            ds_set(e, 0, DS_P_UNKNOWN, now);
-        }
+        ds_bt_entry(e, links, alive ? n : 0, now);
+        ds_seen(e);
     }
+    ds_changed();
 }
 
 /* hub_btstack's status file (13.2): its hosts as links */
@@ -540,6 +581,8 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if ((a->set & DS_F_APP) && strcmp(a->app, b->app) != 0) return 0;
     if ((a->set & DS_F_VOLUME) && a->volume != b->volume) return 0;
     if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
+    if ((a->set & DS_F_COLOR_TEMP) && a->color_temp != b->color_temp) return 0;
+    if ((a->set & DS_F_HUE) && a->hue != b->hue) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
     if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
@@ -741,6 +784,12 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "level"), &f->level);
     if (r < 0) return "level must be from 0 to 1, or null";
     if (r > 0) f->set |= DS_F_LEVEL;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "color_temp"), &f->color_temp);
+    if (r < 0) return "color_temp must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_COLOR_TEMP;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "hue"), &f->hue);
+    if (r < 0) return "hue must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_HUE;
     j = cJSON_GetObjectItemCaseSensitive(it, "muted");
     if (j && !cJSON_IsNull(j)) {
         if (!cJSON_IsBool(j)) return "muted must be true, false or null";
@@ -951,6 +1000,7 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
         }
         ds_set_reported(e, re->available, re->power, &re->f, re->media, now);
         e->value_ms = now;
+        ds_seen(e);
         seen[e - g_ent] = 1;
         accepted++;
     }
@@ -969,6 +1019,7 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     rep->seq = r->seq;
     rep->accepted = 1;
     rep->last_ms = now;
+    ds_changed();
     cJSON_AddBoolToObject(ans, "ok", 1);
     cJSON_AddNumberToObject(ans, "accepted", accepted);
     cJSON_AddItemToObject(ans, "rejected", rej);
@@ -985,6 +1036,8 @@ static void ds_tick_locked(long long now) {
         if (e->source == STATE_SRC_BT_LINK && e->bt_hold && e->bt_end_ms + g_bt_hold_ms <= now) {
             e->bt_hold = 0;
             ds_set(e, 1, DS_P_OFF, now);
+            ds_seen(e);
+            ds_changed();
         }
     }
     ds_report_expire_locked(now);
@@ -995,6 +1048,7 @@ static void ds_tick_locked(long long now) {
  * route, no address, no socket): the device was not asked, so it is no failure; two such rounds
  * in a row make it unknown, not off. Dropped when the entry was set up again meanwhile. */
 enum { DS_RES_NONE = -1, DS_RES_FAIL = 0, DS_RES_OK = 1 };
+static long long g_round_ms; /* when the round whose results come in began; 0: when they came in */
 static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     ds_entry_t *e = find_gen(gen);
     if (!e || e->source != STATE_SRC_PROBE) return;
@@ -1008,13 +1062,19 @@ static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     }
     e->no_start = 0;
     e->value_ms = now;
+    long long began = g_round_ms ? g_round_ms : now;
     if (res == DS_RES_OK) {
         e->fails = 0;
+        e->read_ms = began;
         ds_set(e, 1, DS_P_ON, now);
     } else {
         if (e->fails < 1000) e->fails++;
+        if (e->fails >= 2) e->read_ms = e->round_ms;
         ds_set(e, 1, e->fails >= 2 ? DS_P_OFF : e->power, now);
     }
+    e->round_ms = began;
+    ds_seen(e);
+    ds_changed();
 }
 
 /* A lookup of a probe host ended: rc 0 with addr (network order), -1 not resolved, -2 the Hub
@@ -1062,7 +1122,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all eleven for a reported source, null when not reported */
+        /* the display fields: always all thirteen for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         const ds_media_t *m = e->media;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
@@ -1079,6 +1139,10 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         else cJSON_AddNullToObject(o, "app");
         if (f->set & DS_F_LEVEL) cJSON_AddNumberToObject(o, "level", f->level);
         else cJSON_AddNullToObject(o, "level");
+        if (f->set & DS_F_COLOR_TEMP) cJSON_AddNumberToObject(o, "color_temp", f->color_temp);
+        else cJSON_AddNullToObject(o, "color_temp");
+        if (f->set & DS_F_HUE) cJSON_AddNumberToObject(o, "hue", f->hue);
+        else cJSON_AddNullToObject(o, "hue");
         if ((f->set & DS_F_TITLE) && m) cJSON_AddStringToObject(o, "title", m->title);
         else cJSON_AddNullToObject(o, "title");
         if ((f->set & DS_F_ARTIST) && m) cJSON_AddStringToObject(o, "artist", m->artist);
@@ -1275,6 +1339,79 @@ cJSON *device_state_entries(const char *device) {
     cJSON *arr = ds_entries_locked(device, now, wall_ms);
     pthread_mutex_unlock(&g_lock);
     return arr;
+}
+
+void device_state_view(const char *device, device_view_t *v) {
+    follow_config();
+    memset(v, 0, sizeof(*v));
+    v->power = v->shown_power = -1;
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    const ds_entry_t *e = find_entry(device);
+    if (e) {
+        sr_state_t s = ds_state_of(e);
+        uint32_t input = 0;
+        v->known_source = 1;
+        v->link = s.link;
+        v->read_ms = s.read_ms;
+        v->shown_power = s.power;
+        if (s.input) snprintf(v->shown_input, sizeof(v->shown_input), "%s", e->rep.input);
+        v->power = sr_usable(&e->rule, &s, now, &input, &v->until_ms);
+        v->on_ms = sr_on_ms(&e->rule);
+        v->power_ms = e->rule.power.ms;
+        v->input_ms = e->rule.input.ms;
+        v->power_late = e->rule.power.late;
+        if (input) snprintf(v->input, sizeof(v->input), "%s", e->rep.input);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+static sr_last_on_t g_last_on; /* g_lock */
+
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
+    static unsigned s_seq; /* g_lock */
+    int counts = 0, known = 0, on = kind == SR_CMD_ON || kind == SR_CMD_TOGGLE;
+    if (kind == SR_CMD_NONE) return 0;
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    unsigned seq = s_seq + 1 ? s_seq + 1 : 1;
+    for (int i = 0; i < 2; i++) {
+        const char *id = i ? ha_device : device;
+        ds_entry_t *e = id && id[0] ? find_entry(id) : NULL;
+        if (!e) continue;
+        sr_state_t s = ds_state_of(e);
+        known = 1;
+        counts |= sr_command(&e->rule, kind, input, &s, now, seq, macro);
+        if ((kind == SR_CMD_TOGGLE && e->rule.power.want == SR_OFF) || (kind == SR_CMD_ON && e->rule.power.kept)) on = 0;
+    }
+    if (!known) counts = on;
+    if (on) sr_last_on(&g_last_on, now, counts ? seq : 0);
+    if (counts) s_seq = seq;
+    pthread_mutex_unlock(&g_lock);
+    return counts ? seq : 0;
+}
+
+void device_state_command_failed(unsigned seq) {
+    if (!seq) return;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_n; i++) {
+        sr_state_t s = ds_state_of(&g_ent[i]);
+        sr_undo(&g_ent[i].rule, seq, &s);
+    }
+    sr_last_on_undo(&g_last_on, seq);
+    ds_changed();
+    pthread_mutex_unlock(&g_lock);
+}
+
+long long device_state_last_on_ms(void) {
+    pthread_mutex_lock(&g_lock);
+    long long ms = g_last_on.ms;
+    pthread_mutex_unlock(&g_lock);
+    return ms;
+}
+
+void device_state_set_change_listener(void (*fn)(void)) {
+    __atomic_store_n(&g_changed_fn, fn, __ATOMIC_RELEASE);
 }
 
 /* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
@@ -1667,7 +1804,9 @@ static void probe_round(void) {
     pthread_mutex_lock(&g_lock);
     for (int i = 0; i < n; i++) {
         if (pfd[i].fd >= 0) close(pfd[i].fd);
+        g_round_ms = start;
         ds_probe_result_locked(s_jobs[i].gen, res[i], end);
+        g_round_ms = 0;
     }
     pthread_mutex_unlock(&g_lock);
 }

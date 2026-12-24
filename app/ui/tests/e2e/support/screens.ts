@@ -4,6 +4,7 @@
  */
 export const screens: Record<string, string> = {
   '/remote': 'TV · On',
+  '/remote/edit/1001': 'Add a section',
   '/activities': 'Listen to Music',
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',
@@ -21,6 +22,8 @@ export const screens: Record<string, string> = {
   '/settings/network': 'HomeNet',
   '/settings/bluetooth': 'btstack',
   '/settings/remotes': 'Harmony Ultimate',
+  '/settings/remotes/1': 'Brightness',
+  '/settings/remotes/1/buttons/1001': 'Push to remote',
   '/settings/integrations': '192.0.2.50:1883',
   '/settings/plugins': 'Demo TV',
   '/settings/backup': 'Full backup',
@@ -34,6 +37,7 @@ export const overlays: { screen: string; button: string; name: string; role?: 'a
   { screen: '/devices/2001/commands', button: 'Send all', name: 'Send all: TV' },
   { screen: '/devices/2001/commands', button: 'Edit PowerOn', name: 'Edit PowerOn' },
   { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
+  { screen: '/settings/remotes/1', button: 'Lights Kodi', name: 'Lights' },
   { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
   {
     screen: '/settings/remotes',
