@@ -158,7 +158,8 @@ def cmd(key, name, kind="button", cls="action", **extra):
 
 LIGHTS = entry("3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "Living lights",
                [cmd("toggle", "PowerToggle", "switch", "power_toggle"), cmd("on", "PowerOn", cls="power_on"),
-                cmd("brightness", "Brightness", "slider", stateField="level")],
+                cmd("brightness", "Brightness", "slider", stateField="level"),
+                cmd("color_temp", "ColorTemperature", "slider", stateField="color_temp", range=[2000, 6535])],
                area="Living room", state=True)
 SCENES = entry("area:living_room:run", "Scenes Living room",
                [cmd("9c1e0d7a5b3f4e2a8d6c4b2a0f9e8d7c", "Movie"), cmd("0b8d6c4a2e0f4d1c9b7a5e3c1a9f7d5b", "Dinner")],
@@ -775,6 +776,9 @@ def main():
         bc = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "brightness"), {})
         check(bc.get("transport") == "ha" and bc.get("kind") == "slider" and bc.get("stateField") == "level"
               and bc.get("id") and "keyCode" not in bc, "12.3 fields of a command", json.dumps(bc))
+        bw = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "color_temp"), {})
+        check(bw.get("stateField") == "color_temp" and bw.get("range") == [2000, 6535],
+              "a white slider keeps its range", json.dumps(bw))
         bridge.wait(0.5)
         check(any(e.get("connected") is True and e.get("instance") == INST_A and e.get("devices") == 2
                   for e in bridge.events), "ha_bridge event: connected", str(bridge.events)[-300:])

@@ -65,6 +65,7 @@ static const char *const k_capabilities[] = {
     "fsm",                 /* complete, on_fail, class, the frames' result, step-answer (API.md 4.3a, 4.6, 10.9) */
     "step_conditions",     /* If steps in the sequences of an activity (API.md 4.6c) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
+    "ha_light_color",      /* a light's white temperature and colour: stateField color_temp and hue (API.md 12.2, 13.4) */
     NULL
 };
 

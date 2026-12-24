@@ -69,4 +69,8 @@ typedef struct {
 int rf_ha_page_open(uint8_t slot, const char *dev_id, rf_ha_page_t *pg);
 void rf_ha_page_close(void);
 
+/* The range in kelvin of the device's white slider (docs/API.md 12.2, `range`), the warmest first;
+ * 0, 0 for none. Takes the device list's lock. */
+void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]);
+
 #endif

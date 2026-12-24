@@ -4,14 +4,15 @@ Design document, version 0.16 (2026-12-24). Status: agreed (roadmap task 3.1, di
 partly implemented (status below). Device names used as examples (a TV, a streamer, a soundbar)
 stand for any device of that transport.
 
-Status on main (2026-12-22): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
+Status on main (2026-12-24): Bluetooth acknowledgements (8, roadmap 3.3, #466), plugin replies
 and state (5.4, 1.4 and 1.5, #489), the device state module and reported state (5 to 5.2, 3.4
 and 3.5, #420, #424, #436), Help that follows the device state and single fixes (10, 3.8,
 #901, #902), the power of one device (3.13, #556), device inputs (5, 3.14, #735) and the
 command event for every command the Hub sends, with its source (9, `docs/API.md` 14, 3.7,
-#996), the machine with its step contract (3, 4, 3.2, below), and the skip table in activity
-sequences and verified steps (5.3, 3.6, below), and conditions and branches (4.1, 3.15, below). Open: step state on the
-remote (3.9), the editors (3.10, 3.11) and the co-simulation (3.12).
+#996), the machine with its step contract (3, 4, 3.2, below), the skip table in activity
+sequences and verified steps (5.3, 3.6, below), step state and single fixes on the remote (9, 10,
+3.9, #993), and conditions and branches (4.1, 3.15, below). Open: the editors (3.10, 3.11) and the
+co-simulation (3.12).
 
 Implemented in 3.2 part 1, with no change in behaviour: the states of section 3 in today's
 orchestrator (`orchestrator.c`), still driven by the main loop: the activity's state (Idle,
