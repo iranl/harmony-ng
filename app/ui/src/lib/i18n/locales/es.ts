@@ -1640,6 +1640,9 @@ const es: Catalog = {
     night_end: 'La noche termina',
     theme: 'Tema',
     theme_on_remote: 'Configurado en el mando',
+    theme_package: 'Un paquete: si el mando no lo tiene, instálalo en «Temas y apps».',
+    theme_package_old:
+      'No integrado: este mando solo puede usarlo si lo instaló una actualización anterior.',
     theme_classic: 'Clásico',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',
@@ -1944,6 +1947,10 @@ const es: Catalog = {
     power_off_failed: 'No se pudo apagar: {error}',
     cancel_failed: 'No se pudo cancelar: {error}',
     resend_failed: 'No se pudo enviar de nuevo: {error}',
+    restart: 'Reiniciar',
+    restart_title: '¿Reiniciar {name}?',
+    restart_message: 'Se vuelve a enviar su secuencia de inicio, sin apagar nada antes.',
+    restart_failed: 'No se pudo reiniciar: {error}',
     sleep_timer: 'Temporizador',
     sleep_left: {
       one: 'Se apaga en {count} minuto',

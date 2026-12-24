@@ -1643,6 +1643,9 @@ const it: Catalog = {
     night_end: 'Fine della notte',
     theme: 'Tema',
     theme_on_remote: 'Impostato sul telecomando',
+    theme_package: 'Un pacchetto: se il telecomando non lo ha, installalo in “Temi e app”.',
+    theme_package_old:
+      'Non integrato: questo telecomando può usarlo solo se lo ha installato un aggiornamento precedente.',
     theme_classic: 'Classico',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
@@ -1946,6 +1949,10 @@ const it: Catalog = {
     power_off_failed: 'Impossibile spegnere: {error}',
     cancel_failed: 'Impossibile annullare: {error}',
     resend_failed: 'Impossibile inviare di nuovo: {error}',
+    restart: 'Riavvia',
+    restart_title: 'Riavviare {name}?',
+    restart_message: 'La sequenza di avvio viene inviata di nuovo, senza spegnere nulla prima.',
+    restart_failed: 'Impossibile riavviare: {error}',
     sleep_timer: 'Timer di spegnimento',
     sleep_left: {
       one: 'Spento tra {count} minuto',

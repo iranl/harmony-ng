@@ -1663,6 +1663,10 @@ const fr: Catalog = {
     night_end: 'Fin de la nuit',
     theme: 'Thème',
     theme_on_remote: 'Défini sur la télécommande',
+    theme_package:
+      'Un paquet : si la télécommande ne l’a pas, installez-le dans « Thèmes et apps ».',
+    theme_package_old:
+      'Non intégré : cette télécommande ne peut l’utiliser que si une ancienne mise à jour l’a installé.',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',
@@ -1966,6 +1970,10 @@ const fr: Catalog = {
     power_off_failed: 'Impossible de tout éteindre : {error}',
     cancel_failed: 'Impossible d’annuler : {error}',
     resend_failed: 'Impossible de renvoyer : {error}',
+    restart: 'Redémarrer',
+    restart_title: 'Redémarrer {name} ?',
+    restart_message: 'Sa séquence de démarrage est renvoyée, sans rien éteindre avant.',
+    restart_failed: 'Impossible de redémarrer : {error}',
     sleep_timer: 'Minuterie',
     sleep_left: {
       one: 'Arrêt dans {count} minute',

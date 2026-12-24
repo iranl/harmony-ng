@@ -627,7 +627,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
-- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
+- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice, and so does the ID of a theme the remote does not have (Dark and Light are catalog packages).
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Navigation keys (`RF_NAV_KEYS_*`): `0` none, `1` the default keys in every
   activity (the former Physical Button Nav switch), `2` per activity, from `RF_MSG_ACT_FLAGS`. The
@@ -833,7 +833,16 @@ The remote shows its own estimate, as before, until the first of these frames co
 
 #### `RF_MSG_ACTIVITY_REQUEST` (`0x15`)
 - Remote transmits to start an activity or power off (no ACK flag):
-  - `payload[0..11]`: Activity ID, NUL-padded; `"-1"` = power off.
+  - `payload[0..11]`: Activity ID, NUL-padded; `"-1"` = power off. A power off while the Hub is
+    already off does nothing, unless it has `RF_ACT_REQ_RESEND_OFF`.
+  - `payload[12]`: flags (`RF_ACT_REQ_FLAGS_OFF`), `0` from older remotes (a switch or a power
+    off). `0x01` (`RF_ACT_REQ_RESTART`): restart the running activity, the ID being that activity:
+    the Hub runs its start sequence again without its stop and without a switch (`docs/API.md`
+    4.3b); ignored with `"-1"`. `0x02` (`RF_ACT_REQ_RESEND_OFF`), with `"-1"` only: while the Hub
+    is already off, send the discrete power offs again, no switch (`docs/API.md` 4.4
+    `resendOff`, #534); today's `remote_ui` sets it only after a second press of Off; ignored with
+    an activity ID or while an activity runs (a plain power off). An older Hub reads only the ID
+    and does nothing on either flag. No capability bit: the byte is zero in older remotes' frames.
 
 #### `RF_MSG_DEVICE_CMD_INDEX` (`0x13`)
 - Remote transmits when a command is chosen in the device browser:

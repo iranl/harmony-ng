@@ -1054,6 +1054,13 @@ static void t_cancel(void) {
     run_out();
     check(count("send lamp/PowerToggle") == 2 && in("A"), "C's lamp goes off");
 
+    cancel_after("A", "C", "send lamp/PowerToggle");
+    check(orch_restart_activity("A", 0, NULL, 0) == 0, "a restart of A after the cancelled switch");
+    run_to("send tv/PowerOn");
+    check(go("A") == 0, "A again while the restart runs in it");
+    run_out();
+    check(count("send lamp/PowerToggle") == 2 && in("A"), "C's lamp goes off here too");
+
     from("-1");
     orch_power_device("amp", 1, 0, &info, NULL);
     orch_cancel();

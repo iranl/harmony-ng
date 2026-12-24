@@ -456,10 +456,23 @@ build_remote() {
         fi
         echo "[!] Theme build failed; packaging themes from an earlier build, if any (they may not match this build)." >&2
     fi
+    # Only the firmware's themes go into the update: a theme without manifest.json (Colourful,
+    # Original) or with "bundled": true (their colour variants). A theme whose manifest.json has
+    # no "bundled" (Dark, Light) is a plugin only, installed from the remote plugin catalog; it
+    # is still built for the screen preview and the simulator. A remote keeps the copy an older
+    # update installed (RPLUGIN_OTA_THEME_SYNC_SH only touches the themes of the package).
     rm -rf "$REPO_ROOT/remote/bin/themes"
     if [ -d "$REPO_ROOT/build/tmp/remote-themes" ]; then
-        cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/remote/bin/themes"
-        cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
+        mkdir -p "$REPO_ROOT/remote/bin/themes"
+        for theme in "$REPO_ROOT/build/tmp/remote-themes"/*/; do
+            [ -d "$theme" ] || continue
+            if [ -f "$theme/manifest.json" ] && ! grep -q '"bundled": *true' "$theme/manifest.json"; then
+                echo "[-] Theme $(basename "$theme") is a plugin only: not in the remote update"
+                continue
+            fi
+            cp -R "${theme%/}" "$REPO_ROOT/remote/bin/themes/"
+        done
+        cp -R "$REPO_ROOT/remote/bin/themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
     fi
     tar -czf "$REPO_ROOT/remote/bin/remote_ui.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
     check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui.ota.gz"

@@ -61,6 +61,8 @@ static inline bool remote_keys_activities_devices(void) {
 void send_unit_id_rf(void);
 void send_remote_config_backup_rf(void);
 void rf_send_activity_start(const char *act_id);
+/* RF_MSG_ACTIVITY_REQUEST with its flags byte (RF_ACT_REQ_RESTART: restart the running activity, RF_ACT_REQ_RESEND_OFF: power offs again while off, #534) */
+void rf_send_activity_request(const char *act_id, uint8_t flags);
 void rf_send_help_request(const char *act_id);
 void rf_send_help_answer(const char *dev_id, bool on);
 /* RF_MSG_FIX_REQUEST: op RF_FIX_*, dev_id "" for the list; nr names the request */

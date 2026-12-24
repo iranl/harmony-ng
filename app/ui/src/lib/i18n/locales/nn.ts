@@ -1642,6 +1642,9 @@ const nn: Catalog = {
     night_end: 'Natta sluttar',
     theme: 'Tema',
     theme_on_remote: 'Valt på fjernkontrollen',
+    theme_package: 'Ein pakke: har ikkje fjernkontrollen han, installer han under «Tema og appar».',
+    theme_package_old:
+      'Ikkje innebygd: denne fjernkontrollen kan berre bruke det dersom ei eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1944,6 +1947,10 @@ const nn: Catalog = {
     power_off_failed: 'Kunne ikkje slå av: {error}',
     cancel_failed: 'Kunne ikkje avbryte: {error}',
     resend_failed: 'Kunne ikkje sende på nytt: {error}',
+    restart: 'Start på nytt',
+    restart_title: 'Starte {name} på nytt?',
+    restart_message: 'Startsekvensen blir send på nytt, utan at noko blir slått av først.',
+    restart_failed: 'Kunne ikkje starte på nytt: {error}',
     sleep_timer: 'Sovetimar',
     sleep_left: {
       one: 'Av om {count} minutt',
