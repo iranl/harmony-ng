@@ -377,6 +377,20 @@ export interface RfSlot {
   theme_api?: number;
 }
 
+/** What a push would bring the remotes, one entry per thing: data, which the app puts into words. */
+export interface RfPendingChange {
+  /** `device`, `ha_device`, `activity`, `remote_settings`, `remote_buttons`, or one yet to come. */
+  kind: string;
+  /** `added`, `changed`, `removed`, or one yet to come. */
+  action: string;
+  /** A device or an activity. */
+  id?: string;
+  name?: string;
+  /** The remote a `remote_…` change is for, with the settings that differ. */
+  slot?: number;
+  fields?: string[];
+}
+
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
 export interface RfStatus {
   ok: boolean;
@@ -391,6 +405,10 @@ export interface RfStatus {
   sync_pending?: boolean;
   sync_pending_slot?: number;
   sync_pending_diff?: string;
+  /** Left out by older Hubs, and while the Hub does not know what the remotes have. */
+  sync_pending_changes?: RfPendingChange[];
+  /** The changes beyond the ones listed. */
+  sync_pending_changes_omitted?: number;
   hub_config_version?: number;
   ota?: RfOtaState;
   slots: RfSlot[];
