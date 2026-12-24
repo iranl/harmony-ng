@@ -173,6 +173,24 @@ int main(void) {
     handled = rf_keymap_screen_button_action(1, "99", 0);
     expect(!handled && s_sleep_posts == 0, "an activity the map does not have");
 
+    /* the device whose state the remote shows (rf_receiver.c) */
+    char vol[64];
+    expect(!rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && !vol[0], "VolumeUp not bound: no volume device");
+    use_map("{\"activities\":{\"10\":{\"VolumeUp\":{\"deviceId\":\"4\",\"command\":\"VolumeUp\"}},"
+            "\"11\":{\"VolumeUp\":{\"action\":\"sleep_timer\",\"minutes\":5}},"
+            "\"12\":{\"Red\":{\"deviceId\":\"4\",\"command\":\"Red\"}},"
+            "\"13\":{\"VolumeUp\":{\"action\":\"activity_start\",\"deviceId\":\"4\",\"command\":\"VolumeUp\"}},"
+            "\"-1\":{\"VolumeUp\":{\"action\":\"device_cmd\",\"deviceId\":\"7\",\"command\":\"VolumeUp\"}}},"
+            "\"layers\":{\"10\":{\"VolumeUp\":{\"deviceId\":\"6\",\"command\":\"VolumeUp\"}}}}");
+    expect(rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "4") == 0, "the volume device is the activity's own binding");
+    expect(!rf_keymap_volume_device(1, "11", vol, sizeof(vol)), "VolumeUp bound to something else than a device command: none");
+    expect(rf_keymap_volume_device(1, "12", vol, sizeof(vol)) && strcmp(vol, "7") == 0, "an activity without the key: the fallback's");
+    expect(!rf_keymap_volume_device(1, "13", vol, sizeof(vol)), "another action that names a device: none");
+    expect(rf_keymap_layer_set(1, 1, NULL) == RF_API_OK && rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "6") == 0,
+           "the key layer comes first");
+    expect(rf_keymap_layer_set(1, 0, NULL) == RF_API_OK && rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "4") == 0,
+           "and with the layer off the activity's own binding is back");
+
     unlink(s_map_path);
     unlink(s_act_path);
     rmdir(s_dir);

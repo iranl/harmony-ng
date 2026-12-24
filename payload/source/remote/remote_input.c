@@ -654,6 +654,15 @@ void handle_screen_touch_tap(int x, int y) {
             render_screen();
         }
         return;
+    } else if (receiver_strip_hit(x, y) && receiver_strip_hit(g_touch_down_x, g_touch_down_y)) {
+        for (int i = 0; i < g_rf_device_count; i++) {
+            if (!receiver_row_is(g_rf_devices[i].id)) continue;
+            remote_haptic_tap();
+            open_device_from_card(i);
+            render_screen();
+            break;
+        }
+        return;
     } else if (g_current_view == VIEW_DEVICES) {
         int row = list_item_at(x, y);
         if (row >= 0) {

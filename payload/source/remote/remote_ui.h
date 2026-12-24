@@ -284,7 +284,10 @@ int gestures_threshold(void);
 /* (x, y) is on the activity screen's handle */
 bool gestures_pull_handle_at(int x, int y);
 /* The bottom of the activity screen's content: above the handle while it is drawn */
+#define HERO_DEVICE_ROWS 4
 int activity_screen_bottom(void);
+/* The page being drawn: during a slide also the one that comes in */
+ui_view_t ui_render_view(void);
 /* The main loop gives each touch here first: true when the gesture code takes it (a touch on the
  * gesture screen below the status bar, or on the activity screen's handle); its moves and its end
  * then come here too and nowhere else. gestures_touch_up() also releases a key a swipe holds. */

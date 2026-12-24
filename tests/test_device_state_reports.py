@@ -98,12 +98,45 @@ def wait_entry(hub, dev, pred, timeout):
     return last
 
 
+def test_audio_file():
+    print("[-] What hub_rf shows on the remotes (rf_receiver.c): /tmp/device_audio.json")
+    with HubHarness(port=PORT, env=ENV, extra_config_files={"devices.json": DEVICES}) as hub:
+        def audio_file():
+            try:
+                with open("/tmp/device_audio.json", encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return None
+
+        def wait_audio(want):
+            end = time.time() + 3
+            while audio_file() != want and time.time() < end:
+                time.sleep(0.05)
+            return audio_file()
+        st, r = hub.http_post("/api/device-state", report(1, [tv(input="HDMI 2", volume=0.35, muted=False)]))
+        want = [{"device": "1", "input": "HDMI 2", "volume": 0.35, "muted": False}]
+        check(wait_audio(want) == want, "/tmp/device_audio.json lists the device that reports a volume", str(audio_file()))
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(2, [
+            dict(tv(input="HDMI 2", volume=0.35, muted=False), power="off")]))
+        check(st == 200 and wait_audio([]) == [], "and no longer once it is off, with its volume still reported", str(audio_file()))
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(3, [
+            tv(input="HDMI 2", volume=0.35, muted=False, volumeText="-34 dB", soundMode="Stereo", signal="PCM 2.0")]))
+        want[0].update(volumeText="-34 dB", soundMode="Stereo", signal="PCM 2.0")
+        check(st == 200 and wait_audio(want) == want, "the device's own words are in it", str(audio_file()))
+        e1 = entries(hub).get("1", {})
+        check((e1.get("volumeText"), e1.get("soundMode"), e1.get("signal")) == ("-34 dB", "Stereo", "PCM 2.0"),
+              "and in GET /api/device-state", str(e1))
+
+
 def test_rest_and_ws():
     print("[-] POST /api/device-state and the WebSocket action")
     with HubHarness(port=PORT, env=ENV, extra_config_files={"devices.json": DEVICES}) as hub:
         st, s = hub.http_get("/api/status")
         check("device_state_reports" in (s or {}).get("capabilities", []), "capability device_state_reports in GET /api/status")
         check("device_state_media" in (s or {}).get("capabilities", []), "capability device_state_media in GET /api/status")
+        check("device_state_audio" in (s or {}).get("capabilities", []), "capability device_state_audio in GET /api/status")
         check("ha_light_color" in (s or {}).get("capabilities", []), "capability ha_light_color in GET /api/status")
         ws = hub.ws()
         snap = ws.recv_json(timeout=5) or {}
@@ -444,6 +477,7 @@ def test_mqtt():
 
 if __name__ == "__main__":
     test_rest_and_ws()
+    test_audio_file()
     test_user_role()
     test_mqtt()
     if failed:

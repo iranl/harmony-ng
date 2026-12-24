@@ -244,6 +244,29 @@ extern char g_active_activity_id[32];
 extern char g_active_activity_name[48];
 extern bool g_initial_sync_received;
 
+/* What the receiver on the volume keys reports (RF_MSG_RECEIVER_INFO). The texts are the
+ * reporter's own, so neither the Hub nor the remote knows a brand. */
+typedef struct {
+    bool shown;          /* the volume device reports something */
+    bool muted;
+    uint8_t percent;     /* 0..100, RF_RCV_NO_VOLUME when only the texts are known */
+    char device_id[8];   /* the device the volume keys reach */
+    char level[12];      /* the receiver's own scale ("45.5", "-34 dB"); empty: the percentage */
+    char mode[24];       /* sound mode: "A.F.D. Multi", "Stereo" */
+    char signal[24];     /* incoming format: "Dolby D+ 5.1" */
+    char input[24];      /* the selected input's name on the Hub: "TV" */
+} remote_receiver_t;
+extern remote_receiver_t g_receiver;
+void receiver_track(void);
+int receiver_strip_h(void);
+void render_receiver_strip(void);
+bool receiver_strip_hit(int x, int y);
+bool receiver_row_is(const char *device_id);
+void receiver_level_text(char *out, size_t sz);
+int draw_receiver_level(int right, int cy, const font_aa_t *font);
+int receiver_level_width(const font_aa_t *font);
+void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w);
+
 extern int g_selected_device_cmd;
 extern int g_numpad_sel; /* the number pad key the rocker and OK act on */
 extern rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];

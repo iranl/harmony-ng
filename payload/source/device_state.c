@@ -52,6 +52,7 @@
 #define DS_LOOKUP_BUDGET_MS 1000       /* no new lookup starts in a round once they took this long */
 #define DS_BT_HOLD_MS 10000            /* a host that closed its link is off after 10 s down (13.2) */
 #define DS_EVENT_GAP_MS 1000           /* at most one device_state event per device per second */
+#define DS_AUDIO_FILE "/tmp/device_audio.json" /* = RF_RECEIVER_STATE_FILE (rf_receiver.h) */
 #define DS_CLOCK_VALID 1704067200L     /* before 2024-01-01 the Hub clock is not set: since null */
 
 enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
@@ -62,6 +63,8 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_INPUT_MAX 63                /* bytes of input */
 #define DS_APP_MAX 32                  /* bytes of app */
 #define DS_MEDIA_TEXT_MAX 127          /* bytes of title, artist, album */
+#define DS_VOLUME_TEXT_MAX 11          /* bytes of volumeText (one radio frame, rf_receiver.h) */
+#define DS_SOUND_TEXT_MAX 23           /* bytes of soundMode, signal */
 #define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
 
@@ -69,7 +72,8 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 enum {
     DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
     DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
-    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096
+    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096,
+    DS_F_VOLUME_TEXT = 8192, DS_F_SOUND_MODE = 16384, DS_F_SIGNAL = 32768
 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
@@ -85,6 +89,9 @@ typedef struct {
     char app[DS_APP_MAX + 1];
     double volume, level;
     double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
+    char volume_text[DS_VOLUME_TEXT_MAX + 1];
+    char sound_mode[DS_SOUND_TEXT_MAX + 1];
+    char signal[DS_SOUND_TEXT_MAX + 1];
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
@@ -143,6 +150,7 @@ typedef struct {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static ds_entry_t g_ent[DS_MAX];
 static int g_n;
+static int g_audio_dirty = 1;              /* the audio file of hub_rf may be behind (write_audio_file()) */
 static unsigned g_gen;
 #define DS_REMOVED_MAX (2 * DS_MAX)
 static char g_removed[DS_REMOVED_MAX][DS_ID_LEN]; /* left the list since the last event */
@@ -266,6 +274,7 @@ static void ds_set(ds_entry_t *e, int available, int power, long long now) {
     e->since_ms = now;
     e->since_wall = 0;
     e->dirty = 1;
+    g_audio_dirty = 1;
 }
 
 static ds_entry_t *find_entry(const char *id) {
@@ -434,6 +443,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     }
     memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
     g_n = n;
+    g_audio_dirty = 1;
     free(next);
     free(ids);
     /* a device no longer falling back (fixed, deleted) is logged again if it falls back later */
@@ -584,6 +594,9 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if ((a->set & DS_F_COLOR_TEMP) && a->color_temp != b->color_temp) return 0;
     if ((a->set & DS_F_HUE) && a->hue != b->hue) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
+    if ((a->set & DS_F_VOLUME_TEXT) && strcmp(a->volume_text, b->volume_text) != 0) return 0;
+    if ((a->set & DS_F_SOUND_MODE) && strcmp(a->sound_mode, b->sound_mode) != 0) return 0;
+    if ((a->set & DS_F_SIGNAL) && strcmp(a->signal, b->signal) != 0) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
     if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
     const ds_media_t *am = e->media;
@@ -612,7 +625,7 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
         e->since_wall = 0;
         e->dirty = 1;
     }
-    if (other_changed) e->dirty = 1;
+    if (other_changed) e->dirty = g_audio_dirty = 1;
     if (!has_el) {
         e->elapsed_ms = 0;
         e->elapsed_wall_ms = 0;
@@ -754,6 +767,15 @@ static int parse_text_field(const cJSON *j, char *out, size_t max,
     return 1;
 }
 
+/* volumeText, soundMode, signal: words a device makes up itself, so one that is too long or not
+ * text is taken as null and the rest of the entry still counts (13.4) */
+static void parse_sound_text(const cJSON *it, const char *key, char *out, size_t max, ds_fields_t *f, unsigned bit) {
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, key));
+    if (!s || !s[0] || strlen(s) > max || !utf8_text_ok(s)) return;
+    memcpy(out, s, strlen(s) + 1);
+    f->set |= bit;
+}
+
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
  * (input, app, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
  * the snapshot of each new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of
@@ -845,6 +867,9 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "duration"), &f->duration);
     if (r < 0) return "duration must be an integer from 0 to 2147483647, or null";
     if (r > 0) f->set |= DS_F_DURATION;
+    parse_sound_text(it, "volumeText", f->volume_text, DS_VOLUME_TEXT_MAX, f, DS_F_VOLUME_TEXT);
+    parse_sound_text(it, "soundMode", f->sound_mode, DS_SOUND_TEXT_MAX, f, DS_F_SOUND_MODE);
+    parse_sound_text(it, "signal", f->signal, DS_SOUND_TEXT_MAX, f, DS_F_SIGNAL);
     return NULL;
 }
 
@@ -1122,7 +1147,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all thirteen for a reported source, null when not reported */
+        /* the display fields: always all sixteen for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         const ds_media_t *m = e->media;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
@@ -1163,6 +1188,12 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         }
         if (f->set & DS_F_DURATION) cJSON_AddNumberToObject(o, "duration", (double)f->duration);
         else cJSON_AddNullToObject(o, "duration");
+        if (f->set & DS_F_VOLUME_TEXT) cJSON_AddStringToObject(o, "volumeText", f->volume_text);
+        else cJSON_AddNullToObject(o, "volumeText");
+        if (f->set & DS_F_SOUND_MODE) cJSON_AddStringToObject(o, "soundMode", f->sound_mode);
+        else cJSON_AddNullToObject(o, "soundMode");
+        if (f->set & DS_F_SIGNAL) cJSON_AddStringToObject(o, "signal", f->signal);
+        else cJSON_AddNullToObject(o, "signal");
     }
     if (wall_ms / 1000 >= DS_CLOCK_VALID) {
         /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
@@ -1279,6 +1310,63 @@ static void follow_config(void) {
     if (behind) reload_now();
 }
 
+/* What hub_rf shows on the remotes (rf_receiver.c): each device that is not off and reports a
+ * volume, a mute state, a sound mode or a signal */
+static cJSON *ds_audio_locked(void) {
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; arr && i < g_n; i++) {
+        const ds_entry_t *e = &g_ent[i];
+        const ds_fields_t *f = &e->rep;
+        if ((e->source != STATE_SRC_HA && e->source != STATE_SRC_PLUGIN) || !e->available || e->power == DS_P_OFF) continue;
+        if (!(f->set & (DS_F_VOLUME | DS_F_MUTED | DS_F_VOLUME_TEXT | DS_F_SOUND_MODE | DS_F_SIGNAL))) continue;
+        cJSON *o = cJSON_CreateObject();
+        if (!o) break;
+        cJSON_AddStringToObject(o, "device", e->id);
+        if (f->set & DS_F_INPUT) cJSON_AddStringToObject(o, "input", f->input);
+        if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
+        if (f->set & DS_F_MUTED) cJSON_AddBoolToObject(o, "muted", f->muted);
+        if (f->set & DS_F_VOLUME_TEXT) cJSON_AddStringToObject(o, "volumeText", f->volume_text);
+        if (f->set & DS_F_SOUND_MODE) cJSON_AddStringToObject(o, "soundMode", f->sound_mode);
+        if (f->set & DS_F_SIGNAL) cJSON_AddStringToObject(o, "signal", f->signal);
+        cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+/* A file in RAM, not a request: hub_rf finds the state again after its own restart. Main loop
+ * only. Replaced by rename, so hub_rf never reads half of one. */
+static void write_audio_file(void) {
+    static char *last;
+    pthread_mutex_lock(&g_lock);
+    int dirty = g_audio_dirty;
+    g_audio_dirty = 0;
+    cJSON *arr = dirty ? ds_audio_locked() : NULL;
+    pthread_mutex_unlock(&g_lock);
+    if (!dirty) return;
+    char *text = arr ? cJSON_PrintUnformatted(arr) : NULL;
+    cJSON_Delete(arr);
+    if (text && last && strcmp(text, last) == 0) {
+        free(text);
+        return;
+    }
+    int ok = 0;
+    FILE *f = text ? fopen(DS_AUDIO_FILE ".tmp", "w") : NULL;
+    if (f) {
+        ok = fputs(text, f) >= 0;
+        if (fclose(f) != 0) ok = 0;
+        if (ok && rename(DS_AUDIO_FILE ".tmp", DS_AUDIO_FILE) != 0) ok = 0;
+    }
+    if (ok) {
+        free(last);
+        last = text;
+        return;
+    }
+    free(text);
+    pthread_mutex_lock(&g_lock);
+    g_audio_dirty = 1; /* the next tick tries again */
+    pthread_mutex_unlock(&g_lock);
+}
+
 static void (*g_listener)(const cJSON *payload);
 
 void device_state_set_listener(void (*fn)(const cJSON *payload)) {
@@ -1294,6 +1382,7 @@ void device_state_tick(void) {
     cJSON *payload = ds_take_event_locked(now, wall_ms);
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
+    write_audio_file();
     if (payload && g_listener) g_listener(payload);
     if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
     if (logs) flush_logs();

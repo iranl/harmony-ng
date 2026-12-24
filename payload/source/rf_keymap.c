@@ -1105,6 +1105,26 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
                                             out_layer_on);
 }
 
+bool rf_keymap_volume_device(uint8_t slot, const char *act_id, char *out, size_t out_len) {
+    if (!out || !out_len) return false;
+    out[0] = '\0';
+    unsigned long switches = get_activity_switches();
+    pthread_mutex_lock(&g_map_lock);
+    char np[64];
+    cJSON *b = resolve_hard_btn_cfg_unlocked(slot, "VolumeUp", NULL, act_id, switches, np, sizeof(np), NULL);
+    if (cJSON_IsObject(b)) {
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "action"));
+        if (!type) type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "type"));
+        const char *dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "deviceId"));
+        if (!dev) dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "targetDevice"));
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "command"));
+        bool sends = !type || !type[0] || strcmp(type, "device_cmd") == 0 || strcmp(type, "command") == 0;
+        if (sends && dev && cmd && cmd[0]) snprintf(out, out_len, "%s", dev);
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return out[0] != '\0';
+}
+
 static void lookup_hard_key_disambig_info_at(uint8_t slot, const char *button_name, const char *dev_id,
                                              const char *act_id, unsigned long switches,
                                              int *out_has_long, int *out_has_double,

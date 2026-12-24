@@ -221,6 +221,131 @@ int main(void) {
     g_browse_dev = -1;
     g_activity_count = saved_acts;
 
+    /* The receiver's strip below the pad: a tap opens the receiver's page and Back returns. Its room
+     * is there from the first frame of an activity that had one, before the state arrives */
+    int saved_devs = g_rf_device_count, first_x, full_y, strip_y, wait_y;
+    g_rf_device_count = 1;
+    memset(&g_rf_devices[0], 0, sizeof(g_rf_devices[0]));
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
+    snprintf(g_rf_devices[0].name, sizeof(g_rf_devices[0].name), "Receiver");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &full_y);
+    g_receiver = (remote_receiver_t){ .shown = true, .percent = 45, .device_id = "7", .mode = "Stereo", .signal = "PCM 2.0", .input = "TV" };
+    render_frame();
+    key_centre(9, &first_x, &strip_y);
+    CHECK(strip_y < full_y && receiver_strip_hit(120, FB_HEIGHT - 20) && numpad_key_at(120, FB_HEIGHT - 20) == -1,
+          "the receiver's strip is below the keys");
+    drain(kf, 16);
+    touch(120, FB_HEIGHT - 20, 120, FB_HEIGHT - 20);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 0 && drain(kf, 16) == 0, "a tap on it opens the receiver's page");
+    device_browser_back();
+    CHECK(g_current_view == VIEW_NUMPAD, "and Back returns to the pad");
+    usleep(3100 * 1000); /* the state counts for the activity a moment after it started */
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_receiver.shown = false;
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == strip_y && !receiver_strip_hit(120, FB_HEIGHT - 20), "started again: the room is kept before the state is there");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == full_y, "a run without a state gives the room back at the next one");
+
+    /* Right after a switch the last activity's state may still be there: it makes no room */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40002");
+    g_receiver.shown = true;
+    render_frame();
+    g_receiver.shown = false;
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    render_frame();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40002");
+    numpad_open();
+    render_frame();
+    key_centre(9, &first_x, &wait_y);
+    CHECK(wait_y == full_y, "a state of less than 3 s after a switch leaves no room behind");
+
+    /* The activity page: the receiver's own row says it, so no strip; a page of buttons has one,
+     * and whole rows of buttons above it */
+    rf_activity_t saved_act = g_rf_activities[0];
+    int saved_act_count = g_rf_activity_count, saved_screen_btns = g_rf_button_count;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    g_rf_activity_count = 1;
+    memset(&g_rf_activities[0], 0, sizeof(g_rf_activities[0]));
+    snprintf(g_rf_activities[0].id, sizeof(g_rf_activities[0].id), "40001");
+    g_rf_activities[0].dev_count = 1;
+    g_receiver.shown = true;
+    g_current_view = VIEW_DEVICES;
+    render_frame();
+    CHECK(receiver_strip_h() == 0, "a page with the receiver's row has no strip");
+    g_rf_activities[0].dev_count = 0;
+    CHECK(receiver_strip_h() > 0, "without that row it has one");
+    g_rf_activities[0].dev_count = 1;
+    bool saved_config = g_has_hub_config;
+    g_has_hub_config = true;
+    for (int i = 0; i < 9; i++) {
+        rf_button_t *b = &g_rf_buttons[g_rf_button_count++];
+        memset(b, 0, sizeof(*b));
+        snprintf(b->context_id, sizeof(b->context_id), "40001");
+        snprintf(b->label, sizeof(b->label), "Key %d", i);
+        b->context_type = RF_CTYPE_SCREEN_BTN;
+        b->action_type = 1;
+        b->btn_index = (uint8_t)i;
+        b->width = RF_BTN_WIDTH_FULL;
+    }
+    int whole = 1, saved_size = g_row_size;
+    for (int size = ROW_SIZE_NORMAL; size <= ROW_SIZE_XLARGE; size++) {
+        g_row_size = size;
+        render_frame();
+        int room = activity_screen_bottom() - UI_CONTENT_Y + 6, pitch = ui_screen_btn_row_h() + 6;
+        if (!receiver_strip_h() || room % pitch >= room / pitch) whole = 0;
+    }
+    g_row_size = saved_size;
+    CHECK(whole, "a page of buttons has one, below whole rows at every row size");
+    g_rf_button_count = saved_screen_btns;
+    g_has_hub_config = saved_config;
+    g_rf_activities[0] = saved_act;
+    g_rf_activity_count = saved_act_count;
+
+    /* The receiver's own page: the commands are under the panel and do not move while it is open,
+     * also when the receiver goes off and its state goes */
+    int saved_cmds = g_rf_dev_cmd_count;
+    for (int i = 0; i < 6; i++) store_rf_dev_cmd(0, (uint8_t)i, "Mode");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_receiver.shown = false;
+    render_frame();
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = 0;
+    render_frame();
+    int plain_y = browser_list_y();
+    g_receiver.shown = true;
+    render_frame();
+    int panel_y = browser_list_y();
+    CHECK(panel_y >= plain_y + 36, "the page's commands start under the panel");
+    g_receiver.shown = false;
+    CHECK(browser_list_y() == panel_y, "the state goes: no command moves before the next frame");
+    render_frame();
+    CHECK(browser_list_y() == panel_y, "nor after it");
+    g_browse_dev = -1;
+    render_frame();
+    g_browse_dev = 0;
+    render_frame();
+    CHECK(browser_list_y() == plain_y, "opened again without a state: no empty room");
+    g_browse_dev = -1;
+    g_rf_dev_cmd_count = saved_cmds;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    g_current_view = VIEW_NUMPAD;
+    memset(&g_receiver, 0, sizeof(g_receiver));
+    g_rf_device_count = saved_devs;
+
     /* A report during a config sync: the activity is set under the sync screen. The pad of the
      * same activity stays, another activity or a stop does not leave the pad up */
     g_initial_sync_received = true;
