@@ -1056,6 +1056,8 @@ const en = {
     hint_name: "Nothing is bound: the Hub sends the device's command of the same name.",
     hint_fixed: 'The Hub always ends the activity on this key.',
     hint_layer: "Not in this layer: the activity's binding applies.",
+    hint_device:
+      "Nothing is bound on this device's page: the key does what it does outside it, shown here for {activity}. Set a binding to override it on this page.",
     hint_reserved:
       'A navigation key of this activity: it drives the screen and is not sent to the Hub.',
     turns_off: 'Ends the activity',

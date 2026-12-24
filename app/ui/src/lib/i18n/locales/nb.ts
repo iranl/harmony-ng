@@ -1061,6 +1061,8 @@ const nb: Catalog = {
     hint_name: 'Ingenting er tilordnet: huben sender enhetens kommando med samme navn.',
     hint_fixed: 'Huben avslutter alltid aktiviteten med denne tasten.',
     hint_layer: 'Ikke i dette laget: aktivitetens tilordning gjelder.',
+    hint_device:
+      'Ingenting er tilordnet på siden til denne enheten: tasten gjør det den gjør utenfor siden, vist her for {activity}. Angi en tilordning for å overstyre det på denne siden.',
     hint_reserved:
       'En navigasjonstast for denne aktiviteten: den styrer skjermen og sendes ikke til huben.',
     turns_off: 'Avslutter aktiviteten',

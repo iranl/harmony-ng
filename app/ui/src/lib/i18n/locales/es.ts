@@ -1061,6 +1061,8 @@ const es: Catalog = {
     hint_name: 'No hay nada asignado: el Hub envía el comando del mismo nombre del dispositivo.',
     hint_fixed: 'El Hub siempre termina la actividad con esta tecla.',
     hint_layer: 'No está en esta capa: se aplica la asignación de la actividad.',
+    hint_device:
+      'No hay nada asignado en la página de este dispositivo: la tecla hace lo mismo que fuera de ella, aquí para {activity}. Asigne la tecla para sustituirlo en esta página.',
     hint_reserved:
       'Una tecla de navegación de esta actividad: controla la pantalla y no se envía al Hub.',
     turns_off: 'Termina la actividad',
