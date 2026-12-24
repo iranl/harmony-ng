@@ -11,6 +11,7 @@
 #include "rf_sleep.h"
 #include "rf_ha.h"
 #include "rf_fix.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -641,6 +642,7 @@ int main(int argc, char **argv) {
     /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
      * activity in the remote map; a new config version gives the remotes the keys */
     rf_nav_migrate_at_start();
+    rf_pending_start();
 
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
@@ -697,6 +699,7 @@ int main(int argc, char **argv) {
 
     rf_slot_map_load();
     g_rf_push_starter = rf_request_config_push; /* a pipe moved to a chosen slot pushes again */
+    g_rf_pending_settle = rf_pending_settle;
     query_paired_devices();
 
     /* Start local REST API thread and Hub button listener */
@@ -753,10 +756,10 @@ int main(int argc, char **argv) {
         rf_config_push_retry_skipped();
         rf_ha_tick();
         rf_battery_fix_times(); /* a report from before the clock was set gets its reported_at */
-        char key[8192]; /* 6 slots */
+        char key[RF_STATUS_JSON_MAX];
         if (rf_build_status_json(key, sizeof(key), RF_STATUS_STABLE_ONLY) < 0) continue;
         if (last_key && strcmp(last_key, key) == 0) continue;
-        char body[8192];
+        char body[RF_STATUS_JSON_MAX];
         int blen = rf_build_status_json(body, sizeof(body), 0);
         if (blen <= 0) continue;
         char resp[128];

@@ -4128,6 +4128,8 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     "sync_pending": false,
     "sync_pending_slot": 0,
     "sync_pending_diff": "Hub configuration changed. Push settings to sync.",
+    "sync_pending_changes": [],
+    "sync_pending_changes_omitted": 0,
     "hub_config_version": 34,
     "ota": { "in_progress": false, "slot": 0, "status": 0, "sent_bytes": 0, "total_bytes": 0,
              "sent_chunks": 0, "total_chunks": 0, "error": "", "image": "" },
@@ -4198,6 +4200,35 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   say for which slot and why. `hub_config_version` is the version of the Hub's configuration; a
   slot is `in_sync` when its remote reported the same number as `config_version` (always `true`
   for a Companion or Smart Control, which takes no configuration).
+- `sync_pending_changes`: what differs from what the remotes received with their last push, for the
+  client to put into words. One entry per thing, however often it was saved: a device changed back,
+  or added and removed again, is not listed, and an import or a plugin's change lists what it changed.
+  ```json
+  [
+    { "kind": "device", "action": "changed", "id": "12", "name": "Living room TV" },
+    { "kind": "activity", "action": "added", "id": "38290111", "name": "Movie" },
+    { "kind": "remote_settings", "action": "changed", "slot": 2, "fields": ["brightness", "theme"] },
+    { "kind": "remote_buttons", "action": "changed", "slot": 1 },
+    { "kind": "ha_device", "action": "removed", "id": "90", "name": "Lamp" }
+  ]
+  ```
+  - `kind`: `device`, `activity`, `remote_settings`, `remote_buttons` (a slot's key map, screen
+    buttons and favourites) or `ha_device` (a Home Assistant device, listed only while a paired
+    remote takes them). A client ignores a kind it does not know. `action`: `added`, `changed` or
+    `removed`; always `changed` for the two kinds of a slot.
+  - `id` and `name` (the present name, the last one for a removed thing; cut to 64 bytes) for a
+    device or an activity, `slot` for what concerns one remote. `fields`: the settings that differ,
+    under their names in `GET /api/rf/remote-config` (7.4).
+  - At most 20 entries and 2560 bytes; `sync_pending_changes_omitted` counts those left out.
+  - An entry goes once a push that has it is done: for a slot's own entry, when that remote has the
+    push; for the others, when the push reached every remote it was sent to. A remote asleep while
+    another one is awake is left out of a push, as before, and asks for the configuration when it
+    wakes: until then only its own entries stay, and `sync_pending` with them. A change saved while
+    a push runs stays listed.
+  - The list can be empty while `sync_pending` is `true`: something was saved that changes nothing
+    on a remote (a device's IP address), or `/api/sync` asked for a push. Both fields are left out
+    while the Hub does not know what the remotes have: after the update to the first version with
+    this list, if a push was already due, until that push. Older Hubs never send them.
 - `ota`: the state of the RF firmware update, the same object as `GET /api/rf/ota-status` (7.5).
 - The Hub has 6 remote slots (the CC2544 pipe table). Every slot is
   listed, in slot order, with every field; a slot without a remote has `"active": false`. `sw_version`: the remote software's version as it reported it (`"unknown"`

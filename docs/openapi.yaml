@@ -4159,7 +4159,13 @@ paths:
         RF_CAP_TIME64_KERNEL (switch over USB with tools/install_remote_kernel6.py, or if already on
         6.18 update once with remote/deploy_remote.py). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
-        user; it has a value also while sync_pending is false.
+        user; it has a value also while sync_pending is false. sync_pending_changes lists what
+        differs from what the remotes received with their last push, one entry per thing: kind
+        (device, activity, ha_device, remote_buttons, remote_settings), action (added, changed,
+        removed), id and name of a device or activity, slot of what concerns one remote, fields of
+        remote_settings (the names of GET /api/rf/remote-config). At most 20 entries and 2560
+        bytes, sync_pending_changes_omitted counts the others; both are left out while the Hub
+        does not know what the remotes have. docs/API.md 7.1.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
         request whatever its method, with 200 and
         {"ok": true, "running": false, "state": "stopped", "connected": false,
@@ -4179,9 +4185,19 @@ paths:
                 rf_address: "12345678"
                 hub_rf_address: "12345678"
                 pairing_active: false
-                sync_pending: false
+                sync_pending: true
                 sync_pending_slot: 0
-                sync_pending_diff: "Hub configuration changed. Push settings to sync."
+                sync_pending_diff: "Devices and activities updated. Push settings to sync remotes."
+                sync_pending_changes:
+                  - kind: "device"
+                    action: "changed"
+                    id: "12"
+                    name: "Living room TV"
+                  - kind: "remote_settings"
+                    action: "changed"
+                    slot: 2
+                    fields: ["brightness"]
+                sync_pending_changes_omitted: 0
                 hub_config_version: 3
                 ota:
                   in_progress: false
