@@ -1102,6 +1102,59 @@ const it: Catalog = {
       other: 'Assegna {count} tasti',
     },
   },
+  favorites_import: {
+    open: 'Importa canali',
+    title: 'Importa canali',
+    message:
+      'Incolla un elenco di canali o scegli un file. Ogni canale diventa un preferito che invia il suo numero: una sequenza “Channel <numero>” del dispositivo, salvata subito sull’Hub. I preferiti vanno sull’Hub con “Salva sull’Hub”.',
+    list: 'Elenco canali',
+    list_hint:
+      'Un canale per riga: numero, nome e facoltativamente un id icona (virgola, punto e virgola o tab in mezzo). Funzionano anche le playlist M3U con tvg-chno.',
+    file: 'Oppure leggi un file (CSV, testo, M3U)',
+    device: 'Dispositivo che sintonizza',
+    enter: 'Invia {command} dopo il numero',
+    mode: 'Preferiti',
+    append: {
+      one: 'Aggiungi dopo il {count} preferito presente',
+      other: 'Aggiungi dopo i {count} preferiti presenti',
+    },
+    replace: 'Sostituisci i preferiti presenti',
+    preview: 'Canali trovati',
+    summary: {
+      one: '{count} canale da importare, {skipped} saltati.',
+      other: '{count} canali da importare, {skipped} saltati.',
+    },
+    no_number: 'Riga {line}: nessun numero di canale',
+    too_long: 'Riga {line}: troppe cifre per una sequenza',
+    duplicate: 'Riga {line}: già elencato',
+    over_limit: 'Riga {line}: oltre i 48 preferiti',
+    name_taken: 'Riga {line}: il dispositivo ha un comando con questo nome che non è una sequenza',
+    replaces: 'sostituisce la sequenza con questo nome',
+    device_page:
+      'Le sequenze compaiono anche nella pagina del dispositivo sul telecomando, a meno che quella pagina non abbia un proprio elenco.',
+    no_device:
+      'Nessun dispositivo ha i comandi delle cifre da 0 a 9: aggiungili prima al dispositivo dei canali.',
+    nothing: 'Nessun canale dell’elenco può essere importato.',
+    submit: 'Importa',
+    submit_count: { one: 'Importa {count} canale', other: 'Importa {count} canali' },
+    saving: 'Salvataggio sequenze: {done} di {total}',
+    failed: 'L’importazione si è fermata dopo {done} sequenze: {error}',
+    match_icons: 'Abbina icone dal catalogo online',
+    match_icons_hint:
+      'Scarica una volta il catalogo icone di Harmony-NG. Un canale senza icona riceve il logo TV del suo nome, salvato sull’Hub come icona personalizzata.',
+    catalog_loading: 'Caricamento del catalogo icone…',
+    catalog_failed: 'Impossibile caricare il catalogo icone: {error}',
+    country: 'Preferisci i loghi di',
+    country_any: 'Qualsiasi paese',
+    icons_found: 'Icone trovate per {count} canali su {total}.',
+    icon_match: 'icona: {name}',
+    icons_saving: 'Aggiunta icone: {done} di {total}',
+    icons_missed: {
+      one: '{count} icona trovata non è stata aggiunta: lo spazio per le icone dell’Hub potrebbe essere pieno.',
+      other:
+        '{count} icone trovate non sono state aggiunte: lo spazio per le icone dell’Hub potrebbe essere pieno.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Aggiungi un preferito',
     help_favorites:

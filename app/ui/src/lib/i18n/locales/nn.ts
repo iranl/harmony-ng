@@ -1105,6 +1105,58 @@ const nn: Catalog = {
       other: 'Tilordne {count} tastar',
     },
   },
+  favorites_import: {
+    open: 'Importer kanalar',
+    title: 'Importer kanalar',
+    message:
+      'Lim inn ei kanalliste eller vel ei fil. Kvar kanal blir ein favoritt som sender nummeret sitt: ein sekvens «Channel <nummer>» på eininga, lagra på huben med ein gong. Sjølve favorittane kjem til huben med «Lagre på huben».',
+    list: 'Kanalliste',
+    list_hint:
+      'Éin kanal per linje: nummer, namn og eventuelt ein ikon-id (komma, semikolon eller tab mellom). M3U-spelelister med tvg-chno fungerer òg.',
+    file: 'Eller les ei fil (CSV, tekst, M3U)',
+    device: 'Eining som byter kanal',
+    enter: 'Send {command} etter nummeret',
+    mode: 'Favorittar',
+    append: {
+      one: 'Legg til etter den {count} eksisterande favoritten',
+      other: 'Legg til etter dei {count} eksisterande favorittane',
+    },
+    replace: 'Erstatt dei eksisterande favorittane',
+    preview: 'Kanalar funne',
+    summary: {
+      one: '{count} kanal å importere, {skipped} hoppa over.',
+      other: '{count} kanalar å importere, {skipped} hoppa over.',
+    },
+    no_number: 'Linje {line}: ikkje noko kanalnummer',
+    too_long: 'Linje {line}: for mange siffer for éin sekvens',
+    duplicate: 'Linje {line}: allereie oppført',
+    over_limit: 'Linje {line}: forbi 48 favorittar',
+    name_taken: 'Linje {line}: eininga har ein kommando med dette namnet som ikkje er ein sekvens',
+    replaces: 'erstattar sekvensen med dette namnet',
+    device_page:
+      'Sekvensane blir òg viste på sida til eininga på fjernkontrollen, med mindre den sida har ei eiga liste.',
+    no_device: 'Inga eining har sifferkommandoane 0 til 9: legg dei til kanaleininga først.',
+    nothing: 'Ingen kanal i lista kan importerast.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} kanal', other: 'Importer {count} kanalar' },
+    saving: 'Lagrar sekvensar: {done} av {total}',
+    failed: 'Importen stoppa etter {done} sekvensar: {error}',
+    match_icons: 'Finn ikon i den nettbaserte katalogen',
+    match_icons_hint:
+      'Lastar ned Harmony-NG-ikonkatalogen éin gong. Ein kanal utan ikon får TV-logoen til namnet sitt, lagra på huben som eige ikon.',
+    catalog_loading: 'Lastar ikonkatalogen…',
+    catalog_failed: 'Kunne ikkje laste ikonkatalogen: {error}',
+    country: 'Føretrekk logoar frå',
+    country_any: 'Alle land',
+    icons_found: 'Fann ikon for {count} av {total} kanalar.',
+    icon_match: 'ikon: {name}',
+    icons_saving: 'Legg til ikon: {done} av {total}',
+    icons_missed: {
+      one: '{count} funne ikon kunne ikkje leggjast til: plassen til ikon på huben kan vere full.',
+      other:
+        '{count} funne ikon kunne ikkje leggjast til: plassen til ikon på huben kan vere full.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Legg til ein favoritt',
     help_favorites:
