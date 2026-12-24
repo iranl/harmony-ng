@@ -2206,8 +2206,8 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
   start, a power off, a cancel) ends the question, as it ends every wait.
 - **`"on_fail": "abort"`**, or the answer `abort`: the transition ends there. The Hub stays in the
   activity it was in (`state` running, or idle in PowerOff), the steps left are not sent, and the
-  activity state has the step, with the same fields, as `failed`, until the next start, power off or
-  cancel. The Hub remembers which devices the transition switched: the next start or power off is
+  activity state has the step, with the same fields, as `failed`, until the next start, power off,
+  restart (4.3b), re-send of Off (4.4) or cancel. The Hub remembers which devices the transition switched: the next start or power off is
   built from the devices that are on, as when it takes over from a running one (4.3), so starting the
   activity again sends no power toggle a second time.
 - Two places where nobody is asked: a step after a `Switched` marker (the activity is already in use) and

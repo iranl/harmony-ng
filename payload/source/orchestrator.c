@@ -3179,9 +3179,9 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         pthread_mutex_unlock(&g_act_lock);
         return -2;
     }
-    /* Help in the activity a switch from it did not get out of: asked again, that activity still has
-     * to put right what the switch changed */
-    int help_after_left = busy && transition_left() && help_runs();
+    /* Help or a restart in the activity a switch from it did not get out of: asked again, that
+     * activity still has to put right what the switch changed */
+    int help_after_left = busy && transition_left() && (help_runs() || rerun_runs());
     if (busy && strcmp(target_activity_id, g_target_act) == 0 && g_sender != SENDER_CANCEL && !help_after_left) {
         g_queued_act[0] = '\0'; /* the running transition already goes there */
         set_state(g_state);     /* publishes the emptied queue (no event when it was empty) */
