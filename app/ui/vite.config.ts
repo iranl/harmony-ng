@@ -57,5 +57,6 @@ export default defineConfig({
     globals: true,
     include: ['src/**/*.{test,spec}.{js,ts}'],
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 20_000, // more than the 5 s a findBy waits (setup.ts)
   },
 });

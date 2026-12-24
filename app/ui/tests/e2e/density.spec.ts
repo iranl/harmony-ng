@@ -322,7 +322,7 @@ test('gives a window under 480 px high the two columns it had, whatever its widt
   await expect.poll(() => column(page)).toEqual({ x: 90, width: 920, overflow: 0 });
 });
 
-test('fills the wide Remote page: the activities to start, More keys beside the keypad', async ({
+test('fills the wide Remote page: the activities to start, the keys under them', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -333,9 +333,9 @@ test('fills the wide Remote page: the activities to start, More keys beside the 
   expect((await box(tiles)).width).toBe(1200);
 
   hub.send(activityState('1001', 2));
-  const moreKeys = page.getByRole('complementary', { name: 'More keys' });
-  await expect(moreKeys).toBeVisible();
-  expect((await box(moreKeys)).width).toBeGreaterThan(440);
+  const keypad = page.getByRole('group', { name: 'Keypad' });
+  await expect(keypad).toBeVisible();
+  expect((await box(keypad)).width).toBe(1200);
 });
 
 test('keeps the forms inside wide pages at 720 px', async ({ page }) => {

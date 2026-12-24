@@ -4664,6 +4664,42 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 #### `POST /api/ui-remote-layout`
 Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save that changes the file gives `config_changed` with `remote_layouts` (10.10).
 
+The Hub does not read the layouts, apart from the fixed values of 12.4: their format is the clients'.
+Every client sends back all of `layouts`, with the records it does not know as it read them.
+
+- `activity_<id>` and `device_<id>`: the legacy layout, `{"grid": [...]}` with 40 places, each
+  empty or a button: `deviceId`, `command`, `label`, `variant` (colour: `primary` blue, `accent`
+  green, `warning` yellow, `danger` red) and `holdRepeat`.
+- `web_activity_<id>`: the remote of the new web app. While an activity has none, that app makes its
+  remote from the legacy layout; `{}` is the app's default, whatever the legacy layout. The new app
+  writes these records only, and sends the legacy ones back as it read them.
+  `web_device_<id>` is reserved for the same record of a device.
+
+```json
+{
+  "layouts": {
+    "web_activity_1": {
+      "block": {
+        "hidden": false,
+        "keys": { "mute": { "deviceId": "3", "command": "NightMode", "label": "Night" } }
+      },
+      "sections": [
+        { "preset": "playback", "keys": [{ "key": "rewind" }, { "key": "play" }, null, { "key": "stop" }] },
+        { "title": "My apps", "keys": [{ "deviceId": "2", "command": "Netflix", "variant": "danger" }] }
+      ]
+    }
+  }
+}
+```
+
+`block` is the arrows with OK, then the volume keys, which `hidden` leaves out; its `keys` are the
+ones given another command or name (`up`, `left`, `select`, `right`, `down`, `volumeDown`, `mute`,
+`volumeUp`). `sections` have four slots a row, `null` for an empty one. A slot is a key of the app
+(`key`), which sends what the paired remotes' maps say, else a guess by name, or a button with the
+fields above; with both, that key sends the button's command. `preset` (`playback`, `navigation`,
+`other`, `colours`, `buttons`) gives a section the app's title in the user's language, `title` the
+user's own; without either it has none. A missing `block` or `sections` is the default's.
+
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
 is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
 `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save (`413`) and an
@@ -7069,7 +7105,8 @@ a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 `GET /api/ha-bridge/icons` (every role) and `POST /api/ha-bridge/icons` (admin): the icons the
-touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant:
+touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant (chosen in the web
+app under a remote's settings, for every remote):
 
 ```json
 {"icons": {"homeassistant": "home.png", "ha_light": "bulb_on.png", "ha_cover": null}}

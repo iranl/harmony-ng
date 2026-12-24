@@ -47,6 +47,7 @@ describe('route table', () => {
       'device-settings',
       'remote-buttons',
       'remote-buttons-activity',
+      'remote-edit',
       'remote-plugins',
       'remote-settings',
       'settings-backup',
@@ -66,7 +67,7 @@ describe('route table', () => {
   it('widens the keys in every window, the lists and grids in an expanded one', () => {
     const names = (wide: AppRoute['wide']) =>
       routes.filter((route) => route.wide === wide).map((route) => route.name);
-    expect(names(true)).toEqual(['remote', 'device-controls']);
+    expect(names(true)).toEqual(['remote', 'remote-edit', 'device-controls']);
     expect(names('expanded')).toEqual([
       'activities',
       'devices',
@@ -83,7 +84,9 @@ describe('route table', () => {
   });
 
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
-    for (const route of routes.filter((candidate) => candidate.adminOnly)) {
+    // The web remote's editor keeps the tabs, in the place of its remote.
+    const pages = routes.filter(({ adminOnly, name }) => adminOnly && name !== 'remote-edit');
+    for (const route of pages) {
       expect(route.subPage, route.name).toBe(true);
     }
   });

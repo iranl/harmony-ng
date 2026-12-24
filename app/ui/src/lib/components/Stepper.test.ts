@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n/index.svelte';
 import Stepper from './Stepper.svelte';
 
 const labels = {
@@ -29,17 +30,49 @@ describe('Stepper', () => {
     expect(input).toHaveValue(10);
   });
 
-  it('disables the buttons at the bounds', () => {
+  it('turns the buttons off at the bounds', () => {
     const { unmount } = render(Stepper, { props: { ...labels, value: 0, min: 0, max: 20 } });
 
-    expect(screen.getByRole('button', { name: 'Decrease delay' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Increase delay' })).toBeEnabled();
+    const off = 'aria-disabled';
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).toHaveAttribute(off, 'true');
+    expect(screen.getByRole('button', { name: 'Increase delay' })).not.toHaveAttribute(off);
 
     unmount();
 
     render(Stepper, { props: { ...labels, value: 20, min: 0, max: 20 } });
-    expect(screen.getByRole('button', { name: 'Decrease delay' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Increase delay' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).not.toHaveAttribute(off);
+    expect(screen.getByRole('button', { name: 'Increase delay' })).toHaveAttribute(off, 'true');
+  });
+
+  it('names its buttons in the language picked while it is on screen', async () => {
+    render(Stepper, { props: { label: 'Wait (ms)' } });
+    try {
+      await setLocale('fr');
+      expect(await screen.findByRole('button', { name: /^Moins/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Plus/ })).toBeInTheDocument();
+    } finally {
+      await setLocale('en');
+    }
+  });
+
+  it('says the new value, and keeps the focus on the button that reached the limit', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    const { container } = render(Stepper, { props: { label: 'Wait (ms)', value: 1, onchange } });
+    const less = screen.getByRole('button', { name: 'Less: Wait (ms)' });
+    expect(screen.getByRole('button', { name: 'More: Wait (ms)' })).toBeInTheDocument();
+    const said = container.querySelector('[aria-live="polite"]');
+    expect(said).toHaveTextContent('');
+
+    less.focus();
+    await user.keyboard('{Enter}');
+    expect(said).toHaveTextContent('0');
+    await user.keyboard('{Enter}');
+    expect(onchange).toHaveBeenCalledExactlyOnceWith(0);
+    expect(less).toHaveFocus();
+
+    await user.tab();
+    expect(said).toHaveTextContent('');
   });
 
   it('clamps and snaps a typed value on blur', async () => {

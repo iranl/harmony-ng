@@ -17,12 +17,13 @@ function fakeHub(connection: HubConnectionState) {
   return hub;
 }
 
+const status = 'Test Hub · connected';
 const retry = () => screen.getByRole('button', { name: 'Retry' });
 
 describe('ConnectionBanner', () => {
   it('keeps Retry on screen and busy while the Hub is asked again, then offers it again', async () => {
     const hub = fakeHub('unreachable');
-    render(ConnectionBanner, { hub });
+    render(ConnectionBanner, { hub, status });
 
     expect(retry()).not.toHaveAttribute('aria-busy');
     await userEvent.click(retry());
@@ -36,7 +37,7 @@ describe('ConnectionBanner', () => {
 
   it('goes once the Hub answers', async () => {
     const hub = fakeHub('unreachable');
-    render(ConnectionBanner, { hub });
+    render(ConnectionBanner, { hub, status });
     await userEvent.click(retry());
 
     hub.connection = 'connected';
@@ -50,12 +51,27 @@ describe('ConnectionBanner', () => {
 
   it('says it is connecting after the grace period, without Retry', async () => {
     const hub = fakeHub('connecting');
-    render(ConnectionBanner, { hub });
+    render(ConnectionBanner, { hub, status });
     expect(screen.queryByText('Connecting to the Hub…')).toBeNull();
 
     hub.connectingVisible = true;
     await tick();
     expect(await screen.findByText('Connecting to the Hub…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('says that the Hub is back after the banner, not after a short loss', async () => {
+    const hub = fakeHub('connecting');
+    const { container } = render(ConnectionBanner, { hub, status });
+    const said = container.querySelector('p[aria-live="polite"]');
+    hub.connection = 'connected';
+    await tick();
+    expect(said).toHaveTextContent('');
+
+    hub.connection = 'unreachable';
+    await tick();
+    hub.connection = 'connected';
+    await tick();
+    expect(said).toHaveTextContent(status);
   });
 });
