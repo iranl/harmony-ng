@@ -1105,6 +1105,59 @@ const nl: Catalog = {
       other: '{count} toetsen toewijzen',
     },
   },
+  favorites_import: {
+    open: 'Zenders importeren',
+    title: 'Zenders importeren',
+    message:
+      'Plak een zenderlijst of kies een bestand. Elke zender wordt een favoriet die zijn nummer verstuurt: een reeks “Channel <nummer>” van het apparaat, meteen op de Hub opgeslagen. De favorieten zelf gaan naar de Hub met “Opslaan op de Hub”.',
+    list: 'Zenderlijst',
+    list_hint:
+      'Eén zender per regel: nummer, naam en eventueel een pictogram-id (komma, puntkomma of tab ertussen). M3U-playlists met tvg-chno werken ook.',
+    file: 'Of lees een bestand (CSV, tekst, M3U)',
+    device: 'Apparaat dat afstemt',
+    enter: '{command} na het nummer versturen',
+    mode: 'Favorieten',
+    append: {
+      one: 'Toevoegen na de {count} bestaande favoriet',
+      other: 'Toevoegen na de {count} bestaande favorieten',
+    },
+    replace: 'Bestaande favorieten vervangen',
+    preview: 'Gevonden zenders',
+    summary: {
+      one: '{count} zender om te importeren, {skipped} overgeslagen.',
+      other: '{count} zenders om te importeren, {skipped} overgeslagen.',
+    },
+    no_number: 'Regel {line}: geen zendernummer',
+    too_long: 'Regel {line}: te veel cijfers voor één reeks',
+    duplicate: 'Regel {line}: al eerder genoemd',
+    over_limit: 'Regel {line}: voorbij 48 favorieten',
+    name_taken: 'Regel {line}: het apparaat heeft een opdracht met deze naam die geen reeks is',
+    replaces: 'vervangt de reeks met deze naam',
+    device_page:
+      'De reeksen staan ook op de pagina van het apparaat op de afstandsbediening, tenzij die pagina een eigen lijst heeft.',
+    no_device:
+      'Geen apparaat heeft de cijferopdrachten 0 tot 9: voeg ze eerst toe aan het zenderapparaat.',
+    nothing: 'Geen zender in de lijst kan worden geïmporteerd.',
+    submit: 'Importeren',
+    submit_count: { one: '{count} zender importeren', other: '{count} zenders importeren' },
+    saving: 'Reeksen opslaan: {done} van {total}',
+    failed: 'Het importeren stopte na {done} reeksen: {error}',
+    match_icons: 'Pictogrammen uit de online catalogus koppelen',
+    match_icons_hint:
+      'Downloadt de Harmony-NG-pictogramcatalogus één keer. Een zender zonder pictogram krijgt het tv-logo van zijn naam, op de Hub opgeslagen als eigen pictogram.',
+    catalog_loading: 'Pictogramcatalogus laden…',
+    catalog_failed: 'De pictogramcatalogus kon niet worden geladen: {error}',
+    country: 'Logo’s bij voorkeur uit',
+    country_any: 'Elk land',
+    icons_found: 'Pictogrammen gevonden voor {count} van {total} zenders.',
+    icon_match: 'pictogram: {name}',
+    icons_saving: 'Pictogrammen toevoegen: {done} van {total}',
+    icons_missed: {
+      one: '{count} gevonden pictogram kon niet worden toegevoegd: de ruimte voor pictogrammen op de Hub is misschien vol.',
+      other:
+        '{count} gevonden pictogrammen konden niet worden toegevoegd: de ruimte voor pictogrammen op de Hub is misschien vol.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Favoriet toevoegen',
     help_favorites:
@@ -1710,6 +1763,10 @@ const nl: Catalog = {
     night_end: 'Nacht eindigt',
     theme: 'Thema',
     theme_on_remote: 'Ingesteld op de afstandsbediening',
+    theme_package:
+      'Een pakket: staat het niet op de afstandsbediening, installeer het dan onder “Thema’s en apps”.',
+    theme_package_old:
+      'Niet ingebouwd: deze afstandsbediening kan het alleen gebruiken als een oudere update het heeft geïnstalleerd.',
     theme_classic: 'Klassiek',
     theme_dark: 'Donker',
     theme_light: 'Licht',
@@ -2017,6 +2074,10 @@ const nl: Catalog = {
     power_off_failed: 'Kan niet uitschakelen: {error}',
     cancel_failed: 'Kan niet annuleren: {error}',
     resend_failed: 'Kan niet opnieuw verzenden: {error}',
+    restart: 'Herstarten',
+    restart_title: '{name} herstarten?',
+    restart_message: 'De startreeks wordt opnieuw verzonden, zonder eerst iets uit te zetten.',
+    restart_failed: 'Kan niet herstarten: {error}',
     sleep_timer: 'Slaaptimer',
     sleep_left: {
       one: 'Uit over {count} minuut',

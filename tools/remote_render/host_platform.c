@@ -39,6 +39,10 @@ int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_
 }
 int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
 void rf_send_activity_start(const char *act_id) { (void)act_id; }
+void rf_send_activity_request(const char *act_id, uint8_t flags) {
+    (void)act_id;
+    (void)flags;
+}
 void rf_send_help_request(const char *act_id) { (void)act_id; }
 void rf_send_help_answer(const char *dev_id, bool on) { (void)dev_id; (void)on; }
 uint8_t g_host_fix_nr; /* the number the Hub's answer has to repeat */

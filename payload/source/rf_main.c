@@ -212,9 +212,15 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_ACTIVITY_REQUEST: {
             char act_id[13] = {0};
             memcpy(act_id, f->payload, 12);
-            printf("[*] ACTIVITY_REQUEST: %s\n", act_id);
+            uint8_t req_flags = f->payload[RF_ACT_REQ_FLAGS_OFF];
+            int is_off = strcmp(act_id, "-1") == 0;
+            int restart = (req_flags & RF_ACT_REQ_RESTART) != 0 && !is_off;
+            int resend_off = (req_flags & RF_ACT_REQ_RESEND_OFF) != 0 && is_off;
+            printf("[*] ACTIVITY_REQUEST: %s%s\n", act_id, restart ? " (restart)" : resend_off ? " (resend off)" : "");
             rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
-            enqueue_remote_activity(act_id);
+            if (restart) enqueue_remote_activity_restart(act_id);
+            else if (resend_off) enqueue_remote_power_off_resend();
+            else enqueue_remote_activity(act_id);
             break;
         }
 

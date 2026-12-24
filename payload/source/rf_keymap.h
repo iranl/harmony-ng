@@ -36,6 +36,10 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
+/* A remote asked to restart the running activity act_id (RF_ACT_REQ_RESTART, #534) */
+void enqueue_remote_activity_restart(const char *act_id);
+/* A remote asked, after its confirm, to send the power offs again while off (RF_ACT_REQ_RESEND_OFF) */
+void enqueue_remote_power_off_resend(void);
 void *dispatch_worker(void *arg);
 /* Set by rx_worker() (rf_spi.c) while it handles a packet: CLOCK_MONOTONIC ms right after the
  * read from /dev/rfspi, the time a key queued from that packet came in ("ts" on the key channel,
@@ -73,6 +77,10 @@ int is_slot_direct_mode(uint8_t slot);
 cJSON *get_remote_direct_map(int slot);
 
 void dispatch_activity_to_daemon(const char *act_id);
+/* POST /api/activity-restart for act_id (docs/API.md 4.3b) */
+void dispatch_activity_restart_to_daemon(const char *act_id);
+/* POST /api/poweroff {"resendOff": true} (docs/API.md 4.4) */
+void dispatch_power_off_resend_to_daemon(void);
 void dispatch_device_command_to_webui(const char *payload);
 void get_current_activity(char *out, size_t outlen);
 /* The target of the running switch (/tmp/activity_target); 0 when none is written */

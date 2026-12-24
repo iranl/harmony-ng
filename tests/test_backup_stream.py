@@ -24,16 +24,20 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_kernel6  # noqa: E402
 
-FAKE_SSH = """#!/bin/sh
+# FAKE_CUT: a file whose presence makes the next stream stop after a few bytes with exit status 255
+# and no message (it is removed), as ssh ends at LogLevel=ERROR when its keepalive ends a silent link
+FAKE_SSH = r"""#!/bin/sh
 for last; do :; done
 echo "$last" >> "$FAKE_LOG"
+case "$last" in cat\ *) if [ -n "$FAKE_CUT" ] && [ -e "$FAKE_CUT" ]; then rm -f "$FAKE_CUT"; printf abc; exit 255; fi ;; esac
 exec sh -c "$last"
 """
-# md5sum FILE; FAKE_CHANGED names a file whose sum changed since it was read (a mounted volume)
+# md5sum FILE; FAKE_CHANGED names a file whose sum changed since it was read (a mounted volume). A
+# FIFO is not opened (no writer is left once the stream ended): its sum is that of no bytes
 FAKE_MD5SUM = f"""#!{sys.executable}
-import hashlib, os, sys
+import hashlib, os, stat, sys
 p = sys.argv[1]
-d = hashlib.md5(open(p, "rb").read() + (b"!" if p == os.environ.get("FAKE_CHANGED") else b"")).hexdigest()
+d = hashlib.md5((b"" if stat.S_ISFIFO(os.stat(p).st_mode) else open(p, "rb").read()) + (b"!" if p == os.environ.get("FAKE_CHANGED") else b"")).hexdigest()
 print(d + "  " + p)
 """
 
@@ -120,6 +124,41 @@ class PullVolumes(unittest.TestCase):
         total = 4 * 2**20 + 1000
         self.assertTrue(len(counts) > 1 and all(c and c[2] == total for c in counts), out.getvalue())
         self.assertEqual(counts[-1][1], total)
+
+    def cut_once(self) -> None:
+        cut = self.d / "cut"
+        cut.touch()
+        os.environ["FAKE_CUT"] = str(cut)
+        self.addCleanup(os.environ.pop, "FAKE_CUT", None)
+
+    def test_a_cut_stream_is_read_again_on_a_remote(self):
+        """A remote (LINK_WAIT above 0): the stream that the link cut is read again from the start"""
+        parts = [self.volume("ubi0_0", os.urandom(5000)), self.volume("ubi0_1", os.urandom(300))]
+        self.cut_once()
+        with mock.patch.object(self.hub, "LINK_WAIT", 30), \
+             mock.patch.object(install_kernel6.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.hub.pull_volumes(parts), [])
+        for dev, _, local in parts:
+            self.assertEqual(local.read_bytes(), pathlib.Path(dev).read_bytes())
+        self.assertEqual(sum(ln.startswith("cat ") for ln in self.log.read_text().splitlines()), 2)
+        self.assertIn("no link to the target", err.getvalue())
+
+    def test_a_stream_that_ends_short_by_itself_is_read_once(self):
+        """cat ends normally (exit status 0, no message) with fewer bytes: no link failure, no second read"""
+        dev, size, local = self.volume("ubi0_0", b"x" * 1000)
+        with mock.patch.object(self.hub, "LINK_WAIT", 30), self.assertRaises(SystemExit) as cm:
+            self.hub.pull_volumes([(dev, size + 10, local)])
+        self.assertIn("ended at 1000 of 1010 bytes", str(cm.exception.code))
+        self.assertEqual(sum(ln.startswith("cat ") for ln in self.log.read_text().splitlines()), 1)
+
+    def test_a_cut_stream_is_an_error_on_a_hub(self):
+        dev, size, local = self.volume("ubi0_0", b"x" * 1000)
+        self.cut_once()
+        with self.assertRaises(SystemExit) as cm:
+            self.hub.pull_volumes([(dev, size, local)])
+        self.assertIn("ended at 3 of 1000 bytes", str(cm.exception.code))
+
 
 if __name__ == "__main__":
     unittest.main()

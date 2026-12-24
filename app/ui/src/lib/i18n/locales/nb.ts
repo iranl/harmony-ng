@@ -1097,6 +1097,58 @@ const nb: Catalog = {
       other: 'Tilordne {count} taster',
     },
   },
+  favorites_import: {
+    open: 'Importer kanaler',
+    title: 'Importer kanaler',
+    message:
+      'Lim inn en kanalliste eller velg en fil. Hver kanal blir en favoritt som sender nummeret sitt: en sekvens «Channel <nummer>» på enheten, lagret på huben med en gang. Selve favorittene kommer til huben med «Lagre på huben».',
+    list: 'Kanalliste',
+    list_hint:
+      'Én kanal per linje: nummer, navn og eventuelt en ikon-id (komma, semikolon eller tab mellom). M3U-spillelister med tvg-chno fungerer også.',
+    file: 'Eller les en fil (CSV, tekst, M3U)',
+    device: 'Enhet som bytter kanal',
+    enter: 'Send {command} etter nummeret',
+    mode: 'Favoritter',
+    append: {
+      one: 'Legg til etter den {count} eksisterende favoritten',
+      other: 'Legg til etter de {count} eksisterende favorittene',
+    },
+    replace: 'Erstatt de eksisterende favorittene',
+    preview: 'Kanaler funnet',
+    summary: {
+      one: '{count} kanal å importere, {skipped} hoppet over.',
+      other: '{count} kanaler å importere, {skipped} hoppet over.',
+    },
+    no_number: 'Linje {line}: ikke noe kanalnummer',
+    too_long: 'Linje {line}: for mange sifre for én sekvens',
+    duplicate: 'Linje {line}: allerede oppført',
+    over_limit: 'Linje {line}: forbi 48 favoritter',
+    name_taken: 'Linje {line}: enheten har en kommando med dette navnet som ikke er en sekvens',
+    replaces: 'erstatter sekvensen med dette navnet',
+    device_page:
+      'Sekvensene vises også på enhetens side på fjernkontrollen, med mindre den siden har en egen liste.',
+    no_device: 'Ingen enhet har sifferkommandoene 0 til 9: legg dem til kanalenheten først.',
+    nothing: 'Ingen kanal i listen kan importeres.',
+    submit: 'Importer',
+    submit_count: { one: 'Importer {count} kanal', other: 'Importer {count} kanaler' },
+    saving: 'Lagrer sekvenser: {done} av {total}',
+    failed: 'Importen stoppet etter {done} sekvenser: {error}',
+    match_icons: 'Finn ikoner i den nettbaserte katalogen',
+    match_icons_hint:
+      'Laster ned Harmony-NG-ikonkatalogen én gang. En kanal uten ikon får TV-logoen til navnet sitt, lagret på huben som eget ikon.',
+    catalog_loading: 'Laster ikonkatalogen…',
+    catalog_failed: 'Kunne ikke laste ikonkatalogen: {error}',
+    country: 'Foretrekk logoer fra',
+    country_any: 'Alle land',
+    icons_found: 'Fant ikoner for {count} av {total} kanaler.',
+    icon_match: 'ikon: {name}',
+    icons_saving: 'Legger til ikoner: {done} av {total}',
+    icons_missed: {
+      one: '{count} funnet ikon kunne ikke legges til: plassen til ikoner på huben kan være full.',
+      other:
+        '{count} funne ikoner kunne ikke legges til: plassen til ikoner på huben kan være full.',
+    },
+  },
   screen_buttons: {
     add_favorite: 'Legg til en favoritt',
     help_favorites:
@@ -1692,6 +1744,9 @@ const nb: Catalog = {
     night_end: 'Natten slutter',
     theme: 'Tema',
     theme_on_remote: 'Angitt på fjernkontrollen',
+    theme_package: 'En pakke: har ikke fjernkontrollen den, installer den under «Temaer og apper».',
+    theme_package_old:
+      'Ikke innebygd: denne fjernkontrollen kan bare bruke det hvis en eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1993,6 +2048,10 @@ const nb: Catalog = {
     power_off_failed: 'Kunne ikke slå av: {error}',
     cancel_failed: 'Kunne ikke avbryte: {error}',
     resend_failed: 'Kunne ikke sende på nytt: {error}',
+    restart: 'Start på nytt',
+    restart_title: 'Starte {name} på nytt?',
+    restart_message: 'Startsekvensen sendes på nytt, uten at noe slås av først.',
+    restart_failed: 'Kunne ikke starte på nytt: {error}',
     sleep_timer: 'Sovetimer',
     sleep_left: {
       one: 'Av om {count} minutt',

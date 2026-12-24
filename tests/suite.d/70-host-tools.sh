@@ -8,6 +8,9 @@ python3 "$SCRIPT_DIR/test_hub_tools_target.py"
 python3 "$SCRIPT_DIR/test_remote_tools_options.py"
 # remote/bootstrap_serial.py against a fake serial console (stock shell without base64)
 python3 "$SCRIPT_DIR/test_bootstrap_serial.py"
+# tools/stock_images.py, stock_bt_import.py, stock_config_import.py: stock images, link keys, stock setup
+python3 "$SCRIPT_DIR/test_stock_bt_import.py"
+python3 "$SCRIPT_DIR/test_stock_config_import.py"
 # tools/usb_state.py picks the remote's network adapter by its USB ids (not a phone or a dongle)
 python3 "$SCRIPT_DIR/test_usb_state.py"
 python3 "$SCRIPT_DIR/test_usb_state_adapter.py"
