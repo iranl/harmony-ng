@@ -2,6 +2,7 @@ import { POWER_OFF_ID } from '../../lib/services/activities';
 import { powerCommands } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import { activityDeviceIds, isPowerStep, MAX_HOLD_MS, readSequence, stepKind } from './sequence';
+import { stepRules, type StepRule } from './step-rules';
 
 /**
  * The transition preview (docs/UI_INVENTORY.md 6.16): the steps a switch from one activity to
@@ -36,6 +37,8 @@ export interface SimStep {
   start: number;
   delay: number;
   hold: number;
+  /** What it waits for and what its failure does; left out for a step without rules. */
+  rules?: StepRule[];
 }
 
 /** Where the leaving activity counts as stopped (its stop `Switched` step), and the switch point. */
@@ -52,6 +55,7 @@ export interface SimDeferred {
   at: number;
   delay: number;
   hold: number;
+  rules?: StepRule[];
 }
 
 export interface TransitionPlan {
@@ -127,17 +131,28 @@ export function simulateTransition(
     return id !== '' && fromIds.includes(id) && toIds.includes(id) && isPowerStep(step, id, on);
   };
 
+  const rulesOf = (
+    step: ActivityStep,
+    deviceId: string,
+    powerSteps = false,
+  ): { rules?: StepRule[] } => {
+    const rules = stepRules(step, device(deviceId), powerSteps);
+    return rules.length > 0 ? { rules } : {};
+  };
+
   const timeline: SimEntry[] = [];
   const deferred: SimDeferred[] = [];
   let now = 0;
   const push = (step: ActivityStep, timing: Timing, phase: SimPhase, powered?: Device): void => {
+    const deviceId = powered?.id ?? String(step.deviceId ?? '');
     timeline.push({
       ...timing,
       phase,
       ...(powered && { phaseDevice: powered.id }),
-      deviceId: powered?.id ?? String(step.deviceId ?? ''),
+      deviceId,
       command: step.command ?? '',
       start: now,
+      ...rulesOf(step, deviceId, powered !== undefined),
     });
     now += timing.delay + timing.hold;
   };
@@ -159,6 +174,7 @@ export function simulateTransition(
           at: base + offset,
           delay,
           hold,
+          ...rulesOf(step, deviceId),
         });
         offset += delay + hold;
       }

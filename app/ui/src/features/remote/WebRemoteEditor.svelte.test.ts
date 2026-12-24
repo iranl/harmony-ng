@@ -384,6 +384,20 @@ describe('the web remote’s editor', () => {
     expect(button('Mute, AV Receiver, Mute')).toBeInTheDocument();
   });
 
+  it.each([
+    ['Ctrl+Y', '{Control>}y{/Control}'],
+    ['Ctrl+Shift+Z', '{Control>}{Shift>}z{/Shift}{/Control}'],
+    ['Cmd+Shift+Z', '{Meta>}{Shift>}z{/Shift}{/Meta}'],
+  ])('redoes with %s', async (_keys, pressed) => {
+    const { user } = await setup();
+    await user.click(button('Mute, AV Receiver, Mute'));
+    await user.type(screen.getByLabelText('Label'), 'Quiet');
+    await user.click(button('Undo'));
+    expect(button('Mute, AV Receiver, Mute')).toBeInTheDocument();
+    await user.keyboard(pressed);
+    expect(button('Quiet, AV Receiver, Mute')).toBeInTheDocument();
+  });
+
   it('drops the records of deleted activities, but not while the Hub is out of reach', async () => {
     const old = { web_activity_9: {}, activity_9: {}, web_device_9: {} };
     const { user, push, stored } = await setup({ layouts: old });

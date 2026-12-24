@@ -96,6 +96,18 @@ for (const theme of ['light', 'dark', 'signature', 'signature-glass'] as const) 
         expect(await seriousViolations(page)).toEqual([]);
       });
 
+      test('the rules of a step, unfolded, have no serious accessibility violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.goto('/#/activities/1001/edit');
+        await page.getByRole('button', { name: 'Steps', exact: true }).click();
+        await page.getByText('When it is done, and if it fails').first().click();
+        await page.getByRole('combobox', { name: 'If it fails' }).first().selectOption('abort');
+        await expect(page.getByText(/^The steps left are not sent/)).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
       test('the dry run and Hub out of reach banners have no serious violation', async ({
         page,
       }) => {

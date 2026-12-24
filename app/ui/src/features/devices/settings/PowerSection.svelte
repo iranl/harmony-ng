@@ -30,9 +30,19 @@
      * Assistant command it points at (docs/API.md 12.4).
      */
     inventory?: readonly Device[];
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
-  let { device, form = $bindable(), inventory = [] }: Props = $props();
+  let { device, form = $bindable(), inventory = [], rules = false }: Props = $props();
+
+  // What a retry does depends on the steps and the state source as they are edited.
+  const edited = $derived<Device>({
+    ...device,
+    powerOnSequence: form.powerOnSequence,
+    powerOffSequence: form.powerOffSequence,
+    stateSource: form.stateSource,
+  });
 
   let steps = $state<'on' | 'off'>('on');
 
@@ -117,17 +127,19 @@
             <SequenceList
               label={t('device_settings.power_on_steps')}
               bind:steps={form.powerOnSequence}
-              devices={[device]}
+              devices={[edited]}
               {inventory}
               switched={false}
+              {rules}
             />
           {:else}
             <SequenceList
               label={t('device_settings.power_off_steps')}
               bind:steps={form.powerOffSequence}
-              devices={[device]}
+              devices={[edited]}
               {inventory}
               switched={false}
+              {rules}
             />
           {/if}
         </div>

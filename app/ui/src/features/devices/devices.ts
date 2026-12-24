@@ -2,13 +2,20 @@ import type { StatusTone } from '../../lib/components/StatusDot.svelte';
 import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
 import {
   combinedTransport,
+  commandIndex,
   commandOf,
   deviceTransports,
   type DeviceTransport,
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
-import { codePlugin, sentOverBluetooth } from './command-codes';
+import {
+  codePlugin,
+  commandCode,
+  LINK_NAMES,
+  sentOverBluetooth,
+  unansweredCode,
+} from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
@@ -288,6 +295,32 @@ function slotOf(device: Device, command: DeviceCommand): string {
   const own = command.transport;
   if (typeof own === 'string' && combinedTransport(own)) return listed.includes(own) ? own : '';
   return listed[0] ?? 'ir';
+}
+
+/**
+ * Whether something can confirm that a command went out, so that an activity's step may wait for it
+ * (docs/API.md 4.6; hw_action.c, `command_can_ack`): the Bluetooth host's link, an HTTP answer,
+ * Home Assistant or a plugin; for a sequence, when one of its commands can. The Hub also takes a
+ * wait that never gets an answer, which this leaves out: a link command, a plugin's infrared code.
+ */
+export function canConfirm(device: Device, command: DeviceCommand): boolean {
+  if (isMacro(command)) {
+    const commands = device.commands.map(commandOf);
+    return (command.macroSteps ?? []).some((step) => {
+      const target = commands[commandIndex(commands, step)];
+      return target !== undefined && !isMacro(target) && canConfirm(device, target);
+    });
+  }
+  const code = commandCode(command);
+  if (unansweredCode(code) || irAlternative(device, command)?.on) return false;
+  if (codePlugin(code)) return true;
+  const transport =
+    device.type === 'Combined'
+      ? combinedTransport(slotOf(device, command))
+      : commandTransport(device, command);
+  if (transport === 'network') return commandNetTransport(device, command) === 'http';
+  if (transport === 'bluetooth') return !LINK_NAMES.includes(command.name.toLowerCase());
+  return transport === 'plugin' || transport === 'ha';
 }
 
 /**

@@ -369,6 +369,39 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('finds a wait that nothing ends, on a Hub that runs the rules', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.stopSequence = [delayStep(), { ...commandStep('3', 'InputHdmi1'), complete: 'acked' }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'stop',
+        step: 2,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
+  it('finds such a wait in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const wait = { ...commandStep('3', 'InputHdmi1'), complete: 'acked' };
+    draft.startSequence = [{ type: 'If', then: [], else: [wait] }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'start',
+        step: 1,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
   it('lets the Power Off steps name any device', () => {
     const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
     powerOff.startSequence = [commandStep('3', 'PowerOff')];

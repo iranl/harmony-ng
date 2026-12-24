@@ -6,10 +6,11 @@ import { phosphorPaths } from '../../../lib/icons/phosphor';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { ActivityStep, BtStatusEvent, Device } from '../../../lib/services/types';
+import type { ActivityStep, BtStatusEvent, Device, HubSnapshot } from '../../../lib/services/types';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { pluginsFixture } from '../../../test/fixtures/plugins';
+import { snapshotWith } from '../../../test/fixtures/snapshot';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import DeviceSettingsScreen from './DeviceSettingsScreen.svelte';
@@ -41,6 +42,7 @@ function setup(
   post: (path: string, body: never) => Promise<unknown> = async () => ({ ok: true }),
   edit: (device: Device) => Device = (device) => device,
   extra: Device[] = [],
+  snapshot: HubSnapshot | null = null,
 ) {
   const devices: Device[] = [...inventoryFixture.devices, plugged, ...extra].map((device) =>
     device.id === id ? edit({ ...device }) : { ...device },
@@ -66,7 +68,7 @@ function setup(
   );
   const router = createRouter();
   const snackbar = { show: vi.fn(() => 1) };
-  const hub = { btStatus: null as BtStatusEvent | null };
+  const hub = { btStatus: null as BtStatusEvent | null, snapshot };
   render(DeviceSettingsScreen, {
     props: { params: { id }, inventory: tab.inventory, hub, http, snackbar },
     context: routerContext(router),
@@ -327,6 +329,54 @@ describe('DeviceSettingsScreen', () => {
       '/api/device-save',
       expect.objectContaining({ powerOnSequence: [{ ...step, value: 'HDMI 2' }] }),
     );
+  });
+
+  it('sends a key again as soon as the steps edited wake the device with it', async () => {
+    const home = { type: 'Command', deviceId: '2002', command: 'KEY_ENTER' };
+    const { http } = setup(
+      '2002',
+      undefined,
+      (device) => ({ ...device, powerOnSequence: [], powerOffSequence: [] }),
+      [],
+      snapshotWith('fsm'),
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: /Custom steps/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    const steps = within(screen.getByRole('list', { name: 'Turn on' }));
+    await userEvent.selectOptions(steps.getByRole('combobox', { name: 'Command' }), 'KEY_ENTER');
+    await userEvent.click(steps.getByText('When it is done, and if it fails'));
+    await userEvent.selectOptions(
+      steps.getByRole('combobox', { name: 'The step is done' }),
+      'acked',
+    );
+    await userEvent.selectOptions(steps.getByRole('combobox', { name: 'If it fails' }), 'retry');
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/device-save',
+      expect.objectContaining({
+        powerOnSequence: [{ ...home, complete: 'acked', on_fail: 'retry' }],
+      }),
+    );
+  });
+
+  it('offers to send a power toggle again by the state source as it is edited', async () => {
+    const toggle = [
+      { type: 'Command', deviceId: '2002', command: 'PowerToggle' },
+      { type: 'Delay' },
+    ];
+    setup(
+      '2002',
+      undefined,
+      (device) => ({ ...device, powerOnSequence: toggle, powerOffSequence: toggle }),
+      [],
+      snapshotWith('fsm'),
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: /Custom steps/ }));
+    const again = () => screen.queryByRole('option', { name: 'Send it once more', hidden: true });
+    expect(again()).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: /^Its Bluetooth link/ }));
+    expect(again()).not.toBeNull();
   });
 
   it('shows power steps stored without a device as steps of the device', async () => {

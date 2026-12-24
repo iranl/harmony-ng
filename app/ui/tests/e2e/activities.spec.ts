@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { snapshotWith } from '../../src/test/fixtures/snapshot.ts';
 import { rfStatus } from './support/rf-hub.ts';
 import { pendingPushEvent } from './support/rf-status.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
@@ -325,6 +326,53 @@ test('keeps Back, Next and Save on one line, in every language', async ({ page }
     }
     await page.setViewportSize({ width: 360, height: 780 });
   }
+});
+
+test('sets when a step is done and what its failure does with the keyboard, on a phone', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page);
+  const home = { type: 'Command', deviceId: '9', command: 'InputTv' };
+  hub.activities[0]!.startSequence = [home];
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({
+      json: {
+        devices: [...devices, { id: '9', name: 'Player', type: 'BT', commands: ['InputTv'] }],
+      },
+    }),
+  );
+  await page.routeWebSocket('**/ws', (socket) => socket.send(JSON.stringify(snapshotWith('fsm'))));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+
+  await page.getByRole('spinbutton', { name: 'Wait after (ms)' }).focus();
+  const line = page.locator('summary');
+  await expect(async () => {
+    await page.keyboard.press('Tab');
+    await expect(line).toBeFocused({ timeout: 100 });
+  }).toPass();
+  await expect(line).toHaveText('When it is done, and if it fails');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const done = page.getByRole('combobox', { name: 'The step is done' });
+  await expect(done).toBeFocused();
+  await done.selectOption('Once the device confirms it');
+  await page.keyboard.press('Tab');
+  const fails = page.getByRole('combobox', { name: 'If it fails' });
+  await expect(fails).toBeFocused();
+  await fails.selectOption('Send it once more');
+  await expect(line).toHaveText('Waits for confirmation · Sent again if it fails');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0]!.body.startSequence).toEqual([
+    { ...home, complete: 'acked', on_fail: 'retry' },
+  ]);
 });
 
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {

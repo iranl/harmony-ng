@@ -26,6 +26,8 @@
     liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
     /** The sequence shown. */
     selected: SequenceId;
+    /** Offers when a step is done and what its failure does (capability `fsm`). */
+    rules?: boolean;
   }
 
   let {
@@ -34,6 +36,7 @@
     powerOff,
     liveTest,
     selected = $bindable(),
+    rules = false,
   }: Props = $props();
 
   const tabsId = 'sequences';
@@ -71,10 +74,20 @@
     />
   {/each}
   {#if selected === 'start'}
-    <SequenceList label={t(texts.start.label)} bind:steps={draft.startSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.start.label)}
+      bind:steps={draft.startSequence}
+      devices={choices}
+      {rules}
+    />
     {@render test(draft.startSequence)}
   {:else}
-    <SequenceList label={t(texts.stop.label)} bind:steps={draft.stopSequence} devices={choices} />
+    <SequenceList
+      label={t(texts.stop.label)}
+      bind:steps={draft.stopSequence}
+      devices={choices}
+      {rules}
+    />
     {@render test(draft.stopSequence)}
   {/if}
 </div>

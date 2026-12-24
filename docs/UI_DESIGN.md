@@ -152,7 +152,7 @@ Dutch run 30% longer than English: no fixed-width labels.
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
 | Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; the remote shows its grid of keys beside the block |
 
 **Widths.** Up to 839 px, lists and forms are never wider than 720 px. On expanded windows the
 page is up to 1200 px wide: the activity bar, lists, grids and list and detail use it. Forms,
@@ -287,8 +287,10 @@ read, the keys keep the guess, with no error on screen.
 
 **Edit web remote** (admins, next to More keys) turns the remote into its own editor, as
 `BUTTON_EDITING_DESIGN.md` 2.3 to 2.5 describe: a press selects a key and sends nothing, and its
-panel is beside the remote from 1200 px, in a sheet below. The panel says what the key sends and
-where that comes from ("changed here", "Buttons step", "found by name").
+panel is beside the remote from 1200 px, in a sheet below. A key of the grid can be dragged to
+another slot, with a finger once held for 300 ms; the panel moves it without dragging. The panel
+says what the key sends and where that comes from ("changed here", "Buttons step", "found by name").
+Ctrl/Cmd+Z in the label field undoes the whole label, as one change of the remote.
 
 A key says what it sends. It may get a label of its own. Without one, it keeps its name and icon
 while it sends one of its own commands (any device's `Menu` on Menu); given another command (a
@@ -303,15 +305,13 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
-when Home is on the keypad and both are bound, available Page up/down keys, Guide,
-Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
-"Send log".
+**More keys** (sheet): what is not in the remote's grid, the number pad, then "All device commands"
+and "Send log".
 
-**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, at the
-top of the More keys panel, or after the devices strip below 1100 px. It opens the remotes' page
-(7.6) on the remote last edited, in the running activity. It is under "Everything's off" too, and
-opens on Off there.
+**Edit remotes** (admins, with a Harmony remote paired): a button with its icon and its text, next
+to More keys, or after the devices strip below 840 px. It opens the remotes' page (7.6) on the
+remote last edited, in the running activity. It is under "Everything's off" too, and opens on Off
+there.
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
 container.
@@ -349,6 +349,19 @@ sent with that device's "It's off".
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
   since the Hub then leaves out that device's own power steps and, on a start, its warm-up
   time. Review is an overview: each of its lines leads to its step.
+- **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
+  reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
+  if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
+  default) or once the device confirms it, offered only for a command something confirms; for any
+  other a line says that nothing does. "If it fails": go on with the next step (the default),
+  send it once more, offered only for a command the Hub would send again, or stop there. A hint
+  says what the choice does, and that a refusal that comes late is noticed only by a step that
+  waits for the confirmation. A command changed to one that nothing confirms puts the first
+  choice back to its default. A stored value that is not offered (`ask`, until the app can show
+  its question, `verified`, or a retry that would do nothing) stays and is shown; `timed` shows as
+  the default. A stored wait that nothing ends shows as an error, in the folded line too, and as a
+  warning of the review step. A device's own turn-on and turn-off steps have the same line, and the transition
+  preview shows the rules under each step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
