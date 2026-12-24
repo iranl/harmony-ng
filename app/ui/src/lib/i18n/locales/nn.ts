@@ -32,6 +32,7 @@ const nn: Catalog = {
     route_error: 'Denne skjermen kunne ikkje lastast inn.',
   },
   screen: {
+    combine_devices: 'Kombiner einingar',
     device_settings: 'Einingsinnstillingar',
     activity_editor: 'Rediger aktivitet',
     activity_new: 'Ny aktivitet',
@@ -3338,6 +3339,7 @@ const nn: Catalog = {
     saved: 'Tilordningane er lagra på huben.',
   },
   ir_tools: {
+    combine_subtitle: 'Gjer fleire einingar om til éi',
     title: 'Verktøy',
     lab_subtitle: 'Send nokre av kommandoane til ei eining etter kvarandre',
     capture_subtitle: 'Sjå dei infraraude kodane huben tek imot',
@@ -3401,6 +3403,30 @@ const nn: Catalog = {
     copy: 'Kopier',
     copied: 'Tidsverdiane er kopierte',
     copy_failed: 'Kunne ikkje kopiere tidsverdiane',
+  },
+  combine: {
+    intro:
+      'Gjer to eller fleire einingar om til éi eining som sender kvar kommando sin eigen veg: infraraudt, Bluetooth, nettverk eller plugin. Aktivitetar, fjernkontrolltastar, favorittar og oppsett vert flytte til henne, og dei gamle einingane vert sletta.',
+    backup_first:
+      'Last ned ein full tryggingskopi først: utan han kan ikkje dei gamle einingane hentast tilbake.',
+    backup_done: 'Tryggingskopien er lasta ned. Hald fila privat: ho inneheld passord og nøklar.',
+    backup: 'Last ned ein full tryggingskopi',
+    devices: 'Einingar som skal kombinerast',
+    order_note:
+      'Kryss av 2 til {max} einingar. Den første du kryssar av, styrer: forseinkingane, inngangane og straumhandsaminga hennar vert verande.',
+    name: 'Namn på den nye eininga',
+    name_long: 'Namnet er for langt.',
+    refused: 'Huben avviste: {error}. Ingenting vart endra.',
+    preview: 'Førehandsvis',
+    combine: 'Kombiner',
+    preview_title: 'Dette vert endra',
+    new_device: '{commands} kommandoar · {transports}',
+    moves: 'Aktivitetar: {activities} · Andre einingar: {devices} · Tastoppsett og oppsett: {maps}',
+    renamed: '«{from}» vert «{to}»',
+    confirm_title: { one: 'Kombinere {count} eining?', other: 'Kombinere {count} einingar?' },
+    confirm_message:
+      '{names} vert éi eining og vert sletta. Utan tryggingskopien kan dette ikkje angrast.',
+    done: '{name} er klar.',
   },
   usb: {
     title: 'USB-lagring',

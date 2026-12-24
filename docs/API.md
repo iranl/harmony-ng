@@ -2012,6 +2012,62 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
    {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
 ```
 
+
+### 3.11 Combine Devices
+#### `POST /api/devices/combine`
+Makes 2 to 8 devices into one new device of type `Combined` (3.10), points everything that used
+them at it, and deletes them, in one request. Admin only.
+```json
+{"sources": ["1", "3"], "name": "Living room", "preview": true}
+```
+- **The new device** gets the smallest free id and `name` (1 to 63 bytes). The first source's
+  settings lead (delays, icon, inputs, state, the infrared outputs); each other one brings its
+  transports and their settings (`bdaddr` and the `bt*` fields, `http`, `tcp`, the `mqtt*`
+  fields, its plugins into `plugins`), its inputs (by name, once) and its power sequences, after
+  the first one's. Every command comes along with its transport (a device of one transport is
+  converted as a save with `"type": "Combined"` does, 3.10). An infrared command of a device
+  whose `controlPort` differs from the new device's keeps it as its own `port`.
+- **Command names**: a command whose name (case ignored) an earlier source already has in the
+  same `(transport, plugin)` slot gets the device's name after it: `PowerOn (Soundbar)`. Its id
+  stays unless an earlier source has it (then a new `c_<8-hex>`). A macro's steps follow its own
+  device's commands. `renamed` lists them.
+- **References moved to the new device**: every `deviceId`, `targetDevice` and `numpadDevice`,
+  and `deviceIds` (the new id once, in the place of the first source), in the activities, the
+  other devices (and a Bluetooth trigger, `btTriggerDeviceId` with `btTriggerCommandName`), the
+  remote maps of all six slots and the Bluetooth remote's (key bindings, favorites, screen
+  buttons, the keyboard's `targets`) and the web remote layouts (7.6). A step or binding that
+  names a command of a source gets its new `command`, `commandId` and `transport` (and
+  `plugin`), so it keeps its command next to one of the same name on another transport; a
+  command name the source did not have stays as it is. The sources' own pages in the maps
+  (`devices/<id>`) become one page of the new device: the first source's key wins, the others
+  add the keys it does not have. Of the layouts `device_<id>` and `web_device_<id>`, the first
+  source's become the new device's.
+- **Refused** with `400` and an `error`, nothing changed: fewer than 2 or more than 8 sources, one
+  twice, an unknown one, a Home Assistant device (12.3), two that need the one connection a
+  device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a `name` that is
+  empty or too long; device state settings (13.1) the new device could not use. `409` while an
+  activity runs or switches (the power states of the sources would not follow: turn it off
+  first), while a Home Assistant catalog is applied, or when a remote map could not be written
+  or was saved by an editor meanwhile (then nothing was changed either).
+- **One go**: the new device is saved beside the sources first, then the activities and the maps
+  move to it, and the sources go last; a step that fails puts back what the steps before it
+  wrote. A power cut in between leaves the sources and the new device side by side, with no
+  reference to a device that is gone.
+- **Not moved**: what a plugin keeps about a device on its own side (it sees the new id). The
+  Bluetooth pairing goes with `bdaddr`. MQTT discovery (8.1) follows the device list: the sources'
+  entities go and the new device's come.
+- **`preview: true`** changes nothing, also while an activity runs, and answers what the request
+  would do.
+- **Response `200`**:
+  ```json
+  {"ok": true, "id": "5", "device": {"id": "5", "name": "Living room", "type": "Combined",
+   "transports": ["ir", "bt"], "commands": [{"id": "c_1", "name": "PowerOn", "transport": "ir"}]},
+   "renamed": [{"deviceId": "3", "from": "PowerOn", "to": "PowerOn (Soundbar)"}],
+   "activities": 2, "devices": 1, "maps": [{"file": "remote_slot1_map.json", "changes": 4}]}
+  ```
+  `activities` and `devices`: how many of them changed; `maps`: the files that changed. With
+  `preview`, `"preview": true` as well. `device` holds no connection secrets.
+
 ---
 
 ## 4. Activities & Orchestration

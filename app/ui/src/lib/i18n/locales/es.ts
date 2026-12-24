@@ -32,6 +32,7 @@ const es: Catalog = {
     route_error: 'No se ha podido cargar esta pantalla.',
   },
   screen: {
+    combine_devices: 'Combinar dispositivos',
     device_settings: 'Ajustes del dispositivo',
     activity_editor: 'Editar actividad',
     activity_new: 'Nueva actividad',
@@ -3350,6 +3351,7 @@ const es: Catalog = {
     saved: 'Asignación guardada en el Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Convertir varios dispositivos en uno',
     title: 'Herramientas',
     lab_subtitle: 'Enviar algunos comandos de un dispositivo uno tras otro',
     capture_subtitle: 'Ver los códigos infrarrojos que recibe el Hub',
@@ -3413,6 +3415,34 @@ const es: Catalog = {
     copy: 'Copiar',
     copied: 'Tiempos copiados',
     copy_failed: 'No se pudieron copiar los tiempos',
+  },
+  combine: {
+    intro:
+      'Convierte dos o más dispositivos en uno que envía cada comando por su propio camino: infrarrojos, Bluetooth, red o plugin. Las actividades, las teclas del mando, los favoritos y los diseños pasan a él, y los dispositivos antiguos se eliminan.',
+    backup_first:
+      'Descarga primero una copia de seguridad completa: sin ella, los dispositivos antiguos no se pueden recuperar.',
+    backup_done: 'Copia descargada. Guarda el archivo en privado: contiene contraseñas y claves.',
+    backup: 'Descargar una copia completa',
+    devices: 'Dispositivos que combinar',
+    order_note:
+      'Marca de 2 a {max} dispositivos. El primero que marques manda: se mantienen sus retardos, entradas y ajustes de encendido.',
+    name: 'Nombre del nuevo dispositivo',
+    name_long: 'El nombre es demasiado largo.',
+    refused: 'El Hub lo ha rechazado: {error}. No se ha cambiado nada.',
+    preview: 'Vista previa',
+    combine: 'Combinar',
+    preview_title: 'Qué cambiará',
+    new_device: '{commands} comandos · {transports}',
+    moves:
+      'Actividades: {activities} · Otros dispositivos: {devices} · Mapas del mando y diseños: {maps}',
+    renamed: '«{from}» pasa a ser «{to}»',
+    confirm_title: {
+      one: '¿Combinar {count} dispositivo?',
+      other: '¿Combinar {count} dispositivos?',
+    },
+    confirm_message:
+      '{names} pasan a ser un solo dispositivo y se eliminan. Sin la copia de seguridad no se puede deshacer.',
+    done: '{name} está listo.',
   },
   usb: {
     title: 'Almacenamiento USB',

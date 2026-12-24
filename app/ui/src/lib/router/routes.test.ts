@@ -41,6 +41,7 @@ describe('route table', () => {
       'bt-remote',
       'bt-remote-activity',
       'capture-monitor',
+      'combine-devices',
       'device-command-add',
       'device-new',
       'device-new-plugin',

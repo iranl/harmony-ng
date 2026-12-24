@@ -32,6 +32,7 @@ const it: Catalog = {
     route_error: 'Impossibile caricare questa schermata.',
   },
   screen: {
+    combine_devices: 'Combina dispositivi',
     device_settings: 'Impostazioni del dispositivo',
     activity_editor: 'Modifica attività',
     activity_new: 'Nuova attività',
@@ -3348,6 +3349,7 @@ const it: Catalog = {
     saved: 'Assegnazione salvata sull’Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Trasformare più dispositivi in uno',
     title: 'Strumenti',
     lab_subtitle: 'Inviare alcuni comandi di un dispositivo uno dopo l’altro',
     capture_subtitle: 'Vedere i codici infrarossi che l’Hub riceve',
@@ -3411,6 +3413,34 @@ const it: Catalog = {
     copy: 'Copia',
     copied: 'Tempi copiati',
     copy_failed: 'Impossibile copiare i tempi',
+  },
+  combine: {
+    intro:
+      'Trasforma due o più dispositivi in un unico dispositivo che invia ogni comando per la sua strada: infrarossi, Bluetooth, rete o plugin. Attività, tasti del telecomando, preferiti e layout passano a esso, e i vecchi dispositivi vengono eliminati.',
+    backup_first:
+      'Scarica prima un backup completo: senza, i vecchi dispositivi non si possono recuperare.',
+    backup_done: 'Backup scaricato. Tieni il file riservato: contiene password e chiavi.',
+    backup: 'Scarica un backup completo',
+    devices: 'Dispositivi da combinare',
+    order_note:
+      'Seleziona da 2 a {max} dispositivi. Il primo selezionato guida: restano i suoi ritardi, ingressi e impostazioni di accensione.',
+    name: 'Nome del nuovo dispositivo',
+    name_long: 'Il nome è troppo lungo.',
+    refused: 'L’Hub ha rifiutato: {error}. Non è stato cambiato nulla.',
+    preview: 'Anteprima',
+    combine: 'Combina',
+    preview_title: 'Cosa cambierà',
+    new_device: '{commands} comandi · {transports}',
+    moves:
+      'Attività: {activities} · Altri dispositivi: {devices} · Mappe del telecomando e layout: {maps}',
+    renamed: '«{from}» diventa «{to}»',
+    confirm_title: {
+      one: 'Combinare {count} dispositivo?',
+      other: 'Combinare {count} dispositivi?',
+    },
+    confirm_message:
+      '{names} diventano un unico dispositivo e vengono eliminati. Senza il backup non si può annullare.',
+    done: '{name} è pronto.',
   },
   usb: {
     title: 'Archiviazione USB',

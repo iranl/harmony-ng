@@ -32,6 +32,7 @@ const fr: Catalog = {
     route_error: 'Cet écran n’a pas pu être chargé.',
   },
   screen: {
+    combine_devices: 'Combiner des appareils',
     device_settings: 'Réglages de l’appareil',
     activity_editor: 'Modifier l’activité',
     activity_new: 'Nouvelle activité',
@@ -3376,6 +3377,7 @@ const fr: Catalog = {
     saved: 'Affectation enregistrée sur le Hub.',
   },
   ir_tools: {
+    combine_subtitle: 'Faire un seul appareil de plusieurs',
     title: 'Outils',
     lab_subtitle: "Envoyer des commandes d'un appareil l'une après l'autre",
     capture_subtitle: 'Voir les codes infrarouges que le Hub reçoit',
@@ -3440,6 +3442,32 @@ const fr: Catalog = {
     copy: 'Copier',
     copied: 'Durées copiées',
     copy_failed: 'Impossible de copier les durées',
+  },
+  combine: {
+    intro:
+      'Faites de deux appareils ou plus un seul appareil qui envoie chaque commande par sa propre voie : infrarouge, Bluetooth, réseau ou plugin. Les activités, les touches de la télécommande, les favoris et les dispositions passent sur lui, et les anciens appareils sont supprimés.',
+    backup_first:
+      'Téléchargez d’abord une sauvegarde complète : sans elle, les anciens appareils ne peuvent pas être récupérés.',
+    backup_done:
+      'Sauvegarde téléchargée. Gardez le fichier privé : il contient des mots de passe et des clés.',
+    backup: 'Télécharger une sauvegarde complète',
+    devices: 'Appareils à combiner',
+    order_note:
+      'Cochez de 2 à {max} appareils. Le premier coché mène : ses délais, ses entrées et ses réglages d’allumage restent.',
+    name: 'Nom du nouvel appareil',
+    name_long: 'Le nom est trop long.',
+    refused: 'Le Hub a refusé : {error}. Rien n’a été modifié.',
+    preview: 'Aperçu',
+    combine: 'Combiner',
+    preview_title: 'Ce qui va changer',
+    new_device: '{commands} commandes · {transports}',
+    moves:
+      'Activités : {activities} · Autres appareils : {devices} · Mappages et dispositions : {maps}',
+    renamed: '« {from} » devient « {to} »',
+    confirm_title: { one: 'Combiner {count} appareil ?', other: 'Combiner {count} appareils ?' },
+    confirm_message:
+      '{names} deviennent un seul appareil et sont supprimés. Sans la sauvegarde, c’est irréversible.',
+    done: '{name} est prêt.',
   },
   usb: {
     title: 'Stockage USB',

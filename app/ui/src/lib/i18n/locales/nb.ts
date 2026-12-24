@@ -32,6 +32,7 @@ const nb: Catalog = {
     route_error: 'Denne skjermen kunne ikke lastes inn.',
   },
   screen: {
+    combine_devices: 'Kombiner enheter',
     device_settings: 'Enhetsinnstillinger',
     activity_editor: 'Rediger aktivitet',
     activity_new: 'Ny aktivitet',
@@ -3333,6 +3334,7 @@ const nb: Catalog = {
     saved: 'Tilordningene er lagret på huben.',
   },
   ir_tools: {
+    combine_subtitle: 'Gjør flere enheter om til én',
     title: 'Verktøy',
     lab_subtitle: 'Send noen av kommandoene til en enhet etter hverandre',
     capture_subtitle: 'Se de infrarøde kodene huben mottar',
@@ -3396,6 +3398,31 @@ const nb: Catalog = {
     copy: 'Kopier',
     copied: 'Tidsverdiene er kopiert',
     copy_failed: 'Kunne ikke kopiere tidsverdiene',
+  },
+  combine: {
+    intro:
+      'Gjør to eller flere enheter om til én enhet som sender hver kommando sin egen vei: infrarødt, Bluetooth, nettverk eller plugin. Aktiviteter, fjernkontrolltaster, favoritter og oppsett flyttes til den, og de gamle enhetene slettes.',
+    backup_first:
+      'Last ned en full sikkerhetskopi først: uten den kan ikke de gamle enhetene hentes tilbake.',
+    backup_done:
+      'Sikkerhetskopien er lastet ned. Hold filen privat: den inneholder passord og nøkler.',
+    backup: 'Last ned en full sikkerhetskopi',
+    devices: 'Enheter som skal kombineres',
+    order_note:
+      'Kryss av 2 til {max} enheter. Den første du krysser av, styrer: forsinkelsene, inngangene og strøminnstillingene dens beholdes.',
+    name: 'Navn på den nye enheten',
+    name_long: 'Navnet er for langt.',
+    refused: 'Huben avviste: {error}. Ingenting ble endret.',
+    preview: 'Forhåndsvis',
+    combine: 'Kombiner',
+    preview_title: 'Dette endres',
+    new_device: '{commands} kommandoer · {transports}',
+    moves: 'Aktiviteter: {activities} · Andre enheter: {devices} · Tastoppsett og oppsett: {maps}',
+    renamed: '«{from}» blir «{to}»',
+    confirm_title: { one: 'Kombinere {count} enhet?', other: 'Kombinere {count} enheter?' },
+    confirm_message:
+      '{names} blir én enhet og slettes. Uten sikkerhetskopien kan dette ikke angres.',
+    done: '{name} er klar.',
   },
   usb: {
     title: 'USB-lagring',
