@@ -59,6 +59,7 @@ static void show_activity_screen(const char *act_id, bool switched) {
 }
 
 void remote_show_switch_target(void) {
+    ui_steps_ended();
     if (s_switch_from_hub && !remote_view_follows_hub()) return;
     show_activity_screen(g_switching_target_id, true);
 }
@@ -77,6 +78,7 @@ void trigger_activity_switch(const char *id, const char *name) {
     }
     s_switch_from_hub = false;
     g_switch_hub_started = false;
+    ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
     strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
@@ -98,6 +100,7 @@ void trigger_activity_switch(const char *id, const char *name) {
 void trigger_activity_switch_external(const char *id, const char *name) {
     s_switch_from_hub = true;
     g_switch_hub_started = false;
+    ui_steps_reset();
     g_is_switching_activity = true;
     strncpy(g_switching_target_id, id ? id : "-1", sizeof(g_switching_target_id) - 1);
     strncpy(g_switching_target_name, name ? name : "Activity", sizeof(g_switching_target_name) - 1);
@@ -642,6 +645,7 @@ void render_switching_view(void) {
                                       name, icon, sizeof(icon));
     bool drawn = icon[0] && ui_activity_mark(FB_WIDTH/2, SWITCH_ICON_Y, SWITCH_ICON_SIZE, icon);
     ui_label(12, drawn ? SWITCH_LABEL_Y : 78, 216, SWITCH_LABEL_H, name, ui_display_font(), RGB_WHITE, true);
+    if (ui_steps_render()) return; /* the Hub says where it is; without that, an estimate: */
 
     rf_act_step_t steps[32];
     uint32_t total = 0;

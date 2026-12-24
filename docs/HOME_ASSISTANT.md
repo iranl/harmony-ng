@@ -87,7 +87,10 @@ sends each command back to Home Assistant, which runs it as a service call. From
 - A light, switch, input boolean, fan, cover (blind, shutter) or media player becomes one Hub
   device, with the commands it supports: on, off and toggle, steps such as Brightness + or
   Volume +, a level for brightness, fan speed, cover position or volume, and a media player's
-  sources as one Input command.
+  sources as one Input command. A light also gets a White level (warm to cold) and a Color level
+  (all hues, at full saturation), each when it has them; on a light with only colours, such as an
+  RGB strip, Home Assistant mixes the white from them. Both need a Hub and an integration that
+  know them (the Hub announces the `ha_light_color` capability); an older Hub gets neither.
 - The scenes, scripts and buttons of a Home Assistant area become one Hub device together, named
   "Actions" and the area ("Actions Living room"), or "Actions" for those without an area.
 - Names and areas follow Home Assistant. A Hub device takes the name set on the entity alone: a

@@ -155,7 +155,9 @@
   {/if}
 </ListGroup>
 <div class="actions">
-  <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
+  <Button context="storage-label" variant="text" onclick={() => void loadDisk()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
 {#if !isLinux}
@@ -185,7 +187,9 @@
   </ListGroup>
 {/if}
 <div class="actions">
-  <Button variant="text" onclick={() => void loadInfo()}>{t('system.refresh')}</Button>
+  <Button context="system-label" variant="text" onclick={() => void loadInfo()}>
+    {t('system.refresh')}
+  </Button>
 </div>
 
 <ServicesSection {http} showRf={caps?.rf !== false} showBt={caps?.bt !== false} />

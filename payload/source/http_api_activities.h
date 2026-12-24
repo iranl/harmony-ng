@@ -21,8 +21,10 @@ int device_power_request(const cJSON *req, cJSON **out);
 
 /* Help's single fixes (roadmap 3.8, docs/API.md 4.11): GET /api/activity/help and the
  * activity_help_list action (req: activity, optional; NULL), POST /api/activity/help/fix and the
- * activity_help_fix action (device, fix "power" or "input", dry_run). *out is the reply, on
- * failure {"ok":false,"error":...}; returns the HTTP code. */
+ * activity_help_fix action (device, fix "power" or "input", activity (optional: only while that
+ * one runs), dry_run). *out is the reply, on failure {"ok":false,"error":...}; returns the HTTP
+ * code. */
+#define HELP_FIX_ERR_OTHER_ACTIVITY "That activity is no longer running"
 int activity_help_list(const cJSON *req, cJSON **out);
 int activity_help_fix(const cJSON *req, cJSON **out);
 

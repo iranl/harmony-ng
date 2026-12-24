@@ -24,6 +24,9 @@ struct dcmd {
     int slot;
     int step;
     unsigned step_token;
+    unsigned held; /* the token of a verified step whose verdict it waits for (s_held), 0 none */
+    unsigned seq;  /* dcmd_set_seq() */
+    int never_sent; /* dcmd_never_sent(), if it fails */
     char button[64];
     char activity[64];
     char request_id[65];
@@ -107,8 +110,86 @@ void dcmd_give_step(unsigned token) {
     if (t_event) t_event->step_token = token;
 }
 
+/* The events of verified steps between their command and dcmd_step_verdict(). The machine waits for
+ * three steps at most (one per track and tail); the rest of the room is for steps it no longer waits
+ * for, whose transport has not answered yet. */
+#define HELD_MAX 16
+static struct {
+    unsigned token;     /* 0: free */
+    dcmd_t *ev;         /* the transport is done, the verdict is awaited; NULL: the other way round, or neither */
+    const char *result; /* ev: the transport's; else the verdict's, NULL: the transport's result counts */
+    int judged;         /* the verdict is known, the transport is not done */
+    char reason[128];
+} s_held[HELD_MAX];
+static pthread_mutex_t s_held_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int held_find(unsigned token) {
+    for (int i = 0; i < HELD_MAX; i++)
+        if (s_held[i].token == token) return i;
+    return -1;
+}
+
+static void held_begin(dcmd_t *ev, unsigned token) {
+    pthread_mutex_lock(&s_held_lock);
+    int i = held_find(0);
+    if (i >= 0) { /* else no room: the event says what the transport says */
+        memset(&s_held[i], 0, sizeof(s_held[i]));
+        s_held[i].token = token;
+        ev->held = token;
+    }
+    pthread_mutex_unlock(&s_held_lock);
+}
+
+static void held_end(dcmd_t *ev) {
+    if (!ev->held) return;
+    pthread_mutex_lock(&s_held_lock);
+    int i = held_find(ev->held);
+    if (i >= 0) s_held[i].token = 0;
+    pthread_mutex_unlock(&s_held_lock);
+    ev->held = 0;
+}
+
+/* The transport is done with ev: 1 when it is kept until the verdict. A verdict that is known already
+ * takes the place of *result. */
+static int held_keep(dcmd_t *ev, const char **result, char *reason, size_t len) {
+    if (!ev->held) return 0;
+    int keep = 0;
+    pthread_mutex_lock(&s_held_lock);
+    int i = held_find(ev->held);
+    if (i >= 0 && !s_held[i].judged && strcmp(*result, DCMD_FAILED) != 0 && strcmp(*result, DCMD_SKIPPED) != 0) {
+        s_held[i].ev = ev;
+        s_held[i].result = *result;
+        utf8_copy(s_held[i].reason, sizeof(s_held[i].reason), reason);
+        keep = 1;
+    } else if (i >= 0) {
+        if (s_held[i].judged && s_held[i].result) {
+            *result = s_held[i].result;
+            utf8_copy(reason, len, s_held[i].reason);
+        }
+        s_held[i].token = 0;
+        ev->held = 0;
+    }
+    pthread_mutex_unlock(&s_held_lock);
+    return keep;
+}
+
+static dcmd_undone_fn s_undone_fn;
+
+void dcmd_set_undone_listener(dcmd_undone_fn fn) {
+    __atomic_store_n(&s_undone_fn, fn, __ATOMIC_RELEASE);
+}
+
+void dcmd_set_seq(unsigned seq) {
+    if (t_event) t_event->seq = seq;
+}
+
+void dcmd_never_sent(dcmd_t *ev) {
+    if (ev) ev->never_sent = 1;
+}
+
 static void event_free(dcmd_t *ev) {
     if (!ev) return;
+    held_end(ev);
     step_result(ev, NULL, NULL);
     cJSON_Delete(ev->value);
     free(ev);
@@ -131,6 +212,7 @@ void dcmd_begin(const char *device, const char *device_name, const char *command
         if (ctx->step_token && action != HW_BTN_ACTION_RELEASE) {
             ev->step_token = ctx->step_token;
             ctx->step_begun = 1;
+            if (ctx->hold_event) held_begin(ev, ctx->step_token);
         }
         ev->origin = ctx->origin;
         ev->slot = ctx->slot;
@@ -184,6 +266,7 @@ const char *dcmd_transport(void) {
 
 void dcmd_end(const char *result, const char *reason) {
     dcmd_t *ev = dcmd_take();
+    dcmd_never_sent(ev); /* if it failed: its send refused it */
     if (ev && ev->result) dcmd_done(ev, ev->result, ev->reason);
     else dcmd_done(ev, result, reason);
 }
@@ -212,10 +295,8 @@ static void add_text(cJSON *o, const char *key, const char *text) {
     if (text && text[0]) cJSON_AddStringToObject(o, key, text);
 }
 
-void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
-    if (!ev) return;
-    char why[sizeof(ev->reason)];
-    utf8_copy(why, sizeof(why), reason);
+/* The event goes on the bus and is freed */
+static void event_emit(dcmd_t *ev, const char *result, const char *why) {
     cJSON *o = cJSON_CreateObject();
     if (o) {
         cJSON_AddStringToObject(o, "device", ev->device);
@@ -241,6 +322,48 @@ void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
         if (ev->held_ms >= 0) cJSON_AddNumberToObject(o, "heldMs", (double)ev->held_ms);
         hub_events_emit(HUB_EV_DEVICE_COMMAND, o);
     }
-    step_result(ev, result, why);
     event_free(ev);
+}
+
+void dcmd_done(dcmd_t *ev, const char *result, const char *reason) {
+    if (!ev) return;
+    char why[sizeof(ev->reason)];
+    utf8_copy(why, sizeof(why), reason);
+    dcmd_undone_fn undone = __atomic_load_n(&s_undone_fn, __ATOMIC_ACQUIRE);
+    if (undone && ev->seq &&
+        (strcmp(result, DCMD_SKIPPED) == 0 || (ev->never_sent && strcmp(result, DCMD_FAILED) == 0)))
+        undone(ev->seq);
+    unsigned token = ev->step_token;
+    ev->step_token = 0;
+    char said[sizeof(why)]; /* the transport's word, for the machine */
+    memcpy(said, why, sizeof(said));
+    const char *word = result;
+    if (!held_keep(ev, &result, why, sizeof(why))) event_emit(ev, result, why);
+    dcmd_step_done(token, word, said);
+}
+
+void dcmd_step_verdict(unsigned token, const char *result, const char *reason) {
+    dcmd_t *ev = NULL;
+    char why[sizeof(s_held[0].reason)] = "";
+    if (!token) return;
+    pthread_mutex_lock(&s_held_lock);
+    int i = held_find(token);
+    if (i >= 0 && s_held[i].ev) {
+        ev = s_held[i].ev;
+        if (!result) {
+            result = s_held[i].result;
+            memcpy(why, s_held[i].reason, sizeof(why));
+        } else {
+            utf8_copy(why, sizeof(why), reason);
+        }
+        s_held[i].token = 0;
+        s_held[i].ev = NULL;
+        ev->held = 0;
+    } else if (i >= 0) {
+        s_held[i].judged = 1;
+        s_held[i].result = result;
+        utf8_copy(s_held[i].reason, sizeof(s_held[i].reason), reason);
+    }
+    pthread_mutex_unlock(&s_held_lock);
+    if (ev) event_emit(ev, result, why);
 }

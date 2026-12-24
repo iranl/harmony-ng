@@ -849,15 +849,35 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
 #define HA_SLIDER_STEP 250
 #define HA_VOLUME_STEP 50
 
-/* The slider's track inside a command row (Home Assistant devices). It starts far enough from the
- * left edge that the knob at 0 % can be taken there too, not the page's Back. */
-#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
-#define HA_TRACK_H 18
-#define HA_KNOB 28
-#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
-#define HA_TRACK_W (FB_WIDTH - BROWSER_X - 12 - HA_TRACK_X)
+#define HA_HUE_STEPS 12 /* a key goes round the colours in as many steps */
 #define HA_VOLUME_DRAG_MAX 300 /* thousandths one drag may add to a volume */
 #define HA_OPTION_MARK 18 /* the round mark before a select's option */
+
+/* The colour of a light's white (warm to cold) or colour (once round the circle) at v, 0..1000 */
+static uint16_t ha_band_color(uint8_t field, int v) {
+    static const uint16_t white[] = { 0xFCA7, 0xFF7A, 0x963F };
+    static const uint16_t hue[] = { 0xF800, 0xFFE0, 0x07E0, 0x07FF, 0x001F, 0xF81F, 0xF800 };
+    const uint16_t *stops = field == RF_HA_FIELD_HUE ? hue : white;
+    int spans = field == RF_HA_FIELD_HUE ? 6 : 2;
+    int at = v * spans, i = at / RF_HA_SLIDER_SCALE;
+    if (i >= spans) return stops[spans];
+    return fb_mix(stops[i], stops[i + 1], (unsigned)((at - i * RF_HA_SLIDER_SCALE) * 32 / RF_HA_SLIDER_SCALE));
+}
+
+/* The track of a light's white or colour: the colours it can take. fb_round() draws the smooth edge
+ * of its round ends, the columns go over what lies inside. */
+static void ha_draw_band(uint8_t field, int x, int y, int w, int h) {
+    int r = h / 2;
+    uint16_t first = ha_band_color(field, 0), last = ha_band_color(field, RF_HA_SLIDER_SCALE);
+    fb_round(x, y, h, h, r, first, first);
+    fb_round(x + w - h, y, h, h, r, last, last);
+    for (int i = 0; i < w; i++) {
+        int in = i < w - 1 - i ? i : w - 1 - i, cut = 0;
+        int dx = in < r ? 2 * (r - in) - 1 : 0;
+        while (in < r && cut < r && 4 * r * r - dx * dx - (2 * (r - cut) - 1) * (2 * (r - cut) - 1) < 4 * r) cut++;
+        fb_fill_rect(x + i, y + cut, 1, h - 2 * cut, ha_band_color(field, i * RF_HA_SLIDER_SCALE / (w - 1)));
+    }
+}
 
 /* The slider's value (0..RF_HA_SLIDER_SCALE) at a point x of a command row */
 static long ha_slider_value_at(int x) {
@@ -976,10 +996,10 @@ void ha_slider_touch_cancel(void) {
 
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
- * volume a small one that ends at full, and nothing while its value is not known; a select opens
- * the list of its options, or from a key takes the next one. With Confirm the value waits, shown,
- * for a second press of row n. Returns true when handled here; buttons and switches go on as any
- * command. */
+ * volume a small one that ends at full, and nothing while its value is not known (a light's white or
+ * colour then starts at 0); a select opens the list of its options, or from a key takes the next
+ * one. With Confirm the value waits, shown, for a second press of row n. Returns true when handled
+ * here; buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
@@ -1001,6 +1021,16 @@ static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
             /* a key never jumps to full volume or to silence: nothing when the volume is not known */
             int shown = remote_ha_value(dev, c->cmd_idx);
             if (shown >= 0 && shown < RF_HA_SLIDER_SCALE) v = shown + HA_VOLUME_STEP;
+            if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
+        } else if (remote_ha_field(dev, c->cmd_idx) == RF_HA_FIELD_HUE) {
+            /* the next of the steps round the circle, from the first when no colour is known; the one
+             * sent comes back a little off */
+            int step = base < 0 ? 0 : ((base + HA_COLOR_ROUNDING) * HA_HUE_STEPS / RF_HA_SLIDER_SCALE + 1) % HA_HUE_STEPS;
+            v = (step * RF_HA_SLIDER_SCALE + HA_HUE_STEPS / 2) / HA_HUE_STEPS;
+        } else if (remote_ha_field(dev, c->cmd_idx) == RF_HA_FIELD_COLOR_TEMP) {
+            /* from the warmest when no white is known, and again after the coldest, which comes back a
+             * little off too */
+            v = base < 0 || base >= RF_HA_SLIDER_SCALE - HA_COLOR_ROUNDING ? 0 : base + HA_SLIDER_STEP;
             if (v > RF_HA_SLIDER_SCALE) v = RF_HA_SLIDER_SCALE;
         } else if (base >= 0) { /* not known: 0 could switch off a light that is on */
             v = base >= RF_HA_SLIDER_SCALE ? 0 : base + HA_SLIDER_STEP;
@@ -1439,24 +1469,37 @@ static void render_device_page(bool preview) {
             if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
                  * value in percent left of the track, over the edge that is the page's; the whole
-                 * row takes the touch */
-                int th = HA_TRACK_H, ty = y + row_h * 3 / 5 - th / 2;
-                if (value >= 0) {
-                    char pct[16];
-                    snprintf(pct, sizeof(pct), "%d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
-                    ui_label(2, ty - 6, HA_TRACK_X - HA_KNOB / 2 - 2, th + 12, pct, &g_font_main, col, true);
-                }
-                int label_h = ty - y - 6;
-                ui_label(BROWSER_X + 6, y + 1, width - 12, label_h, text, &g_font_main, col, true);
+                 * row takes the touch. A light's white has its kelvin there, or its name while the
+                 * light shows a colour, and its colour "RGB" */
+                uint8_t field = remote_ha_field(dev, c->cmd_idx);
+                bool band = field == RF_HA_FIELD_COLOR_TEMP || field == RF_HA_FIELD_HUE;
+                bool titled = confirming || !band; /* a light's white and colour: named beside the track */
+                int th = HA_TRACK_H, ty = y + (titled ? row_h * 3 / 5 : row_h / 2) - th / 2;
+                int kelvin = field == RF_HA_FIELD_COLOR_TEMP ? remote_ha_kelvin(dev, value) : -1;
+                char side[REMOTE_HA_LABEL_SIZE] = {0};
+                if (field == RF_HA_FIELD_HUE) snprintf(side, sizeof(side), "RGB");
+                else if (kelvin > 0) snprintf(side, sizeof(side), "%d K", kelvin);
+                else if (band && !confirming)
+                    snprintf(side, sizeof(side), "%s", ha_command_label(dev, c, command_label, sizeof(command_label)));
+                else if (value >= 0 && !band)
+                    snprintf(side, sizeof(side), "%d%%", (value * 100 + RF_HA_SLIDER_SCALE / 2) / RF_HA_SLIDER_SCALE);
+                ui_label(2, ty - 6, HA_TRACK_X - HA_KNOB / 2 - 2, th + 12, side, &g_font_main, col, true);
+                if (titled) ui_label(BROWSER_X + 6, y + 1, width - 12, ty - y - 6, text, &g_font_main, col, true);
                 int tx = HA_TRACK_X, tw = HA_TRACK_W;
                 uint16_t on = remote_ha_away() ? RGB_TEXT_MUTED : RGB_TEAL;
-                fb_round(tx, ty, tw, th, th / 2, fb_mix(RGB_BG, RGB_TEXT_MUTED, 14), fb_mix(RGB_BG, RGB_TEXT_MUTED, 10));
+                band = band && !remote_ha_away();
+                if (band) ha_draw_band(field, tx, ty, tw, th);
+                else fb_round(tx, ty, tw, th, th / 2, fb_mix(RGB_BG, RGB_TEXT_MUTED, 14), fb_mix(RGB_BG, RGB_TEXT_MUTED, 10));
                 if (value >= 0) {
                     int fill = tw * value / RF_HA_SLIDER_SCALE;
-                    if (fill >= th) fb_round(tx, ty, fill, th, th / 2, on, on);
+                    if (fill >= th && !band) fb_round(tx, ty, fill, th, th / 2, on, on);
                     int k = HA_KNOB, kx = tx + fill - k / 2, ky = ty + th / 2 - k / 2;
                     fb_round(kx, ky, k, k, k / 2, remote_ha_away() ? RGB_TEXT_MUTED : RGB_WHITE,
                              remote_ha_away() ? RGB_TEXT_MUTED : fb_mix(RGB_WHITE, RGB_TEAL, 6));
+                    if (band) { /* the colour chosen, inside the knob */
+                        uint16_t chosen = ha_band_color(field, value);
+                        fb_round(kx + 5, ky + 5, k - 10, k - 10, k / 2 - 5, chosen, chosen);
+                    }
                 }
             } else if (kind == RF_HA_KIND_SELECT) {
                 /* it opens the list of its options */

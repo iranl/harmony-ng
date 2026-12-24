@@ -13,7 +13,7 @@
  *    "stateSource": "ha" (only for an entry with "state": true), "powerOnDelay", ...,
  *    "ha": {"key", "exported"},
  *    "commands": [{"id", "name", "label", "transport": "ha", "kind", "options", "class",
- *                  "stateField", "ha": {"key", "exported"}}]}
+ *                  "stateField", "range", "ha": {"key", "exported"}}]}
  * A Combined device's command on the "ha" transport: {"id", "name", "transport": "ha",
  *   "ha": {"device": "<id of a HomeAssistant device>", "key": "<command key>"}}.
  */

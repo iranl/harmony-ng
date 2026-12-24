@@ -8,7 +8,9 @@
   import Stepper from '../../../lib/components/Stepper.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { LOCALES, t, type MessageKey } from '../../../lib/i18n/index.svelte';
-  import type { RfSlot } from '../../../lib/services/types';
+  import type { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import type { Device, RfSlot } from '../../../lib/services/types';
   import {
     FONT_SIZES,
     HOME_LAYOUTS,
@@ -19,6 +21,7 @@
     type RemoteSettings,
     type TouchSensitivity,
   } from './remote-config';
+  import HaIconsSection from './HaIconsSection.svelte';
   import HoldBehaviorCard from './HoldBehaviorCard.svelte';
 
   /**
@@ -32,9 +35,21 @@
     navLocked: boolean;
     /** Off while saving: the save reads the stored file again, which would replace new edits. */
     disabled: boolean;
+    /** The Home Assistant icons, which every remote shares: read and saved on their own. */
+    devices: readonly Device[];
+    http: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
+    snackbar: Pick<SnackbarService, 'show'>;
   }
 
-  let { remote, edited = $bindable(), navLocked, disabled }: Props = $props();
+  let {
+    remote,
+    edited = $bindable(),
+    navLocked,
+    disabled,
+    devices,
+    http,
+    snackbar,
+  }: Props = $props();
 
   /** The two questions before headless mode: 1, then 2. */
   let headlessStep = $state(0);
@@ -211,6 +226,8 @@
     </ListGroup>
   </section>
 
+  <HaIconsSection {devices} {http} {snackbar} />
+
   <section class="group">
     <SectionLabel label={t('remote_settings.touch')} id="rs-touch" />
     <ListGroup labelledby="rs-touch">
@@ -328,7 +345,10 @@
     border: 0;
   }
 
-  .group + .group {
+  /* HaIconsSection is a component of its own: its section is out of this style's scope. */
+  .group + .group,
+  .group + :global(.ha-icons),
+  :global(.ha-icons) + .group {
     margin-top: var(--space-5);
   }
 

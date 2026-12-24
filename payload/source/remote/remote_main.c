@@ -1153,13 +1153,18 @@ int main(int argc, char **argv) {
                      * with Select on Play, Play is OK in the open menu, not a key for the page behind */
                     int nav_role = nav_role_of_key(rf_code);
                     int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    bool ok_key = ov_code == 148 || ov_code == 352 || ov_code == 28;
                     /* The open menu takes the D-pad, OK and Back; releases pass through. Left and
                      * Right as navigation keys do nothing there, not a step of the page behind */
                     if (g_menu_open && ev.value != 0 &&
                         (ui_menu_handle_key(ov_code) || nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT))
                         continue;
                     /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
+                    if (!g_menu_open && ui_help_active() && ev.value != 0) {
+                        /* held or not, one press of OK sends one fix or answer */
+                        if (ev.value == 2 && ok_key) continue;
+                        if (ui_help_handle_key(ov_code)) continue;
+                    }
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
                     /* The Apps picker too; an app in front takes the keys its manifest lists (its
@@ -1174,8 +1179,7 @@ int main(int argc, char **argv) {
                        sends a device-page entry waiting for its confirm before the key can reach
                        the Hub, whatever the navigation keys and touch; the rest of that press
                        (repeat, release) goes nowhere. A key with another role does that role. */
-                    if ((ov_code == 148 || ov_code == 352 || ov_code == 28) && ev.value == 1 &&
-                        device_browser_ok_confirm()) {
+                    if (ok_key && ev.value == 1 && device_browser_ok_confirm()) {
                         key_set_swallowed(ev.code, true);
                         render_screen();
                         continue;

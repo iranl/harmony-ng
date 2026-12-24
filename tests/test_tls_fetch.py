@@ -13,6 +13,7 @@ hub_fetch (payload/source/hub_fetch.c, http_client.c, tls_client.c) on the host 
 
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -238,7 +239,28 @@ class Fetch(unittest.TestCase):
                             "-o", os.path.join(self.d, "tcpout"), "127.0.0.1", port], capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 1)
         with open(status) as f:
-            self.assertIn("pinned", f.read())
+            text = f.read()
+        self.assertIn("pinned", text)
+        self.assertIn("sent=0\n", text)
+
+    def test_status_file_says_what_was_sent(self):
+        """sent=1 once a request or TCP bytes went out, also when no good answer came; 0 without a connection"""
+        status, data = os.path.join(self.d, "status"), os.path.join(self.d, "data")
+        with open(data, "w") as f:
+            f.write("x")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))   # not listening: refused
+            closed = str(s.getsockname()[1])
+            port = str(self.plain.server_address[1])
+            for args, sent in ((["http://127.0.0.1:%s/plain" % port], "1"), (["http://127.0.0.1:%s/none" % port], "1"),
+                               (["http://127.0.0.1:%s/plain" % closed], "0"),
+                               (["--tcp", "--data-file", data, "127.0.0.1", port], "1"),
+                               (["--tcp", "127.0.0.1", port], "0"),
+                               (["--tcp", "--data-file", data, "127.0.0.1", closed], "0")):
+                subprocess.run([self.hub_fetch, "--status-file", status, "-o", os.path.join(self.d, "out")] + args,
+                               capture_output=True, timeout=30)
+                with open(status) as f:
+                    self.assertIn("sent=%s\n" % sent, f.read(), args)
 
 
 if __name__ == "__main__":

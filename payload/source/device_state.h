@@ -19,6 +19,7 @@
 
 #include <stddef.h>
 #include "cJSON.h"
+#include "state_rule.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,17 +50,47 @@ void device_state_feed_bt_links(const struct bt_ack_link *links, int n, int aliv
  * none when it has no state source). Any thread. */
 cJSON *device_state_entries(const char *device);
 
-/* The device's power for the activity machine (docs/ACTIVITY_FSM_DESIGN.md 5.3): 1 on, 0 off, -1
- * when its source does not know or it has none. *read_ms (CLOCK_MONOTONIC): since when it can say
- * so, to compare with the Hub's last power command: when the report was taken, when the Bluetooth
- * link changed, or when the probe round began (for off the first of its last two rounds, since one
- * failure alone does not mean off). *link: it is a Bluetooth link. Any thread. */
-int device_state_power(const char *device, long long *read_ms, int *link);
-
 /* Called on the main loop with each device_state event's payload ({"devices": [...]}) before it
  * goes out; hub_daemon passes the Home Assistant devices' changes to hub_rf with it (remotes,
  * docs/HARMONY_RF_PROTOCOL.md 5.3). NULL: none. */
 void device_state_set_listener(void (*fn)(const cJSON *payload));
+
+/* The device's state for the activity machine (docs/ACTIVITY_FSM_DESIGN.md 5.3), the one way it reads
+ * it: before a step, for a verified step, for a transition that takes over, for Help. A value older
+ * than the Hub's last command to the device, or one set aside after it, is unknown here
+ * (state_rule.h); the readers above and the device_state event show every value as it comes. */
+typedef struct {
+    int known_source;     /* 0: the device has no state source (assumed) */
+    int link;             /* its source is a Bluetooth link */
+    int power;            /* 1 on, 0 off, -1 unknown */
+    char input[64];       /* "" unknown */
+    int shown_power;      /* the same as the source shows them, whatever the Hub sent */
+    char shown_input[64];
+    long long until_ms;   /* a value set aside counts from then on (CLOCK_MONOTONIC), 0: none is */
+    long long read_ms;    /* since when the source can say what it shows (sr_state_t) */
+    long long on_ms;      /* when the Hub last switched it on, or may have (sr_on_ms()); 0 none */
+    long long power_ms;   /* the Hub's last power command, and its last input command; 0 none */
+    long long input_ms;
+    int power_late;       /* that power command found the state it was judged by late (sr_cmd_t) */
+} device_view_t;
+void device_state_view(const char *device, device_view_t *v);
+
+/* A command that switches the device's power or its input goes out now (hw_action.c, every origin).
+ * ha_device: the HomeAssistant device a Combined device's "ha" command goes to, NULL none: it counts
+ * for both. input: sr_input_key() of the name in the device's "inputs" it leads to, 0 when it cannot be told.
+ * macro: the number of the first command that counted of the macro it belongs to, 0 none. Returns the
+ * command's number, 0 when nothing here follows from it: no state source and no power on, or it counts
+ * with one before it. */
+unsigned device_state_command(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro);
+/* The command with that number surely did not reach its device: it does not count */
+void device_state_command_failed(unsigned seq);
+/* When the Hub last switched a device on (CLOCK_MONOTONIC), any of them, with a state source or without:
+ * a power on, or a toggle that is not known to switch off. 0 never */
+long long device_state_last_on_ms(void);
+
+/* fn runs after each round of new values, on any thread, with the table's lock held: it must not
+ * call back here, nor take a lock that is held around a call to here. */
+void device_state_set_change_listener(void (*fn)(void));
 
 /* Something changed devices.json (a save, an import, a cache reload): the next tick rebuilds the
  * table. Any thread; the config store calls it. */

@@ -509,6 +509,19 @@ void rf_send_help_answer(const char *dev_id, bool on) {
     printf("[*] RF TX HELP_ANSWER: %s is %s\n", dev_id, on ? "on" : "off");
 }
 
+void rf_send_fix_request(uint8_t op, const char *act_id, const char *dev_id, uint8_t nr) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = op;
+    strncpy((char *)&payload[1], act_id, 12);
+    strncpy((char *)&payload[13], dev_id, 8);
+    payload[21] = nr;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_FIX_REQUEST, ++g_tx_seq, 0, payload, 22);
+    rf_send_frame(&f);
+    printf("[*] RF TX FIX_REQUEST: op=%u act=%s dev=%s nr=%u\n", op, act_id, dev_id, nr);
+}
+
 void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -798,7 +811,7 @@ void send_version_report_rf(void) {
      * the stock kernel).
      * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
     payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
-    payload[9] = RF_CAP9_DEVICE_ICONS;
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_HA_LIGHT_COLOR;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);

@@ -61,6 +61,7 @@ const POWER_STEP_LISTS = new Set(['powerOnStepsList', 'powerOffStepsList']);
 // dialog shows that device, locked; it used to show the first device in the list, whose commands
 // a new step then offered. Activity steps keep their own device, else the first one.
 import { keptValue } from './binding_value.js';
+import { keptContract, stepContract } from './step_contract.js';
 
 export function stepDeviceChoice(containerId, initialData, devices, powerSeqOwnerId) {
   if (POWER_STEP_LISTS.has(containerId) && powerSeqOwnerId) {
@@ -294,12 +295,19 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
     // A device's own power step goes to that device whatever deviceId it stored ("0", or none):
     // its value is compared with the owner the row shows (stepDeviceChoice), taken now, as the
     // dialog clears powerSeqOwnerId when it closes
+    const storedDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
+      ? String(this.powerSeqOwnerId)
+      : String(initialData?.deviceId ?? '');
     if (initialData && initialData.value !== undefined && initialData.value !== null) {
       row.dataset.stepValue = JSON.stringify(initialData.value);
-      row.dataset.valueDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
-        ? String(this.powerSeqOwnerId)
-        : String(initialData.deviceId ?? '');
+      row.dataset.valueDev = storedDev;
       row.dataset.valueCmd = String(initialData.command ?? '');
+    }
+    // What completes the step and what its failure does (4.6): kept in the same way
+    const contract = stepContract(initialData);
+    if (Object.keys(contract).length) {
+      row.dataset.stepContract = JSON.stringify({ ...contract, type: initialData.type || type,
+        deviceId: storedDev, command: String(initialData.command ?? '') });
     }
     const initCmd = initialData?.command || '';
     const initCmdId = initialData?.commandId || '';
@@ -456,6 +464,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       const holdInp = row.querySelector('.step-hold-input');
 
       const val = typeSel ? typeSel.value : 'Command';
+      const contract = row.dataset?.stepContract !== undefined ? JSON.parse(row.dataset.stepContract) : null;
       if (val === 'Switched') {
         steps.push({
           type: 'Switched',
@@ -469,7 +478,8 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           type: 'Delay',
           deviceId: '0',
           command: '',
-          delay: delay > 0 ? delay : 1000
+          delay: delay > 0 ? delay : 1000,
+          ...keptContract(contract, 'Delay')
         });
       } else {
         const did = devSel?.value || '';
@@ -490,6 +500,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
               ? keptValue({ deviceId: row.dataset.valueDev, command: row.dataset.valueCmd,
                 value: JSON.parse(row.dataset.stepValue) }, did, cmd)
               : {}),
+            ...keptContract(contract, 'Command', did, cmd),
             delay: 0
           };
           if (pressSel?.value === 'hold') {

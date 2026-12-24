@@ -11,19 +11,14 @@
   import type { Device } from '../../lib/services/types';
   import type { CommandSender } from '../devices/command-sender.svelte';
   import AllCommands from './AllCommands.svelte';
-  import { roleKey, type KeyBindings, type KeyRole, type RemoteKey } from './keys';
   import NumberPad from './NumberPad.svelte';
-  import RemoteKeyButton from './RemoteKey.svelte';
   import SendLog from './SendLog.svelte';
 
   /**
-   * More keys (docs/UI_DESIGN.md 7.3), in a sheet or beside the keypad: the on-screen buttons,
-   * the keys the keypad has no room for, the colour keys and the number pad, then every command
-   * of the devices and the log of what was sent, each on a page of its own.
+   * More keys (docs/UI_DESIGN.md 7.3), what is not in the remote's grid: the number pad, then every
+   * command of the devices and the log of what was sent, each on a page of its own.
    */
   interface Props {
-    bindings: KeyBindings;
-    onScreen: readonly RemoteKey[];
     devices: readonly Device[];
     /** The number pad's device until another is picked, by id (NumberPad). */
     numberDevice?: string | null;
@@ -31,23 +26,10 @@
     onpreview?: (text: string | null) => void;
   }
 
-  let { bindings, onScreen, devices, numberDevice, sender, onpreview }: Props = $props();
+  let { devices, numberDevice, sender, onpreview }: Props = $props();
 
   const uid = $props.id();
   const backPaths = phosphorPaths(backIcon);
-  const COLOURS = ['red', 'green', 'yellow', 'blue'] as const;
-
-  // The keypad shows Home, or Menu when the devices have no Home: the other one is here.
-  const extraRoles = $derived<KeyRole[]>([
-    ...(bindings.home && bindings.menu ? (['menu'] as const) : []),
-    ...(bindings.pageUp ? (['pageUp'] as const) : []),
-    ...(bindings.pageDown ? (['pageDown'] as const) : []),
-    'guide',
-    'info',
-    'dvr',
-    'record',
-    'stop',
-  ]);
 
   type View = 'keys' | 'commands' | 'log';
   let view = $state<View>('keys');
@@ -72,22 +54,6 @@
 </script>
 
 <div class="keys" hidden={view !== 'keys'}>
-  {#if onScreen.length > 0}
-    {@render group('on-screen', t('remote.on_screen_buttons'), onScreen)}
-  {/if}
-  {@render group(
-    'extra',
-    t('remote.other_keys'),
-    extraRoles.map((role) => roleKey(role, bindings)),
-  )}
-  <section aria-labelledby={`${uid}-colours`}>
-    <SectionLabel id={`${uid}-colours`} label={t('remote.colour_keys')} level={3} />
-    <div class="grid colours">
-      {#each COLOURS as colour (colour)}
-        <RemoteKeyButton key={roleKey(colour, bindings)} {sender} {colour} {onpreview} />
-      {/each}
-    </div>
-  </section>
   <section aria-labelledby={`${uid}-numbers`}>
     <SectionLabel id={`${uid}-numbers`} label={t('remote.number_pad')} level={3} />
     <NumberPad {devices} preferred={numberDevice} {sender} {onpreview} />
@@ -121,17 +87,6 @@
   </div>
 {/if}
 
-{#snippet group(id: string, label: string, keys: readonly RemoteKey[])}
-  <section aria-labelledby={`${uid}-${id}`}>
-    <SectionLabel id={`${uid}-${id}`} {label} level={3} />
-    <div class="grid">
-      {#each keys as key, index (index)}
-        <RemoteKeyButton {key} {sender} {onpreview} />
-      {/each}
-    </div>
-  </section>
-{/snippet}
-
 {#snippet backGlyph()}<Icon paths={backPaths} />{/snippet}
 
 <style>
@@ -146,16 +101,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
-    gap: var(--space-2);
-  }
-
-  .colours {
-    grid-template-columns: repeat(4, 1fr);
   }
 
   .page-head {
