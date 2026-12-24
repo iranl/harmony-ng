@@ -1888,7 +1888,7 @@ static cJSON *sanitize_if_step(const cJSON *s, int level) {
     for (int b = STEP_BRANCH_THEN; b <= STEP_BRANCH_ELSE; b++) {
         cJSON *steps = cJSON_GetObjectItemCaseSensitive(out, step_branch_name(b));
         if (!steps) cJSON_AddArrayToObject(out, step_branch_name(b));
-        else if (level < STEP_IF_LEVELS) sanitize_steps(steps, level + 1);
+        else if (level <= STEP_IF_LEVELS) sanitize_steps(steps, level + 1); /* one If too deep: the save refuses it */
     }
     return out;
 }
@@ -2067,8 +2067,9 @@ static int leaf_problem(const cJSON *leaf, char *why, size_t len) {
         text = "\"is\": \"input\" needs a value, the name of an input";
     else if (kind != COND_IS_INPUT && value) text = "a condition takes a value only with \"is\": \"input\"";
     else if (at && (!cJSON_IsString(at) || strcmp(at->valuestring, "start") != 0)) text = "at must be start";
-    else if (wait && !(cJSON_IsNumber(wait) && wait->valuedouble >= 0 && wait->valuedouble <= STEP_COND_WAIT_MAX_MS))
-        text = "wait_ms must be 0 to 30000";
+    else if (wait && !(cJSON_IsNumber(wait) && wait->valuedouble >= 0 && wait->valuedouble <= STEP_COND_WAIT_MAX_MS &&
+                       wait->valuedouble == wait->valueint))
+        text = "wait_ms must be a whole number from 0 to 30000";
     else if (at && wait) text = "wait_ms cannot be used with \"at\": \"start\"";
     else if (as && !cJSON_IsBool(as)) text = "assumed must be true or false";
     else if (cJSON_IsTrue(as) && (kind == COND_IS_AVAILABLE || kind == COND_IS_LINK))

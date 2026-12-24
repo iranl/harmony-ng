@@ -133,6 +133,15 @@ def saves(hub):
           [s.get("command") for s in got.get("then", [])] == ["InputHdmi1"] and
           [s.get("type") for s in got.get("else", [])] == ["Command", "Delay"], "an If step is stored as sent", (st, r, a))
     check(a.get("deviceIds") == ["1", "3"], "the devices of both branches, not those of the condition", a.get("deviceIds"))
+    deep = [dict(step("3", "Dark", 99999999), hold=99999999, plugin="../../etc", junk=1), {"nothing": 1}, 7]
+    for _ in range(3):
+        deep = [if_step(AMP_ON, deep, [])]
+    st, r = save(hub, deep)
+    got = activity(hub, "40").get("startSequence", [])
+    for _ in range(3):
+        got = (got or [{}])[0].get("then", [])
+    check(st == 200 and len(got) == 1 and (got[0].get("delay"), got[0].get("hold")) == (120000, 10000) and
+          "junk" not in got[0] and "plugin" not in got[0], "the steps of the third If step are cleaned too", (st, r, got))
 
     for name, seq, want in [
         ("an unknown type", [step("3", "Dark"), {"type": "Loop"}], 'startSequence[1]: unknown step type "Loop"'),
@@ -151,8 +160,9 @@ def saves(hub):
 
     st, r = hub.http_post("/api/activity-test-sequence", {"steps": both})
     check(st == 400 and "steps[0]: an If step is only for" in str(r), "a test sequence takes none", (st, r))
-    st, r = hub.http_post("/api/device-save", {"id": "3", "name": "Lamp", "powerOnSequence": both})
-    check(st == 400 and "powerOnSequence[0]: an If step is only for" in str(r), "nor does a device's power sequence", (st, r))
+    for seq in ("powerOnSequence", "powerOffSequence"):
+        st, r = hub.http_post("/api/device-save", {"id": "3", "name": "Lamp", seq: both})
+        check(st == 400 and "%s[0]: an If step is only for" % seq in str(r), "nor does a device's %s" % seq, (st, r))
 
     st, full = hub.http_get("/export/bundle")
     check(st == 200 and "If" in json.dumps(full), "an export has the If steps", st)

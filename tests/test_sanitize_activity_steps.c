@@ -64,6 +64,27 @@ static void test_if_steps(void) {
     free(again);
     cJSON_Delete(steps);
 
+    /* the steps of every branch are cleaned, at each of the 3 levels */
+#define JUNK "{\"id\":\"x\",\"order\":4,\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Mute\",\"delay\":\"99999999\",\"hold\":99999999," \
+             "\"plugin\":\"../../etc\",\"transport\":\"bogus\",\"nobody\":{}},{\"type\":\"Delay\"},{\"nothing\":1},7,\"text\""
+#define CLEAN "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Mute\",\"delay\":120000,\"hold\":10000}," \
+              "{\"type\":\"Delay\",\"command\":\"\",\"deviceId\":\"0\",\"delay\":1000}"
+    static const char *const at[][2] = {
+        {"[" IF(LEAF, THEN(JUNK)) "]", "[" IF(LEAF, THEN(CLEAN)) "]"},
+        {"[" IF(LEAF, THEN(IF(LEAF, THEN(JUNK)))) "]", "[" IF(LEAF, THEN(IF(LEAF, THEN(CLEAN)))) "]"},
+        {"[" IF(LEAF, THEN(IF(LEAF, THEN(IF(LEAF, THEN(JUNK)))))) "]", "[" IF(LEAF, THEN(IF(LEAF, THEN(IF(LEAF, THEN(CLEAN)))))) "]"}};
+    for (int k = 0; k < 3; k++) {
+        steps = cJSON_Parse(at[k][0]);
+        cJSON *clean = cJSON_Parse(at[k][1]);
+        sanitize_activity_steps(steps);
+        text = cJSON_PrintUnformatted(steps);
+        if (!cJSON_Compare(steps, clean, 1)) printf("[-] junk under %d If steps:\n    %s\n", k + 1, text);
+        assert(cJSON_Compare(steps, clean, 1));
+        free(text);
+        cJSON_Delete(steps);
+        cJSON_Delete(clean);
+    }
+
     /* a device's power sequence has none; a type that nobody knows is a command there, as before */
     steps = cJSON_Parse("[" IF(LEAF, THEN(OFF)) "," OFF "]");
     sanitize_power_steps(steps);
@@ -90,8 +111,9 @@ static void test_if_steps(void) {
     expect_when("{\"deviceId\":\"3\",\"is\":\"input\"}", "\"is\": \"input\" needs a value, the name of an input");
     expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"value\":\"x\"}", "a condition takes a value only with \"is\": \"input\"");
     expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"at\":\"end\"}", "at must be start");
-    expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"wait_ms\":30001}", "wait_ms must be 0 to 30000");
-    expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"wait_ms\":-1}", "wait_ms must be 0 to 30000");
+    expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"wait_ms\":30001}", "wait_ms must be a whole number from 0 to 30000");
+    expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"wait_ms\":-1}", "wait_ms must be a whole number from 0 to 30000");
+    expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"wait_ms\":1.5}", "wait_ms must be a whole number from 0 to 30000");
     expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"at\":\"start\",\"wait_ms\":5}", "wait_ms cannot be used with \"at\": \"start\"");
     expect_when("{\"deviceId\":\"3\",\"is\":\"on\",\"assumed\":1}", "assumed must be true or false");
     expect_when("{\"deviceId\":\"3\",\"is\":\"link_up\",\"assumed\":true}", "assumed is only for on, off and input");
