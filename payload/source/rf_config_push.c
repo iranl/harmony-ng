@@ -299,7 +299,8 @@ static int leaf_device(const cJSON *leaf, void *user) {
 
 /* The remote's step list has one entry for an If step, with the name of its condition's device, and none for
  * the steps of its branches: which one runs is not known here. The If steps of a sequence (our copy of the
- * file) become entries like a command's. */
+ * file) become entries like a command's. The entry "Switched" is the marker, for the remote too: a device of
+ * that name keeps the name "If". */
 static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t name_size, int count) {
     cJSON *st;
     cJSON_ArrayForEach(st, seq) {
@@ -308,6 +309,7 @@ static void if_steps_named(cJSON *seq, char ids[][32], const char *names, size_t
         cond_leaves_each(cJSON_GetObjectItemCaseSensitive(st, "when"), 1, leaf_device, id);
         for (int i = 0; i < count; i++)
             if (strcmp(ids[i], id) == 0 && names[(size_t)i * name_size]) rf_label_copy(name, sizeof(name), &names[(size_t)i * name_size]);
+        if (strcasecmp(name, "Switched") == 0) snprintf(name, sizeof(name), "If");
         cJSON_DeleteItemFromObject(st, "command");
         cJSON_AddStringToObject(st, "command", name);
     }

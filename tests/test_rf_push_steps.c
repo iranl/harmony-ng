@@ -249,7 +249,29 @@ int main(void) {
         named = named && strcmp(s->name, stops == 0 ? "Fernseher " : "If") == 0;
         stops++;
     }
-    CHECK(stops == 2 && named, "in the stop sequence too: the name is cut on a character, a device the remote does not have is \"If\"");
+    CHECK(stops == 2 && named, "in the stop sequence too: the name is cut on a character, a device the Hub does not know is \"If\"");
+
+    /* the marker is found by its name, on the remote too: a device of that name does not end the list */
+    write_file("/data/harmony/config/devices.json",
+               "{\"devices\": [{\"id\": \"1\", \"name\": \"SWITCHED\", \"isPowerAlwaysOn\": true, \"commands\": []}]}");
+    write_file("/data/harmony/config/activities.json",
+               "{\"activities\": [{\"id\": \"41\", \"name\": \"Watch\", \"deviceIds\": [\"1\"], \"startSequence\": ["
+               "{\"type\": \"If\", \"when\": {\"deviceId\": \"1\", \"is\": \"on\"}, \"on_unknown\": \"else\", \"then\": [], \"else\": [{\"command\": \"B\"}]},"
+               "{\"command\": \"C\"}, {\"type\": \"Switched\"}, {\"command\": \"D\"}],"
+               "\"stopSequence\": [{\"type\": \"If\", \"when\": {\"deviceId\": \"1\", \"is\": \"on\"}, \"on_unknown\": \"else\", \"then\": [], \"else\": [{\"command\": \"E\"}]},"
+               "{\"command\": \"F\"}]}]}");
+    run_push();
+    n = start_steps(1, "41", st, 20);
+    CHECK(n == 3 && strcmp(st[0]->name, "If") == 0 && strcmp(st[1]->name, "C") == 0 && strcmp(st[2]->name, "Switched") == 0,
+          "a condition's device with the name Switched is no marker");
+    stops = named = 0;
+    for (int i = 0; i < s_step_count[1]; i++) {
+        const step_t *s = &s_steps[1][i];
+        if (strcmp(s->act_id, "41") != 0 || !(s->step_idx & 0x80)) continue;
+        named += strcmp(s->name, stops == 0 ? "If" : "F") == 0;
+        stops++;
+    }
+    CHECK(stops == 2 && named == 2, "nor in the stop sequence");
 
     if (s_fail) {
         printf("[-] test_rf_push_steps: FAILED\n");
