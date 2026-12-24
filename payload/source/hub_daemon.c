@@ -2,6 +2,8 @@
 #include "config_store.h"
 #include "platform.h"
 #include "orchestrator.h"
+#include "activity_step_file.h"
+#include "device_command.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
@@ -212,6 +214,13 @@ static int ha_auth_enabled_cached(void) {
     return r;
 }
 
+/* A switch's progress: to hub_rf for the remotes, then to the WebSocket and MQTT clients */
+static void on_switch_progress(const char *activity_id, orch_state_t state, int step, int total,
+                               const char *desc, int step_error, int failed_steps, void *user_data) {
+    activity_step_note(activity_id, state, step, total, step_error, orch_progress_frame());
+    on_orch_progress(activity_id, state, step, total, desc, step_error, failed_steps, user_data);
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -334,7 +343,13 @@ int main(int argc, char **argv) {
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
-    orch_set_progress_callback(on_orch_progress, NULL);
+    activity_step_clear(); /* no switch runs yet */
+    orch_set_progress_callback(on_switch_progress, NULL);
+    dcmd_set_step_listener(orch_step_result);
+    /* the commands that switch a device's power or input, for the rule on old states (state_rule.h) */
+    hw_set_state_hooks(&(hw_state_hooks_t){.sent = device_state_command, .undone = device_state_command_failed});
+    dcmd_set_undone_listener(device_state_command_failed);
+    device_state_set_change_listener(orch_state_changed);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 
@@ -400,6 +415,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[-] Plugin IPC socket not bound\n");
     }
     plugin_mgr_init();
+
+    /* The activity machine sends its steps on its own thread; without one the main loop runs it */
+    int orch_on_thread = orch_thread_start(hub_events_waiting) == 0;
+    if (!orch_on_thread) HUB_LOG_WARN("Orch: no thread for the activity steps, the main loop sends them");
 
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
@@ -479,8 +498,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Tick Activity Orchestrator state machine & delays */
-        orch_tick();
+        if (!orch_on_thread) orch_tick();
         /* Tick device command macros (hw_macro.c) */
         hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
@@ -534,6 +552,7 @@ int main(int argc, char **argv) {
     hw_macro_cancel_all();
     bt_script_cancel(NULL);
     orch_cancel();
+    orch_thread_stop();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();
     hbus_shutdown();

@@ -14,7 +14,7 @@
  * "Name: value" per line), --data-file f (request body / TCP bytes), --max bytes,
  * --no-redirect, --ca file, --insecure, --pin HEX (the server key must have this SHA-256),
  * --pin-any (any key, reported), --tls (TCP), --read bytes (TCP: answer bytes to keep),
- * --status-file f (writes status=, fingerprint=, error= lines; for the caller), --connect-to
+ * --status-file f (writes status=, fingerprint=, sent=, error= lines; for the caller), --connect-to
  * ADDR[,ADDR...] (numeric addresses to connect to instead of resolving the host, which still
  * names the server for SNI, the certificate and Host; the first request only, not a redirect).
  * Exit 0 on a 2xx answer (TCP: sent), 1 on any other answer or error (one line on stderr, the
@@ -57,12 +57,12 @@ static char *read_file(const char *path, size_t max, size_t *len)
     return buf;
 }
 
-static void write_status(const char *path, int status, const char *pin, const char *err)
+static void write_status(const char *path, int status, const char *pin, int sent, const char *err)
 {
     if (!path) return;
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "status=%d\nfingerprint=%s\nerror=%s\n", status, pin ? pin : "", err ? err : "");
+    fprintf(f, "status=%d\nfingerprint=%s\nsent=%d\nerror=%s\n", status, pin ? pin : "", sent, err ? err : "");
     fclose(f);
 }
 
@@ -152,12 +152,13 @@ int main(int argc, char **argv)
     int rc;
     char err[160] = "";
     char fp[NET_PIN_HEX_LEN + 1] = "";
-    int status = 0;
+    int status = 0, sent = 0;
     if (tcp) {
         /* TCP: connect (TLS with --tls), send the data, keep up to --read bytes of the answer */
         req.conn.tls = tcp_tls;
         net_conn *c = net_conn_open(arg1, atoi(arg2), &req.conn, fp, err, sizeof(err));
         rc = c ? 0 : -1;
+        sent = c && body_len;
         if (c && body_len && net_conn_write(c, body, body_len) != 0) {
             snprintf(err, sizeof(err), "%s", net_conn_error(c));
             rc = -1;
@@ -174,6 +175,7 @@ int main(int argc, char **argv)
         http_resp resp;
         rc = http_request(arg1, &req, &resp);
         status = resp.status;
+        sent = resp.sent;
         snprintf(fp, sizeof(fp), "%s", resp.pin);
         snprintf(err, sizeof(err), "%s", resp.err);
         if (rc == 0 && resp.truncated) {
@@ -189,7 +191,7 @@ int main(int argc, char **argv)
         rc = -1;
         snprintf(err, sizeof(err), "cannot write %s", out);
     }
-    write_status(status_path, status, fp, rc == 0 ? "" : err);
+    write_status(status_path, status, fp, sent, rc == 0 ? "" : err);
     free(hbuf);
     free(body);
     if (rc != 0) {

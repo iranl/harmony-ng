@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
     const cJSON *cmd;    /* the device's command it sends; NULL for an entry of screen_buttons that names another */
     const char *label;   /* NULL for none */
+    const cJSON *item;   /* the entry itself: of the page's screen_buttons, else the command */
     uint8_t kind;        /* RF_HA_KIND_* as sent */
     uint8_t field;       /* RF_HA_FIELD_* as sent */
 } rf_ha_entry_t;
@@ -67,5 +68,9 @@ typedef struct {
 } rf_ha_page_t;
 int rf_ha_page_open(uint8_t slot, const char *dev_id, rf_ha_page_t *pg);
 void rf_ha_page_close(void);
+
+/* The range in kelvin of the device's white slider (docs/API.md 12.2, `range`), the warmest first;
+ * 0, 0 for none. Takes the device list's lock. */
+void rf_ha_white_range(const char *dev_id, uint16_t kelvin[2]);
 
 #endif

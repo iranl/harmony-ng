@@ -112,7 +112,7 @@
 
 <!-- Its own box, so the sticky Save bar stays with this form and does not cover the next one. -->
 <div class="form">
-  <SectionLabel label={t('network.ethernet_settings')} />
+  <SectionLabel label={t('network.ethernet_settings')} id="ethernet-label" />
   <RadioGroup
     label={t('network.address_mode')}
     options={modeOptions}
@@ -174,6 +174,7 @@
   </div>
 
   <ApplyActions
+    context="ethernet-label"
     {dirty}
     {running}
     problem={firstError && t(firstError)}

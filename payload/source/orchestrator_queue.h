@@ -12,27 +12,62 @@ extern "C" {
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
-/* Devices a device-power job (and the jobs it took over) has just powered (roadmap 3.13): an
- * activity switch that takes over such a job, in its warm-up or queued behind it, counts them as
- * on or off. For a device counted as on the builder leaves out its power-on steps (section 3 and
+/* Devices known to be on or off whatever the activities say. A device-power job (and the jobs it
+ * took over) has just powered them (roadmap 3.13): an activity switch that takes over such a job,
+ * during its closing wait or queued behind it, counts them as on or off. For a device counted as on the builder leaves out its power-on steps (section 3 and
  * the start sequence's power steps) and, when the target activity uses it, waits the rest of its
  * warm-up (rest_ms) before the start sequence. For a device counted as off (off = 1) it leaves
  * out its power-off steps (section 2 and the stop sequence's power steps, and those of a
- * configured PowerOff activity's start sequence). Set and cleared by the orchestrator under its
- * queue lock, around orch_build_steps(); n = 0 clears it. A device is listed once, so the list
- * has room for every device: none is ever dropped. */
+ * configured PowerOff activity's start sequence). Or a transition changed them, or was going to,
+ * and another one takes over from it (seq, with orch_build_set_takeover()): then a device counted
+ * as on that the new activity does not use is powered off, one counted as off that it uses is
+ * powered on, and a Bluetooth link still to be closed is closed (link), whatever activity they
+ * belong to. Set and cleared by the orchestrator under its
+ * queue lock, around orch_build_steps(); NULL clears it. The array stays the caller's and has room
+ * for ORCH_WARM_MAX entries: the builder writes used, and corrects and adds devices in a takeover. A
+ * device is listed once, so none is ever dropped. */
 #define ORCH_WARM_MAX MAX_IR_DEVICES
 typedef struct {
     char device_id[32];
-    uint32_t rest_ms;
+    uint32_t rest_ms; /* what is left of its warm-up; also of one powered off during it, which may not
+                       * have heard that: the plan powers it off again then */
     int off;
+    uint8_t seq;
+    uint8_t link;
+    uint8_t by_state; /* on or off because the device state says so (the builder sets it): its power
+                       * steps stay in the plan and are looked at when their turn comes (the skip table,
+                       * 5.3; a discrete power off is always sent, for a state that lags) */
+    uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
-void orch_build_set_warm(const orch_warm_t *warm, size_t n);
+void orch_build_set_warm(orch_warm_t *warm, size_t n);
+/* The devices whose warm-up a start left out because their state said on, with what would be left of it
+ * (rest_ms). That state can be late, so a power off counts with it: it is sent again at its end, as for a
+ * device of the list above. Nothing else looks at them. Set and cleared as the list above. */
+void orch_build_set_early(const orch_warm_t *early, size_t n);
+/* How many devices the array lists now, with those the builder added */
+size_t orch_build_warm_count(void);
+
+/* The next orch_build_steps() builds a plan that takes over (docs/ACTIVITY_FSM_DESIGN.md 3): from a
+ * transition that runs, or from the tail of the last one, which is not sent. It goes from the
+ * devices that are on (the list above, the device state, else the current
+ * activity's devices) to the target, which can be the current activity. Set and cleared (NULL) as
+ * the list above; a copy is kept, not the strings it points to. */
+typedef struct {
+    const char *interrupted; /* the target of the transition taken over, NULL: none, only a tail */
+    int stop_done;           /* this many steps of the current activity's stop sequence are done: not
+                              * sent again (ORCH_STOP_ALL: none of it is) */
+} orch_takeover_t;
+#define ORCH_STOP_ALL 0x7fff
+void orch_build_set_takeover(const orch_takeover_t *t);
 
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms);
+
+/* The steps that select the input with that key (sr_input_key()) on a device, as an activity's start has
+ * them, but from the input from. 0; -1: the device has no such input, or no room. */
+int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count);
 
 /* The steps that power one device on (on = 1) or off, as an activity switch builds them for it
  * (fills info's name, reason, power_state and duration_ms)

@@ -472,9 +472,14 @@ export function overRemoteLimit(device: Device): boolean {
   return device.commands.length > REMOTE_COMMANDS_MAX && device.hideOnRemote !== true;
 }
 
-/** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
+/** The Devices tab leaves out the devices set to "Hide in Devices" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+/** The devices `shownDevices` leaves out: those of the "Hidden devices" page. */
+export function hiddenDevices(devices: readonly Device[]): Device[] {
+  return devices.filter((device) => device.hideInDevicesTab === true);
 }
 
 /**

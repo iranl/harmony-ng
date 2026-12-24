@@ -140,6 +140,81 @@ describe('binding-source', () => {
     expect(resolveBinding(keys, onTv, 'Guide', devices).source).toBe('none');
   });
 
+  it("gives a home control key a device's page leaves alone what it does in the activity", () => {
+    const lamp = { action: 'device_cmd', deviceId: '2', command: 'volumeup' };
+    const onTv = (activityId: string): MapContext => ({
+      ...inActivity(activityId),
+      scope: 'device',
+      deviceId: '1',
+    });
+    const at = (page: unknown, key: string, own: unknown = lamp, activityId = '10') =>
+      resolveBinding(
+        map(
+          { '-1': { Ha2: tv, RockerUp: tv }, '10': { [key]: own } },
+          { devices: { '1': page } as RemoteSlotMap['devices'] },
+        ),
+        onTv(activityId),
+        key,
+        devices,
+      );
+    for (const key of ['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']) {
+      expect(at({}, key)).toEqual({ source: 'default', binding: lamp });
+    }
+    // The activity's entry, then the fallback's, as outside the page.
+    const keys = map({ '-1': { Ha2: tv }, '10': { Ha1: lamp } });
+    expect(resolveBinding(keys, onTv('10'), 'Ha2', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+    expect(resolveBinding(keys, onTv('-1'), 'Ha2', devices).source).toBe('default');
+    expect(resolveBinding(keys, onTv('-1'), 'Ha1', devices).source).toBe('none');
+    // Any entry of the page comes first: a long press alone, an empty one, a null.
+    expect(at({ Ha1: { longPress: tv } }, 'Ha1')).toEqual({
+      source: 'here',
+      binding: { longPress: tv },
+    });
+    for (const quiet of [{}, NOTHING]) {
+      expect(at({ Ha1: quiet }, 'Ha1')).toEqual({ source: 'here', binding: quiet });
+    }
+    expect(at({ Ha1: null }, 'Ha1')).toEqual({ source: 'none', binding: null });
+    // Then the device's command of the key's name.
+    const named = [{ id: '1', name: 'TV', commands: ['ha1'] }] as Device[];
+    expect(resolveBinding(keys, onTv('10'), 'Ha1', named).source).toBe('name');
+    // The remote asks for no confirm there, so the Hub sends nothing.
+    expect(at({}, 'Ha1', { ...lamp, confirm: true })).toEqual({ source: 'none', binding: null });
+    // Every other key stays the page's.
+    expect(at({}, 'Guide').source).toBe('none');
+  });
+
+  it("stores nothing with None on a home control key of a device's page", () => {
+    const onTv: MapContext = { ...inActivity('10'), scope: 'device', deviceId: '1' };
+    const none = (keys: RemoteSlotMap, key: string, onPage = true) =>
+      noneAction(
+        key,
+        resolveBinding(keys, onTv, key, devices),
+        inheritedBinding(keys, onTv, key, devices),
+        { offIsKey: false, inLayer: false, onPage },
+      );
+    const keys = map(
+      { '10': { Ha1: tv, Ha2: { longPress: tv } } },
+      { devices: { '1': { Ha1: amp } } },
+    );
+    // What the page's own binding hides, and gives back when it is removed.
+    expect(inheritedBinding(keys, onTv, 'Ha1', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+    expect(none(keys, 'Ha1')).toBe('nothing');
+    // Another activity can give the key a press that this one does not.
+    expect(none(keys, 'Ha2')).toBe('nothing');
+    expect(none(keys, 'RockerUp')).toBe('nothing');
+    const quiet = withBinding(keys, onTv, 'Ha1', NOTHING);
+    expect(quiet.devices).toEqual({ '1': { Ha1: NOTHING } });
+    expect(isBound(resolveBinding(quiet, onTv, 'Ha1', devices).binding)).toBe(false);
+    expect(inheritedBinding(keys, onTv, 'Guide', devices)).toBeNull();
+    expect(none(keys, 'Guide')).toBeNull();
+  });
+
   it("sends a device's Mute for VolumeMute and its Return for Back, as hub_rf's aliases", () => {
     const onDevice = (commands: string[]) => ({ id: '3', name: 'Box', commands }) as Device;
     expect(sameNameCommand(onDevice(['Mute', 'Return']), 'VolumeMute')).toBe('Mute');

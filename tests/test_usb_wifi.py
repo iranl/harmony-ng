@@ -93,7 +93,7 @@ case "$3" in
       echo "wpa_state=SCANNING"
     elif [ "$psk" = "goodpassword" ] || [ "$psk" = "oldpassword1" ] || { [ "$open" = 1 ] && [ "$ssid" = "OpenNet" ]; }; then
       echo "bssid=02:00:00:00:00:01"
-      echo "ssid=$ssid"
+      printf 'ssid=%s\n' "$(printf %s "$ssid" | sed 's/[\\"]/\\&/g')" # escaped, as wpa_ssid_txt() does
       echo "key_mgmt=WPA2-PSK"
       echo "freq=$(cat "$ROOT/freq" 2>/dev/null || echo 2437)"
       echo "wpa_state=COMPLETED"
@@ -419,6 +419,7 @@ class UsbWifi(unittest.TestCase):
         hid = self.hid()
         self.assertTrue(hid.provision_wifi('Net"A', "goodpassword"))
         self.assertTrue(hid.provision_wifi('Net"B', "goodpassword"))
+        self.assertEqual(hid.get_wifi_status().get("ssid"), 'Net"B', "the name without wpa_cli's escapes")
         self.assertEqual([n[0] for n in self.summary()][:2], ['"Net"B"', '"Net"A"'])
 
     def test_open_network(self):

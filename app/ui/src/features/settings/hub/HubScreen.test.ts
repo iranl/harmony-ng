@@ -154,6 +154,11 @@ describe('HubScreen', () => {
     const row = await screen.findByRole('link', { name: /4\.0\.0 installed/ });
     expect(row).toHaveAttribute('href', '#/settings/updates');
     expect(row).toHaveTextContent('Version 4.1.0 is available.');
+    update.status = {
+      ...update.status,
+      update_rolled_back: { version: '4.1.0', to: '4.0.0', reason: 'starts' },
+    };
+    await waitFor(() => expect(row).toHaveTextContent(/Version 4\.1\.0 did not work: back to 4/));
     expect(screen.queryByRole('button', { name: /Install|Check/ })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Address' })).toBeNull();
   });

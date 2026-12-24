@@ -110,7 +110,7 @@ describe('SignInSection', () => {
       'signed-in',
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change admin' }));
     const sheet = screen.getByRole('dialog', { name: 'Administrator account' });
     await userEvent.type(within(sheet).getByLabelText('Password', { exact: true }), 'n3w');
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));

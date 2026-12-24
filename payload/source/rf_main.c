@@ -10,6 +10,7 @@
 #include "rf_help.h"
 #include "rf_sleep.h"
 #include "rf_ha.h"
+#include "rf_fix.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -118,7 +119,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
             RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d action=%s -> %s\n", matched_full_id, cmd_idx, action, matched_cmd_name);
             enqueue_remote_device_cmd_action(slot, matched_full_id, matched_cmd_name, matched_cmd_id,
                                              sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL,
-                                             sbtn_res == 1 ? sbtn_value : NULL, action);
+                                             sbtn_res == 1 ? sbtn_value : NULL, action, cmd_idx);
         }
     }
 
@@ -246,6 +247,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_SLEEP_REQUEST:
             rf_sleep_request(f);
+            break;
+
+        case RF_MSG_FIX_REQUEST:
+            rf_fix_request(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {
@@ -414,11 +419,12 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                                g_remote_versions[idx].config_version != cfg_ver ||
                                g_remote_versions[idx].caps != caps ||
                                g_remote_versions[idx].caps9 != caps9;
-            /* The push depends on the caps (Warmup steps, Help keys, device icons): a remote whose caps changed
+            /* The push depends on the caps (Warmup steps, Help keys) and on two bits of the second byte: a remote whose caps changed
                (an update, or init.sh falling back to remote_ui.bak) keeps a list built for the old
                ones. A new config version makes it ask for the push. Not for a remote not heard
                before: its pairing pushes anyway. */
-            bool caps_changed = (g_remote_versions[idx].caps != caps || g_remote_versions[idx].caps9 != caps9) &&
+            bool caps_changed = (g_remote_versions[idx].caps != caps ||
+                                 ((g_remote_versions[idx].caps9 ^ caps9) & (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR))) &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
             /* the version the last RF update sent counts while the report matches its first three
@@ -670,6 +676,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    rf_keymap_on_long_press(rf_send_long_press_feedback);
     pthread_t disp_th;
     if (rf_create_thread(&disp_th, 64 * 1024, dispatch_worker, NULL) != 0) {
         perror("pthread_create dispatch_worker");

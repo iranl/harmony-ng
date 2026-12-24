@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 interface Device {
   id: string;
@@ -198,6 +198,23 @@ for (const layout of layouts) {
         ],
       ]);
       await expect(row.getByRole('textbox', { name: 'Input name' })).toHaveValue('HDMI 1');
+    });
+
+    test('the problem takes the width the Save bar leaves', async ({ page }) => {
+      await fakeHub(page);
+      await page.goto('/#/devices/2001/settings');
+      const name = page.getByRole('textbox', { name: 'Name' });
+      const bar = page.locator('.save-bar');
+      const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+      await name.fill('');
+      const [outer, problem, actions] = [
+        await box(bar),
+        await box(bar.locator('.problem')),
+        await box(bar.locator('.actions')),
+      ];
+      expect(problem.x).toBeCloseTo(outer.x, 0);
+      expect(problem.x + problem.width + 16).toBeCloseTo(actions.x, 0);
     });
 
     test('asks before leaving with unsaved changes', async ({ page }) => {

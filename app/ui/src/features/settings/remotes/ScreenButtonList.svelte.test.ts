@@ -6,6 +6,7 @@ import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemoteSlotMap } from '../../../lib/services/types';
 import { customIconsFixture, iconNamesFixture } from '../../../test/fixtures/icons';
 import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
+import { pickCommand } from '../../../test/pick-command';
 import { withScreenButtons, type ScreenButton, type ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonList from './ScreenButtonList.svelte';
 
@@ -91,7 +92,7 @@ describe('ScreenButtonList', () => {
     const { stored } = setup(movie, [mute]);
 
     await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
-    await userEvent.selectOptions(within(sheet()).getByLabelText('Target device'), 'Lamp');
+    await pickCommand(sheet(), 'Toggle', { device: 'Lamp' });
     await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
 
     expect(stored()).toEqual([mute, { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' }]);
@@ -247,7 +248,7 @@ describe('ScreenButtonList', () => {
 
     // A device page sends that device's commands, at full width, and has no sleep timer.
     await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
-    expect(within(sheet()).queryByLabelText('Target device')).toBeNull();
+    expect(within(sheet()).getByLabelText('Command')).toHaveTextContent(/^Toggle$/);
     expect(within(sheet()).queryByLabelText('Width')).toBeNull();
     expect(within(sheet()).queryByLabelText('Action type')).toBeNull();
     await userEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));

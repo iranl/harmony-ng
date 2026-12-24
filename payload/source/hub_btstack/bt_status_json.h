@@ -82,6 +82,10 @@ typedef struct {
     char pin_addr[BT_STATUS_ADDR_LEN];
     const char *pin_name;
     const char *pin_reason; /* NULL: null */
+    /* Classic HID input (bt_classic_input.c): written only when a remote is registered or being registered */
+    char classic_input_addr[BT_STATUS_ADDR_LEN];
+    bool classic_input_connected;
+    bool classic_input_pairing;
     int nhosts;
     bt_status_host_t hosts[BT_STATUS_MAX_HOSTS];
 } bt_status_view_t;

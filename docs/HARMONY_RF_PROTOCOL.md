@@ -271,7 +271,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute, input, and a light's white and colour (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 | `0x40` | `RF_MSG_BLOB_START` | Both | Start of a blob transfer (ACK'd), a plugin package (remote plugins, only to remotes that report a theme or plugin API in `payload[10..11]` of the version report) or an IR kind: kind, format, size, CRC-32; the ACK says how the data may come and where to resume. See "Blob transfer and infrared from the remote" below |
 | `0x41` | `RF_MSG_BLOB_CHUNK` | Both | A blob's chunk by index, up to 22 bytes (ACK'd, stop-and-wait); Hub to remote, the windowed OTA data frames may carry the blob instead |
@@ -280,6 +280,10 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
+| `0x47` | `RF_MSG_KEY_FEEDBACK` | Hub -> Remote | A key's long press fired: the remote gives a pulse of its vibration motor (issue #748). Sent once, no ACK; only to remotes that report `RF_CAP_KEY_FEEDBACK` |
+| `0x4A` | `RF_MSG_STEP_STATE` | Hub -> Remote | The step a running activity switch is at, and its result (no ACK); only to remotes that report `RF_CAP9_STEP_STATE` in `VERSION_REPORT` `payload[9]` |
+| `0x4B` | `RF_MSG_FIX_REQUEST` | Remote -> Hub | Help: the list of single fixes of the running activity, or one fix of it |
+| `0x4C` | `RF_MSG_FIX_STATUS` | Hub -> Remote | Help: the list's entries, or what came of a fix (ACK'd except `heard`); sent only in reply to `RF_MSG_FIX_REQUEST` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -353,8 +357,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x10` (`RF_CAP_NAV_KEYS`, `0x100000`): takes navigation keys per activity
     (`RF_ACT_FLAG_NAV_KEYS` of `RF_MSG_ACT_FLAGS`) and the value `2` of `SETTINGS_PUSH`
     `payload[23]`. Only such a remote gets `2`.
-  - `0x20`: reserved for the long-press vibration (`RF_CAP_KEY_FEEDBACK`, #1058); not to be
-    used for anything else.
+  - `0x20` (`RF_CAP_KEY_FEEDBACK`, `0x200000`): understands `RF_MSG_KEY_FEEDBACK`.
   - `0x40` (`RF_CAP_IR_RX`, `0x400000`): learns IR with its own receiver and sends the code to
     the Hub (`RF_BLOB_KIND_IR_LEARNED`).
 - `payload[8]`: belongs to another capability (see the table in 5.1), `0` for now.
@@ -364,6 +367,12 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x01` (`RF_CAP9_DEVICE_ICONS`): stores and ACKs `RF_MSG_DEVICE_CMD_ICONS` (`0x46`): icons,
     `icon_only` and `confirm` of device-page entries. The Hub shows it as `device_icons` in
     `GET /api/rf/status`.
+  - `0x02` (`RF_CAP9_STEP_STATE`): shows `RF_MSG_STEP_STATE` (`0x4A`) on its switch screen, and
+    opens Help with the list of single fixes (`0x4B`, `0x4C`). No pushed data
+    depends on it, so it raises no config version.
+  - `0x08` (`RF_CAP9_HA_LIGHT_COLOR`): knows the state fields `color_temp` and `hue` of
+    `RF_MSG_HA_DEVICE`. The Hub sends them to every remote with `RF_CAP_HA_DEVICES`; an older one
+    keeps them as `0`, so the bit makes the Hub push again after its update (below).
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
@@ -373,16 +382,24 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   to a remote whose number is at least the manifest's `api` (`theme_api` for a theme). Such a
   remote sends 12 bytes.
 
-The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps` or `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
+The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9` when it is not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS` of `caps9`) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
 #### `RF_MSG_DEVICE_CMD_ICONS` (`0x46`, Hub -> Remote, ACK'd)
-Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when the next entry breaks it or after its seventh entry, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
+Sent only to remotes reporting `RF_CAP9_DEVICE_ICONS` (`0x01` in `VERSION_REPORT` `payload[9]`), and only for runs of consecutive entries that have an icon or a flag. Each frame follows the `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`) frames of the entries it covers: the Hub sends a run when a later entry with an icon or a flag does not follow it directly, after its seventh entry, or at the end of the page, so the frame can come between the `0x12` frames of one device (for entries 0 to 6, after entry 7's `0x12`):
 - `payload[0]`: device index (same as `0x12`, following the remote's `deviceOrder`)
 - `payload[1]`: first command index
 - `payload[2]`: count `n` (`1..7`); the remote ACKs and ignores a frame with `0` or more than 7
 - `payload[3 + 3k .. 5 + 3k]`: entry `k`: `icon_id` little endian (stock id, or custom id with `0x8000` as in `0x32`), `flags` (`RF_BTN_FLAG_ICON_ONLY` `0x04`, `RF_BTN_FLAG_CONFIRM` `0x08`).
 
 An entry's icon is its own `icon`, else the `icon` of the command it sends (the device and command it names, else the page's device; `commandId` before `command`). Not counted as a config chunk (`CONFIG_END` total unchanged). A `0x12` for an entry clears its stored `icon_id` and `flags`. The remote keeps them in its config file as `devices[].command_icons`, a list of `[cmd_idx, icon_id, flags]`.
+
+#### `RF_MSG_KEY_FEEDBACK` (`0x47`)
+- `payload[0]`: What happened: `0x01` (`RF_KEY_FEEDBACK_LONG`) the key's long press fired. A remote
+  ignores a value it does not know.
+- `payload[1..2]`: The key's code as in `RF_MSG_BUTTON_PRESS`, little endian; `0` for an on-screen
+  button or a favourite
+
+The Hub recognises long presses (docs/INPUT_MODEL.md), so only it knows when one fires. It sends the frame once, before the long press's action runs, without an ACK request: a pulse that comes late is worse than none. For the same reason it sends none when the key was let go before the Hub saw the long press (the action still runs), and none while an RF OTA runs. The remote answers with one pulse of the length of its Vibration setting (none when that is off).
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id
@@ -443,7 +460,9 @@ Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that
   fallback asks.
 - `d:<device id>`: each key of the device page (`devices` -> id) with `"confirm": true`. While the
   remote browses that device (its key presses name the device) only these entries count; keys that
-  switch or stop activities keep the activity's entries.
+  switch or stop activities keep the activity's entries. The Hub sends nothing for a home control
+  key (`Ha1` to `Ha4`, the rocker) that the page leaves to the activity when that mapping has
+  `"confirm": true`: the remote did not ask.
 
 - `payload[0]`: Entries in this frame (1 or 2)
 - `payload[1 + 12 k .. 9 + 12 k]`: Context of entry `k` (above), NUL-padded, at most 9 characters
@@ -497,6 +516,41 @@ Help re-sends the running activity's commands except power toggles, then asks ab
 `RF_MSG_HELP_ANSWER`:
 - `payload[0]`: `1` the device is on, `0` it is off
 - `payload[1..8]`: Device ID, NUL-padded
+
+#### Single fixes of Help: `RF_MSG_FIX_REQUEST` (`0x4B`), `RF_MSG_FIX_STATUS` (`0x4C`)
+The remote's Help opens on the list of `GET /api/activity/help` (`docs/API.md` 4.11): per device of the running activity its power and its input, each with what the device's state says. "Everything", the first row, is the Help of `0x2D` to `0x2F` above, which is unchanged.
+
+1. The remote sends `RF_MSG_FIX_REQUEST` with a number of its own. hub_rf answers `heard` at once; without it the remote sends the request again after 600 ms, with the same number, 3 times in all.
+2. For a list, hub_rf reads `GET /api/activity/help` and sends one `entry` per fix, each ACK'd; an `input` frame goes before the entry it belongs to. The remote shows the list when all entries are there, or 1.5 s after the last one that came.
+3. For a fix, hub_rf calls `POST /api/activity/help/fix` with the activity of the request, so nothing is sent when the Hub has left it, and sends `sent`, `busy`, `failed` or `no answer`. A power fix is `sent` when the Hub has stopped sending, at most 20 s later, and earlier when another request waits. The remote shows the result in the row and asks for the list again 2 s later. After `no answer`, or when nothing comes within 30 s, the fix may have gone out: the remote shows that the Hub does not answer, and sends no other fix before that list, with the state of the devices, is there.
+4. hub_rf runs a fix once per number: the same request within 30 s of its result gets that result again, so a lost answer never sends a power toggle twice.
+5. Without `heard` (an older Hub drops the frame like any unknown type) the remote starts the Help of `0x2D` by itself. A Hub that did answer leaves the choice to the user: when its list fails, does not come within 6 s or is empty, the remote shows "Everything" alone, with a line that the list could not be loaded unless it is empty. A list that was shown stays when a later one does not come, but not after `no answer`.
+6. The remote closes the list when its screen goes off, so the key that lights the screen again goes to the activity, and after 30 s without a key and without an open request. A key repeat of OK counts for nothing.
+
+A fix is a command the Hub starts: when it is bound to "RF remote" (`0x80`), it goes out with `RF_MSG_IR_PLAY` from the remote that started the activity, which need not be the one whose Help asked.
+
+hub_rf works on one request at a time, on its own thread. One request of each remote waits, and they are served in turn; a newer one of the same remote takes the place of the one that waits. It answers `failed` when the activity in the request is not the running one, and when an ID in it has another character than letters, digits, `-` and `_`.
+
+`RF_MSG_FIX_REQUEST`:
+- `payload[0]`: `0x00` the list, `0x01` fix the power, `0x02` fix the input
+- `payload[1..12]`: Activity ID, NUL-padded
+- `payload[13..20]`: Device ID, NUL-padded (zero for the list)
+- `payload[21]`: the request's number
+
+`RF_MSG_FIX_STATUS`:
+- `payload[0]`: `0x01` heard (not ACK'd), `0x02` busy (another activity change is running), `0x03` failed (not sent, or no list), `0x04` sent, `0x05` no answer (the daemon did not answer within 8 s: the fix may have gone out), `0x10` entry, `0x11` input
+- `payload[1]`: the number of the request it answers; the remote leaves out any other
+- For an entry:
+  - `payload[2]`: Index
+  - `payload[3]`: Count, at most 32 (`0`: no fix to offer)
+  - `payload[4]`: `0x01` an input fix (else a power fix), `0x02` needed, `0x04` not needed (shown dimmed, still offered); neither: the state is not known
+  - `payload[5..12]`: Device ID, NUL-padded. A device with a longer ID, or one with another character than letters, digits, `-` and `_`, is left out
+  - `payload[13..24]`: a power fix: first 12 bytes of the device name (the remote shows the full name from its device list when it has the ID; that list holds the first 4 bytes of an ID, which is enough when one device alone has them); an input fix: first 12 bytes of the input wanted
+- For an input, sent only when it is known and not the one wanted:
+  - `payload[2]`: Index of the entry
+  - `payload[3..24]`: the input the device is on
+
+Texts are cut on a character.
 
 #### Sleep Timer: `RF_MSG_SLEEP_REQUEST` (`0x33`), `RF_MSG_SLEEP_STATUS` (`0x34`)
 The Hub's sleep timer (issue #338) powers off the running activity when it runs out. The remote's
@@ -629,6 +683,26 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - hub_rf polls the activity state every 200 ms. When a switch starts it sends `0x02` with the target (from `/tmp/activity_target`), only to remotes that report `RF_CAP_SWITCH_START`: an older remote would take it for the end. When the switch ends it sends `0x00` with the running activity, also when that is the old one (the switch failed). It answers a sync query during a switch with `0x03` and the target, again only to remotes that report `RF_CAP_SWITCH_START`; older remotes get `0x01` with the running activity. `GET /api/rf/sync` sends nothing during a switch (its end notice follows).
 - The remote opens the activity's screen (or home for `"-1"`) only while it shows home or an activity screen. In Settings, pairing or the device browser it records the new activity and keeps the page; the activity is there when the user goes back. A switch started on the remote itself always ends on its target screen.
 - Switch screen: `0x02` opens it on home and activity screens (or keeps the one the remote opened for its own switch). `0x03` does the same (a remote that woke or restarted during the switch). After a `0x02`, the next `0x00` or `0x01` closes it, whatever activity it names: the Hub answers `0x03` while the switch runs, so a `0x01` means it is over, also when the end notice was lost (the remote asks every 800 ms while the screen is on). The remote's own estimate closes it only 10 s after the estimated end, and not while the last `0x02` or `0x03` is less than 10 s old. The Hub reads its state and then sends the answer, so a notice can go out in between: the remote ignores a `0x01` or `0x03` that answers a query sent before the last `0x00` or `0x02` arrived. A `0x03` received with the screen off (a wake for an alarm) opens no switch screen; the first query with the screen on does. Without a `0x02` (older Hub) the screen closes on the `0x00` of its target or 400 ms after the estimate, as before. Once a Hub sent `0x02`, a `0x00` for a switch the remote did not show opens no switch screen (that switch is over).
+
+#### `RF_MSG_STEP_STATE` (`0x4A`, Hub -> Remote, not ACK'd)
+What a switch is doing, for the switch screen. It never opens, holds or closes that screen: `RF_MSG_ACTIVITY_SYNC` and the remote's time limits do, whether or not these frames arrive.
+- `payload[0]`: `0x00` a wait between commands, `0x01` waiting (sent, its result is waited for, or it is sent again), `0x02` sent, `0x03` acknowledged, `0x04` verified, `0x05` skipped, `0x06` failed, `0x07` failed and the Hub waits for an answer, which the user gives in an app. A remote shows a value it does not know as sent.
+- `payload[1]`: which switch: the low byte of `rf_crc16()` over the target activity's ID (its first 10 characters, `"-1"` for a power off). The remote leaves out a step of a switch it does not show.
+- `payload[2]`: the step's number, from 1; numbers can jump
+- `payload[3]`: the number of steps, both at most 255
+- `payload[4]`: why: `0x00` nothing to say, `0x01` already on, `0x02` already off, `0x03` already set (the input), `0x04` no answer, `0x05` not connected, `0x06` refused, `0x07` not confirmed (the device's state says otherwise). A code, so the remote shows it in its language.
+- `payload[5..12]`: Device ID, NUL-padded (first 8 bytes)
+- `payload[13..24]`: Command name, NUL-padded, cut to 12 bytes on a character
+
+The step goes by its name, not by its place in the list of `RF_MSG_STEP_LIST_CHUNK`: that list has the start steps of an activity alone, and a switch also stops devices, powers them and waits for them.
+
+hub_daemon writes the step to `/tmp/activity_step` (in RAM), and hub_rf reads it in the same 200 ms loop as the activity state, only while a switch runs. These frames give way to everything else:
+- one frame per change and only for the newest step; steps that came and went between two looks are left out, except the last one that failed, which goes first;
+- the newest step once more after every `0x03` answer to the remote's `RF_MSG_SYNC_REQUEST`, for a frame that was lost and for a remote that wakes up (one in its cradle also asks with the screen off); the last failure goes with it once;
+- only to a remote heard in the last 2 to 3 seconds with its link up, never during a config push, a plugin transfer or the push of a remote's IR config (`0x40`..`0x42`);
+- the last failure goes once more before the end notice, and before the `0x01` answer to a query that comes between the end of the switch and that notice: both close the switch screen.
+
+The remote shows its own estimate, as before, until the first of these frames comes. It keeps the last failure in sight during the switch and names it once more after the end.
 
 #### `RF_MSG_TIME_SYNC` (`0x10`)
 - Hub transmits time and timezone configuration:
@@ -793,10 +867,10 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 ### 5.3 Home Assistant devices (step 2 of discussion #351)
 
-**Status: implemented on the Hub** (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`);
-`remote_ui` follows in its own change. Until then no remote reports `RF_CAP_HA_DEVICES`, and a remote
-that does not report it gets none of these devices (docs/API.md 12.3, "Remotes"); keys and screen
-buttons bound to them work on every remote, because the Hub sends the command.
+**Status: implemented** on the Hub (`hub_rf`: `rf_ha.c`, `rf_ha_page.c`, `rf_config_push.c`) and in
+`remote_ui` (`remote_ha.c`), which reports `RF_CAP_HA_DEVICES`. A remote that does not report it gets
+none of these devices (docs/API.md 12.3, "Remotes"); keys and screen buttons bound to them work on
+every remote, because the Hub sends the command.
 
 #### Who gets them
 - Only a remote that reports `RF_CAP_HA_DEVICES` (`payload[7]` of `RF_MSG_VERSION_REPORT`, bit
@@ -842,11 +916,12 @@ frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) s
 - `payload[16..24]`: The state field each command shows (docs/API.md 12.2, `stateField`), 3 bits
   per command: the command `first + i` in the bits `3 * i` to `3 * i + 2` of the 9 bytes read as
   one little-endian number. `0` none, `1` `power`, `2` `muted`, `3` `level`, `4` `volume`, `5`
-  `input`; a remote takes another value as `0`. The values come in `RF_MSG_HA_STATE`. The Hub
-  fills in 12.2's defaults (`power` for a `switch`, `level` for a `slider`) and sends only the
-  pairs a remote can draw, `0` for every other command:
+  `input`, `6` `color_temp`, `7` `hue`; a remote that does not know a value takes it as `0`. The
+  values come in `RF_MSG_HA_STATE`. The Hub fills in 12.2's defaults (`power` for a `switch`,
+  `level` for a `slider`) and sends only the pairs a remote can draw, `0` for every other command:
   - `1` and `2` for a `button` or a `switch`;
-  - `3` and `4` for a `slider`;
+  - `3`, `4`, `6` and `7` for a `slider` (`6` and `7`: a light's white and colour. A remote from
+    before them draws a plain slider without a state, which still sends);
   - `5` for the device's input `select` (12.2: the first exported `select` of class `input`, or,
     without a class, with `stateField` `input`), also when it has no `stateField`. Another
     `select` with `stateField` `input` gets `0`: the state's `input` is not one of its options.
@@ -989,16 +1064,46 @@ and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
   the next frame).
 
 The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
-moves nothing is sent. From a key:
-- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`;
+moves nothing is sent. A sideways drag may start anywhere on the slider but in the 40 pixels at the
+left edge of the screen, which stay the page's (the swipe that goes Back); the track starts after
+them, so the knob can be taken at 0 % too (a closed cover, a light that is off). It moves the value
+by the distance dragged, from the value shown; with no value known it takes the point under the
+finger. On a slider whose state field is `volume` one drag adds at most `300`, and sends nothing
+while the volume is not known. A tap sends nothing. From a key:
+- a slider sends the value shown `+ 250`, at most `1000`, and `0` after `1000`, or the same from the
+  last value it sent when none is shown, and nothing when it sent none either: `0` could switch off
+  a light that is on and reports no level;
 - a slider whose state field is `volume` sends the value shown `+ 50`, at most `1000`, and nothing
   at `1000` or while the volume is not known, so a key never jumps to full volume or to silence;
+- a slider whose state field is `hue` sends the next of twelve steps round the circle, `0` after the
+  last one. A light that cannot show every colour may answer with another one: while it shows that
+  answer the next step counts from the value sent, else the key would send the same step again;
+- a slider whose state field is `color_temp` sends `0` already from `980` on, since the coldest
+  comes back a little off. It and one whose state field is `hue` send `0`, the light's warmest
+  white or red, when no value is shown and none was sent;
 - a `select` sends the option after the one shown (`input` of `RF_MSG_HA_STATE`), or after the
   last one it sent when none is known.
 
-For 2 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE` with
-another value comes: that frame may have left before Home Assistant applied the value. It then
-shows the last value it got. A frame with the value sent ends the wait.
+For up to 6 s after it sends a value the remote keeps showing it, also when a `RF_MSG_HA_STATE`
+with another value comes: that frame may have left before Home Assistant applied the value. It then
+shows the last value it got. A frame with the value sent ends the wait; for a slider a value at most
+`10` away counts as the one sent, since it comes back rounded (a light keeps its brightness in steps
+of 1/255, a cover or a fan in whole percents), and for `color_temp` and `hue` one at most `20` away (a
+light keeps its white in whole mireds; `hue` round the circle, so `990` is `10` away from `0`). A
+light shows either its white or its colour: a value sent for one ends a resend of the other, also
+when only the ACK of that one is missing, and the other's slider shows no value while the one sent
+is held. The new state usually takes 2 to 4 s: Home Assistant gathers changes for 2 s (docs/API.md
+13.4), and the Hub sends at most one event a second for a device.
+
+The icons and flags of `RF_MSG_DEVICE_CMD_ICONS` hold on these pages too. With **Confirm** the first
+press only asks on the row and the second one, within 4 s, sends: a slider or a `select` stepped
+with a key keeps the value asked for, which a tap on the slider or `OK` then sends (another drag
+sends the value it ends at); in the list of a `select`'s options each option asks for itself. A
+button or a switch shows its icon, alone with **Icon only**; a slider and a `select` show their name
+and value, without an icon. `remote_ui` draws the slider of a light's white or colour as a band of
+the colours it can take, with the one chosen in the knob. Left of the band stand the white's kelvin
+(from the range in `RF_MSG_HA_STATE`, to the next 10 within it), or the command's name when it is not known,
+and `RGB` for the colour.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,
@@ -1019,11 +1124,21 @@ Home Assistant reports it (docs/API.md 13.4; read with `GET /api/device-state`, 
   (docs/API.md 13.4, `input`), as `RF_MSG_HA_VALUE` sends it. `0xFF` none: no input reported, a
   device with no input `select`, one whose options were left out (`RF_MSG_HA_TEXT`), or a page
   that changed since the push (above).
-- `payload[12..24]`: `0` for now (no remote may read them).
+- `payload[12..13]`: `color_temp`, a light's white in thousandths, as `level`: `0` its warmest,
+  `1000` its coldest; `0xFFFF` none.
+- `payload[14..15]`: `hue`, a light's colour in thousandths of the circle, as `level`; `0xFFFF`
+  none.
+- `payload[16..19]`: The range of its white in kelvin (docs/API.md 12.2, `range`), two 16-bit
+  little-endian numbers, the warmest first; `0` and `0` none. Also sent while the light shows a
+  colour or is off. At most one of `color_temp` and `hue` has a value: a remote takes a frame with
+  both (zeros from a Hub that does not know them) as neither.
+- `payload[20..24]`: `0` for now (no remote may read them).
+
+A Hub that sends state fields `6` and `7` fills `payload[12..19]`; an older one sends `0` there.
 
 On each command the remote shows the field its `stateField` names (`RF_MSG_HA_DEVICE`,
-`payload[16..24]`): `level` or `volume` on a slider, `power` or `muted` on a button or a switch,
-`input` on a `select`. A command with field `0` shows no state. A field shows whenever the device
+`payload[16..24]`): `level`, `volume`, `color_temp` or `hue` on a slider, `power` or `muted` on a
+button or a switch, `input` on a `select`. A command with field `0` shows no state. A field shows whenever the device
 is available and the field is known, whatever `power` is: a cover reports `power` `unknown` and its position in
 `level`. `power` `off` makes a `level` slider show `0`. A device that is not available shows no
 value. The remote keeps a value until the next frame or the value it sends itself. `remote_ui`
@@ -1040,14 +1155,14 @@ first. A slot gets neither while a push, an RF OTA or a blob transfer (below: th
 plugin) runs: they stay pending and go after it.
 
 The Hub sends a device's frame when any of these fields changes (also `input` to `0xFF` when the
-page changes), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
+page changes, or another `range`), to the remotes named at `RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
 again after a `RF_MSG_VERSION_REPORT` with the Hub's config version (`remote_ui` started and has
 none). Only the devices the remote's last push carried get one: a device exported since waits for
 the next push. Before its first push since `hub_rf` started a remote gets every device's. A remote
 that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
 `hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
 [{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
-"input": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
+"input": null, "color_temp": null, "hue": null}]}`, at most once a second per device, docs/API.md 13). When it gives every device's state
 (after its start, or some seconds after a post that failed) the first post also has `"all"`, the
 ids of all of them (`{"all": ["11", "13"], "devices": [...]}`): `hub_rf` drops the devices it does
 not name.

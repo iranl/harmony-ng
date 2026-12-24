@@ -12,6 +12,7 @@
 #include "hub_log.h"
 #include "key_disambig.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -923,13 +924,11 @@ void *api_server_worker(void *arg) {
                     if (end) *end = '\0';
                     uint8_t raw[64] = {0};
                     size_t raw_len = 0;
-                    while (*hex && *(hex + 1) && raw_len < sizeof(raw)) {
-                        unsigned int byte_val = 0;
+                    /* both digits checked: sscanf and strtoul also take "1g" and "-1" */
+                    while (raw_len < sizeof(raw) && isxdigit((unsigned char)hex[0]) && isxdigit((unsigned char)hex[1])) {
                         char hex_byte[3] = { hex[0], hex[1], '\0' };
-                        if (sscanf(hex_byte, "%02x", &byte_val) == 1 || sscanf(hex_byte, "%02X", &byte_val) == 1) {
-                            raw[raw_len++] = (uint8_t)byte_val;
-                            hex += 2;
-                        } else break;
+                        raw[raw_len++] = (uint8_t)strtoul(hex_byte, NULL, 16);
+                        hex += 2;
                     }
                     if (raw_len > 0) {
                         printf("[*] API RF TX (%zu bytes): ", raw_len);

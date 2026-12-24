@@ -144,7 +144,9 @@ class WindowsAdapter(unittest.TestCase):
 
     def test_needs_an_address_with_only_a_self_assigned_one(self):
         self.assertTrue(self._needs_address("169.254.12.34").needs_address)
-        self.assertFalse(self._needs_address().needs_address, "DHCP still runs")
+        # #986: no IPv4 address at all (Windows with automatic addressing turned off); the installer
+        # gives DHCP its time first (DHCP_WAIT)
+        self.assertTrue(self._needs_address().needs_address)
 
     def test_a_usable_address_stays(self):
         for own in (["192.168.2.5"], ["10.0.0.5"], ["169.254.12.34", "10.0.0.5"]):

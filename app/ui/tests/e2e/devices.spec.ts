@@ -240,8 +240,19 @@ for (const layout of layouts) {
         /TV.*On · HDMI 1 · Example Panel-1 · 3 commands.*IR/,
         /Media Player.*Example Stream-1 · 2 commands.*Bluetooth/,
         /Lamp.*1 command.*Home Assistant/,
+        /Hidden devices \(1\)/,
       ]);
       await expect(list.getByText('Projector')).toHaveCount(0);
+      // Every chevron in line, the device rows' own and that of the last row.
+      const centres = await list.locator('.row-chevron, .chevron').evaluateAll((chevrons) =>
+        chevrons.map((chevron) => {
+          const { left, right } = chevron.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(chevron);
+          return (left + parseFloat(paddingLeft) + right - parseFloat(paddingRight)) / 2;
+        }),
+      );
+      expect(centres).toHaveLength(4);
+      for (const centre of centres) expect(centre).toBeCloseTo(centres[0], 0);
 
       await page.getByRole('searchbox', { name: 'Search devices and commands' }).fill('hdmi');
       await page
@@ -252,6 +263,30 @@ for (const layout of layouts) {
       await expect(page.getByText('Sent Input HDMI 1 to TV')).toBeVisible();
       expect(hub.sent).toEqual([{ deviceId: '2001', command: 'Input HDMI 1', live: true }]);
       await expect(page).toHaveURL(/#\/devices$/);
+    });
+
+    test('leads to a hidden device and its settings, and back', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices');
+
+      await page.getByRole('link', { name: 'Hidden devices (1)' }).click();
+      await expect(page).toHaveURL(/#\/devices\/hidden$/);
+      await expect(page.getByRole('heading', { name: 'Hidden devices' })).toBeVisible();
+      const list = page.getByRole('list', { name: 'Hidden devices' });
+      await expect(list.getByRole('link')).toHaveText([/Projector.*1 command.*IR/]);
+
+      await list.getByRole('link', { name: /Projector/ }).click();
+      await expect(page).toHaveURL(/#\/devices\/2003$/);
+      await page
+        .getByRole('button', { name: 'Device settings' })
+        .or(page.getByRole('link', { name: 'Device settings' }))
+        .click();
+      await expect(page.getByRole('switch', { name: /Hide in Devices/ })).toBeChecked();
+
+      for (const address of [/2003$/, /hidden$/, /devices$/]) {
+        await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
+        await expect(page).toHaveURL(address);
+      }
     });
 
     test('opens a device, sends its commands and power, and goes back', async ({ page }) => {
@@ -376,6 +411,8 @@ test('says so when every device is hidden from the tab', async ({ page }) => {
   await page.goto('/#/devices');
 
   await expect(page.getByText(/All devices are hidden from this tab/)).toBeVisible();
+  await page.getByRole('link', { name: 'Hidden devices (4)' }).click();
+  await expect(page.getByRole('list', { name: 'Hidden devices' }).getByRole('link')).toHaveCount(4);
 });
 
 test('filters a device of several hundred commands at once', async ({ page }) => {
@@ -451,6 +488,31 @@ test('edits a combined device’s command on the transport picked', async ({ pag
       commandId: 'c_2',
       transport: 'bt',
     },
+  ]);
+});
+
+test('lets a Pronto code that goes out once per press repeat (issue #1022)', async ({ page }) => {
+  const receiver: Device = {
+    id: '2040',
+    name: 'Receiver',
+    type: 'IR',
+    commands: [{ name: 'PowerToggle', keyCode: '0000 0068 0002 0000 0156 00AB 0015 05DC' }],
+  };
+  const hub = await fakeHub(page, () => [receiver]);
+  await page.goto('/#/devices/2040/commands');
+
+  await page.getByRole('button', { name: 'Edit PowerToggle' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit PowerToggle' });
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeDisabled();
+  await expect(editor.getByText(/a press sends it once/)).toBeVisible();
+  await editor.getByRole('button', { name: 'Let it repeat' }).click();
+  await expect(editor.getByRole('spinbutton', { name: 'Repeats' })).toBeEnabled();
+  expect(hub.saved).toEqual([]);
+
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  expect(hub.saved).toEqual([
+    expect.objectContaining({ raw: '0000 0068 0000 0002 0156 00AB 0015 05DC' }),
   ]);
 });
 

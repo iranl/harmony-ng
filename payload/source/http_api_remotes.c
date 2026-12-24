@@ -8,6 +8,7 @@
 #include "hub_mqtt.h"
 #include "cJSON.h"
 #include "remote_slots.h"
+#include "plugin_mgr.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -1333,6 +1334,50 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/bt-classic-input {"action": "pair"} or {"action": "forget"}: a Classic HID
+     * remote control as a Hub input (hub_btstack bt_classic_input.c). "pair" needs a running
+     * classic-hid-input-v1 remote input plugin and runs an inquiry using the plugin's pairing
+     * metadata. GET /api/bt-status shows it as "classic_input". Admin only, like /api/bt-pairing. */
+    if (strcmp(clean_path, "/api/bt-classic-input") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
+        const char *cmd = NULL;
+        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "classic_input_pair\n";
+        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "classic_input_forget\n";
+        int forget = cmd && strcmp(cmd, "classic_input_forget\n") == 0;
+        cJSON_Delete(params);
+        if (!cmd) {
+            send_json_error(client_fd, 400, "action must be \"pair\" or \"forget\"");
+            close(client_fd);
+            return 1;
+        }
+        if (!is_proc_running("hub_btstack")) {
+            send_json_error(client_fd, 503, "Bluetooth is off");
+            close(client_fd);
+            return 1;
+        }
+        char input_plugin[64];
+        if (!forget && !plugin_mgr_classic_input(input_plugin, sizeof(input_plugin))) {
+            send_json_error(client_fd, 409, "Install and turn on a Classic HID remote input plugin before pairing");
+            close(client_fd);
+            return 1;
+        }
+        if (hub_send_btstack_cmd_live(cmd) != 0) {
+            send_json_error(client_fd, 500, "Could not reach hub_btstack");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *st = cJSON_CreateObject();
+        cJSON_AddBoolToObject(st, "ok", 1);
+        cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
+        cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
+                                : "Looking for a remote in pairing mode for about 10 s");
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /api/bt-pairing {"enable", "name", "deviceId", "profile", "pages"}: profile
      * "keyboard" (default) or "ps3" (the Hub pairs as Sony's BD Remote Control, for a PlayStation
      * 3); pages: what a keyboard host gets, of "keyboard", "media", "mouse" (default all) */
@@ -1936,6 +1981,8 @@ static void key_channel_handle(const char *msg) {
     int ir_toggle = (ir_sent && cJSON_IsNumber(j)) ? (j->valueint ? 1 : 0) : -1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "screenButton");
+    int screen_btn = (j && cJSON_IsNumber(j) && j->valueint >= 0) ? j->valueint : -1;
     /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
      * kept until the send is done */
     j = cJSON_GetObjectItemCaseSensitive(o, "value");
@@ -2025,6 +2072,7 @@ static void key_channel_handle(const char *msg) {
             cJSON_AddStringToObject(ev, "button", button);
             cJSON_AddStringToObject(ev, "action", action);
             cJSON_AddStringToObject(ev, "source", "remote_rf");
+            if (screen_btn >= 0) cJSON_AddNumberToObject(ev, "screenButton", screen_btn);
             if (dev[0]) cJSON_AddStringToObject(ev, "deviceId", dev);
             if (cmd[0]) cJSON_AddStringToObject(ev, "command", cmd);
             if (press_type[0]) cJSON_AddStringToObject(ev, "pressType", press_type);
