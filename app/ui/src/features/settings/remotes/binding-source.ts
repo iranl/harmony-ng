@@ -4,7 +4,8 @@ import { commandsOf, deviceById, type MapContext } from './button-map';
 /**
  * Where a key's binding comes from, in the order the Hub looks (payload/source/rf_keymap.c,
  * docs/API.md 7.6): the scope's own binding, the fallback entry of the activities ("Off / idle"),
- * the device's command named like the key, or the Hub itself for Off. Pure functions.
+ * the device's command named like the key, or the Hub itself for Off. A home control key that a
+ * device's page leaves alone does what it does in the activity. Pure functions.
  */
 export type BindingSource = 'here' | 'default' | 'name' | 'fixed' | 'none';
 
@@ -214,6 +215,37 @@ function fromDevice(map: RemoteSlotMap, devices: readonly Device[], deviceId: st
     : { source: 'none' as const, binding: null };
 }
 
+/**
+ * The home control keys: the lights, the plugs and the rocker (home_key_index in rf_keymap.c). A
+ * device's page sends their entry as it is stored, the press too: any device's command.
+ */
+export const HOME_KEYS: ReadonlySet<string> = new Set([
+  'Ha1',
+  'Ha2',
+  'Ha3',
+  'Ha4',
+  'RockerUp',
+  'RockerDown',
+]);
+
+/**
+ * A key on a device's page. A home control key that the page has no entry for, and the device no
+ * command of its name, does what it does in the activity (home_key_leaves_page in rf_keymap.c);
+ * nothing when that asks for a confirm, which the remote does not show there.
+ */
+function onDevicePage(
+  map: RemoteSlotMap,
+  devices: readonly Device[],
+  at: MapContext,
+  key: string,
+): ResolvedBinding {
+  const found = fromDevice(map, devices, at.deviceId, key);
+  const page = map.devices?.[at.deviceId];
+  if (found.binding || !HOME_KEYS.has(key) || (page && Object.hasOwn(page, key))) return found;
+  const { binding } = resolveBinding(map, { ...at, scope: 'activity' }, key, devices);
+  return binding && binding.confirm !== true ? { source: 'default', binding } : found;
+}
+
 /** An entry holding only its navigation keys binds nothing of its own (rf_map_entry_nav_only()). */
 function navOnly(entry: Entry): boolean {
   const keys = Object.keys(entry);
@@ -295,7 +327,7 @@ export function resolveBinding(
   if (key === OFF_KEY) {
     return at.scope === 'activity' ? resolveOff(map, at) : { source: 'fixed', binding: null };
   }
-  if (at.scope === 'device') return fromDevice(map, devices, at.deviceId, key);
+  if (at.scope === 'device') return onDevicePage(map, devices, at, key);
   const own = ownBinding(map, at, key);
   if (own) return own;
   const numpadDevice = NUMBER_KEY.test(key) ? numpadDeviceOf(map.activities, at.activityId) : null;
@@ -325,7 +357,10 @@ function fallbackBinding(map: RemoteSlotMap, at: MapContext, key: string): Resol
   return { source: ownFallback ? 'here' : 'default', binding };
 }
 
-/** What the activity's key would do with no binding of its own: what "Use the default" gives. */
+/**
+ * What the activity's key, or a home control key on a device's page, would do with no binding of
+ * its own there; null where nothing is inherited.
+ */
 export function inheritedBinding(
   map: RemoteSlotMap,
   at: MapContext,
@@ -333,6 +368,12 @@ export function inheritedBinding(
   devices: readonly Device[],
   options: { offIsKey?: boolean } = {},
 ): ResolvedBinding | null {
+  if (at.scope === 'device' && HOME_KEYS.has(key)) {
+    const page = { ...map.devices?.[at.deviceId] };
+    delete page[key];
+    const devicePages = { ...map.devices, [at.deviceId]: page };
+    return resolveBinding({ ...map, devices: devicePages }, at, key, devices, options);
+  }
   if (at.scope !== 'activity' || at.activityId === OFF_ID) return null;
   const entry = { ...map.activities[at.activityId] };
   delete entry[key];
@@ -345,7 +386,9 @@ export type NoneAction = 'nothing' | 'stop' | null;
 
 /**
  * What None on the key's press stores, from what the key does now (`current`) and without the
- * context's binding (`inherited`). A key that would inherit a press gets "nothing" over it.
+ * context's binding (`inherited`). A key that would inherit a press gets "nothing" over it. So does
+ * a home control key on a device's page (`onPage`) in any case: what it inherits there depends on
+ * the activity that runs.
  *
  * Off on a remote that sends it (`offIsKey`), where a long or double press alone makes its press
  * end the activity. In a key layer (`inLayer`), None stores "nothing", so that a hold set with it
@@ -359,7 +402,7 @@ export function noneAction(
   key: string,
   current: ResolvedBinding,
   inherited: ResolvedBinding | null,
-  { offIsKey, inLayer }: { offIsKey: boolean; inLayer: boolean },
+  { offIsKey, inLayer, onPage = false }: { offIsKey: boolean; inLayer: boolean; onPage?: boolean },
 ): NoneAction {
   if (key === OFF_KEY && offIsKey) {
     if (inLayer) return holdsOnly(current.binding) ? 'stop' : 'nothing';
@@ -367,5 +410,6 @@ export function noneAction(
     if (named && !isBound(current.binding)) return 'nothing';
     return inherited && inherited.source !== 'fixed' ? 'stop' : null;
   }
+  if (onPage && HOME_KEYS.has(key)) return 'nothing';
   return inherited && hasOwnPress(inherited.binding) ? 'nothing' : null;
 }

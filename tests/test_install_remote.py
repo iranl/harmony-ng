@@ -137,6 +137,7 @@ class FakeRemote:
         self.backup_works = True         # setup_remote.py --backup
         self.ssh_after_root = True
         self.driver_works = True
+        self.driver_exit = 1             # setup_remote_driver.ps1's exit status when it does not work
         self.driver_fixes = True         # the driver brings the USB network up
         self.address_allowed = True      # the user accepts Windows' administrator request
         self.after_address: list[ir.usb_state.UsbState] = []   # the USB states once the address is set
@@ -195,6 +196,7 @@ class FakeInstaller(ir.Installer):
 
     def install_driver(self):
         self.driver_runs += 1
+        self.driver_exit = 0 if self.remote.driver_works else self.remote.driver_exit
         if self.remote.driver_fixes:
             self.remote.states = [self.remote.usb(UsbMode.USB_ETHERNET, http=True)]
         return self.remote.driver_works
@@ -721,6 +723,15 @@ class Detect(Base):
                 self.assertEqual(self.inst.driver_runs, int(answer), "installed only when the user agrees")
                 self.assertEqual(self.clock[0], 0, "a refused or failed install stops at once")
 
+    def test_windows_on_arm_driver_bound_by_hand(self):
+        """#986: the script could bind no RNDIS driver (exit status 3): the hint names the Device Manager steps"""
+        self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
+        self.remote.driver_works, self.remote.driver_exit = False, ir.DRIVER_MANUAL
+        self.run_json(answers=[{"id": "driver", "value": True}])
+        self.assertEqual((self.error(), self.result["error"]["hint_key"]),
+                         (("usb_driver", "network"), "hint.remote_driver_manual"))
+        self.assertIn("Remote NDIS Compatible Device", self.result["error"]["hint"])
+
     def test_windows_driver_that_brings_no_network(self):
         self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
         self.remote.driver_fixes = False
@@ -1136,13 +1147,15 @@ class Driver(unittest.TestCase):
 
     def test_a_failed_install_is_reported(self):
         inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
-        for rc, want in ((0, True), (1, False)):
+        for rc, want in ((0, True), (1, False), (ir.DRIVER_MANUAL, False)):
             ended = subprocess.CompletedProcess([], rc, "", "")
             with mock.patch.object(ir.subprocess, "run", return_value=ended) as run:
                 self.assertEqual(inst.install_driver(), want)
             self.assertEqual(run.call_args.args[0][:3], ["powershell.exe", "-NoProfile", "-Command"])
+            self.assertEqual(inst.driver_exit, rc)
         with mock.patch.object(ir.subprocess, "run", side_effect=FileNotFoundError("powershell.exe")):
             self.assertFalse(inst.install_driver())
+        self.assertIsNone(inst.driver_exit)
 
 
 class Ping(unittest.TestCase):

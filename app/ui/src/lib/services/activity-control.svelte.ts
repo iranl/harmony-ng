@@ -59,6 +59,8 @@ export interface TransitionFailure {
   activity: string | null;
   count: number;
   steps: FailedStep[];
+  /** A step ended the transition: the Hub is not in {@link target} (docs/API.md 4.3a). */
+  ended?: true;
 }
 
 export type ActivityAction =
@@ -73,6 +75,7 @@ export interface ActivityActionError {
 }
 
 const TRANSITION_COMPLETED = 'Transition completed';
+const TRANSITION_FAILED = 'Transition failed';
 
 function stepFailure(code: number | undefined): StepFailure | undefined {
   if (code === undefined || code === 0) return undefined;
@@ -250,7 +253,7 @@ export class ActivityControl {
   }
 
   /**
-   * Runs the running activity's start sequence again, without its stop (docs/API.md 4.3a). Not
+   * Runs the running activity's start sequence again, without its stop (docs/API.md 4.3b). Not
    * a switch: the Hub's state goes starting and back to running. Resolves false when it refused.
    */
   async restart(id: string): Promise<boolean> {
@@ -307,11 +310,15 @@ export class ActivityControl {
 
   /** One `activity_progress` frame: a step of the transition, or its end. */
   private follow(progress: ActivityProgressEvent): void {
-    if (progress.desc === TRANSITION_COMPLETED) {
+    // The steps after the Switched marker: the activity runs, or another list of steps does.
+    if (progress.tail) return;
+    const ended = progress.desc === TRANSITION_FAILED;
+    if (ended || progress.desc === TRANSITION_COMPLETED) {
+      const count = progress.failedSteps ?? 0;
+      // A failed transition's last frame names the activity the Hub stayed in.
+      const target = ended ? (this.stepsTarget ?? progress.activityId) : progress.activityId;
       this.stepsClosed = true;
       this.request = null;
-      const count = progress.failedSteps ?? 0;
-      const target = progress.activityId;
       this.failure =
         count > 0
           ? {
@@ -319,6 +326,8 @@ export class ActivityControl {
               activity: target === POWER_OFF_ID ? this.from : target,
               count,
               steps: this.steps.filter((step): step is FailedStep => step.failure !== undefined),
+              // Help that ends leaves its activity running: that is sent again, not started.
+              ...(ended && target !== progress.activityId && { ended }),
             }
           : null;
       return;

@@ -30,7 +30,7 @@
 typedef struct {
     char id[8];                  /* "" a free entry */
     uint8_t available, power, muted;
-    uint16_t level, volume;      /* 0..RF_HA_SLIDER_SCALE, RF_HA_LEVEL_NONE */
+    uint16_t level, volume, color_temp, hue; /* 0..RF_HA_SLIDER_SCALE, RF_HA_LEVEL_NONE */
     char input[64];              /* the input's name, "" none */
 } ha_state_t;
 
@@ -45,7 +45,7 @@ typedef struct {
     bool bridge_acked;
     uint8_t bridge[1 + 2 * RF_HA_ICON_COUNT];
     bool pending[STATES_MAX], acked[STATES_MAX];
-    uint8_t last[STATES_MAX][8]; /* RF_MSG_HA_STATE payload[4..11] it ACKed last */
+    uint8_t last[STATES_MAX][16]; /* RF_MSG_HA_STATE payload[4..19] it ACKed last */
 } ha_slot_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -173,6 +173,8 @@ static int apply_state_locked(const cJSON *it, bool only_new) {
     n.muted = !cJSON_IsBool(jm) ? RF_HA_STATE_UNKNOWN : cJSON_IsTrue(jm) ? 1 : 0;
     n.level = thousandths(cJSON_GetObjectItemCaseSensitive(it, "level"));
     n.volume = thousandths(cJSON_GetObjectItemCaseSensitive(it, "volume"));
+    n.color_temp = thousandths(cJSON_GetObjectItemCaseSensitive(it, "color_temp"));
+    n.hue = thousandths(cJSON_GetObjectItemCaseSensitive(it, "hue"));
     const cJSON *ji = cJSON_GetObjectItemCaseSensitive(it, "input");
     if (cJSON_IsString(ji)) snprintf(n.input, sizeof(n.input), "%s", ji->valuestring);
     if (at < 0) {
@@ -287,6 +289,11 @@ static bool radio_taken(bool from_push) {
            (!from_push && rf_config_push_active());
 }
 
+static void put16(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)(v & 0xFF);
+    p[1] = (uint8_t)(v >> 8);
+}
+
 /* The input's index among the options the remote holds, RF_HA_INPUT_NONE for none */
 static uint8_t input_index(uint8_t slot, const ha_state_t *st) {
     rf_ha_page_t pg;
@@ -338,12 +345,16 @@ static bool build_state(uint8_t slot, int i, uint8_t *p) {
     memcpy(p, st.id, strnlen(st.id, 4));
     p[4] = st.available;
     p[5] = st.power;
-    p[6] = (uint8_t)(st.level & 0xFF);
-    p[7] = (uint8_t)(st.level >> 8);
-    p[8] = (uint8_t)(st.volume & 0xFF);
-    p[9] = (uint8_t)(st.volume >> 8);
+    put16(&p[6], st.level);
+    put16(&p[8], st.volume);
     p[10] = st.muted;
     p[11] = input_index(slot, &st);
+    put16(&p[12], st.color_temp);
+    put16(&p[14], st.hue);
+    uint16_t kelvin[2]; /* also while it shows a colour: a drag on the white shows its kelvin */
+    rf_ha_white_range(st.id, kelvin);
+    put16(&p[16], kelvin[0]);
+    put16(&p[18], kelvin[1]);
     pthread_mutex_lock(&s_lock);
     due = !s->acked[i] || memcmp(s->last[i], &p[4], sizeof(s->last[i])) != 0;
     pthread_mutex_unlock(&s_lock);
@@ -530,10 +541,11 @@ void rf_ha_tick(void) {
     pthread_mutex_lock(&s_lock);
     if (have && (st.st_ino != s_devices_st.st_ino || st.st_mtime != s_devices_st.st_mtime ||
                  st.st_size != s_devices_st.st_size)) {
-        /* a page may have changed: the input's index of its device goes to none, or comes back */
+        /* a page may have changed: the input's index of its device goes to none, or comes back; or
+         * the range of a white. Only a frame that differs from the last one goes out. */
         s_devices_st = st;
         for (int i = 0; i < STATES_MAX; i++)
-            if (s_states[i].input[0]) state_changed_locked(i);
+            if (s_states[i].id[0]) state_changed_locked(i);
     }
     bool due = false;
     if (!ready_locked()) due = get_monotonic_ms() >= s_next_read_ms;

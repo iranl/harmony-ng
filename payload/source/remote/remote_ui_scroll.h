@@ -56,6 +56,9 @@ bool list_geometry(list_geom_t *g);
 /* Drawing a neighbour must not take the scroll or selection from this page. */
 int list_render_offset(ui_view_t page, list_geom_t *g);
 int list_device_offset(list_geom_t *g, int parent_scroll);
+/* The geometry of a Home Assistant level or a device's page behind the page shown, and the offset it opens with when
+ * that page goes back (parent_scroll < 0: with its selection in view); no scroll is changed */
+int list_level_offset(list_geom_t *g, int y, int count, int selected, int parent_scroll);
 void render_scroll_thumb(const list_geom_t *g, int scroll);
 void list_scroll_touch_down(int x, int y, uint64_t ms);
 bool list_scroll_touch_move(int x, int y, uint64_t ms);

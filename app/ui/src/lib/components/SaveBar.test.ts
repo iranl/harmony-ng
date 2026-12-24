@@ -67,4 +67,13 @@ describe('SaveBar', () => {
     unmount();
     expect(appSnackbar().clearance).toBe(0);
   });
+
+  it('announces a problem that turns Save off', async () => {
+    const props = { label: 'Save', dirty: true, onsave: vi.fn() };
+    const { container, rerender } = render(SaveBar, props);
+    const live = container.querySelector('[aria-live="polite"]');
+    expect(live).toHaveTextContent('');
+    await rerender({ problem: 'Enter a name.' });
+    expect(live).toHaveTextContent('Enter a name.');
+  });
 });

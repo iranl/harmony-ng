@@ -6,6 +6,7 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_classic_input.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
 #include "bt_identity.h"
@@ -420,6 +421,9 @@ void update_status(const char *state_str) {
     v.pin_state = pin_state_name(pin_state());
     v.pin_name = "";
     v.pin_reason = pin_reason_name(pin_state_reason());
+    snprintf(v.classic_input_addr, sizeof(v.classic_input_addr), "%s", bt_classic_input_addr_str());
+    v.classic_input_connected = bt_classic_input_connected();
+    v.classic_input_pairing = bt_classic_input_pairing();
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));

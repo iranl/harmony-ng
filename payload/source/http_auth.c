@@ -1102,12 +1102,13 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/activity") == 0 ||
             strcmp(clean_path, "/api/activity-start") == 0 ||
             strcmp(clean_path, "/api/activity-stop") == 0 ||
-            strcmp(clean_path, "/api/activity-restart") == 0 || /* restart the running activity (4.3a) */
+            strcmp(clean_path, "/api/activity-restart") == 0 || /* restart the running activity (4.3b) */
             strcmp(clean_path, "/api/poweroff") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 || /* start or cancel the sleep timer */
             strcmp(clean_path, "/api/activity-cancel") == 0 ||
             strcmp(clean_path, "/api/device-power") == 0 || /* power one device (4.4b) */
             strcmp(clean_path, "/api/activity/help/fix") == 0 || /* one device's Help fix (4.11) */
+            strcmp(clean_path, "/api/activity/step-answer") == 0 || /* what to do about a failed step (4.3a) */
             strcmp(clean_path, "/api/ir-send") == 0 ||
             strcmp(clean_path, "/api/ir-raw") == 0 ||
             strcmp(clean_path, "/ir/send") == 0 ||

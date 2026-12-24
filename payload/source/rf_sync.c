@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
 #include "rf_sleep.h"
+#include "rf_step_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -348,8 +349,10 @@ void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot) {
         is_activity_transitioning() && get_activity_target(act, sizeof(act))) {
         /* The remote keeps its switch screen; a plain reply after this tells it the switch is over */
         rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY_SWITCHING);
+        rf_step_after_switch_answer(slot);
         return;
     }
+    rf_step_before_plain_answer(slot);
     snprintf(act, sizeof(act), "-1");
     get_current_activity(act, sizeof(act));
     rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY);
@@ -536,6 +539,16 @@ static void build_time_sync_payload(uint8_t slot, uint8_t *payload) {
     } else if (g_paired_addr[0] || g_paired_addr[1] || g_paired_addr[2] || g_paired_addr[3]) {
         memcpy(&payload[21], g_paired_addr, 4);
     }
+}
+
+void rf_send_long_press_feedback(uint8_t slot, const char *button) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    if (!(g_remote_versions[slot - 1].caps & RF_CAP_KEY_FEEDBACK) || is_ota_busy()) return;
+    uint16_t code = button ? rf_button_name_to_code(button) : 0;
+    uint8_t payload[3] = { RF_KEY_FEEDBACK_LONG, (uint8_t)(code & 0xFF), (uint8_t)(code >> 8) };
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_KEY_FEEDBACK, ++g_tx_seq, 0, payload, sizeof(payload));
+    rf_send_frame(&f);
 }
 
 static void send_time_sync_payload(uint8_t slot, const uint8_t *payload) {
@@ -742,12 +755,14 @@ void *activity_sync_worker(void *arg) {
                     printf("[*] RF activity switch starting: target=%s\n", target);
                     rf_send_hub_activity_sync_state(target, ++g_tx_seq, RF_ACT_SYNC_STARTING);
                 }
+                rf_step_poll(target);
             } else {
                 char cur_act[32] = "-1";
                 get_current_activity(cur_act, sizeof(cur_act));
                 /* Also after a switch that ended on the same activity: it closes the remotes'
                    switch screen */
                 if (started[0] || strcmp(cur_act, last_act) != 0) {
+                    if (started[0]) rf_step_end();
                     started[0] = '\0';
                     snprintf(last_act, sizeof(last_act), "%s", cur_act);
                     rf_send_hub_activity_sync_state(cur_act, ++g_tx_seq, RF_ACT_SYNC_COMPLETE);

@@ -44,6 +44,18 @@ void config_store_lock(void) {}
 void config_store_unlock(void) {}
 int input_index(const cJSON *inputs, const char *name) { (void)inputs; (void)name; return -1; }
 cJSON *device_state_entries(const char *device) { (void)device; return NULL; }
+/* no device has a state source: power and input unknown */
+void device_state_view(const char *device, device_view_t *v) {
+    (void)device;
+    memset(v, 0, sizeof(*v));
+    v->power = v->shown_power = -1;
+}
+uint32_t hw_hold_clamp_ms(long ms) { return ms < 0 ? 0 : (uint32_t)ms; }
+int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
 /* "shield" has a Bluetooth host */
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     if (strcmp(device_id, "shield") != 0) return 0;

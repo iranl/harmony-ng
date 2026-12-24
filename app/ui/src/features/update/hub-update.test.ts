@@ -283,6 +283,10 @@ describe('HubUpdate', () => {
     restart.advance(5 * 60_000 + 1);
     restart.update.tick();
     expect(restart.update.following).toBe(false);
+    expect(restart.snackbar.show).toHaveBeenCalledWith(
+      expect.stringMatching(/Wait about ten more minutes.*only then restart it/),
+      expect.anything(),
+    );
   });
 
   it('waits for the sign-in without counting the time against the restart', async () => {
@@ -352,6 +356,42 @@ describe('HubUpdate', () => {
     answer(idle('4.0.0', { update_available: true, remote_version: '4.2.0' }));
     await update.read();
     expect(update.bannerOffer?.version).toBe('4.2.0');
+  });
+
+  it('hides a going back until that version was tried again, and offers a newer one', async () => {
+    const back = { version: '4.1.0', to: '4.0.0', reason: 'hub_daemon' };
+    const failed = idle('4.0.0', {
+      update_available: true,
+      remote_version: '4.1.0',
+      update_rolled_back: back,
+    });
+    const { storage, update, answer } = setup([failed]);
+    await update.read();
+    expect(update.bannerRolledBack).toEqual(back);
+    expect(update.bannerOffer).toBeNull();
+    update.hideRolledBack('4.1.0');
+    expect(update.bannerRolledBack).toBeNull();
+    expect(update.rolledBack).toEqual(back);
+    const again = new HubUpdate(mockHubHttp(vi.fn(), vi.fn()), storage, { show: vi.fn() });
+    again.status = failed;
+    expect(again.bannerRolledBack).toBeNull();
+
+    answer({ ...failed, remote_version: '4.2.0' });
+    await update.read();
+    expect(update.bannerOffer?.version).toBe('4.2.0');
+
+    // Installed once more, then failed once more.
+    answer(idle('4.1.0'));
+    await update.read();
+    answer(failed);
+    await update.read();
+    expect(update.bannerRolledBack).toEqual(back);
+
+    // Tried again from this app, which saw nothing of the new version.
+    update.hideRolledBack('4.1.0');
+    update.askInstall();
+    await update.confirmInstall();
+    expect(update.bannerRolledBack).toEqual(back);
   });
 
   it('never hides a repair', async () => {

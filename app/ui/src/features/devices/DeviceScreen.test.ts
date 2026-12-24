@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 import type { WindowSizeClass } from '../shell/window-size.svelte';
+import { DEFAULT_GAP_MS } from './tools/command-run.svelte';
 
 function renderDevice(
   hash: string,
@@ -38,6 +39,7 @@ function renderDevice(
 const commandList = () => screen.findByRole('list', { name: 'Commands' });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '#/');
 });
@@ -271,7 +273,7 @@ describe('DeviceScreen', () => {
       });
       expect(screen.getByRole('status')).toHaveTextContent('Mute → AV Receiver · Mute');
       // The keys of the device alone: the TV's channels are not its.
-      expect(within(await keypad()).getByRole('button', { name: 'Channel up' })).toBeDisabled();
+      expect(within(await keypad()).queryByRole('button', { name: 'Channel up' })).toBeNull();
       expect(screen.queryByRole('tab', { name: 'Keyboard' })).toBeNull();
     });
 
@@ -303,7 +305,7 @@ describe('DeviceScreen', () => {
       expect(screen.getByRole('tab', { name: 'Touchpad' })).toBeInTheDocument();
     });
 
-    it('puts the device’s own saved buttons in More keys, and those of the next device', async () => {
+    it('shows the device’s own saved buttons, and those of the next device', async () => {
       const tab = remoteTab();
       const button = (deviceId: string, command: string, label: string) => ({
         deviceId,
@@ -322,11 +324,8 @@ describe('DeviceScreen', () => {
         },
       });
       const { rerender } = renderDevice('#/devices/3001', { tab });
-      // Opens More keys and waits for the on-screen buttons the layout gives.
       const expectOnScreen = async (labels: string[]) => {
-        await userEvent.click(within(await keypad()).getByRole('button', { name: 'More keys' }));
-        const sheet = screen.getByRole('dialog', { name: 'More keys' });
-        const region = within(sheet).getByRole('region', { name: 'On-screen buttons' });
+        const region = within(await keypad()).getByRole('region', { name: 'On-screen buttons' });
         await waitFor(() =>
           expect(
             within(region)
@@ -334,7 +333,6 @@ describe('DeviceScreen', () => {
               .map((key) => key.textContent),
           ).toEqual(labels),
         );
-        await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
       };
 
       await expectOnScreen(['HDMI 1']);
@@ -369,8 +367,8 @@ describe('DeviceScreen', () => {
         // Said once (the key under the mouse is previewed too, on screen only).
         const said = screen.getAllByRole('status').map((line) => line.textContent);
         expect(said.filter((text) => text === 'Mute → AV Receiver · Mute')).toHaveLength(1);
-        await userEvent.click(pad.getByRole('tab', { name: 'Playback' }));
-        expect(pad.getByRole('tabpanel')).toHaveAccessibleName('Playback');
+        await userEvent.click(pad.getByRole('tab', { name: 'Other keys' }));
+        expect(pad.getByRole('tabpanel')).toHaveAccessibleName('Other keys');
 
         // Another device starts on Navigation again.
         await rerender({ params: { id: '3002' } });
@@ -544,18 +542,17 @@ describe('DeviceScreen', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Send all' }));
     const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
-    await waitFor(() =>
-      expect(http.post).toHaveBeenCalledWith(
-        '/api/ir-send',
-        { deviceId: '2001', command: 'PowerOn' },
-        { timeoutMs: 30000 },
-      ),
+    vi.useFakeTimers();
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/ir-send',
+      { deviceId: '2001', command: 'PowerOn' },
+      { timeoutMs: 30000 },
     );
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await vi.advanceTimersByTimeAsync(DEFAULT_GAP_MS);
     expect(http.post).toHaveBeenCalledTimes(1);
   });
 

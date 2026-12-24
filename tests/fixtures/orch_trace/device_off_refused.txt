@@ -13,25 +13,23 @@
    1020   status -1 target=-1 state=0 busy=0 sending=1 queued=
    1020 send stuck PowerOff tap origin=api rc=-1009
    1100 > switch stuck
-   1100 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":"stuck"}
-   1100   -> 1
-   1100   status -1 target=-1 state=0 busy=0 sending=1 queued=stuck
-   1540 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":"stuck"}
-   1540 file /tmp/activity_state: starting
-   1540 file /tmp/activity_target: stuck
-   1540 file /tmp/activity_switches: 1
-   1540 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
-   1540 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
-   1580 progress stuck state=1 1/2 error=0 failed=-1 "Warmup delay 3040ms"
-   4620 file /tmp/current_activity: stuck
-   4620 file /data/harmony/current_activity: stuck
-   4620 file /tmp/activity_target: (none)
-   4620 file /tmp/activity_state: running
-   4620 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
-   4620 progress stuck state=2 2/2 error=0 failed=-1 "Activity switched"
-   4660 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
-   4660 progress stuck state=2 0/0 error=0 failed=0 "Transition completed"
-   4660 end in stuck
+   1100 file /tmp/activity_state: starting
+   1100 file /tmp/activity_target: stuck
+   1100 file /tmp/activity_switches: 1
+   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1100 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
+   1100   -> 0
+   1100   status -1 target=stuck state=1 busy=1 sending=1 queued=
+   1100 progress stuck state=1 1/2 error=0 failed=-1 "Warmup delay 3480ms"
+   4580 file /tmp/current_activity: stuck
+   4580 file /data/harmony/current_activity: stuck
+   4580 file /tmp/activity_target: (none)
+   4580 file /tmp/activity_state: running
+   4580 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4580 progress stuck state=2 2/2 error=0 failed=-1 "Activity switched"
+   4620 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4620 progress stuck state=2 0/0 error=0 failed=0 "Transition completed"
+   4620 end in stuck
 # main loop every 1 ms
       0 file /data/harmony/current_activity: -1
       0 file /tmp/current_activity: -1
@@ -47,22 +45,20 @@
    1000   status -1 target=-1 state=0 busy=0 sending=1 queued=
    1000 send stuck PowerOff tap origin=api rc=-1009
    1100 > switch stuck
-   1100 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":"stuck"}
-   1100   -> 1
-   1100   status -1 target=-1 state=0 busy=0 sending=1 queued=stuck
-   1500 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":"stuck"}
-   1500 file /tmp/activity_state: starting
-   1500 file /tmp/activity_target: stuck
-   1500 file /tmp/activity_switches: 1
-   1500 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
-   1500 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
-   1501 progress stuck state=1 1/2 error=0 failed=-1 "Warmup delay 3060ms"
-   4561 file /tmp/current_activity: stuck
-   4561 file /data/harmony/current_activity: stuck
-   4561 file /tmp/activity_target: (none)
-   4561 file /tmp/activity_state: running
-   4561 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
-   4561 progress stuck state=2 2/2 error=0 failed=-1 "Activity switched"
-   4562 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
-   4562 progress stuck state=2 0/0 error=0 failed=0 "Transition completed"
-   4562 end in stuck
+   1100 file /tmp/activity_state: starting
+   1100 file /tmp/activity_target: stuck
+   1100 file /tmp/activity_switches: 1
+   1100 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+   1100 progress stuck state=1 0/2 error=0 failed=-1 "Starting switch..."
+   1100   -> 0
+   1100   status -1 target=stuck state=1 busy=1 sending=1 queued=
+   1100 progress stuck state=1 1/2 error=0 failed=-1 "Warmup delay 3460ms"
+   4560 file /tmp/current_activity: stuck
+   4560 file /data/harmony/current_activity: stuck
+   4560 file /tmp/activity_target: (none)
+   4560 file /tmp/activity_state: running
+   4560 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4560 progress stuck state=2 2/2 error=0 failed=-1 "Activity switched"
+   4561 event activity_state {"activity":"stuck","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4561 progress stuck state=2 0/0 error=0 failed=0 "Transition completed"
+   4561 end in stuck

@@ -69,7 +69,7 @@ The number is the section of API.md.
 | 2.2 Check for updates, channels | `test_update_channel_notice.py`, `test_update_api_once.py`, `test_ota_channel.c` | asserted | |
 | 2.3 Apply an update: signature, digests, full flash, power cut | `test_update_apply.py`, `test_ota_verify.c`, `test_update_downloads.py`, `test_update_sh.py` | asserted | |
 | 2.3 Apply an update: kernel and root file system | `test_update_kernel6.py`, `test_flash_image.c`, `test_kernel_incomplete_gates.py` | asserted | |
-| 2.3 Apply an update: goes back when the new version does not work | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
+| 2.3 Apply an update: goes back when the new version does not work or cannot be put in place | `test_update_trial.py`, `test_update_state_push.py` | asserted | |
 | 2.3 Apply an update: not during an activity switch | `test_update_activity_guard.py`, `test_update_reboot_waits.py` | asserted | |
 | 2.4 Development builds | `test_update_dev_api.py`, `test_update_dev_channel.py`, `test_dev_ota_workflow.py`, `test_publish_dev_ota.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |
@@ -83,19 +83,21 @@ The number is the section of API.md.
 | 3.8 Device MQTT test | `test_mqtt_v2.py` | asserted | |
 | 3.9 HTTP and TCP devices | `test_net_device_command.py`, `test_net_tcp_close_delay.py`, `test_net_resolve_once.c`, `test_net_queue_full.py`, `test_net_live_sends.py`, `test_tls_fetch.py` | asserted | |
 | 3.10 Combined devices | `test_combined_device.py` | asserted | |
-| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c` | asserted | |
-| 4.3a Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
-| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
+| 4.1, 4.2, 4.3 Activities, state, start | `test_activity_queue.py`, `test_activity_double_start.py`, `test_activity_switch_timing.py`, `test_activity_restore.py`, `test_orchestrator_tail.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_states.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
+| 4.3a A step that failed: ask, abort, the answer | `test_orch_contract.c`, `test_step_contract.py`, `test_cmd_actions.py` (MQTT) | asserted | |
+| 4.3b Restart the running activity | `test_orch_machine.c`, `test_route_roles.py`, `test_remote_numpad.c` | asserted | `POST /api/activity-restart` over HTTP (the orchestrator and the role are tested, the route's 409 and 400 answers only by reading) |
+| 4.4 Stop, power off | `test_poweroff_activity.py`, `test_activity_queue.py`, `test_co_simulation.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_takeover.c` | asserted | |
 | 4.4a Sleep timer | `test_sleep_timer.c`, `test_sleep_timer_ws.py` | asserted | |
-| 4.4b Power one device | `test_device_power.py`, `test_orch_trace.c` | asserted | |
-| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c`, `test_orch_machine.c` | asserted | |
-| 4.6 Save an activity | `test_activity_save_match.py`, `test_save_json_types.py`, `test_sanitize_activity_steps.c` | asserted | |
+| 4.4b Power one device | `test_device_power.py`, `test_orch_trace.c`, `test_orch_takeover.c` | asserted | |
+| 4.5 Cancel, reset the interlock | `test_activity_queue.py`, `test_openapi.py`, `test_orch_trace.c`, `test_orch_machine.c`, `test_orch_thread.c`, `test_orch_takeover.c` | asserted | |
+| 4.6 Save an activity | `test_activity_save_match.py`, `test_save_json_types.py`, `test_sanitize_activity_steps.c`; `complete`, `verify`, `on_fail`: `test_orch_contract.c`, `test_step_contract.py` | asserted | |
 | 4.6a Activity inputs | `test_input_switching.py`, `test_device_inputs_hub.py` | asserted | |
+| 4.6b What the device state leaves out, which state counts | `test_state_rule.c`, `test_device_state.c`, `test_orch_contract.c`, `test_orch_takeover.c`, `test_activity_sim_devices.py` | asserted | |
 | 4.7 Delete an activity | `test_orchestrator_tail.py`, `test_activity_queue.py`, `test_device_delete_in_use.py` | asserted | |
 | 4.8 Test a sequence | `test_activity_test_sequence.py` | asserted | |
 | 4.9 Progress webhook | `test_ws_events.py`, `test_auth_hardening.py` | asserted | |
 | 4.10 Reload, sync | `test_config_cache_race.py`, `test_orchestrator_tail.py` | partly | that a file changed by hand is used after a reload |
-| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c` | asserted | |
+| 4.11 Help | `test_activity_help_answer.py`, `test_activity_help_fix.py`, `test_activity_help_state.py`, `test_orch_trace.c`, `test_activity_sim_devices.py`, `test_orch_machine.c`, `test_orch_takeover.c` | asserted | |
 | 4.12, 4.13 Activity keys, favorites | `test_activity_keys_api.py`, `test_rf_keymap_api.c`, `test_rf_api_keys.c` | asserted | |
 | 5.1, 5.2 Send infrared, Pronto | `test_ir_send_status.py`, `test_dispatch_commands.py`, `test_ir_encoder.c`, `test_ir_press_frames.py`, `test_ir_hold.py` | asserted | |
 | 5.2a Learn infrared | `test_ir_learn_capture.c`, `test_ir_rx_decode.c` | asserted | |
@@ -105,6 +107,8 @@ The number is the section of API.md.
 | 5.5 Capture mode | `test_ir_capture_mode_race.c`, `test_ir_rx_wait_cpu.c`, `test_ws_events.py` | asserted | |
 | 6.1 Bluetooth status | `test_ws_events.py`, `test_device_state_hub.py` | asserted | |
 | 6.2, 6.2a Host pairing, PIN | `test_bt_pairing_pin_api.py`, `test_bt_ps3_pin.c`, `test_bt_hub_btstack.c` | asserted | |
+| 6.2b Classic HID remote as an input | `test_bt_classic_input.c`, `test_plugin_device_save.py`, `test_route_alias_role.py` | asserted | |
+| 6.2c Classic HID remote passed through | `test_bt_remote_live.c`, `test_bt_classic_input.c` | asserted | |
 | 6.3, 6.4, 6.5 Connect, disconnect, link a device | `test_bt_api_checks.py`, `test_bt_connect_commands.py`, `test_bt_link_retry.c` | asserted | |
 | 6.5a Forget a host | `test_bt_forget_host.py`, `test_bt_forget_host_cmd.c` | asserted | |
 | 6.6 Bluetooth remote: scan and pairing | `test_bt_le_pair_window.c`, `test_hub_route_checks.py`, `test_bt_api_checks.py` | partly | starting and stopping a scan, and pairing the remote found |
@@ -115,7 +119,7 @@ The number is the section of API.md.
 | 7.1 RF status | `test_rf_status_json.c`, `test_rf_status_push.py`, `test_rf_battery.c` | asserted | |
 | 7.2 RF pairing window, button, refusals | `test_rf_pairing_window.c`, `test_rf_api_params.c`, `test_rf_slot_map.c` | asserted | |
 | 7.2 RF unpairing | `test_rf_unpair_backup.c`, `test_rf_released_slot.c`, `test_rf_pairing_window.c` | asserted | |
-| 7.3 Raw RF frame | | none | `/api/rf/send` |
+| 7.3 Raw RF frame | `test_rf_api_params.c`, `test_route_roles.py` | asserted | |
 | 7.4 Remote settings, configuration push | `test_rf_push_stream.c`, `test_rf_push_again.c`, `test_rf_push_targets.c`, `test_rf_push_ui_opts.c`, `test_rf_restart_state.py` | partly | the routes that start a push, a pull, a sync and a sleep |
 | 7.5 Direct buttons, update of a remote over RF | `test_rf_ota_lifecycle.c`, `test_rf_ota_dev.c`, `test_rf_sender_retries.c`, `test_rf_api_params.c`, `test_rf_api_body.c` | partly | `/api/rf/ota-status` |
 | 7.6 Key maps, layers, copy | `test_hub_route_checks.py`, `test_rf_mapping_copy.py`, `test_rf_keymap_layer.c`, `test_rf_keymap_long_double.c`, `test_rf_keymap_fallback.c` | asserted | |
@@ -124,13 +128,13 @@ The number is the section of API.md.
 | 7.7 Remote apps: runtime, keys, the gateway to the Hub | `test_remote_plugin_app.c`, `test_remote_plugin_gateway.c` | asserted | |
 | 8.1 MQTT | `test_mqtt_v2.py`, `test_mqtt_client_io.c`, `test_mqtt_sequencer_sends.py`, `test_mqtt_ha_template.py` | asserted | |
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
-| 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
+| 8.2 Wi-Fi: scan | `test_wpa_conf.c`, `test_route_roles.py` | asserted | |
 | 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | asserted | |
 | 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py`, `test_backup_secrets.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
 | 9.2 Import: secrets left out are kept, and never go to another address | `test_backup_secrets.py` | asserted | |
 | 9.2 Import: does not lock the owner out (network, accounts) | `test_import_lockout.py` | partly | an `auth` text section with only a `user` account |
-| 10 WebSocket messages and events | `test_ws_events.py`, `test_ws_keepalive.py`, `test_cmd_actions.py`, `test_hub_events.c` | asserted | |
+| 10 WebSocket messages and events | `test_ws_events.py`, `test_ws_keepalive.py`, `test_cmd_actions.py`, `test_hub_events.c`, `test_step_contract.py` | asserted | |
 | 11.1 Accounts, Basic authentication | `test_auth_hardening.py`, `test_auth_switch_on_list.py`, `test_auth_lifecycle_metadata.py` | asserted | |
 | 11.2, 11.3 Sessions, access tokens | `test_app_token.py`, `test_auth_hardening.py` | asserted | |
 | 11.4 WebSocket authentication | `test_ws_auth.py`, `test_http_auth_recheck.c`, `test_hub_ws_tick_gen.c` | asserted | |
@@ -142,7 +146,7 @@ The number is the section of API.md.
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |
 | 12.5, 12.7 Home Assistant state, changed sections | `test_ha_bridge_api.py`, `test_device_state_reports.py` | asserted | |
 | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_device_state_hub.py`, `test_device_state_reports.py`, `test_activity_sim_devices.py` | asserted | |
-| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7 Device command events | `test_device_command.py`, `test_device_command.c`, `test_bt_ack_e2e.c`, `test_ha_command.c`, `test_orch_holds.c` | asserted | |
+| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7 Device command events | `test_device_command.py`, `test_device_command.c`, `test_bt_ack_e2e.c`, `test_ha_command.c`, `test_orch_holds.c`, `test_plugin_reply.c`, `test_step_contract.py` | asserted | |
 
 Not in API.md:
 
@@ -174,6 +178,7 @@ Touchscreen remotes unless named; the sections are those of REMOTE.md.
 | Status bar, clock | `test_remote_battery_header.c`, `test_remote_clock_format.c`, `test_remote_send_indicator.c` | asserted | |
 | Keys: press, hold, release, layers, long press | `test_remote_key_release.c`, `test_remote_key_counter.c`, `test_remote_key_wake.c` | asserted | |
 | Screens: activities, devices, gestures, number pad, Help | `test_remote_mock_ui.c`, `test_remote_gestures.c`, `test_remote_numpad.c`, `test_remote_activity_follow.c` | asserted | |
+| Step of a switch, single fixes of Help | `test_remote_steps.c` (with hub_rf's senders), `test_remote_help_clock.c`, `test_remote_key_wake.c` (OK held, OK on a dark screen) | asserted | |
 | Settings menu | `test_remote_settings_screens.c`, `test_remote_settings_files.c` | partly | that every setting acts, not only that it is drawn and saved |
 | Factory reset and reboot from the menu | `test_factory_reset_wipe.py`, `test_remote_power_paths.c`, `test_remote_settings_screens.c` | partly | the menu: the confirmation before the script runs |
 | Settings synced with the Hub | `test_rf_unpair_backup.c`, `test_remote_hebrew_sync.c` | partly | each field in both directions |
@@ -195,6 +200,7 @@ The sections are those of HARMONY_RF_PROTOCOL.md.
 | 5.1 Messages, acknowledgements | `test_rf_ack_match.c`, `test_rf_ack_wait.c`, `test_remote_rf_decoders.c` | asserted | |
 | 5.2 Keys: counter, order, queue | `test_rf_key_counter.c`, `test_rf_key_channel.py`, `test_rf_key_queue.c` | asserted | |
 | 5.2 Icons, labels, device lists | `test_rf_push_button_icons.c`, `test_rf_push_device_icons.c`, `test_rf_push_hebrew_labels.c`, `test_device_icons.c` | asserted | |
+| 5.2 Step of a switch, single fixes of Help | `test_rf_step_state.c`, `test_rf_fix.c`, `test_rf_switch_notice.c`, `test_remote_steps.c`, `test_step_contract.py` | asserted | |
 | 5.3 Home Assistant devices | `test_rf_ha_values.c`, `test_remote_shared_state.c` | partly | the remote's side of a slider value |
 | 7.4.1 A USB radio on a Linux host | `test_rf_restart_state.py` | partly | the serial link of a real USB radio |
 
@@ -245,9 +251,9 @@ For the hardware checklist of a release (roadmap 0.8). The tests above pass with
 3. **The remote's own factory reset**: the confirmation in its menu (section 2).
 4. **An `auth` text section with only a `user` account**, imported on a Hub without `users.json`,
    turns authentication on without an admin (9.2).
-5. **RF routes without a test**: raw frame, push, pull, sync, sleep, update status, and turning the
-   service off (1.6, 7.3, 7.4, 7.5).
+5. **RF routes without a test**: push, pull, sync, sleep, update status, and turning the service off
+   (1.6, 7.4, 7.5).
 6. **Recovery tools** `uboot_catch.py` and `serial_push.py`, used when nothing else works
    (section 4).
 7. **Settings read back one by one**, on the Hub and between the Hub and a remote (1.9, section 2).
-8. **Smaller**: Wi-Fi scan list, `stop_usb_eth.sh`, `rf_set_power_mode()`.
+8. **Smaller**: `stop_usb_eth.sh`, `rf_set_power_mode()`.

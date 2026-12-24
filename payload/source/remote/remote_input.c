@@ -377,7 +377,8 @@ int find_touchscreen_fd(void) {
 
 /* The Vibration setting gives a pulse where a press has no feel of its own: an on-screen button
  * that sends a command (an activity, a device or activity command) and the two capacitive keys
- * below the display. Menus, swipes and the hard keys give none.
+ * below the display. Menus, swipes and the hard keys give none, except when a long press fires:
+ * the Hub recognises it and says so (RF_MSG_KEY_FEEDBACK, remote_rf_sync.c).
  *
  * The DRV2605 driver takes a command byte: 3 drives the motor for the next two bytes in ms
  * (little endian, real-time playback at full scale), which the driver stops with a timer, so
@@ -519,7 +520,7 @@ void handle_screen_touch_tap(int x, int y) {
             } else if (g_current_view == VIEW_FAVORITES) {
                 open_device_browser();
                 changed = true;
-            } else if ((g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) ||
+            } else if ((g_current_view == VIEW_DEVICE_BROWSER && !device_browser_in_sub()) ||
                        g_current_view == VIEW_NOT_PAIRED) {
                 g_current_view = VIEW_SETTINGS;
                 g_settings_subview = SETTINGS_VIEW_CATEGORIES;
@@ -614,7 +615,7 @@ void handle_screen_touch_tap(int x, int y) {
     /* A finger rolling off the gear or first command must not go Back. */
     if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
         ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
-         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+         (g_current_view == VIEW_DEVICE_BROWSER && device_browser_in_sub()))) {
         if (g_touch_down_y < UI_CONTENT_Y || g_touch_down_y >= SETTINGS_LIST_Y) return;
         if (ui_go_back())
             render_screen();
@@ -651,7 +652,7 @@ void handle_screen_touch_tap(int x, int y) {
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
         int row = list_item_at(x, y);
         if (row >= 0) {
-            device_browser_activate(row);
+            device_browser_activate_at(row, x);
             render_screen();
         }
         return;
@@ -910,7 +911,7 @@ static void nav_step(int code) {
                 break;
             }
             if (g_current_view == VIEW_DEVICE_BROWSER) {
-                if (g_browse_dev >= 0) {
+                if (device_browser_in_sub()) {
                     device_browser_back();
                 } else if (!favorites_open() && !numpad_open()) {
                     if (remote_activity_running()) {

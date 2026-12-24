@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Two activity requests at the same moment (orchestrator): only one may start, the other is
-queued, and the Hub ends in the activity whose steps it ran.
+Two activity requests at the same moment (orchestrator): they are handled one after the other.
+The later one takes over the start of the first (or waits for the command that goes out), so the
+Hub ends in the activity of one of them, as its own log says, and runs one plan at a time.
 
 orch_switch_activity() used to release its lock after the busy check and only then set the
 state and build the transition, so two requests on two threads could both pass the check and
@@ -12,6 +13,8 @@ hub_daemon_test on port 9102, its own mock root.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,13 +78,16 @@ def main():
     print("[-] two activity requests at the same moment")
     from hub_harness import MOCK_LIB
     shim = build_shim()
-    with HubHarness(port=PORT, env={"LD_PRELOAD": "%s:%s" % (MOCK_LIB, shim)}) as hub:
-        both_started = 0
+    log_dir = tempfile.mkdtemp(prefix="double_start_")
+    log_path = os.path.join(log_dir, "hub.log")
+    with HubHarness(port=PORT, env={"LD_PRELOAD": "%s:%s" % (MOCK_LIB, shim)}, log_path=log_path) as hub:
         wrong_activity = 0
+        mixed = 0
         for t in range(TRIALS):
             wait_settled(hub)
             hub.http_post("/api/activity", {"activity": "-1"})
             wait_settled(hub)
+            mark = len(open(log_path, errors="replace").read())
             answers = {}
             barrier = threading.Barrier(2)
 
@@ -95,18 +101,20 @@ def main():
             for th in ths:
                 th.join()
             states = [answers[a][1].get("state") if isinstance(answers[a][1], dict) else None for a in ("10", "11")]
-            if states.count("starting") == 2:
-                both_started += 1
             final = wait_settled(hub)
-            # The request answered "starting" ran first; the queued one ran after it, so the Hub
-            # ends in the activity of the queued request
-            if states.count("starting") == 1 and states.count("queued") == 1 and final:
-                expect = "11" if states[0] == "starting" else "10"
-                if final.get("activity") != expect:
-                    wrong_activity += 1
-            print("    trial %d: %s -> %s" % (t + 1, states, final.get("activity") if final else None))
-        check(both_started == 0, "never two transitions started at once", "%d of %d trials" % (both_started, TRIALS))
+            log = open(log_path, errors="replace").read()[mark:]
+            # The later request is the one that took over from the other, or waited for its command
+            later = re.findall(r"Orch: (1[01]) takes over the switch to (1[01])", log)
+            if len(later) != 1 or later[0][0] == later[0][1] or not final or final.get("activity") != later[0][0]:
+                wrong_activity += 1
+            # One plan at a time: from the take over on, every progress line counts the same total
+            after = log[log.find(" takes over the switch to "):]
+            if len(set(re.findall(r"Orch step \d+/(\d+):", after))) != 1:
+                mixed += 1
+            print("    trial %d: %s, %s -> %s" % (t + 1, states, later, final.get("activity") if final else None))
         check(wrong_activity == 0, "the Hub ends in the activity requested last", "%d trials" % wrong_activity)
+        check(mixed == 0, "never the steps of two plans mixed", "%d of %d trials" % (mixed, TRIALS))
+    shutil.rmtree(log_dir, ignore_errors=True)
     if failed:
         print("[-] %d check(s) failed" % failed)
         sys.exit(1)

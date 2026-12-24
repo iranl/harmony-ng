@@ -19,8 +19,13 @@
 #include <time.h>
 
 /* A positional highlight, not a second input path. It never sends a command.
- * The input loop arms it on SYN, after both coordinates and wake suppression. */
+ * The input loop arms it on SYN, after both coordinates and wake suppression.
+ * It shows only once the finger has stayed put for UI_PRESS_DELAY_MS, as phones do: a swipe
+ * or a scroll moves on before that, so the row it starts on never looks pressed. A tap that
+ * lifts sooner shows it at the lift (ui_press_show_for_tap), and the release ink fades it. */
 static bool s_press;
+static bool s_press_shown;
+static uint64_t s_press_since_ms;
 static bool s_press_drawn;
 static ui_view_t s_press_view;
 static bool s_local_keys;
@@ -37,19 +42,40 @@ bool ui_local_focus(void) { return s_local_keys || ui_key_focus(); }
 void ui_press_begin(void) {
     s_local_keys = false;
     s_press = true;
+    s_press_shown = false;
+    s_press_since_ms = get_monotonic_ms();
     s_press_view = g_current_view;
-    g_screen_dirty = true;
 }
 
 void ui_press_cancel(void) {
-    if (s_press) g_screen_dirty = true;
+    if (s_press && s_press_shown) g_screen_dirty = true;
     s_press = false;
+    s_press_shown = false;
+}
+
+int ui_press_wait_ms(uint64_t now_ms) {
+    if (!s_press || s_press_shown) return -1;
+    uint64_t due = s_press_since_ms + UI_PRESS_DELAY_MS;
+    return now_ms >= due ? 0 : (int)(due - now_ms);
+}
+
+void ui_press_tick(uint64_t now_ms) {
+    if (ui_press_wait_ms(now_ms) != 0) return;
+    s_press_shown = true;
+    g_screen_dirty = true;
+}
+
+bool ui_press_show_for_tap(void) {
+    if (!s_press || s_press_shown) return false;
+    s_press_shown = true;
+    g_screen_dirty = true;
+    return true;
 }
 
 bool ui_press_was_drawn(void) { return s_press_drawn; }
 
 bool ui_panel_pressed(int x, int y, int w, int h) {
-    bool hit = s_press && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
+    bool hit = s_press && s_press_shown && g_touch_is_down && g_screen_on && s_press_view == g_current_view &&
            g_touch_down_x >= x && g_touch_down_x < x + w && g_touch_down_y >= y && g_touch_down_y < y + h;
     if (hit) s_press_drawn = true;
     return hit;
@@ -1140,8 +1166,9 @@ void render_sync_overlay(void) {
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
     /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
-       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
-    theme_select_fonts(page, false);
+       move at the end of a slide. VIEW_DEVICE_BROWSER is a list here, but behind a select's
+       options it is their device. */
+    theme_select_fonts(page, g_current_view == VIEW_DEVICE_BROWSER && browser_options_cmd() >= 0);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1151,7 +1178,7 @@ void render_adjacent_page(ui_view_t page) {
         case VIEW_GESTURES:       render_gestures_screen(); break;
         case VIEW_NUMPAD:         render_numpad_screen(); break;
         case VIEW_FAVORITES:      render_favorites_screen(); break;
-        case VIEW_DEVICE_BROWSER: render_device_list(true); break;
+        case VIEW_DEVICE_BROWSER: render_device_parent(); break;
         case VIEW_SETTINGS:
             if (g_current_view == VIEW_SETTINGS) render_settings_parent();
             else render_settings_categories();
@@ -1309,6 +1336,7 @@ void render_screen(void) {
 
     int decodes, scales;
     fb_png_work_take(&decodes, &scales);
+    device_browser_settle();
     transition_t transition = transition_prepare(screen_place());
     uint64_t t0 = get_monotonic_us();
     if (transition != TRANSITION_FOLLOW) render_frame();

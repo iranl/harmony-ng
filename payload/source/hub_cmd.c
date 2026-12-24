@@ -864,6 +864,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
         else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
+        else if (strcmp(action, "activity_step_answer") == 0) rest_path = "/api/activity/step-answer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -903,6 +904,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
         if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
+        orch_problem_json(&os.problem, r);
         return r;
     }
     if (strcmp(action, "get_snapshot") == 0) {
@@ -1330,7 +1332,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         return r;
     }
     if (strcmp(action, "restart_activity") == 0) {
-        /* POST /api/activity-restart (4.3a): the running activity's start sequence again, no
+        /* POST /api/activity-restart (4.3b): the running activity's start sequence again, no
          * switch. Its Home Assistant steps go out as an activity's (origin activity, 12.4). */
         cJSON *rest = NULL;
         int code = activity_restart_request(req, &rest);
@@ -1347,6 +1349,14 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_step_answer") == 0) {
+        /* POST /api/activity/step-answer (4.3a) */
+        cJSON *rest = NULL;
+        int code = activity_step_answer(req, &rest);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

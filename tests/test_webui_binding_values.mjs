@@ -83,6 +83,48 @@ await t.check('activity editor: a step read with a value keeps it when the row i
   cont.remove();
 });
 
+await t.check('activity editor: a step keeps complete, verify and on_fail (4.6) for its command', () => {
+  const contract = { complete: 'verified', verify: { condition: 'on', timeout_ms: 20000 }, on_fail: 'retry' };
+  const rows = [
+    ['Command', { type: 'Command', deviceId: '4', command: 'PowerOn', ...contract }],
+    ['Delay', { type: 'Delay', deviceId: '0', command: '', delay: 500, complete: 'timed' }],
+  ];
+  const app = Object.create(HarmonyAppActivitiesEditor.prototype);
+  app.inventory = { devices: [{ id: '4', name: 'TV' }] };
+  app.deviceCommandsMap = { 4: [{ name: 'PowerOn' }] };
+  const cont = byId('actStartStepsList', el('div'));
+  const made = [];
+  const create = document.createElement;
+  document.createElement = (tag) => { const n = create(tag); made.push(n); return n; };
+  for (const [type, step] of rows) {
+    try {
+      app.addSequenceStep('actStartStepsList', type, step);
+    } catch (_) { /* the stand-in DOM does not parse the row's markup */ }
+  }
+  document.createElement = create;
+  const [cmdRow, delayRow] = made.filter(n => n.className === 'queue-row');
+  cmdRow.appendChild(select('step-type-select', 'Command'));
+  cmdRow.appendChild(select('step-dev-select', '4'));
+  cmdRow.appendChild(select('step-cmd-select', 'PowerOn'));
+  cmdRow.appendChild(select('step-press-select', 'tap'));
+  delayRow.appendChild(select('step-type-select', 'Delay'));
+  delayRow.appendChild(el('input', 'step-delay-input', '500'));
+  cont.appendChild(cmdRow);
+  cont.appendChild(delayRow);
+  assert.deepEqual(app.serializeSequence('actStartStepsList'), [
+    { type: 'Command', deviceId: '4', command: 'PowerOn', ...contract, delay: 0 },
+    { type: 'Delay', deviceId: '0', command: '', delay: 500, complete: 'timed' },
+  ]);
+  // another command, another kind of step: they were the old one's
+  for (const [row, cls, value] of [[cmdRow, '.step-cmd-select', 'PowerOff'], [delayRow, '.step-type-select', 'Switched']]) {
+    row.querySelector(cls).value = value;
+    row.querySelector(cls).selectedOptions[0].value = value;
+  }
+  assert.deepEqual(app.serializeSequence('actStartStepsList').map(s => 'complete' in s || 'verify' in s || 'on_fail' in s),
+    [false, false]);
+  cont.remove();
+});
+
 await t.check('power sequence editor: a step stored as device "0" or without one keeps its value', () => {
   // a device's own power steps go to that device whatever deviceId they stored (the migration
   // stores "0"): the row shows the owner, and the value is the owner's command's
