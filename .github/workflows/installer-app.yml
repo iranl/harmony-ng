@@ -32,6 +32,8 @@ on:
       - '.github/workflows/installer-app.yml'
   pull_request:
     branches: [ main ]
+    # the default types, and a draft that becomes ready: only then the macOS jobs run
+    types: [ opened, synchronize, reopened, ready_for_review ]
     paths:
       - 'app/installer/**'
       - 'app/Cargo.toml'
@@ -63,11 +65,12 @@ on:
         type: string
 
 # A new push to a pull request cancels the run of its older head, which nobody reads any more.
-# Runs on main, tags and calls from other workflows are never cancelled: each gets its own group
-# (its run). The group names this file, not github.workflow: a call from another workflow would
-# otherwise share the caller's group.
+# On main one run goes at a time and only the newest merge waits: a replaced run loses no check,
+# each run checks the whole tree. A tag has its own group, and so has every other run (a release
+# started by hand on main calls workflows too). The group names this file, not github.workflow: a
+# call from another workflow would otherwise share the caller's group.
 concurrency:
-  group: installer-app-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: installer-app-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -86,26 +89,13 @@ jobs:
             build: --bundles appimage
             app: app/target/release/bundle/appimage/*.AppImage
             checks: true
-          - target: macos-arm64
-            os: macos-latest
-            rust-target: aarch64-apple-darwin
-            build: --bundles app --target aarch64-apple-darwin
-            app: app/target/aarch64-apple-darwin/release/bundle/macos/*.app
-            checks: true
-          # built on the same Apple silicon runner; its check runs under Rosetta
-          - target: macos-x64
-            os: macos-latest
-            rust-target: x86_64-apple-darwin
-            build: --bundles app --target x86_64-apple-darwin
-            app: app/target/x86_64-apple-darwin/release/bundle/macos/*.app
-            checks: false
           # the plain program: no installer (WebView2 comes with Windows 10 and 11)
           - target: windows-x64
             os: windows-latest
             build: --no-bundle
             app: app/target/release/hng-installer.exe
             checks: true
-    steps:
+    steps: &steps
       - uses: actions/checkout@v7
       # A release restores no cache (docs/DEV_BUILDS.md): inputs.version is set only then.
       - name: Set up Node.js
@@ -213,6 +203,30 @@ jobs:
           if-no-files-found: error
           # zipped already
           compression-level: 0
+
+  app-macos:
+    name: Installer app (${{ matrix.target }})
+    # few macOS runners: none for a draft
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            os: macos-latest
+            rust-target: aarch64-apple-darwin
+            build: --bundles app --target aarch64-apple-darwin
+            app: app/target/aarch64-apple-darwin/release/bundle/macos/*.app
+            checks: true
+          # built on the same Apple silicon runner; its check runs under Rosetta
+          - target: macos-x64
+            os: macos-latest
+            rust-target: x86_64-apple-darwin
+            build: --bundles app --target x86_64-apple-darwin
+            app: app/target/x86_64-apple-darwin/release/bundle/macos/*.app
+            checks: false
+    steps: *steps
 
   msrv:
     name: Installer MSRV (1.94)
