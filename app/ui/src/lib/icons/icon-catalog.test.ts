@@ -106,6 +106,11 @@ describe('icon catalogue', () => {
 
     expect(Object.keys(icons).length).toBeGreaterThan(600);
     expect(icons['bulb_on.png']).toEqual(['Light Bulb (On)', 'home']);
+    // Named once in the file, with the other icons of its set.
+    const vudu = '013A19AA-DFB1-40E8-80A3-773C7A0AE986';
+    expect(icons[`${vudu}.png`]).toEqual(['Vudu (Large)', 'activity', 'movie streaming']);
+    expect(icons[`${vudu}_small.png`]).toEqual(['Vudu', 'activity', 'movie streaming']);
+    expect(icons[`${vudu}_smallon.png`]).toEqual(['Vudu (Active)', 'activity', 'movie streaming']);
     expect(
       Object.values(icons).every((entry) => !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(entry[2] ?? '')),
     ).toBe(true);
