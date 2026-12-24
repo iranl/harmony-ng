@@ -19,6 +19,7 @@
 #include "ws_server.h"
 #include "cJSON.h"
 #include "icon_pack.h"
+#include "icon_trim.h"
 #include "remote_slots.h"
 
 #include <stdio.h>
@@ -442,6 +443,9 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
             snprintf(file_path, sizeof(file_path), "/cache/www%s", rel_path);
             if (access(file_path, F_OK) != 0 && strncmp(rel_path, "/assets/icons/", 14) == 0) {
                 snprintf(file_path, sizeof(file_path), "/data/harmony/custom_icons/%s", rel_path + 14);
+                /* the archive's icons the configuration uses, kept when it went (icon_trim.c) */
+                if (access(file_path, F_OK) != 0)
+                    snprintf(file_path, sizeof(file_path), ICON_TRIM_STOCK_DIR "/%s", rel_path + 14);
                 if (access(file_path, F_OK) != 0) {
                     const char *ifn = rel_path + 14;
                     const char *mapped = NULL;

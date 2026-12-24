@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HubHttpClient } from '../services/http';
 import {
+  ICON_CATALOG_FALLBACK_URL,
   ICON_CATALOG_MANIFEST_URL,
   fetchIconAssetBlob,
   listCatalogCountries,
@@ -97,6 +98,37 @@ describe('onlineCatalog', () => {
         country: undefined,
         aliases: undefined,
       },
+    ]);
+  });
+
+  it('reads the catalog from GitHub when the CDN does not answer', async () => {
+    const asked: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      asked.push(url);
+      if (url === ICON_CATALOG_MANIFEST_URL) throw new TypeError('Failed to fetch');
+      if (url === `${ICON_CATALOG_FALLBACK_URL}/manifest.json`) {
+        return Response.json({
+          version: '2026-12-24',
+          generatedAt: '2026-12-24T00:00:00Z',
+          sources: {
+            'tv-logos': { count: 1, indexUrl: 'tv-logos.json', license: 'MIT', attributionUrl: '' },
+          },
+        });
+      }
+      if (url === `${ICON_CATALOG_FALLBACK_URL}/tv-logos.json`) {
+        return Response.json([{ id: 'gb/bbc-one', name: 'BBC One', url: 'logos/bbc-one.png' }]);
+      }
+      return new Response('missing', { status: 404 });
+    });
+
+    const result = await loadOnlineCatalog({
+      forceRefresh: true,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(asked[0]).toBe(ICON_CATALOG_MANIFEST_URL);
+    expect(ICON_CATALOG_MANIFEST_URL).toMatch(/^https:\/\/cdn\.jsdelivr\.net\//);
+    expect(result.items.map((item) => item.url)).toEqual([
+      `${ICON_CATALOG_FALLBACK_URL}/logos/bbc-one.png`,
     ]);
   });
 

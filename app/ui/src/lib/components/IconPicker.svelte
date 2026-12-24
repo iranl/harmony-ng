@@ -282,6 +282,7 @@
     {#await import('../../features/icons/IconPickerSheet.svelte') then module}
       <module.default
         open={onlineSheetOpen}
+        tab="online"
         onclose={() => (onlineSheetOpen = false)}
         onselect={(filename) => {
           onlineSheetOpen = false;

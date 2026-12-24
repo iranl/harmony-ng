@@ -457,8 +457,9 @@ served by `/api/logs`: read them over SSH.
 
 ### 1.8 Hub Assets & Icons
 #### `GET /api/icons`
-Returns list of available device and activity PNG icon filenames: the stock icons, then the
-uploaded ones (`/data/harmony/custom_icons`).
+Returns list of available device and activity PNG icon filenames: the stock icons (from the
+archive while the Hub has it, and the stock icons kept as files in `/data/harmony/stock_icons`),
+then the uploaded ones (`/data/harmony/custom_icons`).
 - **Response `200 OK`**:
   ```json
   [
@@ -472,6 +473,17 @@ uploaded ones (`/data/harmony/custom_icons`).
 #### `GET /api/icons/archive` (also `HEAD`, and `GET /assets/icons.tar.gz`)
 The stock icon archive (`icons.tar.gz` from `/cache`, `/data/harmony` or the web UI folder) as
 `application/gzip`; `404` when the Hub has none.
+
+The Hub no longer keeps the archive by default (issue #1115). About a minute after it starts, the
+daemon looks for the `.png` names the files in `/data/harmony` and `/data/harmony/config` use
+(devices, activities, favorites, and the Home Assistant bridge's default icons), copies those
+stock icons out of the archive into `/data/harmony/stock_icons/`, and then removes every copy of
+the archive. Nothing is removed when a copy fails. The archive stays when
+`/data/harmony/icons_keep` exists (`icon_archive_keep`, section 1.9). `GET /assets/icons/<file>`
+serves, in this order: an uploaded icon, a kept stock icon, the archive's icon. The kept stock
+icons are not uploaded icons: they are not sent to the remotes, which have their own stock icons.
+New pictures come from the online icon catalog (Harmony-NG/icon-catalog), uploaded with
+`POST /api/custom-icons`. `build/deploy_hub.py --icon-archive` puts the archive back and keeps it.
 
 #### `GET /api/custom-icons`
 Lists the uploaded icons, as an array: `[{"filename", "url", "size", "type", "id"}]` (`type`
@@ -514,7 +526,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "auto_update_check": true,
     "custom_icon_max_bytes": 16384,
     "custom_icon_max_count": 128,
-    "custom_icon_max_total_bytes": 524288
+    "custom_icon_max_total_bytes": 524288,
+    "icon_archive_installed": false,
+    "icon_archive_bytes": 0,
+    "icon_archive_keep": false
   }
   ```
   - `custom_icon_max_bytes` (default `16384`, bounds `4096..262144`), `custom_icon_max_count`
@@ -575,9 +590,11 @@ Updates global hub settings.
     "led_ack": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
-    "auto_update_check": true
+    "auto_update_check": true,
+    "icon_archive_keep": false
   }
   ```
+  *Note: `icon_archive_keep` (default `false`): `true` keeps the Logitech icon archive (writes `/data/harmony/icons_keep`); `false` removes that mark and starts the trim of section 1.8 at once, which keeps the icons in use as files and removes the archive. `500` when the mark cannot be written. The replies also carry `icon_archive_installed` (the Hub has an archive) and `icon_archive_bytes` (its size, 0 without one), which a save ignores.*
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `led_ack` (default `false`): when `true` and `led_mode` is not `"off"`, the Hub briefly blinks the front light dark for 60 ms (at most once every 180 ms) when a command is accepted. Ignored during dry-run or while pairing/update holds `/tmp/hub_led_busy` (flags older than 5 minutes are treated as stale).*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*

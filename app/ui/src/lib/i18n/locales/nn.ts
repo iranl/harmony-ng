@@ -3527,12 +3527,32 @@ const nn: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Søk etter merke eller kanalar…',
     country_all: 'Alle land',
-    online_notice:
-      'Søk etter ikon på nett kontaktar Harmony-NG/icon-catalog og eksterne vertar over internett. Logoar høyrer til sine respektive varemerkeeigarar.',
     online_enable: 'Søk etter ikon på nett',
     online_loading: 'Lastar ikonkatalog…',
     online_empty: 'Ingen ikon passar til søket.',
     online_error: 'Kunne ikkje laste ikonkatalog: {error}',
+    match_open: 'Ikon frå katalogen',
+    match_subtitle: 'Bilete for element utan eige bilete',
+    match_title: 'Ikon frå katalogen',
+    match_intro:
+      'Bileta frå den nettbaserte ikonkatalogen for element utan eige bilete. Kvart avkryssa bilete blir lasta opp til huben og vist i appen og på fjernkontrollane.',
+    match_none: 'Katalogen har ikkje noko bilete for elementa utan eige bilete.',
+    match_unreadable: '{name}: kunne ikkje lesast',
+    match_apply: {
+      one: 'Bruk {count} bilete',
+      other: 'Bruk {count} bilete',
+    },
+    match_failed: {
+      one: '{count} bilete vart ikkje sett: {error}',
+      other: '{count} bilete vart ikkje sette: {error}',
+    },
+    archive_title: 'Logitech-ikonarkiv',
+    archive_installed: 'På huben ({size} MB).',
+    archive_absent:
+      'Ikkje på huben: ikona i bruk er tekne vare på som filer, og nye ikon kjem frå den nettbaserte katalogen.',
+    archive_keep: 'Behald arkivet',
+    archive_keep_hint:
+      'Av: huben tek vare på ikona i bruk som filer og fjernar arkivet for å frigjere flashminne. For å leggje det tilbake, installer frå ein PC med deploy_hub.py --icon-archive.',
     upload_file: 'Vel biletefil',
     upload_url_label: 'Bilete-URL',
     upload_url_placeholder: 'https://…',

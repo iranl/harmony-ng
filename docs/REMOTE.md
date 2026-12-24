@@ -708,7 +708,7 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 ```bash
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
-The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is staged to `/cache/icons.tar.gz` by `deploy_hub.py` when the Hub needs it once; the Hub then keeps only the stock icons in use and removes it, unless deployed with `--icon-archive` (docs/API.md 1.8).
 
 ### Non-ASCII device command names
 

@@ -31,6 +31,9 @@ class IconArchive(unittest.TestCase):
         d.fw_tool = pathlib.Path(tmp.name) / "harmony_firmware.py"
         d.fw_tool.write_text("")
         d.remote_hashes = {} if hub_md5 is None else {"/cache/icons.tar.gz": hub_md5}
+        # a Hub whose configuration names icons it has no copy of (deploy_icon_archive)
+        d.run_ssh = lambda cmd: subprocess.CompletedProcess(
+            cmd, 0, "needed\n" if cmd == deploy_hub.HubDeployer.ICONS_NEEDED_CHECK else "", "")
         return d
 
     def run_step(self, d: deploy_hub.HubDeployer) -> tuple[str, list]:

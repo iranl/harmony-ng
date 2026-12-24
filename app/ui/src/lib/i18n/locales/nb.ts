@@ -3518,12 +3518,32 @@ const nb: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Søk etter merker eller kanaler…',
     country_all: 'Alle land',
-    online_notice:
-      'Søk etter ikoner på nett kontakter Harmony-NG/icon-catalog og eksterne verter over internett. Logoer tilhører sine respektive varemerkeeiere.',
     online_enable: 'Søk etter ikoner på nett',
     online_loading: 'Laster ikonkatalog…',
     online_empty: 'Ingen ikoner passer til søket.',
     online_error: 'Kunne ikke laste ikonkatalog: {error}',
+    match_open: 'Ikoner fra katalogen',
+    match_subtitle: 'Bilder for elementer uten eget bilde',
+    match_title: 'Ikoner fra katalogen',
+    match_intro:
+      'Bildene fra den nettbaserte ikonkatalogen for elementer uten eget bilde. Hvert avkrysset bilde lastes opp til huben og vises i appen og på fjernkontrollene.',
+    match_none: 'Katalogen har ikke noe bilde for elementene uten eget bilde.',
+    match_unreadable: '{name}: kunne ikke leses',
+    match_apply: {
+      one: 'Bruk {count} bilde',
+      other: 'Bruk {count} bilder',
+    },
+    match_failed: {
+      one: '{count} bilde ble ikke satt: {error}',
+      other: '{count} bilder ble ikke satt: {error}',
+    },
+    archive_title: 'Logitech-ikonarkiv',
+    archive_installed: 'På huben ({size} MB).',
+    archive_absent:
+      'Ikke på huben: ikonene i bruk er beholdt som filer, og nye ikoner kommer fra den nettbaserte katalogen.',
+    archive_keep: 'Behold arkivet',
+    archive_keep_hint:
+      'Av: huben beholder ikonene i bruk som filer og fjerner arkivet for å frigjøre flashminne. For å legge det tilbake, installer fra en PC med deploy_hub.py --icon-archive.',
     upload_file: 'Velg bildefil',
     upload_url_label: 'Bilde-URL',
     upload_url_placeholder: 'https://…',

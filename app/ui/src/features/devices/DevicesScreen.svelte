@@ -7,6 +7,7 @@
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
   import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
   import devicesIcon from '@phosphor-icons/core/assets/regular/television.svg?raw';
+  import imagesIcon from '@phosphor-icons/core/assets/regular/images.svg?raw';
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -27,13 +28,14 @@
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { getRouter } from '../../lib/router/router.svelte';
   import { appHubHttp, appInventory, appSession } from '../../lib/services/app-hub';
-  import { reorderDevices } from '../../lib/services/devices';
+  import { reorderDevices, saveDevice } from '../../lib/services/devices';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
+  import CatalogMatchSheet from '../icons/CatalogMatchSheet.svelte';
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
   import DeviceRow from './DeviceRow.svelte';
@@ -87,7 +89,14 @@
   const capturePaths = phosphorPaths(waveformIcon);
   const eyeSlashPaths = phosphorPaths(eyeSlashIcon);
   const menuPaths = phosphorPaths(menuIcon);
+  const imagesPaths = phosphorPaths(imagesIcon);
   let moving = $state(false);
+  let matching = $state(false);
+
+  /** Stores a picture from the catalog as the device's icon (issue #1115). */
+  async function saveIcon(id: string, filename: string): Promise<void> {
+    await saveDevice(http, id, { icon: filename });
+  }
 
   /**
    * Moves the shown device at `index` one shown place up (-1) or down (+1) and stores the full
@@ -201,6 +210,20 @@
           '/devices/tools/bt-keyboard',
           keyboardPaths,
         )}
+        {#if canAdd}
+          <ListRow
+            title={t('icons.match_open')}
+            subtitle={t('icons.match_subtitle')}
+            onclick={() => (matching = true)}
+            chevron
+          >
+            {#snippet leading()}
+              <IconTile>
+                {#snippet icon()}<Icon paths={imagesPaths} />{/snippet}
+              </IconTile>
+            {/snippet}
+          </ListRow>
+        {/if}
         <!-- The capture mode is admin only (docs/API.md 5.5). -->
         {#if session.role === 'admin'}
           {@render toolRow(
@@ -214,6 +237,19 @@
     </section>
   {/if}
 </div>
+
+{#if matching}
+  <CatalogMatchSheet
+    open={matching}
+    kind="device"
+    items={inventory.devices ?? []}
+    save={saveIcon}
+    onclose={() => {
+      matching = false;
+      void inventory.load().catch(() => undefined);
+    }}
+  />
+{/if}
 
 {#snippet toolRow(title: string, subtitle: string, path: string, paths: readonly string[])}
   <ListRow {title} {subtitle} href={`#${path}`} chevron>

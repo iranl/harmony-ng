@@ -662,6 +662,14 @@ export interface HubSettings {
   update_repo_default: string;
   /** The Hub checks for a new release by itself every day; absent from an older Hub. */
   auto_update_check?: boolean;
+  /**
+   * The Logitech icon archive is on the Hub, and its size. Never stored: the Hub reports them.
+   * Absent from an older Hub, which always keeps the archive.
+   */
+  icon_archive_installed?: boolean;
+  icon_archive_bytes?: number;
+  /** Keep the archive. Off: the Hub keeps the icons in use as files and removes the archive. */
+  icon_archive_keep?: boolean;
 }
 
 /** The connection of an HTTP or TCP device (docs/API.md 3.9): the device's own fields, or a combined device's `http` or `tcp`. */

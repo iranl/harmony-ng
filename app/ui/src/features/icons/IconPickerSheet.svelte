@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Chip from '../../lib/components/Chip.svelte';
@@ -45,12 +46,14 @@
     /** Called when an icon is picked or saved. */
     onselect: (filename: string, url?: string) => void;
     onclose: () => void;
+    /** The tab it opens on; the Online tab reads the catalog at once. */
+    tab?: 'hub' | 'upload' | 'online';
   }
 
-  let { open, targetType = 'custom', targetId, onselect, onclose }: Props = $props();
+  let { open, targetType = 'custom', targetId, onselect, onclose, tab = 'hub' }: Props = $props();
 
   type TabId = 'hub' | 'upload' | 'online';
-  let activeTab = $state<TabId>('hub');
+  let activeTab = $state<TabId>(untrack(() => tab));
 
   // Hub tab state
   let hubIcons = $state<CustomIconEntry[]>([]);
@@ -63,8 +66,8 @@
   let fetchingUrl = $state(false);
   let uploadError = $state('');
 
-  // Online tab state (opt-in: zero external requests until enabled)
-  let onlineEnabled = $state(false);
+  // Online tab state: the catalog is read when the tab is first opened, not before
+  let onlineLoaded = false;
   let onlineLoading = $state(false);
   let onlineError = $state('');
   let catalogItems = $state<OnlineIconItem[]>([]);
@@ -228,7 +231,7 @@
   }
 
   async function handleEnableOnline(forceRefresh = false): Promise<void> {
-    onlineEnabled = true;
+    onlineLoaded = true;
     onlineLoading = true;
     onlineError = '';
     try {
@@ -240,6 +243,17 @@
       onlineLoading = false;
     }
   }
+
+  /** Opens a tab; the Online tab reads the catalog the first time (from the cache when fresh). */
+  function openTab(id: TabId): void {
+    activeTab = id;
+    if (id === 'online' && !onlineLoaded) void handleEnableOnline(false);
+  }
+
+  // Opened on the Online tab: read the catalog now.
+  $effect(() => {
+    if (open && activeTab === 'online' && !onlineLoaded) void handleEnableOnline(false);
+  });
 
   async function handleSelectOnlineItem(item: OnlineIconItem): Promise<void> {
     loadingOnlineItemId = item.id;
@@ -306,7 +320,7 @@
       label={t('icons.picker_title')}
       segments={tabs}
       selected={activeTab}
-      onselect={(id) => (activeTab = id as TabId)}
+      onselect={(id) => openTab(id as TabId)}
     />
 
     {#if activeTab === 'hub'}
@@ -321,7 +335,7 @@
       {:else if hubIcons.length === 0}
         <EmptyState message={t('icons.empty_hub')}>
           {#snippet action()}
-            <Button variant="tonal" onclick={() => (activeTab = 'online')}>
+            <Button variant="tonal" onclick={() => openTab('online')}>
               {t('icons.online_enable')}
             </Button>
           {/snippet}
@@ -373,14 +387,7 @@
         {/if}
       </div>
     {:else if activeTab === 'online'}
-      {#if !onlineEnabled}
-        <div class="consent">
-          <Banner tone="info" message={t('icons.online_notice')} />
-          <Button variant="filled" onclick={() => handleEnableOnline(false)}>
-            {t('icons.online_enable')}
-          </Button>
-        </div>
-      {:else if onlineLoading}
+      {#if onlineLoading}
         <Progress label={t('icons.online_loading')} />
       {:else}
         <div class="online-controls">
@@ -581,7 +588,6 @@
   }
 
   .upload-section,
-  .consent,
   .online-controls {
     display: flex;
     flex-direction: column;

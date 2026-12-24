@@ -7,6 +7,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -109,7 +110,7 @@
             aria-describedby={`${uid}-switch`}
             onclick={() => (switchOpen = true)}
           >
-            <Icon paths={activityIconPaths(activity)} />
+            <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} />
             <span>{activity.name}</span>
             <Icon paths={chevronPaths} size={20} />
           </button>
@@ -152,7 +153,7 @@
     <div class="access" role="group" aria-label={t('nav.devices')}>
       {#each visibleDevices as item (item.id)}
         <a href={'#' + fillPattern('/devices/:id', { id: item.id })}>
-          <Icon paths={deviceIconPaths(item)} size={20} />{item.name}
+          <ItemIcon icon={item.icon} paths={deviceIconPaths(item)} size={20} />{item.name}
         </a>
       {/each}
     </div>

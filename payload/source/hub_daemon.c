@@ -26,6 +26,7 @@
 #include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
+#include "icon_trim.h"
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
@@ -409,6 +410,14 @@ int main(int argc, char **argv) {
 
     /* 3. MQTT Client */
     hub_mqtt_init();
+    /* The Logitech icon archive: only the icons the configuration uses stay (icon_trim.h), a
+     * minute after the start so it does not slow the first requests */
+#ifdef TEST_HARNESS
+    /* only in the tests that ask for it (tests/test_icon_trim.py): others keep their archive */
+    if (getenv("HARMONY_TEST_ICON_TRIM_DELAY")) icon_trim_start(atoi(getenv("HARMONY_TEST_ICON_TRIM_DELAY")));
+#else
+    icon_trim_start(60);
+#endif
 
     /* 4. Plugin IPC & Lifecycle Manager */
     if (plugin_ipc_init() != 0) {

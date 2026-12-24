@@ -6,6 +6,7 @@
   import HubImage from '../../lib/components/HubImage.svelte';
   import Progress from '../../lib/components/Progress.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
+  import SwitchRow from '../../lib/components/SwitchRow.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import {
@@ -25,9 +26,11 @@
     pushIconToRemotes,
     saveCustomIconLimits,
   } from '../../lib/services/customIcons';
+  import { getHubSettings, saveHubSettings } from '../../lib/services/hubSettings';
   import type {
     CustomIconEntry,
     CustomIconLimits,
+    HubSettings,
     UsbStorageStatus,
   } from '../../lib/services/types';
   import IconPickerSheet from './IconPickerSheet.svelte';
@@ -36,6 +39,12 @@
   let limits = $state<CustomIconLimits>(DEFAULT_CUSTOM_ICON_LIMITS);
   let usbStatus = $state<UsbStorageStatus | null>(null);
   let cacheInfo = $state<CatalogCacheInfo | null>(null);
+  /** The Logitech archive's state; null on a Hub that does not report it. */
+  let archive = $state<Pick<
+    HubSettings,
+    'icon_archive_installed' | 'icon_archive_bytes' | 'icon_archive_keep'
+  > | null>(null);
+  let savingArchive = $state(false);
 
   let loading = $state(true);
   let error = $state('');
@@ -70,12 +79,14 @@
     loading = true;
     error = '';
     try {
-      const [iconsRes, activeLimits, usbRes, cache] = await Promise.all([
+      const [iconsRes, activeLimits, usbRes, cache, settings] = await Promise.all([
         listCustomIcons(appHubHttp),
         getCustomIconLimits(appHubHttp),
         getUsbStorageStatus(appHubHttp).catch(() => null),
         getCatalogCacheInfo(),
+        getHubSettings(appHubHttp).catch(() => null),
       ]);
+      archive = settings?.icon_archive_installed === undefined ? null : settings;
       icons = iconsRes.icons ?? [];
       limits = activeLimits;
       maxIconKb = String(Math.round(limits.max_icon_bytes / 1024));
@@ -165,6 +176,22 @@
       error = t('icons.online_error', { error: message });
     } finally {
       refreshingCache = false;
+    }
+  }
+
+  /**
+   * Keeps the Logitech archive, or lets the Hub keep only the icons in use as files and remove
+   * it (docs/API.md 1.9). Removed, it comes back only from a PC (`deploy_hub.py --icon-archive`).
+   */
+  async function setArchiveKeep(keep: boolean): Promise<void> {
+    savingArchive = true;
+    error = '';
+    try {
+      archive = await saveHubSettings(appHubHttp, { icon_archive_keep: keep });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      savingArchive = false;
     }
   }
 
@@ -272,6 +299,26 @@
         </Button>
       </div>
     </div>
+
+    {#if archive && isAdmin}
+      <div class="card">
+        <SectionLabel label={t('icons.archive_title')} />
+        <p class="muted">
+          {archive.icon_archive_installed
+            ? t('icons.archive_installed', {
+                size: ((archive.icon_archive_bytes ?? 0) / (1024 * 1024)).toFixed(1),
+              })
+            : t('icons.archive_absent')}
+        </p>
+        <SwitchRow
+          label={t('icons.archive_keep')}
+          description={t('icons.archive_keep_hint')}
+          checked={archive.icon_archive_keep === true}
+          disabled={savingArchive}
+          onchange={(keep) => void setArchiveKeep(keep)}
+        />
+      </div>
+    {/if}
 
     {#if icons.length === 0}
       <EmptyState message={t('icons.empty_hub')}>

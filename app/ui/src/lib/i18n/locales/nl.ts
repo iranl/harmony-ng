@@ -3560,12 +3560,32 @@ const nl: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Zoek merken of zenders…',
     country_all: 'Alle landen',
-    online_notice:
-      'Online pictogrammen zoeken maakt verbinding met Harmony-NG/icon-catalog en externe servers. Logo’s zijn eigendom van hun respectieve merkhouders.',
     online_enable: 'Online pictogrammen zoeken',
     online_loading: 'Pictogramcatalogus laden…',
     online_empty: 'Geen pictogrammen gevonden.',
     online_error: 'Kon catalogus niet laden: {error}',
+    match_open: 'Pictogrammen uit de catalogus',
+    match_subtitle: 'Afbeeldingen voor items zonder eigen afbeelding',
+    match_title: 'Pictogrammen uit de catalogus',
+    match_intro:
+      'De afbeeldingen uit de online pictogramcatalogus voor de items zonder eigen afbeelding. Elke aangevinkte wordt naar de Hub geüpload en in de app en op de afstandsbedieningen getoond.',
+    match_none: 'De catalogus heeft geen afbeelding voor de items zonder eigen afbeelding.',
+    match_unreadable: '{name}: kon niet worden gelezen',
+    match_apply: {
+      one: '{count} afbeelding gebruiken',
+      other: '{count} afbeeldingen gebruiken',
+    },
+    match_failed: {
+      one: '{count} afbeelding is niet ingesteld: {error}',
+      other: '{count} afbeeldingen zijn niet ingesteld: {error}',
+    },
+    archive_title: 'Logitech-pictogramarchief',
+    archive_installed: 'Op de Hub ({size} MB).',
+    archive_absent:
+      'Niet op de Hub: de gebruikte pictogrammen zijn als bestanden bewaard, en nieuwe pictogrammen komen uit de online catalogus.',
+    archive_keep: 'Archief bewaren',
+    archive_keep_hint:
+      'Uit: de Hub bewaart de gebruikte pictogrammen als bestanden en verwijdert het archief om flashgeheugen vrij te maken. Terugzetten kan vanaf een pc met deploy_hub.py --icon-archive.',
     upload_file: 'Afbeeldingsbestand kiezen',
     upload_url_label: 'Afbeeldings-URL',
     upload_url_placeholder: 'https://…',
