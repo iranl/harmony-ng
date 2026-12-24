@@ -1966,6 +1966,10 @@ const fr: Catalog = {
     power_off_failed: 'Impossible de tout éteindre : {error}',
     cancel_failed: 'Impossible d’annuler : {error}',
     resend_failed: 'Impossible de renvoyer : {error}',
+    restart: 'Redémarrer',
+    restart_title: 'Redémarrer {name} ?',
+    restart_message: 'Sa séquence de démarrage est renvoyée, sans rien éteindre avant.',
+    restart_failed: 'Impossible de redémarrer : {error}',
     sleep_timer: 'Minuterie',
     sleep_left: {
       one: 'Arrêt dans {count} minute',

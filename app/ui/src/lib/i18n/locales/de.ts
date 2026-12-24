@@ -1983,6 +1983,10 @@ const de: Catalog = {
     power_off_failed: 'Ausschalten fehlgeschlagen: {error}',
     cancel_failed: 'Abbrechen fehlgeschlagen: {error}',
     resend_failed: 'Erneutes Senden fehlgeschlagen: {error}',
+    restart: 'Neu starten',
+    restart_title: '{name} neu starten?',
+    restart_message: 'Die Startsequenz wird erneut gesendet, ohne vorher etwas auszuschalten.',
+    restart_failed: 'Neustart nicht möglich: {error}',
     sleep_timer: 'Sleep-Timer',
     sleep_left: {
       one: 'Aus in {count} Minute',

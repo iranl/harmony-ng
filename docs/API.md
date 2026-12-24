@@ -162,7 +162,9 @@ use it to decide whether an install or update fits.
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
     `ask` and `failed` in the activity state and `POST /api/activity/step-answer`, 4.3a; `result`
-    and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9).
+    and the frames of the steps after a `Switched` marker in `activity_progress`, 10.9),
+    `activity_restart` (`POST /api/activity-restart` and the `restart_activity` action, 4.3b and
+    10.4a; a power off with `"resendOff": true` while off sends the discrete power offs again, 4.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -2204,8 +2206,8 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
   start, a power off, a cancel) ends the question, as it ends every wait.
 - **`"on_fail": "abort"`**, or the answer `abort`: the transition ends there. The Hub stays in the
   activity it was in (`state` running, or idle in PowerOff), the steps left are not sent, and the
-  activity state has the step, with the same fields, as `failed`, until the next start, power off or
-  cancel. The Hub remembers which devices the transition switched: the next start or power off is
+  activity state has the step, with the same fields, as `failed`, until the next start, power off,
+  restart (4.3b), re-send of Off (4.4) or cancel. The Hub remembers which devices the transition switched: the next start or power off is
   built from the devices that are on, as when it takes over from a running one (4.3), so starting the
   activity again sends no power toggle a second time.
 - Two places where nobody is asked: a step after a `Switched` marker (the activity is already in use) and
@@ -2222,15 +2224,60 @@ otherwise with `on_fail` (4.6). Capability `fsm`.
   or is over, or it is about another step or another transition.
 - WebSocket and MQTT: the `activity_step_answer` action (10.6f, 8.1). Open to the `user` role.
 
+### 4.3b Restart the Running Activity
+#### `POST /api/activity-restart`
+Runs the running activity's start sequence again, as a start from Power Off builds it (its
+devices' discrete power ons, the warm-up, the inputs, its start steps and their tail after its
+`Switched` step), without its stop sequence and without turning anything off first (#534).
+Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
+- **Request Body** (optional):
+  ```json
+  {"activity": "123456", "dry_run": false}
+  ```
+  `activity` (a string, or a whole number) names the activity; without it, the one that runs. It
+  must be the running activity.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "success": true, "activity": "123456", "state": "starting"}
+  ```
+  `"state": "starting"` means the restart was accepted. The `Switched` marker always stays in the
+  plan, so the state goes `starting`, then `running` at the marker, also when every power toggle
+  was left out or only steps after `Switched` remain. Follow the real state with the
+  `activity_state` event (10.8) or 4.2.
+- **Not a switch**: the activity stays the current one, the switch count of 7.6 does not change
+  (a remote's key layer stays on, as for Help, 4.11), no `/tmp/activity_target` is written and the
+  remotes show no switch screen. The state goes `starting` with the steps and back to `running`
+  at the `Switched` step, as Help's re-send does; `activity_progress` frames (10.9) report the
+  steps, the first one with `"Restart: re-running the activity's start sequence"`, and end with
+  `Transition completed`.
+- **Power toggles**: a device whose power on is a toggle (`PowerToggle`, `Power`, a command both
+  power sequences name, a Home Assistant `power_toggle`) gets no power step, since it would switch
+  a device that is on off; only when its state (13.5) says `off` is the toggle sent. A discrete
+  power on (`PowerOn`, `power_on`) is always sent, whatever the state. The steps' Home Assistant
+  commands go out with origin `activity` (12.4).
+- The tail of the last transition still waiting goes out first, as for a switch.
+- **With `"dry_run": true`** nothing is sent: the answer is the plan, in the form of 4.3 (the
+  activity need not run).
+- **Error `409`**: `"Interlock busy"` while a transition, Help, another restart or a device-power
+  job (4.4b) runs; `"Activity is not running"` when the activity is not the running one (also
+  while the Hub is off). Nothing is queued.
+- **Error `500`**: `"Could not build the activity's commands"`.
+- WebSocket and MQTT: the `restart_activity` action (10.4a, 8.1), with the same fields and codes.
+- A touchscreen remote restarts the running activity with a long press on its tile, then a tap (docs/REMOTE.md,
+  docs/HARMONY_RF_PROTOCOL.md `RF_MSG_ACTIVITY_REQUEST`); the app's Remote tab has a Restart
+  button with a confirmation.
+
 ### 4.4 Stop Activity / Power Off
 #### `POST /api/poweroff` or `POST /api/activity-stop`
 Executes exit sequences for running devices and transitions to idle (`-1`).
 - **Request Body**:
   ```json
   {
-    "dry_run": false
+    "dry_run": false,
+    "resendOff": false
   }
   ```
+  `resendOff` (optional, default `false`): see "While the Hub is already off" below.
 - **Response `200 OK`**:
   ```json
   {
@@ -2243,6 +2290,24 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   the start is sent, and every device that is on is powered off, those the start had already powered
   on included. When a command is just going out the answer is
   `{"ok": true, "success": true, "state": "queued"}`, and the power off starts when it is out.
+- **While the Hub is already off** (no activity runs and nothing is being sent) a power off
+  does nothing: the events of an empty transition (`stopping`, then `idle`), no switch. Only with
+  `"resendOff": true` (#534; a touchscreen remote sends it after a second press of Off) does it
+  send the power offs again, so a missed infrared power off can be retried: for
+  each device an activity uses (once, in the order the activities list them), the power-off steps
+  4.4b builds for it, but only when they are made of discrete power-off commands and waits
+  (`PowerOff`, a Home Assistant `power_off`). Left out: a device with `isPowerAlwaysOn`, a
+  Bluetooth device (no link is closed or opened either), and a device whose power off is a toggle
+  (it would switch an off device on) or holds any other command. The device state leaves nothing
+  out. It is no switch: the activity stays `-1`, the switch count (7.6) and `/tmp/activity_target`
+  do not change, and the remotes show no switch screen. The state goes `stopping` with the steps
+  and back to `idle` after the last one; the first `activity_progress` frame says
+  `"Power off again: re-sending the discrete power offs"`, the last `Transition completed`. The
+  answer is the usual `{"ok": true, "success": true, "state": "stopping"}`. With no such device,
+  nothing is sent and the events are those of an empty transition. Without `resendOff` (Home
+  Assistant, the Logitech shim, MQTT `activity/set`, a plain request, older remotes, a Companion's
+  Off key) nothing changes from before. Not while a device-power job runs (4.4b): then nothing is
+  sent. `resendOff` is ignored while an activity runs (the usual power off) and with `dry_run`.
 - With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
   a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
@@ -4580,8 +4645,10 @@ not one of them, as `"devices"` is not.
   and the press of this frame too): it is looked up as the key is bound then. A hold whose press was lost is taken
   for the press: it acts once, and the holds after it are its own.
 - A layer belongs to the run of the activity it was turned on in: every slot's layer goes off when the Hub begins a
-  switch, to another activity or to none (a stop). Asking again for the activity that runs (or a stop while off) is
-  no switch: nothing is sent, and a layer that is on stays. The daemon counts the switches it
+  switch, to another activity or to none (a stop). Asking again for the activity that runs is
+  no switch: nothing is sent, and a layer that is on stays. A stop while off is no switch either: nothing is sent,
+  unless it asks with `resendOff` (4.4) to send the discrete power offs again; no layer is on then. A restart of the running activity (4.3b) is no switch:
+  a layer that is on stays. The daemon counts the switches it
   begins in `/tmp/activity_switches`, and `hub_rf` checks that count at every key and every read, so a layer turned
   on after a switch stays on until the next one. While an activity is being started or stopped no layer comes on: a
   `layer_toggle` key then sends nothing, unless a layer is still on, which it turns off. A Help re-send of the running
@@ -4992,7 +5059,7 @@ be read from it; that `id` is cut to 64 bytes on a UTF-8 character boundary (a c
 not fit whole is left out). A request without `id`
 is executed and not answered. Actions and fields mirror the WebSocket actions (section 10):
 `ping`, `get_state`, `get_snapshot` (the reply carries the snapshot), `start_activity` (`activity`),
-`stop_activity`, `cancel_activity`, `cancel_commands`, `send_command` (`deviceId`, `command`, `status` = `press`,
+`stop_activity` (`resendOff`, 4.4), `cancel_activity`, `cancel_commands`, `send_command` (`deviceId`, `command`, `status` = `press`,
 `hold`, `release` or omitted for a tap; `value`, an integer, for a single plugin command: one with a range needs
 it and answers `400` "value required" without; a list or `num_repeats` with such a command is refused the
 same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
@@ -5004,7 +5071,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
 `activity_help_list` (`activity`) and `activity_help_fix` (`device`, `fix`, `activity`, `dry_run`; 4.11, 10.6b),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
-replies carry the key's fields and `reason`), `activity_step_answer` (`answer`, `activity`, `step`; 4.3a, 10.6f).
+replies carry the key's fields and `reason`), `activity_step_answer` (`answer`, `activity`, `step`; 4.3a, 10.6f), `restart_activity` (`activity`, `dry_run`; 4.3b, 10.4a).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -5488,6 +5555,21 @@ configured activity; as the request id it is then also echoed in the reply). `st
 when the start waits for the next step boundary (REST 4.3). Errors: `400` `activity required`, `404`
 `Activity not found` for an unknown activity, `500` `could not build the transition`.
 
+#### 10.4a Restart the Running Activity
+```json
+{
+  "action": "restart_activity",
+  "activity": "123456",
+  "msgId": 7
+}
+```
+`activity` is optional (the running one). The REST route 4.3b with the same fields (`dry_run`
+too) and codes; the ack carries its fields:
+```json
+{"type": "ack", "action": "restart_activity", "ok": true, "msgId": 7, "activity": "123456", "state": "starting"}
+```
+Errors: `409` `Interlock busy` or `Activity is not running`, `500`. Capability `activity_restart`.
+
 #### 10.5 Stop Activity / Power Off
 ```json
 {
@@ -5506,7 +5588,9 @@ when the start waits for the next step boundary (REST 4.3). Errors: `400` `activ
   "state": "stopping"
 }
 ```
-`state` is `queued` when the power off waits for the next step boundary (REST 4.3).
+`state` is `queued` when the power off waits for the next step boundary (REST 4.3). An optional `"resendOff": true` asks, while the
+Hub is already off, to send the discrete power offs again, no switch (4.4); without it a power off
+while off does nothing.
 
 #### 10.6 Cancel Activity / Interlock Reset
 ```json
@@ -6266,7 +6350,7 @@ in the request line:
 - The role of the token is kept for the connection. A `user` role receives every pushed message
   and may send `ping`, `get_state` and `get_snapshot`; its command actions follow the same
   permission table as the REST equivalents (11.5) (`send_command` = `/api/ir-send`, `start_activity` =
-  `/api/activity`, `stop_activity` = `/api/poweroff`, `cancel_activity` = `/api/activity-cancel`,
+  `/api/activity`, `stop_activity` = `/api/poweroff`, `restart_activity` = `/api/activity-restart`, `cancel_activity` = `/api/activity-cancel`,
   `bt_key`, `bt_text`, `bt_mouse` = their endpoints). A refused action is answered with
   `{"type": "ack", "action": ..., "ok": false, "code": 403, "error": "Forbidden: Admin access required"}`
   (with the request's `msgId`).
@@ -6324,7 +6408,7 @@ With authentication on, each request is checked before its route runs:
   | Method | Paths |
   | --- | --- |
   | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/ha-bridge/icons`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys` (`GET` only), `/api/favorites` (`GET` only), `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/activity/step-answer` (4.3a), `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/activity-restart` (4.3b), `/api/poweroff`, `/api/activity-cancel`, `/api/activity/step-answer` (4.3a), `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -6333,7 +6417,7 @@ With authentication on, each request is checked before its route runs:
 - **`admin` role**: every route.
 - **WebSocket**: a `user` token may send `ping`, `get_state`, `get_snapshot`, and the actions whose
   REST twin is in the `POST` row: `send_command`/`ir_send`/`cancel_commands` (`/api/ir-send`), `start_activity`
-  (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
+  (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`), `restart_activity` (`/api/activity-restart`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
   (`/api/device-power`), `activity_step_answer` (`/api/activity/step-answer`), `activity_help_fix` (`/api/activity/help/fix`), `activity_help_list`
   (twin `GET /api/activity/help`, in the `GET` row), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`

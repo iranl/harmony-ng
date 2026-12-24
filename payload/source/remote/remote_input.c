@@ -150,6 +150,24 @@ static bool confirm_rf_key_if_needed(uint16_t rf_code, bool activity) {
     return false;
 }
 
+/* Off while no activity runs: the first press arms, a second press of the same key (or OK) within
+ * 4 s confirms, whatever the key's own confirm rule */
+static bool confirm_off_resend(uint16_t rf_code) {
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_pending_rf_code == (int)rf_code && now < g_confirm_pending_rf_deadline_ms) {
+        g_confirm_pending_rf_code = 0;
+        g_confirm_pending_rf_deadline_ms = 0;
+        show_notice(NULL, 0);
+        return true;
+    }
+    g_confirm_pending_rf_code = (int)rf_code;
+    g_confirm_pending_rf_deadline_ms = now + 4000;
+    s_suppressed_up_code = rf_code;
+    show_notice(tr(STR_PRESS_AGAIN_TO_RESEND_OFF), 4000);
+    render_screen();
+    return false;
+}
+
 void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code) {
     if (trig->atype == 0x04) {
         ui_help_start();
@@ -163,7 +181,13 @@ void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_co
     }
     const char *target_id = trig->atype == 0x03 ? "-1" : trig->target_act_id;
     if (strcmp(g_active_activity_id, target_id) == 0) {
-        show_notice(strcmp(target_id, "-1") == 0 ? "Already Powered Off" : "Activity already active", 2000);
+        if (strcmp(target_id, "-1") == 0) {
+            /* Off while off (#534): a second press within 4 s asks the Hub to send the power
+             * offs again (a missed infrared power off can be retried) */
+            if (confirm_off_resend(rf_code)) trigger_power_off_resend();
+            return;
+        }
+        show_notice("Activity already active", 2000);
         g_screen_dirty = true;
         return;
     }
@@ -613,11 +637,14 @@ void handle_screen_touch_tap(int x, int y) {
             if (g_theme.footer_navigation && !strcmp(g_active_activity_id, g_activities[idx].id) &&
                 stock_power_hit(idx, x, y) && stock_power_hit(idx, g_touch_down_x, g_touch_down_y)) {
                 g_confirm_pending_idx = -1;
+                g_confirm_restart = false;
                 tile_off(false);
                 return;
             }
             if (g_confirm_pending_rf_code == CONFIRM_TILE_OFF) tile_clear();
-            request_activity_switch_with_confirm(idx);
+            /* held: the tap ends at release, so the press length is known here */
+            bool long_press = g_touch_down_ms > 0 && get_monotonic_ms() - g_touch_down_ms >= TILE_LONG_PRESS_MS;
+            request_activity_tap(idx, long_press);
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
@@ -726,6 +753,7 @@ void handle_navigation_key(int code, int value) {
             printf("[*] Confirm cancelled by back/nav key (code=%d)\n", code);
             g_confirm_pending_idx = -1;
             g_confirm_pending_deadline_ms = 0;
+            g_confirm_restart = false;
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
             g_confirm_pending_btn_ctype = 0;
@@ -993,6 +1021,10 @@ static void nav_step(int code) {
                 if (matched_trig) {
                     const char *target_id = matched_trig->target_act_id;
                     if (matched_trig->atype == 0x03) target_id = "-1";
+                    if (strcmp(target_id, "-1") == 0 && strcmp(g_active_activity_id, "-1") == 0) {
+                        trigger_power_off_resend(); /* Off while off (#534) */
+                        break;
+                    }
                     const char *target_name = "PowerOff";
                     if (strcmp(target_id, "-1") != 0) {
                         for (int a = 0; a < g_activity_count; a++) {
@@ -1017,10 +1049,13 @@ static void nav_step(int code) {
             if (g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
                 get_monotonic_ms() < g_confirm_pending_deadline_ms) {
                 int idx = g_confirm_pending_idx;
+                bool restart = activity_confirm_is_restart();
                 g_confirm_pending_idx = -1;
                 g_confirm_pending_deadline_ms = 0;
+                g_confirm_restart = false;
                 show_notice(NULL, 0);
-                trigger_activity_switch(g_activities[idx].id, g_activities[idx].name);
+                if (restart) trigger_activity_restart(g_activities[idx].id, g_activities[idx].name);
+                else trigger_activity_switch(g_activities[idx].id, g_activities[idx].name);
                 render_screen();
                 break;
             }

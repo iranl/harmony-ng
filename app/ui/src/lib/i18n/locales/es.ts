@@ -1944,6 +1944,10 @@ const es: Catalog = {
     power_off_failed: 'No se pudo apagar: {error}',
     cancel_failed: 'No se pudo cancelar: {error}',
     resend_failed: 'No se pudo enviar de nuevo: {error}',
+    restart: 'Reiniciar',
+    restart_title: '¿Reiniciar {name}?',
+    restart_message: 'Se vuelve a enviar su secuencia de inicio, sin apagar nada antes.',
+    restart_failed: 'No se pudo reiniciar: {error}',
     sleep_timer: 'Temporizador',
     sleep_left: {
       one: 'Se apaga en {count} minuto',

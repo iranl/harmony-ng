@@ -1939,6 +1939,10 @@ const nb: Catalog = {
     power_off_failed: 'Kunne ikke slå av: {error}',
     cancel_failed: 'Kunne ikke avbryte: {error}',
     resend_failed: 'Kunne ikke sende på nytt: {error}',
+    restart: 'Start på nytt',
+    restart_title: 'Starte {name} på nytt?',
+    restart_message: 'Startsekvensen sendes på nytt, uten at noe slås av først.',
+    restart_failed: 'Kunne ikke starte på nytt: {error}',
     sleep_timer: 'Sovetimer',
     sleep_left: {
       one: 'Av om {count} minutt',

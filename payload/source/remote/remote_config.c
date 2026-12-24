@@ -1055,7 +1055,10 @@ void build_activity_list(void) {
     else if (g_selected_activity >= g_activity_count) g_selected_activity = g_activity_count > 0 ? g_activity_count - 1 : 0;
     if (g_confirm_pending_idx >= 0) {
         g_confirm_pending_idx = activity_index_of(pend_id);
-        if (g_confirm_pending_idx < 0) g_confirm_pending_deadline_ms = 0;
+        if (g_confirm_pending_idx < 0) {
+            g_confirm_pending_deadline_ms = 0;
+            g_confirm_restart = false;
+        }
     }
 }
 

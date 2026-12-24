@@ -150,6 +150,7 @@ bool g_key_ack_enabled = false;
 rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
+bool g_confirm_restart = false;
 uint64_t g_confirm_pending_deadline_ms = 0;
 int g_confirm_pending_rf_code = 0;
 uint64_t g_confirm_pending_rf_deadline_ms = 0;
