@@ -22,7 +22,8 @@
    1344 progress game state=1 6/12 error=0 failed=-1 "Power on Projector: Delay 1000ms"
    2344 send beam Lamp tap origin=activity activity=game step=7 rc=0
    2404 progress game state=1 7/12 error=0 failed=-1 "Power on Projector: Lamp"
-   2604 send amp PowerToggle tap origin=activity activity=game step=0 rc=0
+   2604 send amp PowerToggle tap origin=activity activity=game step=13 rc=0
+   2664 progress game state=1 13/13 error=0 failed=-1 "Stop tail: PowerToggle"
    2704 progress game state=1 8/12 error=0 failed=-1 "Warmup delay 5000ms"
    7704 send tv InputHdmi2 tap origin=activity activity=game step=9 rc=0
    7764 progress game state=1 9/12 error=0 failed=-1 "Starting: InputHdmi2"
@@ -63,7 +64,8 @@
    1265 progress game state=1 6/12 error=0 failed=-1 "Power on Projector: Delay 1000ms"
    2265 send beam Lamp tap origin=activity activity=game step=7 rc=0
    2325 progress game state=1 7/12 error=0 failed=-1 "Power on Projector: Lamp"
-   2602 send amp PowerToggle tap origin=activity activity=game step=0 rc=0
+   2602 send amp PowerToggle tap origin=activity activity=game step=13 rc=0
+   2662 progress game state=1 13/13 error=0 failed=-1 "Stop tail: PowerToggle"
    2663 progress game state=1 8/12 error=0 failed=-1 "Warmup delay 5000ms"
    7663 send tv InputHdmi2 tap origin=activity activity=game step=9 rc=0
    7723 progress game state=1 9/12 error=0 failed=-1 "Starting: InputHdmi2"

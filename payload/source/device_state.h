@@ -49,6 +49,13 @@ void device_state_feed_bt_links(const struct bt_ack_link *links, int n, int aliv
  * none when it has no state source). Any thread. */
 cJSON *device_state_entries(const char *device);
 
+/* The device's power for the activity machine (docs/ACTIVITY_FSM_DESIGN.md 5.3): 1 on, 0 off, -1
+ * when its source does not know or it has none. *read_ms (CLOCK_MONOTONIC): since when it can say
+ * so, to compare with the Hub's last power command: when the report was taken, when the Bluetooth
+ * link changed, or when the probe round began (for off the first of its last two rounds, since one
+ * failure alone does not mean off). *link: it is a Bluetooth link. Any thread. */
+int device_state_power(const char *device, long long *read_ms, int *link);
+
 /* Called on the main loop with each device_state event's payload ({"devices": [...]}) before it
  * goes out; hub_daemon passes the Home Assistant devices' changes to hub_rf with it (remotes,
  * docs/HARMONY_RF_PROTOCOL.md 5.3). NULL: none. */

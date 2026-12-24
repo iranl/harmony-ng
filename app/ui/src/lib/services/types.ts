@@ -38,6 +38,20 @@ export interface ActivityCurrentState {
   sending: boolean;
   /** Id of the request waiting behind the running transition, `null` when none. */
   queued: string | null;
+  /** The step that waits for the user's answer (docs/API.md 4.3a). */
+  ask?: ActivityStepProblem;
+  /** The step that ended the last transition, until the next one or a cancel. */
+  failed?: ActivityStepProblem;
+}
+
+/** docs/API.md 4.3a. */
+export interface ActivityStepProblem {
+  /** Where the transition goes, or went. */
+  activity: string;
+  step: number;
+  device: string;
+  command: string;
+  reason: string;
 }
 
 /** docs/API.md 10.8. */
@@ -46,7 +60,13 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
   msgId?: number;
 }
 
-/** docs/API.md 10.9. One frame per executed step of an activity switch. */
+/** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
+export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'skipped' | 'failed';
+
+/**
+ * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
+ * each wait before that (`result` `waiting`). `result` to `tail` need the capability `fsm`.
+ */
 export interface ActivityProgressEvent extends HubEventEnvelope {
   type: 'activity_progress';
   activity: string;
@@ -61,8 +81,17 @@ export interface ActivityProgressEvent extends HubEventEnvelope {
   stepDesc: string;
   /** A step whose command could not be sent carries its error code. */
   error?: number;
-  /** The `Transition completed` frame carries the number of failed steps. */
+  /** The `Transition completed` and `Transition failed` frames carry the number of failed steps. */
   failedSteps?: number;
+  result?: ActivityStepResult;
+  /** The step's criterion, when it names one. */
+  complete?: 'sent' | 'acked' | 'timed';
+  reason?: string;
+  elapsedMs?: number;
+  /** The step waits this long at most for the user's answer. */
+  askMs?: number;
+  /** A step after the Switched marker: it can come after `Transition completed`. */
+  tail?: true;
 }
 
 /** Configuration files the Hub watches (docs/API.md 10.10). */

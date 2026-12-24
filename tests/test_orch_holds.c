@@ -54,6 +54,7 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
+int device_state_power(const char *dev_id, long long *read_ms, int *link) { (void)dev_id; (void)read_ms; (void)link; return -1; }
 int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -92,7 +93,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
     (void)bg_steps; (void)max_bg; (void)bg_count_out; (void)switched_at_ms; (void)true_end_ms;
     return -1;
 }
-void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state) {
     (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
@@ -128,6 +130,19 @@ static orch_step_t held_step(const char *dev, const char *cmd, uint32_t hold_ms)
     return st;
 }
 
+/* the queue lock is held on entry of these, once, as in the machine's pass: a send releases it */
+static int service(uint64_t now) {
+    queue_lock();
+    int r = hold_service(now);
+    queue_unlock();
+    return r;
+}
+static void pass(void) {
+    queue_lock();
+    orch_tick_locked();
+    queue_unlock();
+}
+
 int main(void) {
     char press[32], release[32];
     printf("[-] Keys held by sequence steps, one per device\n");
@@ -142,7 +157,7 @@ int main(void) {
 
     /* the hold of device 9 ends first, device 7 still holds its key */
     uint64_t t0 = get_now_ms();
-    int holding = hold_service(t0 + 1500);
+    int holding = service(t0 + 1500);
     snprintf(release, sizeof(release), "9/Home %d", HW_BTN_ACTION_RELEASE);
     check(sent(release), "the 1 s hold is released when its time is up");
     snprintf(release, sizeof(release), "7/PowerToggle %d", HW_BTN_ACTION_RELEASE);
@@ -165,14 +180,14 @@ int main(void) {
     char release2[32];
     snprintf(release2, sizeof(release2), "11/Menu %d", HW_BTN_ACTION_RELEASE);
     check(s_count == 2 && sent(release) && sent(release2), "a cancel releases every held key");
-    check(!hold_active() && hold_service(get_now_ms()) == 0, "nothing is held after the cancel");
+    check(!hold_active() && service(get_now_ms()) == 0, "nothing is held after the cancel");
 
     /* a hold is capped at HW_HOLD_MAX_MS */
     orch_step_t long_hold = held_step("11", "Menu", 60000);
     hold_press(&long_hold);
     uint64_t t1 = get_now_ms();
-    check(hold_service(t1 + HW_HOLD_MAX_MS - 100) == 1, "a long hold is still held just before 10 s");
-    check(hold_service(t1 + HW_HOLD_MAX_MS + 50) == 0, "and released at 10 s");
+    check(service(t1 + HW_HOLD_MAX_MS - 100) == 1, "a long hold is still held just before 10 s");
+    check(service(t1 + HW_HOLD_MAX_MS + 50) == 0, "and released at 10 s");
 
     /* Bluetooth: hub_btstack holds one key for all hosts. A Bluetooth hold releases the other
      * Bluetooth holds first, and keeps an infrared hold. */
@@ -191,7 +206,7 @@ int main(void) {
     check(!sent(release), "the infrared hold goes on");
     uint64_t t2 = get_now_ms();
     s_count = 0;
-    hold_service(t2 + 3100);
+    service(t2 + 3100);
     snprintf(release, sizeof(release), "bt1/Select %d", HW_BTN_ACTION_RELEASE);
     check(!sent(release), "the first Bluetooth key's time up later sends no second release");
 
@@ -239,12 +254,12 @@ int main(void) {
         g_bg_queue[3].target_time_ms = now + 1300;
         g_bg_len = 4;
         s_send_wait_ms = wait;
-        orch_tick_locked();
+        pass();
         s_send_wait_ms = 0;
         check(g_bg_queue[0].executed && !g_bg_queue[1].executed, "the held background step goes out, the next is not due");
         /* the wait its press took, plus how late the loop reached it (planned 100 ms in the past) */
-        uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100);
-        check(moved >= (uint64_t)wait + 100 && moved < (uint64_t)wait + 150 &&
+        uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100), took = get_now_ms() - now;
+        check(moved >= (uint64_t)wait + 100 && moved <= (uint64_t)wait + 100 + took &&
                   g_bg_queue[1].relative_offset_ms == 1100 + moved &&
                   g_bg_queue[2].target_time_ms == now + 1300 + moved,
               wait == 500 ? "the steps after it move by the 500 ms its press waited and by how late it went out"
@@ -267,7 +282,7 @@ int main(void) {
         g_bg_queue[1].relative_offset_ms = 1100;
         g_bg_len = 2;
         s_send_wait_ms = 500;
-        orch_tick_locked();
+        pass();
         s_send_wait_ms = 0;
         check(g_bg_queue[0].executed && g_bg_queue[1].target_time_ms == now + 1100 &&
                   g_bg_queue[1].relative_offset_ms == 1100,
@@ -289,7 +304,7 @@ int main(void) {
     static const int per_pass[] = {16, 16, 8};
     for (int p = 0; p < 3; p++) {
         s_count = 0;
-        orch_tick_locked();
+        pass();
         check(s_count == per_pass[p], "at most 16 background steps go out in one pass");
     }
     check(g_bg_len == 0, "and none is left behind");
@@ -306,7 +321,7 @@ int main(void) {
     pthread_mutex_unlock(&g_act_lock);
     check(s_ev_sending == 1 && orch_is_sending(), "the state event says sending while a key is held");
     int before = s_ev_count;
-    hold_service(get_now_ms() + 1100);
+    service(get_now_ms() + 1100);
     check(s_ev_count == before + 1 && s_ev_sending == 0 && !orch_is_sending(),
           "the release of the last held key publishes sending false");
 

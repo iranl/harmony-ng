@@ -611,32 +611,26 @@ def main():
               "WS release of a slider behind a running job: 200, no value needed", "%s %s" % (a, b))
         time.sleep(1.0)
 
-        # ---- the main loop busy past the time limit (an activity step's 2 s device gap): the
-        # answer came after 0.7 s and waited in the socket, so it counts (200), not 504
+        # ---- the main loop busy past the time limit (a command list's 2 s device gap; an activity's
+        # steps run on the machine's thread): the answer came after 0.7 s and waited in the socket,
+        # so it counts (200), not 504
         st, r = call("GET", "/api/devices", None, session)
         devs = (r or {}).get("devices") if isinstance(r, dict) else r
         d1 = next((d for d in devs or [] if str(d.get("id")) == "1"), None)
         old_gap = (d1 or {}).get("interDeviceDelay")
         d1 = dict(d1 or {}, interDeviceDelay=2000)
         st, r = call("POST", "/api/device-save", d1, session)
-        st2, r2 = call("POST", "/api/activity-save", {"id": "42", "name": "Slow gap", "deviceIds": [],
-                                                      "startSequence": [{"type": "Command", "deviceId": "1",
-                                                                         "command": "VolumeUp"}],
-                                                      "stopSequence": []}, session)
-        check(st == 200 and st2 == 200, "device 1 with a 2 s gap, an activity sending to it", "%s %s %s %s" % (st, r, st2, r2))
+        check(st == 200, "device 1 with a 2 s gap", "%s %s" % (st, r))
         time.sleep(1.2)
-        lt0 = len(log_text(log))
         t0 = time.time()
         th, box = in_thread(send, lights, "AfterAWhile", session)
         time.sleep(0.05)
-        st2, r2 = call("POST", "/api/activity", {"activity": "42"}, session)
+        a, _ = wsc.ask({"action": "send_command", "deviceId": "1", "command": ["VolumeUp", "VolumeUp"]})
         th.join(8)
         el = time.time() - t0
         st, r = box.get("r", (0, None))
-        busy = "Orch" in log_text(log)[lt0:]
-        check(st == 200 and (r or {}).get("ok") is True and el > TIMEOUT_MS / 1000.0 and busy,
-              "an answer in time read after a busy main loop: 200", "%s %s %.2f %s" % (st, r, el, st2))
-        call("POST", "/api/poweroff", {}, session)
+        check(st == 200 and (r or {}).get("ok") is True and el > TIMEOUT_MS / 1000.0 and a and a.get("ok"),
+              "an answer in time read after a busy main loop: 200", "%s %s %.2f %s" % (st, r, el, a))
         time.sleep(2.5)
         d1 = dict(d1)
         if old_gap is None:
@@ -644,7 +638,6 @@ def main():
         else:
             d1["interDeviceDelay"] = old_gap
         call("POST", "/api/device-save", d1, session)
-        call("POST", "/api/activity-delete", {"id": "42"}, session)
 
         # ---- MQTT: refused without a broker login, then sent with one
         cmdc = MockClient("127.0.0.1", broker.port, "commander")

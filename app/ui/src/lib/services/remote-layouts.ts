@@ -42,24 +42,32 @@ export function layoutKey(scope: 'activity' | 'device', id: string): string {
   return `${scope}_${id}`;
 }
 
+/** The key of the web remote's own layout, beside the legacy one of `key` (docs/API.md 7.6). */
+export const webLayoutKey = (key: string): string => `web_${key}`;
+
+/** The Hub takes and reads less than this (docs/API.md 7.6): 256 KB for every layout together. */
+export const LAYOUTS_LIMIT = 262144;
+
+/** The layouts of all remotes together no longer fit in the Hub's file. */
+export class LayoutsTooLargeError extends Error {}
+
 /**
- * `POST /api/ui-remote-layout` for one layout, or none to go back to the default: the Hub stores
- * the whole body as one file, so the other layouts are read first and sent back as they were. A
- * failed read throws before anything is sent, which would drop every other layout. Returns what
- * the Hub now holds, or null, with nothing sent, when `accept` refuses the layout it would replace.
+ * `POST /api/ui-remote-layout`: the Hub stores the whole body as one file, so the layouts are read
+ * first and `change` returns them all, those it does not know included. A failed read throws
+ * before anything is sent, which would drop every other layout. Returns what the Hub now holds, or
+ * null, with nothing sent, when `change` returns null.
  */
-export async function saveRemoteLayout(
+export async function changeRemoteLayouts(
   http: Pick<HubHttpClient, 'get' | 'post'>,
-  key: string,
-  layout: RemoteLayout | null,
-  accept: (replaced: RemoteLayout | undefined) => boolean = () => true,
-): Promise<RemoteLayouts | null> {
+  change: (layouts: Record<string, RemoteLayout>) => Record<string, RemoteLayout> | null,
+): Promise<Record<string, RemoteLayout> | null> {
   const stored = await getRemoteLayouts(http);
-  const layouts = { ...(isRecord(stored.layouts) ? stored.layouts : {}) };
-  if (!accept(layouts[key])) return null;
-  if (layout) layouts[key] = layout;
-  else delete layouts[key];
+  const layouts = change(isRecord(stored.layouts) ? stored.layouts : {});
+  if (!layouts) return null;
   const next = { ...stored, layouts };
+  if (new TextEncoder().encode(JSON.stringify(next)).length >= LAYOUTS_LIMIT) {
+    throw new LayoutsTooLargeError();
+  }
   await http.post('/api/ui-remote-layout', next);
-  return next;
+  return layouts;
 }

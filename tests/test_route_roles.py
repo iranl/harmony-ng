@@ -35,6 +35,7 @@ ADMIN = {"Authorization": "Basic " + base64.b64encode(b"owner:pw-owner").decode(
 WS_ALLOWED = {
     "ping", "get_state", "get_snapshot", "send_command", "ir_send", "cancel_commands", "start_activity",
     "stop_activity", "power_off", "cancel_activity", "reset_interlock", "device_power", "activity_help_fix",
+    "activity_step_answer",
     "activity_help_list", "bt_key", "bt_text", "bt_mouse", "ir_raw", "activity_key", "favorite",
     "get_sleep_timer", "sleep_timer"}
 WS_REFUSED = {

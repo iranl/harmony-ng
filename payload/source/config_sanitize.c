@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "config_sanitize.h"
 #include "step_value.h"
+#include "step_contract.h"
+#include "ha_command.h"
 #include "config_store.h"
 #include "cJSON.h"
 #include "hw_action.h"
@@ -1691,6 +1693,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                     changed = 1;
                 }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
+                /* what the activity machine may do with it (design section 6), over its name's class */
+                const char *cls = ha_command_class_id(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "class")));
+                if (cls) cJSON_AddStringToObject(ccmd, "class", cls);
 
                 if (device_command_is_macro(c)) {
                     cJSON_AddStringToObject(ccmd, "keyCode", "");
@@ -1865,7 +1870,8 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
 }
 
 /* Sanitize activity step arrays (PowerOn/PowerOff sequences, startSequence, stopSequence):
- * 1. Validate fields against canonical schema (type, command, deviceId, delay, order)
+ * 1. Validate fields against canonical schema (type, command, deviceId, delay, order), and keep the
+ *    step contract (complete, on_fail, verify: step_contract.h) for the save's check
  * 2. Prune invalid steps without command or delay
  * 3. Normalize step types to 'Command', 'Delay', 'Switched', 'BTCommand'
  */
@@ -1917,6 +1923,7 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "Switched");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", 0);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
             continue;
         }
@@ -1928,6 +1935,7 @@ void sanitize_activity_steps(cJSON *steps) {
             cJSON_AddStringToObject(clean_step, "command", "");
             cJSON_AddStringToObject(clean_step, "deviceId", "0");
             cJSON_AddNumberToObject(clean_step, "delay", delay_val > 0 ? delay_val : 1000);
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
             continue;
         }
@@ -1973,6 +1981,7 @@ void sanitize_activity_steps(cJSON *steps) {
                             strlen(step_val->valuestring) <= STEP_VALUE_MAX - 2);
                 cJSON_AddItemToObject(clean_step, "value", fits ? cJSON_Duplicate(step_val, 1) : cJSON_CreateFalse());
             }
+            step_contract_copy(clean_step, s);
             cJSON_AddItemToArray(new_arr, clean_step);
         }
     }
