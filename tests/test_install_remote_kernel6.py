@@ -526,7 +526,7 @@ class LinkDrops(unittest.TestCase):
         self.assertEqual(irk.Hub.LINK_WAIT, 0)
         self.assertEqual(irk.Remote("192.0.2.1", None).session.login_wait, irk.Remote.LINK_WAIT)
 
-    def push(self, cls, results: list[subprocess.CompletedProcess]) -> tuple[list, str | None]:
+    def push(self, cls, results: list[subprocess.CompletedProcess], closes: list | None = None) -> tuple[list, str | None]:
         data = b"image"
         calls = []
 
@@ -539,6 +539,7 @@ class LinkDrops(unittest.TestCase):
         with mock.patch.object(ssh_hostkeys, "run_with_input", side_effect=copy), \
              mock.patch.object(ssh_session, "RETRY_PAUSE", 0.01), \
              mock.patch.object(cls, "run", return_value=f"{md5(data)}  /tmp/x\n"), \
+             mock.patch.object(cls, "close", side_effect=lambda: (closes if closes is not None else []).append(1)), \
              contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             try:
                 target.push(data, "/tmp/x")
@@ -549,6 +550,23 @@ class LinkDrops(unittest.TestCase):
     def test_copy_made_again_after_a_drop(self):
         drop = subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
         calls, error = self.push(irk.Remote, [drop, subprocess.CompletedProcess([], 0, b"", b"")])
+        self.assertIsNone(error)
+        self.assertEqual(len(calls), 2)
+
+    def test_session_closed_after_a_drop(self):
+        """The checksum after a copy made again logs in again: the old session may be dead"""
+        drop = subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
+        closes: list = []
+        self.push(irk.Remote, [drop, subprocess.CompletedProcess([], 0, b"", b"")], closes)
+        self.assertEqual(len(closes), 1)
+        closes.clear()
+        self.push(irk.Remote, [subprocess.CompletedProcess([], 0, b"", b"")], closes)
+        self.assertEqual(closes, [])
+
+    def test_silent_drop_made_again(self):
+        """At LogLevel=ERROR ssh says nothing when its keepalive ends a silent link: exit 255 alone"""
+        silent = subprocess.CompletedProcess([], 255, b"", b"")
+        calls, error = self.push(irk.Remote, [silent, subprocess.CompletedProcess([], 0, b"", b"")])
         self.assertIsNone(error)
         self.assertEqual(len(calls), 2)
 

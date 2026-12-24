@@ -24,9 +24,12 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_kernel6  # noqa: E402
 
+# FAKE_CUT: a file whose presence makes the next stream stop after a few bytes with exit status 255
+# and no message (it is removed), as ssh ends at LogLevel=ERROR when its keepalive ends a silent link
 FAKE_SSH = """#!/bin/sh
 for last; do :; done
 echo "$last" >> "$FAKE_LOG"
+case "$last" in cat\ *) if [ -n "$FAKE_CUT" ] && [ -e "$FAKE_CUT" ]; then rm -f "$FAKE_CUT"; printf abc; exit 255; fi ;; esac
 exec sh -c "$last"
 """
 # md5sum FILE; FAKE_CHANGED names a file whose sum changed since it was read (a mounted volume)
@@ -120,6 +123,33 @@ class PullVolumes(unittest.TestCase):
         total = 4 * 2**20 + 1000
         self.assertTrue(len(counts) > 1 and all(c and c[2] == total for c in counts), out.getvalue())
         self.assertEqual(counts[-1][1], total)
+
+    def cut_once(self) -> None:
+        cut = self.d / "cut"
+        cut.touch()
+        os.environ["FAKE_CUT"] = str(cut)
+        self.addCleanup(os.environ.pop, "FAKE_CUT", None)
+
+    def test_a_cut_stream_is_read_again_on_a_remote(self):
+        """A remote (LINK_WAIT above 0): the stream that the link cut is read again from the start"""
+        parts = [self.volume("ubi0_0", os.urandom(5000)), self.volume("ubi0_1", os.urandom(300))]
+        self.cut_once()
+        with mock.patch.object(self.hub, "LINK_WAIT", 30), \
+             mock.patch.object(install_kernel6.ssh_session, "RETRY_PAUSE", 0.01), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.hub.pull_volumes(parts), [])
+        for dev, _, local in parts:
+            self.assertEqual(local.read_bytes(), pathlib.Path(dev).read_bytes())
+        self.assertEqual(sum(ln.startswith("cat ") for ln in self.log.read_text().splitlines()), 2)
+        self.assertIn("no link to the target", err.getvalue())
+
+    def test_a_cut_stream_is_an_error_on_a_hub(self):
+        dev, size, local = self.volume("ubi0_0", b"x" * 1000)
+        self.cut_once()
+        with self.assertRaises(SystemExit) as cm:
+            self.hub.pull_volumes([(dev, size, local)])
+        self.assertIn("ended at 3 of 1000 bytes", str(cm.exception.code))
+
 
 if __name__ == "__main__":
     unittest.main()

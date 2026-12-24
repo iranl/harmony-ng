@@ -173,6 +173,25 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertNotEqual(code, 0, out)
         self.assertFalse(remote.restarted)
 
+    def test_link_gone_stops_at_the_first_file(self):
+        """A file that still fails on the link after its wait ends the deploy: the others would each
+        wait in turn"""
+        remote = FakeRemote(scp_fails={"remote_ui", "remote_sync", "init.sh", "rcS.local"})
+        mod, original = self.mod, remote.run_cmd
+        tried = []
+
+        def gone(cmd, retry=True):
+            if cmd[0] == "scp":
+                tried.append(cmd)
+                mod.link_lost = True
+            return original(cmd, retry)
+        remote.run_cmd = gone
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(len(tried), 1)
+        self.assertIn("the link to the remote is gone", out)
+        self.assertFalse(remote.restarted)
+
     def test_install_step_fails(self):
         remote = FakeRemote(mv_fails={"remote_ui"})
         code, out = self.deploy(remote)
@@ -291,6 +310,35 @@ class LinkDrops(unittest.TestCase):
         timed_out = subprocess.CompletedProcess([], 255, "", "Connection timed out")
         res, calls = self.run_with(["ssh", "t", "init.sh stop"], [timed_out], retry=False)
         self.assertEqual((res.returncode, len(calls)), (255, 1))
+
+    def test_restart_tried_again_only_when_it_never_connected(self):
+        never = subprocess.CompletedProcess([], 255, "", "ssh: connect to host 192.168.2.1 port 22: Connection timed out")
+        res, calls = self.run_with(["ssh", "t", "init.sh stop"],
+                                   [never, subprocess.CompletedProcess([], 0, "RESTARTING\n", "")], retry="connect")
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+        for cut in ("client_loop: send disconnect: Broken pipe", ""):
+            with self.subTest(stderr=cut):
+                res, calls = self.run_with(["ssh", "t", "init.sh stop"],
+                                           [subprocess.CompletedProcess([], 255, "", cut)], retry="connect")
+                self.assertEqual((res.returncode, len(calls)), (255, 1))
+
+    def test_silent_drop_runs_again(self):
+        """At LogLevel=ERROR ssh says nothing when its keepalive ends a silent link: exit 255 alone"""
+        res, calls = self.run_with(["ssh", "t", "md5sum x"], [subprocess.CompletedProcess([], 255, "", ""),
+                                                             subprocess.CompletedProcess([], 0, "x\n", "")])
+        self.assertEqual((res.returncode, len(calls)), (0, 2))
+
+    def test_link_gone_later_steps_do_not_wait(self):
+        self.mod.LINK_WAIT = 0.05
+        silent = subprocess.CompletedProcess([], 255, "", "")
+        res, calls = self.run_with(["ssh", "t", "x"], [silent] * 50)
+        self.assertGreater(len(calls), 1)
+        self.assertTrue(self.mod.link_lost)
+        res, calls = self.run_with(["scp", "a", "t:b"], [subprocess.CompletedProcess([], 1, "", "lost connection")])
+        self.assertEqual(len(calls), 1)
+
+    def test_first_probe_short_wait(self):
+        self.assertLess(self.mod.FIRST_LINK_WAIT, self.mod.LINK_WAIT)
 
     def test_move_into_place_safe_to_repeat(self):
         """The link drops after the move ran, and run_cmd runs it again: the real command, with the local

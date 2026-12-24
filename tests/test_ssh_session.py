@@ -155,6 +155,34 @@ class SessionTest(unittest.TestCase):
                     "", "sh: md5sum: not found"):
             self.assertFalse(ssh_session.link_error(msg), msg)
 
+    def test_silent_exit_255_is_a_link_failure(self):
+        """At LogLevel=ERROR ssh prints nothing when its keepalive ends a silent link, or when a
+        connection is cut after the connect: exit status 255 alone. Another exit status is not."""
+        cp = subprocess.CompletedProcess
+        self.assertTrue(ssh_session.link_failure(cp([], 255, "", "")))
+        self.assertTrue(ssh_session.link_failure(cp([], 255, b"", b"\n")))
+        self.assertFalse(ssh_session.link_failure(cp([], 1, "", "")))
+        self.assertFalse(ssh_session.link_failure(cp([], 255, "", "Host key verification failed.")))
+        results = iter([cp([], 255, "", ""), cp([], 0, "ok", "")])
+        with mock.patch.object(ssh_session, "RETRY_PAUSE", 0.01), mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(ssh_session.retry_link(lambda: next(results), 30).returncode, 0)
+
+    def test_wait_counted_from_the_first_failure(self):
+        """A copy cut after 59 s still gets the whole wait"""
+        clock = [1000.0]
+        results = iter([(59, 255, "client_loop: send disconnect: Broken pipe"), (5, 0, "")])
+
+        def attempt():
+            took, rc, err = next(results)
+            clock[0] += took
+            return subprocess.CompletedProcess([], rc, "", err)
+
+        with mock.patch.object(ssh_session.time, "monotonic", side_effect=lambda: clock[0]), \
+             mock.patch.object(ssh_session.time, "sleep", side_effect=lambda t: clock.__setitem__(0, clock[0] + t)), \
+             mock.patch("sys.stderr", io.StringIO()):
+            r = ssh_session.retry_link(attempt, 60)
+        self.assertEqual(r.returncode, 0)
+
     def down(self, logins: int) -> None:
         os.environ.update(FAKE_MODE="down", FAKE_DOWN=str(logins))
 
@@ -167,7 +195,7 @@ class SessionTest(unittest.TestCase):
         s.close()
         self.assertEqual((r.returncode, r.stdout), (0, "a\n"))
         self.assertEqual(self.logins(), ["exec sh"] * 3)
-        self.assertIn("the link dropped", err.getvalue())
+        self.assertIn("no link to the target", err.getvalue())
 
     def test_no_wait_one_login(self):
         """A Hub (login_wait 0) and reachable(): the failed login comes back at once"""

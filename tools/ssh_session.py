@@ -15,8 +15,8 @@ commands is logged in again for the next one: nothing was sent to it). A target 
 back (it ends without the greeting, and not as a failed login) gets one ssh per command, as before;
 HNG_SSH_SESSION=0 does the same. Standard library only: every bundle has this file next to the tools.
 
-login_wait: a login that fails on the link (link_error: no route, timed out, reset; never a refused
-key or host key) is tried again for up to that many seconds. Nothing was sent to the target then, so
+login_wait: a login that fails on the link (link_failure: no route, timed out, reset, or exit status
+255 with no message; never a refused key or host key) is tried again for up to that many seconds. Nothing was sent to the target then, so
 it is safe for any command. A session that drops in the middle of a command is not tried again: the
 command may have run. For a remote on USB, whose link can reset for a moment (#1114).
 """
@@ -46,31 +46,42 @@ REFUSALS = ("permission denied", "host key", "identification has changed", "too 
 RETRY_PAUSE = 2
 
 
-def link_error(stderr: str) -> bool:
+def link_error(stderr: str | bytes) -> bool:
     """Whether ssh's (or scp's) message says the link failed, not the login"""
-    text = stderr.lower()
+    text = (stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr).lower()
     return not any(r in text for r in REFUSALS) and any(e in text for e in LINK_ERRORS)
+
+
+def link_failure(r: subprocess.CompletedProcess) -> bool:
+    """Whether a failed ssh or scp result failed on the link: its message says so, or ssh ended with
+    exit status 255 and said nothing. At LogLevel=ERROR (the tools' option) ssh prints nothing when
+    its keepalive ends a silent link or a connection is cut after the connect; a refused key or a
+    changed host key always print their message."""
+    err = r.stderr or ""
+    return link_error(err) or (r.returncode == 255 and not err.strip())
 
 
 def retry_link(attempt, wait: float, what: str = "SSH", deadline: float | None = None,
                failed=lambda r: r.returncode == 255):
-    """attempt() again while it fails on the link (failed(r) and link_error(r.stderr)), for up to
-    wait seconds (and not past deadline, a time.monotonic() value): its last result. Only for an attempt
-    that is safe to repeat."""
-    give_up = time.monotonic() + wait
-    told = False
+    """attempt() again while it fails on the link (failed(r) and link_failure(r)), for up to wait
+    seconds from its first failure (and not past deadline, a time.monotonic() value): its last
+    result. Only for an attempt that is safe to repeat."""
+    give_up = None
     while True:
         r = attempt()
-        if not (failed(r) and link_error(r.stderr or "")):
+        if not (failed(r) and link_failure(r)):
             return r
         now = time.monotonic()
+        if give_up is None:
+            # from the failure, not from the start: a long copy cut near its end gets the whole wait
+            give_up = now + wait
+            if now + RETRY_PAUSE <= give_up and (deadline is None or now + RETRY_PAUSE <= deadline):
+                err = r.stderr or ""
+                lines = (err.decode(errors="replace") if isinstance(err, bytes) else err).strip().splitlines()
+                print(f"  [!] {what}: no link to the target ({lines[-1] if lines else 'no answer'}); trying "
+                      f"again for up to {round(wait)} s", file=sys.stderr, flush=True)
         if now + RETRY_PAUSE > give_up or (deadline is not None and now + RETRY_PAUSE > deadline):
             return r
-        if not told:
-            first = (r.stderr or "").strip().splitlines()
-            print(f"  [!] {what}: the link dropped ({first[-1] if first else 'no answer'}); trying again for up "
-                  f"to {round(give_up - now)} s", file=sys.stderr, flush=True)
-            told = True
         time.sleep(RETRY_PAUSE)
 
 
