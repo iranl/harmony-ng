@@ -14,6 +14,7 @@ activity_help_list and activity_help_fix.
 - an input fix sends the input's command alone; the activity stays running
 - 400 for a bad fix, 404 for a device outside the activity or without an input, 409 without a
   running activity; the list of another activity is read without running it
+- a fix that names an activity is sent only while that one runs (409), before anything goes out
 - the user role may read the list and send a fix (REST and WebSocket), as device-power
 
 The daemon runs with --dry-run on its own config; sends are read from its log.
@@ -192,6 +193,20 @@ def main_checks(cfg):
         st, r = hub.http_post("/api/activity/help/fix", {"fix": "power"})
         check(st == 400, "no device: 400", "%s %s" % (st, r))
 
+        print("[-] the activity a fix is for")
+        st, r = hub.http_post("/api/activity/help/fix", {"device": "2", "fix": "power", "activity": "30", "dry_run": True})
+        check(st == 200 and r.get("state") == "dry_run", "the running activity: as without it", "%s %s" % (st, r))
+        before = ir_sends(log_path)
+        st, r = hub.http_post("/api/activity/help/fix", {"device": "2", "fix": "power", "activity": "31"})
+        check(st == 409 and r.get("error") == "That activity is no longer running" and "busy" not in r,
+              "another activity: 409", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/activity/help/fix", {"device": "2", "fix": "input", "activity": 31})
+        check(st == 409, "its id as a number: 409", "%s %s" % (st, r))
+        for bad in ("", None, ["30"], "3" * 40):
+            st, r = hub.http_post("/api/activity/help/fix", {"device": "2", "fix": "power", "activity": bad})
+            check(st == 400, "activity %r: 400" % (bad,), "%s %s" % (st, r))
+        check(wait_quiet(hub, "30") and ir_sends(log_path) == before, "nothing sent")
+
         print("[-] WebSocket")
         ws = hub.ws()
         ws.recv_json(5)
@@ -200,6 +215,9 @@ def main_checks(cfg):
         m = ws_ask(ws, {"action": "activity_help_fix", "device": "2", "fix": "input", "dry_run": True, "msgId": 2})
         check(m and m.get("ok") is True and m.get("state") == "dry_run" and m.get("input") == "Game",
               "activity_help_fix", m)
+        m = ws_ask(ws, {"action": "activity_help_fix", "device": "2", "fix": "input", "activity": "31", "msgId": 5})
+        check(m and m.get("ok") is False and m.get("error") == "That activity is no longer running",
+              "activity_help_fix for another activity: refused", m)
         ws.close()
 
 

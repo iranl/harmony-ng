@@ -646,6 +646,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
         steps[cnt].complete = step_complete_load(item);
         steps[cnt].on_fail = step_on_fail_load(item);
+        steps[cnt].verify = step_verify_load(item, &steps[cnt].verify_input, &steps[cnt].verify_ms);
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -864,6 +865,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
         st->complete = step_complete_load(item);
         st->on_fail = step_on_fail_load(item);
+        st->verify = step_verify_load(item, &st->verify_input, &st->verify_ms);
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
@@ -1184,3 +1186,74 @@ int config_store_save_mqtt_json(cJSON *mqtt_json) {
     return rc;
 }
 
+/* ---- "verify" of a sequence about to be saved --------------------------------------------- */
+
+static const char *step_text(const cJSON *o, const char *k) {
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k));
+    return s ? s : "";
+}
+
+/* The device as a save leaves it, for its state source and its inputs: each field from own (the
+ * save's), else from dev (the stored one). References: valid as long as both */
+static cJSON *device_after_save(const cJSON *dev, const cJSON *own) {
+    static const char *const fields[] = {"type", "stateSource", "stateProbe", "bdaddr", "btHost", "plugin",
+                                         "netHost", "netPort", "inputs", "ha", "commands"};
+    cJSON *out = cJSON_CreateObject();
+    for (size_t i = 0; out && i < sizeof(fields) / sizeof(fields[0]); i++) {
+        cJSON *f = cJSON_GetObjectItemCaseSensitive(own, fields[i]);
+        if (!f) f = cJSON_GetObjectItemCaseSensitive(dev, fields[i]);
+        if (f) cJSON_AddItemReferenceToObject(out, fields[i], f);
+    }
+    return out;
+}
+
+/* Why the device's state can never show the condition of a verified step, NULL when it can */
+static const char *verify_problem(const cJSON *dev, const cJSON *step) {
+    const char *input = "";
+    int cond = step_verify_of(cJSON_GetObjectItemCaseSensitive(step, "verify"), &input);
+    int src = device_state_source(dev, NULL, NULL, 0);
+    if (src == STATE_SRC_ASSUMED) return "complete cannot be verified: the device has no state source";
+    if (cond == STEP_VERIFY_LINK && src != STATE_SRC_BT_LINK)
+        return "verify.condition link_up needs a device whose state source is bt_link";
+    if (cond != STEP_VERIFY_INPUT) return NULL;
+    if (src != STATE_SRC_PLUGIN && src != STATE_SRC_HA)
+        return "verify.condition input needs a state source that reports the input (plugin, ha)";
+    const char *name = device_inputs_find(dev, input);
+    if (!name || strcmp(name, input) != 0) return "verify.condition names an input the device does not have";
+    /* an input the step's own command does not select would never show */
+    const cJSON *e;
+    int other = 0;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        if (strcasecmp(step_text(e, "command"), step_text(step, "command")) != 0) continue;
+        if (strcmp(step_text(e, "name"), input) == 0) return NULL;
+        other = 1;
+    }
+    return other ? "verify.condition names another input than the command selects" : NULL;
+}
+
+int config_steps_verify_check(const cJSON *steps, const char *own_device, const cJSON *own, const char *seq, char *why,
+                              size_t why_len) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *st;
+    int i = -1, rc = 0;
+    cJSON_ArrayForEach(st, steps) {
+        i++;
+        if (!cJSON_IsObject(st) || step_complete_of(st) != STEP_COMPLETE_VERIFIED) continue;
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+        char id[32] = "";
+        if (own_device) snprintf(id, sizeof(id), "%s", own_device);
+        else if (cJSON_IsNumber(j)) json_number_text(j, id, sizeof(id));
+        else snprintf(id, sizeof(id), "%s", step_text(st, "deviceId"));
+        const cJSON *dev = root && id[0] ? find_device_node(root, id) : NULL;
+        cJSON *after = dev || own ? device_after_save(dev, own) : NULL;
+        const char *problem = after ? verify_problem(after, st) : NULL;
+        cJSON_Delete(after);
+        if (!problem) continue;
+        snprintf(why, why_len, "%s[%d]: %s", seq, i, problem);
+        rc = -1;
+        break;
+    }
+    config_store_release(&snap);
+    return rc;
+}

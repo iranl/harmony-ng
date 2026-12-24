@@ -1,0 +1,230 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { activityState, completed, fakeHub } from './fake-hub.ts';
+
+/** "Edit web remote" (docs/BUTTON_EDITING_DESIGN.md 2.3 to 2.5), by mouse, touch and keyboard. */
+type Hub = Awaited<ReturnType<typeof fakeHub>>;
+const saves = (hub: Hub) => hub.posts.filter(({ path }) => path === 'ui-remote-layout');
+const sent = (hub: Hub) => hub.posts.filter(({ path }) => path === 'ir-send');
+const editor = (page: Page) => page.getByRole('group', { name: 'Edit web remote' });
+const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
+const box = async (target: Locator) => (await target.boundingBox())!;
+
+/** Opens the editor from the remote of the running activity. */
+async function open(page: Page): Promise<Hub> {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await page.getByRole('link', { name: 'Edit web remote' }).click();
+  await expect(page.getByRole('button', { name: 'Add a section' })).toBeVisible();
+  return hub;
+}
+
+test.describe('with a mouse, on a wide window', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('changes a key beside the remote, saves it, and the remote sends it', async ({ page }) => {
+    const hub = await open(page);
+    // The edit bar takes the place of the activities, so nothing is switched by accident.
+    await expect(page.getByRole('region', { name: 'Activities' })).toHaveCount(0);
+
+    const volume = page.getByRole('button', { name: 'Volume up, Amplifier, VolumeUp' });
+    await volume.click();
+    await expect(page.getByRole('heading', { name: 'Volume up' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Living Room TV', exact: true }).click();
+    await page.getByRole('option', { name: 'VolumeUp', exact: true }).click();
+    await expect(page.getByText('Living Room TV › VolumeUp · changed here')).toBeVisible();
+    expect([sent(hub), saves(hub)]).toEqual([[], []]);
+
+    await editor(page).getByRole('button', { name: 'Save' }).click();
+    await expect(keypad(page)).toBeVisible();
+    expect(saves(hub)).toHaveLength(1);
+    await keypad(page).getByRole('button', { name: 'Volume up' }).click();
+    await expect
+      .poll(() => sent(hub).at(-1)?.body)
+      .toEqual({ deviceId: '2001', command: 'VolumeUp', live: true });
+  });
+
+  test('stays on its activity when everything turns off, and Cancel asks first', async ({
+    page,
+  }) => {
+    const hub = await open(page);
+    await page.getByRole('button', { name: 'Mute, Amplifier, Mute' }).click();
+    await page.getByLabel('Label').fill('Quiet');
+    hub.send(completed('-1'));
+    hub.send(activityState('-1', 0));
+    await expect(page.getByRole('button', { name: 'Quiet, Amplifier, Mute' })).toBeVisible();
+
+    await editor(page).getByRole('button', { name: 'Cancel' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Discard changes?' });
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
+    expect(saves(hub)).toEqual([]);
+  });
+
+  test('keeps the keys where the remote has them, selected or not', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await fakeHub(page, activityState('1001', 2));
+    await page.goto('/#/remote');
+    const rows = async (name: (label: string) => string | RegExp) => {
+      const tops = await Promise.all(
+        ['Rewind', 'Channel up', 'Guide', 'Red'].map((label) =>
+          box(page.getByRole('button', { name: name(label) })),
+        ),
+      );
+      return tops.map(({ x, y, width }) => [x, y - tops[0]!.y, width].map(Math.round));
+    };
+    await expect(keypad(page)).toBeVisible();
+    const before = await rows((label) => label);
+    await page.getByRole('link', { name: 'Edit web remote' }).click();
+    await expect(page.getByRole('button', { name: 'Add a section' })).toBeVisible();
+    expect(await rows((label) => new RegExp(`^${label},`))).toEqual(before);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // The panel takes its column, and the help over the remote goes into it.
+    await expect(page.getByRole('heading', { name: 'Nothing selected' })).toBeVisible();
+    const mute = page.getByRole('button', { name: 'Mute, Amplifier, Mute' });
+    const place = await box(mute);
+    await mute.click();
+    expect(await box(mute)).toEqual(place);
+  });
+});
+
+test.describe('on a phone, by touch', () => {
+  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+
+  test('edits in a sheet, moves without dragging, and saves the new places', async ({ page }) => {
+    const hub = await open(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+    const red = page.getByRole('button', { name: /^Red,/ });
+    await red.tap();
+    const sheet = page.getByRole('dialog', { name: 'Red' });
+    // The colour keys keep theirs.
+    await expect(sheet.getByLabel('Style')).toHaveCount(0);
+    await sheet.getByRole('button', { name: 'Move later' }).tap();
+    await sheet.getByRole('button', { name: 'Close' }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(red).toBeFocused();
+    expect((await box(red)).x).toBeGreaterThan(
+      (await box(page.getByRole('button', { name: /^Green,/ }))).x,
+    );
+
+    await editor(page).getByRole('button', { name: 'Save' }).tap();
+    await expect(keypad(page)).toBeVisible();
+    const { body } = saves(hub)[0]!;
+    const { layouts } = body as { layouts: Record<string, object> };
+    expect(Object.keys(layouts).sort()).toEqual(['activity_1001', 'web_activity_1001']);
+    expect(layouts.web_activity_1001).toMatchObject({
+      sections: expect.arrayContaining([
+        expect.objectContaining({
+          preset: 'colours',
+          keys: [{ key: 'green' }, { key: 'red' }, { key: 'yellow' }, { key: 'blue' }],
+        }),
+      ]),
+    });
+  });
+
+  test('keeps the edit bar in view, and what has the focus clear of it, at 200 % text', async ({
+    page,
+  }) => {
+    await open(page);
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await page.getByRole('button', { name: 'Back to the default' }).scrollIntoViewIfNeeded();
+    await expect(editor(page).getByRole('button', { name: 'Save' })).toBeInViewport();
+    const up = page.getByRole('button', { name: /^Up,/ });
+    await up.focus();
+    const bar = await box(editor(page));
+    expect((await box(up)).y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+});
+
+test.describe('by keyboard alone', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('selects, changes, undoes and saves, and the arrow keys send nothing', async ({ page }) => {
+    const hub = await open(page);
+    const mute = page.getByRole('button', { name: 'Mute, Amplifier, Mute' });
+    await mute.focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Mute' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(mute).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    const search = page.getByRole('combobox', { name: 'Search commands' });
+    while (!(await search.evaluate((field) => field === document.activeElement)))
+      await page.keyboard.press('Tab');
+    await page.keyboard.type('hdmi');
+    await page.keyboard.press('Enter');
+    const changed = page.getByRole('button', { name: 'InputHdmi1, Amplifier, InputHdmi1' });
+    await expect(changed).toBeVisible();
+    // In the search, Ctrl+Z is the field's own.
+    await page.keyboard.press('Escape');
+    await expect(changed).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(mute).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(changed).toBeVisible();
+
+    await editor(page).getByRole('button', { name: 'Save' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(keypad(page)).toBeVisible();
+    expect(saves(hub)).toHaveLength(1);
+    expect(sent(hub)).toEqual([]);
+  });
+});
+
+test('keeps the level of a slider as it is typed, a decimal and one out of range', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  const lamp = {
+    id: '21',
+    name: 'Lounge',
+    type: 'HomeAssistant',
+    commands: [{ name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } }],
+  };
+  const keys = [{ deviceId: '21', command: 'Brightness' }];
+  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices: [lamp] } }));
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { layouts: { web_activity_1001: { sections: [{ keys }] } } } })
+      : route.fallback(),
+  );
+  await page.goto('/#/remote/edit/1001');
+  await page.getByRole('button', { name: 'Brightness, Lounge, Brightness' }).click();
+  const level = page.getByRole('spinbutton', { name: 'Value (%)' });
+
+  await level.pressSequentially('150');
+  await expect(level).toHaveValue('150');
+  await expect(page.getByText(/^A percentage from 0 to 100/)).toBeVisible();
+  await level.press('ControlOrMeta+a');
+  await level.pressSequentially('12.5');
+  await expect(level).toHaveValue('12.5');
+  await page.keyboard.press('Escape');
+  await editor(page).getByRole('button', { name: 'Save' }).click();
+  await expect
+    .poll(() => saves(hub).at(-1)?.body)
+    .toMatchObject({
+      layouts: { web_activity_1001: { sections: [{ keys: [{ ...keys[0], value: 0.125 }] }] } },
+    });
+});
+
+test('refuses the editor to the user role by its address', async ({ page }) => {
+  await fakeHub(page, activityState('1001', 2));
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        auth_enabled: true,
+        authenticated: true,
+        user: { username: 'kid', role: 'user' },
+      },
+    }),
+  );
+  await page.goto('/#/remote/edit/1001');
+  await expect(page.getByText(/admin/i).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+});

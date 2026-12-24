@@ -1184,6 +1184,24 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     return 1;
 }
 
+/* The home control keys: the Elite's lights, plugs and rocker. -1 for any other key */
+static int home_key_index(const char *name) {
+    static const char *const names[] = { "Ha1", "Ha2", "Ha3", "Ha4", "RockerUp", "RockerDown" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+        if (strcmp(name, names[i]) == 0) return i;
+    return -1;
+}
+
+/* Whether the page of dev_id has an entry for this home control key. It runs as it is stored, like a
+ * key's outside the page: any device's command or another action, and nothing for one without. */
+static int home_key_on_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    if (home_key_index(button_name) < 0) return 0;
+    pthread_mutex_lock(&g_map_lock);
+    int has = cJSON_IsObject(resolve_hard_btn_cfg_unlocked(slot, button_name, dev_id, "-1", 0, NULL, 0, NULL));
+    pthread_mutex_unlock(&g_map_lock);
+    return has;
+}
+
 static void run_remote_button_stage_at(uint8_t slot, const char *button_name, const char *action_state,
                                        kd_stage_t stage, const char *dev_id, uint64_t ts_ms,
                                        int has_snap, const char *snap_act_id, unsigned long snap_switches,
@@ -1196,7 +1214,9 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     int is_tap = (strcmp(action_state, "tap") == 0);
     int first_press = (strcmp(action_state, "press") == 0 || is_tap);
 
-    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0])) held_drop(slot, button_name);
+    int own_entry = dev_id && dev_id[0] && home_key_on_page(slot, button_name, dev_id);
+    if (strcmp(action_state, "press") == 0 || (!is_press && dev_id && dev_id[0] && !own_entry))
+        held_drop(slot, button_name);
 
     int is_off = is_press && strcmp(button_name, "PowerOffActivity") == 0;
     if (is_off && stage == KD_STAGE_SHORT && (!first_press || (dev_id && dev_id[0]))) {
@@ -1213,7 +1233,7 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     }
 
     if (dev_id && dev_id[0]) {
-        if (stage == KD_STAGE_SHORT) {
+        if (stage == KD_STAGE_SHORT && !own_entry) {
             char matched_cmd_buf[64] = {0}, matched_cid_buf[32] = {0}, matched_tr_buf[16] = {0}, matched_plug_buf[64] = {0};
             char matched_value_buf[RF_VALUE_MAX] = {0};
             pthread_mutex_lock(&g_map_lock);
@@ -1239,7 +1259,8 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
             }
             return;
         }
-        /* longPress / doublePress while browsing a device: look up from devices.<dev_id>.<button> */
+        /* longPress / doublePress while browsing a device, and a home control key's own entry: look
+         * up from devices.<dev_id>.<button> */
     }
 
     if (!first_press) {
@@ -1828,6 +1849,44 @@ void rf_keymap_tick_disambig(void) {
     s_key_disambig = 0;
 }
 
+/* Whether a home control key pressed on the page of dev_id acts as it does outside the page: the
+ * page has no entry for it and the device no command of its name. A key that asks for a confirm
+ * does not: on a device page the remote knows only that page's confirm keys (RF_MSG_CONFIRM_KEY
+ * "d:<id>"), so it did not ask. */
+static int home_key_leaves_page(uint8_t slot, const char *button_name, const char *dev_id) {
+    char cmd[64], np[64], act[32] = "-1";
+    if (lookup_device_cache_cmd(dev_id, button_name, cmd, sizeof(cmd))) return 0;
+    unsigned long switches = get_activity_switches();
+    get_current_activity(act, sizeof(act));
+    pthread_mutex_lock(&g_map_lock);
+    cJSON *map = get_remote_map_unlocked(slot);
+    cJSON *devs = map ? cJSON_GetObjectItemCaseSensitive(map, "devices") : NULL;
+    cJSON *page = devs ? cJSON_GetObjectItemCaseSensitive(devs, dev_id) : NULL;
+    int leaves = !(page && cJSON_GetObjectItemCaseSensitive(page, button_name));
+    if (leaves) {
+        cJSON *b = resolve_hard_btn_cfg_unlocked(slot, button_name, NULL, act, switches, np, sizeof(np), NULL);
+        leaves = b && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(b, "confirm"));
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return leaves;
+}
+
+/* The device a key is for: dev_id, the page the remote has open, or NULL for a home control key
+ * that acts as outside the page. A home control key's is decided at the press, for its hold and
+ * release too, whatever page is open by then. */
+static const char *key_page_device(uint8_t slot, const char *button_name, const char *dev_id, kd_ev_t ev) {
+    /* the dispatch thread's own */
+    static struct { bool known; char page[64]; } s_home_key[MAX_PAIRED_REMOTES + 1][6];
+    int k = home_key_index(button_name);
+    if (k < 0 || !layer_slot_ok(slot)) return dev_id;
+    if (ev == KD_EV_PRESS || !s_home_key[slot][k].known) {
+        int stays = dev_id && dev_id[0] && !home_key_leaves_page(slot, button_name, dev_id);
+        snprintf(s_home_key[slot][k].page, sizeof(s_home_key[slot][k].page), "%s", stays ? dev_id : "");
+    }
+    s_home_key[slot][k].known = ev != KD_EV_RELEASE;
+    return s_home_key[slot][k].page[0] ? s_home_key[slot][k].page : NULL;
+}
+
 /* Sends a key: the mapped device command and the button event, as one event on the key
  * channel. ts_ms is when hub_rf received the key (hub_daemon skips a stale press or hold). */
 static void dispatch_remote_button_run(uint8_t slot, const char *button_name, const char *action_state,
@@ -1835,6 +1894,7 @@ static void dispatch_remote_button_run(uint8_t slot, const char *button_name, co
     const char *action = action_state ? action_state : "press";
     kd_ev_t ev = (strcmp(action, "press") == 0) ? KD_EV_PRESS
                : (strcmp(action, "hold") == 0) ? KD_EV_HOLD : KD_EV_RELEASE;
+    dev_id = key_page_device(slot, button_name, dev_id, ev);
     char kd_key[64];
     if (dev_id && dev_id[0]) snprintf(kd_key, sizeof(kd_key), "%.40s@%.20s", button_name, dev_id);
     else snprintf(kd_key, sizeof(kd_key), "%s", button_name);

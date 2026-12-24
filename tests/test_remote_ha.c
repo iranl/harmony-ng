@@ -1,6 +1,7 @@
 /* The remote's side of Home Assistant devices (docs/HARMONY_RF_PROTOCOL.md 5.3), on the real
  * remote_ui sources with rf_send_frame wrapped:
- * - VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], beside RF_CAP9_DEVICE_ICONS in payload[9];
+ * - VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], beside RF_CAP9_DEVICE_ICONS and
+ *   RF_CAP9_HA_LIGHT_COLOR in payload[9];
  * - a push with RF_MSG_HA_DEVICE and RF_MSG_HA_TEXT (each ACKed and counted as a chunk): the kinds,
  *   the group, the area, a long label and the options joined from their parts, a part sent twice
  *   changing nothing; CONFIG_END clear empties it all; save and reload keep it;
@@ -237,6 +238,7 @@ static int row_y(int n) {
  * at 0 % is clear of the 40 px of Back; and what a drag of dx pixels adds to the value */
 #define TRACK_X 54
 #define TRACK_W (FB_WIDTH - 8 - 12 - TRACK_X)
+_Static_assert(HA_TRACK_X == TRACK_X && HA_TRACK_W == TRACK_W, "the slider's track moved");
 #define MOVED(dx) ((dx) * 1000u / TRACK_W)
 
 /* A drag along row n's slider: the values sent, -1 when the slider did not take the touch */
@@ -297,6 +299,239 @@ static void render_whole_page(void) {
     list_scroll_to(0);
 }
 
+/* RF_MSG_HA_STATE of device "2", a light that is on at 60 %: its white, its colour and its range */
+static void hub_light(unsigned white, unsigned hue, unsigned warmest, unsigned coldest) {
+    uint8_t p[25] = {'2', 0, 0, 0, 1, 1, 600 & 0xFF, 600 >> 8, 0xFF, 0xFF, 2, 0xFF};
+    const unsigned v[] = { white, hue, warmest, coldest };
+    for (int i = 0; i < 4; i++) {
+        p[12 + 2 * i] = (uint8_t)v[i];
+        p[13 + 2 * i] = (uint8_t)(v[i] >> 8);
+    }
+    hub_frame(RF_MSG_HA_STATE, p);
+    assert(count_of(RF_MSG_ACK) == 1);
+}
+
+/* The middle of row n's band as drawn, at v thousandths: halfway down its card, which may go on below
+ * the screen. The page's first two cards are sliders too, so they give the height. */
+static uint16_t band_at(int n, int v) {
+    int y = row_y(n) + (row_y(2) - row_y(0)) / 2;
+    assert(y < FB_HEIGHT);
+    return g_backbuffer[y * FB_WIDTH + TRACK_X + TRACK_W * v / 1000];
+}
+static int red(uint16_t c) { return c >> 11; }
+static int green(uint16_t c) { return (c >> 5 & 63) / 2; }
+static int blue(uint16_t c) { return c & 31; }
+
+static unsigned key_sends(int n) {
+    s_sent_count = 0;
+    device_browser_activate(n);
+    assert(count_of(RF_MSG_HA_VALUE) == 1);
+    return value_of(last_of(RF_MSG_HA_VALUE));
+}
+
+/* A light's white and colour: sliders with the state fields 6 and 7 */
+static void test_light_color(void) {
+    uint8_t p[25] = {0, 9, 40};
+    hub_frame(RF_MSG_CONFIG_END, p);
+    memset(p, 0, sizeof(p));
+    p[1] = 2; p[2] = 1; p[3] = '1'; memcpy(&p[7], "TV", 2);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    p[0] = 1; p[3] = '2'; memcpy(&p[7], "Lamp", 4);
+    hub_frame(RF_MSG_DEVICE_LIST_CHUNK, p);
+    cmd_chunk(1, 0, 4, "Toggle");
+    cmd_chunk(1, 1, 4, "Brightness");
+    cmd_chunk(1, 2, 4, "ColorTemperature");
+    cmd_chunk(1, 3, 4, "Hue");
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[2] = 4;
+    p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
+    p[4] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SLIDER;
+    put_fields(p, (const uint8_t[]){ RF_HA_FIELD_POWER, RF_HA_FIELD_LEVEL, RF_HA_FIELD_COLOR_TEMP, RF_HA_FIELD_HUE }, 4);
+    hub_frame(RF_MSG_HA_DEVICE, p);
+    hub_text(RF_HA_TEXT_LABEL, 1, 2, 0, "White");
+    hub_text(RF_HA_TEXT_LABEL, 1, 3, 0, "Color");
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[1] = 9;
+    hub_frame(RF_MSG_CONFIG_END, p);
+    const int WHITE = 2, COLOR = 4; /* the rows, after Brightness: two each */
+    const unsigned NONE = RF_HA_LEVEL_NONE;
+    assert(remote_ha_field(1, 2) == RF_HA_FIELD_COLOR_TEMP && remote_ha_field(1, 3) == RF_HA_FIELD_HUE);
+
+    /* on a white: its kelvin left of the band, no knob on the colours, no title over either */
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    hub_light(154, NONE, 2000, 6535);
+    render_page();
+    assert(remote_ha_value(1, 2) == 154 && remote_ha_value(1, 3) == -1 && remote_ha_kelvin(1, 154) == 2700);
+    assert(drawn("60%") >= 0 && (drawn("2700") >= 0 || drawn("2700 K") >= 0) && drawn("RGB") >= 0);
+    assert(drawn("White") < 0 && drawn("Color") < 0 && drawn("15%") < 0);
+    /* the band goes from warm to cold and once round the colours; the knob has the colour chosen */
+    assert(red(band_at(WHITE, 20)) > blue(band_at(WHITE, 20)) + 15 && blue(band_at(WHITE, 980)) > red(band_at(WHITE, 980)) + 8);
+    assert(band_at(WHITE, 154) != 0xFFFF && red(band_at(WHITE, 154)) == 31 && green(band_at(WHITE, 154)) < 26);
+    for (int v = 15; v < 1000; v += 970) /* red at both ends */
+        assert(red(band_at(COLOR, v)) == 31 && green(band_at(COLOR, v)) < 5 && blue(band_at(COLOR, v)) < 5);
+    assert(green(band_at(COLOR, 333)) > 28 && red(band_at(COLOR, 333)) < 3 && blue(band_at(COLOR, 667)) > 28 &&
+           green(band_at(COLOR, 667)) < 3);
+    assert(remote_ha_kelvin(1, 0) == 2000 && remote_ha_kelvin(1, 1000) == 6535 && /* not past the range */
+            remote_ha_kelvin(1, -1) == -1 &&
+           remote_ha_kelvin(0, 500) == -1);
+
+    /* on a colour: the band of the whites has its name instead */
+    hub_light(NONE, 667, 2000, 6535);
+    render_page();
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 667);
+    assert(drawn("White") >= 0 && drawn("RGB") >= 0 && drawn("67%") < 0 && drawn("2700") < 0);
+    assert(blue(band_at(COLOR, 667)) > 28 && red(band_at(COLOR, 667)) < 3);
+    /* no range: the white is shown without a number */
+    hub_light(154, NONE, 0, 0);
+    render_page();
+    assert(remote_ha_kelvin(1, 154) == -1 && drawn("White") >= 0 && drawn("15%") < 0);
+    hub_light(154, NONE, 6535, 2000);
+    assert(remote_ha_kelvin(1, 154) == -1);
+    puts("PASS: a light's white and colour: the band, the kelvin or the name beside it");
+
+    /* a drag on the band without a knob takes the point under the finger; the other one is not
+     * shown any more, before the state says so, and is not sent again */
+    hub_light(154, NONE, 2000, 6535);
+    render_page();
+    assert(drag(WHITE, 100, 140) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 154 + MOVED(40));
+    render_page();
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1);
+    rf_frame_t f = *last_of(RF_MSG_HA_VALUE);
+    assert(value_of(&f) == 500 && f.payload[4] == 3);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 500);
+    s_sent_count = 0;
+    uint64_t t0 = get_monotonic_ms();
+    remote_ha_tick(t0 + 1000);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 3); /* only the colour again */
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(154, NONE, 2000, 6535); /* left before the light changed: the colour stays */
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 500);
+    hub_light(NONE, 485, 2000, 6535); /* a little off: it came back */
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == 485);
+    hub_light(300, NONE, 2000, 6535); /* and the states count again */
+    assert(remote_ha_value(1, 2) == 300 && remote_ha_value(1, 3) == -1);
+    /* also when the white came back but its ACK was lost: it is not sent again after the colour */
+    render_page();
+    assert(drag(WHITE, 100, 140) == 1);
+    f = *last_of(RF_MSG_HA_VALUE);
+    hub_light(value_of(&f), NONE, 2000, 6535);
+    /* and the colour has another sequence number, in the 4 bits an ACK carries: one for the white may still come */
+    g_tx_seq = (uint8_t)(f.seq + 15);
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1 && ((last_of(RF_MSG_HA_VALUE)->seq ^ f.seq) & 0x0F) != 0);
+    s_sent_count = 0;
+    remote_ha_tick(get_monotonic_ms() + 1000);
+    assert(count_of(RF_MSG_HA_VALUE) == 1 && last_of(RF_MSG_HA_VALUE)->payload[4] == 3);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 500, 2000, 6535);
+    /* a white that came back stays the last one; one that was not known to arrive does not */
+    int white = (int)value_of(&f);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_key_base(1, 2) == white);
+    render_page();
+    assert(drag(WHITE, 100, TRACK_X + TRACK_W * 3 / 4) == 1);
+    assert(value_of(last_of(RF_MSG_HA_VALUE)) > 700 && remote_ha_key_base(1, 2) == (int)value_of(last_of(RF_MSG_HA_VALUE)));
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W / 2) == 1 && remote_ha_key_base(1, 2) == white);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    /* red is at both ends of the band: the knob stays at the one it was dragged to */
+    render_page();
+    assert(drag(COLOR, 100, TRACK_X + TRACK_W + 5) == 1 && value_of(last_of(RF_MSG_HA_VALUE)) == 1000);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 0, 2000, 6535);
+    assert(remote_ha_value(1, 3) == 1000);
+    hub_light(NONE, 30, 2000, 6535); /* another colour is where it is */
+    assert(remote_ha_value(1, 3) == 30);
+    /* zeros for both, from a Hub that does not know them: neither */
+    hub_light(0, 0, 0, 0);
+    assert(remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == -1);
+    hub_light(300, NONE, 2000, 6535);
+    /* one refused: the state's again */
+    render_page();
+    assert(drag(COLOR, 160, TRACK_X + TRACK_W / 4) == 1 && remote_ha_value(1, 2) == -1);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_OUT_OF_RANGE);
+    assert(remote_ha_value(1, 2) == 300 && remote_ha_value(1, 3) == -1);
+    /* the brightness is neither: it stays, and leaves the white alone */
+    render_page();
+    assert(drag(0, 100, 140) == 1 && remote_ha_value(1, 2) == 300);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    puts("PASS: white and colour: the last one sent wins");
+
+    /* keys: a quarter more for the white, twelve colours round the circle; from the first with none known */
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    remote_ha_load(NULL, 1); /* nothing sent before */
+    memset(p, 0, sizeof(p));
+    p[0] = 1; p[2] = 4;
+    p[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SWITCH;
+    p[4] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_SLIDER;
+    put_fields(p, (const uint8_t[]){ RF_HA_FIELD_POWER, RF_HA_FIELD_LEVEL, RF_HA_FIELD_COLOR_TEMP, RF_HA_FIELD_HUE }, 4);
+    hub_frame(RF_MSG_HA_DEVICE, p);
+    hub_light(NONE, NONE, 2000, 6535);
+    render_page();
+    assert(key_sends(WHITE) == 0 && key_sends(WHITE) == 250 && key_sends(WHITE) == 500);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(500, NONE, 2000, 6535);
+    assert(key_sends(WHITE) == 750);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(740, NONE, 2000, 6535);
+    assert(key_sends(WHITE) == 990);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(983, NONE, 2000, 6535); /* the coldest, a little off: round to the warmest */
+    assert(key_sends(WHITE) == 0);
+    assert(key_sends(COLOR) == 0);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    for (int i = 1; i <= 12; i++) {
+        unsigned v = key_sends(COLOR);
+        assert(v == (unsigned)(i % 12 * 1000 + 6) / 12);
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+        hub_light(NONE, i == 12 ? 990 : v - 15, 2000, 6535); /* it comes back a little off, also over the red */
+        assert(remote_ha_value(1, 3) == (int)(i == 12 ? 0 : v - 15)); /* the red at the end it was sent to */
+    }
+    /* a light that cannot show every colour (the answers of an older Hue bulb, by Home Assistant's
+     * own arithmetic) goes round too, one slow press at a time */
+    static const unsigned ANSWER[12] = { 46, 74, 168, 184, 184, 190, 663, 697, 721, 750, 833, 947 };
+    assert(key_sends(COLOR) == 83);
+    for (int i = 1; i <= 26; i++) {
+        hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+        hub_light(NONE, ANSWER[i % 12], 2000, 6535);
+        remote_ha_tick(get_monotonic_ms() + 7000); /* nothing is held any more: the light's own colour is shown */
+        assert(remote_ha_value(1, 3) == (int)ANSWER[i % 12]);
+        assert(key_sends(COLOR) == (unsigned)((i + 1) % 12 * 1000 + 6) / 12);
+    }
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT); /* 250, which it answers with 184 */
+    hub_light(NONE, 184, 2000, 6535);
+    remote_ha_tick(get_monotonic_ms() + 7000);
+    hub_light(NONE, 667, 2000, 6535); /* another colour, from elsewhere: on from that one */
+    assert(key_sends(COLOR) == 750);
+    hub_ack(last_of(RF_MSG_HA_VALUE), RF_HA_VALUE_SENT);
+    hub_light(NONE, 750, 2000, 6535);
+    puts("PASS: white and colour: the steps of a key");
+
+    /* away: the bands are grey and take nothing */
+    hub_light(154, NONE, 2000, 6535);
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){0});
+    render_page();
+    uint16_t grey = band_at(COLOR, 333);
+    assert(abs(red(grey) - green(grey)) < 4 && abs(red(grey) - blue(grey)) < 4 && drag(COLOR, 100, 140) == -1);
+    hub_frame(RF_MSG_HA_BRIDGE, (uint8_t[25]){1});
+    /* Confirm asks over the band, which shows the value asked for */
+    hub_light(154, NONE, 2000, 6535);
+    cmd_flags(2, 0, RF_BTN_FLAG_CONFIRM);
+    render_page();
+    assert(drag(WHITE, 100, 140) == 0);
+    render_page();
+    int asked = remote_ha_kelvin(1, 154 + (int)MOVED(40));
+    char k[8], ks[12];
+    snprintf(k, sizeof(k), "%d", asked);
+    snprintf(ks, sizeof(ks), "%d K", asked);
+    assert(drawn(tr(STR_CONFIRM_QUESTION)) >= 0 && (drawn(k) >= 0 || drawn(ks) >= 0));
+    cmd_flags(2, 0, 0);
+    /* the fields are kept with the config; what the light shows is not */
+    save_rf_config();
+    remote_ha_clear();
+    load_rf_config();
+    assert(remote_ha_field(1, 2) == RF_HA_FIELD_COLOR_TEMP && remote_ha_field(1, 3) == RF_HA_FIELD_HUE &&
+           remote_ha_value(1, 2) == -1 && remote_ha_value(1, 3) == -1 && remote_ha_kelvin(1, 500) == -1);
+    puts("PASS: white and colour: away, Confirm, kept over a restart");
+}
+
 int main(void) {
     g_tx_seq = 0x20; /* past the 4 bits a frame carries */
     g_key_hint_pending = false; /* the first start's key hint covers every page */
@@ -315,8 +550,8 @@ int main(void) {
     close(fds[0]);
     close(fds[1]);
     assert(out[5] == RF_MSG_VERSION_REPORT && (out[7 + 7] & (RF_CAP_HA_DEVICES >> 16)) &&
-           (out[7 + 9] & RF_CAP9_DEVICE_ICONS)); /* the other bits are not this test's */
-    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS in payload[9]");
+           (out[7 + 9] & RF_CAP9_DEVICE_ICONS) && (out[7 + 9] & RF_CAP9_HA_LIGHT_COLOR)); /* the other bits are not this test's */
+    puts("PASS: VERSION_REPORT carries RF_CAP_HA_DEVICES in payload[7], RF_CAP9_DEVICE_ICONS and _HA_LIGHT_COLOR in payload[9]");
 
     g_rf_fd = -1;
     push();
@@ -831,10 +1066,10 @@ int main(void) {
         uint8_t q[25] = {0};
         q[0] = 1; q[2] = 2; q[15] = 24;
         q[3] = (RF_HA_KIND_SLIDER << 4) | RF_HA_KIND_BUTTON;
-        put_fields(q, (const uint8_t[]){ 7, RF_HA_FIELD_VOLUME }, 2); /* 7: not a field this remote knows */
+        put_fields(q, (const uint8_t[]){ RF_HA_FIELD_HUE, RF_HA_FIELD_VOLUME }, 2); /* a colour is a slider's field */
         hub_frame(RF_MSG_HA_DEVICE, q);
         assert(remote_ha_kind(1, 25) == RF_HA_KIND_SLIDER && remote_ha_field(1, 25) == RF_HA_FIELD_VOLUME &&
-               remote_ha_field(1, 24) == RF_HA_FIELD_NONE && remote_ha_kind(1, 1) == RF_HA_KIND_SLIDER);
+               remote_ha_value(1, 24) == -1 && remote_ha_kind(1, 1) == RF_HA_KIND_SLIDER);
         assert(!remote_ha_sendable(1, 26));
         assert(remote_ha_value(1, 25) == 200);
         puts("PASS: RF_MSG_HA_DEVICE goes on from its first index");
@@ -1378,6 +1613,8 @@ int main(void) {
     assert(!remote_ha_is_device(1) && remote_ha_label(1, 3) == NULL && remote_ha_option_count(1, 2) == 0);
     assert(remote_ha_power(1) == -1);
     puts("PASS: CONFIG_END clear empties the Home Assistant tables");
+
+    test_light_color();
 
     free(g_fb_mem);
     puts("PASS: test_remote_ha");

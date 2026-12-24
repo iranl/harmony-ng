@@ -103,4 +103,14 @@ describe('Button', () => {
 
     expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
   });
+
+  it.each([
+    ['button', undefined],
+    ['link', '#/devices'],
+  ])('as a %s, reads what it acts on after its label', (role, href) => {
+    document.body.insertAdjacentHTML('beforeend', '<span id="row">HomeNet</span>');
+    render(Button, { props: { children: text('Forget'), context: 'row', href } });
+    expect(screen.getByRole(role)).toHaveAccessibleName('Forget HomeNet');
+    document.getElementById('row')?.remove();
+  });
 });

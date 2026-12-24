@@ -1,7 +1,9 @@
-/* Help: repairs the running activity. The Hub re-sends the activity's commands
- * except power toggles, then the remote asks about each device with only a power toggle; on
- * "No" the Hub sends the toggle. Help covers the content area until it finishes. */
+/* Help: repairs the running activity. It opens on the list of single fixes (remote_ui_fixes.c) when
+ * the Hub knows them. "Everything" on it, and Help on a Hub that does not: the Hub re-sends the
+ * activity's commands except power toggles, then the remote asks about each device with only a
+ * power toggle; on "No" the Hub sends the toggle. Help covers the content area until it finishes. */
 #include "remote_ui.h"
+#include "remote_ui_fixes.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 
@@ -20,7 +22,7 @@
 #define HELP_BTN_H 48
 #define HELP_BTN_W ((FB_WIDTH - 24) / 2)
 
-typedef enum { HELP_OFF, HELP_REQUESTING, HELP_RESENDING, HELP_QUESTION, HELP_DONE } help_state_t;
+typedef enum { HELP_OFF, HELP_FIXES, HELP_REQUESTING, HELP_RESENDING, HELP_QUESTION, HELP_DONE } help_state_t;
 
 static struct {
     help_state_t state;
@@ -35,7 +37,7 @@ static struct {
     bool failed;
 } s_help;
 
-/* ui_help_on_status runs on the RF thread, everything else on the UI thread */
+/* ui_help_on_status and ui_help_on_fix_status run on the RF thread, everything else on the UI thread */
 static pthread_mutex_t s_help_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void set_state(help_state_t st, uint64_t now) {
@@ -57,17 +59,6 @@ bool ui_help_active(void) {
     return active;
 }
 
-void ui_help_start(void) {
-    if (!remote_activity_running()) return;
-    pthread_mutex_lock(&s_help_lock);
-    memset(&s_help, 0, sizeof(s_help));
-    snprintf(s_help.act_id, sizeof(s_help.act_id), "%s", g_active_activity_id);
-    s_help.tries = 1;
-    set_state(HELP_REQUESTING, get_monotonic_ms());
-    rf_send_help_request(s_help.act_id);
-    pthread_mutex_unlock(&s_help_lock);
-}
-
 static void close_locked(void) {
     if (s_help.state == HELP_OFF) return;
     s_help.state = HELP_OFF;
@@ -75,10 +66,50 @@ static void close_locked(void) {
     g_screen_dirty = true;
 }
 
+/* What the list of fixes asks for: the whole Help (picked, or an older Hub), or the way back */
+static void after_fixes(fixes_next_t next, uint64_t now) {
+    if (next == FIXES_CLOSE) close_locked();
+    if (next != FIXES_EVERYTHING) return;
+    s_help.tries = 1;
+    set_state(HELP_REQUESTING, now);
+    rf_send_help_request(s_help.act_id);
+}
+
+void ui_help_start(void) {
+    if (!remote_activity_running()) return;
+    pthread_mutex_lock(&s_help_lock);
+    memset(&s_help, 0, sizeof(s_help));
+    snprintf(s_help.act_id, sizeof(s_help.act_id), "%s", g_active_activity_id);
+    uint64_t now = get_monotonic_ms();
+    if (g_no_screen_mode) {
+        after_fixes(FIXES_EVERYTHING, now); /* nobody would see the list */
+    } else {
+        set_state(HELP_FIXES, now);
+        fixes_open(s_help.act_id, now);
+    }
+    pthread_mutex_unlock(&s_help_lock);
+}
+
+/* RF_MSG_FIX_STATUS from the Hub, on the RF thread */
+void ui_help_on_fix_status(const rf_frame_t *f) {
+    uint64_t now = get_monotonic_ms();
+    pthread_mutex_lock(&s_help_lock);
+    if (s_help.state == HELP_FIXES) after_fixes(fixes_on_status(f->payload, now), now);
+    pthread_mutex_unlock(&s_help_lock);
+}
+
 /* Closes Help and shows the activity screen */
 void ui_help_close(void) {
     pthread_mutex_lock(&s_help_lock);
     close_locked();
+    pthread_mutex_unlock(&s_help_lock);
+}
+
+/* The user looks away: the key that lights the screen again is for the activity, not for the row
+ * selected last, which would send a power toggle once more */
+void ui_help_screen_off(void) {
+    pthread_mutex_lock(&s_help_lock);
+    if (s_help.state == HELP_FIXES) close_locked();
     pthread_mutex_unlock(&s_help_lock);
 }
 
@@ -93,7 +124,7 @@ void ui_help_on_status(const rf_frame_t *f) {
     uint64_t now = get_monotonic_ms();
     const uint8_t *p = f->payload;
     pthread_mutex_lock(&s_help_lock);
-    if (s_help.state == HELP_OFF || s_help.state == HELP_DONE) {
+    if (s_help.state == HELP_OFF || s_help.state == HELP_FIXES || s_help.state == HELP_DONE) {
         pthread_mutex_unlock(&s_help_lock);
         return;
     }
@@ -138,6 +169,15 @@ void ui_help_tick(uint64_t now) {
         g_screen_dirty = true; /* animate the bar */
     }
     switch (s_help.state) {
+        case HELP_FIXES:
+            /* the fixes are for the activity that ran when Help opened */
+            if (strcmp(s_help.act_id, g_active_activity_id) != 0) {
+                s_help.state = HELP_OFF;
+                g_screen_dirty = true;
+            } else {
+                after_fixes(fixes_tick(now), now);
+            }
+            break;
         case HELP_REQUESTING:
             if (age < HELP_RETRY_MS) break;
             if (s_help.tries >= HELP_REQUEST_TRIES) {
@@ -184,6 +224,11 @@ static void draw_button(int x, const char *label, bool sel) {
 
 void render_help(void) {
     pthread_mutex_lock(&s_help_lock);
+    if (s_help.state == HELP_FIXES) {
+        fixes_render();
+        pthread_mutex_unlock(&s_help_lock);
+        return;
+    }
     int y = UI_CONTENT_Y;
     ui_clear_panel();
     fb_draw_text_aa(12, y + 8, tr(STR_HELP), RGB_WHITE, &g_font_title);
@@ -229,11 +274,19 @@ bool ui_help_handle_key(int code) {
     pthread_mutex_lock(&s_help_lock);
     switch (code) {
         case 105: case 106: case 103: case 108: case 78: case 74:  /* D-pad, rocker */
-            if (s_help.state != HELP_QUESTION) handled = false;
-            else s_help.sel = !s_help.sel;
+            if (s_help.state == HELP_FIXES) {
+                uint64_t now = get_monotonic_ms();
+                if (code == 105 || code == 106) fixes_page(code == 106 ? 1 : -1, now);
+                else fixes_move(code == 108 || code == 74 ? 1 : -1, now); /* down, rocker */
+            } else if (s_help.state == HELP_QUESTION) {
+                s_help.sel = !s_help.sel;
+            } else {
+                handled = false;
+            }
             break;
         case 28: case 352: case 148:  /* OK (KEY_ENTER, KEY_OK), KEY_PROG1 */
             if (s_help.state == HELP_QUESTION) answer(s_help.sel == 0);
+            else if (s_help.state == HELP_FIXES) after_fixes(fixes_pick(get_monotonic_ms()), get_monotonic_ms());
             else if (s_help.state == HELP_DONE) close_locked();
             break;
         case 158: case 202: case 174:  /* Back, KEY_PROG3, Exit */
@@ -251,7 +304,10 @@ bool ui_help_handle_key(int code) {
 
 void ui_help_handle_tap(int x, int y) {
     pthread_mutex_lock(&s_help_lock);
-    if (s_help.state == HELP_DONE) {
+    if (s_help.state == HELP_FIXES) {
+        uint64_t now = get_monotonic_ms();
+        after_fixes(fixes_tap(x, y, now), now);
+    } else if (s_help.state == HELP_DONE) {
         close_locked();
     } else if (s_help.state == HELP_QUESTION && y >= HELP_BTN_Y && y < HELP_BTN_Y + HELP_BTN_H) {
         if (x >= 8 && x < 8 + HELP_BTN_W) answer(true);

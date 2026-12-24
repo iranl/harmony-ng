@@ -170,7 +170,7 @@
 
 <!-- Its own box, so the sticky Save bar stays with this form and does not cover the next one. -->
 <div class="form">
-  <SectionLabel label={t('network.wifi_settings')} />
+  <SectionLabel label={t('network.wifi_settings')} id="wifi-label" />
   <div class="fields">
     <div>
       <TextField
@@ -228,6 +228,7 @@
     </Button>
   </div>
   <ApplyActions
+    context="wifi-label"
     {dirty}
     {running}
     problem={firstError && t(firstError)}
@@ -243,8 +244,13 @@
     <ListGroup labelledby="fallbacks-label">
       {#each fallbacks as name (name)}
         <ListRow title={name}>
-          {#snippet trailing()}
-            <Button size="small" variant="tonal" onclick={() => (forgetting = name)}>
+          {#snippet trailing(titleId)}
+            <Button
+              context={titleId}
+              size="small"
+              variant="tonal"
+              onclick={() => (forgetting = name)}
+            >
               {t('network.forget')}
             </Button>
           {/snippet}

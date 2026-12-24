@@ -114,10 +114,11 @@
         title={t(row.service === 'rf' ? 'services.rf' : 'services.bt')}
         subtitle={row.service === 'rf' ? 'hub_rf' : 'hub_btstack'}
       >
-        {#snippet trailing()}
+        {#snippet trailing(titleId)}
           <span class="controls">
             <StatusDot tone={row.tone} label={row.state} />
             <Button
+              context={titleId}
               size="small"
               variant="tonal"
               disabled={busy}

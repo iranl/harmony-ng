@@ -316,6 +316,12 @@ int main(void) {
     CHECK(g_remote_versions[0].caps9 == RF_CAP9_DEVICE_ICONS, "loading the version file reads caps9 back");
     version_report(RF_CAP9_DEVICE_ICONS);
     CHECK(g_config_version == raised, "after that load the same report raises nothing");
+    /* an update to a remote that knows a light's white and colour: the push again, once */
+    version_report(RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR);
+    CHECK(g_config_version == raised + 1, "RF_CAP9_HA_LIGHT_COLOR from an updated remote raises the config version");
+    g_remote_versions[0].config_version = (uint8_t)g_config_version;
+    version_report(RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR);
+    CHECK(g_config_version == raised + 1, "and not again");
 
     static char status[65536];
     rf_build_status_json(status, sizeof(status), 0);

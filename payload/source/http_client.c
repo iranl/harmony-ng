@@ -301,6 +301,7 @@ int http_request(const char *url_in, const http_req *req, http_resp *resp)
         if (redirects > 0) opts.connect_addrs = NULL; /* the caller's addresses are for the first URL */
         net_conn *c = net_conn_open(u.host, u.port, &opts, resp->pin, resp->err, sizeof resp->err);
         if (!c) return -1;
+        resp->sent = 1;
         if (net_conn_write(c, head, hl) != 0 || (body_len && net_conn_write(c, body, body_len) != 0)) {
             snprintf(resp->err, sizeof resp->err, "%s", net_conn_error(c));
             net_conn_close(c);

@@ -224,7 +224,8 @@ void state_watch_notify_config_changed(const char *file) { (void)file; }
 
 /* the state source of one device, set by a scenario ("tv=on") */
 static char s_state_dev[32], s_state_power[8];
-static long long s_state_ms; /* when it said so */
+#define ORCH_STATE_STUB_QUIET
+#include "orch_state_stub.h"
 cJSON *device_state_entries(const char *device_id) {
     cJSON *arr = cJSON_CreateArray();
     if (device_id && s_state_dev[0] && strcmp(device_id, s_state_dev) == 0) {
@@ -234,11 +235,6 @@ cJSON *device_state_entries(const char *device_id) {
         cJSON_AddItemToArray(arr, e);
     }
     return arr;
-}
-int device_state_power(const char *device_id, long long *read_ms, int *link) {
-    *read_ms = s_state_ms;
-    *link = 0;
-    return !s_state_dev[0] || strcmp(device_id, s_state_dev) != 0 ? -1 : strcmp(s_state_power, "on") == 0;
 }
 
 /* ---- what clients and hub_rf see ---- */
@@ -427,7 +423,7 @@ static void run_action(const action_t *a) {
     else if (strcmp(a->op, "state") == 0) {
         snprintf(s_state_dev, sizeof(s_state_dev), "%s", left);
         snprintf(s_state_power, sizeof(s_state_power), "%s", eq + 1);
-        s_state_ms = (long long)s_now_ms;
+        dev_says(left, strcmp(s_state_power, "on") == 0 ? 1 : strcmp(s_state_power, "off") == 0 ? 0 : -1, "");
     } else if (strcmp(a->op, "position") == 0) {
         int status = orch_input_position(left, eq ? eq + 1 : NULL, current);
         TRACE("  -> %d input=%s", status, status == 200 ? current : "");
