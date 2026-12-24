@@ -61,7 +61,7 @@ export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelo
 }
 
 /** What came of a step (docs/API.md 10.9). A newer firmware may send another value. */
-export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'skipped' | 'failed';
+export type ActivityStepResult = 'waiting' | 'sent' | 'acked' | 'verified' | 'skipped' | 'failed';
 
 /**
  * docs/API.md 10.9. A step of an activity switch gives one frame when it ends, and one more for
@@ -85,7 +85,7 @@ export interface ActivityProgressEvent extends HubEventEnvelope {
   failedSteps?: number;
   result?: ActivityStepResult;
   /** The step's criterion, when it names one. */
-  complete?: 'sent' | 'acked' | 'timed';
+  complete?: 'sent' | 'acked' | 'timed' | 'verified';
   reason?: string;
   elapsedMs?: number;
   /** The step waits this long at most for the user's answer. */
@@ -950,8 +950,20 @@ export interface ActivityStep {
   delay?: number;
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
+  /** When the step is over; `verified` waits until the device state shows `verify`. */
+  complete?: 'sent' | 'acked' | 'timed' | 'verified';
+  verify?: StepVerify;
+  /** What a failure does; left out, it is reported and the sequence goes on. */
+  on_fail?: 'retry' | 'ask' | 'abort';
   order?: number;
   [key: string]: unknown;
+}
+
+/** What the device state has to show for a `verified` step (docs/API.md 4.6). */
+export interface StepVerify {
+  condition: 'on' | 'off' | 'link_up' | `input=${string}`;
+  /** 1000 to 120000, 15000 when left out. */
+  timeout_ms?: number;
 }
 
 /**

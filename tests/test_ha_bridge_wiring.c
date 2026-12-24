@@ -39,6 +39,11 @@ void bt_migrate_legacy_state(const char *harmony_dir, bt_migrate_log_fn log_fn) 
 void sanitize_devices_json(cJSON *root) { (void)root; }
 int input_targets_valid(const cJSON *targets) { (void)targets; return 0; }
 int input_index(const cJSON *profile, const char *name) { (void)profile; (void)name; return -1; }
+int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size_t why_sz) {
+    (void)dev; (void)target; (void)why; (void)why_sz;
+    return 0;
+}
+const char *device_inputs_find(const cJSON *dev, const char *name) { (void)dev; (void)name; return NULL; }
 int sanitize_devices_json_changed(cJSON *root) { (void)root; return 0; }
 void sanitize_activities_json(cJSON *root) { (void)root; }
 int sanitize_activities_json_changed(cJSON *root) { (void)root; return 0; }

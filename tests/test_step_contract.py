@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
 How a sequence step completes and what its failure does (docs/API.md 4.2, docs/ACTIVITY_FSM_DESIGN.md
-4 and 6) in hub_daemon_test, with real transports (a web server, a plugin's socket, a fake hub_btstack):
+4, 5.3 and 6) in hub_daemon_test, with real transports (a web server, a plugin's socket, a fake hub_btstack):
 
-  - saves: "complete" and "on_fail" of activity and power steps are stored and answered back; an
-    unknown value, "verified", "acked" on a transport that confirms nothing, and a field on a step
-    that sends nothing are refused with 400 and change nothing; "class" of a command: stored,
-    removed, refused
-  - a config file with "verified" (a later version's) runs it as sent with its delay, and keeps it
+  - saves: "complete", "verify" and "on_fail" of activity and power steps are stored and answered back;
+    an unknown value, "acked" on a transport that confirms nothing, "verified" for something the device's
+    state source cannot show, and a field on a step that sends nothing are refused with 400 and change
+    nothing; "class" of a command: stored, removed, refused
+  - a config file with a "verify" this firmware does not know (a later version's) runs it as sent with
+    its delay, and keeps it
+  - verified: the next step waits for the device state (13.4); a device that is on already, and on its
+    input, gets its discrete commands all the same, and nothing waits
   - acked: the next step waits for the web server's, the plugin's or the Bluetooth host's answer; without
     it a plugin's refusal is counted when it comes, and a plugin that never answers changes nothing
   - retry: a refused command goes out once more, only when its class allows it; no answer is not a
@@ -36,6 +39,7 @@ HTTP_PORT = 9751
 PLUGIN = "contract-plug"
 BOX = "00:11:22:33:44:01"  # test address, not a real device
 IR = "0000 006D 0000 0002 0010 0010 0010 0010"
+ON = {"condition": "on"}
 failed = 0
 
 
@@ -51,8 +55,9 @@ def cmd(device, command, **extra):
 
 
 class Web(BaseHTTPRequestHandler):
-    """/slow answers after 0.6 s, /bad refuses, /bad1 refuses the first time"""
+    """/slow answers after 0.6 s, /bad refuses, /bad1 refuses the first time; then runs after a request"""
     seen = []
+    then = {}
 
     def do_GET(self):
         Web.seen.append((self.path, time.monotonic()))
@@ -62,6 +67,9 @@ class Web(BaseHTTPRequestHandler):
         self.send_response(500 if self.path == "/bad" or (self.path == "/bad1" and n == 1) else 200)
         self.send_header("Content-Length", "0")
         self.end_headers()
+        if self.path in Web.then:
+            wait, fn = Web.then[self.path]
+            threading.Timer(wait, fn).start()
 
     def log_message(self, *a):
         pass
@@ -120,8 +128,16 @@ def config_dir():
         {"id": "64", "name": "TV", "type": "Television", "commands": [
             {"id": "t1", "name": "PowerOn", "raw": IR}, {"id": "t2", "name": "PowerOff", "raw": IR},
             {"id": "t3", "name": "Ok", "raw": IR}]},
+        dict(web, id="65", name="Set", isPowerAlwaysOn=True, stateSource="ha",
+             inputs=[{"name": "HDMI 1", "command": "Aux"}, {"name": "Tuner", "command": "Fm"}], commands=[
+                 {"id": "s1", "name": "PowerOn", "keyCode": "HTTP:", "httpPath": "/on"},
+                 {"id": "s2", "name": "PowerOff", "keyCode": "HTTP:", "httpPath": "/off"},
+                 {"id": "s3", "name": "Aux", "keyCode": "HTTP:", "httpPath": "/aux"},
+                 {"id": "s4", "name": "Fm", "keyCode": "HTTP:", "httpPath": "/fm"}]),
+        {"id": "66", "name": "Link", "type": "BT", "bdaddr": BOX, "isPowerAlwaysOn": True, "stateSource": "bt_link",
+         "commands": [{"name": "Home", "raw": "HID:0C:0223", "class": "wake"}]},
     ]
-    for dev in devices["devices"][-4:]:
+    for dev in devices["devices"][-6:]:
         dev["interDeviceDelay"] = 0  # the send's own gap (500 ms) would hide the waits
     acts = json.load(open(os.path.join(SAMPLE_CONFIG, "activities.json")))
 
@@ -146,6 +162,10 @@ def config_dir():
     act("32", [cmd("61", "Ok"), cmd("61", "Bad", complete="acked", on_fail="abort"), {"type": "Switched"},
                cmd("61", "Slow")])
     act("33", [cmd("61", "Ok"), {"type": "Switched"}, cmd("61", "Slow", complete="acked"), cmd("61", "Bad")])
+    act("40", [cmd("65", "PowerOn", complete="verified", verify=dict(ON, timeout_ms=4000)),
+               cmd("65", "Aux", complete="verified", verify={"condition": "input=HDMI 1", "timeout_ms": 4000}),
+               cmd("61", "Ok")])
+    act("41", [cmd("65", "PowerOn", complete="verified", verify=dict(ON, timeout_ms=2000)), cmd("61", "Ok")])
     act("30", [cmd("61", "Ok", complete="verified", delay=700, on_fail="ask",
                    verify={"condition": "device.61.power == 'on'", "source": "http", "timeout_ms": 5000}),
                cmd("61", "Slow")])
@@ -184,8 +204,22 @@ def saves(hub, cfg):
     check(first.get("complete") == "acked" and first.get("on_fail") == "retry", "a dry run shows them", first)
 
     for step, text in (
-            (cmd("61", "Ok", complete="verified"), "not supported by this firmware yet"),
-            (cmd("61", "Ok", verify={"condition": "x"}), "not supported by this firmware yet"),
+            (cmd("61", "Ok", complete="verified"), "verify must be an object with a condition"),
+            (cmd("61", "Ok", verify=ON), 'verify needs "complete": "verified"'),
+            (cmd("65", "Ok", complete="acked", verify=ON), 'verify needs "complete": "verified"'),
+            (cmd("65", "PowerOn", complete="verified", verify="on"), "verify must be an object"),
+            (cmd("65", "PowerOn", complete="verified", verify={"condition": "x"}), "verify.condition must be"),
+            (cmd("65", "PowerOn", complete="verified", verify={"condition": "input="}), "verify.condition must be"),
+            (cmd("65", "PowerOn", complete="verified", verify=dict(ON, timeout_ms=999)), "1000 to 120000"),
+            (cmd("65", "PowerOn", complete="verified", verify=dict(ON, timeout_ms=120001)), "1000 to 120000"),
+            (cmd("65", "PowerOn", complete="verified", verify=dict(ON, timeout_ms="5000")), "1000 to 120000"),
+            (cmd("61", "Ok", complete="verified", verify=ON), "has no state source"),
+            (cmd("65", "PowerOn", complete="verified", verify={"condition": "link_up"}), "bt_link"),
+            (cmd("66", "Home", complete="verified", verify={"condition": "input=HDMI 1"}), "reports the input"),
+            (cmd("65", "Aux", complete="verified", verify={"condition": "input=hdmi 1"}), "does not have"),
+            (cmd("65", "Aux", complete="verified", verify={"condition": "input=Tuner"}), "another input"),
+            ({"type": "BTCommand", "command": "HID:0C:0223", "complete": "verified", "verify": ON}, "BTCommand"),
+            ({"type": "Delay", "delay": 10, "complete": "verified", "verify": ON}, "Delay"),
             (cmd("61", "Ok", complete="done"), "complete must be"),
             (cmd("61", "Ok", complete=1), "complete must be"),
             (cmd("61", "Ok", on_fail="again"), "on_fail must be"),
@@ -199,6 +233,19 @@ def saves(hub, cfg):
               "refused: %s" % json.dumps(step)[:70], (st, r))
     check(stored(cfg, "activities", "20") == a, "a refused save changes nothing")
 
+    good = [cmd("65", "PowerOn", complete="verified", on_fail="retry", verify=dict(ON, timeout_ms=120000)),
+            cmd("65", "Aux", complete="verified", verify={"condition": "input=HDMI 1"}),
+            cmd("66", "Home", complete="verified", verify={"condition": "link_up", "timeout_ms": 1000}),
+            cmd("99", "PowerOn", complete="verified", verify=ON)]
+    st, r = save(good, [cmd("65", "PowerOff", complete="verified", verify={"condition": "off"})])
+    a = stored(cfg, "activities", "20")
+    check(st == 200 and [s.get("verify") for s in a["startSequence"]] == [s["verify"] for s in good] and
+          a["stopSequence"][0].get("verify") == {"condition": "off"},
+          "verified steps are saved as they are, one of a device that is not there too", (st, r, a))
+    st, plan = hub.http_post("/api/activity", {"activity": "20", "dry_run": True})
+    first = next((s for s in plan.get("steps", []) if s.get("deviceId") == "65"), {})
+    check(first.get("complete") == "verified", "a dry run shows it", first)
+
     tv = {"id": "64", "name": "TV", "type": "Television",
           "powerOnSequence": [cmd("64", "PowerOn", on_fail="retry")],
           "powerOffSequence": [cmd("64", "PowerOff", complete="timed")]}
@@ -209,6 +256,16 @@ def saves(hub, cfg):
     st, r = hub.http_post("/api/device-save", dict(tv, powerOffSequence=[cmd("64", "PowerOff", complete="acked")]))
     check(st == 400 and "powerOffSequence[0]" in str(r) and stored(cfg, "devices", "64") == d,
           "and are refused in the same way", (st, r))
+    seen_off = [cmd("64", "PowerOff", complete="verified", verify={"condition": "off", "timeout_ms": 20000})]
+    st, r = hub.http_post("/api/device-save", dict(tv, powerOffSequence=seen_off))
+    check(st == 400 and "powerOffSequence[0]" in str(r) and "no state source" in str(r),
+          "a verified power step of a device without a state source", (st, r))
+    st, r = hub.http_post("/api/device-save", dict(tv, stateSource="ha", powerOffSequence=seen_off))
+    d = stored(cfg, "devices", "64")
+    check(st == 200 and d["powerOffSequence"] == seen_off, "with one, given in the same save: stored", (st, r, d))
+    st, r = hub.http_post("/api/device-save", dict(tv, stateSource="", powerOffSequence=seen_off))
+    check(st == 400 and "no state source" in str(r) and stored(cfg, "devices", "64") == d,
+          "nor can the source be taken away under it", (st, r))
 
     def cls(value):
         st, r = hub.http_post("/api/command-save", {"deviceId": "64", "commandId": "t3", "name": "Ok", "class": value})
@@ -287,11 +344,65 @@ def runs(hub, cfg, plugin, fake):
     check(t is not None and len(answers) == 2 and t >= 1.5, "Bluetooth: refused, sent again, acknowledged, then the next step",
           (t, answers))
 
+    # verified: the device state says what came of the step
+    seq = [0]
+
+    def says(power, name):
+        """At least 1.1 s apart: the Hub takes one report a second"""
+        seq[0] += 1
+        return hub.http_post("/api/device-state", {
+            "reporter": "ha", "session": 5, "seq": seq[0],
+            "states": [{"device": "65", "available": True, "power": power, "input": name}]})
+
+    check(says("off", None)[0] == 200, "a report")
+    time.sleep(1.1)
+    Web.then = {"/on": (0.3, lambda: says("on", "Tuner")), "/aux": (1.2, lambda: says("on", "HDMI 1"))}
+    ws = hub.ws()
+    ws.recv_json(5)  # snapshot
+    t = run("40")
+    check(t is not None and 1.5 <= t < 4 and paths()[:2] == ["/on", "/aux"],
+          "verified: each next step waits for the state of the one before", (t, paths()))
+    _, frames = ws.wait_for("activity_progress", 5, lambda m: m.get("desc") == "Transition completed")
+
+    def event(frames, name):
+        return [(f.get("result"), f.get("reason")) for f in frames
+                if f.get("type") == "device_command" and f.get("command") == name]
+
+    got = [(f.get("step"), f.get("result"), f.get("complete")) for f in frames
+           if f.get("type") == "activity_progress" and f.get("result")]
+    check(got[:5] == [(1, "waiting", "verified"), (1, "verified", "verified"), (2, "waiting", "verified"),
+                      (2, "verified", "verified"), (3, "sent", None)] or
+          got[:4] == [(1, "waiting", "verified"), (1, "verified", "verified"), (2, "waiting", "verified"),
+                      (2, "verified", "verified")], "their frames", got)
+    check(event(frames, "PowerOn") == [("verified", None)] and event(frames, "Aux") == [("verified", None)],
+          "one event for each command, given when the state is known", frames)
+    # Power Off switched nothing: the device is always on, and has not been told anything since
+    ws.drain()
+    t = run("40")
+    check(t is not None and t < 0.6 and paths()[:3] == ["/on", "/aux", "/ok"],
+          "on, and on that input: both are sent, without a wait for the state", (t, paths()))
+    _, frames = ws.wait_for("activity_progress", 5, lambda m: m.get("desc") == "Transition completed")
+    check(event(frames, "PowerOn") == [("verified", None)] and event(frames, "Aux") == [("verified", None)],
+          "their events say that the state shows it", frames)
+    # a key of a remote switched it off, and the source still shows the old value: it goes out, and fails
+    hub.http_post("/api/ir-send", {"deviceId": "65", "command": "PowerOff"})
+    time.sleep(1.1)
+    says("on", "HDMI 1")
+    Web.then = {"/on": (1.2, lambda: says("off", None))}
+    ws.drain()
+    t = run("41")
+    check(t is not None and 2.0 <= t < 4 and paths()[:1] == ["/on"], "after a key switched it off: sent, up to its timeout", (t, paths()))
+    m, frames = ws.wait_for("activity_progress", 5, lambda m: m.get("desc") == "Transition completed")
+    check(m and m.get("failedSteps") == 1 and event(frames, "PowerOn") == [("failed", "the device state says off")],
+          "the state shows another value: failed", (m, frames))
+    Web.then = {}
+    ws.close()
+
     # a file of a later version
     before = stored(cfg, "activities", "30")
     st, plan = hub.http_post("/api/activity", {"activity": "30", "dry_run": True})
     s = next((x for x in plan.get("steps", []) if x.get("command") == "Ok"), {})
-    check(s.get("complete") == "sent" and s.get("delayMs") == 700, "verified runs as sent with its delay", s)
+    check(s.get("complete") == "sent" and s.get("delayMs") == 700, "a condition it does not know: it runs as sent with its delay", s)
     run("30")
     slow = [t for p, t in Web.seen if p == "/slow"]
     ok = [t for p, t in Web.seen if p == "/ok"]

@@ -120,6 +120,21 @@ describe('withCommand', () => {
     expect(withCommand(step, '4', 'Input')).not.toHaveProperty('value');
   });
 
+  it('keeps a verified step for the same command, and drops its condition for another', () => {
+    const step: ActivityStep = {
+      ...commandStep('3', 'InputHdmi1'),
+      complete: 'verified',
+      verify: { condition: 'input=HDMI 1', timeout_ms: 5000 },
+      on_fail: 'retry',
+    };
+
+    expect(withCommand(step, '3', 'InputHdmi1')).toEqual(step);
+    expect(withCommand(step, '3', 'InputHdmi2')).toEqual({
+      ...commandStep('3', 'InputHdmi2'),
+      on_fail: 'retry',
+    });
+  });
+
   it('turns a raw Bluetooth step into a device command step, and back', () => {
     const raw: ActivityStep = { type: 'BTCommand', deviceId: '4', command: 'HID:KEY_HOME' };
 
