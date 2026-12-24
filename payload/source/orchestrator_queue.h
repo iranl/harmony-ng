@@ -37,6 +37,8 @@ typedef struct {
     uint8_t by_state; /* on or off because the device state says so (the builder sets it): its power
                        * steps stay in the plan and are looked at when their turn comes (the skip table,
                        * 5.3; a discrete power off is always sent, for a state that lags) */
+    uint8_t again;    /* off by a device-power job that has ended, without a toggle: hours can have passed,
+                       * so its discrete power off is sent again (does no harm) */
     uint8_t used;     /* set by the builder: the activity the Hub is in uses the device */
 } orch_warm_t;
 void orch_build_set_warm(orch_warm_t *warm, size_t n);

@@ -580,11 +580,13 @@ static void state_to_hint(const char *dev_id) {
 /* A power-off step (PowerOff, PowerToggle, Power; for a HomeAssistant device by class:
  * cmd_is_power()) of a stop sequence, or of a configured PowerOff activity's start sequence, for a
  * device the Hub switched off: left out, it would send the power off again (a toggle would
- * switch it on). One that only its state says is off keeps the step (skip_rule()). */
+ * switch it on). One that only its state says is off keeps the step (skip_rule()), and so does a discrete
+ * one long after the Hub's own (again). */
 static int is_power_off_of(const orch_step_t *s, const char *dev_id);
 static int cold_power_off_step(const struct ir_inventory *inv, const struct activity_step *st) {
     const orch_warm_t *h = st->device_id[0] ? hint_entry(st->device_id, 1) : NULL;
     if (!h || h->by_state || !cmd_is_power(inv, st->device_id, st->command, 0)) return 0;
+    if (h->again && !cmd_is_power(inv, st->device_id, st->command, 1)) return 0;
     printf("[*] Orch: %s of device %s left out: it is off already\n", st->command,
            st->device_id);
     return 1;
@@ -1358,7 +1360,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                  * never on: not sent (a toggle would switch it on); the link is still closed, as
                  * after a stop sequence's */
                 const orch_warm_t *off = hint_entry(dev_id, 1);
-                if (in_stop_seq || (!dev_on(dev_id, leaving_devs) && !(off && off->by_state))) {
+                if (in_stop_seq || (!dev_on(dev_id, leaving_devs) && !(off && (off->by_state || off->again)))) {
                     if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
                     else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
@@ -1727,6 +1729,7 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             if (after_skip && steps[i].type == STEP_ACT_DELAY) continue;
             after_skip = 0;
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
+            if (step_is_power_toggle(ir_inv, &steps[i]) || macro_toggles(ir_inv, &steps[i])) info->toggles = 1;
             /* which failed step uncounts the device (orch_tick): a power command of this direction */
             steps[i].power_cmd = (uint8_t)step_is_power(ir_inv, &steps[i], on);
             if (steps[i].power_cmd) set_power(ir_inv, &steps[i], dev->id, on ? ORCH_DIR_ON : ORCH_DIR_OFF, 0);
