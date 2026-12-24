@@ -25,6 +25,14 @@ on:
       - '.github/workflows/app-ui.yml'
   workflow_call:
 
+# A new push to a pull request cancels the run of its older head, which nobody reads any more.
+# Runs on main, tags and calls from other workflows are never cancelled: each gets its own group
+# (its run). The group names this file, not github.workflow: a call from another workflow would
+# otherwise share the caller's group.
+concurrency:
+  group: app-ui-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-app-ui:
     name: App UI (Node 22)

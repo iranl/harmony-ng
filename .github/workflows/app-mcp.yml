@@ -19,6 +19,14 @@ on:
       - 'app/core/**'
       - '.github/workflows/app-mcp.yml'
 
+# A new push to a pull request cancels the run of its older head, which nobody reads any more.
+# Runs on main, tags and calls from other workflows are never cancelled: each gets its own group
+# (its run). The group names this file, not github.workflow: a call from another workflow would
+# otherwise share the caller's group.
+concurrency:
+  group: app-mcp-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-mcp:
     name: App MCP (${{ matrix.os }})
@@ -42,6 +50,8 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
+          # only main saves: pull requests read main's caches; their own (1-2 GB each) evicted main's
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: app/mcp
       - name: Check formatting
         run: cargo fmt --check
@@ -66,6 +76,8 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
+          # only main saves: pull requests read main's caches; their own (1-2 GB each) evicted main's
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: app/mcp
       - name: Check the declared MSRV against the lockfile
         run: cargo check --locked --all-targets
