@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
 #include "rf_sleep.h"
+#include "rf_step_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -348,8 +349,10 @@ void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot) {
         is_activity_transitioning() && get_activity_target(act, sizeof(act))) {
         /* The remote keeps its switch screen; a plain reply after this tells it the switch is over */
         rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY_SWITCHING);
+        rf_step_after_switch_answer(slot);
         return;
     }
+    rf_step_before_plain_answer(slot);
     snprintf(act, sizeof(act), "-1");
     get_current_activity(act, sizeof(act));
     rf_send_hub_activity_sync_slot(act, seq, slot, RF_ACT_SYNC_QUERY);
@@ -752,12 +755,14 @@ void *activity_sync_worker(void *arg) {
                     printf("[*] RF activity switch starting: target=%s\n", target);
                     rf_send_hub_activity_sync_state(target, ++g_tx_seq, RF_ACT_SYNC_STARTING);
                 }
+                rf_step_poll(target);
             } else {
                 char cur_act[32] = "-1";
                 get_current_activity(cur_act, sizeof(cur_act));
                 /* Also after a switch that ended on the same activity: it closes the remotes'
                    switch screen */
                 if (started[0] || strcmp(cur_act, last_act) != 0) {
+                    if (started[0]) rf_step_end();
                     started[0] = '\0';
                     snprintf(last_act, sizeof(last_act), "%s", cur_act);
                     rf_send_hub_activity_sync_state(cur_act, ++g_tx_seq, RF_ACT_SYNC_COMPLETE);
