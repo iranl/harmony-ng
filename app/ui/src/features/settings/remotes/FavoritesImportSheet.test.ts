@@ -124,7 +124,7 @@ describe('FavoritesImportSheet', () => {
         devices: [lamp],
         deviceId: '8',
         current: 0,
-        http,
+        http: http as unknown as HubHttpClient,
         onimport: vi.fn(),
         onclose: vi.fn(),
       },

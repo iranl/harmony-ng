@@ -5,7 +5,7 @@
   import SelectField from '../../../lib/components/SelectField.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { customIconFile, customIconName } from '../../../lib/icons/custom-icon';
   import {
     listCatalogCountries,
@@ -129,7 +129,7 @@
     return found;
   });
 
-  const PROBLEMS: Record<ChannelProblem, string> = {
+  const PROBLEMS: Record<ChannelProblem, MessageKey> = {
     no_number: 'favorites_import.no_number',
     too_long: 'favorites_import.too_long',
     duplicate: 'favorites_import.duplicate',
