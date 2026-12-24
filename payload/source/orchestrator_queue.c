@@ -1443,6 +1443,22 @@ int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s
     return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
 }
 
+/* A power on that is a macro with a power toggle in it (PowerToggle, a wait, an input): not a discrete
+ * one, to a device that is on it is the toggle */
+static int macro_toggles(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    cJSON *cmd = hw_device_command_copy_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                            s->command_name[0] ? s->command_name : NULL,
+                                            s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL);
+    int n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS), found = 0;
+    cJSON_Delete(cmd);
+    for (int k = 0; k < n && !found; k++)
+        found = !ms[k].is_delay && ms[k].command[0] && cmd_is_power(inv, s->device_id, ms[k].command, 1) &&
+                cmd_is_power(inv, s->device_id, ms[k].command, 0);
+    return found;
+}
+
 /* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
 static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
                                   orch_step_t *steps, size_t max, size_t *count_out,
@@ -1480,7 +1496,8 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && step_is_power_toggle(ir_inv, &steps[i])) {
+            if (matches && (step_is_power_toggle(ir_inv, &steps[i]) ||
+                            (on && step_is_power(ir_inv, &steps[i], 1) && macro_toggles(ir_inv, &steps[i])))) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 after_skip = 1;
                 continue;

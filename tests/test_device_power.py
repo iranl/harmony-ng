@@ -634,6 +634,16 @@ def rules_devices(probe_port):
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "Input", "raw": PRONTO, "port": 7},
                       {"name": "PowerOn", "transport": "macro",
                        "macroSteps": [{"command": "PowerToggle"}, {"type": "delay", "delay": 800}, {"command": "Input"}]}]},
+        # the same with a state source and a warm-up
+        {"id": "36", "name": "Mac2", "type": "MediaPlayer", "powerOnDelay": 400, "stateSource": "probe", "stateProbe": probe,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "Input", "raw": PRONTO, "port": 7},
+                      {"name": "PowerOn", "transport": "macro",
+                       "macroSteps": [{"command": "PowerToggle"}, {"type": "delay", "delay": 800}, {"command": "Input"}]}]},
+        # a toggle, a wait and a discrete PowerOn in its sequence
+        {"id": "37", "name": "Both", "type": "MediaPlayer", "powerOnDelay": 400, "stateSource": "probe", "stateProbe": probe,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "PowerOn", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "37", "command": "PowerToggle"}, {"type": "Delay", "delay": 900},
+                             {"type": "Command", "deviceId": "37", "command": "PowerOn"}]},
         # discrete commands with a Home Assistant state, and with an assumed one
         {"id": "29", "name": "HaBox", "type": "MediaPlayer", "powerOnDelay": 400, "stateSource": "ha",
          "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
@@ -878,6 +888,11 @@ def rules_checks():
             check(st == 200 and descs(r) == ["Power on Amp2: InputCd"] and r.get("durationMs") == 250 and
                   r.get("reason") == "already_on", "a toggle left out takes the Delay after it with it", r)
 
+            check(wait_power(hub, "37", "on"), "the probe says on")
+            st, r = power(hub, "37", "on", dry=True)
+            check(descs(r) == ["Power on Both: PowerOn"] and r.get("reason") == "already_on" and r.get("durationMs") == 250,
+                  "a toggle and a PowerOn in one sequence: the toggle and its Delay are left out, the PowerOn is not", r)
+
             print("[-] power sequences longer than the queue")
             st, r = power(hub, "24", "on", dry=True)
             d2 = descs(r) or []
@@ -901,6 +916,11 @@ def rules_checks():
             n_after = log_since(log_path, mark).count("IR Keycode simulated")
             check(n_end == 2 and n_after == 2, "the macro's toggle and input both go out before the job ends",
                   [n_end, n_after, time.time() - t_end])
+
+            check(wait_power(hub, "36", "on"), "the probe of the other one says on")
+            st, r = power(hub, "36", "on", dry=True)
+            check(descs(r) == [] and r.get("reason") == "already_on",
+                  "a macro PowerOn with a toggle in it is left out as a toggle is: it would switch the device off", r)
 
             print("[-] /ir/device-power is a name of device-save, not of this route")
             st, r = hub.http_post("/ir/device-power", {"id": "7", "powerOnDelay": 600})

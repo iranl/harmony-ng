@@ -2426,7 +2426,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
       class as above, unless the switch powers the device off first; the start sequence of a
       configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
       when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
-      before the start sequence;
+      before the start sequence. Not so a device whose warm-up the job left out (`already_on`): its
+      state can be late, so the switch handles it as if there had been no job (4.6b);
     - a device powered off: its power off is not sent again (neither the switch's own power steps
       for it, nor the power steps of the stop sequence or of a configured PowerOff activity's
       start sequence); its Bluetooth link is still closed. An activity that uses it powers it on,
@@ -2486,8 +2487,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   the warm-up comes after the last one. The rule above looks at the macro's own name, not at the
   commands inside it: a macro named `PowerToggle` is left out when the state shows the result, but
   a macro under another name in a power sequence is sent whatever the state says, a toggle inside
-  it included. When a command of a power macro cannot be sent, the job does not count its device
-  as powered.
+  it included. One exception: on a power on, a macro named `PowerOn` with a power toggle in it is left
+  out as a toggle is, since it would switch a device that is on off. When a command of a power macro
+  cannot be sent, the job does not count its device as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -2883,6 +2885,7 @@ after the start sent a toggle, the state can still be the old one, and Help asks
   `devices` has one entry per device with a power-on step, in step order: the command of its
   first power-on step, `power` (`on`, `off`, `unknown`, or `null` for a device without a state
   source; `unknown` also for a state that does not count, 4.6b) and `action` (`sent`, `skipped`, `ask`) from the table above.
+  A discrete power on later in the same sequence goes out also after a `skipped` toggle.
   `toggleDevices` keeps its meaning: the devices with `action` `ask`.
   With `dry_run`, nothing is sent and `preview` holds the steps that would be sent (the plan
   object of 4.3); a dry run does not need the activity to be running.

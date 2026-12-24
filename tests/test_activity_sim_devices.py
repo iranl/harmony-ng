@@ -594,6 +594,19 @@ def test_late_state(room):
     check(wait_for(lambda: tv.input == "HDMI 2", 6), "it goes out again all the same", tv.received)
     room.go(OFF)
 
+    print("[-] the same, and a power request comes right before the start")
+    tv.warm_up_s = 1.0
+    off_unseen(room, tv)
+    st, r = room.hub.http_post("/api/device-power", {"device": tv.id, "power": "on"})
+    check(st == 200 and (r.get("state"), r.get("reason")) == ("started", "already_on"), "its power on goes out", (st, r))
+    room.request(GAME)
+    check(wait_for(lambda: ("InputHdmi2", "ignored") in tv.received), "the start takes it over; its input command is lost",
+          tv.received)
+    tv.show_delay_s = 0.0
+    tv.show_state()
+    check(wait_for(lambda: tv.input == "HDMI 2", 6), "it goes out again", tv.received)
+    room.go(OFF)
+
 
 def off_unseen(room, tv):
     """The TV is off, switched off by hand, and its source still says on"""

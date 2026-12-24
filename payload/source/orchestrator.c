@@ -178,6 +178,8 @@ static uint64_t g_job_prev_ready;
  * ended on the way (g_left_act). learned: found out after the plan that runs was built, by a refusal
  * (power_undo()) or a Help answer: a toggle of that plan can be one too many (toggle_left_out()).
  * by_state: known from the device state alone, no command of the Hub made it so (orch_warm_t).
+ * job_state: a device-power job left out its warm-up because the state said on, which can be late: a
+ * switch does not take that for granted (warm_hint()).
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
@@ -187,6 +189,7 @@ static struct {
     uint8_t link;
     uint8_t learned;
     uint8_t by_state;
+    uint8_t job_state;
 } g_warm[ORCH_WARM_MAX];
 static size_t g_warm_n;
 /* The Hub's last power command to each device: when it went out (CLOCK_MONOTONIC). Kept across
@@ -3321,6 +3324,7 @@ static int warm_set(const char *id, int on, uint64_t ready_ms) {
     g_warm[i].ready_ms = ready_ms;
     g_warm[i].learned = 0;
     g_warm[i].by_state = 0;
+    g_warm[i].job_state = 0;
     return i;
 }
 
@@ -3452,12 +3456,14 @@ static void job_warm_exact(void) {
     warm_set(g_device_job, 1, ready);
 }
 
-/* The devices known to be on, with the rest of their warm-up, or off, for the builder. Queue lock
- * held. */
+/* The devices known to be on, with the rest of their warm-up, or off, for the builder. Not one that a
+ * device-power job took for on by its state: the switch looks at the state itself, sends its power on
+ * again (it does no harm) and, when the state was late, its input too (early_look()). Queue lock held. */
 static size_t warm_hint(orch_warm_t *hint) {
     uint64_t now = get_now_ms();
     size_t n = 0;
-    for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++, n++) {
+    for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++) {
+        if (g_warm[i].on && g_warm[i].job_state) continue;
         memset(&hint[n], 0, sizeof(hint[n]));
         snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
         hint[n].seq = g_warm[i].seq;
@@ -3466,6 +3472,7 @@ static size_t warm_hint(orch_warm_t *hint) {
         hint[n].by_state = g_warm[i].by_state;
         /* off with a ready_ms that has passed: its second power off has not gone out, it is due now */
         hint[n].rest_ms = g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : !g_warm[i].on && g_warm[i].ready_ms;
+        n++;
     }
     return n;
 }
@@ -3647,8 +3654,10 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
              * power steps: a job that only closes the Bluetooth link (an always-on device) does
              * not count it as off, and a switch still sends its power off. */
             if (info->power_steps > 0) power_known(device_id); /* whatever becomes of the commands before it */
-            if (info->power_steps > 0)
-                warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
+            if (info->power_steps > 0) {
+                pi = warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
+                if (pi >= 0) g_warm[pi].job_state = strcmp(info->reason, "already_on") == 0;
+            }
             if (on && info->warmup_ms) {
                 g_job_warm_idx = own_steps - 1;
                 g_job_warm_ms = info->warmup_ms;
