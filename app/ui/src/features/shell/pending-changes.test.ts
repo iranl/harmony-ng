@@ -50,14 +50,23 @@ describe('pendingChanges', () => {
     });
   });
 
-  it('names many settings in the full list only, and one without a label as the settings', () => {
+  it('names many settings in the full list only', () => {
     expect(pendingChanges(status([settings('brightness', 'theme', 'language')]))).toEqual({
       summary: 'Remote settings (Slot 2)',
       all: ['Brightness, Theme, Language (Slot 2)'],
     });
-    expect(pendingChanges(status([settings('usbEth')]))).toEqual({
-      summary: 'Remote settings (Slot 2)',
+  });
+
+  it('says so when a changed setting has no label', () => {
+    const summary = (...fields: string[]) => pendingChanges(status([settings(...fields)]));
+    expect(summary('usbEth')).toEqual({ summary: 'Remote settings (Slot 2)', all: [] });
+    expect(summary('usbEth', 'brightness')).toEqual({
+      summary: 'Brightness, other settings (Slot 2)',
       all: [],
+    });
+    expect(summary('brightness', 'usbEth', 'navToggleKey')).toEqual({
+      summary: 'Remote settings (Slot 2)',
+      all: ['Brightness, other settings (Slot 2)'],
     });
   });
 
@@ -68,6 +77,20 @@ describe('pendingChanges', () => {
       all: ['TV changed', '5 more changes'],
     });
     expect(pendingChanges(status([later]))).toBeNull();
+  });
+
+  it('counts an action it does not know, and a thing without a name goes by its id', () => {
+    const unnamed: RfPendingChange = {
+      kind: 'activity',
+      action: 'removed',
+      id: '38290111',
+      name: '',
+    };
+    expect(pendingChanges(status([device('TV', 'moved'), unnamed]))).toEqual({
+      summary: '38290111 activity removed · 1 more change',
+      all: ['38290111 activity removed', '1 more change'],
+    });
+    expect(pendingChanges(status([{ kind: 'device', action: 'changed' }]))).toBeNull();
   });
 
   it('is null without a list: an older Hub, or nothing a remote would notice', () => {

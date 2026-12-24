@@ -28,18 +28,28 @@ const SETTINGS: Partial<Record<string, MessageKey>> = {
   keyAckEnabled: 'remotes.key_ack_label',
 };
 
-/** The change in words, with every setting that has a label when `full`; '' for an unknown kind. */
-function changeText({ kind, action, name, slot, fields = [] }: RfPendingChange, full: boolean) {
+/** What can happen to a device or an activity: the ends of their texts' keys. */
+const ACTIONS = ['added', 'changed', 'removed'] as const;
+
+/** The change in words, with every setting that has a label when `full`; '' for an unknown kind or
+ *  action, and for a device or an activity without a name and an id. */
+function changeText(change: RfPendingChange, full: boolean) {
+  const { kind, slot, fields = [] } = change;
   switch (kind) {
     case 'device':
     case 'ha_device':
-      return t(`rf.pending_device_${action}`, { name: name ?? '' });
-    case 'activity':
-      return t(`rf.pending_activity_${action}`, { name: name ?? '' });
+    case 'activity': {
+      const action = ACTIONS.find((known) => known === change.action);
+      const name = change.name || change.id;
+      if (!action || !name) return '';
+      const thing = kind === 'activity' ? 'activity' : 'device';
+      return t(`rf.pending_${thing}_${action}`, { name });
+    }
     case 'remote_buttons':
     case 'remote_settings': {
       const labels = fields.flatMap((field) => SETTINGS[field] ?? []);
-      const named = labels.length > 0 && (full || labels.length <= SHOWN_SETTINGS);
+      const named = labels.length > 0 && (full || fields.length <= SHOWN_SETTINGS);
+      if (labels.length < fields.length) labels.push('rf.pending_other_settings');
       const what = kind === 'remote_buttons' ? 'screen.remote_buttons' : 'screen.remote_settings';
       return `${named ? labels.map((key) => t(key)).join(', ') : t(what)} (${t('rf.slot', { slot: slot ?? 0 })})`;
     }

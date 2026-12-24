@@ -1621,6 +1621,7 @@ const fr: Catalog = {
     pending_activity_added: 'Activité {name} ajoutée',
     pending_activity_changed: 'Activité {name} modifiée',
     pending_activity_removed: 'Activité {name} supprimée',
+    pending_other_settings: 'autres réglages',
     pending_more: { one: '{count} autre modification', other: '{count} autres modifications' },
   },
   remote_settings: {

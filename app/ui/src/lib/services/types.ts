@@ -372,7 +372,8 @@ export interface RfSlot {
 export interface RfPendingChange {
   /** `device`, `ha_device`, `activity`, `remote_settings`, `remote_buttons`, or one yet to come. */
   kind: string;
-  action: 'added' | 'changed' | 'removed';
+  /** `added`, `changed`, `removed`, or one yet to come. */
+  action: string;
   /** A device or an activity. */
   id?: string;
   name?: string;

@@ -1583,6 +1583,7 @@ const en = {
     pending_activity_added: '{name} activity added',
     pending_activity_changed: '{name} activity changed',
     pending_activity_removed: '{name} activity removed',
+    pending_other_settings: 'other settings',
     pending_more: { one: '{count} more change', other: '{count} more changes' },
   },
   remote_settings: {

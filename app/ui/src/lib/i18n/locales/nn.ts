@@ -1602,6 +1602,7 @@ const nn: Catalog = {
     pending_activity_added: 'Aktiviteten {name} lagd til',
     pending_activity_changed: 'Aktiviteten {name} endra',
     pending_activity_removed: 'Aktiviteten {name} fjerna',
+    pending_other_settings: 'andre innstillingar',
     pending_more: { one: '{count} endring til', other: '{count} endringar til' },
   },
   remote_settings: {

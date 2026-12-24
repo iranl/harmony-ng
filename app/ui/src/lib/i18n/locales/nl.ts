@@ -1614,6 +1614,7 @@ const nl: Catalog = {
     pending_activity_added: 'Activiteit {name} toegevoegd',
     pending_activity_changed: 'Activiteit {name} gewijzigd',
     pending_activity_removed: 'Activiteit {name} verwijderd',
+    pending_other_settings: 'andere instellingen',
     pending_more: { one: 'nog {count} wijziging', other: 'nog {count} wijzigingen' },
   },
   remote_settings: {

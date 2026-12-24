@@ -1601,6 +1601,7 @@ const es: Catalog = {
     pending_activity_added: 'Actividad {name} añadida',
     pending_activity_changed: 'Actividad {name} modificada',
     pending_activity_removed: 'Actividad {name} eliminada',
+    pending_other_settings: 'otros ajustes',
     pending_more: { one: '{count} cambio más', other: '{count} cambios más' },
   },
   remote_settings: {

@@ -1604,6 +1604,7 @@ const it: Catalog = {
     pending_activity_added: 'Attività {name} aggiunta',
     pending_activity_changed: 'Attività {name} modificata',
     pending_activity_removed: 'Attività {name} rimossa',
+    pending_other_settings: 'altre impostazioni',
     pending_more: { one: '{count} altra modifica', other: '{count} altre modifiche' },
   },
   remote_settings: {
