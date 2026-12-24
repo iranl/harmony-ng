@@ -45,9 +45,9 @@ STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 # sources in the same build folder (WORK, STAGE) are then the same bytes, and install_kernel6.py /
 # deploy_hub.py (which compare the Hub's partitions with these images) write nothing when only the
 # build time would differ. Not reached: the same bytes from another folder or compiler (the vDSO's
-# debug information and the modules hold the folder; the kernel banner the compiler version), and
-# for the root image another build day (payload/bin/hub_util holds its build day,
-# build/compile_all.sh HUB_BUILD_DATE_UTC).
+# debug information and the modules hold the folder; the kernel banner the compiler version). The
+# root image also holds hub_util, whose build day comes from the same commits (build/compile_all.sh
+# UTIL_DATE).
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
     SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
         build/build_rootfs6.sh payload/scripts/update.sh 2>/dev/null || true)"

@@ -66,6 +66,15 @@ drop() {
   rm -rf "$PREV" 2>/dev/null
 }
 
+# icons_back: the icon archive that update.sh left in RAM for the end of the trial goes back on flash,
+# now that what was kept made room. A restart of the Hub has lost it.
+icons_back() {
+  [ -f /tmp/ota_icons.tar.gz ] || return 0
+  # (an update.sh that does not know the command would start an update)
+  grep -q '^  icons-back)' /data/harmony/update.sh 2>/dev/null || return 0
+  sh /data/harmony/update.sh icons-back >> "$LOG" 2>&1 < /dev/null
+}
+
 # --- the services ---
 
 # up NAME: prints the pid of the installed program NAME when it runs and answers (hub_btstack only
@@ -367,6 +376,7 @@ watch() {
       [ $((_now - _good)) -ge "$GOOD" ] && ! updating || continue
       say "v$(cat "$PREV/version") works"
       drop
+      icons_back
     else
       _good=$_now
       _seen=$_pids
@@ -496,6 +506,7 @@ go_back() {
   printf 'version=%s\nto=%s\nreason=%s\n' "$_bad" "$_to" "$(cat "$PREV/back")" > "$ROLLED_BACK.new" &&
     mv -f "$ROLLED_BACK.new" "$ROLLED_BACK"
   drop
+  icons_back
   flush
   say "v$_to is back"
 }

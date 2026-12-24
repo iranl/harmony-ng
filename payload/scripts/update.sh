@@ -768,6 +768,13 @@ plugins_back() {
   return 0
 }
 
+# icons_back_or_gone: the last try. What does not fit now is gone, and the log says so.
+icons_back_or_gone() {
+  icons_back && return 0
+  icons_gone_note
+  rm -f "$ICON_RAM" "$ICON_RAM.link" 2>/dev/null
+}
+
 # prune_www: the web UI files no page loads (bundles of earlier versions: each install brings new
 # hashed names, and build/deploy_hub.py and earlier releases left the old ones). Kept: what
 # index.html names, and what the bundles it names name (their lazy chunks, the wasm). Not when
@@ -1721,14 +1728,19 @@ flash_holds() {
 }
 
 # kernel6_same: 0 when the flash holds the release's kernel and root file system already, so there is
-# nothing to download, stage or write (most releases carry the image of the one before). Not while
+# nothing to download, stage or write. A release carries the image of the one before when neither the
+# system's sources nor this script changed (build/build_rootfs6.sh). Not while
 # another root file system or staged programs wait for the next boot (the whole path replaces them),
 # nor after a kernel write that did not end.
 kernel6_same() {
   [ ! -e /cache/kernel6/rootfs.sqfs ] && [ ! -e /tmp/harmony_kernel_incomplete ] || return 1
   [ ! -d "$STAGE_DIR" ] && [ ! -d "$STAGE_DIR.old" ] || return 1
   grep -q '^overlay / overlay' /proc/mounts 2>/dev/null || return 1
-  flash_holds kernel6/harmony-hub-flash.uImage kernel kernel2 &&
+  # (a layout with one kernel partition has no kernel2)
+  _ks_k2=""
+  grep -q '"kernel2"' /proc/mtd 2>/dev/null && _ks_k2=kernel2
+  # shellcheck disable=SC2086
+  flash_holds kernel6/harmony-hub-flash.uImage kernel $_ks_k2 &&
     flash_holds kernel6/harmony-hub-rootfs.sqfs root
 }
 
@@ -2140,6 +2152,10 @@ apply_exit() {
   if [ "$1" != 0 ]; then
     [ -e /tmp/harmony_kernel_step ] && return 0
     plugins_back
+    # before the failure is recorded: from then on another update may start, and the Hub looks as if
+    # it may be unplugged. What does not fit yet comes later (apply_locked)
+    rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
+    icons_back undo
     led_restore
     echo "[-] The software update ended with exit code $1."
     set_update_state failed
@@ -2603,15 +2619,19 @@ do_apply() {
   wait_activity_switch
   # Plugin programs moved to RAM go back with the services stopped: until the old programs exit,
   # the flash they took is not free again (the new ones were written beside them)
-  # The icon archive last. It cannot go back beside a new root file system that waits for the
-  # restart when both do not fit, and the restart then loses the copy in RAM.
-  if [ -f "$PLUGIN_MARK" ] || [ -f "$ICON_RAM" ]; then
+  # The icon archive last. During a trial the old programs stay on flash also once they stopped
+  # (keep_previous): without a reboot the copy in RAM waits for its end (update_trial.sh). A reboot
+  # loses the copy, so it goes back now or not at all.
+  _da_trial=0
+  [ -f "$TRIAL_PREV/list" ] && _da_trial=1
+  if [ -f "$PLUGIN_MARK" ] || { [ -f "$ICON_RAM" ] && [ $_da_trial = 0 ]; }; then
     [ -x /data/harmony/init.sh ] && /data/harmony/init.sh stop >/dev/null 2>&1 </dev/null
     plugins_back
-    if ! icons_back; then
-      icons_gone_note
-      rm -f "$ICON_RAM" "$ICON_RAM.link" 2>/dev/null
-    fi
+  fi
+  if [ $_da_trial = 1 ] && [ "$K6_REBOOT" != 1 ]; then
+    [ -f "$ICON_RAM" ] && echo "[*] The icon archive goes back on flash once this version has proved to work."
+  else
+    icons_back_or_gone
   fi
   # As build/deploy_hub.py: restarting the services loads the new files, no reboot needed (an
   # update has no kernel modules; a new rcS.local and the network boot itself wait for the next
@@ -2622,6 +2642,8 @@ do_apply() {
     echo "[+] Update to v${NEW_VER} applied successfully. Restarting Hub services..."
     rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
     restart_services
+    # (a trial that could not begin, for want of room for the settings, does not end either)
+    [ -f "$TRIAL_PREV/list" ] || icons_back_or_gone
     return 0
   fi
   echo "[+] Update to v${NEW_VER} applied successfully. Initiating safe Hub reboot..."
@@ -3637,6 +3659,10 @@ case "$CMD" in
     _rc=$?
     rm -rf "$APPLY_LOCK" 2>/dev/null
     exit $_rc
+    ;;
+  icons-back)
+    # the end of a trial (update_trial.sh). An update that runs puts the archive back itself
+    [ -d "$APPLY_LOCK" ] || icons_back_or_gone
     ;;
   elite|remote)
     do_remote_ota "$SLOT_ARG"
