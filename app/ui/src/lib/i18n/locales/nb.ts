@@ -593,6 +593,8 @@ const nb: Catalog = {
       'Ctrl, Shift, Alt og Win brukes med en tastaturtast: bokstav, siffer, F-tast, pil eller navngitt tast.',
     bt_modifiers_none:
       'Denne koden tar ingen modifikatortaster: medietaster, PS3-taster og tastaturkoder uten tastenavn sendes som de er.',
+    bt_modifiers_ps3: 'Verten er en PlayStation 3: den får ikke Ctrl, Shift, Alt eller Win.',
+    bt_modifiers_media: 'Verten har ingen tastaturside: den får ikke Ctrl, Shift, Alt eller Win.',
     new_macro: 'Ny sekvens',
     edit_macro: 'Rediger sekvens',
     remove: 'Slett',

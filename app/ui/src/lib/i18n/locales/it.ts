@@ -597,6 +597,8 @@ const it: Catalog = {
       'Ctrl, Maiusc, Alt e Win vanno con un tasto della tastiera: lettera, cifra, tasto F, freccia o tasto con nome.',
     bt_modifiers_none:
       'Questo codice non accetta modificatori: tasti multimediali, tasti PS3 e codici tastiera senza nome del tasto partono così come sono.',
+    bt_modifiers_ps3: 'L’host è una PlayStation 3: non riceve Ctrl, Maiusc, Alt o Win.',
+    bt_modifiers_media: 'L’host non ha la pagina tastiera: non riceve Ctrl, Maiusc, Alt o Win.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     remove: 'Elimina',

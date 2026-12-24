@@ -1429,7 +1429,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     char bdaddr[32] = {0};
 
     cJSON *j_type = cJSON_GetObjectItemCaseSensitive(target_dev, "type");
-    if (j_type && cJSON_IsString(j_type) && (strcasecmp(j_type->valuestring, "BT") == 0 || strcasestr(j_type->valuestring, "bluetooth"))) {
+    /* BT, BTHID and "...Bluetooth...": the types the app and docs/API.md count as Bluetooth */
+    if (j_type && cJSON_IsString(j_type) &&
+        (strcasecmp(j_type->valuestring, "BT") == 0 || strcasecmp(j_type->valuestring, "BTHID") == 0 ||
+         strcasestr(j_type->valuestring, "bluetooth"))) {
         is_bt = 1;
     }
 

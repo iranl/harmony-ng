@@ -250,6 +250,18 @@ describe('CommandEditor', () => {
     expect(within(dialog('OK')).queryByRole('button', { name: 'Ctrl' })).toBeNull();
   });
 
+  it('offers no modifiers for Connect of the Bluetooth link, nor to a host without the keyboard page', async () => {
+    const { view } = renderEditor(connect);
+    expect(within(dialog('Connect')).queryByRole('button', { name: 'Ctrl' })).toBeNull();
+    view.unmount();
+    // AA:BB:CC:DD:EE:01 has the media page only (btStatusFixture)
+    const find: DeviceCommand = { id: 'c_9', name: 'Find', transport: 'bt', raw: 'HID:07:0009' };
+    renderEditor(find, { ...livingTv, bdaddr: 'AA:BB:CC:DD:EE:01', commands: [find] });
+    const sheet = within(dialog('Find'));
+    expect(sheet.getByRole('button', { name: 'Ctrl' })).toBeDisabled();
+    expect(sheet.getByText(/The host has no keyboard page/)).toBeInTheDocument();
+  });
+
   it('saves a command whose name another one already has, when the name is left as it is', async () => {
     const twin: DeviceCommand = { id: 'c_7', name: 'Mute', keyCode: PRONTO, raw: PRONTO };
     const { post } = renderEditor(twin, { ...bedroomTv, commands: [mute, ok, twin] });

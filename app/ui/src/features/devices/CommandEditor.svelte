@@ -16,7 +16,7 @@
   import BtModifierChips from './BtModifierChips.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp, appInventory } from '../../lib/services/app-hub';
-  import { btHostState, sendBtKey, type BtHub } from '../../lib/services/bluetooth';
+  import { btHostKeys, btHostState, sendBtKey, type BtHub } from '../../lib/services/bluetooth';
   import { deleteCommand, saveCommand } from '../../lib/services/commands';
   import { sendDeviceCommand, sendIrCode } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
@@ -394,7 +394,11 @@
     {#if transport === 'bluetooth' && !sendsByCode(device) && !locked && !form.code
         .trim()
         .startsWith('BT:SCRIPT:')}
-      <BtModifierChips code={form.code} onchange={(next) => (form.code = next)} />
+      <BtModifierChips
+        code={form.code}
+        hostKeys={btHostKeys((hub ?? getHub()).btStatus, deviceHost(device))}
+        onchange={(next) => (form.code = next)}
+      />
     {/if}
   {/if}
   {#if netTransport === 'http'}

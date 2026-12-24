@@ -1,16 +1,26 @@
 import { t } from '../../lib/i18n/index.svelte';
-import { BT_MODIFIERS, MODIFIER_LABELS, type BtModifier } from '../remote/bt-keys';
+import {
+  BT_MODIFIERS,
+  KEYBOARD_ROWS,
+  keyLabel,
+  MODIFIER_LABELS,
+  NAV_KEYS,
+  withModifiers,
+  type BtKey,
+  type BtModifier,
+} from '../remote/bt-keys';
 
 /**
  * Ctrl, Shift, Alt and Win on a saved Bluetooth command (docs/BLUETOOTH_HID_CODES.md, Built-in Key
  * Names): the Hub reads them in front of a keyboard key name, `ctrl+shift+t`, and sends them with
  * the key (payload/source/hub_btstack/bt_hid.c, `send_host_named_key`). A `HID:07:<usage>` code
- * goes out without modifiers, so a chord turns it into the key's name; a consumer (media) key, a
- * PS3 key or a script takes none.
+ * (or Logitech's `G:HID 16 Bit:()(07000017)():1`) goes out without modifiers, so a chord turns it
+ * into the key's name; a consumer (media) key, a PS3 key or a script takes none. A single capital
+ * letter goes out with Shift.
  */
 
-/** The keyboard usages (page 07) the Hub has a name for, with that name. */
-const USAGE_NAMES: ReadonlyMap<number, string> = new Map<number, string>([
+/** The keyboard usages (page 07) the Hub has a name for, with that name (exported for the tests). */
+export const USAGE_NAMES: ReadonlyMap<number, string> = new Map<number, string>([
   ...Array.from({ length: 26 }, (_, i) => [0x04 + i, String.fromCharCode(0x61 + i)] as const),
   ...Array.from({ length: 9 }, (_, i) => [0x1e + i, String(i + 1)] as const),
   [0x27, '0'],
@@ -44,8 +54,11 @@ const USAGE_NAMES: ReadonlyMap<number, string> = new Map<number, string>([
   [0x52, 'up'],
 ]);
 
-/** Names of keyboard keys the Hub sends with modifiers, besides those of {@link USAGE_NAMES}. */
-const OTHER_NAMES = [
+/**
+ * Names of keyboard keys the Hub sends with modifiers, besides those of {@link USAGE_NAMES}
+ * (exported for the tests).
+ */
+export const OTHER_NAMES = [
   'esc',
   'select',
   'ok',
@@ -75,10 +88,25 @@ export interface BtChord {
   readonly key: string | null;
 }
 
-/** The key name of a `HID:07:<usage>` code the Hub has a name for, else null. */
+/** The usage page and usage of Logitech's `G:HID` form: its first bracket of six or more hex digits. */
+function logitechUsage(code: string): [number, number] | null {
+  if (!/^G:HID/i.test(code)) return null;
+  for (const [, inner] of code.matchAll(/\(([^()]*)\)/g)) {
+    if (/^[0-9a-f]{6,}$/i.test(inner!)) {
+      const value = parseInt(inner!, 16);
+      const high = Math.floor(value / 0x1000000) & 0xff;
+      return [high || Math.floor(value / 0x10000) & 0xff, value & 0xffff];
+    }
+  }
+  return null;
+}
+
+/** The key name of a keyboard HID code (page 07) the Hub has a name for, else null. */
 function usageName(code: string): string | null {
   const match = /^HID:0?7:([0-9a-f]{1,4})$/i.exec(code);
-  return match ? (USAGE_NAMES.get(parseInt(match[1]!, 16)) ?? null) : null;
+  if (match) return USAGE_NAMES.get(parseInt(match[1]!, 16)) ?? null;
+  const logitech = logitechUsage(code);
+  return logitech && logitech[0] === 0x07 ? (USAGE_NAMES.get(logitech[1]) ?? null) : null;
 }
 
 /** Whether `name` is a keyboard key the Hub sends with modifiers (a letter in either case). */
@@ -101,7 +129,13 @@ export function parseChord(code: string): BtChord {
     modifiers.add(found[0]);
     rest = rest.slice(written.length + 1);
   }
-  return isKeyName(rest) ? { modifiers, key: rest } : { modifiers: new Set(), key: null };
+  if (!isKeyName(rest)) return { modifiers: new Set(), key: null };
+  // The Hub sends a single capital letter with Shift: the chord says so, and Shift off gives `t`.
+  if (/^[A-Z]$/.test(rest)) {
+    modifiers.add('shift');
+    return { modifiers, key: rest.toLowerCase() };
+  }
+  return { modifiers, key: rest };
 }
 
 /**
@@ -112,14 +146,43 @@ export function withChord(code: string, modifiers: ReadonlySet<BtModifier>): str
   const { key } = parseChord(code);
   if (key === null) return code;
   if (modifiers.size === 0 && usageName(code.trim())) return code.trim();
-  return [...BT_MODIFIERS.filter((modifier) => modifiers.has(modifier)), key].join('+');
+  return withModifiers(key, modifiers);
+}
+
+/** The keyboard's keys by the name the Hub gives them, for their captions. */
+const CAPTIONS: ReadonlyMap<string, BtKey> = new Map(
+  [...KEYBOARD_ROWS.flatMap((row) => row.keys), ...Object.values(NAV_KEYS)]
+    .filter((key) => !key.consumer)
+    .map((key) => [key.code, key]),
+);
+
+/** The other names of a key, by the name its caption is under. */
+const SAME_KEY: Readonly<Record<string, string>> = {
+  esc: 'escape',
+  ok: 'select',
+  directionup: 'up',
+  directiondown: 'down',
+  directionleft: 'left',
+  directionright: 'right',
+  arrowup: 'up',
+  arrowdown: 'down',
+  arrowleft: 'left',
+  arrowright: 'right',
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, d) => [`number${d}`, String(d)])),
+};
+
+/** A key as the keyboard captions it ("Page down", "[", "F4", "T"); else as it is written. */
+function keyCaption(key: string): string {
+  const name = key.toLowerCase();
+  const caption = CAPTIONS.get(Object.hasOwn(SAME_KEY, name) ? SAME_KEY[name]! : name);
+  return caption ? keyLabel(caption) : key;
 }
 
 /** How a chord reads, "Ctrl+Shift+T"; empty for a code without modifiers. */
 export function chordLabel(code: string): string {
   const { modifiers, key } = parseChord(code);
   if (key === null || modifiers.size === 0) return '';
-  const keyText = key.length === 1 ? key.toUpperCase() : key.replace(/^f(\d+)$/i, 'F$1');
+  const keyText = keyCaption(key);
   return [
     ...BT_MODIFIERS.filter((modifier) => modifiers.has(modifier)).map((modifier) =>
       t(MODIFIER_LABELS[modifier]),

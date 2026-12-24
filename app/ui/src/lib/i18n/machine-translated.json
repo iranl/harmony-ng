@@ -2863,6 +2863,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -5731,6 +5733,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -8600,6 +8604,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -11468,6 +11474,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -14337,6 +14345,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -17301,6 +17311,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ],
@@ -20265,6 +20277,8 @@
     "commands.bt_chord",
     "commands.bt_modifiers_hint",
     "commands.bt_modifiers_none",
+    "commands.bt_modifiers_ps3",
+    "commands.bt_modifiers_media",
     "stepper.less",
     "stepper.more"
   ]
