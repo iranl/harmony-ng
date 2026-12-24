@@ -257,6 +257,14 @@ static void test_rf_states(void) {
     CHECK(posts_are(1) && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"11\",\"removed\":true},"
                                               "{\"device\":\"10\",\"available\":true,\"power\":\"off\",\"muted\":true}]}") == 0,
           "an event: its Home Assistant devices, the removed one first");
+    rf_forget();
+    cJSON *light = cJSON_Parse("{\"devices\":[{\"device\":\"10\",\"source\":\"ha\",\"available\":true,\"power\":\"on\",\"level\":0.5,"
+                               "\"color_temp\":null,\"hue\":0.25,\"title\":null}]}");
+    g_state_listener(light);
+    CHECK(posts_are(1) && strcmp(g_rf_states, "{\"devices\":[{\"device\":\"10\",\"available\":true,\"power\":\"on\",\"level\":0.5,"
+                                              "\"color_temp\":null,\"hue\":0.25}]}") == 0,
+          "an event: a light's white and colour go to hub_rf");
+    cJSON_Delete(light);
 
     /* hub_rf answers slowly: the main loop goes on, and the latest state replaces the ones that wait */
     rf_forget();

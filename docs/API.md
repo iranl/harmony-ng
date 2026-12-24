@@ -155,7 +155,9 @@ use it to decide whether an install or update fits.
     WebSocket and the MQTT `<base>/cmd`, 10.6e and 8.1; a firmware with `sleep_timer` but without this
     flag answers both `400` "unknown action"), `device_command` (the event of every command sent to
     a device, WebSocket and MQTT `<base>/device_command`, section 14), `device_state_media` (optional media metadata fields
-    `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
+    `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5),
+    `ha_light_color` (a light's white temperature and colour: `stateField` `color_temp` and `hue` with
+    `range`, 12.2, and the fields `color_temp` and `hue` on `device_state` entries, 13.4 and 13.5), `backup_secrets` (exports leave the
     passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2),
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
@@ -6050,7 +6052,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_media", "fsm", "ha_light_color"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},
@@ -6577,7 +6579,11 @@ always the whole catalog: what it does not list is no longer exported.
        {"key": "bright_up", "name": "BrightnessUp", "label": "Dim +", "kind": "button",
         "class": "step"},
        {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider",
-        "class": "action", "stateField": "level"}]},
+        "class": "action", "stateField": "level"},
+       {"key": "color_temp", "name": "ColorTemperature", "label": "White", "kind": "slider",
+        "class": "action", "stateField": "color_temp", "range": [2000, 6535]},
+       {"key": "hue", "name": "Hue", "label": "Color", "kind": "slider",
+        "class": "action", "stateField": "hue"}]},
     {"key": "area:living_room:run", "name": "Actions Living room", "group": "scene",
      "area": "Living room", "state": false,
      "commands": [
@@ -6670,7 +6676,20 @@ always the whole catalog: what it does not list is no longer exported.
     the command again (at most every 300 ms); every other class sends it once per press.
   - `stateField` (optional): which field of the device's state report (12.5) the control shows:
     `power` (default for `switch`), `muted`, `level` (default for `slider`), `volume`, `input`
-    (for `select`). A control whose field is `null` or `unknown` is drawn without a state.
+    (for `select`), `color_temp` and `hue` (for `slider`, next point). A control whose field is
+    `null` or `unknown` is drawn without a state.
+  - **A light's white and colour** (capability `ha_light_color`). A `slider` with `stateField`
+    `color_temp` is the light's white: `0` its warmest, `1` its coldest, linear in kelvin
+    (`light.turn_on` with `color_temp_kelvin`). A `slider` with `stateField` `hue` is its colour:
+    `0` to `1` for 0 to 360 degrees, at full saturation (`hs_color: [hue, 100]`). The integration
+    exports the first for a light whose `supported_color_modes` has `color_temp`, and both for one
+    with `hs`, `xy`, `rgb`, `rgbw` or `rgbww`: Home Assistant mixes the white of a light with only
+    colours, whose `range` is then `[2000, 6500]`. It sends them only to a Hub that announces
+    `ha_light_color`: an older Hub refuses the whole catalog for a `stateField` it does not know.
+  - `range` (optional): the light's range in kelvin, `[warmest, coldest]`, two whole numbers from 1
+    to 65535, the lower one first. It is only there to show the value; what is sent stays `0` to
+    `1`. Taken for a `slider` with `stateField` `color_temp` and refused for every other command
+    (`400`).
 - Names, labels, `options`, `area` and the top-level `name` with `<`, `>` or control characters
   are refused (`400`), so what is stored is what was sent (3.2 would clean them).
 - **Size.** A catalog is at most 65535 bytes as sent; that frame limit is the binding rule, not
@@ -6708,7 +6727,7 @@ always the whole catalog: what it does not list is no longer exported.
 - `changed`: `false` when nothing was written. The catalog is compared with the stored exported
   devices: the same entries by `key` (their order does not count), and for each the same
   `name`, `group`, `area`, `state` and the same commands in the same order with the same `key`,
-  `name`, `label`, `kind`, `options`, `class` and `stateField`; plus the same top-level `name`.
+  `name`, `label`, `kind`, `options`, `class`, `stateField` and `range`; plus the same top-level `name`.
   A command name the Hub keeps instead of the one sent (`keptNames`) does not count as a change.
   Devices and commands with `exported: false` are not compared. An unchanged catalog writes
   nothing to flash, bumps no config version and starts no remote sync. Removing devices or
@@ -6790,7 +6809,7 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
   other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
   commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
-  `label` and `kind`, valid `transport`, `options`, `class` and `stateField`, without the 1–24
+  `label` and `kind`, valid `transport`, `options`, `class`, `stateField` and `range`, without the 1–24
   command cap: a file that breaks one is refused with `400`, naming the device or the count for
   the limit of 64, and nothing is changed); `type`, `source`, `transport` and `ha` are normalised
   (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
@@ -7052,7 +7071,8 @@ on the main loop blocks at all:
 
 The bridge reports the state of the devices it marked `"state": true`, keyed by the Hub device ids
 of 12.2, with the object, the routes and the rules of section 13 (design section 5.1 and 5.2)
-(`"reporter": "ha"`; `level` for brightness, position or speed). That section is the reference;
+(`"reporter": "ha"`; `level` for brightness, position or speed, `color_temp` or `hue` for a light's
+white or colour). That section is the reference;
 in short: one report for all devices, changes coalesced over 2 s, a heartbeat at least every
 30 s, a device is `unknown` after 90 s without a report, never written to flash.
 
@@ -7294,7 +7314,7 @@ A reporter sends the state of every device it reports in one object:
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix",
     "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "duration": 2700},
-   {"device": "12", "available": true, "power": "on", "level": 0.5}
+   {"device": "12", "available": true, "power": "on", "level": 0.5, "color_temp": 0.25, "hue": null}
  ]}
 ```
 
@@ -7311,6 +7331,7 @@ A reporter sends the state of every device it reports in one object:
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
 | `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
 | `level` | 0 to 1 (brightness, position or speed; a cover's position: 0 closed, 1 fully open); may be null or left out |
+| `color_temp`, `hue` | 0 to 1 each (capability `ha_light_color`), a light's white (0 the warmest, 1 the coldest) and colour (0 to 1 for 0 to 360 degrees); each may be null or left out. A light shows one of them: the reporter fills in the one its `color_mode` names and sends null for the other, since Home Assistant can give an `hs_color` for a light in white too. A light with only colours names no white: there a colour close to a white Home Assistant mixes is sent as that `color_temp`. A colour without saturation has no `hue`: null |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
@@ -7416,8 +7437,8 @@ Rules (design section 5.2):
 7. **One reporter per device.** The device's `stateSource` names the only reporter it takes
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).
-8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`, `title`,
-   `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
+8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`,
+   `color_temp`, `hue`, `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
    and `input` will be used by the activity engine.
 
 The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
@@ -7433,7 +7454,7 @@ platforms or service names.
 {"ok": true, "devices": [
   {"device": "3", "source": "ha", "available": true, "power": "on", "input": "HDMI 2",
    "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null,
-   "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "elapsedAt": 1764770004000, "duration": 2700,
+   "color_temp": null, "hue": null, "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "elapsedAt": 1764770004000, "duration": 2700,
    "since": 1764770000, "age": 4},
   {"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
    "since": 1764768800, "age": 1210}
@@ -7449,7 +7470,7 @@ platforms or service names.
   on its monotonic clock: `since` is the same at every read until the entry changes, and moves
   only when the Hub clock steps by more than a second. It goes from null to a number when the
   clock is set; that alone sends no event.
-- Display fields are present for `ha` and `plugin` sources only, always all eleven (null when the
+- Display fields are present for `ha` and `plugin` sources only, always all thirteen (null when the
   reporter did not send them).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
@@ -7460,7 +7481,7 @@ because it did not change, and null means not known.
 {"type": "device_state", "seq": 91, "ts": 1764770004,
  "devices": [{"device": "3", "source": "ha", "available": true, "power": "off", "input": null,
               "volume": null, "muted": null, "playing": null, "app": null, "level": null,
-              "title": null, "artist": null, "album": null, "elapsed": null, "elapsedAt": null, "duration": null,
+              "color_temp": null, "hue": null, "title": null, "artist": null, "album": null, "elapsed": null, "elapsedAt": null, "duration": null,
               "since": 1764770004, "age": 0}]}
 ```
 
@@ -7495,7 +7516,8 @@ bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (t
 capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 Optional media metadata fields (capability `device_state_media`) extended 1.2, 10.14, 13.4, 13.5,
 `docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed`, `elapsedAt` (output only)
-and `duration` on `device_state` entries.
+and `duration` on `device_state` entries. A light's white and colour (capability `ha_light_color`)
+extended 1.2, 10.14, 12.2, 12.3, 13.4, 13.5 and `docs/openapi.yaml`.
 
 ## 14. Device commands (roadmap 3.7)
 

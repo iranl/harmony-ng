@@ -546,11 +546,12 @@ static void test_entries_and_events(void) {
     o = one("5", 300000, WALL);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
-          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_IsNull(cJSON_GetObjectItem(o, "color_temp")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "hue")) && cJSON_IsNull(cJSON_GetObjectItem(o, "title")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "artist")) && cJSON_IsNull(cJSON_GetObjectItem(o, "album")) &&
           cJSON_IsNull(cJSON_GetObjectItem(o, "elapsed")) && cJSON_IsNull(cJSON_GetObjectItem(o, "duration")) &&
           cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
-          "ha entry: the ten display fields as null; since in Hub clock seconds");
+          "ha entry: the display fields as null; since in Hub clock seconds");
     cJSON_Delete(o);
     unsigned g = ent("3")->gen;
     ds_probe_result_locked(g, 1, 300500);
@@ -953,6 +954,27 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_light_colour(void) {
+    printf("[-] 13.4 a light's white and colour\n");
+    reset_reporter();
+    load(DEVS4, 5990000);
+    take(5990000, WALL);
+#define LIGHT(fields) "[{\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5" fields "}]"
+    CHECK(rep(300, 1, LIGHT(", \"color_temp\": 0.25"), 6000000) == 200 && strcmp(field_str("2", "color_temp"), "0.25") == 0 &&
+          strcmp(field_str("2", "hue"), "null") == 0, "a light in white: its hue is null");
+    const char *ev = take(6000000, WALL);
+    CHECK(strstr(ev, "\"color_temp\":0.25") && strstr(ev, "\"hue\":null"), "both are in the event (%s)", ev);
+    long long since = ent("2")->since_ms;
+    CHECK(rep(300, 2, LIGHT(", \"color_temp\": 0.25"), 6002000) == 200 && !ent("2")->dirty, "the same white: no event");
+    CHECK(rep(300, 3, LIGHT(", \"color_temp\": 0.5"), 6004000) == 200 && ent("2")->dirty, "another white: an event");
+    take(6004000, WALL);
+    CHECK(rep(300, 4, LIGHT(", \"color_temp\": null, \"hue\": 1"), 6006000) == 200 && ent("2")->dirty &&
+          strcmp(field_str("2", "color_temp"), "null") == 0 && strcmp(field_str("2", "hue"), "1") == 0, "in colour: its white is null");
+    take(6006000, WALL);
+    CHECK(rep(300, 5, LIGHT(", \"hue\": 0.3"), 6008000) == 200 && ent("2")->dirty && ent("2")->since_ms == since,
+          "another colour: an event, since stays");
+}
+
 static void test_report_stale_before_tick(void) {
     printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
     reset_reporter();
@@ -1158,6 +1180,8 @@ static void test_report_rejections(void) {
         { "\"available\": true, \"power\": \"on\", \"volume\": -0.01", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"volume\": \"0.5\"", "volume must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"color_temp\": 2700", "color_temp must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"hue\": -0.1", "hue must be from 0 to 1, or null" },
         { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
         { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
         { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
@@ -1754,6 +1778,7 @@ int main(void) {
     test_report_rejections();
     test_report_reload_race();
     test_reader_during_rebuild();
+    test_report_light_colour();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();

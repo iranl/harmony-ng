@@ -68,7 +68,8 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 /* The fields a report sets besides available and power: each bit says the field is not null */
 enum {
     DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
-    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024
+    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024,
+    DS_F_COLOR_TEMP = 2048, DS_F_HUE = 4096
 };
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
@@ -83,6 +84,7 @@ typedef struct {
     char input[DS_INPUT_MAX + 1];
     char app[DS_APP_MAX + 1];
     double volume, level;
+    double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
@@ -579,6 +581,8 @@ static int fields_equal_no_elapsed(const ds_entry_t *e, const ds_fields_t *b, co
     if ((a->set & DS_F_APP) && strcmp(a->app, b->app) != 0) return 0;
     if ((a->set & DS_F_VOLUME) && a->volume != b->volume) return 0;
     if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
+    if ((a->set & DS_F_COLOR_TEMP) && a->color_temp != b->color_temp) return 0;
+    if ((a->set & DS_F_HUE) && a->hue != b->hue) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
     if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
@@ -780,6 +784,12 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "level"), &f->level);
     if (r < 0) return "level must be from 0 to 1, or null";
     if (r > 0) f->set |= DS_F_LEVEL;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "color_temp"), &f->color_temp);
+    if (r < 0) return "color_temp must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_COLOR_TEMP;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "hue"), &f->hue);
+    if (r < 0) return "hue must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_HUE;
     j = cJSON_GetObjectItemCaseSensitive(it, "muted");
     if (j && !cJSON_IsNull(j)) {
         if (!cJSON_IsBool(j)) return "muted must be true, false or null";
@@ -1112,7 +1122,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all eleven for a reported source, null when not reported */
+        /* the display fields: always all thirteen for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         const ds_media_t *m = e->media;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
@@ -1129,6 +1139,10 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         else cJSON_AddNullToObject(o, "app");
         if (f->set & DS_F_LEVEL) cJSON_AddNumberToObject(o, "level", f->level);
         else cJSON_AddNullToObject(o, "level");
+        if (f->set & DS_F_COLOR_TEMP) cJSON_AddNumberToObject(o, "color_temp", f->color_temp);
+        else cJSON_AddNullToObject(o, "color_temp");
+        if (f->set & DS_F_HUE) cJSON_AddNumberToObject(o, "hue", f->hue);
+        else cJSON_AddNullToObject(o, "hue");
         if ((f->set & DS_F_TITLE) && m) cJSON_AddStringToObject(o, "title", m->title);
         else cJSON_AddNullToObject(o, "title");
         if ((f->set & DS_F_ARTIST) && m) cJSON_AddStringToObject(o, "artist", m->artist);

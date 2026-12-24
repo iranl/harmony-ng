@@ -208,6 +208,13 @@ void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
+/* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough
+ * from the left edge that the knob at 0 % can be taken there too, not the page's Back. */
+#define HA_BACK_EDGE 40       /* a touch that starts this near the left edge is the page's: Back */
+#define HA_TRACK_H 18
+#define HA_KNOB 28
+#define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
+#define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
 /* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
  * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
 void ha_slider_touch_down(int x, int y);

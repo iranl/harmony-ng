@@ -304,6 +304,15 @@ void render_load(const render_options_t *o) {
             p[8] = 350 & 0xFF; /* volume */
             p[9] = 350 >> 8;
             p[11] = 1; /* the second option of the input select */
+            /* a light at 2700 K of 2000 to 6535, every second one at a violet instead */
+            p[12] = p[13] = p[14] = p[15] = 0xFF;
+            if (p[5]) {
+                unsigned at = k / 3 % 2 ? 760 : 155;
+                p[at == 760 ? 14 : 12] = (uint8_t)(at & 0xFF);
+                p[at == 760 ? 15 : 13] = (uint8_t)(at >> 8);
+            }
+            p[16] = 2000 & 0xFF; p[17] = 2000 >> 8;
+            p[18] = 6535 & 0xFF; p[19] = 6535 >> 8;
             remote_ha_state_frame(p);
             k++;
         }
@@ -323,12 +332,11 @@ void render_load(const render_options_t *o) {
         /* a Home Assistant device's first row, its slider, held by a finger at 60 % of the track */
         int y = UI_CONTENT_Y;
         while (y < FB_HEIGHT && list_item_at(FB_WIDTH / 2, y) != 0) y++;
-        int track_x = 54, track_w = FB_WIDTH - 8 - 12 - track_x; /* HA_TRACK_X, HA_TRACK_W (remote_ui_devices.c) */
-        int from = FB_WIDTH / 2, x = track_x + track_w * 6 / 10;
+        int from = FB_WIDTH / 2, x = HA_TRACK_X + HA_TRACK_W * 6 / 10;
         /* a drag moves the value by its distance from the one shown */
         const rf_dev_cmd_t *c = browser_cmd(0);
         int shown = c ? remote_ha_value(g_browse_dev, c->cmd_idx) : -1;
-        if (shown >= 0) x = from + track_w * (600 - shown) / RF_HA_SLIDER_SCALE;
+        if (shown >= 0) x = from + HA_TRACK_W * (600 - shown) / RF_HA_SLIDER_SCALE;
         ha_slider_touch_down(from, y + 4);
         ha_slider_touch_move(x, y + 6);
     }

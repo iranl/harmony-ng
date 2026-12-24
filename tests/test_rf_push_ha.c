@@ -515,6 +515,9 @@ int main(void) {
             const char *more = i == 1 ? ", \"ha\": {\"exported\": false}, \"kind\": \"slider\"" :
                                i == 2 ? ", \"kind\": \"button\", \"stateField\": \"muted\"" :
                                i == 25 ? ", \"kind\": \"slider\", \"stateField\": \"volume\"" :
+                               i == 27 ? ", \"kind\": \"slider\", \"stateField\": \"color_temp\"" :
+                               i == 28 ? ", \"kind\": \"slider\", \"stateField\": \"hue\"" :
+                               i == 29 ? ", \"kind\": \"button\", \"stateField\": \"hue\"" :
                                i == 26 ? ", \"kind\": \"select\", \"stateField\": \"level\", \"options\": [\"a\"]" : "";
             sprintf(d + strlen(d), "%s{\"name\": \"C%d\", \"label\": \"C%d\"%s}", i ? "," : "", i, i, more);
         }
@@ -537,7 +540,8 @@ int main(void) {
         CHECK(f1 && kind_at(f1, 1) == RF_HA_KIND_NOT_SENDABLE && kind_at(f1, 2) == RF_HA_KIND_BUTTON &&
               fields_of(f1) == RF_HA_FIELD_MUTED << 6, "a command that is not exported is 0xF with no field; a mute button's field");
         CHECK(f2 && kind_at(f2, 1) == RF_HA_KIND_SLIDER && kind_at(f2, 2) == RF_HA_KIND_SELECT &&
-              fields_of(f2) == RF_HA_FIELD_VOLUME << 3, "a volume slider's field; a select that is not the input has none");
+              fields_of(f2) == (RF_HA_FIELD_VOLUME << 3 | RF_HA_FIELD_COLOR_TEMP << 9 | RF_HA_FIELD_HUE << 12),
+              "the fields of a volume, a white and a colour slider; a select that is not the input and a hue button have none");
         CHECK(value_frame("5", 25, RF_HA_KIND_SLIDER, 300, "C25") == RF_HA_VALUE_SENT && strcmp(s_value, "0.3") == 0 &&
               value_frame("5", 1, RF_HA_KIND_SLIDER, 300, "C1") == RF_HA_VALUE_NO_COMMAND,
               "HA value: command 25 is sent, the one not exported refused");
@@ -1019,6 +1023,47 @@ int main(void) {
             rf_ha_states_set(none, none);
             cJSON_Delete(none);
             cJSON_Delete(list);
+        }
+
+        /* a light's white and colour: payload[12..15], and the white's range in kelvin [16..19] */
+        {
+#define COLOUR_LIGHT(range) "{\"devices\": [{\"id\": \"2\", \"name\": \"Strip\", \"type\": \"HomeAssistant\", \"group\": \"light\"," \
+            " \"ha\": {\"key\": \"k2\"}, \"commands\": [{\"name\": \"White\", \"label\": \"White\", \"kind\": \"slider\"," \
+            " \"stateField\": \"color_temp\"" range "}, {\"name\": \"Hue\", \"label\": \"Color\", \"kind\": \"slider\"," \
+            " \"stateField\": \"hue\"}]}]}"
+#define ST_COLOUR(fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"on\"," fields "}]"
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2000, 6535]"));
+            rf_ha_tick();
+            int at0 = count_type(1, RF_MSG_HA_STATE);
+            post_states(ST_COLOUR("\"color_temp\":0.25,\"hue\":null"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 1);
+            const frame_t *w = nth_type(1, RF_MSG_HA_STATE, at0);
+            CHECK(w && u16(&w->p[12]) == 250 && u16(&w->p[14]) == RF_HA_LEVEL_NONE && u16(&w->p[16]) == 2000 &&
+                  u16(&w->p[18]) == 6535 && u16(&w->p[6]) == RF_HA_LEVEL_NONE, "HA state: a light in white, its range in kelvin");
+            post_states(ST_COLOUR("\"color_temp\":null,\"hue\":0.5"));
+            wait_frames(RF_MSG_HA_STATE, at0 + 2);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 1);
+            CHECK(w && u16(&w->p[12]) == RF_HA_LEVEL_NONE && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2000,
+                  "HA state: ... in colour, the range as well");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2700, 10000]"));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 3);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 2);
+            CHECK(w && u16(&w->p[14]) == 500 && u16(&w->p[16]) == 2700 && u16(&w->p[18]) == 10000,
+                  "HA state: another range alone goes out too");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(""));
+            rf_ha_tick();
+            wait_frames(RF_MSG_HA_STATE, at0 + 4);
+            w = nth_type(1, RF_MSG_HA_STATE, at0 + 3);
+            CHECK(w && u16(&w->p[16]) == 0 && u16(&w->p[18]) == 0, "HA state: a white without a range: 0");
+            usleep(100000);
+            write_file("/data/harmony/config/devices.json", COLOUR_LIGHT("") " ");
+            rf_ha_tick();
+            usleep(300000);
+            CHECK(count_type(1, RF_MSG_HA_STATE) == at0 + 4, "HA state: the device list saved with nothing new for it: no frame");
+            write_file("/data/harmony/config/devices.json", devs);
         }
         post_states("[" ST2("0.9", "HDMI 1") "]");
         CHECK(post_states("[{\"device\":\"2\",\"removed\":true}]") == 1 && post_states("[{\"device\":\"2\",\"removed\":true}]") == 0,
