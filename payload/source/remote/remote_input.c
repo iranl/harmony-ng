@@ -266,6 +266,16 @@ bool remote_key_held(void) {
     return now - s_held_since_ms <= KEY_HELD_AWAKE_MAX_MS;
 }
 
+/* Whether the press of key that began at since_ms still holds it. A second press of the same key is
+ * another press: with the code alone, fast presses of Volume Up looked like one held key. */
+static bool same_press_held(uint16_t key, uint64_t since_ms, bool tick) {
+    pthread_mutex_lock(&g_repeat_mutex);
+    bool same = g_held_rf_code == key && s_held_rf_since_ms == since_ms;
+    if (same && tick) s_held_rf_ticks++;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    return same;
+}
+
 void *key_repeat_thread(void *arg) {
     (void)arg;
     while (g_running) {
@@ -278,39 +288,27 @@ void *key_repeat_thread(void *arg) {
             break;
         }
         uint16_t key = g_held_rf_code;
+        uint64_t since = s_held_rf_since_ms;
         pthread_mutex_unlock(&g_repeat_mutex);
 
         /* The hold is the Hub's sign that the key is still down: sent KEY_HOLD_INTERVAL_MS
          * after the press and then at that rate, as the stock remote does. The Hub repeats a
          * held infrared command by itself and only needs these to go on; they were sent after
-         * 450 ms and then every 150 ms, when each one was one more send of the command. */
-        usleep(KEY_HOLD_INTERVAL_MS * 1000);
+         * 450 ms and then every 150 ms, when each one was one more send of the command.
+         * Counted from this press: the thread may still have slept through the one before it. */
+        uint64_t slept = get_monotonic_ms() - since;
+        if (slept < KEY_HOLD_INTERVAL_MS) usleep((useconds_t)(KEY_HOLD_INTERVAL_MS - slept) * 1000);
 
         uint64_t held_since = get_monotonic_ms();
-        while (g_running) {
-            pthread_mutex_lock(&g_repeat_mutex);
-            if (g_held_rf_code != key) {
-                pthread_mutex_unlock(&g_repeat_mutex);
-                break;
-            }
-            pthread_mutex_unlock(&g_repeat_mutex);
-
+        while (g_running && same_press_held(key, since, false)) {
             if (get_monotonic_ms() - held_since > KEY_REPEAT_MAX_MS) {
                 printf("[!] Key 0x%04X held for %d s: no more hold frames until it is released\n",
                        key, KEY_REPEAT_MAX_MS / 1000);
                 /* wait for the release (or another key) without sending */
-                while (g_running) {
-                    pthread_mutex_lock(&g_repeat_mutex);
-                    bool same = g_held_rf_code == key;
-                    pthread_mutex_unlock(&g_repeat_mutex);
-                    if (!same) break;
-                    usleep(KEY_HOLD_INTERVAL_MS * 1000);
-                }
+                while (g_running && same_press_held(key, since, false)) usleep(KEY_HOLD_INTERVAL_MS * 1000);
                 break;
             }
-            pthread_mutex_lock(&g_repeat_mutex);
-            if (g_held_rf_code == key) s_held_rf_ticks++;
-            pthread_mutex_unlock(&g_repeat_mutex);
+            if (!same_press_held(key, since, true)) break;
             g_screen_dirty = true;
             rf_send_button_event(key, 2);
             usleep(KEY_HOLD_INTERVAL_MS * 1000);
