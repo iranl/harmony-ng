@@ -2048,11 +2048,20 @@ them at it, and deletes them, in one request. Admin only.
   engine would have sent for it (`PowerOn`, else its toggle; the same for off) with its
   `interDeviceDelay` as the `delay`. The new device is `isPowerAlwaysOn` only when every source is,
   and its `powerOnDelay` is the longest. A device's own power is left out of an activity whose
-  start or stop sequence powers it. So where such a sequence powers one source, it gets the power
-  steps of the other sources that it does not power, also of those the activity did not use (it uses
-  the whole new device now): at the start as the first steps, at the stop as the last ones (before a
-  `Switched` step). At the start their waits, and their longest `powerOnDelay`, are in the `delay` of
-  the power steps, so they are left out with them on a switch between two activities. The Power Off
+  start or stop sequence powers it. So the steps that power a source (`PowerOn` or a toggle at the
+  start, `PowerOff` or a toggle at the stop) go out of the activities that use one of the sources:
+  the new device's own sequences power all of them, also those the activity did not use, and are left
+  out as a whole on a switch between two activities that use the device. At the stop that includes the key
+  that puts a source to sleep: the last command of a `powerOffSequence` that has no power command, such as
+  `Sleep`. The place of such a step in the sequence and its rules are lost; the longest `delay` of the start
+  steps becomes the `powerOnDelay` when that is shorter. `Delay` steps stay. The power steps of a sequence
+  all stay when a source's own power cannot stand in for one of them: it does not send that command
+  (`Zone2On`, a toggle where it sends `PowerOn`) or holds it shorter, or an `If` step (4.6c) reads the
+  present state of that source (a condition without `"at": "start"`) before its power step at the start, or
+  after it at the stop. Then the power steps of the other sources that the sequence does not power are added,
+  at the start as the first steps, at the stop as the last ones (before a `Switched` step), with their waits
+  in the `delay` of the power steps. Of these added steps, one that is no power command (`Sleep`) is sent on
+  every switch away from or to that activity, and the `Delay` steps after it run too. The Power Off
   activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
 - **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
@@ -2092,8 +2101,10 @@ them at it, and deletes them, in one request. Admin only.
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
   picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
   source with a `stateSource` (13.1) and another one powered by a toggle, by its own
-  power or by a step of an activity (that state would decide whether the toggle is sent); an activity with an
-  `If` step that the added power and input steps make longer than 4.6c allows; activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  power or by a step of an activity (that state would decide whether the toggle is sent); an activity that
+  uses one of the sources and switches one on or off that is `isPowerAlwaysOn` (turn that setting off first);
+  an activity whose sequence the added power and input steps make longer than 64 steps, or, with an `If`
+  step, longer than 4.6c allows; activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off

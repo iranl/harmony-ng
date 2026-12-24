@@ -635,13 +635,14 @@ led_updating() {
   LED_BEFORE=$(cat "$HUB_LED_SYSFS" 2>/dev/null)
   [ "$LED_BEFORE" = 10 ] && LED_BEFORE=
   led_keep
-  [ -w "$HUB_LED_SYSFS" ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
-  return 0
 }
 # before each long step of the update: hub_daemon ignores a busy file older than 5 minutes
-# (HUB_LED_BUSY_STALE_SEC), and the night window would then turn the light off
+# (HUB_LED_BUSY_STALE_SEC), and the night window or led/set may then have changed the light, so
+# 10 is written again. Not when the light shows it: a write would start its pattern over.
 led_keep() {
-  [ -n "$LED_UPDATING" ] && touch "$HUB_LED_BUSY" 2>/dev/null
+  [ -n "$LED_UPDATING" ] || return 0
+  touch "$HUB_LED_BUSY" 2>/dev/null
+  [ -w "$HUB_LED_SYSFS" ] && [ "$(cat "$HUB_LED_SYSFS" 2>/dev/null)" != 10 ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
   return 0
 }
 led_restore() {
@@ -1561,7 +1562,10 @@ wait_activity_switch() {
   local said=0
   local st
   local qstart
+  led_keep
   while [ "$(since_secs "$start" "$counted")" -lt "$max" ]; do
+    # a fresh busy file is enough here: hub_daemon then leaves the light alone
+    [ -n "$LED_UPDATING" ] && touch "$HUB_LED_BUSY" 2>/dev/null
     qstart=$(now_secs)
     if st=$($WGET -q -T 3 -O - "http://127.0.0.1:8089/api/activity" 2>/dev/null); then
       fail_start=""

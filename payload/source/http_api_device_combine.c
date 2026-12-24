@@ -308,7 +308,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         code = 400;
         goto done;
     }
-    if (device_combine_toggle_conflict(act_list, devs, remap, err, sizeof(err)) != 0) {
+    if (device_combine_power_conflict(act_list, devs, remap, err, sizeof(err)) != 0) {
         code = 400;
         goto done;
     }
@@ -320,18 +320,31 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     }
     {
         cJSON *a;
+        double wait = 0;
         cJSON_ArrayForEach(a, (cJSON *)act_list) {
             char why[300]; /* one that a newer Hub wrote or that was wrong before stays as it is */
             int was_ok = config_activity_problem(a, why, sizeof(why)) == 0;
-            int powered = device_combine_add_power(a, devs, remap) > 0;
+            int starts = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
+            int stops = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "stopSequence"));
+            int powered = device_combine_power_steps(a, devs, remap, &wait) > 0;
             device_combine_rename_inputs(a, inputs);
             int before = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
             int moved = device_combine_move_inputs(a, inputs, new_id);
             n_power += powered;
             n_steps += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) - before;
             n_acts += (device_combine_rewrite(a, remap, new_id) > 0 || moved > 0);
-            /* the added steps can be too many for a sequence with an If step: it would not start */
-            if (was_ok && config_activity_problem(a, why, sizeof(why)) != 0) {
+            /* the added steps can be too many: a sequence with an If step would not start, any other one
+             * would lose its last steps */
+            why[0] = '\0';
+            if (!was_ok || config_activity_problem(a, why, sizeof(why)) == 0) {
+                why[0] = '\0';
+                int now = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
+                int now_stops = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "stopSequence"));
+                if ((now > MAX_ACTIVITY_STEPS && now > starts) || (now_stops > MAX_ACTIVITY_STEPS && now_stops > stops))
+                    snprintf(why, sizeof(why), "%s: too many steps (limit %d)",
+                             now > MAX_ACTIVITY_STEPS && now > starts ? "startSequence" : "stopSequence", MAX_ACTIVITY_STEPS);
+            }
+            if (why[0]) {
                 const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
                 char label[25];
                 utf8_copy(label, sizeof(label), cJSON_IsString(name) ? name->valuestring : "");
@@ -340,6 +353,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
                 goto done;
             }
         }
+        device_combine_warm_up(dev, wait); /* the wait an activity had after its own power step */
     }
     /* the devices after: the others with their references moved, the new one, no sources */
     after_root = cJSON_Duplicate(devs_root, 1);

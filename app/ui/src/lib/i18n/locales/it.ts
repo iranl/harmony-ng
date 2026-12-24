@@ -3670,8 +3670,7 @@ const it: Catalog = {
       'L’Hub non ha risposto: {error}. Potrebbe aver già combinato i dispositivi: controlla l’elenco dei dispositivi prima di riprovare.',
     input_renamed: 'L’ingresso «{from}» diventa «{to}»',
     input_steps: 'Attività in cui un ingresso diventa un passo di avvio: {count}',
-    power_steps:
-      'Attività che ricevono passi di accensione e spegnimento per gli altri dispositivi: {count}',
+    power_steps: 'Attività i cui passi di accensione e spegnimento cambiano: {count}',
   },
   usb: {
     title: 'Archiviazione USB',

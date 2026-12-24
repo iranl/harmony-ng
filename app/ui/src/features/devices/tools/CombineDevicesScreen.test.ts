@@ -151,7 +151,7 @@ describe('CombineDevicesScreen', () => {
     const preview = await screen.findByRole('region', { name: 'What will change' });
     expect(preview).toHaveTextContent('Input “HDMI 1” becomes “HDMI 1 (Media Player)”');
     expect(preview).toHaveTextContent('Activities where an input becomes a start step: 1');
-    expect(preview).toHaveTextContent('Activities that get power steps for the other devices: 2');
+    expect(preview).toHaveTextContent('Activities whose power steps change: 2');
     expect(screen.getByRole('button', { name: 'Combine' })).toBeEnabled();
     await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new device' }), ' 2');
     expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled();

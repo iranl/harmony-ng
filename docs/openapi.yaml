@@ -1887,6 +1887,7 @@ paths:
                 renamed: [{deviceId: "3", from: PowerOn, to: PowerOn (Soundbar)}]
                 inputs: [{deviceId: "3", from: HDMI 1, to: HDMI 1 (Soundbar)}]
                 inputSteps: 1
+                powerSteps: 1
                 activities: 2
                 devices: 1
                 maps: [{file: remote_slot1_map.json, changes: 4}]
