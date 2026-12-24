@@ -8,6 +8,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemotePreviewModule } from '../../../lib/services/remote-renderer';
 import type {
+  BtStatusEvent,
   ButtonEvent,
   ConfigChangedEvent,
   ConfigFileName,
@@ -15,6 +16,7 @@ import type {
   RemoteSlotMap,
   RfStatusEvent,
 } from '../../../lib/services/types';
+import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import { holdNextCall } from '../../../test/mock-hub-http';
 import { pickCommand } from '../../../test/pick-command';
@@ -44,6 +46,8 @@ function setup({
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
+  btStatus = null as BtStatusEvent | null,
+  expanded = false,
 } = {}) {
   // What the Hub stores: a test changes it to what a save or a copy writes.
   const hubMap = { current: map };
@@ -67,6 +71,7 @@ function setup({
   };
   const hub = $state({
     rfStatus,
+    btStatus,
     configChanged: null as ConfigChangedEvent | null,
     staleFiles: [] as ConfigFileName[],
     markFresh: vi.fn(),
@@ -83,6 +88,7 @@ function setup({
       inventory: { devices, follow: () => undefined },
       snackbar,
       loadRenderer,
+      expanded: { current: expanded },
     },
     context: routerContext(router),
   });
@@ -92,6 +98,13 @@ function setup({
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
 const save = () => screen.getByRole('button', { name: 'Save to the Hub' });
 const ready = () => screen.findByRole('group', { name: 'Remote keys' });
+
+async function unbind(name: string): Promise<void> {
+  await userEvent.click(key(name));
+  const editor = await screen.findByRole('dialog');
+  await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+  await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+}
 
 async function pickActivity(name: string): Promise<void> {
   await userEvent.selectOptions(screen.getByLabelText('Activity'), name);
@@ -147,17 +160,128 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
   });
 
-  it('keeps the activity when another slot is picked', async () => {
+  it('has a tab per paired remote, which keeps the activity, and Back leaves them all', async () => {
     const { router } = setup({ activity: '100' });
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
     await ready();
+    const inPlace = { replace: true, keepFocus: true };
+    const tabs = within(screen.getByRole('tablist', { name: 'Remotes' }));
+    expect(tabs.getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
+      'Ultimate',
+      'Companion',
+    ]);
 
-    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
-    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100');
+    await userEvent.click(tabs.getByRole('tab', { name: 'Companion' }));
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100', inPlace);
 
     await pickActivity('Off / Idle (Default)');
-    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
-    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+    await userEvent.click(tabs.getByRole('tab', { name: 'Companion' }));
+    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons', inPlace);
+  });
+
+  it('gives the Bluetooth remote a tab, and two remotes of one model their slot', async () => {
+    const [ultimate] = rfStatusFixture.slots;
+    const slots = [ultimate!, { ...ultimate!, slot: 4 }];
+    const btStatus = { remote: { addr: 'AA:BB:CC:DD:EE:01' } } as BtStatusEvent;
+    const { router } = setup({
+      activity: '100',
+      rfStatus: { ...rfStatusFixture, slots } as RfStatusEvent,
+      btStatus,
+    });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await ready();
+
+    expect(screen.getByRole('tab', { name: 'Ultimate · Slot 1' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Ultimate · Slot 4' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'Bluetooth remote' }));
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/b25/buttons/100', {
+      replace: true,
+      keepFocus: false,
+    });
+  });
+
+  it('asks before another remote’s tab drops unsaved changes', async () => {
+    const { router } = setup();
+    await ready();
+    await unbind('Mute');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Companion' }));
+    expect(router.leavePending).toBe(true);
+    router.cancelLeave();
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+  });
+
+  it('puts the settings in a tab of their own on a phone, and keeps the key shown', async () => {
+    setup({ config: remoteConfigFixture });
+    await ready();
+    await userEvent.click(key('Off'));
+    expect(screen.queryByRole('region', { name: 'Remote settings' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByRole('region', { name: 'Remote settings' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Remote keys' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Buttons' }));
+    expect(screen.getByRole('heading', { name: 'Off' })).toBeTruthy();
+  });
+
+  it('saves the keys and the settings together', async () => {
+    const { posts, snackbar } = setup({ config: remoteConfigFixture, expanded: true });
+    await ready();
+    await unbind('Mute');
+    await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+
+    await userEvent.click(save());
+    expect(posts.map(({ path }) => path)).toEqual([
+      '/api/rf-mapping-save?slot=1',
+      '/api/rf/remote-config?slot=1',
+    ]);
+    expect(snackbar.show).toHaveBeenCalledExactlyOnceWith(
+      'Saved. A remote that is asleep gets the settings when it wakes.',
+    );
+  });
+
+  it.each([
+    ['/api/rf-mapping-save', 'The Hub did not save the key map: Refused'],
+    ['/api/rf/remote-config', 'The settings were not saved: Refused'],
+  ])('keeps only what the Hub refused on %s, and says which', async (refused, message) => {
+    const { http, posts, snackbar } = setup({ config: remoteConfigFixture, expanded: true });
+    const post = http.post.getMockImplementation()!;
+    http.post.mockImplementation(async (path, body) => {
+      if (path.startsWith(refused)) throw new Error('Refused');
+      return post(path, body);
+    });
+    await ready();
+    await unbind('Mute');
+    await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+
+    await userEvent.click(save());
+    expect(snackbar.show).toHaveBeenCalledExactlyOnceWith(message, { duration: 8000 });
+    expect(posts).toHaveLength(1);
+    await waitFor(() => expect(save()).toBeEnabled());
+
+    // The next save sends the refused one alone.
+    http.post.mockImplementation(post);
+    await userEvent.click(save());
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.path).toContain(refused);
+  });
+
+  it('keeps unsaved settings when the map changes on the Hub, and Revert brings both back', async () => {
+    const { hub, hubMap } = setup({ config: remoteConfigFixture, expanded: true });
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+    hubMap.current = { activities: { '-1': { VolumeMute: tvMute } } };
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+
+    await waitFor(() => expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)'));
+    expect(screen.getByRole('spinbutton', { name: 'Brightness' })).toHaveValue(4);
+
+    await unbind('Mute');
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
+    expect(screen.getByRole('spinbutton', { name: 'Brightness' })).toHaveValue(3);
+    expect(save()).toBeDisabled();
   });
 
   it('follows the address when only its activity changes', async () => {
@@ -688,7 +812,7 @@ describe('RemoteButtonsScreen', () => {
     ).toEqual(['Volume up → VolumeUp', 'Volume down → VolumeDown', 'Mute → Mute']);
     await userEvent.click(within(sheet).getByRole('button', { name: 'Bind 3 keys' }));
 
-    expect(key('Volume up')).toHaveAccessibleName('Volume up: Amp › VolumeUp (Set here)');
+    expect(key('Volume up')).toHaveAccessibleName('Volume up: Amp › VolumeUp (Set here) · Vol +');
     await userEvent.click(save());
     expect(posts[0]?.body).toEqual({
       activities: {

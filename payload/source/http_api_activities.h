@@ -26,6 +26,11 @@ int device_power_request(const cJSON *req, cJSON **out);
 int activity_help_list(const cJSON *req, cJSON **out);
 int activity_help_fix(const cJSON *req, cJSON **out);
 
+/* The answer to a step that asks ("on_fail": "ask", docs/API.md 4.3a): POST /api/activity/step-answer
+ * and the activity_step_answer action. req: answer "retry", "skip" or "abort", step.
+ * *out is the reply, on failure {"ok":false,"error":...}; returns 200, 400 or 409. */
+int activity_step_answer(const cJSON *req, cJSON **out);
+
 int http_api_activities_handle(int client_fd, const char *method, const char *clean_path,
                                const char *query, const char *body, const char *req);
 

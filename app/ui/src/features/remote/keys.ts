@@ -17,15 +17,20 @@ export interface KeyBinding {
 }
 
 /** The colours a key can have, drawn with the `--key-*` tokens. */
-export type KeyColour = 'red' | 'green' | 'yellow' | 'blue';
+export const KEY_COLOURS = ['red', 'green', 'yellow', 'blue'] as const;
+export type KeyColour = (typeof KEY_COLOURS)[number];
 
 /** A key of the remote: its caption (also its name), what it sends and how a hold acts. */
 export interface RemoteKey {
+  /** Which of the app's keys it is; a button of the user's is none. */
+  readonly role?: KeyRole;
   readonly label: string;
   /** Null when no device of the remote has the command: the key shows, inactive. */
   readonly binding: KeyBinding | null;
   /** A held key repeats (press, hold, release); otherwise it fires once, when it is let go. */
   readonly repeats: boolean;
+  /** Its label is the user's or its command's: it shows in place of the role's icon. */
+  readonly captioned?: boolean;
   /** The colour the admin gave a saved button: decoration only, it never says a state. */
   readonly tint?: KeyColour;
 }
@@ -190,6 +195,9 @@ const LABELS: Readonly<Record<KeyRole, MessageKey>> = {
   blue: 'remote.key_blue',
 };
 
+export const isKeyRole = (value: unknown): value is KeyRole =>
+  typeof value === 'string' && Object.hasOwn(LABELS, value);
+
 /** The name of a role's key: `Menu`. */
 export const roleLabel = (role: KeyRole): string => t(LABELS[role]);
 
@@ -200,7 +208,9 @@ export const roleLabel = (role: KeyRole): string => t(LABELS[role]);
 export function roleKey(role: KeyRole, bindings: KeyBindings): RemoteKey {
   const binding = bindings[role] ?? null;
   return {
+    role,
     label: binding?.label ?? roleLabel(role),
+    captioned: binding?.label !== undefined,
     binding,
     repeats: binding !== null && holdRepeats(binding.command),
   };

@@ -452,6 +452,23 @@ static void test_probe(void) {
     ds_probe_result_locked(g, 1, 261000);
     ds_probe_result_locked(g, 0, 271000);
     CHECK(e->power == DS_P_ON, "failures not in a row never give off");
+    /* what the machine compares with its last power command: a round counts from its start */
+    long long read_ms = 0;
+    int link = 1;
+    CHECK(device_state_power("3", &read_ms, &link) == 1 && read_ms == 261000 && !link,
+          "on since the last success, not the failure after it");
+    g_round_ms = 279500;
+    ds_probe_result_locked(g, 0, 281500);
+    CHECK(device_state_power("3", &read_ms, &link) == 0 && read_ms == 271000,
+          "off since the first of the two failed rounds");
+    g_round_ms = 289500;
+    ds_probe_result_locked(g, 0, 291500);
+    CHECK(device_state_power("3", &read_ms, &link) == 0 && read_ms == 279500, "then since the round before the last one");
+    g_round_ms = 299500;
+    ds_probe_result_locked(g, 1, 301500);
+    CHECK(device_state_power("3", &read_ms, &link) == 1 && read_ms == 299500, "on since the start of its round");
+    g_round_ms = 0;
+    CHECK(device_state_power("99", &read_ms, &link) == -1, "a device without a state source: not known");
     ds_resolve_result_locked(g, -1, 0, 280000, 580000);
     CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
     clear_log();

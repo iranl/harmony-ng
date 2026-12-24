@@ -19,9 +19,11 @@ describe('PluginCard', () => {
     });
     render(PluginCard, { http, plugin: runningPlugin, canInstall: true, onchanged });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restart Demo TV' }));
 
     await waitFor(() => expect(onchanged).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Restart' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Restart Demo TV' })).toBeEnabled(),
+    );
   });
 });

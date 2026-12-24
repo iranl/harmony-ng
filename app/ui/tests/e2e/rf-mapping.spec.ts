@@ -125,7 +125,7 @@ test('copies a slot, then previews a preset before it binds the activity only', 
   await expect(page.getByRole('tab', { name: 'Device' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Push to remote' })).toHaveCount(0);
 
-  await page.getByLabel('Remote slot').selectOption('1');
+  await page.getByRole('tab', { name: 'Elite' }).click();
   await expect(page).toHaveURL(/#\/settings\/remotes\/1\/buttons$/);
   await page.getByRole('button', { name: 'Copy from a slot' }).click();
   const copy = page.getByRole('dialog', { name: 'Copy to slot 1' });
@@ -159,6 +159,50 @@ test('copies a slot, then previews a preset before it binds the activity only', 
     '100',
   ]);
   expect(hub.maps['2']).toEqual(companionMap);
+});
+
+test('goes from one remote to the next in the same activity, asking about unsaved changes', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, { status: withCompanion });
+  await page.goto('/#/settings/remotes');
+  await expect(page.getByRole('list', { name: 'Slot 1' })).toBeVisible();
+  await page.goto('/#/settings/remotes/1/buttons/100');
+  const activity = page.getByLabel('Activity', { exact: true });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  await expect(activity).toHaveValue('100');
+
+  await tab('Companion').click();
+  await expect(page).toHaveURL(/#\/settings\/remotes\/2\/buttons\/100$/);
+  await expect(key(page, 'Number 5')).toBeVisible();
+  await expect(activity).toHaveValue('100');
+  await tab('Elite').click();
+  await expect(key(page, 'Guide')).toBeVisible();
+
+  // The keys and the settings are one page, with one save.
+  await key(page, 'Guide').click();
+  const editor = page.getByRole('dialog', { name: /Guide/ });
+  await editor.getByLabel('Action type').selectOption('activity_stop');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Brighter' }).click();
+
+  await tab('Companion').click();
+  const leave = page.getByRole('alertdialog');
+  await leave.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(tab('Elite')).toHaveAttribute('aria-selected', 'true');
+  await expect(key(page, 'Guide')).toHaveAccessibleName(/\(Set here\)$/);
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(page.getByText(/^Saved\. A remote that is asleep/)).toBeVisible();
+  expect(hub.posts.map(({ path }) => path)).toEqual([
+    '/api/rf-mapping-save?slot=1',
+    '/api/rf/remote-config?slot=1',
+  ]);
+
+  // Back leaves the remotes, whatever tabs were opened.
+  await tab('Companion').click();
+  await expect(key(page, 'Number 5')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/settings\/remotes$/);
 });
 
 test('loads the screen renderer only when the preview opens, and once', async ({ page }) => {

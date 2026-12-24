@@ -4,6 +4,7 @@
  */
 export const screens: Record<string, string> = {
   '/remote': 'TV · On',
+  '/remote/edit/1001': 'Add a section',
   '/activities': 'Listen to Music',
   '/activities/1001/edit': 'Current icon',
   '/activities/new': 'What do you want to call it?',
@@ -21,6 +22,8 @@ export const screens: Record<string, string> = {
   '/settings/network': 'HomeNet',
   '/settings/bluetooth': 'btstack',
   '/settings/remotes': 'Harmony Ultimate',
+  '/settings/remotes/1': 'Brightness',
+  '/settings/remotes/1/buttons/1001': 'Push to remote',
   '/settings/integrations': '192.0.2.50:1883',
   '/settings/plugins': 'Demo TV',
   '/settings/backup': 'Full backup',

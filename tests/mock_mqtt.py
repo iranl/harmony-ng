@@ -282,13 +282,13 @@ class _Client:
             self.broker._event("connect", self.client_id)
             older = [c for c in self.broker.clients
                      if self.broker.takeover and c is not self and c.connected and c.client_id == self.client_id]
+            self.connected = True  # with the lock: of two that connect together the later one takes over
         for c in older:
             try:
                 c.sock.shutdown(socket.SHUT_RDWR)  # close() alone sends no FIN while its reader waits in recv
             except OSError:
                 pass
             c.close()
-        self.connected = True
         self.send(b"\x20\x02\x00\x00")
 
     def _publish(self, t, data):
@@ -360,7 +360,7 @@ class MockClient:
         self._ack_cond = threading.Condition()
         payload = _enc_str("MQTT") + b"\x04\x02" + struct.pack("!H", 60) + _enc_str(client_id)
         self.sock.sendall(b"\x10" + _enc_len(len(payload)) + payload)
-        t, data = _read_packet(self.sock)
+        t, data = _read_packet(self.sock) or (0, b"")  # None: the broker closed it, taken over already
         assert t == 0x20 and data[1] == 0, "CONNACK"
         # the timeout is for the connect only: the reader waits as long as the test does (a quiet
         # topic for longer than the timeout used to end the reader, and the client heard nothing more)

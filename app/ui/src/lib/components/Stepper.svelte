@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
+  import Announcer from './Announcer.svelte';
+
   interface Props {
     label: string;
-    decrementLabel: string;
-    incrementLabel: string;
+    /** The buttons' names, "Less: label" and "More: label" when left out. */
+    decrementLabel?: string;
+    incrementLabel?: string;
     value?: number;
     min?: number;
     max?: number;
@@ -14,8 +18,8 @@
 
   let {
     label,
-    decrementLabel,
-    incrementLabel,
+    decrementLabel = t('stepper.less', { label }),
+    incrementLabel = t('stepper.more', { label }),
     value = $bindable(0),
     min = 0,
     max,
@@ -32,6 +36,8 @@
   const effectiveStep = $derived(step > 0 ? step : 1);
 
   let draft = $state<string | null>(null);
+  /** The value a button just set: the focus is on the button, so nothing else reads it. */
+  let stepped = $state('');
 
   function normalize(candidate: number): number {
     const bounded = Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, candidate));
@@ -71,20 +77,22 @@
   }
 
   function stepBy(direction: -1 | 1): void {
-    if (disabled) {
+    if (direction < 0 ? !canDecrement : !canIncrement) {
       return;
     }
 
     apply(normalize(currentNumber() + direction * effectiveStep));
+    stepped = String(value);
   }
 
   const display = $derived(draft ?? String(value));
   const current = $derived(currentNumber());
+  // At a limit the button stays focusable (aria-disabled): disabled, it would lose the focus.
   const canDecrement = $derived(!disabled && current > min);
   const canIncrement = $derived(!disabled && (max === undefined || current < max));
 </script>
 
-<div class="stepper" role="group" aria-labelledby={labelId}>
+<div class="stepper" role="group" aria-labelledby={labelId} onfocusout={() => (stepped = '')}>
   <span class="label" id={labelId}>{label}</span>
 
   <div class="controls">
@@ -92,7 +100,8 @@
       type="button"
       class="step-button"
       aria-label={decrementLabel}
-      disabled={!canDecrement}
+      {disabled}
+      aria-disabled={!canDecrement || undefined}
       onclick={() => stepBy(-1)}
     >
       <span class="sign minus" aria-hidden="true"></span>
@@ -124,12 +133,15 @@
       type="button"
       class="step-button"
       aria-label={incrementLabel}
-      disabled={!canIncrement}
+      {disabled}
+      aria-disabled={!canIncrement || undefined}
       onclick={() => stepBy(1)}
     >
       <span class="sign plus" aria-hidden="true"></span>
     </button>
   </div>
+
+  <Announcer message={stepped} />
 
   {#if hint}
     <span class="hint" id={hintId}>{hint}</span>
@@ -174,12 +186,13 @@
   }
 
   @media (hover: hover) {
-    .step-button:not(:disabled):hover {
+    .step-button:not(:disabled, [aria-disabled]):hover {
       background: var(--key-raised);
     }
   }
 
-  .step-button:disabled {
+  /* Natively disabled too: by its own prop, or by the fieldset of a page that saves. */
+  .step-button:is(:disabled, [aria-disabled]) {
     opacity: 0.38;
     cursor: not-allowed;
   }
@@ -216,8 +229,8 @@
       background: ButtonText;
     }
 
-    .step-button:disabled .sign::before,
-    .step-button:disabled .sign::after {
+    .step-button:is(:disabled, [aria-disabled]) .sign::before,
+    .step-button:is(:disabled, [aria-disabled]) .sign::after {
       background: GrayText;
     }
   }

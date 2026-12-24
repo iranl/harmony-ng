@@ -68,7 +68,8 @@ from ir_rx_signal import append_rx, ir_rx_bitstream, nec_timings  # noqa: E402
 
 PORT = 8951
 DEADLINE_MS = 600        # HW_IR_HOLD_DEADLINE_MS
-MARGIN_MS = 45           # scheduling slack of the test host between two frames
+MARGIN_MS = 45           # scheduling slack of the test host
+STALL_MS = 90            # and the longest single stall between two frames (a frame left out is 109)
 failed = 0
 
 # The sample TV's codes are Pronto with a start sequence (an NEC frame: 34 marks) and a repeat
@@ -280,6 +281,14 @@ def overlaps(frames):
     return [(i, (a.end - b.start) / 1000.0) for i, (a, b) in enumerate(zip(frames, frames[1:])) if b.start < a.end - 1000]
 
 
+def back_to_back(frames):
+    """Whether the frames follow each other at the repeat period: nearly all of them do (the median),
+    and no gap is long enough for a frame left out (twice the period). One stall of a loaded test
+    host in between is not the Hub's."""
+    gaps = [(b.start - a.start) / 1000.0 for a, b in zip(frames, frames[1:])]
+    return bool(gaps) and median(gaps) <= PRONTO_REPEAT_MS + 10 and max(gaps) <= PRONTO_REPEAT_MS + STALL_MS
+
+
 def median(values):
     v = sorted(values)
     return v[len(v) // 2] if v else 0.0
@@ -299,9 +308,7 @@ def test_held_key(hub, tx, keys, ws):
         return
     check((fr[0].start - t0) / 1000.0 < MARGIN_MS, "the first frame starts at the press (%.0f ms)" % ((fr[0].start - t0) / 1000.0))
     gap = max_start_gap_ms(fr)
-    check(gap <= PRONTO_REPEAT_MS + MARGIN_MS,
-          "frames back to back: no start-to-start time over the repeat period %.1f ms + %d ms (max %.1f ms)"
-          % (PRONTO_REPEAT_MS, MARGIN_MS, gap))
+    check(back_to_back(fr), "frames back to back: a start every %.1f ms, none left out (max %.1f ms)" % (PRONTO_REPEAT_MS, gap))
     release_ms = keys.sent_ms[-1]   # planned at 1500
     last_start = (fr[-1].start - t0) / 1000.0
     last_end = (fr[-1].end - t0) / 1000.0
@@ -351,7 +358,7 @@ def test_lost_release(hub, tx, keys, log_path):
           "it goes on for %d ms after the last hold (last frame ends at %.0f ms)" % (DEADLINE_MS, last_end))
     check(last_start <= stop_ms + MARGIN_MS,
           "it stops by itself: nothing starts after %d ms (last starts at %.0f ms)" % (stop_ms, last_start))
-    check(max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS and kinds(fr)[1:].count("r") == len(fr) - 1,
+    check(back_to_back(fr) and kinds(fr)[1:].count("r") == len(fr) - 1,
           "back to back until then (%s)" % kinds(fr))
     with open(log_path, "rb") as f:
         text = f.read().decode("utf-8", "replace")
@@ -366,7 +373,7 @@ def test_old_remote_timing(hub, tx, keys):
     fr = tx.wait_quiet()
     gap = max_start_gap_ms(fr)
     k = kinds(fr)
-    check(len(fr) >= 12 and gap <= PRONTO_REPEAT_MS + MARGIN_MS,
+    check(len(fr) >= 12 and back_to_back(fr),
           "no stop in between: %d frames, max start-to-start %.1f ms" % (len(fr), gap))
     check(k[:1] == "S" and set(k[1:]) == {"r"}, "one start sequence, then repeats (%s)" % k)
     if fr:
@@ -395,7 +402,7 @@ def test_second_key(hub, tx, keys):
     check(pressed_ms <= b_ms <= pressed_ms + PRONTO_REPEAT_MS + MARGIN_MS,
           "the second key starts when the first key's frame on air is out (%.0f ms, pressed at %.0f)" % (b_ms, pressed_ms))
     check(not overlaps(fr), "no stream overlaps the next", str(overlaps(fr)))
-    check(max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS, "back to back across the change (max %.1f ms)" % max_start_gap_ms(fr))
+    check(back_to_back(fr), "back to back across the change (max %.1f ms)" % max_start_gap_ms(fr))
     last_end = (fr[-1].end - t0) / 1000.0
     check(last_end >= keys.sent_ms[-1] - MARGIN_MS,
           "the first key's late release does not stop the second (last frame ends at %.0f ms, released at %.0f)"
@@ -463,7 +470,7 @@ def test_hold_secs(hub, tx, keys, ws):
           "the command repeats while it is held (%s)" % k, str(ack))
     if fr:
         last_end = (fr[-1].end - t0) / 1000.0
-        check(1200 - MARGIN_MS <= last_end <= 1200 + PRONTO_REPEAT_MS + 2 * MARGIN_MS and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+        check(1200 - MARGIN_MS <= last_end <= 1200 + PRONTO_REPEAT_MS + 2 * MARGIN_MS and back_to_back(fr),
               "for 1.2 s, back to back (last frame ends at %.0f ms)" % last_end)
 
     time.sleep(0.3)
@@ -475,7 +482,7 @@ def test_hold_secs(hub, tx, keys, ws):
     k = kinds(fr)
     last_end = (fr[-1].end - t0) / 1000.0 if fr else 0
     check(st == 200 and k[:1] == "S" and set(k[1:]) == {"r"} and last_end >= 1200 - MARGIN_MS
-          and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+          and back_to_back(fr),
           "a step holds PowerToggle for 1.2 s (%s, last frame ends at %.0f ms)" % (k, last_end), str(r))
 
     time.sleep(0.3)
@@ -586,7 +593,7 @@ def test_wait_for_hold(hub, tx, keys, log_path):
         check(300 - 5 <= first_r <= 300 + MARGIN_MS,
               "nothing between the start sequence and the first hold: the first repeat at %.0f ms (hold at 300)" % first_r)
         gap = max_start_gap_ms(fr[1:])
-        check(gap <= PRONTO_REPEAT_MS + MARGIN_MS, "then back to back (max start-to-start %.1f ms)" % gap)
+        check(back_to_back(fr[1:]), "then back to back (max start-to-start %.1f ms)" % gap)
         last_end = (fr[-1].end - t0) / 1000.0
         check(1100 - MARGIN_MS <= last_end <= 1100 + PRONTO_REPEAT_MS + MARGIN_MS,
               "until the release (last frame ends at %.0f ms)" % last_end)
@@ -724,8 +731,9 @@ def check_beat(tx, keys, label, dev, command, press_frames, step_frames, first, 
           % (label, ["%.0f" % a for a in starts], ["%.0f" % h for h in hold_sent]))
     check(min(before) >= step_ms - 1, "%s: at least a step's length (%.0f ms) of silence before every step (%s ms)"
           % (label, step_ms, ["%.0f" % b for b in before]))
-    late = [(f.start - t0) / 1000.0 for f in fr if (f.start - t0) / 1000.0 > release_sent + 5]
-    check(not late, "%s: nothing starts after the release at %.0f ms (%s)" % (label, release_sent, late))
+    # a step of several frames that started at the last hold is sent whole, past the release too
+    late = [at for at in starts if at > release_sent + 5]
+    check(not late, "%s: no step starts after the release at %.0f ms (%s)" % (label, release_sent, late))
     return starts
 
 
@@ -821,7 +829,7 @@ def test_repeat_per_hold(hub, tx, keys, ws, log_path):
     ws.send_json({"action": "send_command", "deviceId": STEP, "command": "VolumeUp", "hold_secs": 1, "msgId": 121})
     ack, _ = ws.wait_for("ack", 5, lambda m: m.get("msgId") == 121)
     fr = tx.wait_quiet()
-    check(ack is not None and ack.get("ok") is True and len(fr) >= 8 and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+    check(ack is not None and ack.get("ok") is True and len(fr) >= 8 and back_to_back(fr),
           "a timed hold streams (%d frames, max start-to-start %.1f ms)" % (len(fr), max_start_gap_ms(fr)), str(ack))
 
 

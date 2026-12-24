@@ -145,6 +145,18 @@ describe('ActivityBanner', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('starts again on Retry when a step ended the start', async () => {
+    const { http, push, user } = await setup();
+    push({ activityState: activityState('-1', 1) });
+    push({ activityProgress: stepFrame('1001', 1, 2, 'TV PowerOn', -1) });
+    push({ activityState: activityState('-1', 0), activityProgress: null });
+    push({ activityProgress: { ...completedFrame('-1', 1), desc: 'Transition failed' } });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('1 step of Watch TV was not sent.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
+  });
+
   it('stops the activity whose start failed: the power off replaces the failure', async () => {
     const { http, push, user } = await setup();
     failStart(push);

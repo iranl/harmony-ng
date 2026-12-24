@@ -16,8 +16,8 @@ them, not at the log. A room with one device per transport and state source:
 - the exit test of roadmap phase 3, as far as today's engine passes it:
     an activity started twice in a row sends the power command once;
     a device switched off by hand is switched on again: by Help, not yet by a new start;
-    a failed step is shown with a repair: a step that could not be sent, and a step that was
-    lost in a device with a state source
+    a failed step is shown with a repair: a step that could not be sent, one that its device
+    refused, and one that was lost in a device with a state source
 - a start does not hang on devices that answer late or never, nor on a state source that stops
 - a state that stays old after a command or from before it, and a Hub that restarts in the middle
   of a start, or between a start and its repair
@@ -228,8 +228,18 @@ def test_failed_steps(room):
           room.hub_state(room.tv))
     check(room.needed(room.tv) == {"power": False, "input": False}, "and the list is clear", room.needed(room.tv))
     ws.close()
-    waits_for("3.2", "a step a device refuses (NACK, reply \"ok\": false) counts as failed; today it counts as sent")
     waits_for("3.6", "a verified step that is not confirmed in time fails, and is sent again by its on_fail")
+    room.go(OFF)
+
+    room.amp.fail("InputTv", "refused")
+    room.box.fail("Home", "refused")
+    ws = room.hub.ws()
+    room.go(WATCH)
+    end, _ = ws.wait_for("activity_progress", 10, lambda m: m.get("failedSteps", -1) >= 0)
+    check(end and end["failedSteps"] == 2, "a step that its device refuses (the reply of a plugin, a NACK) counts as failed", end)
+    room.check_arrived({"TV": done("PowerToggle", "InputHdmi2"), "Amp": [("PowerOn", "done"), ("InputTv", "refused")],
+                        "Box": [("PowerOn", "done"), ("Home", "refused")]}, "and is not sent again without an on_fail")
+    ws.close()
     room.go(OFF)
 
 

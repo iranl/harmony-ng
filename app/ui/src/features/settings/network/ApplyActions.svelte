@@ -9,6 +9,8 @@
    * the next start, or applied by a restart.
    */
   interface Props {
+    /** The id of the form's title: the page has two of these bars. */
+    context: string;
     dirty: boolean;
     /** The action of the form that runs, if one does. */
     running: string | null;
@@ -18,11 +20,12 @@
     onsave: (mode: ApplyMode) => void;
   }
 
-  let { dirty, running, problem, storeOff = false, onsave }: Props = $props();
+  let { context, dirty, running, problem, storeOff = false, onsave }: Props = $props();
 </script>
 
 <SaveBar
   label={t('network.save_apply')}
+  {context}
   {dirty}
   {problem}
   saving={running === 'apply'}
@@ -31,6 +34,7 @@
 >
   {#snippet secondary(off)}
     <Button
+      {context}
       variant="outlined"
       disabled={off}
       loading={running === 'reboot'}
@@ -39,6 +43,7 @@
       {t('network.save_reboot')}
     </Button>
     <Button
+      {context}
       variant="tonal"
       disabled={off || storeOff}
       loading={running === 'save'}

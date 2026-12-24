@@ -2,6 +2,7 @@
 #include "config_store.h"
 #include "platform.h"
 #include "orchestrator.h"
+#include "device_command.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
@@ -335,6 +336,7 @@ int main(int argc, char **argv) {
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
+    dcmd_set_step_listener(orch_step_result);
     HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
                orch_get_current_activity());
 
@@ -400,6 +402,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[-] Plugin IPC socket not bound\n");
     }
     plugin_mgr_init();
+
+    /* The activity machine sends its steps on its own thread; without one the main loop runs it */
+    int orch_on_thread = orch_thread_start(hub_events_waiting) == 0;
+    if (!orch_on_thread) HUB_LOG_WARN("Orch: no thread for the activity steps, the main loop sends them");
 
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
@@ -479,8 +485,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Tick Activity Orchestrator state machine & delays */
-        orch_tick();
+        if (!orch_on_thread) orch_tick();
         /* Tick device command macros (hw_macro.c) */
         hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
@@ -534,6 +539,7 @@ int main(int argc, char **argv) {
     hw_macro_cancel_all();
     bt_script_cancel(NULL);
     orch_cancel();
+    orch_thread_stop();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();
     hbus_shutdown();
