@@ -11,6 +11,7 @@
 #include "bt_common.h"
 #include "bt_script.h"
 #include "cJSON.h"
+#include "config_sanitize.h"
 #include "config_store.h"
 #include "device_combine.h"
 #include "device_state.h"
@@ -310,6 +311,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         code = 400;
         goto done;
     }
+    device_combine_rename_inputs(dev, inputs);
     device_combine_rewrite(dev, remap, new_id); /* its power sequences, a trigger */
     if (device_state_check_save(dev, devs, err, sizeof(err)) != 0) {
         code = 400;
@@ -318,12 +320,23 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     {
         cJSON *a;
         cJSON_ArrayForEach(a, (cJSON *)act_list) {
+            char why[300]; /* one that a newer Hub wrote or that was wrong before stays as it is */
+            int was_ok = config_activity_problem(a, why, sizeof(why)) == 0;
             int powered = device_combine_add_power(a, devs, remap) > 0;
+            device_combine_rename_inputs(a, inputs);
             int before = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
             int moved = device_combine_move_inputs(a, inputs, new_id);
             n_power += powered;
             n_steps += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) - before;
             n_acts += (device_combine_rewrite(a, remap, new_id) > 0 || moved > 0);
+            /* the added steps can be too many for a sequence with an If step: it would not start */
+            if (was_ok && config_activity_problem(a, why, sizeof(why)) != 0) {
+                const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
+                code = 400;
+                snprintf(err, sizeof(err), "activity %.24s: %.160s",
+                         cJSON_IsString(name) ? name->valuestring : "", why);
+                goto done;
+            }
         }
     }
     /* the devices after: the others with their references moved, the new one, no sources */
@@ -332,7 +345,10 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     for (cJSON *d = after->child, *next; d; d = next) {
         next = d->next;
         if (is_source(remap, d)) cJSON_Delete(cJSON_DetachItemViaPointer(after, d));
-        else n_devs += device_combine_rewrite(d, remap, new_id) > 0;
+        else {
+            device_combine_rename_inputs(d, inputs);
+            n_devs += device_combine_rewrite(d, remap, new_id) > 0;
+        }
     }
     add_before_ha(after, cJSON_Duplicate(dev, 1));
     if (maps_prepare(maps, remap, new_id, err, sizeof(err)) != 0) {

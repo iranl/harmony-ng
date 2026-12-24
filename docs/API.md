@@ -2049,7 +2049,8 @@ them at it, and deletes them, in one request. Admin only.
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
   new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,
   follow their source's commands; an input name an earlier source has gets the device's name after it
-  (`inputs` in the answer). In an activity's `inputTargets` the first source's target moves to the
+  (`inputs` in the answer), and so do an `If` step's condition (4.6c) and a step's `verify` (4.6) that name
+  it. In an activity's `inputTargets` the first source's target moves to the
   new device; another source's target becomes a `Command` step of its input's command in the
   `startSequence`, before the `Switched` step (`inputSteps` counts them). A target that names an input
   its device no longer has is dropped.
@@ -2063,6 +2064,8 @@ them at it, and deletes them, in one request. Admin only.
   `power_off`, `power_toggle`), a command sent once by its name (`Mute`, a toggle) gets
   `"commandClass": "fire_once"`, unless it has one. A name too long for the suffix is cut on a
   whole character.
+- **State**: a condition or a `verify` on the state of a source looks at the new device's state after
+  that, which is the first source's (13.1).
 - **References moved to the new device**: every `deviceId`, `targetDevice` and `numpadDevice`,
   `deviceIds` and a map's `deviceOrder` (the new id once, in the place of the first source),
   `inputTargets` (above), in the activities, the
@@ -2080,7 +2083,8 @@ them at it, and deletes them, in one request. Admin only.
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
   picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
   source with a `stateSource` (13.1) and another one powered by a toggle, by its own
-  power or by a step of an activity (that state would decide whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  power or by a step of an activity (that state would decide whether the toggle is sent); an activity with an
+  `If` step that the added power and input steps make longer than 4.6c allows; activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off

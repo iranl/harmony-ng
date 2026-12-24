@@ -47,11 +47,16 @@ def config_dir():
                                          {"name": "InputOptical", "keyCode": "NEC:4:0:3"}],
                             "inputs": [{"name": "Optical", "command": "InputOptical"}]})
     devs["devices"][0]["commands"].append({"name": "Number1", "keyCode": "NEC:1:0:9"})
+    devs["devices"][1]["commands"].append({"name": "InputOptical", "keyCode": "NEC:2:0:9"})
+    devs["devices"][1]["inputs"] = [{"name": "Optical", "command": "InputOptical"}]
     devs["devices"].append({"id": "4", "name": "Receiver", "type": "BT", "commands": [],
                             "btTriggerDeviceId": "3", "btTriggerCommandName": "PowerOn"})
     json.dump(devs, open(os.path.join(d, "devices.json"), "w"))
     acts = json.load(open(os.path.join(SAMPLE_CONFIG, "activities.json")))
     acts["activities"][0]["startSequence"].append({"type": "Command", "deviceId": "3", "command": "PowerOn"})
+    acts["activities"][0]["startSequence"].insert(0, {
+        "type": "If", "when": {"deviceId": "3", "is": "input", "value": "Optical"}, "on_unknown": "else",
+        "then": [], "else": [{"type": "Command", "deviceId": "3", "command": "Mute"}]})
     acts["activities"][0]["deviceIds"] = ["1", "3"]
     acts["activities"][0]["inputTargets"] = {"3": "Optical"}
     acts["activities"][0]["stopSequence"] = [{"type": "Command", "deviceId": "1", "command": "PowerOff"}]
@@ -137,6 +142,19 @@ def main():
         with open(slot1, "w") as f:
             f.write(plain)
 
+        # a sequence with an If step has a limit: the power off of the two others makes this one too long
+        watch = next(a for a in before["activities"] if str(a["id"]) == "10")
+        full = [{"type": "If", "when": {"deviceId": "3", "is": "on"}, "on_unknown": "else", "then": [],
+                 "else": [{"type": "Command", "deviceId": "3", "command": "Mute"}]}] + watch["stopSequence"]
+        full += [{"type": "Delay", "delay": 1}] * (64 - 1 - len(full))
+        st, r = hub.http_post("/api/activity-save", dict(watch, stopSequence=full))
+        check(st == 200, "a stop sequence of 64 steps with an If step is saved", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/devices/combine", dict(body, preview=True))
+        check(st == 400 and "stopSequence" in str(r.get("error")) and "64" in str(r.get("error")),
+              "its power steps would make it too long: 400", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/activity-save", watch)
+        check(st == 200 and snapshot(hub) == before, "the activity as before", "%s %s" % (st, r))
+
         print("[-] a map that cannot be written puts everything back")
         if os.geteuid() != 0:
             os.chmod(hub.data_dir, 0o555)
@@ -176,11 +194,15 @@ def main():
         check(last.get("deviceId") == "5" and last.get("command") == "PowerOn (Soundbar)"
               and last.get("commandId") == names.get("PowerOn (Soundbar)", {}).get("id"),
               "the soundbar's step follows its renamed command", str(last))
+        cond = next((s for s in watch["startSequence"] if s.get("type") == "If"), {})
+        check(cond.get("when") == {"deviceId": "5", "is": "input", "value": "Optical (Soundbar)"}
+              and cond.get("else", [{}])[0].get("deviceId") == "5" and cond.get("else", [{}])[0].get("command") == "Mute",
+              "an If step: its condition names the renamed input, its branch the new device", str(cond))
         stop = [s.get("command") for s in watch["stopSequence"]]
         check(r.get("powerSteps") == 2 and stop == ["PowerOff", "PowerToggle", "PowerOff (Soundbar)"],
               "the stop powers only the TV: the power off of the two others is added, used by the activity or not", "%s %s" % (r.get("powerSteps"), stop))
         check(watch.get("deviceIds") == ["5"], "the device list: the new one once", str(watch.get("deviceIds")))
-        check(watch.get("inputTargets") == {"5": "Optical"}, "the input target moves", str(watch.get("inputTargets")))
+        check(watch.get("inputTargets") == {"5": "Optical (Soundbar)"}, "the input target moves", str(watch.get("inputTargets")))
         recv = next(x for x in devs if str(x["id"]) == "4")
         check(recv.get("btTriggerDeviceId") == "5" and recv.get("btTriggerCommandName") == "PowerOn (Soundbar)",
               "the receiver's Bluetooth trigger", str(recv))
