@@ -500,9 +500,9 @@ the 16 characters of `coverHash` as the id, only to remotes with `RF_CAP_NOW_PLA
 | **`0x48`** | `RF_MSG_MEDIA_CONTROL` | Remote -> Hub (ACK'd) |
 
 A type of its own for the controls matches the rest of the protocol (`RF_MSG_HA_VALUE` beside
-`RF_MSG_HA_STATE`). On `main` everything up to `0x47` is used or reserved. Open pull requests
-take `0x49` with the capability `payload[9]` bit `0x04` (`#1089`, a receiver's volume) and `0x4A` to
-`0x4C` (`#993`), so `0x48` is the first free number. Both types are added to `rf_is_valid_frame()`.
+`RF_MSG_HA_STATE`). On `main` everything up to `0x47` and `0x4A` to `0x4C` is used or reserved. An
+open pull request takes `0x49` with the capability `payload[9]` bit `0x04` (`#1089`, a receiver's
+volume), so `0x48` is the free number. Both types are added to `rf_is_valid_frame()`.
 
 ### `RF_MSG_NOW_PLAYING` (`0x3F`)
 
