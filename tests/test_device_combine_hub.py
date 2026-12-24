@@ -177,8 +177,8 @@ def main():
               and last.get("commandId") == names.get("PowerOn (Soundbar)", {}).get("id"),
               "the soundbar's step follows its renamed command", str(last))
         stop = [s.get("command") for s in watch["stopSequence"]]
-        check(r.get("powerSteps") == 1 and stop == ["PowerOff", "PowerOff (Soundbar)"],
-              "the stop powers only the TV: the soundbar's power off is added", "%s %s" % (r.get("powerSteps"), stop))
+        check(r.get("powerSteps") == 2 and stop == ["PowerOff", "PowerToggle", "PowerOff (Soundbar)"],
+              "the stop powers only the TV: the power off of the two others is added, used by the activity or not", "%s %s" % (r.get("powerSteps"), stop))
         check(watch.get("deviceIds") == ["5"], "the device list: the new one once", str(watch.get("deviceIds")))
         check(watch.get("inputTargets") == {"5": "Optical"}, "the input target moves", str(watch.get("inputTargets")))
         recv = next(x for x in devs if str(x["id"]) == "4")

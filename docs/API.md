@@ -2034,9 +2034,11 @@ them at it, and deletes them, in one request. Admin only.
   `interDeviceDelay` as the `delay`. The new device is `isPowerAlwaysOn` only when every source is,
   and its `powerOnDelay` is the longest. A device's own power is left out of an activity whose
   start or stop sequence powers it. So where such a sequence powers one source, it gets the power
-  steps of the other sources in the activity's `deviceIds` that it does not power: at the start as
-  the first steps, with their longest `powerOnDelay` as a `Delay` step, at the stop as the last ones
-  (before a `Switched` step). `powerSteps` counts these activities.
+  steps of the other sources that it does not power, also of those the activity did not use (it uses
+  the whole new device now): at the start as the first steps, at the stop as the last ones (before a
+  `Switched` step). At the start their waits, and their longest `powerOnDelay`, are in the `delay` of
+  the power steps, so they are left out with them on a switch between two activities. The Power Off
+  activity (`-1`) stays as it is. `powerSteps` counts the changed activities.
 - **Inputs**: the sources' `inputs` one after the other. A source whose inputs are picked through
   its menu (`inputSwitching`, 4.6a) must be the only one with inputs; its `inputSwitching` is the
   new device's. Each input's `command`, and the menu's `open`, `next`, `previous` and `confirm`,
@@ -2071,8 +2073,8 @@ them at it, and deletes them, in one request. Admin only.
   twice, an unknown one, a Home Assistant device (12.3), two that need the one connection a
   device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a source that
   picks inputs through a menu when another one has inputs; more than 32 inputs together; a first
-  source with a `stateSource` (13.1) and another one powered by a toggle (that state would decide
-  whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  source with a `stateSource` (13.1) and another one powered by a toggle, by its own
+  power or by a step of an activity (that state would decide whether the toggle is sent); activities that use the number keys of two of the sources; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
   `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
   new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off

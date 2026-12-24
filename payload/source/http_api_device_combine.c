@@ -306,6 +306,10 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         code = 400;
         goto done;
     }
+    if (device_combine_toggle_conflict(act_list, devs, remap, err, sizeof(err)) != 0) {
+        code = 400;
+        goto done;
+    }
     device_combine_rewrite(dev, remap, new_id); /* its power sequences, a trigger */
     if (device_state_check_save(dev, devs, err, sizeof(err)) != 0) {
         code = 400;

@@ -172,10 +172,10 @@ static void review_cases(void) {
     CHECK(device_combine_add_power(act, devs, remap) == 2, "both sequences get the other one's power");
     device_combine_rewrite(act, remap, "9");
     char *start = seq_commands(act, "startSequence"), *stop = seq_commands(act, "stopSequence");
-    CHECK(strcmp(start, "PowerToggle||PowerOn|") == 0, start);
-    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 1),
-                                           "delay")->valueint == 5000,
-          "its warm-up before the start sequence");
+    CHECK(strcmp(start, "PowerToggle|PowerOn|") == 0, start);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0),
+                                           "delay")->valueint == 5500,
+          "its warm-up is in its power step, no Delay step");
     CHECK(strcmp(stop, "PowerToggle|PowerOff||") == 0, stop);
     free(start);
     free(stop);
@@ -186,8 +186,28 @@ static void review_cases(void) {
     cJSON_Delete(act);
     act = cJSON_Parse("{\"deviceIds\":[\"1\"],\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\","
                       "\"command\":\"PowerOn\"}]}");
-    CHECK(device_combine_add_power(act, devs, remap) == 0, "a device the activity does not use stays out");
+    CHECK(device_combine_add_power(act, devs, remap) == 1, "a device the activity did not use is powered too");
+    start = seq_commands(act, "startSequence");
+    CHECK(strcmp(start, "PowerToggle|PowerOn|") == 0, start);
+    free(start);
     cJSON_Delete(act);
+    act = cJSON_Parse("{\"id\":-1,\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"3\","
+                      "\"command\":\"PowerToggle\"}]}");
+    CHECK(device_combine_add_power(act, devs, remap) == 0, "the Power Off activity stays as it is");
+    cJSON_Delete(act);
+    cJSON *own = cJSON_Parse("[{\"id\":\"1\",\"commands\":[{\"name\":\"PowerOn\"}]},{\"id\":\"3\",\"powerOnDelay\":3000,"
+                             "\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"Mute\"}],\"powerOnSequence\":["
+                             "{\"type\":\"Command\",\"command\":\"PowerOn\"},{\"type\":\"Delay\",\"delay\":\"1000\"},"
+                             "{\"type\":\"Command\",\"command\":\"Mute\"},{\"type\":\"Delay\",\"delay\":200}]}]");
+    act = cJSON_Parse("{\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"}]}");
+    CHECK(device_combine_add_power(act, own, remap) == 1, "a power sequence with waits");
+    start = seq_commands(act, "startSequence");
+    CHECK(strcmp(start, "PowerOn|Mute||PowerOn|") == 0, start);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 0),
+                                           "delay")->valueint == 4000, "the wait and the warm-up are in the power step");
+    free(start);
+    cJSON_Delete(act);
+    cJSON_Delete(own);
 
     printf("[-] device order\n");
     cJSON *m = cJSON_Parse("{\"deviceOrder\":[\"4\",\"1\",\"5\",\"3\"]}");
@@ -248,6 +268,20 @@ static void review_cases(void) {
     cJSON_Delete(remap);
     CHECK(!build(devs, "[\"2\",\"3\"]", &remap, err) && strstr(err, "through a menu"), err);
     CHECK(!build(devs, "[\"2\",\"1\"]", &remap, err) && strstr(err, "power toggle"), err);
+    /* the other device has PowerOn and PowerOff, but an activity uses its toggle */
+    cJSON *tdevs = cJSON_Parse("[{\"id\":\"1\",\"name\":\"TV\",\"stateSource\":\"probe\",\"commands\":[]},"
+                               "{\"id\":\"3\",\"name\":\"Bar\",\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},"
+                               "{\"name\":\"PowerToggle\"}]}]");
+    cJSON *tmap = cJSON_Parse("{\"1\":[],\"3\":[]}");
+    cJSON *tacts = cJSON_Parse("[{\"name\":\"Movie\",\"startSequence\":[{\"deviceId\":\"3\",\"command\":\"PowerOn\"}]}]");
+    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "PowerOn in an activity is fine");
+    cJSON_AddItemToArray(tacts, cJSON_Parse("{\"name\":\"News\",\"stopSequence\":[{\"deviceId\":3,\"command\":\"PowerToggle\"}]}"));
+    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == -1 && strstr(err, "activity News"), err);
+    cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetArrayItem(tdevs, 0), "stateSource");
+    CHECK(device_combine_toggle_conflict(tacts, tdevs, tmap, err, sizeof(err)) == 0, "no state source: fine");
+    cJSON_Delete(tacts);
+    cJSON_Delete(tmap);
+    cJSON_Delete(tdevs);
     cJSON_Delete(devs);
 
     printf("[-] more than 32 inputs\n");
