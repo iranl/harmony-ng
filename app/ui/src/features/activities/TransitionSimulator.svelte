@@ -266,7 +266,7 @@
 </Disclosure>
 
 {#snippet rulesOf(step: SimStep | SimDeferred)}
-  {#if rules && step.rules}<span class="rules">{rulesText(step.rules)}</span>{/if}
+  {#if rules && step.rules}<span class="rules">{rulesText(step.rules, step.condition)}</span>{/if}
 {/snippet}
 
 <style>

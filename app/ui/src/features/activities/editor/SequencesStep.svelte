@@ -78,6 +78,7 @@
       label={t(texts.start.label)}
       bind:steps={draft.startSequence}
       devices={choices}
+      turnsOff={powerOff}
       {rules}
     />
     {@render test(draft.startSequence)}
@@ -86,6 +87,7 @@
       label={t(texts.stop.label)}
       bind:steps={draft.stopSequence}
       devices={choices}
+      turnsOff={!powerOff}
       {rules}
     />
     {@render test(draft.stopSequence)}
