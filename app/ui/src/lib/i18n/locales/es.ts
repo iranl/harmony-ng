@@ -1496,6 +1496,7 @@ const es: Catalog = {
     users: 'Usuarios',
     hub_id: 'ID del Hub',
     bt_host_profiles: 'Perfiles de host Bluetooth',
+    ha_icons: 'Iconos de Home Assistant',
     btstack_keys: 'Claves de enlace Bluetooth',
   },
   rf: {
@@ -3598,7 +3599,7 @@ const es: Catalog = {
     no_answer: 'El mando no respondió. Cógelo para despertarlo y vuelve a intentarlo.',
   },
   ha_icons: {
-    title: 'Iconos de Home Assistant',
+    title: 'Iconos de Home Assistant (todos los mandos)',
     hint: 'Para todos los mandos: la fila de Home Assistant y los dispositivos de cada tipo sin icono propio. Toca una fila para elegir un icono del Hub.',
     row: 'Fila de Home Assistant',
     light: 'Luces',
@@ -3610,9 +3611,11 @@ const es: Catalog = {
     scene: 'Escenas y scripts',
     standard: 'Icono estándar',
     reset: 'Predeterminado',
-    saved: 'Icono guardado. Los mandos lo muestran.',
-    reset_done: 'Icono estándar de nuevo en los mandos.',
+    use: 'Usar este icono',
+    saved: 'Icono guardado. Un mando suspendido lo recibe al despertar.',
+    reset_done: 'Icono estándar restablecido. Un mando suspendido lo recibe al despertar.',
     save_failed: 'No se pudo cambiar el icono: {error}',
+    load_failed: 'El Hub no envió los iconos: {error}',
   },
   errors: {
     generic: 'Algo ha ido mal: {error}',

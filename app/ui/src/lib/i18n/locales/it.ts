@@ -1494,6 +1494,7 @@ const it: Catalog = {
     users: 'Utenti',
     hub_id: 'ID dell’Hub',
     bt_host_profiles: 'Profili host Bluetooth',
+    ha_icons: 'Icone di Home Assistant',
     btstack_keys: 'Chiavi di collegamento Bluetooth',
   },
   rf: {
@@ -3597,7 +3598,7 @@ const it: Catalog = {
     no_answer: 'Il telecomando non ha risposto. Prendilo in mano per risvegliarlo e riprova.',
   },
   ha_icons: {
-    title: 'Icone di Home Assistant',
+    title: 'Icone di Home Assistant (tutti i telecomandi)',
     hint: 'Per tutti i telecomandi: la riga Home Assistant e i dispositivi di ogni tipo senza icona propria. Tocca una riga per scegliere un’icona dell’Hub.',
     row: 'Riga Home Assistant',
     light: 'Luci',
@@ -3609,9 +3610,12 @@ const it: Catalog = {
     scene: 'Scene e script',
     standard: 'Icona standard',
     reset: 'Predefinita',
-    saved: 'Icona salvata. I telecomandi la mostrano.',
-    reset_done: 'Icona standard di nuovo sui telecomandi.',
+    use: 'Usa questa icona',
+    saved: 'Icona salvata. Un telecomando in sospensione la riceve al risveglio.',
+    reset_done:
+      'Icona standard ripristinata. Un telecomando in sospensione la riceve al risveglio.',
     save_failed: 'Impossibile cambiare l’icona: {error}',
+    load_failed: 'L’Hub non ha inviato le icone: {error}',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

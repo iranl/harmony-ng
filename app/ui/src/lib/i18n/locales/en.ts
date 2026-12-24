@@ -1481,6 +1481,7 @@ const en = {
     users: 'Users',
     hub_id: 'Hub id',
     bt_host_profiles: 'Bluetooth host profiles',
+    ha_icons: 'Home Assistant icons',
     btstack_keys: 'Bluetooth link keys',
   },
   rf: {
@@ -3538,7 +3539,7 @@ const en = {
     no_answer: 'The remote did not answer. Pick it up to wake it and try again.',
   },
   ha_icons: {
-    title: 'Home Assistant icons',
+    title: 'Home Assistant icons (all remotes)',
     hint: "For every remote: the Home Assistant row and the devices of each kind that have no icon of their own. Tap a row to choose one of the Hub's icons.",
     row: 'Home Assistant row',
     light: 'Lights',
@@ -3550,9 +3551,11 @@ const en = {
     scene: 'Scenes and scripts',
     standard: 'Standard icon',
     reset: 'Default',
-    saved: 'Icon saved. The remotes show it.',
-    reset_done: 'Standard icon back on the remotes.',
+    use: 'Use this icon',
+    saved: 'Icon saved. A remote that is asleep gets it when it wakes.',
+    reset_done: 'Standard icon back. A remote that is asleep gets it when it wakes.',
     save_failed: 'Could not change the icon: {error}',
+    load_failed: 'The Hub did not send the icons: {error}',
   },
   errors: {
     generic: 'Something went wrong: {error}',

@@ -1493,6 +1493,7 @@ const nb: Catalog = {
     users: 'Brukere',
     hub_id: 'Hub-ID',
     bt_host_profiles: 'Bluetooth-vertsprofiler',
+    ha_icons: 'Home Assistant-ikoner',
     btstack_keys: 'Bluetooth-koblingsnøkler',
   },
   rf: {
@@ -3579,7 +3580,7 @@ const nb: Catalog = {
     no_answer: 'Fjernkontrollen svarte ikke. Ta den opp for å vekke den, og prøv igjen.',
   },
   ha_icons: {
-    title: 'Home Assistant-ikoner',
+    title: 'Home Assistant-ikoner (alle fjernkontroller)',
     hint: 'For alle fjernkontroller: Home Assistant-raden og enhetene av hver type uten eget ikon. Trykk på en rad for å velge et av Hubens ikoner.',
     row: 'Home Assistant-raden',
     light: 'Lys',
@@ -3591,9 +3592,11 @@ const nb: Catalog = {
     scene: 'Scener og skript',
     standard: 'Standardikon',
     reset: 'Standard',
-    saved: 'Ikonet er lagret. Fjernkontrollene viser det.',
-    reset_done: 'Standardikonet er tilbake på fjernkontrollene.',
+    use: 'Bruk dette ikonet',
+    saved: 'Ikonet er lagret. En fjernkontroll som sover, får det når den våkner.',
+    reset_done: 'Standardikonet er tilbake. En fjernkontroll som sover, får det når den våkner.',
     save_failed: 'Kunne ikke endre ikonet: {error}',
+    load_failed: 'Huben sendte ikke ikonene: {error}',
   },
   errors: {
     generic: 'Noe gikk galt: {error}',

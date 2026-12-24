@@ -1503,6 +1503,7 @@ const nl: Catalog = {
     users: 'Gebruikers',
     hub_id: 'Hub-id',
     bt_host_profiles: 'Bluetooth-hostprofielen',
+    ha_icons: 'Home Assistant-pictogrammen',
     btstack_keys: 'Bluetooth-koppelingssleutels',
   },
   rf: {
@@ -3622,7 +3623,7 @@ const nl: Catalog = {
       'De afstandsbediening antwoordde niet. Neem hem op om hem te wekken en probeer het opnieuw.',
   },
   ha_icons: {
-    title: 'Home Assistant-pictogrammen',
+    title: 'Home Assistant-pictogrammen (alle afstandsbedieningen)',
     hint: 'Voor alle afstandsbedieningen: de Home Assistant-rij en de apparaten van elk type zonder eigen pictogram. Tik op een rij om een pictogram van de Hub te kiezen.',
     row: 'Home Assistant-rij',
     light: 'Lampen',
@@ -3634,9 +3635,12 @@ const nl: Catalog = {
     scene: 'Scènes en scripts',
     standard: 'Standaardpictogram',
     reset: 'Standaard',
-    saved: 'Pictogram opgeslagen. De afstandsbedieningen tonen het.',
-    reset_done: 'Standaardpictogram terug op de afstandsbedieningen.',
+    use: 'Dit pictogram gebruiken',
+    saved: 'Pictogram opgeslagen. Een afstandsbediening in slaapstand krijgt het bij het ontwaken.',
+    reset_done:
+      'Standaardpictogram hersteld. Een afstandsbediening in slaapstand krijgt het bij het ontwaken.',
     save_failed: 'Kon het pictogram niet wijzigen: {error}',
+    load_failed: 'De Hub heeft de pictogrammen niet verzonden: {error}',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',

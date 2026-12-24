@@ -106,7 +106,7 @@ describe('RemoteSettings, on the remotes’ page', () => {
       devices: [{ id: '11', name: 'Lamp', type: 'HomeAssistant', group: 'light', commands: [] }],
     });
     await ready();
-    expect(await form().findByText('Home Assistant icons')).toBeTruthy();
+    expect(await form().findByText('Home Assistant icons (all remotes)')).toBeTruthy();
     expect(row(/^Lights/)).toHaveTextContent('Standard icon');
     expect(save()).toBeDisabled();
     expect(posts).toEqual([]);

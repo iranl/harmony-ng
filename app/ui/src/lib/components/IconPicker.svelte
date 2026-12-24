@@ -63,6 +63,8 @@
     /** The stored icon. */
     value: string;
     onchange: (key: string) => void;
+    /** An uploaded icon was deleted from the Hub. */
+    ondeleted?: (key: string) => void;
     /** How the app draws an item with this stored icon, for icons the Hub has no image of. */
     draw: (key: string) => readonly string[];
     http?: IconPickerHttp;
@@ -75,6 +77,7 @@
     choicesCategory,
     value,
     onchange,
+    ondeleted,
     draw,
     http = appHubHttp,
     snackbar = appSnackbar(),
@@ -212,6 +215,7 @@
       await deleteCustomIcon(http, choice.key);
       revision++;
       snackbar.show(t('icon_picker.deleted', { name: choice.label }));
+      ondeleted?.(choice.key);
     } catch (error) {
       showFailure(
         snackbar,

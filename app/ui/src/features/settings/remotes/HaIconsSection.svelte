@@ -29,7 +29,12 @@
 </script>
 
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import HubImage from '../../../lib/components/HubImage.svelte';
+  import Icon from '../../../lib/components/Icon.svelte';
   import IconPicker, { type IconPickerHttp } from '../../../lib/components/IconPicker.svelte';
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
@@ -41,8 +46,10 @@
     type SnackbarService,
   } from '../../../lib/components/snackbar.svelte.js';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
-  import { iconFileLabel } from '../../../lib/icons/icon-catalog';
-  import type { HubHttpClient } from '../../../lib/services/http';
+  import { iconFileKey } from '../../../lib/icons/icon-catalog';
+  import { storedIconName } from '../../../lib/icons/icon-name.svelte';
+  import { getHaIcons, setHaIcons, type HaBridgeIcons } from '../../../lib/services/ha-bridge';
+  import { HubError, type HubHttpClient } from '../../../lib/services/http';
   import type { Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { drawDeviceIcon } from '../../devices/device-icons';
@@ -52,13 +59,14 @@
    * `/api/ha-bridge/icons`): the "Home Assistant" row of the device list and each kind of
    * exported device without an icon of its own. Chosen from the Hub's icons, as a device's are;
    * Default goes back to the remote's own. Shown only when the Hub has Home Assistant devices
-   * and gives its choices. Hub-wide: it acts at once, apart from the page's Save bar.
+   * and knows the route. Hub-wide: "Use this icon" and Default act at once, apart from the page's
+   * Save bar.
    */
   interface Props {
-    http: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
+    http: Pick<HubHttpClient, 'get' | 'post'>;
     devices: readonly Device[];
     snackbar?: Pick<SnackbarService, 'show'>;
-    /** The icon picker's Hub (its lists, images and uploads); the app's by default. */
+    /** The Hub of the images and of the icon picker (its lists, uploads); the app's by default. */
     pickerHttp?: IconPickerHttp;
   }
 
@@ -76,9 +84,18 @@
   };
 
   /** The icons chosen, by level; null until the Hub gives them. */
-  let chosen = $state<Record<string, string> | null>(null);
+  let chosen = $state.raw<HaBridgeIcons['icons'] | null>(null);
+  let loadError = $state('');
+  /** The level being saved, one at a time: its rows stay enabled, so the focus stays on them. */
   let busy = $state<string | null>(null);
-  let picking = $state<HaIconLevel | null>(null);
+  let picking = $state.raw<HaIconLevel | null>(null);
+  /** The icon picked in the open sheet, saved by its button. */
+  let draft = $state('');
+  /** Moves on when the picker closes: an uploaded icon may be another picture at its old address. */
+  let revision = $state(Date.now());
+  /** Images that did not load: the app's own drawing is shown instead. */
+  const broken = new SvelteSet<string>();
+  let reads = 0;
 
   const groups = $derived(
     devices
@@ -87,101 +104,170 @@
   );
   const used = $derived(groups.length > 0);
 
-  function imageUrl(file: string): string {
-    return `${http.baseUrl}/assets/icons/${encodeURIComponent(file)}`;
+  /** A chosen icon's address has the revision: the Hub serves the files as `immutable`. */
+  function imageOf(level: HaIconLevel, file: string | undefined): string {
+    const path = `/assets/icons/${encodeURIComponent(file || level.standard)}`;
+    return file ? `${path}?v=${revision}` : path;
   }
 
-  function readIcons(reply: unknown): Record<string, string> {
-    const icons = (reply as { icons?: unknown } | null)?.icons;
-    if (!icons || typeof icons !== 'object') return {};
-    return Object.fromEntries(
-      Object.entries(icons).filter(([, value]) => typeof value === 'string' && value !== ''),
-    ) as Record<string, string>;
+  async function load(): Promise<void> {
+    const run = ++reads;
+    loadError = '';
+    try {
+      const { icons } = await getHaIcons(http);
+      if (run !== reads) return;
+      broken.clear();
+      chosen = icons;
+    } catch (error) {
+      if (run !== reads) return;
+      chosen = null;
+      // An older Hub does not know the route: there is nothing to choose.
+      if (!(error instanceof HubError && error.status === 404)) loadError = errorMessage(error);
+    }
   }
 
   $effect(() => {
     if (!used) return;
-    http
-      .get<unknown>('/api/ha-bridge/icons')
-      .then((reply) => (chosen = readIcons(reply)))
-      .catch(() => undefined);
+    void http;
+    untrack(() => void load());
   });
 
-  async function save(level: HaIconLevel, file: string): Promise<void> {
-    busy = level.id;
+  /** True once the Hub has the icons and sends them to the remotes. */
+  async function save(icons: Record<string, string>, message: MessageKey): Promise<boolean> {
+    if (busy !== null) return false;
+    busy = Object.keys(icons)[0] ?? '';
     try {
-      const reply = await http.post<unknown>('/api/ha-bridge/icons', {
-        icons: { [level.id]: file },
-      });
-      chosen = readIcons(reply);
-      snackbar.show(t(file ? 'ha_icons.saved' : 'ha_icons.reset_done'));
+      const reply = await setHaIcons(http, icons);
+      // A read still on its way is older than this answer.
+      reads++;
+      chosen = reply.icons;
+      snackbar.show(t(message));
+      return true;
     } catch (error) {
       showFailure(snackbar, t('ha_icons.save_failed', { error: errorMessage(error) }));
+      return false;
     } finally {
       busy = null;
     }
   }
+
+  function pick(level: HaIconLevel): void {
+    if (busy !== null) return;
+    draft = chosen?.[level.id] ?? '';
+    picking = level;
+  }
+
+  function closePicker(): void {
+    picking = null;
+    revision = Date.now();
+  }
+
+  function useDraft(): void {
+    const level = picking;
+    if (!level || !draft || busy !== null) return;
+    closePicker();
+    void save({ [level.id]: draft }, 'ha_icons.saved');
+  }
+
+  /** The levels that had the deleted icon go back to the standard one: the Hub keeps its name. */
+  function forgetDeleted(file: string): void {
+    const deleted = iconFileKey(file);
+    if (iconFileKey(draft) === deleted) draft = '';
+    const levels = Object.entries(chosen ?? {}).filter(([, icon]) => iconFileKey(icon) === deleted);
+    if (levels.length === 0) return;
+    void save(Object.fromEntries(levels.map(([id]) => [id, ''])), 'ha_icons.reset_done');
+  }
+
+  /** The Default button goes with the choice: its row takes the focus it had. */
+  async function reset(level: HaIconLevel, button: HTMLElement): Promise<void> {
+    const row = button.closest('li')?.querySelector('button');
+    if (!(await save({ [level.id]: '' }, 'ha_icons.reset_done'))) return;
+    await tick();
+    if (document.activeElement === document.body) row?.focus();
+  }
 </script>
 
-{#if used && chosen}
+{#if used && (chosen || loadError)}
   <section class="group ha-icons">
     <SectionLabel label={t('ha_icons.title')} id="rs-ha-icons" />
-    <p class="hint">{t('ha_icons.hint')}</p>
-    <ListGroup labelledby="rs-ha-icons">
-      {#each shownLevels(groups) as level (level.id)}
-        {@const file = chosen[level.id]}
-        <ListRow
-          title={t(titles[level.id])}
-          subtitle={file ? iconFileLabel(file) : t('ha_icons.standard')}
-          chevron
-          disabled={busy !== null}
-          onclick={() => (picking = level)}
-        >
-          {#snippet leading()}
-            <span class="frame" aria-hidden="true">
-              <img src={imageUrl(file ?? level.standard)} alt="" />
-            </span>
-          {/snippet}
-          {#snippet trailing(titleId)}
-            {#if file}
-              <Button
-                variant="text"
-                size="small"
-                context={titleId}
-                disabled={busy !== null}
-                loading={busy === level.id}
-                onclick={() => void save(level, '')}
-              >
-                {t('ha_icons.reset')}
-              </Button>
-            {/if}
-          {/snippet}
-        </ListRow>
-      {/each}
-    </ListGroup>
+    {#if chosen}
+      <p class="hint">{t('ha_icons.hint')}</p>
+      <ListGroup labelledby="rs-ha-icons">
+        {#each shownLevels(groups) as level (level.id)}
+          {@const file = chosen[level.id]}
+          {@const image = imageOf(level, file)}
+          <ListRow
+            title={t(titles[level.id])}
+            subtitle={file ? storedIconName(file) : t('ha_icons.standard')}
+            chevron
+            onclick={() => pick(level)}
+          >
+            {#snippet leading()}
+              <span class="frame" class:drawn={broken.has(image)} aria-hidden="true">
+                {#if broken.has(image)}
+                  <Icon paths={drawDeviceIcon(file || level.standard)} />
+                {:else}
+                  <HubImage
+                    src={image}
+                    alt=""
+                    size={28}
+                    http={pickerHttp}
+                    onerror={() => broken.add(image)}
+                  />
+                {/if}
+              </span>
+            {/snippet}
+            {#snippet trailing(titleId)}
+              {#if file}
+                <Button
+                  variant="text"
+                  size="small"
+                  context={titleId}
+                  loading={busy === level.id}
+                  onclick={(event) => void reset(level, event.currentTarget as HTMLElement)}
+                >
+                  {t('ha_icons.reset')}
+                </Button>
+              {/if}
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+    {:else}
+      <Banner
+        tone="error"
+        message={t('ha_icons.load_failed', { error: loadError })}
+        action={{ label: t('actions.retry'), onclick: () => void load() }}
+      />
+    {/if}
   </section>
 
   <Sheet
     open={picking !== null}
     title={picking ? t(titles[picking.id]) : ''}
     closeLabel={t('actions.close')}
-    onclose={() => (picking = null)}
+    onclose={closePicker}
   >
     {#if picking}
-      <IconPicker
-        label={t(titles[picking.id])}
-        choices={[]}
-        choicesCategory="devices"
-        value={chosen?.[picking.id] ?? ''}
-        draw={drawDeviceIcon}
-        http={pickerHttp}
-        onchange={(file) => {
-          // the level before the sheet closes: closing clears it
-          const level = picking;
-          picking = null;
-          if (level) void save(level, file);
-        }}
-      />
+      <div class="picking">
+        <IconPicker
+          label={t(titles[picking.id])}
+          choices={[]}
+          choicesCategory="devices"
+          value={draft}
+          draw={drawDeviceIcon}
+          http={pickerHttp}
+          {snackbar}
+          onchange={(file) => (draft = file)}
+          ondeleted={forgetDeleted}
+        />
+        <!-- The arrow keys pick as they move through the icons: only this button saves. -->
+        <div class="use">
+          <Button disabled={!draft} loading={busy !== null} onclick={useDraft}>
+            {t('ha_icons.use')}
+          </Button>
+        </div>
+      </div>
     {/if}
   </Sheet>
 {/if}
@@ -203,8 +289,27 @@
     background: #1c2026;
   }
 
-  .frame img {
-    max-inline-size: 28px;
-    max-block-size: 28px;
+  /* A drawing has the row's own colour. */
+  .frame.drawn {
+    background: none;
+  }
+
+  /* Always in view under the icons, which go on for many screens. It covers the sheet's own space at
+   * the bottom too, where the icons would show under it. */
+  .use {
+    --sheet-end: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+
+    position: sticky;
+    bottom: calc(-1 * var(--sheet-end));
+    z-index: 1;
+    display: grid;
+    margin-block-end: calc(-1 * var(--sheet-end));
+    padding-block: var(--space-3) var(--sheet-end);
+    background: var(--card);
+  }
+
+  /* An icon the keyboard reaches scrolls clear of the button. */
+  .picking :global(input[type='radio']) {
+    scroll-margin-block: calc(var(--touch-min) + 2 * var(--space-3) + 80px);
   }
 </style>

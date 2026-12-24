@@ -1174,6 +1174,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "network.status",
     "network.connection",
@@ -2877,9 +2878,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "es": [
     "b25.typing",
@@ -4057,6 +4060,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "network.status",
     "network.connection",
@@ -5760,9 +5764,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "fr": [
     "b25.typing",
@@ -6941,6 +6947,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "network.status",
     "network.connection",
@@ -8644,9 +8651,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "it": [
     "b25.typing",
@@ -9824,6 +9833,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "network.status",
     "network.connection",
@@ -11527,9 +11537,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "nl": [
     "b25.typing",
@@ -12708,6 +12720,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "network.status",
     "network.connection",
@@ -14411,9 +14424,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "nb": [
     "b25.typing",
@@ -15514,6 +15529,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "rf.service_off",
     "rf.service_stopped",
@@ -17390,9 +17406,11 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ],
   "nn": [
     "b25.typing",
@@ -18493,6 +18511,7 @@
     "backup_part.users",
     "backup_part.hub_id",
     "backup_part.bt_host_profiles",
+    "backup_part.ha_icons",
     "backup_part.btstack_keys",
     "rf.service_off",
     "rf.service_stopped",
@@ -20369,8 +20388,10 @@
     "ha_icons.scene",
     "ha_icons.standard",
     "ha_icons.reset",
+    "ha_icons.use",
     "ha_icons.saved",
     "ha_icons.reset_done",
-    "ha_icons.save_failed"
+    "ha_icons.save_failed",
+    "ha_icons.load_failed"
   ]
 }
