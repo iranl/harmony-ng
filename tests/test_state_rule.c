@@ -127,7 +127,10 @@ int main(void) {
     late("between them", "=on@0 on@1 =off@1.5 on@2 =on@4", 1);
     late("a power on later, after the state has agreed", "=on@0 on@1 =off@2 =on@3 on@60", 0);
     late("a device that was off", "=off@0 on@1 =off@2 =on@3", 0);
-    late("switched off by hand after an on was seen", "=on@0 on@1 =on@2 =off@3 =on@4", 0);
+    late("also when the source repeats its old on first", "=on@0 on@1 =on@2 =off@3 =on@4", 1);
+    play("that off does not count, the on after it does", "=on@0 on@1 =on@2 =off@3 ?-@3 =on@4 ?on@4");
+    play("nor does an off that a probe dates before the power on", "=on@0 on@2 =off@1.9 ?-@3 =on@4 ?on@4");
+    late("an off much later is a new one", "=on@0 on@1 =on@2 =off@47 =on@48", 0);
     late("a power off after it", "=on@0 on@1 =off@2 off@3", 0);
     play("before an input command only the input is unknown", "=on/Tv@0 Hdmi!@1 ?on@2 ?on@900");
 

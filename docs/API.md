@@ -2604,7 +2604,9 @@ Saves activity configuration with start and stop sequence steps.
       spelled as there) or `link_up` (the Bluetooth link is open; only a `bt_link` device);
       `timeout_ms`, 1000 to 120000, 15000 when not set, is how long the step waits for it. The step is over as soon
       as the state shows the condition and its `delay` has passed. The state must count (4.6b): the value a
-      device had before the command proves nothing. When the time is over:
+      device had before the command proves nothing, unless it counts and shows the condition already when
+      the command goes out (`PowerOn` to a device that is on): then the step is verified at once, and
+      a state that was late is not noticed. When the time is over:
       - the state shows another value, received or measured after the command: the step has `failed` ("the
         device state says off", "no Bluetooth link"), and `on_fail` decides. This is on purpose also when
         the source may be late, so take a `timeout_ms` longer than the source needs to notice: more than
@@ -2747,7 +2749,9 @@ there were no states (its warm-up always runs).
   warm-up and sends the device's last input command again, once, when nothing else is being sent. The
   activity stays as it is; `sending` of the `activity_state` event (10.8) is true meanwhile, and the commands
   give their `device_command` events (14). Not when the device or its input was switched meanwhile, nor
-  after a cancel or a power off. Other commands of the start are not sent again.
+  after a cancel or a power off. Other commands of the start are not sent again. A power off within the
+  warm-up that was left out counts with it: a discrete one that nothing confirms is sent again at its
+  end, and a toggle waits for it.
 - When the Hub switched a device on a moment ago (a key of a remote, a request or the power request of
   one device (4.4b), also a cancelled one, then the start; or a switch that this one takes over), the rest
   of its warm-up and of all delays and `Delay` steps of the sequence is waited, counted from that command.
@@ -2772,7 +2776,9 @@ a Bluetooth link that stays open for 20 s after `Sleep`). Such a state is `unkno
 - a state read after the command counts at once when it agrees with the command. One that contradicts it
   counts 45 s after the command, or as soon as the state has once agreed (`off`, then `on`: somebody
   switched it on). Only a report of the state source agrees, never what the Hub itself thinks its command
-  did: a device without a state source, for example one with only a power toggle, stays `unknown`;
+  did: a device without a state source, for example one with only a power toggle, stays `unknown`. After
+  a power on to a device whose state said `on` already, an `off` is set aside for the 45 s also when the
+  source has said `on` once more before it: that can be the old value;
 - a toggle leads where an activity sends it (on in a start, off in a stop); from a key or an API client,
   to the opposite of the state, or of the last power command while the state does not count;
 - when the Hub cannot tell what a command leads to (a toggle while nothing says how the device was, an input

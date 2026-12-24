@@ -229,7 +229,6 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
 static void power_known(const char *dev);
 static void warm_end(void);
 static int early_waits(uint64_t *next);
-static void early_clear(void);
 static void early_steps_drop(void);
 static void early_look(uint64_t now);
 static int early_start(void);
@@ -893,7 +892,7 @@ void orch_cancel(void) {
     main_track_clear();
     g_device_job[0] = '\0';
     g_job_again = 0;
-    early_clear();
+    early_steps_drop(); /* no input is sent again; a power off still counts with the warm-ups */
     problem_clear(ORCH_PROBLEM_FAILED);
     flight_abandon(1);
     memset(g_tail_wait, 0, sizeof(g_tail_wait));
@@ -2081,10 +2080,6 @@ static void early_drop(orch_early_t *e) {
     memset(&g_early[g_early_n], 0, sizeof(g_early[0]));
 }
 
-static void early_clear(void) {
-    while (g_early_n) early_drop(&g_early[0]);
-}
-
 static void early_steps_drop(void) {
     for (size_t i = 0; i < g_early_n; i++) early_input_drop(&g_early[i]);
 }
@@ -2466,7 +2461,7 @@ static void transition_fail(size_t i, const step_end_t *end) {
     if (!help) problem_set(ORCH_PROBLEM_FAILED, i, end);
     if (!help || !g_left_act[0]) left_set(g_target_act, help);
     int failed = g_failed_steps;
-    early_clear();
+    early_steps_drop(); /* as after a cancel */
     main_track_clear();
     g_gen++;
     if (hold_active()) g_release_held = 1;
@@ -2845,6 +2840,20 @@ static int tail_waiting(void) {
     return waiting;
 }
 
+/* The devices whose warm-up was left out and would still last, for the builder (orch_build_set_early()).
+ * Queue lock held. */
+static size_t early_hint(orch_warm_t *hint) {
+    uint64_t now = get_now_ms();
+    size_t n = 0;
+    for (size_t i = 0; i < g_early_n; i++) {
+        if (g_early[i].ready_ms <= now) continue;
+        memset(&hint[n], 0, sizeof(hint[n]));
+        snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%s", g_early[i].dev);
+        hint[n++].rest_ms = (uint32_t)(g_early[i].ready_ms - now);
+    }
+    return n;
+}
+
 /* Builds the plan from the activity the Hub is in to target_id, with the devices known to be on or
  * off; it takes over a transition that runs, and drops a tail that waits (queue lock held) */
 static int plan_build(const char *target_id, orch_plan_t *p) {
@@ -2864,12 +2873,15 @@ static int plan_build(const char *target_id, orch_plan_t *p) {
                             .stop_done = busy ? g_stop_done : 0};
     g_hint_n = warm_hint(g_hint);
     orch_build_set_warm(g_hint, g_hint_n);
+    static orch_warm_t early[ORCH_WARM_MAX]; /* queue lock; not on a request thread's stack */
+    orch_build_set_early(early, early_hint(early));
     if (busy || (strcmp(cur, target_id) != 0 && (tail_waiting() || g_left_tail))) orch_build_set_takeover(&take);
     int rc = orch_build_steps(cur, target_id, p->main, ORCH_MAX_STEPS, &p->nmain,
                               p->bg, ORCH_MAX_STEPS, &p->nbg, &p->switched_ms, &p->end_ms);
     orch_build_set_takeover(NULL);
     g_hint_built = orch_build_warm_count();
     orch_build_set_warm(NULL, 0);
+    orch_build_set_early(NULL, 0);
     if (rc != 0) plan_free(p);
     return rc != 0 ? -1 : 0;
 }
@@ -3363,6 +3375,8 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
         uint64_t ready = on && step->ready_ms ? now + step->ready_ms : 0;
         /* off during its warm-up: it may not have heard it */
         if (!on && !step->off_again && i >= 0 && g_warm[i].ready_ms > now) ready = g_warm[i].ready_ms;
+        const orch_early_t *e = !on && !step->off_again ? early_find(step->power_dev) : NULL;
+        if (e && e->ready_ms > now && e->ready_ms > ready) ready = e->ready_ms;
         i = warm_set(step->power_dev, on, ready);
     }
     if (i < 0) return;
