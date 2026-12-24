@@ -262,6 +262,30 @@ int main(void) {
           "and one press and one release event naming the command");
     cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:red");
 
+    /* a long command name arrives whole: the request is made to its size */
+    {
+        char name[401];
+        memset(name, 'n', sizeof(name) - 1);
+        name[sizeof(name) - 1] = '\0';
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "action", "device_cmd");
+        cJSON_AddStringToObject(b, "deviceId", "8");
+        cJSON_AddStringToObject(b, "command", name);
+        cJSON_AddItemToObject(base, "classic:red", b);
+        reset_requests();
+        dispatch_bd_button_event("red", 1);
+        dispatch_bd_button_event("red", 0);
+        wait_requests(4);
+        cJSON *sent = cJSON_Parse(find_body("/api/ir-send", 0)), *ev = cJSON_Parse(find_body("/api/button-press", 0));
+        const char *sc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sent, "command"));
+        const char *ec = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ev, "command"));
+        CHECK(sc && strcmp(sc, name) == 0, "a command name of 400 characters is sent whole");
+        CHECK(ec && strcmp(ec, name) == 0, "and so is its button event");
+        cJSON_Delete(sent);
+        cJSON_Delete(ev);
+        cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:red");
+    }
+
     /* a BLE key held while a Classic HID key goes down and up keeps its release */
     reset_requests();
     dispatch_button_event(&s_inputs[0], "up", 1);
@@ -361,6 +385,19 @@ int main(void) {
     }
     usleep(300 * 1000);
     CHECK(find_body("/api/ir-send", 0) == NULL, "none of them went to hub_daemon too");
+
+    /* a key bound to nothing lifts the host's keys when it comes up, but not while the other remote
+     * holds a key, which may be the host's */
+    dispatch_bd_button_event("right", 1);
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event(&s_inputs[0], "b_none", 1);
+    dispatch_button_event(&s_inputs[0], "b_none", 0);
+    CHECK(s_reports[0] + s_reports[1] == 0, "a BLE key bound to nothing lifts no key while a Classic HID key is held");
+    dispatch_bd_button_event("right", 0);
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event(&s_inputs[0], "b_none", 1);
+    dispatch_button_event(&s_inputs[0], "b_none", 0);
+    CHECK(s_reports[0] + s_reports[1] > 0, "and lifts them once it is up");
 
     /* "Auto" target: the first connected host is the current one. A press and its release, as a
      * remote sends them: a release goes with its press, and one with no press sends nothing. */

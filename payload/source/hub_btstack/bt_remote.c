@@ -288,17 +288,23 @@ void trigger_http_post(const char *endpoint, const char *json_body) {
         close(fd);
         return;
     }
-    char req[512];
-    size_t blen = json_body ? strlen(json_body) : 0;
-    snprintf(req, sizeof(req),
-             "POST %s HTTP/1.1\r\n"
-             "Host: 127.0.0.1:%d\r\n"
-             "Content-Type: application/json\r\n"
-             "Content-Length: %zu\r\n"
-             "Connection: close\r\n\r\n%s",
-             endpoint, DAEMON_PORT, blen, json_body ? json_body : "");
-    ssize_t w = write(fd, req, strlen(req));
+    static const char fmt[] = "POST %s HTTP/1.1\r\n"
+                              "Host: 127.0.0.1:%d\r\n"
+                              "Content-Type: application/json\r\n"
+                              "Content-Length: %zu\r\n"
+                              "Connection: close\r\n\r\n%s";
+    if (!json_body) json_body = "";
+    /* made to the size of the body: one cut short is broken JSON for hub_daemon */
+    int len = snprintf(NULL, 0, fmt, endpoint, DAEMON_PORT, strlen(json_body), json_body);
+    char *req = len > 0 ? (char *)malloc((size_t)len + 1) : NULL;
+    if (!req) {
+        close(fd);
+        return;
+    }
+    snprintf(req, (size_t)len + 1, fmt, endpoint, DAEMON_PORT, strlen(json_body), json_body);
+    ssize_t w = write(fd, req, (size_t)len);
     (void)w;
+    free(req);
     close(fd);
 }
 
