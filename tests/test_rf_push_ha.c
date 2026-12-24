@@ -1053,6 +1053,7 @@ int main(void) {
 #define ST_COLOUR(fields) "[{\"device\":\"2\",\"available\":true,\"power\":\"on\"," fields "}]"
             write_file("/data/harmony/config/devices.json", COLOUR_LIGHT(", \"range\": [2000, 6535]"));
             rf_ha_tick();
+            usleep(100000); /* the sender may still have one of the 64 on its way: it is not to be counted below */
             int at0 = count_type(1, RF_MSG_HA_STATE);
             post_states(ST_COLOUR("\"color_temp\":0.25,\"hue\":null"));
             wait_frames(RF_MSG_HA_STATE, at0 + 1);
