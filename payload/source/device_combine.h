@@ -19,23 +19,35 @@
 void device_combined_convert(cJSON *dev, int old_tr);
 
 /* The new device from the sources (ids, in order: the first one's settings lead), with id new_id
- * and name. single_tr gives the DEV_TR_* of a device that is not combined (the sender's choice).
- * *remap gets what the rewrite needs: per source id, each command's old and new name and id.
- * NULL with err when the sources cannot be combined: fewer than 2 or more than
- * COMBINE_SOURCES_MAX, one twice, one missing, a Home Assistant device, or two that need the one
- * connection a device has of a kind (Bluetooth, HTTP, TCP, MQTT, or the same plugin). */
-cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const char *new_id, const char *name,
-                            int (*single_tr)(const cJSON *dev), cJSON **remap, char *err, size_t err_sz);
+ * and name. activities (the list, or NULL): the source whose number keys an activity uses keeps
+ * its command names. single_tr gives the DEV_TR_* of a device that is not combined (the sender's
+ * choice). *remap gets what the rewrite needs: per source id, each command's old and new name and
+ * id. *inputs: per source id, each old input name -> {"name", "command"} on the new device
+ * (device_combine_move_inputs). The new device powers each source that is not always on by its
+ * own sequence or power command, one after the other. NULL with err when the sources cannot be
+ * combined: fewer than 2 or more than COMBINE_SOURCES_MAX, one twice, one missing, a Home
+ * Assistant device, two that need the one connection a device has of a kind (Bluetooth, HTTP,
+ * TCP, MQTT, or the same plugin), two with an input menu, more than DEVICE_INPUTS_MAX inputs, or
+ * activities that use the number keys of two of them. */
+cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *activities, const char *new_id,
+                            const char *name, int (*single_tr)(const cJSON *dev), cJSON **remap, cJSON **inputs,
+                            char *err, size_t err_sz);
 
 /* The commands renamed because another source had one of that name on the same transport:
  * [{"deviceId", "from", "to"}] (the caller frees it) */
 cJSON *device_combine_renamed(const cJSON *remap);
 
 /* Every reference to a source in tree (an activity list, a device list, the new device's own
- * sequences): "deviceId", "targetDevice", "numpadDevice" and "deviceIds" name new_id, and a step
+ * sequences): "deviceId", "targetDevice", "numpadDevice", "deviceIds" and "deviceOrder" name new_id, and a step
  * or binding's "command" / "commandId" / "transport" / "plugin" follow the remap. Returns how many
  * references changed. */
 int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id);
+
+/* An activity's inputTargets (device ids as keys) moved to new_id: one target stays, the input
+ * menu's source first (inputs as device_combine_build made it); another source's input with a
+ * command becomes a start step before the Switched marker. Returns how many targets moved, or -1
+ * with err when a second one could only be picked through a menu. */
+int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id, char *err, size_t err_sz);
 
 /* A remote map (remote_slot<N>_map.json, bt_remote_map.json): the references as above, the
  * sources' own pages ("devices"/<id>) merged into one for new_id (the first source's key wins),

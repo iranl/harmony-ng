@@ -23,6 +23,10 @@ export interface CombineResult {
     commands?: Array<{ id?: string; name: string; transport?: string }>;
   };
   renamed: CombineRename[];
+  /** The inputs that got another name (one of that name came from another device). */
+  inputs?: CombineRename[];
+  /** Start steps added where an activity picked inputs on two of the devices. */
+  inputSteps?: number;
   /** How many activities and other devices change. */
   activities: number;
   devices: number;

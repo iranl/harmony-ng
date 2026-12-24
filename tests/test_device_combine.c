@@ -57,11 +57,149 @@ static const char *DEVICES =
     "{\"id\":\"8\",\"name\":\"Receiver\",\"type\":\"BT\",\"btTriggerDeviceId\":\"2\",\"btTriggerCommandName\":\"PowerOn\",\"commands\":[]}"
     "]}";
 
-static cJSON *build(const cJSON *devs, const char *ids, cJSON **remap, char *err) {
+static cJSON *build_with(const cJSON *devs, const char *ids, const cJSON *acts, cJSON **remap, cJSON **inputs,
+                         char *err) {
     cJSON *src = cJSON_Parse(ids);
-    cJSON *out = device_combine_build(devs, src, "9", "Living room", single, remap, err, 200);
+    cJSON *in = NULL;
+    cJSON *out = device_combine_build(devs, src, acts, "9", "Living room", single, remap, inputs ? inputs : &in, err, 200);
+    cJSON_Delete(in);
     cJSON_Delete(src);
     return out;
+}
+
+static cJSON *build(const cJSON *devs, const char *ids, cJSON **remap, char *err) {
+    return build_with(devs, ids, NULL, remap, NULL, err);
+}
+
+static int utf8_valid(const char *p) {
+    const unsigned char *u = (const unsigned char *)p;
+    while (*u) {
+        int n = *u < 0x80 ? 0 : (*u & 0xE0) == 0xC0 ? 1 : (*u & 0xF0) == 0xE0 ? 2 : (*u & 0xF8) == 0xF0 ? 3 : -1;
+        if (n < 0) return 0;
+        u++;
+        for (int k = 0; k < n; k++, u++)
+            if ((*u & 0xC0) != 0x80) return 0;
+    }
+    return 1;
+}
+
+static char *seq_commands(const cJSON *dev, const char *key) {
+    char buf[512] = "";
+    const cJSON *st;
+    cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(dev, key)) {
+        strncat(buf, s(st, "command"), sizeof(buf) - strlen(buf) - 2);
+        strncat(buf, "|", sizeof(buf) - strlen(buf) - 1);
+    }
+    return strdup(buf);
+}
+
+/* The review of #1116: power, inputs, renamed commands, names, plugins, the number pad */
+static void review_cases(void) {
+    char err[200];
+    cJSON *remap = NULL, *inputs = NULL;
+    printf("[-] both devices are powered\n");
+    cJSON *devs = cJSON_Parse(
+        "[{\"id\":\"1\",\"name\":\"TV\",\"commands\":[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},"
+        "  {\"name\":\"InputHdmi1\"},{\"name\":\"InputHdmi2\"},{\"name\":\"Number1\"}],"
+        " \"powerOnDelay\":2000,\"inputs\":[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"},{\"name\":\"HDMI 2\",\"command\":\"InputHdmi2\"}]},"
+        "{\"id\":\"3\",\"name\":\"Lautsprecher im Wohnzimmer \xc3\xbc" "brig\",\"powerOnDelay\":5000,"
+        " \"commands\":[{\"name\":\"PowerToggle\"},{\"name\":\"Mute\"},{\"name\":\"InputHdmi1\"},{\"name\":\"Number1\"},"
+        "  {\"name\":\"A command name that is much longer than sixty-three bytes, kept as it is anyway\"}],"
+        " \"inputs\":[{\"name\":\"Console\",\"command\":\"InputHdmi1\"},{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"}]},"
+        "{\"id\":\"4\",\"name\":\"Amp\",\"isPowerAlwaysOn\":true,\"commands\":[{\"name\":\"Mute\"}]},"
+        "{\"id\":\"6\",\"name\":\"Kodi\",\"plugin\":\"kodi\",\"commands\":[{\"name\":\"Play\"}]},"
+        "{\"id\":\"7\",\"name\":\"Sonos\",\"plugin\":\"sonos\",\"commands\":[{\"name\":\"Pause\",\"keyCode\":\"pause\"}]},"
+        "{\"id\":\"8\",\"name\":\"Hue\",\"type\":\"HTTP\",\"commands\":[]},"
+        "{\"id\":\"9a\",\"name\":\"Shelly\",\"type\":\"HTTP\",\"commands\":[]}]");
+    cJSON *dev = build_with(devs, "[\"1\",\"3\",\"4\"]", NULL, &remap, &inputs, err);
+    CHECK(dev != NULL, "built");
+    if (!dev) {
+        printf("    %s\n", err);
+        return;
+    }
+    device_combine_rewrite(dev, remap, "9");
+    char *on = seq_commands(dev, "powerOnSequence"), *off = seq_commands(dev, "powerOffSequence");
+    char want_on[160], want_off[160];
+    snprintf(want_on, sizeof(want_on), "PowerOn|PowerToggle|");
+    snprintf(want_off, sizeof(want_off), "PowerOff|PowerToggle|");
+    CHECK(strcmp(on, want_on) == 0 && strcmp(off, want_off) == 0, "each device's power command in the sequences");
+    free(on);
+    free(off);
+    CHECK(!cJSON_GetObjectItemCaseSensitive(dev, "isPowerAlwaysOn"), "not always on: two devices are not");
+    CHECK(cJSON_GetObjectItemCaseSensitive(dev, "powerOnDelay")->valueint == 5000, "the longest warm-up");
+    const cJSON *mute2 = NULL, *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        CHECK(utf8_valid(s(c, "name")), s(c, "name"));
+        if (strncmp(s(c, "name"), "Mute (", 6) == 0) mute2 = c;
+    }
+    CHECK(mute2 && strcmp(s(mute2, "commandClass"), "fire_once") == 0, "a renamed Mute is still sent once");
+    CHECK(cmd_named(dev, "A command name that is much longer than sixty-three bytes, kept as it is anyway") != NULL,
+          "a long name without a clash stays whole");
+    const cJSON *ins = cJSON_GetObjectItemCaseSensitive(dev, "inputs");
+    CHECK(cJSON_GetArraySize(ins) == 4, "every input");
+    const cJSON *console = cJSON_GetArrayItem(ins, 2);
+    CHECK(strcmp(s(console, "name"), "Console") == 0 && strncmp(s(console, "command"), "InputHdmi1 (", 12) == 0,
+          "an input follows its own device's renamed command");
+    CHECK(strncmp(s(cJSON_GetArrayItem(ins, 3), "name"), "HDMI 1 (", 8) == 0, "an input name the TV has is renamed");
+
+    printf("[-] the input targets move\n");
+    cJSON *act = cJSON_Parse("{\"name\":\"Game\",\"inputTargets\":{\"1\":\"HDMI 2\",\"3\":\"Console\"},"
+                             "\"startSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"},"
+                             "{\"type\":\"Switched\"}]}");
+    int moved = device_combine_move_inputs(act, inputs, "9", err, sizeof(err));
+    char *tg = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(act, "inputTargets"));
+    CHECK(moved == 2 && strcmp(tg, "{\"9\":\"HDMI 2\"}") == 0, "one target on the new device");
+    free(tg);
+    const cJSON *st = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(act, "startSequence"), 1);
+    CHECK(strcmp(s(st, "deviceId"), "9") == 0 && strcmp(s(st, "command"), s(console, "command")) == 0,
+          "the other device's input is a start step before Switched");
+    cJSON_Delete(act);
+
+    printf("[-] device order\n");
+    cJSON *m = cJSON_Parse("{\"deviceOrder\":[\"4\",\"1\",\"5\",\"3\"]}");
+    device_combine_rewrite_map(m, remap, "9");
+    char *ord = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(m, "deviceOrder"));
+    CHECK(strcmp(ord, "[\"9\",\"5\"]") == 0, "the new device in the first source's place");
+    free(ord);
+    cJSON_Delete(m);
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
+    cJSON_Delete(inputs);
+
+    printf("[-] a plugin command without a code keeps its plugin\n");
+    dev = build(devs, "[\"6\",\"7\"]", &remap, err);
+    CHECK(dev && strcmp(s(cmd_named(dev, "Pause"), "plugin"), "sonos") == 0, "Pause goes to sonos");
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
+
+    printf("[-] the transport clash names the right devices\n");
+    CHECK(!build(devs, "[\"1\",\"8\",\"9a\"]", &remap, err) && strstr(err, "Hue and Shelly"), err);
+
+    printf("[-] the number pad\n");
+    cJSON *acts = cJSON_Parse("[{\"id\":\"10\",\"numpadDevice\":\"3\"}]");
+    dev = build_with(devs, "[\"1\",\"3\"]", acts, &remap, NULL, err);
+    const cJSON *n1 = cmd_named(dev, "Number1");
+    CHECK(n1 && cJSON_GetObjectItemCaseSensitive(remap, "3") &&
+              strcmp(s(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(remap, "3"), 3), "to"), "Number1") == 0,
+          "the numpad device keeps Number1");
+    cJSON_Delete(dev);
+    cJSON_Delete(remap);
+    cJSON_Delete(acts);
+    acts = cJSON_Parse("[{\"id\":\"10\",\"numpadDevice\":\"3\"},{\"id\":\"11\",\"numpadDevice\":\"1\"}]");
+    CHECK(!build_with(devs, "[\"1\",\"3\"]", acts, &remap, NULL, err) && strstr(err, "number keys"),
+          "two numpad devices refused");
+    cJSON_Delete(acts);
+    cJSON_Delete(devs);
+
+    printf("[-] more than 32 inputs\n");
+    char big[8192] = "[{\"id\":\"1\",\"name\":\"A\",\"commands\":[],\"inputs\":[";
+    for (int i = 0; i < 20; i++) snprintf(big + strlen(big), sizeof(big) - strlen(big), "%s{\"name\":\"A%d\"}", i ? "," : "", i);
+    strcat(big, "]},{\"id\":\"2\",\"name\":\"B\",\"type\":\"BT\",\"commands\":[],\"inputs\":[");
+    for (int i = 0; i < 20; i++) snprintf(big + strlen(big), sizeof(big) - strlen(big), "%s{\"name\":\"B%d\"}", i ? "," : "", i);
+    strcat(big, "]}]");
+    devs = cJSON_Parse(big);
+    CHECK(!build(devs, "[\"1\",\"2\"]", &remap, err) && strstr(err, "40 inputs"), "refused, not cut");
+    cJSON_Delete(devs);
 }
 
 int main(void) {
@@ -114,6 +252,8 @@ int main(void) {
     CHECK(sb_on && strcmp(s(sb_on, "id"), "c_1") != 0 && strncmp(s(sb_on, "id"), "c_", 2) == 0 &&
               cJSON_GetObjectItemCaseSensitive(sb_on, "port")->valueint == 4,
           "the soundbar's is renamed, gets a new id and keeps its own output");
+    CHECK(sb_on && strcmp(s(sb_on, "class"), "power_on") == 0 && !cJSON_GetObjectItemCaseSensitive(tv_on, "class"),
+          "a renamed power command keeps its class; one that keeps its name gets none");
     CHECK(bt_on != NULL, "a Bluetooth PowerOn keeps its name: another transport");
     CHECK(cmd_named(dev, "Wake") && cmd_named(dev, "Wake (Soundbar)"), "macros in the same slot are renamed too");
     const cJSON *sb_wake = cmd_named(dev, "Wake (Soundbar)");
@@ -230,7 +370,9 @@ int main(void) {
         "\"commands\":[{\"name\":\"On\",\"transport\":\"tcp\"}]},"
         "{\"id\":\"2\",\"name\":\"Hue\",\"type\":\"HTTP\",\"netHost\":\"h\",\"httpPassword\":\"x\",\"commands\":[{\"name\":\"On\"}]}]");
     cJSON *src = cJSON_Parse("[\"1\",\"2\"]");
-    dev = device_combine_build(more, src, "3", "Both", single, &remap, err, sizeof(err));
+    cJSON *more_in = NULL;
+    dev = device_combine_build(more, src, NULL, "3", "Both", single, &remap, &more_in, err, sizeof(err));
+    cJSON_Delete(more_in);
     CHECK(dev && strcmp(s(cJSON_GetObjectItemCaseSensitive(dev, "http"), "netHost"), "h") == 0 &&
               strcmp(s(cJSON_GetObjectItemCaseSensitive(dev, "http"), "httpPassword"), "x") == 0 &&
               strcmp(s(cJSON_GetObjectItemCaseSensitive(dev, "tcp"), "netHost"), "a") == 0 &&
@@ -242,6 +384,7 @@ int main(void) {
     cJSON_Delete(src);
     cJSON_Delete(more);
     cJSON_Delete(root);
+    review_cases();
 
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

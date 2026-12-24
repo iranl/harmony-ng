@@ -3478,7 +3478,7 @@ const de: Catalog = {
     backup: 'Vollständige Sicherung herunterladen',
     devices: 'Zu kombinierende Geräte',
     order_note:
-      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen, Eingänge und Einschalt-Einstellungen bleiben.',
+      'Wähle 2 bis {max} Geräte. Das zuerst gewählte führt: Seine Verzögerungen und Einstellungen bleiben. Jedes Gerät behält seine Einschaltbefehle und Eingänge.',
     name: 'Name des neuen Geräts',
     name_long: 'Der Name ist zu lang.',
     refused: 'Der Hub hat abgelehnt: {error}. Es wurde nichts geändert.',
@@ -3493,6 +3493,10 @@ const de: Catalog = {
     confirm_message:
       '{names} werden zu einem Gerät und gelöscht. Ohne die Sicherung lässt sich das nicht rückgängig machen.',
     done: '{name} ist bereit.',
+    unknown:
+      'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
+    input_renamed: 'Eingang „{from}“ wird zu „{to}“',
+    input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
   },
   usb: {
     title: 'USB-Speicher',

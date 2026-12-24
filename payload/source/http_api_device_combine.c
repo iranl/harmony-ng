@@ -21,6 +21,9 @@
 #include "hub_cmd.h"
 #include "hw_macro.h"
 #include "orchestrator.h"
+#include "ha_catalog.h"
+#include "net_device.h" /* device_is_ha_typed */
+#include "remote_slots.h" /* REMOTE_MAP_FILE_MAX */
 
 /* POST /api/devices/combine (docs/API.md 3.11): devices made into one new Combined device, and
  * everything that named them pointed at it, in one go. Written in an order that leaves a
@@ -87,21 +90,34 @@ static int write_synced(const char *path, const char *text) {
 }
 
 /* The remote maps and layouts with the references moved; read without the configuration lock
- * (the maps are not under it), under the maps' own */
-static void maps_prepare(struct map_change *m, const cJSON *remap, const char *new_id) {
+ * (the maps are not under it), under the maps' own. -1 with err when one cannot be read (its
+ * references could not move: the old devices would leave it pointing at nothing) or would grow
+ * past what the Hub reads (REMOTE_MAP_FILE_MAX). */
+static int maps_prepare(struct map_change *m, const cJSON *remap, const char *new_id, char *err, size_t err_sz) {
     for (int i = 0; i < MAP_FILES; i++) {
         memset(&m[i], 0, sizeof(m[i]));
         snprintf(m[i].path, sizeof(m[i].path), "%s", config_store_path(k_map_files[i]));
+    }
+    for (int i = 0; i < MAP_FILES; i++) {
         if (stat(m[i].path, &m[i].st) != 0) continue;
         size_t len = 0;
         m[i].before = read_file_text_alloc(m[i].path, 512 * 1024, &len);
         cJSON *j = m[i].before ? cJSON_Parse(m[i].before) : NULL;
-        if (!j) continue;
+        if (!j) {
+            snprintf(err, err_sz, "%s could not be read: fix or remove it first", k_map_files[i]);
+            return -1;
+        }
         m[i].changes = i == MAP_FILES - 1 ? device_combine_rewrite_layouts(j, remap, new_id)
                                           : device_combine_rewrite_map(j, remap, new_id);
         if (m[i].changes > 0) m[i].after = cJSON_PrintUnformatted(j); /* compact, as the editors save */
         cJSON_Delete(j);
+        if (m[i].after && strlen(m[i].after) >= REMOTE_MAP_FILE_MAX) {
+            snprintf(err, err_sz, "%s would grow to %zu bytes: the Hub reads less than %d", k_map_files[i],
+                     strlen(m[i].after), REMOTE_MAP_FILE_MAX);
+            return -1;
+        }
     }
+    return 0;
 }
 
 static void maps_free(struct map_change *m) {
@@ -144,6 +160,39 @@ static void maps_undo(struct map_change *m) {
     for (int i = 0; i < MAP_FILES; i++) {
         if (m[i].renamed && m[i].before) atomic_file_write_str(m[i].path, m[i].before);
     }
+}
+
+/* A new device goes before the Home Assistant devices, as device-save stores one (API.md 3.2) */
+static void add_before_ha(cJSON *devices, cJSON *dev) {
+    int at = 0;
+    const cJSON *d;
+    cJSON_ArrayForEach(d, devices) {
+        if (device_is_ha_typed(d)) {
+            cJSON_InsertItemInArray(devices, at, dev);
+            return;
+        }
+        at++;
+    }
+    cJSON_AddItemToArray(devices, dev);
+}
+
+/* The inputs that got another name: [{"deviceId", "from", "to"}] */
+static cJSON *inputs_renamed(const cJSON *inputs) {
+    cJSON *out = cJSON_CreateArray();
+    const cJSON *src;
+    cJSON_ArrayForEach(src, inputs) {
+        const cJSON *e;
+        cJSON_ArrayForEach(e, src) {
+            const cJSON *to = cJSON_GetObjectItemCaseSensitive(e, "name");
+            if (!e->string || !cJSON_IsString(to) || strcmp(e->string, to->valuestring) == 0) continue;
+            cJSON *r = cJSON_CreateObject();
+            cJSON_AddStringToObject(r, "deviceId", src->string);
+            cJSON_AddStringToObject(r, "from", e->string);
+            cJSON_AddStringToObject(r, "to", to->valuestring);
+            cJSON_AddItemToArray(out, r);
+        }
+    }
+    return out;
 }
 
 static int is_source(const cJSON *remap, const cJSON *dev) {
@@ -189,13 +238,6 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         send_error(client_fd, 400, "sources (device ids) and name are needed");
         return 1;
     }
-    /* a running activity has its devices' power states: they would not follow */
-    const char *cur = orch_get_current_activity();
-    if (!preview && (orch_is_busy() || (cur && cur[0] && strcmp(cur, "-1") != 0))) {
-        cJSON_Delete(req);
-        send_error(client_fd, 409, "turn the activity off first");
-        return 1;
-    }
     if (remote_maps_lock() != 0) {
         cJSON_Delete(req);
         send_error(client_fd, 409, "the remote maps are being changed: try again");
@@ -207,12 +249,22 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         send_error(client_fd, 409, CATALOG_APPLYING_MSG);
         return 1;
     }
+    /* a running activity has its devices' power states: they would not follow. Under the locks,
+     * so an activity started while they were awaited is seen. */
+    const char *cur = orch_get_current_activity();
+    if (!preview && (orch_is_busy() || (cur && cur[0] && strcmp(cur, "-1") != 0))) {
+        config_store_unlock();
+        remote_maps_unlock();
+        cJSON_Delete(req);
+        send_error(client_fd, 409, "turn the activity off first");
+        return 1;
+    }
 
     char err[200] = "";
     int code = 200;
-    cJSON *resp = NULL, *remap = NULL, *dev = NULL, *acts = NULL, *devs_root = NULL;
+    cJSON *resp = NULL, *remap = NULL, *inputs = NULL, *dev = NULL, *acts = NULL, *devs_root = NULL;
     cJSON *after_root = NULL, *acts_before = NULL;
-    int n_acts = 0, n_devs = 0, rc = 0;
+    int n_acts = 0, n_devs = 0, n_steps = 0, rc = 0;
     struct map_change maps[MAP_FILES];
     memset(maps, 0, sizeof(maps));
     char new_id[16];
@@ -225,9 +277,15 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         snprintf(err, sizeof(err), "the configuration could not be read");
         goto done;
     }
+    if (ha_name_clash(devs_root, jname->valuestring, NULL)) {
+        code = 400;
+        snprintf(err, sizeof(err), "\"%.100s\" is the name or id of a Home Assistant device", jname->valuestring);
+        goto done;
+    }
     free_device_id(devs, new_id, sizeof(new_id));
-    dev = device_combine_build(devs, sources, new_id, jname->valuestring, device_single_transport, &remap, err,
-                               sizeof(err));
+    const cJSON *act_list = cJSON_IsArray(acts) ? acts : cJSON_GetObjectItemCaseSensitive(acts, "activities");
+    dev = device_combine_build(devs, sources, act_list, new_id, jname->valuestring, device_single_transport, &remap,
+                               &inputs, err, sizeof(err));
     if (!dev) {
         code = 400;
         goto done;
@@ -238,9 +296,17 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         goto done;
     }
     {
-        const cJSON *list = cJSON_IsArray(acts) ? acts : cJSON_GetObjectItemCaseSensitive(acts, "activities");
         cJSON *a;
-        cJSON_ArrayForEach(a, (cJSON *)list) n_acts += device_combine_rewrite(a, remap, new_id) > 0;
+        cJSON_ArrayForEach(a, (cJSON *)act_list) {
+            int before = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence"));
+            int moved = device_combine_move_inputs(a, inputs, new_id, err, sizeof(err));
+            if (moved < 0) {
+                code = 400;
+                goto done;
+            }
+            n_steps += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(a, "startSequence")) - before;
+            n_acts += (device_combine_rewrite(a, remap, new_id) > 0 || moved > 0);
+        }
     }
     /* the devices after: the others with their references moved, the new one, no sources */
     after_root = cJSON_Duplicate(devs_root, 1);
@@ -250,8 +316,12 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
         if (is_source(remap, d)) cJSON_Delete(cJSON_DetachItemViaPointer(after, d));
         else n_devs += device_combine_rewrite(d, remap, new_id) > 0;
     }
-    cJSON_AddItemToArray(after, cJSON_Duplicate(dev, 1));
-    maps_prepare(maps, remap, new_id);
+    add_before_ha(after, cJSON_Duplicate(dev, 1));
+    if (maps_prepare(maps, remap, new_id, err, sizeof(err)) != 0) {
+        cJSON_Delete(after_root);
+        code = 400;
+        goto done;
+    }
 
     resp = cJSON_CreateObject();
     cJSON_AddBoolToObject(resp, "ok", 1);
@@ -259,6 +329,8 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     cJSON_AddStringToObject(resp, "id", new_id);
     cJSON_AddItemToObject(resp, "device", device_summary(dev));
     cJSON_AddItemToObject(resp, "renamed", device_combine_renamed(remap));
+    cJSON_AddItemToObject(resp, "inputs", inputs_renamed(inputs));
+    cJSON_AddNumberToObject(resp, "inputSteps", n_steps);
     cJSON_AddNumberToObject(resp, "activities", n_acts);
     cJSON_AddNumberToObject(resp, "devices", n_devs);
     cJSON *mo = cJSON_AddArrayToObject(resp, "maps");
@@ -276,7 +348,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
 
     /* 1. the new device beside the old ones */
     cJSON *step1 = cJSON_Duplicate(devs_root, 1);
-    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(step1, "devices"), cJSON_Duplicate(dev, 1));
+    add_before_ha(cJSON_GetObjectItemCaseSensitive(step1, "devices"), cJSON_Duplicate(dev, 1));
     rc = config_store_save_devices(step1);
     if (rc != 0) {
         cJSON_Delete(step1);
@@ -327,6 +399,7 @@ int http_api_device_combine_handle(int client_fd, const char *method, const char
     close(client_fd);
     cJSON_Delete(resp);
     cJSON_Delete(remap);
+    cJSON_Delete(inputs);
     cJSON_Delete(dev);
     cJSON_Delete(devs_root);
     cJSON_Delete(req);
@@ -355,6 +428,7 @@ done:
     }
     cJSON_Delete(resp);
     cJSON_Delete(remap);
+    cJSON_Delete(inputs);
     cJSON_Delete(dev);
     cJSON_Delete(acts);
     cJSON_Delete(devs_root);

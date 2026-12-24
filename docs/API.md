@@ -2020,19 +2020,38 @@ them at it, and deletes them, in one request. Admin only.
 ```json
 {"sources": ["1", "3"], "name": "Living room", "preview": true}
 ```
-- **The new device** gets the smallest free id and `name` (1 to 63 bytes). The first source's
-  settings lead (delays, icon, inputs, state, the infrared outputs); each other one brings its
-  transports and their settings (`bdaddr` and the `bt*` fields, `http`, `tcp`, the `mqtt*`
-  fields, its plugins into `plugins`), its inputs (by name, once) and its power sequences, after
-  the first one's. Every command comes along with its transport (a device of one transport is
-  converted as a save with `"type": "Combined"` does, 3.10). An infrared command of a device
-  whose `controlPort` differs from the new device's keeps it as its own `port`.
+- **The new device** gets the smallest free id and `name` (1 to 63 bytes, not the name or id of
+  a Home Assistant device), and is stored before the Home Assistant devices. The first source's
+  settings lead (delays, `pressMinRepeats`, `repeatPerHold`, icon, state, the infrared outputs);
+  each other one brings its transports and their settings (`bdaddr` and the `bt*` fields, `http`,
+  `tcp`, the `mqtt*` fields, its plugins into `plugins`). Every command comes along with its
+  transport (a device of one transport is converted as a save with `"type": "Combined"` does,
+  3.10). An infrared command of a device whose `controlPort` differs from the new device's keeps
+  it as its own `port`. A plugin command without a `plugin` of a source with one plugin gets it.
+- **Power**: `powerOnSequence` and `powerOffSequence` power each source that is not
+  `isPowerAlwaysOn`, one after the other: its own sequence, else the step of the power command the
+  engine would have sent for it (`PowerOn`, else its toggle; the same for off). The new device is
+  `isPowerAlwaysOn` only when every source is, and its `powerOnDelay` is the longest.
+- **Inputs**: the sources' `inputs` one after the other; the source whose inputs are picked through
+  its menu (`inputSwitching`, 4.6a) comes first, so its menu positions stay, and its
+  `inputSwitching` is the new device's. Each input's `command` follows its source's commands; an
+  input name an earlier source has gets the device's name after it (`inputs` in the answer). In an
+  activity's `inputTargets` one target moves to the new device (the menu source's first); another
+  source's target becomes a `Command` step of its input's command in the `startSequence`, before
+  the `Switched` step (`inputSteps` counts them).
 - **Command names**: a command whose name (case ignored) an earlier source already has in the
   same `(transport, plugin)` slot gets the device's name after it: `PowerOn (Soundbar)`. Its id
   stays unless an earlier source has it (then a new `c_<8-hex>`). A macro's steps follow its own
-  device's commands. `renamed` lists them.
+  device's commands. `renamed` lists them. A command an input selects keeps its name on no other
+  transport either (an input names its command by name only), and the source whose number keys an
+  activity uses (`numpadDevice`) keeps its command names: the keys find commands by name. A renamed
+  command keeps what its old name meant: a power command gets its `class` (`power_on`,
+  `power_off`, `power_toggle`), a command sent once by its name (`Mute`, a toggle) gets
+  `"commandClass": "fire_once"`, unless it has one. A name too long for the suffix is cut on a
+  whole character.
 - **References moved to the new device**: every `deviceId`, `targetDevice` and `numpadDevice`,
-  and `deviceIds` (the new id once, in the place of the first source), in the activities, the
+  `deviceIds` and a map's `deviceOrder` (the new id once, in the place of the first source),
+  `inputTargets` (above), in the activities, the
   other devices (and a Bluetooth trigger, `btTriggerDeviceId` with `btTriggerCommandName`), the
   remote maps of all six slots and the Bluetooth remote's (key bindings, favorites, screen
   buttons, the keyboard's `targets`) and the web remote layouts (7.6). A step or binding that
@@ -2044,8 +2063,12 @@ them at it, and deletes them, in one request. Admin only.
   source's become the new device's.
 - **Refused** with `400` and an `error`, nothing changed: fewer than 2 or more than 8 sources, one
   twice, an unknown one, a Home Assistant device (12.3), two that need the one connection a
-  device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; a `name` that is
-  empty or too long; device state settings (13.1) the new device could not use. `409` while an
+  device has of a kind (Bluetooth, HTTP, TCP, MQTT), or the same plugin twice; two sources that
+  pick inputs through a menu; more than 32 inputs together; activities that use the number keys
+  of two of the sources; an activity that picks inputs on two sources, the second only through its
+  menu; a remote map or layout that cannot be read, or that would grow to 256 KiB or more; a
+  `name` that is empty, too long, or a Home Assistant device's; device state settings (13.1) the
+  new device could not use. `409` while an
   activity runs or switches (the power states of the sources would not follow: turn it off
   first), while a Home Assistant catalog is applied, or when a remote map could not be written
   or was saved by an editor meanwhile (then nothing was changed either).
@@ -2063,6 +2086,7 @@ them at it, and deletes them, in one request. Admin only.
   {"ok": true, "id": "5", "device": {"id": "5", "name": "Living room", "type": "Combined",
    "transports": ["ir", "bt"], "commands": [{"id": "c_1", "name": "PowerOn", "transport": "ir"}]},
    "renamed": [{"deviceId": "3", "from": "PowerOn", "to": "PowerOn (Soundbar)"}],
+   "inputs": [{"deviceId": "3", "from": "HDMI 1", "to": "HDMI 1 (Soundbar)"}], "inputSteps": 1,
    "activities": 2, "devices": 1, "maps": [{"file": "remote_slot1_map.json", "changes": 4}]}
   ```
   `activities` and `devices`: how many of them changed; `maps`: the files that changed. With

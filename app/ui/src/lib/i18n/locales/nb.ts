@@ -3409,7 +3409,7 @@ const nb: Catalog = {
     backup: 'Last ned en full sikkerhetskopi',
     devices: 'Enheter som skal kombineres',
     order_note:
-      'Kryss av 2 til {max} enheter. Den første du krysser av, styrer: forsinkelsene, inngangene og strøminnstillingene dens beholdes.',
+      'Kryss av 2 til {max} enheter. Den første du krysser av, styrer: forsinkelsene og innstillingene dens beholdes. Hver enhet beholder sine egne strømkommandoer og innganger.',
     name: 'Navn på den nye enheten',
     name_long: 'Navnet er for langt.',
     refused: 'Huben avviste: {error}. Ingenting ble endret.',
@@ -3423,6 +3423,10 @@ const nb: Catalog = {
     confirm_message:
       '{names} blir én enhet og slettes. Uten sikkerhetskopien kan dette ikke angres.',
     done: '{name} er klar.',
+    unknown:
+      'Huben svarte ikke: {error}. Den kan allerede ha slått sammen enhetene: sjekk enhetslisten før du prøver igjen.',
+    input_renamed: 'Inngangen «{from}» blir «{to}»',
+    input_steps: 'Aktiviteter der en inngang blir et startsteg: {count}',
   },
   usb: {
     title: 'USB-lagring',

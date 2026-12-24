@@ -19,7 +19,7 @@
     combineDevices,
     type CombineResult,
   } from '../../../lib/services/device-combine';
-  import type { HubHttpClient } from '../../../lib/services/http';
+  import { hubUnreachable, type HubHttpClient } from '../../../lib/services/http';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { errorMessage } from '../../../lib/util/errors';
   import { saveFile as browserSave } from '../../settings/backup/save-file';
@@ -57,7 +57,11 @@
   let backingUp = $state(false);
   let busy = $state(false);
   let preview = $state<CombineResult | null>(null);
+  /** The name the preview was made for: one typed after it needs a new preview. */
+  let previewName = $state('');
   let error = $state('');
+  /** The combine got no answer: the Hub may have done it. */
+  let unknown = $state('');
   let confirming = $state(false);
 
   const devices = $derived((inventory.devices ?? []).filter(combinable));
@@ -66,6 +70,7 @@
   const ready = $derived(
     chosen.length >= COMBINE_MIN && name.trim() !== '' && nameBytes <= COMBINE_NAME_MAX,
   );
+  const shown = $derived(preview && previewName === name.trim() ? preview : null);
 
   function toggle(id: string, checked: boolean): void {
     chosen = checked
@@ -76,6 +81,7 @@
     autoName = next;
     preview = null;
     error = '';
+    unknown = '';
   }
 
   async function backup(): Promise<void> {
@@ -94,10 +100,13 @@
   async function run(asPreview: boolean): Promise<void> {
     busy = true;
     error = '';
+    unknown = '';
+    const asked = name.trim();
     try {
-      const result = await combineDevices(http, chosen, name.trim(), asPreview);
+      const result = await combineDevices(http, chosen, asked, asPreview);
       if (asPreview) {
         preview = result;
+        previewName = asked;
         return;
       }
       snackbar.show(t('combine.done', { name: result.device.name }));
@@ -105,7 +114,13 @@
       void router.navigate(`/devices/${encodeURIComponent(result.id)}`);
     } catch (failure) {
       preview = null;
-      error = errorMessage(failure);
+      if (!asPreview && hubUnreachable(failure)) {
+        unknown = errorMessage(failure);
+        chosen = [];
+        await inventory.load().catch(() => undefined);
+      } else {
+        error = errorMessage(failure);
+      }
     } finally {
       busy = false;
       confirming = false;
@@ -160,37 +175,47 @@
     />
 
     {#if error}<Banner tone="error" message={t('combine.refused', { error })} />{/if}
+    {#if unknown}<Banner tone="warning" message={t('combine.unknown', { error: unknown })} />{/if}
 
     <div class="row">
       <Button variant="tonal" onclick={() => void run(true)} disabled={!ready || busy}>
         {t('combine.preview')}
       </Button>
-      <Button onclick={() => (confirming = true)} disabled={!ready || busy || !preview}>
+      <Button onclick={() => (confirming = true)} disabled={!ready || busy || !shown}>
         {t('combine.combine')}
       </Button>
     </div>
 
-    {#if preview}
+    {#if shown}
       <section aria-labelledby="combine-preview-label">
         <SectionLabel label={t('combine.preview_title')} id="combine-preview-label" />
         <ListGroup labelledby="combine-preview-label">
           <ListRow
-            title={preview.device.name}
+            title={shown.device.name}
             subtitle={t('combine.new_device', {
-              commands: String(preview.device.commands?.length ?? 0),
-              transports: (preview.device.transports ?? []).join(', ').toUpperCase(),
+              commands: String(shown.device.commands?.length ?? 0),
+              transports: (shown.device.transports ?? []).join(', ').toUpperCase(),
             })}
           />
           <ListRow
             title={t('combine.moves', {
-              activities: String(preview.activities),
-              devices: String(preview.devices),
-              maps: String(preview.maps.length),
+              activities: String(shown.activities),
+              devices: String(shown.devices),
+              maps: String(shown.maps.length),
             })}
           />
-          {#each preview.renamed as rename (`${rename.deviceId}/${rename.from}`)}
+          {#if shown.inputSteps}
+            <ListRow title={t('combine.input_steps', { count: String(shown.inputSteps) })} />
+          {/if}
+          {#each shown.renamed as rename, index (`${index}/${rename.deviceId}/${rename.from}`)}
             <ListRow
               title={t('combine.renamed', { from: rename.from, to: rename.to })}
+              subtitle={deviceName(rename.deviceId)}
+            />
+          {/each}
+          {#each shown.inputs ?? [] as rename, index (`${index}/${rename.deviceId}/${rename.from}`)}
+            <ListRow
+              title={t('combine.input_renamed', { from: rename.from, to: rename.to })}
               subtitle={deviceName(rename.deviceId)}
             />
           {/each}

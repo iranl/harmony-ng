@@ -3423,7 +3423,7 @@ const it: Catalog = {
     backup: 'Scarica un backup completo',
     devices: 'Dispositivi da combinare',
     order_note:
-      'Seleziona da 2 a {max} dispositivi. Il primo selezionato guida: restano i suoi ritardi, ingressi e impostazioni di accensione.',
+      'Seleziona da 2 a {max} dispositivi. Il primo selezionato guida: restano i suoi ritardi e le sue impostazioni. Ogni dispositivo mantiene i propri comandi di accensione e ingressi.',
     name: 'Nome del nuovo dispositivo',
     name_long: 'Il nome è troppo lungo.',
     refused: 'L’Hub ha rifiutato: {error}. Non è stato cambiato nulla.',
@@ -3441,6 +3441,10 @@ const it: Catalog = {
     confirm_message:
       '{names} diventano un unico dispositivo e vengono eliminati. Senza il backup non si può annullare.',
     done: '{name} è pronto.',
+    unknown:
+      'L’Hub non ha risposto: {error}. Potrebbe aver già combinato i dispositivi: controlla l’elenco dei dispositivi prima di riprovare.',
+    input_renamed: 'L’ingresso «{from}» diventa «{to}»',
+    input_steps: 'Attività in cui un ingresso diventa un passo di avvio: {count}',
   },
   usb: {
     title: 'Archiviazione USB',

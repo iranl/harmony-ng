@@ -6,7 +6,10 @@
 #include <string.h>
 #include <strings.h>
 
+#include "cmd_class.h"       /* cmd_class_name_is_fire_once_default */
+#include "config_sanitize.h" /* DEVICE_INPUTS_MAX, DEVICE_INPUT_NAME_MAX */
 #include "net_device.h"
+#include "utf8_cut.h"
 
 /* Combining devices (docs/API.md 3.11). See device_combine.h. */
 
@@ -180,9 +183,257 @@ static void rewrite_macro_steps(cJSON *cmd, const cJSON *entries) {
     }
 }
 
-cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const char *new_id, const char *name,
-                            int (*single_tr)(const cJSON *dev), cJSON **remap, char *err, size_t err_sz) {
+
+/* ---- power ---------------------------------------------------------------------------------- */
+
+/* A command's power class as the engine takes it (orchestrator_queue.c cmd_is_power): its explicit
+ * "class", else by its name; NULL when it is no power command */
+static const char *power_class(const cJSON *c) {
+    const char *cls = str_of(c, "class");
+    if (cls)
+        return strcmp(cls, "power_on") == 0 || strcmp(cls, "power_off") == 0 || strcmp(cls, "power_toggle") == 0
+                   ? cls
+                   : NULL;
+    const char *n = str_of(c, "name");
+    if (!n) return NULL;
+    if (strcasecmp(n, "PowerOn") == 0) return "power_on";
+    if (strcasecmp(n, "PowerOff") == 0) return "power_off";
+    if (strcasecmp(n, "PowerToggle") == 0 || strcasecmp(n, "Power") == 0) return "power_toggle";
+    return NULL;
+}
+
+/* The command the engine sends to power dev on (1) or off (0) without a power sequence: the
+ * discrete one, else the toggle (orchestrator_queue.c power_cmd) */
+static const cJSON *power_cmd(const cJSON *dev, int on) {
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        const char *pc = power_class(c);
+        if (pc && str_of(c, "name") && strcmp(pc, on ? "power_on" : "power_off") == 0) return c;
+    }
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        const char *pc = power_class(c);
+        if (pc && str_of(c, "name") && strcmp(pc, "power_toggle") == 0) return c;
+    }
+    return NULL;
+}
+
+static int seq_len(const cJSON *dev, int on) {
+    const cJSON *s = cJSON_GetObjectItemCaseSensitive(dev, on ? "powerOnSequence" : "powerOffSequence");
+    return cJSON_IsArray(s) ? cJSON_GetArraySize(s) : 0;
+}
+
+static int always_on(const cJSON *dev) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(dev, "isPowerAlwaysOn");
+    return cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valuedouble != 0);
+}
+
+/* The steps that power the source (id) on (1) or off: its own sequence, else the one step of its
+ * power command the engine would have sent. Each step names the source, so the rewrite after the
+ * build points it at the new device and the command's new name. */
+static void power_steps(cJSON *seq, const cJSON *src, const char *id, int on) {
+    if (seq_len(src, on) > 0) {
+        const cJSON *st;
+        cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(src, on ? "powerOnSequence" : "powerOffSequence")) {
+            cJSON *d = cJSON_Duplicate(st, 1);
+            /* a step without a device is its own device's */
+            const cJSON *did = cJSON_GetObjectItemCaseSensitive(d, "deviceId");
+            if (cJSON_IsObject(d) && str_of(d, "command") && (!did || (cJSON_IsString(did) && !did->valuestring[0])))
+                set_str(d, "deviceId", id);
+            cJSON_AddItemToArray(seq, d);
+        }
+        return;
+    }
+    const cJSON *c = power_cmd(src, on);
+    if (!c) return;
+    cJSON *st = cJSON_CreateObject();
+    cJSON_AddStringToObject(st, "type", "Command");
+    cJSON_AddStringToObject(st, "deviceId", id);
+    cJSON_AddStringToObject(st, "command", str_of(c, "name"));
+    if (str_of(c, "id")) cJSON_AddStringToObject(st, "commandId", str_of(c, "id"));
+    const char *tr = str_of(c, "transport");
+    if (tr && !device_command_is_macro(c)) cJSON_AddStringToObject(st, "transport", tr);
+    if (str_of(c, "plugin")) cJSON_AddStringToObject(st, "plugin", str_of(c, "plugin"));
+    cJSON_AddItemToArray(seq, st);
+}
+
+/* The new device's power: on and off by each source that is not always on, one after the other
+ * (a single "PowerOn" would power only the device whose command kept that name); always on only
+ * when every source is; the longest warm-up */
+static void combine_power(cJSON *out, cJSON *const *src, char ids[][64], int n) {
+    int all_on = 1;
+    double delay = -1;
+    for (int i = 0; i < n; i++) {
+        if (!always_on(src[i])) all_on = 0;
+        const cJSON *d = cJSON_GetObjectItemCaseSensitive(src[i], "powerOnDelay");
+        if (cJSON_IsNumber(d) && d->valuedouble > delay) delay = d->valuedouble;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(out, "isPowerAlwaysOn");
+    if (all_on) cJSON_AddTrueToObject(out, "isPowerAlwaysOn");
+    if (delay >= 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(out, "powerOnDelay");
+        cJSON_AddNumberToObject(out, "powerOnDelay", delay);
+    }
+    for (int on = 1; on >= 0; on--) {
+        const char *key = on ? "powerOnSequence" : "powerOffSequence";
+        cJSON_DeleteItemFromObjectCaseSensitive(out, key);
+        cJSON *seq = cJSON_CreateArray();
+        for (int i = 0; i < n && !all_on; i++) {
+            if (!always_on(src[i])) power_steps(seq, src[i], ids[i], on);
+        }
+        if (cJSON_GetArraySize(seq) > 0) cJSON_AddItemToObject(out, key, seq);
+        else cJSON_Delete(seq);
+    }
+}
+
+/* ---- names ---------------------------------------------------------------------------------- */
+
+static void lower_into(const char *s, char *out, size_t out_sz) {
+    size_t n = 0;
+    for (; s && *s && n + 1 < out_sz; s++) out[n++] = (char)tolower((unsigned char)*s);
+    out[n] = '\0';
+}
+
+/* "name (device)", or "name (device) 2" for the second try: each part cut on a whole character */
+static void suffixed_name(char *out, size_t out_sz, const char *name, const char *dname, int tries) {
+    char a[32], b[32];
+    utf8_copy(a, sizeof(a) - 1, name);                /* up to 30 bytes */
+    utf8_copy(b, tries == 1 ? 29 : 25, dname);         /* up to 28 or 24 */
+    if (tries == 1) snprintf(out, out_sz, "%s (%s)", a, b);
+    else snprintf(out, out_sz, "%s (%s) %d", a, b, tries);
+}
+
+/* The one plugin of a source: "plugin" / a "plugin:<id>" type, else the only entry of "plugins" */
+static const char *single_plugin(const cJSON *dev) {
+    const char *p = plugin_of(dev);
+    if (p) return p;
+    const cJSON *pl = cJSON_GetObjectItemCaseSensitive(dev, "plugins");
+    return cJSON_IsObject(pl) && cJSON_GetArraySize(pl) == 1 && pl->child->string ? pl->child->string : NULL;
+}
+
+/* 1 when one of dev's inputs selects it by this command name */
+static int names_an_input(const cJSON *dev, const char *cmd) {
+    const cJSON *in;
+    cJSON_ArrayForEach(in, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        const char *c = str_of(in, "command");
+        if (c && strcasecmp(c, cmd) == 0) return 1;
+    }
+    return 0;
+}
+
+/* 1 when an input of dev has no command: it is reached through the device's input menu */
+static int has_menu_input(const cJSON *dev) {
+    if (!cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching"))) return 0;
+    const cJSON *in;
+    cJSON_ArrayForEach(in, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+        const char *c = str_of(in, "command");
+        if (!c || !c[0]) return 1;
+    }
+    return 0;
+}
+
+static const char *dev_label(const cJSON *dev, const char *id) {
+    return str_of(dev, "name") ? str_of(dev, "name") : id;
+}
+
+/* The source whose number keys an activity uses (numpadDevice): -1 when none, -2 (err) when two */
+static int numpad_source(const cJSON *activities, char ids[][64], cJSON *const *src, int n, char *err,
+                         size_t err_sz) {
+    int found = -1;
+    const cJSON *list = cJSON_IsArray(activities) ? activities : cJSON_GetObjectItemCaseSensitive(activities, "activities");
+    const cJSON *a;
+    cJSON_ArrayForEach(a, list) {
+        char id[64];
+        id_text(cJSON_GetObjectItemCaseSensitive(a, "numpadDevice"), id, sizeof(id));
+        for (int i = 0; id[0] && i < n; i++) {
+            if (strcmp(ids[i], id) != 0 || found == i) continue;
+            if (found >= 0) {
+                snprintf(err, err_sz, "activities use the number keys of %.40s and of %.40s: after the combine one "
+                         "device answers them", dev_label(src[found], ids[found]), dev_label(src[i], ids[i]));
+                return -2;
+            }
+            found = i;
+        }
+    }
+    return found;
+}
+
+/* The new device's inputs: the sources' lists one after the other, the one with an input menu
+ * first (its menu positions stay) with its inputSwitching; each command follows the remap of its
+ * source, and a name another source had already gets the device's name after it. *inputs: per
+ * source id, each old input name -> {"name", "command"} (device_combine_move_inputs). -1 with err
+ * when two sources pick inputs through a menu, or the list would pass DEVICE_INPUTS_MAX. */
+static int combine_inputs(cJSON *out, cJSON *const *src, char ids[][64], int n, const cJSON *map, cJSON **inputs,
+                          char *err, size_t err_sz) {
+    int menu = -1, total = 0;
+    for (int i = 0; i < n; i++) {
+        total += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(src[i], "inputs"));
+        if (!has_menu_input(src[i])) continue;
+        if (menu >= 0) {
+            snprintf(err, err_sz, "%.40s and %.40s both pick inputs through a menu: a device has one input menu",
+                     dev_label(src[menu], ids[menu]), dev_label(src[i], ids[i]));
+            return -1;
+        }
+        menu = i;
+    }
+    if (total > DEVICE_INPUTS_MAX) {
+        snprintf(err, err_sz, "the devices have %d inputs together: a device has at most %d", total, DEVICE_INPUTS_MAX);
+        return -1;
+    }
+    if (menu > 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(out, "inputSwitching");
+        cJSON_AddItemToObject(out, "inputSwitching",
+                              cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(src[menu], "inputSwitching"), 1));
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(out, "inputs");
+    cJSON *list = cJSON_CreateArray();
+    cJSON *by_src = cJSON_CreateObject();
+    for (int k = -1; k < n; k++) {
+        int i = k < 0 ? menu : k;
+        if (i < 0 || (k >= 0 && i == menu)) continue;
+        const cJSON *entries = cJSON_GetObjectItemCaseSensitive(map, ids[i]);
+        cJSON *mine = cJSON_AddObjectToObject(by_src, ids[i]);
+        const cJSON *in;
+        cJSON_ArrayForEach(in, cJSON_GetObjectItemCaseSensitive(src[i], "inputs")) {
+            const char *nm = str_of(in, "name");
+            if (!nm || !nm[0] || cJSON_GetObjectItemCaseSensitive(mine, nm)) continue;
+            const char *cmd = str_of(in, "command");
+            if (cmd && cmd[0]) {
+                const cJSON *e = resolve(entries, in, "command");
+                if (e) cmd = str_of(e, "to");
+            } else {
+                cmd = NULL;
+            }
+            char renamed[DEVICE_INPUT_NAME_MAX + 1];
+            const char *newname = nm;
+            for (int tries = 1; tries < 100; tries++) {
+                int taken = 0;
+                const cJSON *have;
+                cJSON_ArrayForEach(have, list) {
+                    const char *hn = str_of(have, "name");
+                    if (hn && strcasecmp(hn, newname) == 0) taken = 1;
+                }
+                if (!taken) break;
+                suffixed_name(renamed, sizeof(renamed), nm, dev_label(src[i], ids[i]), tries);
+                newname = renamed;
+            }
+            cJSON *ne = cJSON_CreateObject();
+            cJSON_AddStringToObject(ne, "name", newname);
+            if (cmd) cJSON_AddStringToObject(ne, "command", cmd);
+            cJSON_AddItemToArray(list, ne);
+            cJSON_AddItemToObject(mine, nm, cJSON_Duplicate(ne, 1));
+        }
+    }
+    if (cJSON_GetArraySize(list) > 0) cJSON_AddItemToObject(out, "inputs", list);
+    else cJSON_Delete(list);
+    *inputs = by_src;
+    return 0;
+}
+
+cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const cJSON *activities, const char *new_id,
+                            const char *name, int (*single_tr)(const cJSON *dev), cJSON **remap, cJSON **inputs,
+                            char *err, size_t err_sz) {
     *remap = NULL;
+    *inputs = NULL;
     int n = cJSON_GetArraySize(sources);
     if (!cJSON_IsArray(sources) || n < 2 || n > COMBINE_SOURCES_MAX) {
         snprintf(err, err_sz, "sources: 2 to %d devices", COMBINE_SOURCES_MAX);
@@ -234,18 +485,19 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const ch
     const cJSON *jcp = cJSON_GetObjectItemCaseSensitive(out, "controlPort");
     int have_cp = (mask & DEV_TR_IR) && cJSON_IsNumber(jcp);
     int out_cp = have_cp ? jcp->valueint : 0;
+    static const int single[] = { DEV_TR_BT, DEV_TR_HTTP, DEV_TR_TCP, DEV_TR_MQTT };
+    int owner[sizeof(single) / sizeof(single[0])] = { 0 }; /* the source that brought each */
     for (int i = 1; i < n; i++) {
         int m = device_transports(src[i], NULL);
-        static const int single[] = { DEV_TR_BT, DEV_TR_HTTP, DEV_TR_TCP, DEV_TR_MQTT };
         for (size_t k = 0; k < sizeof(single) / sizeof(single[0]); k++) {
             if (m & mask & single[k]) {
                 snprintf(err, err_sz, "%.40s and %.40s both use %s: a device has one %s connection",
-                         str_of(src[0], "name") ? str_of(src[0], "name") : ids[0],
-                         str_of(src[i], "name") ? str_of(src[i], "name") : ids[i],
+                         dev_label(src[owner[k]], ids[owner[k]]), dev_label(src[i], ids[i]),
                          transport_label(single[k]), transport_label(single[k]));
                 cJSON_Delete(plugins);
                 goto fail;
             }
+            if (m & single[k]) owner[k] = i;
         }
         if (m & DEV_TR_PLUGIN) {
             cJSON *mine = cJSON_CreateObject();
@@ -290,33 +542,8 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const ch
                 cJSON_AddItemToArray(transports, cJSON_CreateString(t->valuestring));
         }
         mask |= m;
-        /* the inputs, and the power sequences one after the other */
-        const cJSON *in;
-        cJSON *inputs = cJSON_GetObjectItemCaseSensitive(out, "inputs");
-        cJSON_ArrayForEach(in, cJSON_GetObjectItemCaseSensitive(src[i], "inputs")) {
-            if (!inputs) inputs = cJSON_AddArrayToObject(out, "inputs");
-            const char *nm = str_of(in, "name");
-            int dup = 0;
-            const cJSON *have;
-            cJSON_ArrayForEach(have, inputs) {
-                const char *hn = str_of(have, "name");
-                if (nm && hn && strcasecmp(nm, hn) == 0) dup = 1;
-            }
-            if (!dup) cJSON_AddItemToArray(inputs, cJSON_Duplicate(in, 1));
-        }
-        static const char *const seqs[] = { "powerOnSequence", "powerOffSequence" };
-        for (size_t k = 0; k < 2; k++) {
-            const cJSON *s = cJSON_GetObjectItemCaseSensitive(src[i], seqs[k]);
-            if (!cJSON_IsArray(s) || !cJSON_GetArraySize(s)) continue;
-            cJSON *o = cJSON_GetObjectItemCaseSensitive(out, seqs[k]);
-            if (!cJSON_IsArray(o)) {
-                cJSON_DeleteItemFromObjectCaseSensitive(out, seqs[k]);
-                o = cJSON_AddArrayToObject(out, seqs[k]);
-            }
-            const cJSON *st;
-            cJSON_ArrayForEach(st, s) cJSON_AddItemToArray(o, cJSON_Duplicate(st, 1));
-        }
     }
+    combine_power(out, src, ids, n);
     if (cJSON_GetArraySize(plugins) > 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(out, "plugins");
         cJSON_AddItemToObject(out, "plugins", plugins);
@@ -325,64 +552,112 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const ch
     }
 
     /* the commands, each in its own slot: a name a source before had on the same transport gets
-     * the device's name after it; ids stay unless another source has the same */
+     * the device's name after it; ids stay unless another source has the same. A command an input
+     * selects keeps its name on no other transport either (an input names a command by name only),
+     * and the source whose number keys an activity uses keeps its names (the keys find commands by
+     * name on the activity's numpadDevice). */
+    int np = numpad_source(activities, ids, src, n, err, err_sz);
+    if (np == -2) goto fail;
     cJSON *cmds = cJSON_AddArrayToObject(out, "commands");
     map = cJSON_CreateObject();
-    cJSON *slots = cJSON_CreateObject(); /* slot key -> 1 */
+    cJSON *slots = cJSON_CreateObject();    /* slot key -> 1 */
+    cJSON *names = cJSON_CreateObject();    /* lower-case name -> 1, every transport */
+    cJSON *excl = cJSON_CreateObject();     /* lower-case name of a command an input selects -> 1 */
+    cJSON *reserved = cJSON_CreateObject(); /* index of a numpad source's command -> 1 */
     cJSON *used_ids = cJSON_CreateObject();
     unsigned seq = 0;
-    for (int i = 0; i < n; i++) {
-        cJSON *entries = cJSON_AddArrayToObject(map, ids[i]);
-        const char *dname = str_of(src[i], "name") ? str_of(src[i], "name") : ids[i];
-        const cJSON *scp = cJSON_GetObjectItemCaseSensitive(src[i], "controlPort");
-        const cJSON *c;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src[i], "commands")) {
-            if (!cJSON_IsObject(c)) continue;
-            const char *cname = str_of(c, "name");
-            if (!cname || !cname[0]) continue;
-            cJSON *nc = cJSON_Duplicate(c, 1);
-            /* an infrared command keeps the outputs of its own device */
-            const char *tr = str_of(nc, "transport");
-            if (tr && strcasecmp(tr, "ir") == 0 && cJSON_IsNumber(scp) && scp->valueint != out_cp &&
-                !cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(nc, "port")) && scp->valueint > 0)
-                cJSON_AddNumberToObject(nc, "port", scp->valueint);
-            char key[200], newname[COMBINE_NAME_MAX + 1];
-            snprintf(newname, sizeof(newname), "%s", cname);
-            slot_key(nc, newname, key, sizeof(key));
-            for (int tries = 1; cJSON_GetObjectItemCaseSensitive(slots, key) && tries < 100; tries++) {
-                if (tries == 1) snprintf(newname, sizeof(newname), "%.*s (%.*s)", 30, cname, 28, dname);
-                else snprintf(newname, sizeof(newname), "%.*s (%.*s) %d", 30, cname, 24, dname, tries);
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = pass == 0 ? (np >= 0 ? np : n) : 0; i < (pass == 0 ? (np >= 0 ? np + 1 : n) : n); i++) {
+            cJSON *entries = pass ? cJSON_AddArrayToObject(map, ids[i]) : NULL;
+            const char *dname = dev_label(src[i], ids[i]);
+            const cJSON *scp = cJSON_GetObjectItemCaseSensitive(src[i], "controlPort");
+            const char *plug = single_plugin(src[i]);
+            const cJSON *c;
+            int idx = -1;
+            cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src[i], "commands")) {
+                idx++;
+                if (!cJSON_IsObject(c)) continue;
+                const char *cname = str_of(c, "name");
+                if (!cname || !cname[0]) continue;
+                cJSON *nc = cJSON_Duplicate(c, 1);
+                /* an infrared command keeps the outputs of its own device */
+                const char *tr = str_of(nc, "transport");
+                if (tr && strcasecmp(tr, "ir") == 0 && cJSON_IsNumber(scp) && scp->valueint != out_cp &&
+                    !cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(nc, "port")) && scp->valueint > 0)
+                    cJSON_AddNumberToObject(nc, "port", scp->valueint);
+                /* a plugin command without a plugin went to its device's one plugin */
+                if (tr && strcasecmp(tr, "plugin") == 0 && !str_of(nc, "plugin") && plug)
+                    cJSON_AddStringToObject(nc, "plugin", plug);
+                int is_excl = names_an_input(src[i], cname);
+                char key[200], lname[160], ikey[16], renamed[COMBINE_NAME_MAX + 1];
+                const char *newname = cname;
+                snprintf(ikey, sizeof(ikey), "%d", idx);
                 slot_key(nc, newname, key, sizeof(key));
-            }
-            cJSON_AddTrueToObject(slots, key);
-            set_str(nc, "name", newname);
-            const char *oid = str_of(c, "id");
-            char nid[16];
-            if (oid && oid[0] && !cJSON_GetObjectItemCaseSensitive(used_ids, oid)) {
-                snprintf(nid, sizeof(nid), "%s", oid);
-            } else {
-                do {
-                    seq++;
-                    unsigned h = 2166136261u;
-                    for (const char *p = new_id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
-                    snprintf(nid, sizeof(nid), "c_%08x", (h ^ (seq * 2654435761u)) & 0xffffffffu);
-                } while (cJSON_GetObjectItemCaseSensitive(used_ids, nid));
-            }
-            cJSON_AddTrueToObject(used_ids, nid);
-            set_str(nc, "id", nid);
-            cJSON_AddItemToArray(cmds, nc);
+                lower_into(newname, lname, sizeof(lname));
+                int mine = i == np && cJSON_GetObjectItemCaseSensitive(reserved, ikey) != NULL;
+                if (!mine) {
+                    for (int tries = 1; tries < 100 && (cJSON_GetObjectItemCaseSensitive(slots, key) ||
+                                                        cJSON_GetObjectItemCaseSensitive(excl, lname) ||
+                                                        (is_excl && cJSON_GetObjectItemCaseSensitive(names, lname)));
+                         tries++) {
+                        suffixed_name(renamed, sizeof(renamed), cname, dname, tries);
+                        newname = renamed;
+                        slot_key(nc, newname, key, sizeof(key));
+                        lower_into(newname, lname, sizeof(lname));
+                    }
+                    if (pass == 0 && newname != cname) { /* the numpad source's own clash: no reservation */
+                        cJSON_Delete(nc);
+                        continue;
+                    }
+                    cJSON_AddTrueToObject(slots, key);
+                    if (!cJSON_GetObjectItemCaseSensitive(names, lname)) cJSON_AddTrueToObject(names, lname);
+                    if (is_excl && !cJSON_GetObjectItemCaseSensitive(excl, lname)) cJSON_AddTrueToObject(excl, lname);
+                }
+                if (pass == 0) {
+                    cJSON_AddTrueToObject(reserved, ikey);
+                    cJSON_Delete(nc);
+                    continue;
+                }
+                set_str(nc, "name", newname);
+                if (newname != cname) {
+                    /* what the old name meant to the engine stays: a power command, sent once */
+                    const char *pc = power_class(c);
+                    if (pc && !cJSON_GetObjectItemCaseSensitive(nc, "class")) cJSON_AddStringToObject(nc, "class", pc);
+                    if (!cJSON_GetObjectItemCaseSensitive(nc, "commandClass") && cmd_class_name_is_fire_once_default(cname) &&
+                        !cmd_class_name_is_fire_once_default(newname))
+                        cJSON_AddStringToObject(nc, "commandClass", "fire_once");
+                }
+                const char *oid = str_of(c, "id");
+                char nid[16];
+                if (oid && oid[0] && !cJSON_GetObjectItemCaseSensitive(used_ids, oid)) {
+                    snprintf(nid, sizeof(nid), "%s", oid);
+                } else {
+                    do {
+                        seq++;
+                        unsigned h = 2166136261u;
+                        for (const char *p = new_id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+                        snprintf(nid, sizeof(nid), "c_%08x", (h ^ (seq * 2654435761u)) & 0xffffffffu);
+                    } while (cJSON_GetObjectItemCaseSensitive(used_ids, nid));
+                }
+                cJSON_AddTrueToObject(used_ids, nid);
+                set_str(nc, "id", nid);
+                cJSON_AddItemToArray(cmds, nc);
 
-            cJSON *e = cJSON_CreateObject();
-            cJSON_AddStringToObject(e, "from", cname);
-            if (oid) cJSON_AddStringToObject(e, "fromId", oid);
-            cJSON_AddStringToObject(e, "to", newname);
-            cJSON_AddStringToObject(e, "id", nid);
-            cJSON_AddStringToObject(e, "transport", device_command_is_macro(nc) ? "macro" : (tr ? tr : ""));
-            const char *pl = str_of(nc, "plugin");
-            if (pl) cJSON_AddStringToObject(e, "plugin", pl);
-            cJSON_AddItemToArray(entries, e);
+                cJSON *e = cJSON_CreateObject();
+                cJSON_AddStringToObject(e, "from", cname);
+                if (oid) cJSON_AddStringToObject(e, "fromId", oid);
+                cJSON_AddStringToObject(e, "to", newname);
+                cJSON_AddStringToObject(e, "id", nid);
+                cJSON_AddStringToObject(e, "transport", device_command_is_macro(nc) ? "macro" : (tr ? tr : ""));
+                const char *pl = str_of(nc, "plugin");
+                if (pl) cJSON_AddStringToObject(e, "plugin", pl);
+                cJSON_AddItemToArray(entries, e);
+            }
         }
     }
+    cJSON_Delete(names);
+    cJSON_Delete(excl);
+    cJSON_Delete(reserved);
     cJSON_Delete(slots);
     cJSON_Delete(used_ids);
     /* each macro follows the commands of its own source */
@@ -394,6 +669,7 @@ cJSON *device_combine_build(const cJSON *devices, const cJSON *sources, const ch
             for (int k = 0; k < count && c; k++, c = c->next) rewrite_macro_steps(c, entries);
         }
     }
+    if (combine_inputs(out, src, ids, n, map, inputs, err, err_sz) != 0) goto fail;
     for (int i = 0; i < n; i++) cJSON_Delete(src[i]);
     *remap = map;
     return out;
@@ -455,29 +731,34 @@ static int rewrite_node(cJSON *j, const cJSON *remap, const char *new_id) {
             if (e) set_str(j, "btTriggerCommandName", str_of(e, "to"));
             changed++;
         }
-        cJSON *list = cJSON_GetObjectItemCaseSensitive(j, "deviceIds");
-        if (cJSON_IsArray(list)) {
-            int have_new = 0;
-            for (cJSON *e = list->child, *next; e; e = next) {
-                next = e->next;
-                char id[64];
-                id_text(e, id, sizeof(id));
-                int is_new = strcmp(id, new_id) == 0;
-                if (source_of(remap, e) || is_new) {
-                    if (have_new) {
-                        cJSON_Delete(cJSON_DetachItemViaPointer(list, e));
-                    } else if (!is_new) {
-                        cJSON_ReplaceItemViaPointer(list, e, cJSON_CreateString(new_id));
+        /* the activity's devices, and a remote map's device order: the new device in the first
+         * source's place */
+        static const char *const lists[] = { "deviceIds", "deviceOrder" };
+        for (size_t k = 0; k < 2; k++) {
+            cJSON *list = cJSON_GetObjectItemCaseSensitive(j, lists[k]);
+            if (cJSON_IsArray(list)) {
+                int have_new = 0;
+                for (cJSON *e = list->child, *next; e; e = next) {
+                    next = e->next;
+                    char id[64];
+                    id_text(e, id, sizeof(id));
+                    int is_new = strcmp(id, new_id) == 0;
+                    if (source_of(remap, e) || is_new) {
+                        if (have_new) {
+                            cJSON_Delete(cJSON_DetachItemViaPointer(list, e));
+                        } else if (!is_new) {
+                            cJSON_ReplaceItemViaPointer(list, e, cJSON_CreateString(new_id));
+                        }
+                        if (!is_new) changed++;
+                        have_new = 1;
                     }
-                    if (!is_new) changed++;
-                    have_new = 1;
                 }
             }
         }
     }
     cJSON *c;
     cJSON_ArrayForEach(c, j) {
-        if (c->string && strcmp(c->string, "deviceIds") == 0) continue;
+        if (c->string && (strcmp(c->string, "deviceIds") == 0 || strcmp(c->string, "deviceOrder") == 0)) continue;
         if (cJSON_IsObject(c) || cJSON_IsArray(c)) changed += rewrite_node(c, remap, new_id);
     }
     return changed;
@@ -485,6 +766,60 @@ static int rewrite_node(cJSON *j, const cJSON *remap, const char *new_id) {
 
 int device_combine_rewrite(cJSON *tree, const cJSON *remap, const char *new_id) {
     return tree ? rewrite_node(tree, remap, new_id) : 0;
+}
+
+int device_combine_move_inputs(cJSON *act, const cJSON *inputs, const char *new_id, char *err, size_t err_sz) {
+    cJSON *targets = cJSON_GetObjectItemCaseSensitive(act, "inputTargets");
+    if (!cJSON_IsObject(targets)) return 0;
+    int changed = 0;
+    char kept[DEVICE_INPUT_NAME_MAX + 1] = "";
+    int have_kept = 0;
+    const cJSON *src;
+    /* inputs lists the source with the input menu first: its target stays one */
+    cJSON_ArrayForEach(src, inputs) {
+        cJSON *t = cJSON_GetObjectItemCaseSensitive(targets, src->string);
+        if (!cJSON_IsString(t)) continue;
+        const cJSON *e = cJSON_GetObjectItemCaseSensitive(src, t->valuestring);
+        const char *nm = e ? str_of(e, "name") : t->valuestring;
+        const char *cmd = e ? str_of(e, "command") : NULL;
+        if (!have_kept) {
+            utf8_copy(kept, sizeof(kept), nm);
+            have_kept = 1;
+        } else if (cmd) {
+            /* a device has one target per activity: the other source's input is a start step,
+             * before the Switched marker (where the input selection runs too) */
+            cJSON *seq = cJSON_GetObjectItemCaseSensitive(act, "startSequence");
+            if (!cJSON_IsArray(seq)) {
+                cJSON_DeleteItemFromObjectCaseSensitive(act, "startSequence");
+                seq = cJSON_AddArrayToObject(act, "startSequence");
+            }
+            cJSON *st = cJSON_CreateObject();
+            cJSON_AddStringToObject(st, "type", "Command");
+            cJSON_AddStringToObject(st, "deviceId", new_id);
+            cJSON_AddStringToObject(st, "command", cmd);
+            int at = 0, where = -1;
+            const cJSON *x;
+            cJSON_ArrayForEach(x, seq) {
+                const char *ty = str_of(x, "type");
+                if (where < 0 && ty && strcasecmp(ty, "Switched") == 0) where = at;
+                at++;
+            }
+            if (where >= 0) cJSON_InsertItemInArray(seq, where, st);
+            else cJSON_AddItemToArray(seq, st);
+        } else {
+            const char *an = str_of(act, "name");
+            snprintf(err, err_sz, "activity %.40s picks inputs on two of the devices, and %.40s only through its menu",
+                     an ? an : "?", t->valuestring);
+            return -1;
+        }
+        cJSON_DeleteItemFromObjectCaseSensitive(targets, src->string);
+        changed++;
+    }
+    if (have_kept) {
+        cJSON_DeleteItemFromObjectCaseSensitive(targets, new_id);
+        cJSON_AddStringToObject(targets, new_id, kept);
+    }
+    return changed;
 }
 
 /* A device's own page of a map names no device: its bindings send to the page's device */

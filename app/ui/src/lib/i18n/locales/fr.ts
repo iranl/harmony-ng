@@ -3453,7 +3453,7 @@ const fr: Catalog = {
     backup: 'Télécharger une sauvegarde complète',
     devices: 'Appareils à combiner',
     order_note:
-      'Cochez de 2 à {max} appareils. Le premier coché mène : ses délais, ses entrées et ses réglages d’allumage restent.',
+      'Cochez de 2 à {max} appareils. Le premier coché mène : ses délais et réglages restent. Chaque appareil garde ses commandes d’allumage et ses entrées.',
     name: 'Nom du nouvel appareil',
     name_long: 'Le nom est trop long.',
     refused: 'Le Hub a refusé : {error}. Rien n’a été modifié.',
@@ -3468,6 +3468,10 @@ const fr: Catalog = {
     confirm_message:
       '{names} deviennent un seul appareil et sont supprimés. Sans la sauvegarde, c’est irréversible.',
     done: '{name} est prêt.',
+    unknown:
+      'Le Hub n’a pas répondu : {error}. Il a peut-être déjà combiné les appareils : vérifiez la liste des appareils avant de réessayer.',
+    input_renamed: 'L’entrée « {from} » devient « {to} »',
+    input_steps: 'Activités où une entrée devient une étape de démarrage : {count}',
   },
   usb: {
     title: 'Stockage USB',

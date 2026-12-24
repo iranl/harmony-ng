@@ -3413,7 +3413,7 @@ const nn: Catalog = {
     backup: 'Last ned ein full tryggingskopi',
     devices: 'Einingar som skal kombinerast',
     order_note:
-      'Kryss av 2 til {max} einingar. Den første du kryssar av, styrer: forseinkingane, inngangane og straumhandsaminga hennar vert verande.',
+      'Kryss av 2 til {max} einingar. Den første du kryssar av, styrer: forseinkingane og innstillingane hennar vert verande. Kvar eining held på sine eigne straumkommandoar og inngangar.',
     name: 'Namn på den nye eininga',
     name_long: 'Namnet er for langt.',
     refused: 'Huben avviste: {error}. Ingenting vart endra.',
@@ -3427,6 +3427,10 @@ const nn: Catalog = {
     confirm_message:
       '{names} vert éi eining og vert sletta. Utan tryggingskopien kan dette ikkje angrast.',
     done: '{name} er klar.',
+    unknown:
+      'Huben svara ikkje: {error}. Han kan alt ha slått saman einingane: sjekk einingslista før du prøver igjen.',
+    input_renamed: 'Inngangen «{from}» vert «{to}»',
+    input_steps: 'Aktivitetar der ein inngang vert eit startsteg: {count}',
   },
   usb: {
     title: 'USB-lagring',

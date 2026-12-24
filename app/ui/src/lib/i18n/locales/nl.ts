@@ -3447,7 +3447,7 @@ const nl: Catalog = {
     backup: 'Volledige back-up downloaden',
     devices: 'Te combineren apparaten',
     order_note:
-      'Vink 2 tot {max} apparaten aan. Het eerst aangevinkte apparaat bepaalt: zijn vertragingen, ingangen en aan-instellingen blijven.',
+      'Vink 2 tot {max} apparaten aan. Het eerst aangevinkte apparaat bepaalt: zijn vertragingen en instellingen blijven. Elk apparaat houdt zijn eigen aan/uit-commando’s en ingangen.',
     name: 'Naam van het nieuwe apparaat',
     name_long: 'De naam is te lang.',
     refused: 'De Hub weigerde: {error}. Er is niets gewijzigd.',
@@ -3462,6 +3462,10 @@ const nl: Catalog = {
     confirm_message:
       '{names} worden één apparaat en worden verwijderd. Zonder de back-up kun je dit niet ongedaan maken.',
     done: '{name} is klaar.',
+    unknown:
+      'De Hub gaf geen antwoord: {error}. Misschien heeft hij de apparaten al samengevoegd: kijk in de apparatenlijst voordat je het opnieuw probeert.',
+    input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
+    input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
   },
   usb: {
     title: 'USB-opslag',

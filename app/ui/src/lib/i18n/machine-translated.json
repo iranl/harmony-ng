@@ -2899,7 +2899,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "es": [
     "b25.typing",
@@ -5802,7 +5805,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "fr": [
     "b25.typing",
@@ -8706,7 +8712,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "it": [
     "b25.typing",
@@ -11609,7 +11618,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "nl": [
     "b25.typing",
@@ -14513,7 +14525,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "nb": [
     "b25.typing",
@@ -17512,7 +17527,10 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ],
   "nn": [
     "b25.typing",
@@ -20511,6 +20529,9 @@
     "combine.confirm_message",
     "combine.done",
     "screen.combine_devices",
-    "ir_tools.combine_subtitle"
+    "ir_tools.combine_subtitle",
+    "combine.unknown",
+    "combine.input_renamed",
+    "combine.input_steps"
   ]
 }

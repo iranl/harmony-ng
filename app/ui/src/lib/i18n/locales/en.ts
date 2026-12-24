@@ -3370,7 +3370,7 @@ const en = {
     backup: 'Download a full backup',
     devices: 'Devices to combine',
     order_note:
-      'Tick 2 to {max} devices. The first one ticked leads: its delays, inputs and power settings stay.',
+      'Tick 2 to {max} devices. The first one ticked leads: its delays and settings stay. Each device keeps its own power commands and inputs.',
     name: 'Name of the new device',
     name_long: 'The name is too long.',
     refused: 'The Hub refused: {error}. Nothing was changed.',
@@ -3384,6 +3384,10 @@ const en = {
     confirm_message:
       '{names} become one device and are deleted. Without the backup this cannot be undone.',
     done: '{name} is ready.',
+    unknown:
+      'The Hub did not answer: {error}. It may have combined the devices: check the device list before you try again.',
+    input_renamed: 'Input “{from}” becomes “{to}”',
+    input_steps: 'Activities where an input becomes a start step: {count}',
   },
   usb: {
     title: 'USB storage',

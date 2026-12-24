@@ -1744,7 +1744,8 @@ paths:
         2 to 8 devices become one new device of type Combined; activities, other devices, remote
         maps and web remote layouts are pointed at it, then the old devices are deleted, all in one
         go (a failed step puts back what was written). A command name an earlier device already has
-        on the same transport is renamed after its device. preview answers the same and changes
+        on the same transport is renamed after its device. Each source keeps its own power steps and
+        inputs; an activity's input target moves too. preview answers the same and changes
         nothing. Admin only. docs/API.md 3.11.
       requestBody:
         required: true
@@ -1768,6 +1769,8 @@ paths:
                 id: "5"
                 device: {id: "5", name: Living room, type: Combined, transports: [ir], commands: [{id: c_1, name: PowerOn, transport: ir}]}
                 renamed: [{deviceId: "3", from: PowerOn, to: PowerOn (Soundbar)}]
+                inputs: [{deviceId: "3", from: HDMI 1, to: HDMI 1 (Soundbar)}]
+                inputSteps: 1
                 activities: 2
                 devices: 1
                 maps: [{file: remote_slot1_map.json, changes: 4}]

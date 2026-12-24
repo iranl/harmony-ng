@@ -10,6 +10,7 @@ POST /api/devices/combine (docs/API.md 3.11): devices made into one new Combined
   keyboard targets and the web remote layouts; no old id is left in any file
 - the moved activity's dry run sends to the new device; the new device cannot be deleted while
   the activities use it
+- the activity's input target and the map's device order move too
 - a map that cannot be written puts everything back (not as root: permissions)
 The daemon runs with --dry-run on a private mock root (port 9334).
 """
@@ -39,18 +40,22 @@ def config_dir():
     devs = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))
     devs["devices"].append({"id": "3", "name": "Soundbar", "type": "Audio", "controlPort": 4,
                             "commands": [{"name": "PowerOn", "keyCode": "NEC:4:0:1"},
-                                         {"name": "Mute", "keyCode": "NEC:4:0:2"}]})
+                                         {"name": "Mute", "keyCode": "NEC:4:0:2"},
+                                         {"name": "InputOptical", "keyCode": "NEC:4:0:3"}],
+                            "inputs": [{"name": "Optical", "command": "InputOptical"}]})
     devs["devices"].append({"id": "4", "name": "Receiver", "type": "BT", "commands": [],
                             "btTriggerDeviceId": "3", "btTriggerCommandName": "PowerOn"})
     json.dump(devs, open(os.path.join(d, "devices.json"), "w"))
     acts = json.load(open(os.path.join(SAMPLE_CONFIG, "activities.json")))
     acts["activities"][0]["startSequence"].append({"type": "Command", "deviceId": "3", "command": "PowerOn"})
     acts["activities"][0]["deviceIds"] = ["1", "3"]
+    acts["activities"][0]["inputTargets"] = {"3": "Optical"}
     json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
     m = json.load(open(os.path.join(SAMPLE_CONFIG, "remote_slot1_map.json")))
     m.setdefault("devices", {})["3"] = {"Mute": {"action": "device_cmd", "command": "Mute"},
                                         "PowerOn": {"action": "device_cmd", "command": "PowerOn"}}
     m["activities"]["10"]["favorites"] = [{"label": "Quiet", "deviceId": "3", "command": "Mute"}]
+    m["deviceOrder"] = ["3", "1", "2"]
     json.dump(m, open(os.path.join(d, "remote_slot1_map.json"), "w"))
     shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
     return d
@@ -68,8 +73,10 @@ def old_refs(j, path=""):
         for k, v in j.items():
             if k in ("deviceId", "targetDevice", "numpadDevice", "btTriggerDeviceId") and str(v) in OLD:
                 found.append(path + "/" + k)
-            elif k == "deviceIds" and isinstance(v, list) and OLD & {str(x) for x in v}:
-                found.append(path + "/deviceIds")
+            elif k in ("deviceIds", "deviceOrder") and isinstance(v, list) and OLD & {str(x) for x in v}:
+                found.append(path + "/" + k)
+            elif k == "inputTargets" and isinstance(v, dict) and OLD & set(v):
+                found.append(path + "/inputTargets")
             else:
                 found += old_refs(v, path + "/" + k)
     elif isinstance(j, list):
@@ -153,6 +160,7 @@ def main():
               and last.get("commandId") == names.get("PowerOn (Soundbar)", {}).get("id"),
               "the soundbar's step follows its renamed command", str(last))
         check(watch.get("deviceIds") == ["5"], "the device list: the new one once", str(watch.get("deviceIds")))
+        check(watch.get("inputTargets") == {"5": "Optical"}, "the input target moves", str(watch.get("inputTargets")))
         recv = next(x for x in devs if str(x["id"]) == "4")
         check(recv.get("btTriggerDeviceId") == "5" and recv.get("btTriggerCommandName") == "PowerOn (Soundbar)",
               "the receiver's Bluetooth trigger", str(recv))
@@ -164,6 +172,7 @@ def main():
         check(page.get("VolumeUp", {}).get("command") == "VolumeUp" and "Mute" in page
               and page.get("PowerOn", {}).get("command") == "PowerOn (Soundbar)",
               "one page: the TV's keys, and the soundbar's with its renamed PowerOn", str(page))
+        check(m.get("deviceOrder") == ["5"], "the device order", str(m.get("deviceOrder")))
         fav = m["activities"]["10"]["favorites"][0]
         check(fav.get("deviceId") == "5" and fav.get("commandId") == names.get("Mute", {}).get("id"), "a favorite", str(fav))
         b = load(hub, "bt_remote_map.json")

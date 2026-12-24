@@ -114,4 +114,45 @@ describe('CombineDevicesScreen', () => {
     expect(await screen.findByText(/both use Bluetooth.*Nothing was changed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled();
   });
+
+  it('says the result is not known when the combine got no answer', async () => {
+    const post = vi.fn(async (_path: string, body: unknown): Promise<unknown> => {
+      if ((body as { preview: boolean }).preview) return result;
+      throw new HubError('timeout', 'The Hub did not answer within 30000 ms');
+    });
+    const { inventory } = renderScreen(post);
+    await screen.findByRole('group', { name: 'Devices to combine' });
+    await userEvent.click(box('TV'));
+    await userEvent.click(box('Media Player'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByRole('region', { name: 'What will change' });
+    const load = vi.spyOn(inventory, 'load');
+    await userEvent.click(screen.getByRole('button', { name: 'Combine' }));
+    const dialog = screen.getByRole('dialog', { name: 'Combine 2 devices?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Combine' }));
+    expect(await screen.findByText(/It may have combined the devices/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalled();
+  });
+
+  it('needs a new preview after the name changes, and lists renamed inputs', async () => {
+    const twice = {
+      ...result,
+      renamed: [result.renamed[0], { ...result.renamed[0] }],
+      inputs: [{ deviceId: '2002', from: 'HDMI 1', to: 'HDMI 1 (Media Player)' }],
+      inputSteps: 1,
+    };
+    renderScreen(vi.fn(async (): Promise<unknown> => twice));
+    await screen.findByRole('group', { name: 'Devices to combine' });
+    await userEvent.click(box('TV'));
+    await userEvent.click(box('Media Player'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('region', { name: 'What will change' });
+    expect(preview).toHaveTextContent('Input “HDMI 1” becomes “HDMI 1 (Media Player)”');
+    expect(preview).toHaveTextContent('Activities where an input becomes a start step: 1');
+    expect(screen.getByRole('button', { name: 'Combine' })).toBeEnabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new device' }), ' 2');
+    expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'What will change' })).not.toBeInTheDocument();
+  });
 });

@@ -3425,7 +3425,7 @@ const es: Catalog = {
     backup: 'Descargar una copia completa',
     devices: 'Dispositivos que combinar',
     order_note:
-      'Marca de 2 a {max} dispositivos. El primero que marques manda: se mantienen sus retardos, entradas y ajustes de encendido.',
+      'Marca de 2 a {max} dispositivos. El primero que marques manda: se mantienen sus retardos y ajustes. Cada dispositivo conserva sus órdenes de encendido y sus entradas.',
     name: 'Nombre del nuevo dispositivo',
     name_long: 'El nombre es demasiado largo.',
     refused: 'El Hub lo ha rechazado: {error}. No se ha cambiado nada.',
@@ -3443,6 +3443,10 @@ const es: Catalog = {
     confirm_message:
       '{names} pasan a ser un solo dispositivo y se eliminan. Sin la copia de seguridad no se puede deshacer.',
     done: '{name} está listo.',
+    unknown:
+      'El Hub no respondió: {error}. Puede que ya haya combinado los dispositivos: revisa la lista de dispositivos antes de volver a intentarlo.',
+    input_renamed: 'La entrada «{from}» pasa a ser «{to}»',
+    input_steps: 'Actividades en las que una entrada pasa a ser un paso de inicio: {count}',
   },
   usb: {
     title: 'Almacenamiento USB',
