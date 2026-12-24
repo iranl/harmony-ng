@@ -6263,7 +6263,7 @@ paths:
       tags:
         - Backup & Restore
       summary: Delete one gist backup
-      description: Removes the file from the gist (GitHub keeps the gist's earlier revisions). docs/API.md 9.3.
+      description: Removes the file from the gist (GitHub keeps the gist's earlier revisions); with its last file the gist itself is deleted. docs/API.md 9.3.
       requestBody:
         content:
           application/json:
@@ -6275,6 +6275,8 @@ paths:
       responses:
         '200': {description: Deleted}
         '404': {description: No such backup}
+        '409': {description: A backup is running}
+        '500': {description: "Deleted on GitHub, but the list on the Hub could not be saved"}
         '502': {description: GitHub refused or could not be reached}
   /api/backup/gist/restore:
     post:
@@ -6305,7 +6307,7 @@ paths:
       summary: Open an encrypted backup file
       description: |
         file (the envelope as an object) or text (as text), and passphrase; answers the bundle. The
-        body may be up to 2 MB. docs/API.md 9.3.
+        body may be up to 3 MB. docs/API.md 9.3.
       requestBody:
         content:
           application/json:

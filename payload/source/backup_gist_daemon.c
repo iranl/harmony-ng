@@ -145,9 +145,10 @@ static int run_seal(const scratch *s, int sealing, const char *pass, const char 
     return rc;
 }
 
-/* One GitHub request: the HTTP status (0 when none came), the start of the answer in head */
-static int github(const scratch *s, const char *method, const char *url, const char *token,
-                  const char *body, size_t body_len, char *head, size_t head_sz, char *err, size_t err_sz)
+/* One GitHub request: the HTTP status (0 when none came), the start of the answer in head; the
+ * first max bytes of it stay in the scratch file "out" */
+static int github_max(const scratch *s, const char *method, const char *url, const char *token, const char *body,
+                      size_t body_len, char *head, size_t head_sz, int max, char *err, size_t err_sz)
 {
     head[0] = '\0';
     char hdrs[600];
@@ -169,7 +170,7 @@ static int github(const scratch *s, const char *method, const char *url, const c
     scratch_path(s, "out", po, sizeof po);
     scratch_path(s, "status", ps, sizeof ps);
     char maxs[16];
-    snprintf(maxs, sizeof maxs, "%d", GIST_ANSWER_MAX);
+    snprintf(maxs, sizeof maxs, "%d", max);
     char *argv[24];
     int a = 0;
     argv[a++] = (char *)hub_fetch_path();
@@ -221,6 +222,12 @@ static int github(const scratch *s, const char *method, const char *url, const c
     return status;
 }
 
+static int github(const scratch *s, const char *method, const char *url, const char *token,
+                  const char *body, size_t body_len, char *head, size_t head_sz, char *err, size_t err_sz)
+{
+    return github_max(s, method, url, token, body, body_len, head, head_sz, GIST_ANSWER_MAX, err, err_sz);
+}
+
 /* GitHub's words for an answer that is no success */
 static void github_error(int status, const char *head, char *err, size_t err_sz)
 {
@@ -235,15 +242,45 @@ static void github_error(int status, const char *head, char *err, size_t err_sz)
     else snprintf(err, err_sz, "GitHub answered %d%s%s", status, msg[0] ? ": " : "", msg);
 }
 
-/* Whether the gist is still there: 1, 0 when GitHub has no such gist, -1 when not known. GitHub
- * answers 404 to a write also when the token lacks the gist scope, but a secret gist can still be
- * read by its id: a 404 to the read is the gist that is gone. */
+/* Whether the gist is still there: 1, 0 when GitHub has no such gist, -1 when not known, -2 when
+ * GitHub refuses the token (401). GitHub answers 404 to a write, and may to a read, when the token
+ * lacks the gist scope, but anyone can read a secret gist by its id: only a 404 to a read without
+ * the token too is the gist that is gone. */
 static int gist_state(const scratch *s, const gist_conf *c)
 {
     char head[1024], url[256], err[128];
     snprintf(url, sizeof url, "%s/gists/%s", api_base(), c->gist_id);
     int st = github(s, "GET", url, c->token, NULL, 0, head, sizeof head, err, sizeof err);
+    if (st == 401) return -2;
+    if (st == 404) st = github(s, "GET", url, NULL, NULL, 0, head, sizeof head, err, sizeof err);
     return st >= 200 && st < 300 ? 1 : st == 404 ? 0 : -1;
+}
+
+/* Whether the gist has the file: 1, 2 when it is its only one, 0 when not, -1 when not known. For a
+ * removal GitHub refused (422): the file is gone already, or the gist would be left empty. */
+static int gist_has_file(const scratch *s, const gist_conf *c, const char *name)
+{
+    char head[1024], url[256], err[128], po[64];
+    snprintf(url, sizeof url, "%s/gists/%s", api_base(), c->gist_id);
+    int st = github_max(s, "GET", url, c->token, NULL, 0, head, sizeof head, GIST_FILE_MAX, err, sizeof err);
+    if (st < 200 || st >= 300) return -1;
+    scratch_path(s, "out", po, sizeof po);
+    size_t len = 0;
+    char *txt = read_file_text_alloc(po, GIST_FILE_MAX + 1, &len);
+    if (!txt) return -1;
+    int files = 0, found = 0;
+    size_t nl = strlen(name);
+    /* a quote inside a file's content is escaped: only the key itself matches */
+    for (const char *p = txt; (p = strstr(p, "\"filename\":")) != NULL;) {
+        p += strlen("\"filename\":");
+        p += strspn(p, " ");
+        files++;
+        if (p[0] == '"' && strncmp(p + 1, name, nl) == 0 && p[nl + 1] == '"') found = 1;
+    }
+    free(txt);
+    int cut = len >= GIST_FILE_MAX;   /* the answer carries every file: the rest was left out */
+    if (found) return files == 1 && !cut ? 2 : 1;
+    return cut ? -1 : 0;
 }
 
 /* the gist is gone (gist_state 0): its files with it */
@@ -270,6 +307,10 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
     if (plain) gist_hash(plain, strlen(plain), hash);
     free(plain);
     long long now = (long long)time(NULL);
+    /* w: the settings the upload goes by; a gist found gone gets a fresh copy, and c keeps the old
+     * id and list until the new gist exists */
+    gist_conf fresh;
+    gist_conf *w = c;
     gist_plan plan;
     int pr = gist_plan_upload(c, manual, now, hash, &plan);
     if (pr == GIST_PLAN_UNCHANGED && c->gist_id[0]) {
@@ -280,10 +321,17 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
             there = gist_state(&chk, c);
             scratch_close(&chk);
         }
+        if (there == -2) {   /* no backup would go up: say so now, not at the next change */
+            cJSON_Delete(bundle);
+            github_error(401, "", err, err_sz);
+            return -1;
+        }
         if (there == 0) {
             HUB_LOG_WARN("Gist backup: gist %s is gone, making a new one", c->gist_id);
-            gist_forget(c);
-            pr = gist_plan_upload(c, manual, now, hash, &plan);
+            fresh = *c;
+            gist_forget(&fresh);
+            w = &fresh;
+            pr = gist_plan_upload(w, manual, now, hash, &plan);
         }
     }
     if (pr == GIST_PLAN_UNCHANGED) {
@@ -338,10 +386,6 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
     snprintf(desc, sizeof desc, "Harmony-NG backups of %s (encrypted)", hs.hub_name[0] ? hs.hub_name : "Harmony Hub");
     char head[GIST_ANSWER_MAX + 1];
     int status = 0;
-    /* w: the settings the upload goes by; a gist found gone gets a fresh copy, and c keeps the old
-     * id and list until the new gist exists */
-    gist_conf fresh;
-    gist_conf *w = c;
     gist_plan dropped;   /* the removals GitHub refused together with the new file */
     dropped.ndel = 0;
     for (int attempt = 0; attempt < 3 && envelope; attempt++) {
@@ -381,14 +425,15 @@ static int upload(gist_conf *c, int manual, const char *label, char *err, size_t
     if (status >= 200 && status < 300) {
         if (w == &fresh) *c = fresh;
         gist_conf_commit(c, &plan, manual, now, envelope ? (long)strlen(envelope) : 0, label, hash);
-        /* each refused removal alone: done, or already gone on GitHub (422), it leaves the list */
+        /* each refused removal alone: done, or already gone on GitHub, it leaves the list */
         for (int i = 0; i < dropped.ndel; i++) {
             char *del = gist_delete_body(dropped.deletes[i]);
             char url[256], dhead[1024], derr[128];
             snprintf(url, sizeof url, "%s/gists/%s", api_base(), c->gist_id);
             int ds = del ? github(&s, "PATCH", url, c->token, del, strlen(del), dhead, sizeof dhead, derr, sizeof derr) : 0;
             free(del);
-            if ((ds >= 200 && ds < 300) || ds == 422) gist_conf_forget_file(c, dropped.deletes[i]);
+            if ((ds >= 200 && ds < 300) || (ds == 422 && gist_has_file(&s, c, dropped.deletes[i]) == 0))
+                gist_conf_forget_file(c, dropped.deletes[i]);
         }
         HUB_LOG_INFO("Gist backup: %s uploaded (%d removed)", plan.name, plan.ndel);
         rc = 0;
@@ -414,11 +459,18 @@ static void *worker(void *arg)
     snprintf(label, sizeof label, "%s", g_job_label);
     gist_conf c;
     conf_load(&c);
+    /* the try is on the flash before the upload: a Hub that restarts during it, or cannot save the
+     * list after it, does not upload again and again */
+    c.last_try = (long long)time(NULL);
+    int saved = conf_save(&c) == 0;
     pthread_mutex_unlock(&g_lock);
 
-    char err[192] = "";
-    c.last_try = (long long)time(NULL);
-    int rc = upload(&c, manual, label, err, sizeof err);
+    char err[192] = "the backup settings could not be saved on the Hub (flash full?)";
+    int rc = -1;
+    if (saved) {
+        err[0] = '\0';
+        rc = upload(&c, manual, label, err, sizeof err);
+    }
     if (rc < 0) {
         snprintf(c.last_error, sizeof c.last_error, "%s", err);
         HUB_LOG_WARN("Gist backup failed: %s", err);
@@ -588,6 +640,7 @@ int backup_gist_configure(const cJSON *req, char *err, size_t err_sz)
     }
     if (jen && cJSON_IsTrue(jen)) c.last_error[0] = '\0';
     int rc = conf_save(&c);
+    if (rc == 0) g_unsaved_try = 0;
     memset(&c, 0, sizeof c);
     pthread_mutex_unlock(&g_lock);
     if (rc != 0) {
@@ -648,17 +701,24 @@ int backup_gist_delete(const char *name, char *err, size_t err_sz)
     char *body = gist_delete_body(name);
     char head[4096], url[256];
     snprintf(url, sizeof url, "%s/gists/%s", api_base(), c.gist_id);
-    int status = 0, gone = 0;
+    int status = 0, gone = 0, absent = 0;
     if (body && scratch_open(&s) == 0) {
         status = github(&s, "PATCH", url, c.token, body, strlen(body), head, sizeof head, err, err_sz);
         /* a 404 is also a token without the gist scope: only a read tells the gist is gone */
         if (status == 404) gone = gist_state(&s, &c) == 0;
+        /* 422: the file is no longer there (removed on GitHub), or it is the gist's last one, and a
+         * gist cannot be empty: the gist goes with it */
+        int has = status == 422 ? gist_has_file(&s, &c, name) : 1;
+        absent = has == 0;
+        if (has == 2) {
+            status = github(&s, "DELETE", url, c.token, NULL, 0, head, sizeof head, err, err_sz);
+            gone = status >= 200 && status < 300;
+        }
         scratch_close(&s);
     }
     free(body);
     memset(&c, 0, sizeof c);
-    /* 422: GitHub no longer has the file (removed there): gone from the list as well */
-    int done = (status >= 200 && status < 300) || status == 422 || gone;
+    int done = (status >= 200 && status < 300) || absent || gone;
     pthread_mutex_lock(&g_lock);
     if (done) {
         conf_load(&c);
@@ -670,6 +730,8 @@ int backup_gist_delete(const char *name, char *err, size_t err_sz)
         if (conf_save(&c) != 0) {
             snprintf(err, err_sz, "deleted on GitHub, but the list on the Hub could not be saved");
             done = -1;
+        } else {
+            g_unsaved_try = 0;
         }
         memset(&c, 0, sizeof c);
     }

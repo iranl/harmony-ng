@@ -32,6 +32,7 @@ class FakeGitHub(BaseHTTPRequestHandler):
     calls: list = []
     made = 0
     no_write = False   # a token without the gist scope: writes answer 404, a read of a secret gist works
+    no_read = False    # and its reads too, unlike one without a token
 
     def log_message(self, *a):
         pass
@@ -56,8 +57,10 @@ class FakeGitHub(BaseHTTPRequestHandler):
         if self.path == "/user":
             return self.reply(200, {"login": "octo", "id": 1}) if self.authorized() else self.reply(401, {"message": "Bad credentials"})
         parts = self.path.strip("/").split("/")   # raw: octo/<id>/raw/<name>
-        if len(parts) == 2 and parts[0] == "gists" and parts[1] in self.gists:
-            return self.reply(200, {"id": parts[1], "files": {}})
+        if len(parts) == 2 and parts[0] == "gists" and parts[1] in self.gists and \
+                not (self.no_read and self.authorized()):
+            return self.reply(200, {"id": parts[1], "files": {n: {"filename": n, "content": c}
+                                                              for n, c in self.gists[parts[1]].items()}})
         if len(parts) == 4 and parts[2] == "raw" and parts[1] in self.gists and parts[3] in self.gists[parts[1]]:
             return self.reply(200, raw=self.gists[parts[1]][parts[3]].encode())
         self.reply(404, {"message": "Not Found"})
@@ -85,12 +88,22 @@ class FakeGitHub(BaseHTTPRequestHandler):
         files = self.body()["files"]
         if any(f is None and n not in self.gists[gid] for n, f in files.items()):
             return self.reply(422, {"message": "Validation Failed"})
+        if not any(files.get(n, "") is not None for n in {*self.gists[gid], *files}):   # a gist is never empty
+            return self.reply(422, {"message": "Validation Failed"})
         for n, f in files.items():
             if f is None:
                 self.gists[gid].pop(n, None)
             else:
                 self.gists[gid][n] = f["content"]
         self.reply(200, {"id": gid, "files": {}})
+
+    def do_DELETE(self):
+        self.calls.append(("DELETE", self.path))
+        gid = self.path.rsplit("/", 1)[-1]
+        if not self.authorized() or self.gists.pop(gid, None) is None:
+            return self.reply(404, {"message": "Not Found"})
+        self.send_response(204)
+        self.end_headers()
 
 
 class GistBackupTest(unittest.TestCase):
@@ -195,7 +208,16 @@ class GistBackupTest(unittest.TestCase):
         FakeGitHub.no_write = False
         self.assertEqual(st, 502, body)
         self.assertEqual(len(self.status()["files"]), 1)
+        # one whose reads answer 404 too: a read without the token shows the gist is there
+        FakeGitHub.no_write = FakeGitHub.no_read = True
+        self.assertEqual(hub.http_post("/api/backup/gist/delete", {"name": left}, timeout=30)[0], 502)
+        self.assertEqual(hub.http_post("/api/backup/gist/run", {})[0], 202)
+        self.assertIn("404", self.wait_done()["last_error"])
+        FakeGitHub.no_write = FakeGitHub.no_read = False
+        s = self.status()
+        self.assertEqual((s["gist_id"], len(s["files"])), ("g1", 1))
         # a file removed on GitHub by hand: delete drops it from the list (422)
+        FakeGitHub.gists["g1"]["notes.txt"] = "the owner's"
         FakeGitHub.gists["g1"].pop(left)
         self.assertEqual(hub.http_post("/api/backup/gist/delete", {"name": left}, timeout=30)[0], 200)
         self.assertEqual(self.status()["files"], [])
@@ -210,6 +232,15 @@ class GistBackupTest(unittest.TestCase):
         self.assertEqual(s["gist_id"], "g2")
         self.assertEqual(len(s["files"]), 1)
         self.assertIn(("GET", "/gists/g1"), FakeGitHub.calls)
+
+        # the last file: a gist cannot be empty, so the gist goes; the next backup makes a new one
+        self.assertEqual(hub.http_post("/api/backup/gist/delete", {"name": s["files"][0]["name"]}, timeout=30)[0], 200)
+        self.assertIn(("DELETE", "/gists/g2"), FakeGitHub.calls)
+        s = self.status()
+        self.assertEqual((s["gist_id"], s["html_url"], s["files"]), ("", "", []))
+        self.assertEqual(hub.http_post("/api/backup/gist/run", {})[0], 202)
+        s = self.wait_done()
+        self.assertEqual((s["last_error"], s["gist_id"], len(s["files"])), ("", "g3", 1))
 
         st, body = hub.http_post("/api/backup/gist", {"forget": True})
         self.assertEqual(st, 200, body)

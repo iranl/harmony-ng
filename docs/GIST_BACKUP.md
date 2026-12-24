@@ -38,6 +38,7 @@ The list on the Backup page shows every copy, newest first, with its date and na
 **GitHub keeps every earlier version of a gist**, also of copies that were removed from it (by the
 Hub's rotation or by you). They stay encrypted, but they stay. To remove all of them, delete the whole
 gist on GitHub (the **Open the gist on GitHub** link); the Hub makes a new one at the next backup.
+Deleting the last copy in the list deletes the gist as well: a gist cannot be empty.
 
 ## Restore
 

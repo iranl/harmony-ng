@@ -5360,8 +5360,8 @@ Every route is for admins only (not in the table of 11.5). Firmware without thes
   (`backup_seal.c`); a file asks for at most 5000000 iterations.
 - **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first at the next check
   after they are turned on (once a minute), then once a period; not before the Hub's clock is set;
-  a failed try waits an hour (also when the settings file could not be saved: the Hub keeps that
-  try in memory and reports it in `last_error`). One whose configuration (the bundle without its
+  a failed try waits an hour. The time of a try is saved before its upload; when that fails nothing is
+  uploaded, and the Hub keeps the try in memory and reports it in `last_error`. One whose configuration (the bundle without its
   `timestamp`) did not change since the last upload is not uploaded, once the Hub has read that the
   gist is still there; deleting a backup makes the next automatic one go up. The newest **10**
   stay: an upload that would make an 11th removes the oldest automatic file in the same request;
@@ -5373,9 +5373,9 @@ Every route is for admins only (not in the table of 11.5). Firmware without thes
   still be read in the gist's history (with the passphrase). Deleting the whole gist on GitHub is the
   only way to remove that history. A gist deleted on GitHub is noticed at the next upload: the Hub
   makes a new one, and the list starts again. GitHub answers `404` to a write also when the token
-  lacks the gist scope; the Hub then reads the gist (`GET /gists/{id}`, which works for a secret gist
-  without the scope) and drops the gist and its list only when that read answers `404` too, and the
-  old id stays until the new gist exists.
+  lacks the gist scope; the Hub then reads the gist (`GET /gists/{id}`, with the token and, on a
+  `404`, without it: anyone can read a secret gist by its id) and drops the gist and its list only
+  when both reads answer `404`, and the old id stays until the new gist exists.
 - **The token** needs only the `gist` scope (classic token), or *Gists: read and write* (fine-grained).
 
 #### `GET /api/backup/gist`
@@ -5400,9 +5400,10 @@ manual backups or while one runs, `400` without a token or passphrase, `503` wit
 
 #### `POST /api/backup/gist/delete`
 `{"name"}`: removes the file from the gist and the list (a file GitHub no longer has is removed from
-the list as well). While it runs, `running` is true and no backup starts. `404` for a name not in
+the list as well). A gist cannot be empty: with its last file the whole gist is deleted, its earlier
+revisions too, and the next backup makes a new one. While it runs, `running` is true and no backup starts. `404` for a name not in
 the list, `502` when GitHub refuses (also a token without the gist scope: the list stays) or cannot
-be reached, `500` when the list could not be saved on the Hub.
+be reached, `409` while a backup runs, `500` when the list could not be saved on the Hub.
 
 #### `POST /api/backup/gist/restore`
 `{"name", "passphrase"?}`: downloads the file (`gist.githubusercontent.com`), opens it with the
