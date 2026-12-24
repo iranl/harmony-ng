@@ -86,6 +86,10 @@ class FakeHub:
     def push(self, local, remote):
         self.pushed.append(remote)
 
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
+
     def close(self):
         self.cmds.append("(session closed)")
 
@@ -204,6 +208,10 @@ class LocalHub:
         self.bin.mkdir(exist_ok=True)
         (self.bin / "ls").write_text(LS_WITHOUT_R)
         (self.bin / "ls").chmod(0o755)
+
+    def led(self, value):
+        """The front light the tool sets (Hub.led), kept in order"""
+        self.__dict__.setdefault("leds", []).append(value)
 
     def run(self, remote, check=True, timeout=600):
         import os
@@ -1378,6 +1386,9 @@ class UncutPart(unittest.TestCase):
 
             def run(self, remote, check=True, timeout=600):
                 return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+            def led(self, value):
+                pass
 
         with tempfile.TemporaryDirectory() as d:
             files = pathlib.Path(d)
