@@ -193,6 +193,8 @@ static inline int rf_ha_icon_index(const char *group) {
         if (strcmp(rf_ha_icon_id(i) + 3, group) == 0) return i;
     return -1;
 }
+/* RF_MSG_HA_DEVICE payload[1] */
+#define RF_HA_DEV_OWN_ORDER        0x01  /* the page has screen_buttons: drawn in that order */
 #define RF_HA_KIND_BUTTON          0
 #define RF_HA_KIND_SWITCH          1
 #define RF_HA_KIND_SLIDER          2
@@ -588,6 +590,8 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* 0x04 is asked for by #1089 */
 #define RF_CAP9_HA_LIGHT_COLOR     0x08  /* knows the state fields color_temp and hue (5.3): an update to it
                                             brings a push, an older remote kept them as 0 */
+#define RF_CAP9_HA_OWN_ORDER       0x10  /* keeps RF_HA_DEV_OWN_ORDER (5.3): an update to it brings a push,
+                                            an older remote did not store the flag */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

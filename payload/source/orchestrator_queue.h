@@ -75,8 +75,8 @@ int orch_build_input(const char *device_id, uint32_t key, const char *from, orch
  * (for a HomeAssistant device chosen by class, as an activity chooses it);
  * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
  * already; off: the close of its Bluetooth host's link. When the measured device state already
- * shows the result, a toggle (and on a power on a PowerOn) is left out, with the delays right
- * after it; a PowerOff is always sent. A power command is one by name, and for a HomeAssistant
+ * shows the result, a toggle (or a PowerOn that is a macro with a toggle in it) is left out, with the
+ * delays right after it; any other PowerOn, and a PowerOff, is always sent. A power command is one by name, and for a HomeAssistant
  * device by class (a scene named "Power" is not one); each step that is one for that direction
  * has power_cmd set. use_state 0: the state leaves nothing out (it is still
  * reported in info). Returns 0 (count_out
