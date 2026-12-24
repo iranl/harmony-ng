@@ -103,14 +103,14 @@
     applying = true;
     applyError = '';
     const failures: string[] = [];
-    const left = new Set<string>();
+    const left: string[] = [];
     for (const each of chosen) {
       try {
         const filename = await uploadItemPicture(http, kind, each.id, each.picture!);
         await save(each.id, filename);
       } catch (failure) {
         failures.push(`${each.name}: ${errorMessage(failure)}`);
-        left.add(each.id);
+        left.push(each.id);
       }
     }
     applying = false;
@@ -119,7 +119,7 @@
       return;
     }
     // The ones saved are done: the list keeps those that failed, for another try.
-    found = found.filter((each) => left.has(each.id));
+    found = found.filter((each) => left.includes(each.id));
     applyError = t('icons.match_failed', { count: failures.length, error: failures.join('; ') });
   }
 </script>
