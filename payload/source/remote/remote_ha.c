@@ -14,6 +14,7 @@
 
 typedef struct {
     bool is_ha;
+    bool own_order;                       /* RF_HA_DEV_OWN_ORDER */
     int n;                                /* commands with a kind */
     uint8_t kinds[HA_CMDS_MAX];
     uint8_t fields[HA_CMDS_MAX];          /* RF_HA_FIELD_*: what each shows of the state */
@@ -109,6 +110,7 @@ void remote_ha_device_frame(const uint8_t *p) {
     if (dev >= MAX_RF_DEVICES) return;
     ha_dev_t *d = &s_devs[dev];
     d->is_ha = true;
+    d->own_order = p[1] & RF_HA_DEV_OWN_ORDER;
     int n = p[2] > RF_HA_FRAME_CMDS ? RF_HA_FRAME_CMDS : p[2], first = p[15];
     for (int i = 0; i < n && first + i < HA_CMDS_MAX; i++) {
         uint8_t b = p[3 + i / 2];
@@ -279,6 +281,10 @@ int remote_ha_power(int dev) {
 
 bool remote_ha_is_device(int dev) {
     return dev >= 0 && dev < MAX_RF_DEVICES && s_devs[dev].is_ha;
+}
+
+bool remote_ha_own_order(int dev) {
+    return remote_ha_is_device(dev) && s_devs[dev].own_order;
 }
 
 uint8_t remote_ha_kind(int dev, int cmd_idx) {
@@ -541,6 +547,7 @@ void remote_ha_save(cJSON *d, int dev) {
     if (!remote_ha_is_device(dev)) return;
     cJSON *ha = cJSON_AddObjectToObject(d, "ha");
     if (!ha) return;
+    if (s_devs[dev].own_order) cJSON_AddTrueToObject(ha, "own_order");
     cJSON *k = cJSON_AddArrayToObject(ha, "kinds");
     for (int i = 0; i < s_devs[dev].n; i++) cJSON_AddItemToArray(k, cJSON_CreateNumber(s_devs[dev].kinds[i]));
     cJSON *fl = cJSON_AddArrayToObject(ha, "fields");
@@ -590,6 +597,7 @@ void remote_ha_load(const cJSON *d, int dev) {
     if (!cJSON_IsObject(ha)) return;
     ha_dev_t *hd = &s_devs[dev];
     hd->is_ha = true;
+    hd->own_order = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ha, "own_order"));
     const cJSON *k = NULL;
     cJSON_ArrayForEach(k, cJSON_GetObjectItemCaseSensitive(ha, "kinds")) {
         if (hd->n >= HA_CMDS_MAX) break;

@@ -49,7 +49,8 @@ On Linux, Tauri needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` an
 
 `.github/workflows/installer-app.yml` builds the app on each system and packs it with
 `scripts/package_installer.py`; `release.yml` calls it with the release bundles and publishes the
-archives. Each holds one folder, `harmony-ng-installer-v<version>-<system>/`:
+archives. A draft pull request gets no macOS builds. Each archive holds one folder,
+`harmony-ng-installer-v<version>-<system>/`:
 
 | System        | Archive   | The app                         | Where the files are                          |
 | ------------- | --------- | ------------------------------- | -------------------------------------------- |

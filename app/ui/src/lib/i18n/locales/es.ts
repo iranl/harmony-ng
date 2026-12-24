@@ -89,6 +89,7 @@ const es: Catalog = {
     },
     switched_at: 'Cambiada a los {sec} s ({ms} ms)',
     end_at: 'Todo enviado a los {sec} s ({ms} ms)',
+    waits: 'Los pasos que esperan una confirmación pueden tardar más de lo indicado.',
     phase_exit: 'Salir de {name}',
     phase_power_off: 'Apagar {name}',
     phase_power_on: 'Encender {name}',
@@ -621,6 +622,14 @@ const es: Catalog = {
     enter_address: 'Escribir una dirección',
   },
   commands: {
+    bt_modifiers: 'Modificadores',
+    bt_chord: 'Envía {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Mayús, Alt y Win van con una tecla del teclado: letra, dígito, tecla F, flecha o tecla con nombre.',
+    bt_modifiers_none:
+      'Este código no admite modificadores: las teclas multimedia, las de PS3 y los códigos de teclado sin nombre de tecla se envían tal cual.',
+    bt_modifiers_ps3: 'El host es una PlayStation 3: no recibe Ctrl, Mayús, Alt ni Win.',
+    bt_modifiers_media: 'El host no tiene página de teclado: no recibe Ctrl, Mayús, Alt ni Win.',
     new_macro: 'Nueva secuencia',
     edit_macro: 'Editar secuencia',
     remove: 'Eliminar',
@@ -2423,6 +2432,55 @@ const es: Catalog = {
     delay_ms: 'Esperar (ms)',
     switched_note:
       'Aquí la actividad cuenta como iniciada; los pasos siguientes se ejecutan en segundo plano.',
+    rules: 'Cuándo termina y qué pasa si falla',
+    done_when: 'El paso termina',
+    done_sent: 'En cuanto se envía el comando',
+    done_acked: 'Cuando el dispositivo lo confirma',
+    done_verified: 'Cuando el estado del dispositivo lo muestra',
+    done_acked_hint:
+      'El paso siguiente espera la respuesta, 20 segundos como máximo. Sin respuesta, la secuencia continúa.',
+    done_acked_never: 'Nada confirma este comando: elige «En cuanto se envía el comando».',
+    done_no_answer: 'Nada confirma este comando: el Hub solo sabe si pudo enviarlo.',
+    done_verified_hint:
+      'El paso siguiente lo espera. Si al acabar el tiempo el estado aún muestra otra cosa, el paso ha fallado; si nadie conoce el estado, la secuencia continúa.',
+    done_verified_never:
+      'El estado del dispositivo no puede mostrarlo: elige «En cuanto se envía el comando».',
+    done_no_state:
+      'El Hub no conoce el estado de este dispositivo. Para esperarlo, configura «De dónde viene su estado» en los ajustes del dispositivo.',
+    done_no_state_ha:
+      'Home Assistant no da ningún estado de este dispositivo, así que ningún paso puede esperarlo.',
+    state_shows: 'Su estado muestra',
+    state_input: 'Entrada {input}',
+    state_link: 'Enlace Bluetooth abierto',
+    state_never: 'El estado del dispositivo nunca muestra esto tras este comando: elige otra cosa.',
+    state_seconds: 'Durante como máximo (segundos)',
+    state_seconds_hint:
+      'Una comprobación de red o Home Assistant puede notar un cambio con unos segundos de retraso.',
+    if_it_fails: 'Si falla',
+    fail_go_on: 'Continuar con el paso siguiente',
+    fail_retry: 'Enviarlo una vez más',
+    fail_abort: 'Detenerse ahí',
+    fail_ask: 'Preguntarme',
+    fail_retry_hint: 'Se envía de nuevo tras un segundo. Si también falla, la secuencia continúa.',
+    fail_retry_state: 'Se envía de nuevo solo si el estado del dispositivo muestra que no cambió.',
+    fail_retry_early:
+      'Este paso también debe esperar más de 45 segundos: hasta entonces el estado puede ser el anterior.',
+    fail_retry_never:
+      'El Hub no envía este comando dos veces, porque podría ser perjudicial: la secuencia continúa.',
+    fail_abort_hint:
+      'Los pasos restantes no se envían y el Hub sigue en la actividad en la que estaba.',
+    fail_abort_background:
+      'Los pasos restantes en segundo plano no se envían, salvo los que encienden o apagan un dispositivo.',
+    fail_ask_hint:
+      'La app aún no puede preguntar: sin respuesta, la secuencia continúa, tras un minuto como máximo.',
+    fail_late:
+      'Un rechazo que llega después del paso no se detecta, salvo si el paso termina «Cuando el dispositivo lo confirma».',
+    rule_acked: 'Espera la confirmación',
+    rule_verified: 'Espera el estado del dispositivo',
+    rule_verified_for: 'Espera el estado «{state}»',
+    rule_retry: 'Se reenvía si falla',
+    rule_ask: 'Pregunta si falla',
+    rule_abort: 'Se detiene si falla',
     step_up: 'Subir el paso {position}',
     step_down: 'Bajar el paso {position}',
     step_delete: 'Eliminar el paso {position}',
@@ -2443,6 +2501,10 @@ const es: Catalog = {
       '{sequence}, paso {step}: {device} no tiene el comando {command}.',
     problem_step_device_outside:
       '{sequence}, paso {step}: {device} no es uno de los dispositivos de la actividad, así que el Hub no lo enciende.',
+    problem_step_unconfirmed:
+      '{sequence}, paso {step}: nada confirma {command}. Elige «En cuanto se envía el comando».',
+    problem_step_unverified:
+      '{sequence}, paso {step}: el estado de {device} no puede mostrar lo que espera el paso. Elige otra cosa.',
     problem_input_twice:
       '{sequence}, paso {step}: {device} cambia de entrada otra vez ({command}).',
     problem_switched_twice: '{sequence}, paso {step}: solo cuenta el primer punto Switched.',

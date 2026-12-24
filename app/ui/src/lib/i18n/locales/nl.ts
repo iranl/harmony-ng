@@ -90,6 +90,7 @@ const nl: Catalog = {
     },
     switched_at: 'Gewisseld na {sec} s ({ms} ms)',
     end_at: 'Alles verzonden na {sec} s ({ms} ms)',
+    waits: 'Stappen die op bevestiging wachten, kunnen langer duren dan getoond.',
     phase_exit: '{name} verlaten',
     phase_power_off: '{name} uitschakelen',
     phase_power_on: '{name} inschakelen',
@@ -621,6 +622,15 @@ const nl: Catalog = {
     enter_address: 'Een adres invoeren',
   },
   commands: {
+    bt_modifiers: 'Combinatietoetsen',
+    bt_chord: 'Verstuurt {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt en Win werken met een toetsenbordtoets: een letter, cijfer, F-toets, pijl of benoemde toets.',
+    bt_modifiers_none:
+      'Deze code neemt geen combinatietoetsen: mediatoetsen, PS3-toetsen en toetsenbordcodes zonder toetsnaam gaan ongewijzigd weg.',
+    bt_modifiers_ps3: 'De host is een PlayStation 3: die krijgt geen Ctrl, Shift, Alt of Win.',
+    bt_modifiers_media:
+      'De host heeft geen toetsenbordpagina: die krijgt geen Ctrl, Shift, Alt of Win.',
     new_macro: 'Nieuwe reeks',
     edit_macro: 'Reeks bewerken',
     remove: 'Verwijderen',
@@ -2441,6 +2451,58 @@ const nl: Catalog = {
     wait_after: 'Daarna wachten (ms)',
     delay_ms: 'Wachten (ms)',
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
+    rules: 'Wanneer hij klaar is, en als hij mislukt',
+    done_when: 'De stap is klaar',
+    done_sent: 'Zodra het commando is verstuurd',
+    done_acked: 'Zodra het apparaat het bevestigt',
+    done_verified: 'Zodra de status van het apparaat het laat zien',
+    done_acked_hint:
+      'De volgende stap wacht op het antwoord, hoogstens 20 seconden. Zonder antwoord gaat de reeks verder.',
+    done_acked_never: 'Niets bevestigt dit commando: kies “Zodra het commando is verstuurd”.',
+    done_no_answer: 'Niets bevestigt dit commando: de Hub weet alleen of hij het kon versturen.',
+    done_verified_hint:
+      'De volgende stap wacht erop. Laat de status na afloop van de tijd nog iets anders zien, dan is de stap mislukt; is de status onbekend, dan gaat de reeks verder.',
+    done_verified_never:
+      'De status van het apparaat kan dit niet laten zien: kies “Zodra het commando is verstuurd”.',
+    done_no_state:
+      'De Hub kent de status van dit apparaat niet. Stel “Waar de status vandaan komt” in bij de instellingen van het apparaat om erop te wachten.',
+    done_no_state_ha:
+      'Home Assistant geeft geen status voor dit apparaat, dus geen enkele stap kan erop wachten.',
+    state_shows: 'De status is',
+    state_input: 'Ingang {input}',
+    state_link: 'Bluetooth-verbinding open',
+    state_never:
+      'De status van het apparaat laat dit nooit zien na dit commando: kies iets anders.',
+    state_seconds: 'Hoogstens (seconden)',
+    state_seconds_hint:
+      'Een netwerkcontrole of Home Assistant kan een wijziging enkele seconden later opmerken.',
+    if_it_fails: 'Als hij mislukt',
+    fail_go_on: 'Doorgaan met de volgende stap',
+    fail_retry: 'Nog één keer versturen',
+    fail_abort: 'Daar stoppen',
+    fail_ask: 'Mij vragen',
+    fail_retry_hint:
+      'Wordt na een seconde opnieuw verstuurd. Mislukt dat ook, dan gaat de reeks verder.',
+    fail_retry_state:
+      'Wordt alleen opnieuw verstuurd als de status van het apparaat laat zien dat het niet is omgeschakeld.',
+    fail_retry_early:
+      'Deze stap moet ook langer dan 45 seconden wachten: tot dan kan de status nog de oude zijn.',
+    fail_retry_never:
+      'De Hub verstuurt dit commando niet twee keer, omdat dat kwaad kan: de reeks gaat verder.',
+    fail_abort_hint:
+      'De overige stappen worden niet verstuurd en de Hub blijft in de activiteit waarin hij was.',
+    fail_abort_background:
+      'De overige stappen op de achtergrond worden niet verstuurd, behalve die een apparaat aan- of uitzetten.',
+    fail_ask_hint:
+      'De app kan dit nog niet vragen: zonder antwoord gaat de reeks verder, na hoogstens een minuut.',
+    fail_late:
+      'Een weigering die na de stap komt, wordt niet opgemerkt, tenzij de stap klaar is “Zodra het apparaat het bevestigt”.',
+    rule_acked: 'Wacht op bevestiging',
+    rule_verified: 'Wacht op de status van het apparaat',
+    rule_verified_for: 'Wacht op de status “{state}”',
+    rule_retry: 'Opnieuw verstuurd als hij mislukt',
+    rule_ask: 'Vraagt het als hij mislukt',
+    rule_abort: 'Stopt als hij mislukt',
     step_up: 'Stap {position} omhoog',
     step_down: 'Stap {position} omlaag',
     step_delete: 'Stap {position} verwijderen',
@@ -2461,6 +2523,10 @@ const nl: Catalog = {
       '{sequence}, stap {step}: {device} heeft geen commando {command}.',
     problem_step_device_outside:
       '{sequence}, stap {step}: {device} hoort niet bij de apparaten van de activiteit, dus de Hub zet het niet aan.',
+    problem_step_unconfirmed:
+      '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
+    problem_step_unverified:
+      '{sequence}, stap {step}: de status van {device} kan niet laten zien waar de stap op wacht. Kies iets anders.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',

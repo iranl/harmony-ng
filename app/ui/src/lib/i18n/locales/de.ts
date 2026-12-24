@@ -90,6 +90,7 @@ const de: Catalog = {
     },
     switched_at: 'Gewechselt nach {sec} s ({ms} ms)',
     end_at: 'Alles gesendet nach {sec} s ({ms} ms)',
+    waits: 'Schritte, die auf eine Bestätigung warten, können länger dauern als angezeigt.',
     phase_exit: '{name} verlassen',
     phase_power_off: '{name} ausschalten',
     phase_power_on: '{name} einschalten',
@@ -630,6 +631,16 @@ const de: Catalog = {
     enter_address: 'Adresse eingeben',
   },
   commands: {
+    bt_modifiers: 'Sondertasten',
+    bt_chord: 'Sendet {chord}',
+    bt_modifiers_hint:
+      'Strg, Umschalt, Alt und Win gehen mit einer Tastaturtaste: Buchstabe, Ziffer, F-Taste, Pfeil oder benannte Taste.',
+    bt_modifiers_none:
+      'Dieser Code nimmt keine Sondertasten: Medientasten, PS3-Tasten und Tastaturcodes ohne Tastennamen gehen unverändert hinaus.',
+    bt_modifiers_ps3:
+      'Der Host ist eine PlayStation 3: Er erhält kein Strg, Umschalt, Alt oder Win.',
+    bt_modifiers_media:
+      'Der Host hat keine Tastaturseite: Er erhält kein Strg, Umschalt, Alt oder Win.',
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
     remove: 'Löschen',
@@ -2460,6 +2471,57 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    rules: 'Wann er fertig ist und was bei einem Fehler passiert',
+    done_when: 'Der Schritt ist fertig',
+    done_sent: 'Sobald der Befehl gesendet ist',
+    done_acked: 'Sobald das Gerät ihn bestätigt',
+    done_verified: 'Sobald der Zustand des Geräts es zeigt',
+    done_acked_hint:
+      'Der nächste Schritt wartet auf die Antwort, höchstens 20 Sekunden. Ohne Antwort geht die Sequenz weiter.',
+    done_acked_never: 'Nichts bestätigt diesen Befehl: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_answer: 'Nichts bestätigt diesen Befehl: Der Hub weiß nur, ob er ihn senden konnte.',
+    done_verified_hint:
+      'Der nächste Schritt wartet darauf. Zeigt der Zustand nach Ablauf der Zeit noch etwas anderes, ist der Schritt fehlgeschlagen; ist er unbekannt, geht die Sequenz weiter.',
+    done_verified_never:
+      'Der Zustand des Geräts kann das nicht zeigen: „Sobald der Befehl gesendet ist“ wählen.',
+    done_no_state:
+      'Der Hub kennt den Zustand dieses Geräts nicht. Um darauf zu warten, „Woher sein Zustand kommt“ in den Einstellungen des Geräts festlegen.',
+    done_no_state_ha:
+      'Home Assistant liefert für dieses Gerät keinen Zustand, daher kann kein Schritt darauf warten.',
+    state_shows: 'Sein Zustand zeigt',
+    state_input: 'Eingang {input}',
+    state_link: 'Bluetooth-Verbindung offen',
+    state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
+    state_seconds: 'Höchstens (Sekunden)',
+    state_seconds_hint:
+      'Eine Netzwerkprüfung oder Home Assistant kann eine Änderung einige Sekunden später bemerken.',
+    if_it_fails: 'Bei einem Fehler',
+    fail_go_on: 'Mit dem nächsten Schritt weitermachen',
+    fail_retry: 'Noch einmal senden',
+    fail_abort: 'Dort anhalten',
+    fail_ask: 'Mich fragen',
+    fail_retry_hint:
+      'Wird nach einer Sekunde erneut gesendet. Schlägt auch das fehl, geht die Sequenz weiter.',
+    fail_retry_state:
+      'Wird nur erneut gesendet, wenn der Zustand des Geräts zeigt, dass es nicht umgeschaltet hat.',
+    fail_retry_early:
+      'Dieser Schritt muss außerdem länger als 45 Sekunden warten: Bis dahin kann der Zustand noch der alte sein.',
+    fail_retry_never:
+      'Der Hub sendet diesen Befehl nicht zweimal, weil das schaden könnte: Die Sequenz geht weiter.',
+    fail_abort_hint:
+      'Die übrigen Schritte werden nicht gesendet, und der Hub bleibt in der bisherigen Aktion.',
+    fail_abort_background:
+      'Die übrigen Schritte im Hintergrund werden nicht gesendet, außer denen, die ein Gerät ein- oder ausschalten.',
+    fail_ask_hint:
+      'Die App kann noch nicht fragen: Ohne Antwort geht die Sequenz weiter, nach höchstens einer Minute.',
+    fail_late:
+      'Eine Ablehnung nach dem Ende des Schritts wird nicht bemerkt, außer der Schritt ist erst fertig, „Sobald das Gerät ihn bestätigt“.',
+    rule_acked: 'Wartet auf Bestätigung',
+    rule_verified: 'Wartet auf den Zustand des Geräts',
+    rule_verified_for: 'Wartet auf den Zustand „{state}“',
+    rule_retry: 'Bei Fehler erneut gesendet',
+    rule_ask: 'Fragt bei Fehler',
+    rule_abort: 'Hält bei Fehler an',
     step_up: 'Schritt {position} nach oben',
     step_down: 'Schritt {position} nach unten',
     step_delete: 'Schritt {position} löschen',
@@ -2480,6 +2542,10 @@ const de: Catalog = {
       '{sequence}, Schritt {step}: {device} hat keinen Befehl {command}.',
     problem_step_device_outside:
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
+    problem_step_unconfirmed:
+      '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
+    problem_step_unverified:
+      '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',
