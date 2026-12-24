@@ -177,7 +177,11 @@ describe('keys and their targets', () => {
 
     expect(keyTarget(roleKey('select', bindings))).toBe('OK → Streaming Box · Select');
     expect(roleKey('volumeUp', bindings).repeats).toBe(true);
-    expect(roleKey('stop', bindings)).toEqual({ label: 'Stop', binding: null, repeats: false });
+    expect(roleKey('stop', bindings)).toMatchObject({
+      role: 'stop',
+      binding: null,
+      repeats: false,
+    });
     expect(keyTarget(roleKey('stop', bindings))).toBe('Stop: no device here has this key');
   });
 });

@@ -33,20 +33,11 @@
 
   interface Props {
     control?: ActivityControl;
-    hub?: Pick<
-      HubStore,
-      | 'connection'
-      | 'snapshot'
-      | 'activityState'
-      | 'deviceStates'
-      | 'configChanged'
-      | 'staleFiles'
-      | 'markFresh'
-    > &
+    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
       Partial<Pick<HubStore, 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
-     * Creating an activity, editing its on-screen buttons and fixing a failed start are for
+     * Creating an activity, editing its remote and fixing a failed start are for
      * admins (docs/API.md 11.5). The role can arrive after the screen opens.
      */
     session?: Pick<SessionStore, 'role'>;

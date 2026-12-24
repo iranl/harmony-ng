@@ -37,8 +37,6 @@
   <Stepper
     label={t('activity_editor.order')}
     hint={t('activity_editor.order_hint')}
-    decrementLabel={t('activity_editor.less')}
-    incrementLabel={t('activity_editor.more')}
     bind:value={draft.order}
     min={0}
     max={MAX_ORDER}

@@ -69,6 +69,6 @@ for (const width of [360, 768, 1024, 1440]) {
 test('has no Fix it on a Hub without the single fixes', async ({ page }) => {
   await fakeHub(page, activityState('1001', 2));
   await page.goto('/#/remote');
-  await expect(page.getByRole('button', { name: 'Edit on-screen buttons' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Edit web remote' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fix it' })).toHaveCount(0);
 });

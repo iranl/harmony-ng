@@ -68,6 +68,15 @@ describe('checkBackup', () => {
     expect(check.sections.map((section) => section.key)).not.toContain('version');
   });
 
+  it('takes the Home Assistant icons as an object, as the Hub does', () => {
+    const icons = (value: unknown) =>
+      checkBackup('bundle', JSON.stringify({ ...bundleFixture(), ha_icons: value }));
+    const good = icons({ ha_light: 'bulb_on.png' });
+    expect(good.ok && good.sections.map(({ key }) => key)).toContain('ha_icons');
+    expect(icons('ha_light=bulb_on.png').ok).toBe(false);
+    expect(icons(['bulb_on.png']).ok).toBe(false);
+  });
+
   it('knows what a file was downloaded without, and that an older one holds everything', () => {
     const leftOut = (target: 'bundle' | 'mqtt', value: unknown) => {
       const check = checkBackup(target, JSON.stringify(value));
