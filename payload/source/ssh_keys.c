@@ -274,6 +274,7 @@ int ssh_key_validate_new(const char *text, struct ssh_key_entry *out, char *cano
     snprintf(out->type, sizeof(out->type), "%s", kt->name);
     ssh_key_fingerprint(blob, blen, out->fingerprint);
     copy_comment(out->comment, text + c0, clen);
+    out->usable = kt->kind == KIND_ED25519; /* the line stored is always in the shape Dropbear reads */
     int n = snprintf(canon, canon_sz, "%s %.*s%s%.*s", kt->name, (int)(b1 - b0), text + b0,
                      clen ? " " : "", (int)clen, text + c0);
     if (n < 0 || (size_t)n >= canon_sz) return SSH_KEY_ERR_TOO_LONG;
@@ -281,14 +282,17 @@ int ssh_key_validate_new(const char *text, struct ssh_key_entry *out, char *cano
 }
 
 /* The options Dropbear (build/build_minimal_dropbear.sh) knows; a line with any other one, such as
- * from="...", is skipped as a whole ("Bad pubkey option"). A name ending in '=' takes a quoted value. */
+ * from="...", is skipped as a whole ("Bad pubkey option"). A name ending in '=' takes a quoted value.
+ * permitopen= is left out: Dropbear refuses the line when its value is no host and port, and calling
+ * a good one not usable only keeps another key in the file. */
 static const char *const dropbear_options[] = {
     "no-port-forwarding", "no-agent-forwarding", "no-X11-forwarding", "no-pty", "restrict",
-    "no-touch-required", "verify-required", "permitopen=", "command=",
+    "no-touch-required", "verify-required", "command=",
 };
 
 /* 1 when the options field [p, end) is a comma-separated list of options Dropbear knows */
 static int dropbear_options_ok(const char *p, const char *end) {
+    int commands = 0;
     for (;;) {
         size_t i, n = 0;
         for (i = 0; i < sizeof(dropbear_options) / sizeof(dropbear_options[0]); i++) {
@@ -298,7 +302,7 @@ static int dropbear_options_ok(const char *p, const char *end) {
         if (i == sizeof(dropbear_options) / sizeof(dropbear_options[0])) return 0;
         p += n;
         if (dropbear_options[i][n - 1] == '=') {
-            if (p == end || *p != '"') return 0;
+            if (p == end || *p != '"' || ++commands > 1) return 0; /* a second command= is refused */
             for (p++; p < end && *p != '"'; p++) {
                 if (*p == '\\' && p + 1 < end) p++;
             }
@@ -311,6 +315,8 @@ static int dropbear_options_ok(const char *p, const char *end) {
     }
 }
 
+#define DROPBEAR_LINE_MAX 3000 /* MAX_AUTHKEYS_LINE: a longer line is skipped */
+
 /* 1 when the Hub's SSH server logs in with this line: the shape Dropbear reads, as
  * has_ed25519_user_key() in payload/scripts/update.sh (the table of tests/test_ssh_ed25519_checks.py
  * is repeated in tests/test_ssh_keys.c): "ssh-ed25519" at the start of the line, or after blanks, one
@@ -319,6 +325,7 @@ static int dropbear_options_ok(const char *p, const char *end) {
 static int dropbear_takes(const char *line, size_t len) {
     static const char type[] = "ssh-ed25519 ";
     const size_t tl = sizeof(type) - 1;
+    if (len > DROPBEAR_LINE_MAX) return 0;
     if (len > 0 && line[len - 1] == '\r') len--;
     size_t i = 0;
     if (!(len >= tl && memcmp(line, type, tl) == 0)) {
@@ -326,8 +333,7 @@ static int dropbear_takes(const char *line, size_t len) {
         size_t o0 = i;
         int inq = 0;
         while (i < len && (inq || !is_blank(line[i]))) {
-            if (inq && line[i] == '\\' && i + 1 < len) i++;
-            else if (line[i] == '"') inq = !inq;
+            if (line[i] == '"') inq = !inq; /* also after a '\': Dropbear looks for the end this way */
             i++;
         }
         if (inq || i == o0 || i == len || !dropbear_options_ok(line + o0, line + i)) return 0;
@@ -443,6 +449,7 @@ int ssh_keys_list_content(const char *content, struct ssh_key_entry *out, int ma
 struct find_ctx {
     const char *fp;
     int found;
+    int found_usable; /* on a line the server logs in with */
     int ed25519; /* lines the Hub's SSH server logs in with (usable Ed25519 keys) */
 };
 
@@ -451,7 +458,10 @@ static int find_line(const char *line, size_t len, void *vctx) {
     struct ssh_key_entry e;
     if (ssh_key_parse_line(line, len, &e) != 0) return 0;
     if (e.usable) c->ed25519++;
-    if (strcmp(e.fingerprint, c->fp) == 0) c->found = 1;
+    if (strcmp(e.fingerprint, c->fp) == 0) {
+        c->found = 1;
+        c->found_usable |= e.usable;
+    }
     return 0;
 }
 
@@ -461,14 +471,16 @@ int ssh_keys_add_content(const char *content, const char *canon_line, char **out
     if (!content) content = "";
     struct ssh_key_entry e;
     if (!canon_line || ssh_key_parse_line(canon_line, strlen(canon_line), &e) != 0) return SSH_KEY_ERR_BLOB;
-    struct find_ctx f = {e.fingerprint, 0, 0};
+    struct find_ctx f = {e.fingerprint, 0, 0, 0};
     each_line(content, find_line, &f);
-    if (f.found) return SSH_KEY_ERR_DUPLICATE;
+    /* An Ed25519 key that is only on lines the server skips is added again on a line it takes:
+     * refusing it would leave its owner locked out. The skipped lines stay; one remove takes all. */
+    if (f.found_usable || (f.found && !e.usable)) return SSH_KEY_ERR_DUPLICATE;
     /* hub_sshd and rc.sh clear the unit id password and start Dropbear without password logins
      * once the file holds any key line, and Dropbear takes only Ed25519 user keys: a first RSA or
      * ECDSA key would lock the Hub */
     if (strcmp(e.type, "ssh-ed25519") != 0 && f.ed25519 == 0) return SSH_KEY_ERR_ED25519_FIRST;
-    if (ssh_keys_list_content(content, NULL, 0) >= SSH_KEYS_MAX) return SSH_KEY_ERR_FULL;
+    if (!f.found && ssh_keys_list_content(content, NULL, 0) >= SSH_KEYS_MAX) return SSH_KEY_ERR_FULL;
     size_t cl = strlen(content), ll = strlen(canon_line);
     int need_nl = cl > 0 && content[cl - 1] != '\n';
     if (cl + ll + 2 > SSH_KEYS_FILE_MAX) return SSH_KEY_ERR_FULL;
@@ -604,7 +616,6 @@ int ssh_keys_read_file(const char *path, char **content) {
     return SSH_KEY_OK;
 }
 
-/* Creates the directory that holds path (and its parent) when missing, mode 0700 */
 /* Creates the key file's directory and its parent (0700) when missing. A directory named .ssh
  * gets mode 0700 and its parent (root's home) loses group and other write: Dropbear refuses every
  * key when either can be written by others. */

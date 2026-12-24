@@ -10,8 +10,9 @@ root's SSH keys.
 5  while authentication is off, adding and removing answer 403
 6  a first key that is not Ed25519 is refused with 409: it would end the password login, and the
    Hub's SSH server takes Ed25519 only
-7  requests with no login, sent while authentication is turned on, never add a key (the credential
-   is checked again at the change: before, about half of such switches let a key in)
+7  requests with no login, or with the Basic password of a user account, sent while authentication
+   is turned on, never add a key (the credential and its role are checked again at the change:
+   before, about half of such switches let a key in)
 
 The file is a temporary one (HARMONY_AUTHORIZED_KEYS), never the host's.
 """
@@ -167,7 +168,8 @@ def main():
 
             print("[-] 3  changes with an account login")
             st, r = call("POST", "/api/ssh-keys", {"key": KEY2}, A)
-            check(st == 201 and (r or {}).get("key", {}).get("fingerprint") == FP2, "3  added with the session",
+            check(st == 201 and (r or {}).get("key", {}).get("fingerprint") == FP2 and r["key"].get("usable") is True,
+                  "3  added with the session, usable",
                   "%s %s" % (st, r))
             check(read(keys) == KEY1 + "\n" + KEY2 + "\n", "3  appended to the file")
             check(stat.S_IMODE(os.stat(keys).st_mode) == 0o600, "3  the file has mode 0600")
@@ -205,10 +207,11 @@ def main():
                   "%s %s" % (st, r))
             check(read(keys) == KEY2 + "\n", "5  the file is left alone")
 
-            print("[-] 7  authentication turned on while requests with no login arrive")
+            print("[-] 7  authentication turned on while requests with no admin login arrive")
             users = os.path.join(h.data_dir, "config", "users.json")
             written = 0
-            for _ in range(10):
+            for i in range(20):
+                hdr = basic("guest", "guestpass") if i % 2 else {}
                 with open(users, "w") as f:
                     json.dump(USERS_OFF, f)
                 time.sleep(0.3)
@@ -217,7 +220,7 @@ def main():
                 def send():
                     while not stop.is_set():
                         try:
-                            call("POST", "/api/ssh-keys", {"key": KEY1})
+                            call("POST", "/api/ssh-keys", {"key": KEY1}, hdr)
                         except OSError:
                             pass
 
@@ -232,7 +235,7 @@ def main():
                 for t in senders:
                     t.join()
                 written += KEY1 in read(keys)
-            check(written == 0, "7  no key added in 10 switches", "added in %d" % written)
+            check(written == 0, "7  no key added in 20 switches (10 with no login, 10 as a user account)", "added in %d" % written)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

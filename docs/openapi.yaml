@@ -1255,6 +1255,7 @@ paths:
                   type: ssh-ed25519
                   fingerprint: "SHA256:/LJM77MPUAkXNWDuX7KyN6HF1UBUxLYxoHqGQ+7ac3I"
                   comment: me@laptop
+                  usable: true
         '400':
           description: Not a key line that is taken (the error says why)
         '403':

@@ -82,7 +82,8 @@ int ssh_key_parse_line(const char *line, size_t len, struct ssh_key_entry *out);
 int ssh_keys_list_content(const char *content, struct ssh_key_entry *out, int max);
 
 /* The content with canon_line added at the end (*out malloc'd, the caller frees). Refused with
- * SSH_KEY_ERR_DUPLICATE / SSH_KEY_ERR_FULL. */
+ * SSH_KEY_ERR_DUPLICATE / SSH_KEY_ERR_FULL. An Ed25519 key that is only on lines the Hub's SSH
+ * server skips (not usable) is no duplicate: it is added, and those lines stay. */
 int ssh_keys_add_content(const char *content, const char *canon_line, char **out);
 
 /* The content without the lines of the key with this fingerprint (*out malloc'd). Refused with

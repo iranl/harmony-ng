@@ -6476,7 +6476,7 @@ admin access token. Adding and removing also need:
   `POST /api/auth/tokens-reset`: a personal access token (`Bearer pat_...`) gets `403`
   `{"ok": false, "error": "An admin logged in with an account (not a token) can change SSH keys"}`.
   The credential is checked again at the change: a request let in while authentication was still
-  off, which is on by now, gets the same `403`.
+  off, which is on by now, gets the same `403` unless it carries an admin account's login.
 
 Keys are named by their OpenSSH SHA256 fingerprint: `SHA256:` and the base64 (no `=` padding) of the
 SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
@@ -6498,7 +6498,8 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
   server logs in with the key: `ssh-ed25519`, in the line shape Dropbear reads (as
   `has_ed25519_user_key()` in `payload/scripts/update.sh`: the type at the start of the line, or
   after one field of options Dropbear knows and one blank; one space; the whole key data; then a
-  space or the end). An option it does not know, such as `from=`, makes it skip the line. Types
+  space or the end). An option it does not know, such as `from=`, a second `command=` and a line
+  over 3000 bytes make it skip the line; a line with `permitopen=` counts as not usable too. Types
   listed: `ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`,
   `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`. `500`
   when the file cannot be read or is larger than 64 KB.
@@ -6509,9 +6510,10 @@ SHA-256 of the decoded key data, as `ssh-keygen -lf <key>.pub` prints it.
   first word (no key options before it), padded base64 key data whose embedded type is that type
   and which is one whole key of it, and an optional comment of at most 255 bytes. The line is
   stored as `<type> <key data>[ <comment>]`. Reply `201`
-  `{"ok": true, "key": {"type", "fingerprint", "comment"}}`. `400` for a key that is not taken (the
+  `{"ok": true, "key": {"type", "fingerprint", "comment", "usable"}}`. `400` for a key that is not taken (the
   error says why), `409` for a key that is already in the file (also with another comment) or when
-  it holds 32 keys, `500` when the file could not be read or written (it stays as it was).
+  it holds 32 keys (an Ed25519 key that is only on lines the SSH server skips is no duplicate: it is
+  added on a line of its own, without the options of the old one, and the old line stays), `500` when the file could not be read or written (it stays as it was).
   The Hub's own SSH server takes Ed25519 keys only (`build/build_minimal_dropbear.sh`): an RSA or
   ECDSA key is stored, but logs in only with an SSH server that takes its type. While the file
   holds no usable key, an RSA or ECDSA key is refused with `409` `{"ok": false, "error":

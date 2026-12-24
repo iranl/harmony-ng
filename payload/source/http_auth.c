@@ -961,9 +961,9 @@ int http_auth_request_is_account(const char *req, const char *client_ip) {
     char user[MAX_USERNAME_LEN] = {0};
     char cred[HTTP_AUTH_CRED_MAX] = {0};
     if (!req) return 0;
-    /* no role (sign-in turned on since the request's role was given), "A" (sign-in off) and "P"
-     * (an access token) are no account */
-    if (check_request(req, client_ip, user, sizeof(user), cred, sizeof(cred)) == ROLE_NONE) return 0;
+    /* no role or a user's (sign-in turned on since the request's role was given: while it is off
+     * every request is an admin's), "A" (sign-in off) and "P" (an access token) are no admin account */
+    if (check_request(req, client_ip, user, sizeof(user), cred, sizeof(cred)) != ROLE_ADMIN) return 0;
     return cred[0] == 'S' || cred[0] == 'B' || cred[0] == 'L';
 }
 

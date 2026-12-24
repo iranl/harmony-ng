@@ -85,6 +85,8 @@ static void test_validate(void) {
     accepts("ssh-ed25519 " ED_B64, "ssh-ed25519", ED_FP, "");
 
     struct ssh_key_entry e;
+    CHECK(validate("ssh-ed25519 " ED_B64, &e) == SSH_KEY_OK && e.usable, "a new Ed25519 key is usable");
+    CHECK(validate(RSA_LINE, &e) == SSH_KEY_OK && !e.usable, "a new RSA key is not");
     int rc = validate("  ssh-ed25519   " ED_B64 "   me@laptop work  \r\n", &e);
     CHECK(rc == SSH_KEY_OK && strcmp(g_canon, "ssh-ed25519 " ED_B64 " me@laptop work") == 0,
           "blanks at the ends and one CRLF are taken off; the comment keeps its inner blanks");
@@ -188,6 +190,10 @@ static void test_dropbear_lines(void) {
         {"characters after the key data", "ssh-ed25519 " TB "xy owner@pc\n", 0},
         {"from= (an option Dropbear does not know)", "from=\"10.0.0.1\" " TED "\n", 0},
         {"blanks before the type, then options", "  no-pty  " TED "\n", 0},
+        /* compared with Dropbear 2026.94 (PR #1087 review) */
+        {"a blank between escaped quotes", "command=\"echo \\\"x y\\\"\" " TED "\n", 0},
+        {"command= twice", "command=\"a\",command=\"b\" " TED "\n", 0},
+        {"permitopen= (its value is not checked here)", "permitopen=\"nowhere\" " TED "\n", 0},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         struct ssh_key_entry keys[8];
@@ -197,6 +203,33 @@ static void test_dropbear_lines(void) {
         char msg[160];
         snprintf(msg, sizeof(msg), "%s: %s", cases[i].label, cases[i].yes ? "usable" : "not usable");
         CHECK(yes == cases[i].yes, msg);
+    }
+
+    char *longl = malloc(3200);
+    snprintf(longl, 3200, "%s ", TED);
+    size_t ll = strlen(longl);
+    memset(longl + ll, 'x', 3000 - ll);
+    longl[3000] = '\0';
+    struct ssh_key_entry le;
+    CHECK(ssh_key_parse_line(longl, 3000, &le) == 0 && le.usable, "a line of 3000 bytes: usable");
+    longl[3000] = 'x';
+    longl[3001] = '\0';
+    CHECK(ssh_key_parse_line(longl, 3001, &le) == 0 && !le.usable, "a line of 3001 bytes: not usable");
+    free(longl);
+
+    /* the same key on a line the server skips: added on a line it takes, then one key */
+    static const char *const skipped[] = {
+        "from=\"10.0.0.0/8\" ssh-ed25519 " ED_B64 "\n", "ssh-ed25519  " ED_B64 "\n", "ssh-ed25519\t" ED_B64 "\n",
+    };
+    for (size_t i = 0; i < 3; i++) {
+        char *fixed = NULL, *none = NULL;
+        struct ssh_key_entry k[2];
+        int r = ssh_keys_add_content(skipped[i], "ssh-ed25519 " ED_B64 " me", &fixed);
+        CHECK(r == SSH_KEY_OK && fixed && ssh_keys_list_content(fixed, k, 2) == 1 && k[0].usable,
+              "a key on a skipped line can be added again and is usable");
+        CHECK(fixed && ssh_keys_add_content(fixed, "ssh-ed25519 " ED_B64, &none) == SSH_KEY_ERR_DUPLICATE && !none,
+              "then it is a duplicate");
+        free(fixed);
     }
 
     char *out = NULL;
