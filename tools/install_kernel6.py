@@ -240,14 +240,25 @@ BACKUP_BLOCK_TIMEOUT = 120
 BACKUP_STALL = 120
 
 
+class _StreamCut(Exception):
+    """A backup stream that the link cut (Hub.pull_volumes): message, and the last line ssh said"""
+
+    def __init__(self, message: str, said: str):
+        super().__init__(message)
+        self.message, self.said = message, said
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+    # how long a login or a copy that fails on the link is tried again (s, tools/ssh_session.py
+    # retry_link): none for a Hub; a remote's USB link can reset for a moment (#1114)
+    LINK_WAIT = 0
 
     def __init__(self, host: str, key: str | None):
         self._host = host
         self.key = key
         # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     @property
     def host(self) -> str:
@@ -258,7 +269,7 @@ class Hub:
         """The device moved to another address: the next command logs in there"""
         self.close()
         self._host = host
-        self.session = ssh_session.Session(self._base())
+        self.session = ssh_session.Session(self._base(), self.LINK_WAIT)
 
     def close(self) -> None:
         """Ends the session; the next command logs in again"""
@@ -292,18 +303,33 @@ class Hub:
     def reachable(self) -> bool:
         """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return self.session.run("true", timeout=20).returncode == 0
+            return self.session.run("true", timeout=20, login_wait=0).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        meter = progress.Meter(len(data))
-        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
-        meter.end()
+        def copy() -> subprocess.CompletedProcess:
+            # a whole new copy each time (cat > replaces the file): safe to repeat
+            meter = progress.Meter(len(data))
+            r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+            meter.end()
+            r.stderr = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
+            return r
+
+        tries = [0]
+        def counted() -> subprocess.CompletedProcess:
+            tries[0] += 1
+            return copy()
+
+        r = ssh_session.retry_link(counted, self.LINK_WAIT, f"copying to {remote}")
+        if tries[0] > 1:
+            # the link dropped: the session opened before it may be dead without ssh knowing yet, and a
+            # checksum sent into it would fail with no second try. The next command logs in again.
+            self.close()
         if r.returncode != 0:
-            raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
+            raise SystemExit(f"Error: copying to {remote}: {r.stderr.strip() or 'the connection was lost'}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
@@ -315,9 +341,18 @@ class Hub:
         f = part.open("xb")
         mtd = re.fullmatch(r"/dev/mtd[0-9]+", remote)
         try:
+            total = self.mtd_size(remote) if mtd else size
+            tries = [0]
+
+            def read() -> subprocess.CompletedProcess:
+                # a whole new read each time (reading changes nothing on the target): safe to repeat
+                tries[0] += 1
+                f.seek(0)
+                f.truncate()
+                return progress.stream(self._cmd(f"cat '{remote}'"), f, progress.Meter(total), BACKUP_STREAM_TIMEOUT)
+
             try:
-                meter = progress.Meter(self.mtd_size(remote) if mtd else size)
-                r = progress.stream(self._cmd(f"cat '{remote}'"), f, meter, BACKUP_STREAM_TIMEOUT)
+                r = ssh_session.retry_link(read, self.LINK_WAIT, f"reading {remote}")
             except subprocess.TimeoutExpired:
                 if not mtd:
                     raise
@@ -331,8 +366,11 @@ class Hub:
                 self._pull_blocks(remote, f)
             else:
                 if r.returncode != 0:
-                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+                    said = r.stderr.decode(errors="replace").strip()
+                    raise SystemExit(f"Error: reading {remote}: {said or 'the connection was lost'}")
             f.close()
+            if tries[0] > 1:
+                self.close()   # as in push(): the session may have died with the link
             checksum = self.run(f"md5sum '{remote}'").split()
             if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
                 raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
@@ -352,7 +390,29 @@ class Hub:
         8.6), cut at their sizes; then each device's MD5 on the target against its copy. The devices
         whose copy differs; None when stop() asked to end it (the files are then incomplete: the
         caller deletes them). An error when the stream ends short or stalls BACKUP_STALL seconds. bb:
-        the BusyBox prefix of md5sum."""
+        the BusyBox prefix of md5sum. A stream that the link cut is read again from the start (reading
+        changes nothing on the target), for up to LINK_WAIT seconds from the cut."""
+        give_up = None
+        while True:
+            try:
+                return self._pull_volumes_once(parts, stop, bb)
+            except _StreamCut as cut:
+                now = time.monotonic()
+                if give_up is None:
+                    give_up = now + self.LINK_WAIT
+                    if now + ssh_session.RETRY_PAUSE <= give_up:
+                        print(f"  [!] the backup stream: no link to the target ({cut.said or 'no answer'}); "
+                              f"reading it again for up to {round(self.LINK_WAIT)} s", file=sys.stderr, flush=True)
+                if now + ssh_session.RETRY_PAUSE > give_up:
+                    raise SystemExit(cut.message) from None
+                for _, _, local in parts:
+                    local.unlink(missing_ok=True)
+                self.close()   # the session may have died with the link: the checksums log in again
+                time.sleep(ssh_session.RETRY_PAUSE)
+
+    def _pull_volumes_once(self, parts: list[tuple[str, int, pathlib.Path]],
+                           stop: Callable[[], bool], bb: str) -> list[str] | None:
+        """pull_volumes() without the second try: _StreamCut when the link cut the stream"""
         total = sum(size for _, size, _ in parts)
         proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -374,6 +434,7 @@ class Hub:
         reader.start()
         threading.Thread(target=errors, daemon=True).start()
         moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        rc = None
         try:
             while reader.is_alive():
                 reader.join(0.5)
@@ -388,6 +449,10 @@ class Hub:
                                      "incomplete. Check the connection and retry.")
             meter.update(done[0])
             meter.end()
+            try:
+                rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
         finally:
             proc.kill()
             proc.wait()
@@ -396,8 +461,13 @@ class Hub:
                 proc.stdout.close()
         if done[0] != total:
             said = bytes(err).decode(errors="replace").strip()
-            raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
-                             + (f" {said}" if said else ""))
+            message = (f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
+                       + (f" {said}" if said else ""))
+            # ssh says nothing at LogLevel=ERROR when its keepalive ends a silent link (exit status
+            # 255); a cat that ends early by itself is no link failure
+            if (not said and rc == 255) or ssh_session.link_error(said):
+                raise _StreamCut(message, said.splitlines()[-1] if said else "")
+            raise SystemExit(message)
         return [dev for dev, _, local in parts
                 if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 

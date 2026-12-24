@@ -562,10 +562,12 @@ esac
         kit.mkdir()
         (kit / "deploy_remote.py").write_bytes((REPO_DIR / "remote" / "deploy_remote.py").read_bytes())
         # when deploy_remote.py imports tools/ssh_hostkeys.py, a release bundle ships it in tools/
-        hostkeys = REPO_DIR / "tools" / "ssh_hostkeys.py"
-        if hostkeys.is_file():
-            (kit / "tools").mkdir()
-            (kit / "tools" / "ssh_hostkeys.py").write_bytes(hostkeys.read_bytes())
+        # (and the modules deploy_remote.py imports from there, as the release bundle has them)
+        for name in ("ssh_hostkeys.py", "ssh_session.py"):
+            module = REPO_DIR / "tools" / name
+            if module.is_file():
+                (kit / "tools").mkdir(exist_ok=True)
+                (kit / "tools" / name).write_bytes(module.read_bytes())
         (kit / "factory_reset.sh").write_text("")
         res = subprocess.run([sys.executable, str(kit / "deploy_remote.py"), "--factory-reset"],
                              input="RESET\n", env=dict(self.env, FAKE_MACHINE="armv5tejl"),
