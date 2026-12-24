@@ -21,10 +21,11 @@ on:
     branches: [ '**' ]
     paths: *paths
 
-# A new push to a pull request cancels the run of its older head; runs on main are never
-# cancelled (each push to main keeps its own group, its commit). Same rule as ci.yml.
+# A new push to a pull request cancels the run of its older head; on main one run goes at a
+# time and only the newest merge waits (as in ci.yml). A replaced run loses no check: each run
+# checks the whole tree.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

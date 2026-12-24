@@ -19,6 +19,7 @@
 #include "../payload/source/cJSON.h"
 #include "../payload/source/cmd_class.h"
 #include "../payload/source/config_sanitize.h"
+#include "../payload/source/device_command.h"
 #include "../payload/source/hub_events.h"
 #include "../payload/source/hw_action.h"
 #include "../payload/source/hw_macro.h"
@@ -702,7 +703,126 @@ static void test_macro_stop_on_error(void) {
     printf("[+] test_macro_stop_on_error: refusal, late reply, no reply, hold, failed send.\n");
 }
 
+/* The commands that switch a device's power or its input are noted before they go out, for the rule
+ * on old device states (state_rule.h): "tv 1" is a power on of tv (SR_CMD_*), "av(9) 4 HDMI 1" one of
+ * a Combined device through the HomeAssistant device 9 that selects its input HDMI 1 */
+static char s_noted[96];
+static unsigned s_noted_seq, s_undone_seq, s_noted_macro;
+static unsigned note_sent(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro) {
+    s_noted_macro = macro;
+    snprintf(s_noted, sizeof(s_noted), "%s%s%s%s %d%s", device, ha_device ? "(" : "", ha_device ? ha_device : "",
+             ha_device ? ")" : "", (int)kind,
+             !input ? "" : input == sr_input_key("HDMI 1") ? " HDMI 1" : input == sr_input_key("Tuner") ? " Tuner" : " ?");
+    return ++s_noted_seq;
+}
+static void note_undone(unsigned seq) { s_undone_seq = seq; }
+static int s_ha_answer;
+static int note_ha_send(const ha_cmd_t *cmd, int action) { (void)cmd; (void)action; return s_ha_answer; }
+static int note_ha_connected(void) { return 1; }
+static int no_macro(const char *device_id, const cJSON *macro_cmd) { (void)device_id; (void)macro_cmd; return -1; }
+
+/* what one send notes; does, input: what the step that sends it says */
+static const char *noted(const char *dev, const char *command, int action, const char *value, int does, const char *input) {
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_ACTIVITY);
+    cJSON *v = value ? cJSON_CreateString(value) : NULL;
+    ctx.value = v;
+    ctx.does = does;
+    ctx.does_input = sr_input_key(input);
+    ctx.macro_seq = 42;
+    s_noted[0] = '\0';
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    hw_device_command_send_action(dev, 0, command, action);
+    ha_ctx_pop(prev);
+    if (s_noted[0]) assert(ctx.cmd_seq == s_noted_seq && s_noted_macro == 42);
+    else assert(ctx.cmd_seq == 0);
+    cJSON_Delete(v);
+    usleep(100 * 1000); /* the duplicate filter */
+    return s_noted;
+}
+
+static void test_state_hooks(void) {
+    cJSON *keep = s_mock_devs;
+    s_mock_devs = cJSON_Parse(
+        "{\"devices\":["
+        "{\"id\":\"tv\",\"name\":\"TV\",\"interDeviceDelay\":0,\"interKeyDelay\":0,"
+        " \"inputs\":[{\"name\":\"HDMI 1\",\"command\":\"Aux\"}],"
+        " \"powerOnSequence\":[{\"type\":\"Command\",\"command\":\"Flip\"},{\"type\":\"Command\",\"command\":\"Extra\"}],"
+        " \"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"Flip\"}],"
+        " \"commands\":[{\"id\":\"1\",\"name\":\"PowerOn\",\"raw\":\"0000\"},{\"id\":\"2\",\"name\":\"PowerOff\",\"raw\":\"0000\"},"
+        "  {\"id\":\"3\",\"name\":\"Power\",\"raw\":\"0000\"},{\"id\":\"4\",\"name\":\"Flip\",\"raw\":\"0000\"},"
+        "  {\"id\":\"5\",\"name\":\"Extra\",\"raw\":\"0000\"},{\"id\":\"6\",\"name\":\"Aux\",\"raw\":\"0000\"},"
+        "  {\"id\":\"7\",\"name\":\"InputHdmi2\",\"raw\":\"0000\"},{\"id\":\"8\",\"name\":\"VolumeUp\",\"raw\":\"0000\"},"
+        "  {\"id\":\"9\",\"name\":\"Night\",\"class\":\"power_off\",\"raw\":\"0000\"},"
+        "  {\"id\":\"10\",\"name\":\"PowerToggle\",\"transport\":\"macro\",\"macroSteps\":[{\"commandId\":\"1\"}]}]},"
+        "{\"id\":\"9\",\"name\":\"Player\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"media_player.x\"},"
+        " \"interDeviceDelay\":0,\"interKeyDelay\":0,"
+        " \"commands\":[{\"id\":\"h1\",\"name\":\"PowerOn\",\"kind\":\"button\",\"class\":\"power_on\",\"ha\":{\"key\":\"on\"}},"
+        "  {\"id\":\"h2\",\"name\":\"Source\",\"kind\":\"select\",\"class\":\"input\",\"options\":[\"HDMI 1\",\"Tuner\"],\"ha\":{\"key\":\"src\"}}]},"
+        "{\"id\":\"av\",\"name\":\"AV\",\"type\":\"Combined\",\"transports\":[\"ir\",\"ha\"],\"interDeviceDelay\":0,\"interKeyDelay\":0,"
+        " \"commands\":[{\"id\":\"a1\",\"name\":\"PowerOn\",\"transport\":\"ha\",\"ha\":{\"device\":\"9\",\"key\":\"on\"}}]}"
+        "]}");
+    assert(s_mock_devs);
+    hw_state_hooks_t hooks = { .sent = note_sent, .undone = note_undone };
+    hw_ha_hooks_t ha = { .send = note_ha_send, .connected = note_ha_connected };
+    hw_set_state_hooks(&hooks);
+    hw_set_ha_hooks(&ha);
+    dcmd_set_undone_listener(note_undone);
+    const int tap = HW_BTN_ACTION_TAP;
+    assert(strcmp(noted("tv", "PowerOn", tap, NULL, 0, NULL), "tv 1") == 0);
+    assert(strcmp(noted("tv", "PowerOff", tap, NULL, 0, NULL), "tv 2") == 0);
+    assert(strcmp(noted("tv", "Power", tap, NULL, 0, NULL), "tv 3") == 0);
+    /* by its class, whatever its name; by both power sequences */
+    assert(strcmp(noted("tv", "Night", tap, NULL, 0, NULL), "tv 2") == 0);
+    assert(strcmp(noted("tv", "Flip", tap, NULL, 0, NULL), "tv 3") == 0);
+    /* one power sequence alone does not make it a power command, the step that sends it does */
+    assert(strcmp(noted("tv", "Extra", tap, NULL, 0, NULL), "") == 0);
+    assert(strcmp(noted("tv", "Extra", tap, NULL, SR_CMD_ON, NULL), "tv 1") == 0);
+    /* an input: the entry of "inputs" says which one, a name "Input..." that it is one */
+    assert(strcmp(noted("tv", "Aux", tap, NULL, 0, NULL), "tv 4 HDMI 1") == 0);
+    assert(strcmp(noted("tv", "InputHdmi2", tap, NULL, 0, NULL), "tv 4") == 0);
+    assert(strcmp(noted("tv", "VolumeUp", tap, NULL, 0, NULL), "") == 0);
+    assert(strcmp(noted("tv", "VolumeUp", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 4 Tuner") == 0); /* a menu's last key */
+    assert(strcmp(noted("tv", "VolumeUp", tap, NULL, SR_CMD_INPUT, NULL), "tv 4") == 0);
+    /* the step knows where its menu walk ends, also when the last key is an input command itself, and
+     * which way its toggle goes; not what a discrete power command does */
+    assert(strcmp(noted("tv", "InputHdmi2", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 4 Tuner") == 0);
+    assert(strcmp(noted("tv", "InputHdmi2", tap, NULL, SR_CMD_INPUT, NULL), "tv 4") == 0);
+    assert(strcmp(noted("tv", "Power", tap, NULL, SR_CMD_ON, NULL), "tv 1") == 0);
+    assert(strcmp(noted("tv", "Flip", tap, NULL, SR_CMD_OFF, NULL), "tv 2") == 0);
+    assert(strcmp(noted("tv", "Power", tap, NULL, SR_CMD_INPUT, "Tuner"), "tv 3") == 0);
+    assert(strcmp(noted("tv", "PowerOn", tap, NULL, SR_CMD_OFF, NULL), "tv 1") == 0);
+    /* a press counts, the beats and the release of the key do not */
+    assert(strcmp(noted("tv", "PowerOn", HW_BTN_ACTION_PRESS, NULL, 0, NULL), "tv 1") == 0);
+    assert(strcmp(noted("tv", "PowerOn", HW_BTN_ACTION_REPEAT, NULL, 0, NULL), "") == 0);
+    assert(strcmp(noted("tv", "PowerOn", HW_BTN_ACTION_RELEASE, NULL, 0, NULL), "") == 0);
+    /* Home Assistant: a select's value is the input; a Combined device's command goes to both */
+    assert(strcmp(noted("9", "Source", tap, "Tuner", 0, NULL), "9 4 Tuner") == 0);
+    assert(strcmp(noted("9", "PowerOn", tap, NULL, 0, NULL), "9 1") == 0);
+    assert(strcmp(noted("av", "PowerOn", tap, NULL, 0, NULL), "av(9) 1") == 0 && s_undone_seq == 0);
+    /* a command the device state leaves out has an event and is no command to the device */
+    s_noted[0] = '\0';
+    hw_device_command_skipped_ref("tv", 0, NULL, "PowerOn", NULL, NULL, tap, "already on");
+    assert(!s_noted[0]);
+    /* one that did not reach the device is taken back */
+    s_ha_answer = HA_CMD_NO_BRIDGE;
+    noted("9", "PowerOn", tap, NULL, 0, NULL);
+    assert(s_undone_seq == s_noted_seq);
+    hw_set_macro_handler(no_macro);
+    s_undone_seq = 0;
+    assert(strcmp(noted("tv", "PowerToggle", tap, NULL, 0, NULL), "tv 3") == 0 && s_undone_seq == s_noted_seq);
+    hw_set_macro_handler(hw_macro_start);
+    dcmd_set_undone_listener(NULL);
+    hw_set_state_hooks(NULL);
+    hw_set_ha_hooks(NULL);
+    assert(strcmp(noted("tv", "PowerOn", tap, NULL, 0, NULL), "") == 0);
+    cJSON_Delete(s_mock_devs);
+    s_mock_devs = keep;
+    printf("[+] test_state_hooks: every power and input command is noted, and taken back when it did not go out.\n");
+}
+
 int main(void) {
+    test_state_hooks();
     test_command_class_matrix();
     test_macro_sanitize_rejects_recursion();
     test_macro_stop_on_error_flag_preserved();

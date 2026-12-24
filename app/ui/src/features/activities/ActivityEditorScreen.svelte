@@ -45,6 +45,7 @@
   import { problemText } from './editor/problems';
   import SequencesStep from './editor/SequencesStep.svelte';
   import { STEP_TITLES, wizardSteps, type SequenceId, type StepId } from './editor/steps';
+  import { hasStepRules } from './step-rules';
 
   /**
    * The activity editor (docs/UI_DESIGN.md 7.4 and 10.2, docs/UI_INVENTORY.md 6.07 to 6.10,
@@ -56,7 +57,8 @@
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'> &
+      Partial<Pick<HubStore, 'snapshot'>>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     /** The app's, so a test still running keeps the button off in a later editor. */
@@ -110,7 +112,8 @@
   const changed = $derived(
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
-  const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
+  const rules = $derived(hasStepRules(hub));
+  const problems = $derived(draft ? checkDraft(draft, inventory.devices, rules) : []);
   /** The first problem that keeps the activity from being saved. */
   const blocking = $derived(problems.find((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
@@ -253,7 +256,7 @@
       sequence = blocking.sequence ?? 'start';
       tried = true;
       void reveal(blocking);
-    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
+    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices, rules)) {
       open(steps.indexOf('review'));
     } else {
       void save();
@@ -406,7 +409,14 @@
       {:else if step === 'buttons'}
         <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
       {:else if step === 'sequences'}
-        <SequencesStep bind:draft {devices} {powerOff} {liveTest} bind:selected={sequence} />
+        <SequencesStep
+          bind:draft
+          {devices}
+          {powerOff}
+          {liveTest}
+          bind:selected={sequence}
+          {rules}
+        />
       {:else}
         <ReviewStep
           {draft}

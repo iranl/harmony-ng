@@ -14,12 +14,13 @@
     children: Snippet;
   }
 
-  let { title, open = false, children }: Props = $props();
+  let { title, open = $bindable(false), children }: Props = $props();
 
   const caretPaths = phosphorPaths(caret);
 </script>
 
-<details class="disclosure" {open}>
+<!-- Bound: a title that changes while it is unfolded must not fold it. -->
+<details class="disclosure" bind:open>
   <summary>
     <span class="title">{title}</span>
     <span class="caret"><Icon paths={caretPaths} /></span>

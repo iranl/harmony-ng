@@ -90,6 +90,7 @@ const fr: Catalog = {
     },
     switched_at: 'Basculée à {sec} s ({ms} ms)',
     end_at: 'Tout envoyé à {sec} s ({ms} ms)',
+    waits: 'Les étapes qui attendent une confirmation peuvent durer plus longtemps qu’indiqué.',
     phase_exit: 'Quitter {name}',
     phase_power_off: 'Éteindre {name}',
     phase_power_on: 'Allumer {name}',
@@ -593,6 +594,16 @@ const fr: Catalog = {
     enter_address: 'Saisir une adresse',
   },
   commands: {
+    bt_modifiers: 'Touches de modification',
+    bt_chord: 'Envoie {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Maj, Alt et Win vont avec une touche du clavier : lettre, chiffre, touche F, flèche ou touche nommée.',
+    bt_modifiers_none:
+      'Ce code ne prend pas de touches de modification : les touches multimédia, PS3 et les codes clavier sans nom de touche partent tels quels.',
+    bt_modifiers_ps3:
+      'L’hôte est une PlayStation 3 : il ne reçoit ni Ctrl, ni Maj, ni Alt, ni Win.',
+    bt_modifiers_media:
+      'L’hôte n’a pas de page clavier : il ne reçoit ni Ctrl, ni Maj, ni Alt, ni Win.',
     new_macro: 'Nouvelle séquence',
     edit_macro: 'Modifier la séquence',
     remove: 'Supprimer',
@@ -1075,6 +1086,8 @@ const fr: Catalog = {
     hint_name: "Rien n'est affecté : le Hub envoie la commande du même nom de l'appareil.",
     hint_fixed: "Le Hub arrête toujours l'activité avec cette touche.",
     hint_layer: "Absente de cette couche : l'affectation de l'activité s'applique.",
+    hint_device:
+      "Rien n'est affecté sur la page de cet appareil : la touche fait ce qu'elle fait en dehors, montré ici pour {activity}. Affectez la touche pour le remplacer sur cette page.",
     hint_reserved:
       "Une touche de navigation de cette activité : elle pilote l'écran et n'est pas envoyée au Hub.",
     turns_off: "Arrête l'activité",
@@ -1555,6 +1568,7 @@ const fr: Catalog = {
     users: 'Utilisateurs',
     hub_id: 'Identifiant du Hub',
     bt_host_profiles: 'Profils d’hôtes Bluetooth',
+    ha_icons: 'Icônes Home Assistant',
     btstack_keys: 'Clés de liaison Bluetooth',
   },
   rf: {
@@ -2460,6 +2474,57 @@ const fr: Catalog = {
     delay_ms: 'Attente (ms)',
     switched_note:
       'L’activité compte comme démarrée ici ; les étapes suivantes s’exécutent en arrière-plan.',
+    rules: 'Quand elle est finie, et en cas d’échec',
+    done_when: 'L’étape est finie',
+    done_sent: 'Dès que la commande est envoyée',
+    done_acked: 'Quand l’appareil l’a confirmée',
+    done_verified: 'Quand l’état de l’appareil le montre',
+    done_acked_hint:
+      'L’étape suivante attend la réponse, 20 secondes au plus. Sans réponse, la séquence continue.',
+    done_acked_never:
+      'Rien ne confirme cette commande : choisissez « Dès que la commande est envoyée ».',
+    done_no_answer: 'Rien ne confirme cette commande : le Hub sait seulement s’il a pu l’envoyer.',
+    done_verified_hint:
+      'L’étape suivante l’attend. Si l’état montre encore autre chose à la fin du délai, l’étape a échoué ; si personne ne connaît l’état, la séquence continue.',
+    done_verified_never:
+      'L’état de l’appareil ne peut pas le montrer : choisissez « Dès que la commande est envoyée ».',
+    done_no_state:
+      'Le Hub ne connaît pas l’état de cet appareil. Pour l’attendre, réglez « D’où vient son état » dans les réglages de l’appareil.',
+    done_no_state_ha:
+      'Home Assistant ne donne pas d’état pour cet appareil : aucune étape ne peut l’attendre.',
+    state_shows: 'Son état montre',
+    state_input: 'Entrée {input}',
+    state_link: 'Lien Bluetooth ouvert',
+    state_never:
+      'L’état de l’appareil ne montre jamais cela après cette commande : choisissez autre chose.',
+    state_seconds: 'Pendant au plus (secondes)',
+    state_seconds_hint:
+      'Un test réseau ou Home Assistant peut remarquer un changement avec quelques secondes de retard.',
+    if_it_fails: 'En cas d’échec',
+    fail_go_on: 'Passer à l’étape suivante',
+    fail_retry: 'L’envoyer encore une fois',
+    fail_abort: 'S’arrêter là',
+    fail_ask: 'Me demander',
+    fail_retry_hint: 'Renvoyée après une seconde. Si elle échoue encore, la séquence continue.',
+    fail_retry_state: 'Renvoyée seulement si l’état de l’appareil montre qu’il n’a pas changé.',
+    fail_retry_early:
+      'Cette étape doit aussi attendre plus de 45 secondes : avant, l’état peut encore être l’ancien.',
+    fail_retry_never:
+      'Le Hub n’envoie pas cette commande deux fois, car cela pourrait nuire : la séquence continue.',
+    fail_abort_hint:
+      'Les étapes restantes ne sont pas envoyées et le Hub reste dans l’activité où il était.',
+    fail_abort_background:
+      'Les étapes restantes en arrière-plan ne sont pas envoyées, sauf celles qui allument ou éteignent un appareil.',
+    fail_ask_hint:
+      'L’app ne peut pas encore poser la question : sans réponse, la séquence continue, après une minute au plus.',
+    fail_late:
+      'Un refus qui arrive après l’étape n’est pas remarqué, sauf si l’étape est finie « Quand l’appareil l’a confirmée ».',
+    rule_acked: 'Attend la confirmation',
+    rule_verified: 'Attend l’état de l’appareil',
+    rule_verified_for: 'Attend l’état « {state} »',
+    rule_retry: 'Renvoyée en cas d’échec',
+    rule_ask: 'Demande en cas d’échec',
+    rule_abort: 'S’arrête en cas d’échec',
     step_up: 'Monter l’étape {position}',
     step_down: 'Descendre l’étape {position}',
     step_delete: 'Supprimer l’étape {position}',
@@ -2480,6 +2545,10 @@ const fr: Catalog = {
       '{sequence}, étape {step} : {device} n’a pas de commande {command}.',
     problem_step_device_outside:
       '{sequence}, étape {step} : {device} ne fait pas partie des appareils de l’activité, le Hub ne l’allume donc pas.',
+    problem_step_unconfirmed:
+      '{sequence}, étape {step} : rien ne confirme {command}. Choisissez « Dès que la commande est envoyée ».',
+    problem_step_unverified:
+      '{sequence}, étape {step} : l’état de {device} ne peut pas montrer ce que l’étape attend. Choisissez autre chose.',
     problem_input_twice: '{sequence}, étape {step} : {device} change encore d’entrée ({command}).',
     problem_switched_twice: '{sequence}, étape {step} : seul le premier point Switched compte.',
     save_failed: 'Le Hub n’a pas enregistré l’activité : {reason}',
@@ -3665,6 +3734,25 @@ const fr: Catalog = {
     version: 'Version {version}',
     no_answer:
       'La télécommande n’a pas répondu. Prenez-la en main pour la réveiller, puis réessayez.',
+  },
+  ha_icons: {
+    title: 'Icônes Home Assistant (toutes les télécommandes)',
+    hint: 'Pour toutes les télécommandes : la ligne Home Assistant et les appareils de chaque type sans icône propre. Touchez une ligne pour choisir une icône du Hub.',
+    row: 'Ligne Home Assistant',
+    light: 'Lumières',
+    switch: 'Interrupteurs',
+    input_boolean: 'Booléens',
+    cover: 'Volets',
+    fan: 'Ventilateurs',
+    media_player: 'Lecteurs multimédias',
+    scene: 'Scènes et scripts',
+    standard: 'Icône standard',
+    reset: 'Par défaut',
+    use: 'Utiliser cette icône',
+    saved: 'Icône enregistrée. Une télécommande en veille la reçoit à son réveil.',
+    reset_done: 'Icône standard rétablie. Une télécommande en veille la reçoit à son réveil.',
+    save_failed: 'Impossible de changer l’icône : {error}',
+    load_failed: 'Le Hub n’a pas envoyé les icônes : {error}',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',

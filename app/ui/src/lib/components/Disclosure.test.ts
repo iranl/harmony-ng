@@ -16,6 +16,13 @@ describe('Disclosure', () => {
     expect(screen.getByText('Folded text')).toBeVisible();
   });
 
+  it('stays unfolded when its title changes', async () => {
+    const { rerender } = render(Disclosure, { title: 'Routes', children });
+    await userEvent.click(screen.getByText('Routes'));
+    await rerender({ title: 'Two routes' });
+    expect(screen.getByText('Two routes').closest('details')!.open).toBe(true);
+  });
+
   it('can start open', () => {
     render(Disclosure, { title: 'Routes', open: true, children });
     expect(screen.getByText('Routes').closest('details')!.open).toBe(true);

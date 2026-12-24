@@ -48,6 +48,9 @@ struct activity_step {
     int order;
     unsigned char complete; /* STEP_COMPLETE_* (step_contract.h) */
     unsigned char on_fail;  /* STEP_ON_FAIL_* */
+    unsigned char verify;   /* STEP_VERIFY_*, of a verified step */
+    unsigned verify_input;  /* sr_input_key() of the input it asks for */
+    unsigned verify_ms;     /* its time limit */
 };
 
 struct ir_command {
@@ -153,6 +156,14 @@ int load_ir_inventory(struct ir_inventory *inv);
 void free_ir_inventory(struct ir_inventory *inv);
 
 int load_activity_inventory(struct activity_inventory *inv);
+
+/* The verified steps ("verify", step_contract.h) of a sequence about to be saved: 0, or -1 with why
+ * ("seq[2]: ...") for one whose device's state source cannot show the condition: no source, link_up
+ * without a Bluetooth link, an input that the source does not report, the device does not have or the
+ * step does not select. A device that is not found is accepted. own_device: a power sequence, whose
+ * steps are all that device's, with own the fields the same save changes; NULL for an activity's. */
+int config_steps_verify_check(const cJSON *steps, const char *own_device, const cJSON *own, const char *seq, char *why,
+                              size_t why_len);
 
 /* Volatile source positions, zero-based. Caller holds the config lock for a plan
  * or correction. A changed profile invalidates even a previously queued plan. */

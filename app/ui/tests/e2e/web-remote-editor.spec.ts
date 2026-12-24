@@ -9,6 +9,17 @@ const editor = (page: Page) => page.getByRole('group', { name: 'Edit web remote'
 const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
 const box = async (target: Locator) => (await target.boundingBox())!;
 
+const middle = async (target: Locator) => {
+  const { x, y, width, height } = await box(target);
+  return { x: x + width / 2, y: y + height / 2 };
+};
+/** The names of the keys in a section, an empty slot as its place. */
+const slots = (page: Page, section: string) =>
+  page
+    .getByRole('region', { name: section })
+    .locator('[data-place^="slot-"]')
+    .evaluateAll((keys) => keys.map((key) => key.getAttribute('aria-label')!.split(',')[0]));
+
 /** Opens the editor from the remote of the running activity. */
 async function open(page: Page): Promise<Hub> {
   const hub = await fakeHub(page, activityState('1001', 2));
@@ -87,6 +98,52 @@ test.describe('with a mouse, on a wide window', () => {
     await mute.click();
     expect(await box(mute)).toEqual(place);
   });
+
+  test('drags a key to an empty slot or onto another, and Escape puts it back', async ({
+    page,
+  }) => {
+    const hub = await open(page);
+    const guide = page.getByRole('button', { name: /^Guide,/ });
+    const pick = async (from: Locator, to: Locator) => {
+      const [start, end] = [await middle(from), await middle(to)];
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 5 });
+    };
+
+    await pick(guide, page.getByRole('button', { name: /^Red,/ }));
+    await expect(page.locator('.dragged')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dragged')).toHaveCount(0);
+    await page.mouse.up();
+    expect(await slots(page, 'Other keys')).toEqual(['Guide', 'Info', 'Empty slot', 'Empty slot']);
+    await expect(page.getByRole('heading', { name: 'Nothing selected' })).toBeVisible();
+    await expect(editor(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+    await pick(guide, page.getByRole('button', { name: /^Red,/ }));
+    await page.mouse.up();
+    expect(await slots(page, 'Other keys')).toEqual(['Red', 'Info', 'Empty slot', 'Empty slot']);
+    expect(await slots(page, 'Colour keys')).toEqual(['Guide', 'Green', 'Yellow', 'Blue']);
+    await expect(guide).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Guide' })).toBeVisible();
+    await expect(page.getByText('Guide, Colour keys, place 1', { exact: true })).toBeAttached();
+
+    await pick(guide, page.getByRole('button', { name: 'Empty slot, Other keys, place 4' }));
+    await page.mouse.up();
+    expect(await slots(page, 'Other keys')).toEqual(['Red', 'Info', 'Empty slot', 'Guide']);
+    // Outside the grid, a key goes back.
+    await pick(guide, page.getByRole('button', { name: /^Up,/ }));
+    await page.mouse.up();
+    expect(await slots(page, 'Other keys')).toEqual(['Red', 'Info', 'Empty slot', 'Guide']);
+
+    // One step each, and a press without movement still selects.
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await slots(page, 'Colour keys')).toEqual(['Red', 'Green', 'Yellow', 'Blue']);
+    await page.getByRole('button', { name: /^Info,/ }).click();
+    await expect(page.getByRole('heading', { name: 'Info' })).toBeVisible();
+    expect([sent(hub), saves(hub)]).toEqual([[], []]);
+  });
 });
 
 test.describe('on a phone, by touch', () => {
@@ -122,6 +179,98 @@ test.describe('on a phone, by touch', () => {
         }),
       ]),
     });
+  });
+
+  test('leaves the page still under a key held near its end, until the finger goes there', async ({
+    page,
+  }) => {
+    await open(page);
+    const client = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+      client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+      });
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const rewind = page.getByRole('button', { name: /^Rewind,/ });
+    // In the last 120 px of the window, clear of the bars.
+    await rewind.evaluate((key) =>
+      window.scrollBy({
+        top: key.getBoundingClientRect().bottom - window.innerHeight + 85,
+        behavior: 'instant',
+      }),
+    );
+    const { x, y } = await middle(rewind);
+    expect(y).toBeGreaterThan(page.viewportSize()!.height - 120);
+    const before = await scrolled();
+
+    await finger('touchStart', x, y);
+    await expect(page.locator('.dragged')).toBeVisible();
+    await finger('touchMove', x + 60, y - 4);
+    await page.waitForTimeout(300);
+    expect(await scrolled()).toBe(before);
+    await finger('touchMove', x + 60, y + 30);
+    await expect.poll(scrolled).toBeGreaterThan(before + 50);
+    await finger('touchEnd', x, y);
+  });
+
+  test('drags a key held for a moment, past the end of the window; before, the finger scrolls', async ({
+    page,
+  }) => {
+    await open(page);
+    // Real touches: those of `dispatchEvent` neither scroll nor cancel.
+    const client = await page.context().newCDPSession(page);
+    const finger = (type: string, at?: { x: number; y: number }) =>
+      client.send('Input.dispatchTouchEvent', {
+        type: type as 'touchStart',
+        touchPoints: at ? [at] : [],
+      });
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const rewind = page.getByRole('button', { name: /^Rewind,/ });
+    // Clear of the bars of the editor and of the app.
+    const start = async () => {
+      await rewind.evaluate((key) => key.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      return middle(rewind);
+    };
+    const { x, y } = await start();
+    const before = await scrolled();
+
+    await finger('touchStart', { x, y });
+    for (const by of [20, 60, 100, 140]) await finger('touchMove', { x, y: y - by });
+    await finger('touchEnd');
+    await expect.poll(scrolled).toBeGreaterThan(before + 50);
+    await expect(editor(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+    // Until the page stands still, a touch only stops it.
+    await expect
+      .poll(async () => {
+        const at = await scrolled();
+        await page.waitForTimeout(150);
+        return (await scrolled()) - at;
+      })
+      .toBe(0);
+
+    await finger('touchStart', await start());
+    await expect(page.locator('.dragged')).toBeVisible();
+    // At the end of the window the page scrolls under the finger, down to the last sections.
+    await finger('touchMove', { x, y: 700 });
+    const free = page.getByRole('button', { name: 'Empty slot, On-screen buttons, place 2' });
+    await expect.poll(async () => (await middle(free)).y).toBeLessThan(680);
+    await finger('touchMove', { x, y: 400 });
+    const end = await middle(free);
+    await finger('touchMove', end);
+    await expect(free).toHaveAttribute('data-over', '');
+    await finger('touchEnd');
+    expect((await slots(page, 'On-screen buttons'))[1]).toBe('Rewind');
+    expect((await slots(page, 'Playback'))[0]).toBe('Empty slot');
+    await expect(rewind).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Held and let go in its place, it is selected.
+    const at = await middle(rewind);
+    await finger('touchStart', at);
+    await expect(page.locator('.dragged')).toBeVisible();
+    await finger('touchEnd');
+    await expect(page.getByRole('dialog', { name: 'Rewind' })).toBeVisible();
   });
 
   test('keeps the edit bar in view, and what has the focus clear of it, at 200 % text', async ({

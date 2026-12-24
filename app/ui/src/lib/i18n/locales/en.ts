@@ -101,6 +101,7 @@ const en = {
     },
     switched_at: 'Switched at {sec} s ({ms} ms)',
     end_at: 'All sent at {sec} s ({ms} ms)',
+    waits: 'Steps that wait for confirmation can take longer than shown.',
     phase_exit: 'Exit {name}',
     phase_power_off: 'Power off {name}',
     phase_power_on: 'Power on {name}',
@@ -593,6 +594,14 @@ const en = {
     enter_address: 'Enter an address',
   },
   commands: {
+    bt_modifiers: 'Modifiers',
+    bt_chord: 'Sends {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt and Win go with a keyboard key: a letter, digit, F-key, arrow or named key.',
+    bt_modifiers_none:
+      'This code takes no modifiers: media keys, PS3 keys and keyboard codes without a key name go out as they are.',
+    bt_modifiers_ps3: 'The host is a PlayStation 3: it gets no Ctrl, Shift, Alt or Win.',
+    bt_modifiers_media: 'The host has no keyboard page: it gets no Ctrl, Shift, Alt or Win.',
     new_macro: 'New sequence',
     edit_macro: 'Edit sequence',
     remove: 'Delete',
@@ -1056,6 +1065,8 @@ const en = {
     hint_name: "Nothing is bound: the Hub sends the device's command of the same name.",
     hint_fixed: 'The Hub always ends the activity on this key.',
     hint_layer: "Not in this layer: the activity's binding applies.",
+    hint_device:
+      "Nothing is bound on this device's page: the key does what it does outside it, shown here for {activity}. Set a binding to override it on this page.",
     hint_reserved:
       'A navigation key of this activity: it drives the screen and is not sent to the Hub.',
     turns_off: 'Ends the activity',
@@ -1524,6 +1535,7 @@ const en = {
     users: 'Users',
     hub_id: 'Hub id',
     bt_host_profiles: 'Bluetooth host profiles',
+    ha_icons: 'Home Assistant icons',
     btstack_keys: 'Bluetooth link keys',
   },
   rf: {
@@ -2403,6 +2415,51 @@ const en = {
     wait_after: 'Wait after (ms)',
     delay_ms: 'Wait (ms)',
     switched_note: 'The activity counts as started here; the steps after it run in the background.',
+    rules: 'When it is done, and if it fails',
+    done_when: 'The step is done',
+    done_sent: 'Once the command is sent',
+    done_acked: 'Once the device confirms it',
+    done_verified: 'Once the device’s state shows it',
+    done_acked_hint:
+      'The next step waits for the answer, 20 seconds at most. Without an answer the sequence goes on.',
+    done_acked_never: 'Nothing confirms this command: choose “Once the command is sent”.',
+    done_no_answer: 'Nothing confirms this command: the Hub only knows whether it could send it.',
+    done_verified_hint:
+      'The next step waits for it. If the state still shows something else when the time is over, the step has failed; if nobody knows the state, the sequence goes on.',
+    done_verified_never: 'The device’s state cannot show this: choose “Once the command is sent”.',
+    done_no_state:
+      'The Hub does not know this device’s state. To wait for it, set “Where its state comes from” in the device’s settings.',
+    done_no_state_ha: 'Home Assistant gives no state for this device, so no step can wait for it.',
+    state_shows: 'Its state shows',
+    state_input: 'Input {input}',
+    state_link: 'Bluetooth link open',
+    state_never: 'The device’s state never shows this after this command: choose another one.',
+    state_seconds: 'For at most (seconds)',
+    state_seconds_hint: 'A network check or Home Assistant can notice a change some seconds late.',
+    if_it_fails: 'If it fails',
+    fail_go_on: 'Go on with the next step',
+    fail_retry: 'Send it once more',
+    fail_abort: 'Stop there',
+    fail_ask: 'Ask me',
+    fail_retry_hint: 'Sent again after a second. If that fails too, the sequence goes on.',
+    fail_retry_state: 'Sent again only when the device’s state shows that it did not switch.',
+    fail_retry_early:
+      'This step also has to wait for more than 45 seconds: until then the state can be the old one.',
+    fail_retry_never:
+      'The Hub does not send this command twice, as that could do harm: the sequence goes on.',
+    fail_abort_hint: 'The steps left are not sent, and the Hub stays in the activity it was in.',
+    fail_abort_background:
+      'The background steps left are not sent, except those that turn a device on or off.',
+    fail_ask_hint:
+      'The app cannot ask yet: without an answer the sequence goes on, after a minute at most.',
+    fail_late:
+      'A refusal that comes after the step is not noticed, unless the step is done “Once the device confirms it”.',
+    rule_acked: 'Waits for confirmation',
+    rule_verified: 'Waits for the device’s state',
+    rule_verified_for: 'Waits for the state “{state}”',
+    rule_retry: 'Sent again if it fails',
+    rule_ask: 'Asks if it fails',
+    rule_abort: 'Stops if it fails',
     step_up: 'Move step {position} up',
     step_down: 'Move step {position} down',
     step_delete: 'Delete step {position}',
@@ -2421,6 +2478,10 @@ const en = {
     problem_step_command_unknown: '{sequence}, step {step}: {device} has no command {command}.',
     problem_step_device_outside:
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
+    problem_step_unconfirmed:
+      '{sequence}, step {step}: nothing confirms {command}. Choose “Once the command is sent”.',
+    problem_step_unverified:
+      '{sequence}, step {step}: the state of {device} cannot show what the step waits for. Choose something else.',
     problem_input_twice: '{sequence}, step {step}: {device} changes input again ({command}).',
     problem_switched_twice: '{sequence}, step {step}: only the first Switched point counts.',
     save_failed: 'The Hub did not save the activity: {reason}',
@@ -3578,6 +3639,25 @@ const en = {
     apps_need_auth: 'Turn on sign-in on the Hub before installing apps.',
     version: 'Version {version}',
     no_answer: 'The remote did not answer. Pick it up to wake it and try again.',
+  },
+  ha_icons: {
+    title: 'Home Assistant icons (all remotes)',
+    hint: "For every remote: the Home Assistant row and the devices of each kind that have no icon of their own. Tap a row to choose one of the Hub's icons.",
+    row: 'Home Assistant row',
+    light: 'Lights',
+    switch: 'Switches',
+    input_boolean: 'Input booleans',
+    cover: 'Covers',
+    fan: 'Fans',
+    media_player: 'Media players',
+    scene: 'Scenes and scripts',
+    standard: 'Standard icon',
+    reset: 'Default',
+    use: 'Use this icon',
+    saved: 'Icon saved. A remote that is asleep gets it when it wakes.',
+    reset_done: 'Standard icon back. A remote that is asleep gets it when it wakes.',
+    save_failed: 'Could not change the icon: {error}',
+    load_failed: 'The Hub did not send the icons: {error}',
   },
   errors: {
     generic: 'Something went wrong: {error}',

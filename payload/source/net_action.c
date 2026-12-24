@@ -441,10 +441,12 @@ static void job_event_done(net_job *j, const char *result, const char *reason)
     j->event = NULL;
 }
 
-static void result_set(net_job *j, int ok, int status, const char *error, const char *response,
+/* sent: the command, or a part of it, went out to the device, also when it failed then */
+static void result_set(net_job *j, int ok, int sent, int status, const char *error, const char *response,
                        const char *pin, int pinned)
 {
     char http[24];
+    if (!sent) dcmd_never_sent(j->event);
     if (j->kind == NET_KIND_HTTP && status > 0 && (status < 200 || status > 299)) {
         snprintf(http, sizeof http, "HTTP %d", status);
         job_event_done(j, DCMD_FAILED, http);
@@ -492,10 +494,11 @@ static int write_text_file(const char *path, const char *data, size_t len)
 
 /* 0 when the device answered (any HTTP status, in *status), -1 with err. addrs: the checked
  * addresses of j->host (hub_fetch connects there; the name stays for SNI and Host) */
-static int run_fetch(net_job *j, const char *addrs, const char *pin_expect, int *status, char *err, size_t err_sz,
-                     char *head, size_t head_sz, char *pin_out)
+static int run_fetch(net_job *j, const char *addrs, const char *pin_expect, int *status, int *sent, char *err,
+                     size_t err_sz, char *head, size_t head_sz, char *pin_out)
 {
     *status = 0;
+    *sent = 0;
     head[0] = '\0';
     if (!hub_fetch_available()) {
         snprintf(err, err_sz, "TLS needs hub_fetch and libbearssl.so.0 (update the Hub software)");
@@ -573,6 +576,7 @@ static int run_fetch(net_job *j, const char *addrs, const char *pin_expect, int 
         argv[a++] = port;
     }
     argv[a] = NULL;
+    *sent = 1; /* unless it says no */
     int run = run_argv_limited(argv, opath, 65536, (unsigned)j->timeout_ms * 3 + 2000);
     if (run == RUN_TOO_SLOW) {
         snprintf(err, err_sz, "timed out");
@@ -589,6 +593,7 @@ static int run_fetch(net_job *j, const char *addrs, const char *pin_expect, int 
         line[strcspn(line, "\n")] = '\0';
         if (strncmp(line, "status=", 7) == 0) *status = atoi(line + 7);
         else if (strncmp(line, "fingerprint=", 12) == 0) snprintf(pin_out, NET_PIN_HEX_LEN + 1, "%s", line + 12);
+        else if (strncmp(line, "sent=", 5) == 0) *sent = atoi(line + 5);
         else if (strncmp(line, "error=", 6) == 0) snprintf(ferr, sizeof ferr, "%s", line + 6);
     }
     fclose(f);
@@ -793,14 +798,14 @@ static int job_run(net_job *j)
     int rr = resolve_checked(j, addrs, sizeof addrs);
     if (rr == -2) {
         printf("[!] %s refused: %s is the Hub itself\n", j->label, j->host);
-        result_set(j, 0, 0, "the host is the Hub itself (loopback): not a device", NULL, NULL, 0);
+        result_set(j, 0, 0, 0, "the host is the Hub itself (loopback): not a device", NULL, NULL, 0);
         return 0;
     }
     if (rr != 0) {
         char rerr[300];
         snprintf(rerr, sizeof rerr, "cannot resolve %s", j->host);
         printf("[!] %s: %s\n", j->label, rerr);
-        result_set(j, 0, 0, rerr, NULL, NULL, 0);
+        result_set(j, 0, 0, 0, rerr, NULL, NULL, 0);
         return 0;
     }
     /* a key from a remote: its request starts now, the address checked (GET /api/latency) */
@@ -824,10 +829,10 @@ static int job_run(net_job *j)
     char pin[NET_PIN_HEX_LEN + 1] = "";
     char err[160] = "";
     char head[NET_RESPONSE_HEAD + 1] = "";
-    int ok = 0, status = 0;
+    int ok = 0, status = 0, sent = 0;
 
     if (j->tls) {
-        int rc = run_fetch(j, addrs, pin_expect, &status, err, sizeof err, head, sizeof head, pin);
+        int rc = run_fetch(j, addrs, pin_expect, &status, &sent, err, sizeof err, head, sizeof head, pin);
         ok = rc == 0 && status < 400;
         const char *kind = j->kind == NET_KIND_HTTP ? "HTTPS" : "TCP/TLS";
         if (j->kind == NET_KIND_HTTP && !j->connect_only && rc == 0) {
@@ -855,6 +860,7 @@ static int job_run(net_job *j)
         int rc = http_request(j->url, &req, &resp);
         snprintf(pin, sizeof pin, "%s", resp.pin);
         status = resp.status;
+        sent = resp.sent;
         ok = rc == 0 && status < 400;
         if (rc != 0) snprintf(err, sizeof err, "%s", resp.err);
         else if (status >= 400) snprintf(err, sizeof err, "HTTP %d", status);
@@ -874,6 +880,7 @@ static int job_run(net_job *j)
         if (!c) c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
         if (c) {
             ok = 1;
+            sent = !j->connect_only && j->payload_len > 0;
             if (!j->connect_only && j->payload_len > 0 && net_conn_write(c, j->payload, j->payload_len) != 0) {
                 ok = 0;
                 snprintf(err, sizeof err, "%s", net_conn_error(c));
@@ -881,6 +888,7 @@ static int job_run(net_job *j)
                     /* the held connection went away: once more on a new one */
                     net_conn_close(c);
                     c = net_conn_open(j->host, j->port, &opts, pin, err, sizeof err);
+                    sent = c != NULL;
                     if (c) {
                         ok = net_conn_write(c, j->payload, j->payload_len) == 0;
                         if (!ok) snprintf(err, sizeof err, "%s", net_conn_error(c));
@@ -919,7 +927,7 @@ static int job_run(net_job *j)
         cJSON_Delete(pins);
         pthread_mutex_unlock(&s_pins_lock);
     }
-    result_set(j, ok, status, err, (j->sync && !j->connect_only) ? head : NULL, pin, pinned);
+    result_set(j, ok, sent, status, err, (j->sync && !j->connect_only) ? head : NULL, pin, pinned);
     return !ok && strstr(err, "timed out") != NULL;
 }
 

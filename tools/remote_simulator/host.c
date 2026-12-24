@@ -134,6 +134,9 @@ ssize_t sim_rf_write(int fd,const void *buf,size_t count) {
 }
 void rf_send_help_request(const char *id) { emit("unsupported",id,0,"help",0); }
 void rf_send_help_answer(const char *id,bool on) {}
+uint8_t g_host_fix_nr; /* render_state.c puts it into the answers it plays */
+/* No list of fixes: Help goes on to rf_send_help_request() by itself, as with an older Hub */
+void rf_send_fix_request(uint8_t op,const char *id,const char *dev,uint8_t nr) { g_host_fix_nr = nr; }
 void rf_send_sleep_request(const char *id,uint16_t minutes) { emit("unsupported",id,0,"sleep",minutes); }
 void rf_send_pair_input(const uint8_t *p,int len) {}
 void rf_send_bt_pair_request(uint8_t op,uint8_t profile,const char *id,const char *pin) {}

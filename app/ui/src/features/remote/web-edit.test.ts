@@ -6,6 +6,7 @@ import {
   isChanged,
   placeId,
   slotCount,
+  slotOf,
   swapped,
   trimmed,
   unplacedRoles,
@@ -102,6 +103,11 @@ describe('the changes of the web remote’s editor', () => {
       'slot-1-3',
       'key-mute',
       '',
+    ]);
+    expect([slotOf('slot-1-13'), slotOf('key-mute'), slotOf(undefined)]).toEqual([
+      at(1, 13),
+      null,
+      null,
     ]);
   });
 });

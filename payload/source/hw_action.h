@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "cJSON.h"
 #include "key_trace.h"
+#include "state_rule.h"
 #include <unistd.h>
 
 #ifndef DEBUG_LOG_CONFIG
@@ -294,6 +295,16 @@ typedef struct {
     int (*auth_enabled)(void);                    /* NULL: not checked */
 } hw_ha_hooks_t;
 void hw_set_ha_hooks(const hw_ha_hooks_t *hooks);
+
+/* The commands that switch a device's power or its input, whoever sent them, for the rule on old
+ * device states (state_rule.h). hub_daemon installs device_state.c's functions; without them nothing
+ * is noted. sent runs right before the send, undone when a macro could not begin (any other command's
+ * refusal: dcmd_set_undone_listener()). */
+typedef struct {
+    unsigned (*sent)(const char *device, const char *ha_device, sr_kind_t kind, uint32_t input, unsigned macro);
+    void (*undone)(unsigned seq);
+} hw_state_hooks_t;
+void hw_set_state_hooks(const hw_state_hooks_t *hooks);
 /* The refusal a send of this command would get from the gates of 12.1 and 12.4 (by name, not
  * exported, authentication off, port 8088, MQTT without a login, a value required, no bridge),
  * with the calling thread's context; 0 for a command that is not a Home Assistant one, or one
@@ -325,9 +336,10 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
  * steps about to run (Test Live). */
 int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
                          size_t why_len);
-/* The step contract of a sequence about to be saved ("complete", "on_fail", step_contract.h): 0, or
- * -1 with the first refusal in why ("seq[2]: ..."). Also refused: acked for a command whose
- * transport never confirms anything (infrared, TCP, MQTT); one that is not found is accepted. */
+/* The step contract of a sequence about to be saved ("complete", "verify", "on_fail",
+ * step_contract.h): 0, or -1 with the first refusal in why ("seq[2]: ..."). Also refused: acked for a
+ * command whose transport never confirms anything (infrared, TCP, MQTT); one that is not found is
+ * accepted. What the device of a verified step can show: config_steps_verify_check(). */
 int hw_steps_contract_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
 /* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
  * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
