@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { HubError } from '../../../lib/services/http';
 import type { GistStatus } from '../../../lib/services/backup-gist';
 import { mockHubHttp } from '../../../test/mock-hub-http';
@@ -51,7 +51,11 @@ const ready: GistStatus = {
   ],
 };
 
-function setup(status: GistStatus, post = vi.fn(async (): Promise<unknown> => ({ ok: true }))) {
+/** post: any answer to a post, whatever arguments it reads */
+function setup(
+  status: GistStatus,
+  post: Mock = vi.fn(async (): Promise<unknown> => ({ ok: true })),
+) {
   let current = status;
   const http = mockHubHttp(async () => current, post);
   const onopened = vi.fn();
