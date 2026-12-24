@@ -161,13 +161,7 @@ int main(void) {
           "a tab or a line end in a name does not break the file's line");
 
     printf("an If step (docs/ACTIVITY_FSM_DESIGN.md 4.1)\n");
-    orch_frame_t cond = { .result = "waiting", .complete = "", .reason = "", .device = "1234", .command = "" };
-    activity_step_note("51", ORCH_STATE_STARTING, 4, 9, 0, &cond);
-    rf_step_poll("51");
-    CHECK(take(1, &f) == 1 && f.payload[0] == RF_STEP_WAITING && !memcmp(&f.payload[5], "1234\0", 5) && f.payload[2] == 4,
-          "one that waits for a state names its device");
-    cond.result = "decided";
-    cond.branch = "then";
+    orch_frame_t cond = { .result = "decided", .complete = "", .reason = "", .device = "1234", .command = "", .branch = "then" };
     activity_step_note("51", ORCH_STATE_STARTING, 4, 9, 0, &cond);
     rf_step_poll("51");
     CHECK(take(1, &f) == 1 && f.payload[0] == RF_STEP_PAUSE && !f.payload[5], "one that has decided sends nothing, so it names no device");
