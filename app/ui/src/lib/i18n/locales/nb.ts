@@ -1538,6 +1538,8 @@ const nb: Catalog = {
     delete_title: 'Slette denne sikkerhetskopien?',
     delete_message:
       'Den fjernes fra gisten. GitHub beholder tidligere versjoner av gisten: slett hele gisten på GitHub for å fjerne dem også.',
+    delete_message_last:
+      'Det er den siste sikkerhetskopien: hele gisten slettes på GitHub, med tidligere versjoner. En gist som også har andre filer, blir værende.',
     forget: 'Glem token og passordfrase',
     forget_title: 'Glemme token og passordfrase?',
     forget_message:

@@ -1526,6 +1526,8 @@ const en = {
     delete_title: 'Delete this backup?',
     delete_message:
       "It is removed from the gist. GitHub keeps the gist's earlier versions: delete the whole gist on GitHub to remove them too.",
+    delete_message_last:
+      'It is the last backup: the whole gist is deleted on GitHub, with its earlier versions. A gist that also holds other files stays.',
     forget: 'Forget token and passphrase',
     forget_title: 'Forget the token and passphrase?',
     forget_message:

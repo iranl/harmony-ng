@@ -1561,6 +1561,8 @@ const fr: Catalog = {
     delete_title: 'Supprimer cette sauvegarde ?',
     delete_message:
       'Elle est retirée du gist. GitHub garde les versions précédentes du gist : supprimez le gist entier sur GitHub pour les retirer aussi.',
+    delete_message_last:
+      'C’est la dernière sauvegarde : le gist entier est supprimé sur GitHub, avec ses versions précédentes. Un gist qui contient aussi d’autres fichiers est conservé.',
     forget: 'Oublier le jeton et la phrase secrète',
     forget_title: 'Oublier le jeton et la phrase secrète ?',
     forget_message:

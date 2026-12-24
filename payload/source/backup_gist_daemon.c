@@ -146,11 +146,13 @@ static int run_seal(const scratch *s, int sealing, const char *pass, const char 
 }
 
 /* One GitHub request: the HTTP status (0 when none came), the start of the answer in head; the
- * first max bytes of it stay in the scratch file "out" */
+ * first max bytes of it stay in the scratch file "out". *whole (may be NULL): 1 when all of the
+ * answer came; the status alone does not tell (a connection that broke, a full /tmp). */
 static int github_max(const scratch *s, const char *method, const char *url, const char *token, const char *body,
-                      size_t body_len, char *head, size_t head_sz, int max, char *err, size_t err_sz)
+                      size_t body_len, char *head, size_t head_sz, int max, int *whole, char *err, size_t err_sz)
 {
     head[0] = '\0';
+    if (whole) *whole = 0;
     char hdrs[600];
     int hl = snprintf(hdrs, sizeof hdrs,
                       "Accept: application/vnd.github+json\nX-GitHub-Api-Version: 2022-11-28\n"
@@ -216,6 +218,7 @@ static int github_max(const scratch *s, const char *method, const char *url, con
         head[n] = '\0';
         fclose(o);
     }
+    if (whole) *whole = run == 0 && !ferr[0];
     if (status == 0)
         snprintf(err, err_sz, "%s", run == RUN_TOO_SLOW ? "GitHub did not answer in time" :
                  ferr[0] ? ferr : "hub_fetch did not run");
@@ -225,7 +228,7 @@ static int github_max(const scratch *s, const char *method, const char *url, con
 static int github(const scratch *s, const char *method, const char *url, const char *token,
                   const char *body, size_t body_len, char *head, size_t head_sz, char *err, size_t err_sz)
 {
-    return github_max(s, method, url, token, body, body_len, head, head_sz, GIST_ANSWER_MAX, err, err_sz);
+    return github_max(s, method, url, token, body, body_len, head, head_sz, GIST_ANSWER_MAX, NULL, err, err_sz);
 }
 
 /* GitHub's words for an answer that is no success */
@@ -257,16 +260,17 @@ static int gist_state(const scratch *s, const gist_conf *c)
 }
 
 /* Whether the gist has the file: 1, 2 when it is its only one, 0 when not, -1 when not known. For a
- * removal GitHub refused (422): the file is gone already, or the gist would be left empty. */
+ * removal GitHub refused (422): the file is gone already, or the gist would be left empty. After a 2
+ * the whole gist is deleted: only when the Hub's list has no other backup either. */
 static int gist_has_file(const scratch *s, const gist_conf *c, const char *name)
 {
     char head[1024], url[256], err[128], po[64];
     snprintf(url, sizeof url, "%s/gists/%s", api_base(), c->gist_id);
-    int st = github_max(s, "GET", url, c->token, NULL, 0, head, sizeof head, GIST_FILE_MAX, err, sizeof err);
-    if (st < 200 || st >= 300) return -1;
+    int whole;
+    int st = github_max(s, "GET", url, c->token, NULL, 0, head, sizeof head, GIST_FILE_MAX, &whole, err, sizeof err);
+    if (st < 200 || st >= 300 || !whole) return -1;
     scratch_path(s, "out", po, sizeof po);
-    size_t len = 0;
-    char *txt = read_file_text_alloc(po, GIST_FILE_MAX + 1, &len);
+    char *txt = read_file_text_alloc(po, GIST_FILE_MAX + 1, NULL);
     if (!txt) return -1;
     int files = 0, found = 0;
     size_t nl = strlen(name);
@@ -278,9 +282,8 @@ static int gist_has_file(const scratch *s, const gist_conf *c, const char *name)
         if (p[0] == '"' && strncmp(p + 1, name, nl) == 0 && p[nl + 1] == '"') found = 1;
     }
     free(txt);
-    int cut = len >= GIST_FILE_MAX;   /* the answer carries every file: the rest was left out */
-    if (found) return files == 1 && !cut ? 2 : 1;
-    return cut ? -1 : 0;
+    if (found) return files == 1 && c->nfiles == 1 ? 2 : 1;
+    return 0;
 }
 
 /* the gist is gone (gist_state 0): its files with it */

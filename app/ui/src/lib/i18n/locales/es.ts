@@ -1540,6 +1540,8 @@ const es: Catalog = {
     delete_title: '¿Borrar esta copia?',
     delete_message:
       'Se quita del gist. GitHub guarda las versiones anteriores del gist: borra el gist entero en GitHub para quitarlas también.',
+    delete_message_last:
+      'Es la última copia: se borra el gist entero en GitHub, con sus versiones anteriores. Un gist que también tiene otros archivos se conserva.',
     forget: 'Olvidar token y frase de contraseña',
     forget_title: '¿Olvidar el token y la frase de contraseña?',
     forget_message:

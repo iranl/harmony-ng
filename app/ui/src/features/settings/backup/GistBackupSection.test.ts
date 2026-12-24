@@ -129,6 +129,12 @@ describe('GistBackupSection', () => {
     );
   });
 
+  it('says that the whole gist goes with the last backup', async () => {
+    setup({ ...ready, files: ready.files.slice(0, 1) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/the whole gist is deleted/);
+  });
+
   it('asks for the other passphrase of a backup made with one', async () => {
     const post = vi.fn(async (_path: string, body: unknown): Promise<unknown> => {
       if ((body as { passphrase?: string }).passphrase === 'the old passphrase')

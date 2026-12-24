@@ -1571,6 +1571,8 @@ const de: Catalog = {
     delete_title: 'Diese Sicherung löschen?',
     delete_message:
       'Sie wird aus dem Gist entfernt. GitHub behält die früheren Versionen des Gists: Lösche den ganzen Gist auf GitHub, um auch sie zu entfernen.',
+    delete_message_last:
+      'Es ist die letzte Sicherung: Der ganze Gist wird auf GitHub gelöscht, mit seinen früheren Versionen. Ein Gist, der auch andere Dateien enthält, bleibt.',
     forget: 'Token und Passphrase vergessen',
     forget_title: 'Token und Passphrase vergessen?',
     forget_message:

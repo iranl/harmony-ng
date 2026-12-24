@@ -1538,6 +1538,8 @@ const it: Catalog = {
     delete_title: 'Eliminare questo backup?',
     delete_message:
       'Viene rimosso dal gist. GitHub conserva le versioni precedenti del gist: elimina l’intero gist su GitHub per rimuovere anche quelle.',
+    delete_message_last:
+      'È l’ultimo backup: l’intero gist viene eliminato su GitHub, con le sue versioni precedenti. Un gist che contiene anche altri file resta.',
     forget: 'Dimentica token e passphrase',
     forget_title: 'Dimenticare token e passphrase?',
     forget_message:

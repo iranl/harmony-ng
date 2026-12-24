@@ -361,7 +361,7 @@
   open={deleting !== null}
   destructive
   title={t('backup_gist.delete_title')}
-  message={t('backup_gist.delete_message')}
+  message={t(files.length === 1 ? 'backup_gist.delete_message_last' : 'backup_gist.delete_message')}
   confirmLabel={t('actions.delete')}
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void remove()}

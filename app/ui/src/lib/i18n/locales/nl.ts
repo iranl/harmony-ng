@@ -1550,6 +1550,8 @@ const nl: Catalog = {
     delete_title: 'Deze back-up verwijderen?',
     delete_message:
       'Hij wordt uit de gist verwijderd. GitHub bewaart de eerdere versies van de gist: verwijder de hele gist op GitHub om ook die te verwijderen.',
+    delete_message_last:
+      'Het is de laatste back-up: de hele gist wordt op GitHub verwijderd, met de eerdere versies. Een gist waar ook andere bestanden in staan, blijft.',
     forget: 'Token en wachtwoordzin vergeten',
     forget_title: 'Token en wachtwoordzin vergeten?',
     forget_message:
