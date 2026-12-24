@@ -1638,6 +1638,9 @@ const nb: Catalog = {
     night_end: 'Natten slutter',
     theme: 'Tema',
     theme_on_remote: 'Angitt på fjernkontrollen',
+    theme_package: 'En pakke: har ikke fjernkontrollen den, installer den under «Temaer og apper».',
+    theme_package_old:
+      'Ikke innebygd: denne fjernkontrollen kan bare bruke det hvis en eldre oppdatering installerte det.',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',

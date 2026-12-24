@@ -1622,6 +1622,8 @@ const en = {
     night_end: 'Night ends',
     theme: 'Theme',
     theme_on_remote: 'Set on remote',
+    theme_package: 'A package: if the remote does not have it, install it under “Themes and apps”.',
+    theme_package_old: 'Not built in: this remote can use it only if an older update installed it.',
     theme_classic: 'Classic',
     theme_dark: 'Dark',
     theme_light: 'Light',
