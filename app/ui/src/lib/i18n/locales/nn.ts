@@ -591,6 +591,14 @@ const nn: Catalog = {
     enter_address: 'Skriv inn ei adresse',
   },
   commands: {
+    bt_modifiers: 'Modifikatortastar',
+    bt_chord: 'Sender {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt og Win blir brukte med ein tastaturtast: bokstav, siffer, F-tast, pil eller namngitt tast.',
+    bt_modifiers_none:
+      'Denne koden tek ingen modifikatortastar: medietastar, PS3-tastar og tastaturkodar utan tastenamn blir sende som dei er.',
+    bt_modifiers_ps3: 'Verten er ein PlayStation 3: han får ikkje Ctrl, Shift, Alt eller Win.',
+    bt_modifiers_media: 'Verten har inga tastaturside: han får ikkje Ctrl, Shift, Alt eller Win.',
     new_macro: 'Ny sekvens',
     edit_macro: 'Rediger sekvens',
     remove: 'Slett',

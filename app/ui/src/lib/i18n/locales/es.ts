@@ -588,6 +588,14 @@ const es: Catalog = {
     enter_address: 'Escribir una dirección',
   },
   commands: {
+    bt_modifiers: 'Modificadores',
+    bt_chord: 'Envía {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Mayús, Alt y Win van con una tecla del teclado: letra, dígito, tecla F, flecha o tecla con nombre.',
+    bt_modifiers_none:
+      'Este código no admite modificadores: las teclas multimedia, las de PS3 y los códigos de teclado sin nombre de tecla se envían tal cual.',
+    bt_modifiers_ps3: 'El host es una PlayStation 3: no recibe Ctrl, Mayús, Alt ni Win.',
+    bt_modifiers_media: 'El host no tiene página de teclado: no recibe Ctrl, Mayús, Alt ni Win.',
     new_macro: 'Nueva secuencia',
     edit_macro: 'Editar secuencia',
     remove: 'Eliminar',

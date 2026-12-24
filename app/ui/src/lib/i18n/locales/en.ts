@@ -594,6 +594,14 @@ const en = {
     enter_address: 'Enter an address',
   },
   commands: {
+    bt_modifiers: 'Modifiers',
+    bt_chord: 'Sends {chord}',
+    bt_modifiers_hint:
+      'Ctrl, Shift, Alt and Win go with a keyboard key: a letter, digit, F-key, arrow or named key.',
+    bt_modifiers_none:
+      'This code takes no modifiers: media keys, PS3 keys and keyboard codes without a key name go out as they are.',
+    bt_modifiers_ps3: 'The host is a PlayStation 3: it gets no Ctrl, Shift, Alt or Win.',
+    bt_modifiers_media: 'The host has no keyboard page: it gets no Ctrl, Shift, Alt or Win.',
     new_macro: 'New sequence',
     edit_macro: 'Edit sequence',
     remove: 'Delete',
