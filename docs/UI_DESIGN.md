@@ -186,6 +186,12 @@ layout with the remote scaled to the height.
 - **Row actions.** On expanded windows a row with room shows its actions as icon buttons, each with
   a tooltip and an accessible name; with less room they are in the row's menu. The order is the
   same in both, and Delete is last, on the power container (3.2), and asks first (10.2).
+- **Rows of Activities and Devices** look and behave the same. A `>` is always last on the right
+  and opens the activity's editor or the device's page, as the row does. On an expanded window
+  that is wider than high the row has its main action, then Move up and Move down, before the `>`.
+  Elsewhere (a phone, a tablet held upright) it has the main action and the `>` only; a "Reorder"
+  button beside the title then shows Move up and Move down, in place of an activity's Start. What
+  is done with the whole activity or device is on its own page.
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
 - The Hub name, connection state and language are not in a permanent header. Under the title of
@@ -334,12 +340,12 @@ sent with that device's "It's off".
   buttons "Open remote" (primary) and "Turn off" (power container), small actions for buttons
   and edit.
 - "Start something else": one row per activity with icon tile, name, devices or a warning ("No
-  buttons set up"), a round start button and a menu: Edit, Buttons, Try the buttons, Sequence,
-  Move up, Move down, Duplicate, Delete. For admins, a click on the row opens the editor, as a
-  click on a device's row opens its page; only the start button starts the activity. This is the
-  Activities tab: on the Classic home of a phone a tap on the row starts the activity. On expanded
-  windows Edit, Buttons, Move up, Move down, Duplicate and Delete are on the row (6.2), and the
-  menu keeps the others.
+  buttons set up"), a round start button, or "Turn off" while it runs, and the row's `>` (6.2).
+  For admins a click on the row opens the editor, as a click on a device's row opens its page;
+  only the start button starts the activity. This is the Activities tab: on the Classic home of a
+  phone a tap on the row starts the activity. On large windows the row also has the remote's
+  buttons (the page of the paired remote's keys), Move up and Move down. "Power Off" has the same
+  row, whose `>` opens its steps.
 - **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
   Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
@@ -348,7 +354,9 @@ sent with that device's "It's off".
   device, command, completion rule (sent, confirmed, verified, timed) and what to do on
   failure, plus the dry run preview. It says when a step turns a device on or off itself,
   since the Hub then leaves out that device's own power steps and, on a start, its warm-up
-  time. Review is an overview: each of its lines leads to its step.
+  time. Review is an overview: each of its lines leads to its step. On every step of a stored
+  activity the menu of the top bar has Duplicate, Button map (the remote's buttons) and Delete,
+  which asks first.
 - **Rules of a step** (Hubs with the capability `fsm`): the last line of a command step, folded,
   reads "When it is done, and if it fails", or what was chosen ("Waits for confirmation · Stops
   if it fails"). Unfolded it has two choices. "The step is done": once the command is sent (the
@@ -370,7 +378,8 @@ sent with that device's "It's off".
 
 - Title, round "+", a search field over devices and commands.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
-  controlled: IR, Bluetooth, Network, Plugin, Home Assistant. A device set to "Hide on the
+  controlled: IR, Bluetooth, Network, Plugin, Home Assistant, then the row's Move up and Move
+  down where they show and its `>` (6.2). A device set to "Hide on the
   remote" has one more pill, an eye-slash icon with "Hidden on remote". When the device has a
   known state the subtitle starts with it ("On · HDMI 1"). Devices set to "Hide in Devices" are
   left out of the list and the search. A last row, "Hidden devices (N)", opens them on a sub-page

@@ -45,10 +45,12 @@ test('tabs, a sheet, a dialog and a menu do not move with reduced motion', async
   await page.waitForLoadState('networkidle');
   expect(await motion(page)).toEqual([]);
 
+  await page.getByRole('link', { name: /^Watch TV/ }).click();
   await page.getByRole('button', { name: 'More for Watch TV' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   expect(await motion(page)).toEqual([]);
   await page.keyboard.press('Escape');
+  await page.goBack();
 
   await page.getByRole('navigation').getByRole('link', { name: 'Remote' }).click();
   await page.getByRole('button', { name: 'More keys' }).click();
