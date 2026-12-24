@@ -996,10 +996,10 @@ void ha_slider_touch_cancel(void) {
 
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
- * volume a small one that ends at full, and nothing while its value is not known; a select opens
- * the list of its options, or from a key takes the next one. With Confirm the value waits, shown,
- * for a second press of row n. Returns true when handled here; buttons and switches go on as any
- * command. */
+ * volume a small one that ends at full, and nothing while its value is not known (a light's white or
+ * colour then starts at 0); a select opens the list of its options, or from a key takes the next
+ * one. With Confirm the value waits, shown, for a second press of row n. Returns true when handled
+ * here; buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
