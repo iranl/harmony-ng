@@ -12,6 +12,7 @@
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "http_api_backup.h"
+#include "http_api_backup_gist.h"
 #include "http_api_system.h"
 #include "http_api_plugins.h"
 #include "http_api_remote_plugins.h"
@@ -288,6 +289,8 @@ static int is_http_keep_alive(const char *req) {
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {
         { "POST /import", HTTP_BODY_MAX_LARGE },
+        /* an encrypted backup (docs/API.md 9.3), as large as the bundle it holds */
+        { "POST /api/backup/decrypt", HTTP_BODY_MAX_LARGE },
         { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
         { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
@@ -775,6 +778,7 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_api_remotes_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_ota_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_backup_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_backup_gist_handle(client_fd, method, clean_path, body)) return;
     if (http_api_plugins_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_system_handle(client_fd, method, clean_path, query, body, req, auth_role, auth_user)) return;
 

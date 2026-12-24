@@ -6173,6 +6173,143 @@ paths:
         '500':
           description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
+  /api/backup/gist:
+    get:
+      tags:
+        - Backup & Restore
+      summary: Encrypted gist backups, settings and list
+      description: |
+        Admin only. The settings (never the token or the passphrase) and the backups in the secret
+        gist: the newest 10 automatic ones, up to 10 manual ones. docs/API.md 9.3.
+      responses:
+        '200':
+          description: The status
+          content:
+            application/json:
+              example:
+                enabled: true
+                schedule: daily
+                has_token: true
+                has_passphrase: true
+                owner: octo
+                gist_id: aa5a315d61ae9438b18d
+                html_url: https://gist.github.com/aa5a315d61ae9438b18d
+                auto_keep: 10
+                manual_max: 10
+                manual_count: 1
+                running: false
+                last_try: 1800000000
+                last_ok: 1800000000
+                last_error: ""
+                next_auto: 1800086400
+                files:
+                  - {name: harmony-ng-manual-20270115-080000.json, manual: true, time: 1800000000, size: 41210, label: Before the party}
+    post:
+      tags:
+        - Backup & Restore
+      summary: Set the gist backup's token, passphrase and schedule
+      description: |
+        Any of token (checked with GitHub first), passphrase (8 to 256 characters), enabled,
+        schedule (daily or weekly), forget (clears all the Hub keeps; the gist stays). Answers the
+        status with ok. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string}
+                passphrase: {type: string}
+                enabled: {type: boolean}
+                schedule: {type: string, enum: [daily, weekly]}
+                forget: {type: boolean}
+      responses:
+        '200': {description: Saved; the status}
+        '400': {description: Not valid, or GitHub refused the token}
+        '409': {description: A backup is running}
+        '502': {description: GitHub could not be reached}
+  /api/backup/gist/run:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Make a manual gist backup now
+      description: |
+        In the background; the status shows running, then last_ok or last_error. At most 10 manual
+        backups; they are never removed by the Hub. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 63}
+      responses:
+        '202': {description: Started}
+        '400': {description: No token or passphrase}
+        '409': {description: 10 manual backups kept, or one is running}
+        '503': {description: hub_fetch is missing}
+  /api/backup/gist/delete:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Delete one gist backup
+      description: Removes the file from the gist (GitHub keeps the gist's earlier revisions). docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        '200': {description: Deleted}
+        '404': {description: No such backup}
+        '502': {description: GitHub refused or could not be reached}
+  /api/backup/gist/restore:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open one gist backup
+      description: |
+        Downloads the file and opens it with the stored passphrase or the one given; answers the
+        bundle, which the client restores with POST /import. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                passphrase: {type: string}
+              required: [name]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '404': {description: No such backup}
+        '422': {description: Wrong passphrase}
+        '502': {description: GitHub could not be reached}
+  /api/backup/decrypt:
+    post:
+      tags:
+        - Backup & Restore
+      summary: Open an encrypted backup file
+      description: |
+        file (the envelope as an object) or text (as text), and passphrase; answers the bundle. The
+        body may be up to 2 MB. docs/API.md 9.3.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file: {type: object}
+                text: {type: string}
+                passphrase: {type: string}
+              required: [passphrase]
+      responses:
+        '200': {description: "{ok: true, bundle: {...}}"}
+        '400': {description: Not an encrypted Harmony-NG backup}
+        '422': {description: Wrong passphrase, or the file was changed}
   /import:
     post:
       tags:

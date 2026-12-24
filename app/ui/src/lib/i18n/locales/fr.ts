@@ -1509,6 +1509,61 @@ const fr: Catalog = {
     bt_host_profiles: 'Profils d’hôtes Bluetooth',
     btstack_keys: 'Clés de liaison Bluetooth',
   },
+  backup_gist: {
+    title: 'Sauvegardes sur GitHub (chiffrées)',
+    intro:
+      'Le Hub envoie sa configuration, mots de passe et clés compris, dans un gist secret de votre compte GitHub, chiffrée avec votre phrase secrète. Seul qui connaît la phrase secrète peut ouvrir une sauvegarde.',
+    token: 'Jeton GitHub',
+    token_hint:
+      'Un jeton classique avec la seule portée gist, ou un jeton à granularité fine avec Gists en lecture et écriture.',
+    token_saved:
+      'Un jeton est enregistré (compte {account}). Saisissez-en un nouveau pour le remplacer.',
+    passphrase: 'Phrase secrète',
+    passphrase_hint:
+      'Au moins 8 caractères. Sans elle, les sauvegardes ne peuvent pas être ouvertes, pas même par le Hub : conservez-la en lieu sûr.',
+    passphrase_saved:
+      'Une phrase secrète est enregistrée. Saisissez-en une nouvelle pour la changer.',
+    passphrase_short: 'La phrase secrète doit compter au moins {min} caractères.',
+    passphrase_repeat: 'Phrase secrète à nouveau',
+    passphrase_mismatch: 'Les deux phrases secrètes diffèrent.',
+    passphrase_change:
+      'Les sauvegardes déjà dans le gist restent chiffrées avec l’ancienne phrase secrète : pour en restaurer une, vous saisissez cette phrase.',
+    auto: 'Sauvegarde automatique',
+    auto_hint:
+      'Les {keep} sauvegardes automatiques les plus récentes sont conservées ; une nouvelle n’est faite que si la configuration a changé.',
+    schedule: 'Fréquence',
+    daily: 'Chaque jour',
+    weekly: 'Chaque semaine',
+    running: 'Une sauvegarde est en cours…',
+    last_ok: 'Dernière sauvegarde : {when}',
+    none_yet: 'Aucune sauvegarde pour l’instant.',
+    last_error: 'La dernière sauvegarde a échoué : {error}',
+    label: 'Nom de la sauvegarde (facultatif)',
+    manual_count:
+      'Sauvegardes manuelles : {used} sur {max}. Le Hub ne les remplace ni ne les supprime jamais.',
+    back_up_now: 'Sauvegarder maintenant',
+    manual_full:
+      '{max} sauvegardes manuelles sont conservées : supprimez-en une avant d’en faire une autre.',
+    open_gist: 'Ouvrir le gist sur GitHub',
+    kind_manual: 'Sauvegarde manuelle',
+    kind_auto: 'Sauvegarde automatique',
+    size_kb: '{size} Ko',
+    restore: 'Restaurer',
+    delete_title: 'Supprimer cette sauvegarde ?',
+    delete_message:
+      'Elle est retirée du gist. GitHub garde les versions précédentes du gist : supprimez le gist entier sur GitHub pour les retirer aussi.',
+    forget: 'Oublier le jeton et la phrase secrète',
+    forget_title: 'Oublier le jeton et la phrase secrète ?',
+    forget_message:
+      'Le Hub arrête les sauvegardes automatiques et oublie la liste. Le gist et ses sauvegardes restent sur GitHub.',
+    other_passphrase_title: 'Autre phrase secrète',
+    other_passphrase_message:
+      'Cette sauvegarde a été faite avec une autre phrase secrète. Saisissez-la pour l’ouvrir.',
+    wrong_passphrase: 'Phrase secrète incorrecte, ou le fichier a été modifié.',
+    encrypted_file:
+      'Ceci est une sauvegarde chiffrée. Le Hub l’ouvre avec sa phrase secrète ; elle est ensuite vérifiée comme tout autre fichier.',
+    decrypt: 'Ouvrir',
+  },
   rf: {
     service_off:
       'Le service RF est désactivé : les télécommandes ne s’appairent pas et leurs touches ne font rien.',

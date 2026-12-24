@@ -447,6 +447,7 @@ Legacy: `#view-backup`, `app/app_settings_system.js`. `frontend/`: `views/setup/
 | 14.02 | Restore: type (bundle, activities, devices, mqtt, wifi, ethernet, bluetooth, remote-mapping, auth, hub_id), file or pasted text (`hub_id` fails: section 22) | `#backupImportForm` | 🟡 file or text, no type | 7.6 Backup | ☑ #516 |
 | 14.03 | Restore network settings too (off by default), with a warning | `#restoreNetworkCheckbox` | ❌ | 7.6 Backup | ☑ #516 |
 | 14.04 | Passwords and keys left out of the full bundle, the devices and MQTT unless a switch includes them, with a warning; a restore says which the Hub kept, which to enter again and which went away (`/export/*?secrets=1`, `docs/API.md` 9.1 and 9.2). The legacy pages download without them and show no list | not in the legacy UI | ❌ | 7.6 Backup | ☑ |
+| 14.05 | Encrypted backups to a secret GitHub gist: token and passphrase (kept on the Hub, never shown), automatic daily or weekly (newest 10 kept, only when changed), Back up now with a name (at most 10, never removed by the Hub), the list with restore (into the restore form) and delete, the gist's link, forget; an encrypted file under Restore asks for its passphrase (`docs/API.md` 9.3, `docs/GIST_BACKUP.md`) | not in the legacy UI | ❌ | 7.6 Backup | ☑ |
 
 ## 15. Plugins and marketplace
 

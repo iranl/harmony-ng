@@ -33,6 +33,7 @@
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
 #include "ota_autocheck.h"
+#include "backup_gist_daemon.h"
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "net_action.h"
@@ -519,6 +520,7 @@ int main(int argc, char **argv) {
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
         ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
+        backup_gist_tick();   /* the automatic encrypted backup to a gist, when one is due */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {

@@ -5172,6 +5172,76 @@ file, give the device another id in the file (and in the sections that name it),
   `activities`, or a map or layout section) is taken out.
 - **Response `500`**: a file could not be written.
 
+### 9.3 Encrypted backups to a GitHub gist
+The Hub can upload its full backup (9.1, with the passwords and keys: `secrets=1`) to one **secret**
+gist of the owner's GitHub account, encrypted with a passphrase. Users: `docs/GIST_BACKUP.md`.
+Every route is for admins only (not in the table of 11.5). Firmware without these routes answers
+`404`; the web app then hides the section.
+
+- **Kept on the Hub** in `/data/harmony/backup_gist.json` (mode `600`, in no export or backup):
+  the token, the passphrase, the gist's id and address, the token's GitHub login and the list of
+  the backups. No answer carries the token or the passphrase.
+- **Each backup is one file of the gist**, named `harmony-ng-<auto|manual>-YYYYMMDD-HHMMSS.json`
+  (UTC; `-2`, `-3` … for a second one in the same second), with this envelope:
+  ```json
+  {"format": "harmony-ng-backup", "version": 1, "encryption": "PBKDF2-HMAC-SHA256 + AES-256-GCM",
+   "created": 1800000000, "kind": "manual", "data": "<base64>"}
+  ```
+  `data` is `"HNGBAK1\0"` (8 bytes), the iterations (4 bytes, big endian; 200000), a salt (16
+  random bytes), a nonce (12 random bytes), the bundle's JSON encrypted with AES-256-GCM, and the
+  16-byte tag. The key is PBKDF2-HMAC-SHA256(passphrase, salt, iterations, 32 bytes); the first 40
+  bytes are the additional data, so a changed header fails like a wrong passphrase. WebCrypto
+  (`deriveKey` PBKDF2, `decrypt` AES-GCM with the tag after the ciphertext) and Python's
+  `cryptography` (`AESGCM`) read it as it is. `hub_fetch --seal` / `--open` do it on the Hub
+  (`backup_seal.c`); a file asks for at most 5000000 iterations.
+- **Automatic backups** (`enabled`, `schedule` `daily` or `weekly`): the first an hour after they
+  are turned on, then once a period; not before the Hub's clock is set; a failed try waits an
+  hour. One whose configuration (the bundle without its `timestamp`) did not change since the last
+  upload is not uploaded. The newest **10** stay: an upload that would make an 11th removes the
+  oldest automatic file in the same request.
+- **Manual backups** (`POST /api/backup/gist/run`): at most **10**, never replaced or removed by
+  the Hub, also uploaded when nothing changed. With 10 a new one is refused until one is deleted.
+- **GitHub keeps every revision of a gist**, also of files removed from it: a removed backup can
+  still be read in the gist's history (with the passphrase). Deleting the whole gist on GitHub is the
+  only way to remove that history. A gist deleted on GitHub is noticed at the next upload: the Hub
+  makes a new one, and the list starts again.
+- **The token** needs only the `gist` scope (classic token), or *Gists: read and write* (fine-grained).
+
+#### `GET /api/backup/gist`
+`{"enabled", "schedule", "has_token", "has_passphrase", "owner", "gist_id", "html_url",
+"auto_keep": 10, "manual_max": 10, "manual_count", "running", "last_try", "last_ok", "last_error",
+"next_auto", "files": [{"name", "manual", "time", "size", "label"?}]}` (times in Unix seconds; 0:
+never).
+
+#### `POST /api/backup/gist`
+Any of `{"token", "passphrase", "enabled", "schedule", "forget"}`. A token is checked with GitHub
+(`GET /user`) before it is stored: `400` when GitHub refuses it, `502` when GitHub cannot be reached.
+A token of another account starts a new gist. A passphrase needs 8 to 256 characters; a new one is
+used from the next backup on (the next automatic one goes up even when nothing changed), older files
+keep the one they were made with. `enabled: true` needs a token and a passphrase (`400`).
+`forget: true` clears everything kept on the Hub; the gist stays on GitHub. `409` while a backup
+runs. Answers the status as `GET`, with `"ok": true`.
+
+#### `POST /api/backup/gist/run`
+`{"label"?}` (up to 63 bytes): a manual backup, in the background: `202`, then `running` in the
+status until it is done; the result is in `last_ok` / `last_error` and the list. `409` with 10
+manual backups or while one runs, `400` without a token or passphrase, `503` without `hub_fetch`.
+
+#### `POST /api/backup/gist/delete`
+`{"name"}`: removes the file from the gist and the list (a file GitHub no longer has is removed from
+the list as well). `404` for a name not in the list, `502` when GitHub refuses or cannot be reached.
+
+#### `POST /api/backup/gist/restore`
+`{"name", "passphrase"?}`: downloads the file (`gist.githubusercontent.com`), opens it with the
+stored passphrase or the one given, and answers `{"ok": true, "bundle": {...}}`. Nothing is
+restored: the client sends the bundle to `POST /import` (9.2) after its own checks. `422` for a
+wrong passphrase (a file made with an earlier one: give that one), `404`, `502`.
+
+#### `POST /api/backup/decrypt`
+`{"file": {envelope}}` or `{"text": "<envelope as text>"}`, and `"passphrase"`: an encrypted file
+(downloaded from the gist) opened, `{"ok": true, "bundle": {...}}`. The body may be up to 2 MB.
+`400` for a file that is no envelope (or of a newer `version`), `422` for a wrong passphrase.
+
 ---
 
 ## 10. WebSocket Protocol (`/ws` or Port 8089)

@@ -1494,6 +1494,57 @@ const es: Catalog = {
     bt_host_profiles: 'Perfiles de host Bluetooth',
     btstack_keys: 'Claves de enlace Bluetooth',
   },
+  backup_gist: {
+    title: 'Copias en GitHub (cifradas)',
+    intro:
+      'El Hub sube su configuración, con contraseñas y claves, a un gist secreto de tu cuenta de GitHub, cifrada con tu frase de contraseña. Solo quien tenga la frase puede abrir una copia.',
+    token: 'Token de GitHub',
+    token_hint:
+      'Un token clásico solo con el ámbito gist, o un token detallado con Gists de lectura y escritura.',
+    token_saved: 'Hay un token guardado (cuenta {account}). Introduce uno nuevo para sustituirlo.',
+    passphrase: 'Frase de contraseña',
+    passphrase_hint:
+      'Al menos 8 caracteres. Sin ella las copias no se pueden abrir, tampoco el Hub: guárdala en un lugar seguro.',
+    passphrase_saved: 'Hay una frase de contraseña guardada. Introduce una nueva para cambiarla.',
+    passphrase_short: 'La frase de contraseña necesita al menos {min} caracteres.',
+    passphrase_repeat: 'Repite la frase de contraseña',
+    passphrase_mismatch: 'Las dos frases de contraseña no coinciden.',
+    passphrase_change:
+      'Las copias que ya están en el gist siguen cifradas con la frase anterior: para restaurar una, introduces esa frase.',
+    auto: 'Copia automática',
+    auto_hint:
+      'Se conservan las {keep} copias automáticas más recientes; solo se hace una cuando la configuración ha cambiado.',
+    schedule: 'Frecuencia',
+    daily: 'Cada día',
+    weekly: 'Cada semana',
+    running: 'Hay una copia en curso…',
+    last_ok: 'Última copia: {when}',
+    none_yet: 'Aún no hay ninguna copia.',
+    last_error: 'La última copia falló: {error}',
+    label: 'Nombre de la copia (opcional)',
+    manual_count: 'Copias manuales: {used} de {max}. El Hub nunca las sustituye ni las borra.',
+    back_up_now: 'Hacer copia ahora',
+    manual_full: 'Se guardan {max} copias manuales: borra una antes de hacer otra.',
+    open_gist: 'Abrir el gist en GitHub',
+    kind_manual: 'Copia manual',
+    kind_auto: 'Copia automática',
+    size_kb: '{size} KB',
+    restore: 'Restaurar',
+    delete_title: '¿Borrar esta copia?',
+    delete_message:
+      'Se quita del gist. GitHub guarda las versiones anteriores del gist: borra el gist entero en GitHub para quitarlas también.',
+    forget: 'Olvidar token y frase de contraseña',
+    forget_title: '¿Olvidar el token y la frase de contraseña?',
+    forget_message:
+      'El Hub detiene las copias automáticas y olvida la lista. El gist y sus copias siguen en GitHub.',
+    other_passphrase_title: 'Otra frase de contraseña',
+    other_passphrase_message:
+      'Esta copia se hizo con otra frase de contraseña. Introdúcela para abrirla.',
+    wrong_passphrase: 'Frase de contraseña incorrecta, o el archivo se ha modificado.',
+    encrypted_file:
+      'Es una copia cifrada. El Hub la abre con su frase de contraseña; después se comprueba como cualquier otro archivo.',
+    decrypt: 'Abrir',
+  },
   rf: {
     service_off:
       'El servicio RF está desactivado: los mandos no se emparejan y sus teclas no hacen nada.',

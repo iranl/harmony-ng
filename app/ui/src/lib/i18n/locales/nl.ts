@@ -1501,6 +1501,59 @@ const nl: Catalog = {
     bt_host_profiles: 'Bluetooth-hostprofielen',
     btstack_keys: 'Bluetooth-koppelingssleutels',
   },
+  backup_gist: {
+    title: 'Back-ups naar GitHub (versleuteld)',
+    intro:
+      'De Hub uploadt zijn configuratie, inclusief wachtwoorden en sleutels, naar een geheime gist van je GitHub-account, versleuteld met je wachtwoordzin. Alleen wie de wachtwoordzin heeft, kan een back-up openen.',
+    token: 'GitHub-token',
+    token_hint:
+      'Een klassiek token met alleen het bereik gist, of een fijnmazig token met Gists lezen en schrijven.',
+    token_saved:
+      'Er is een token opgeslagen (account {account}). Voer een nieuw in om het te vervangen.',
+    passphrase: 'Wachtwoordzin',
+    passphrase_hint:
+      'Minstens 8 tekens. Zonder kunnen de back-ups niet worden geopend, ook niet door de Hub: bewaar hem op een veilige plek.',
+    passphrase_saved: 'Er is een wachtwoordzin opgeslagen. Voer een nieuwe in om hem te wijzigen.',
+    passphrase_short: 'De wachtwoordzin moet minstens {min} tekens hebben.',
+    passphrase_repeat: 'Wachtwoordzin nogmaals',
+    passphrase_mismatch: 'De twee wachtwoordzinnen verschillen.',
+    passphrase_change:
+      'De back-ups die al in de gist staan, blijven versleuteld met de oude wachtwoordzin: om er een terug te zetten, voer je die wachtwoordzin in.',
+    auto: 'Automatische back-up',
+    auto_hint:
+      'De nieuwste {keep} automatische back-ups blijven bewaard; er wordt er alleen een gemaakt als de configuratie veranderd is.',
+    schedule: 'Hoe vaak',
+    daily: 'Elke dag',
+    weekly: 'Elke week',
+    running: 'Er loopt een back-up…',
+    last_ok: 'Laatste back-up: {when}',
+    none_yet: 'Nog geen back-up.',
+    last_error: 'De laatste back-up is mislukt: {error}',
+    label: 'Naam van de back-up (optioneel)',
+    manual_count: 'Handmatige back-ups: {used} van {max}. De Hub vervangt of verwijdert ze nooit.',
+    back_up_now: 'Nu back-up maken',
+    manual_full:
+      'Er zijn {max} handmatige back-ups bewaard: verwijder er een voordat je een nieuwe maakt.',
+    open_gist: 'De gist openen op GitHub',
+    kind_manual: 'Handmatige back-up',
+    kind_auto: 'Automatische back-up',
+    size_kb: '{size} KB',
+    restore: 'Terugzetten',
+    delete_title: 'Deze back-up verwijderen?',
+    delete_message:
+      'Hij wordt uit de gist verwijderd. GitHub bewaart de eerdere versies van de gist: verwijder de hele gist op GitHub om ook die te verwijderen.',
+    forget: 'Token en wachtwoordzin vergeten',
+    forget_title: 'Token en wachtwoordzin vergeten?',
+    forget_message:
+      'De Hub stopt de automatische back-ups en vergeet de lijst. De gist en zijn back-ups blijven op GitHub.',
+    other_passphrase_title: 'Andere wachtwoordzin',
+    other_passphrase_message:
+      'Deze back-up is gemaakt met een andere wachtwoordzin. Voer die in om hem te openen.',
+    wrong_passphrase: 'Verkeerde wachtwoordzin, of het bestand is gewijzigd.',
+    encrypted_file:
+      'Dit is een versleutelde back-up. De Hub opent hem met zijn wachtwoordzin; daarna wordt hij gecontroleerd zoals elk ander bestand.',
+    decrypt: 'Openen',
+  },
   rf: {
     service_off:
       'De RF-dienst staat uit: afstandsbedieningen koppelen niet en hun toetsen doen niets.',

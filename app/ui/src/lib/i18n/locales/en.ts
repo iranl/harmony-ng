@@ -1479,6 +1479,57 @@ const en = {
     bt_host_profiles: 'Bluetooth host profiles',
     btstack_keys: 'Bluetooth link keys',
   },
+  backup_gist: {
+    title: 'Backups to GitHub (encrypted)',
+    intro:
+      'The Hub uploads its configuration, passwords and keys included, to a secret gist of your GitHub account, encrypted with your passphrase. Only someone with the passphrase can open a backup.',
+    token: 'GitHub token',
+    token_hint:
+      'A classic token with only the gist scope, or a fine-grained token with Gists read and write.',
+    token_saved: 'A token is saved (account {account}). Enter a new one to replace it.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'At least 8 characters. Without it the backups cannot be opened, also not by the Hub: keep it somewhere safe.',
+    passphrase_saved: 'A passphrase is saved. Enter a new one to change it.',
+    passphrase_short: 'The passphrase needs at least {min} characters.',
+    passphrase_repeat: 'Passphrase again',
+    passphrase_mismatch: 'The two passphrases differ.',
+    passphrase_change:
+      'The backups already in the gist stay encrypted with the old passphrase: to restore one of them, you enter that passphrase.',
+    auto: 'Automatic backup',
+    auto_hint:
+      'The newest {keep} automatic backups are kept; one is made only when the configuration changed.',
+    schedule: 'How often',
+    daily: 'Every day',
+    weekly: 'Every week',
+    running: 'A backup is running…',
+    last_ok: 'Last backup: {when}',
+    none_yet: 'No backup yet.',
+    last_error: 'The last backup failed: {error}',
+    label: 'Name of the backup (optional)',
+    manual_count: 'Manual backups: {used} of {max}. They are never replaced or removed by the Hub.',
+    back_up_now: 'Back up now',
+    manual_full: '{max} manual backups are kept: delete one before you make another.',
+    open_gist: 'Open the gist on GitHub',
+    kind_manual: 'Manual backup',
+    kind_auto: 'Automatic backup',
+    size_kb: '{size} KB',
+    restore: 'Restore',
+    delete_title: 'Delete this backup?',
+    delete_message:
+      "It is removed from the gist. GitHub keeps the gist's earlier versions: delete the whole gist on GitHub to remove them too.",
+    forget: 'Forget token and passphrase',
+    forget_title: 'Forget the token and passphrase?',
+    forget_message:
+      'The Hub stops the automatic backups and forgets the list. The gist and its backups stay on GitHub.',
+    other_passphrase_title: 'Another passphrase',
+    other_passphrase_message:
+      'This backup was made with another passphrase. Enter that one to open it.',
+    wrong_passphrase: 'Wrong passphrase, or the file was changed.',
+    encrypted_file:
+      'This is an encrypted backup. The Hub opens it with its passphrase; then it is checked as any other file.',
+    decrypt: 'Open',
+  },
   rf: {
     service_off: 'The RF service is off: remotes do not pair and their keys do nothing.',
     service_stopped: 'The RF service is not running: remotes come back once it has started.',
